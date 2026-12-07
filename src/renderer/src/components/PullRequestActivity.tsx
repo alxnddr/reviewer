@@ -244,7 +244,7 @@ function ActivityLines({
           {`${OVERLAP_LEAD} `}
           <Joined
             items={overlaps.shown.map((overlap) => {
-              const words = `${overlap.label} (${overlap.author})`;
+              const words = `${overlap.label} by ${overlap.author}`;
               return overlap.url === null ? (
                 <span key={overlap.label}>{words}</span>
               ) : (
