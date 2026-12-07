@@ -18,7 +18,7 @@ export type PullRequestInputProblem = PullRequestParseFailure | "number";
 export function pullRequestInputMessage(problem: PullRequestInputProblem): string {
   switch (problem) {
     case "number":
-      return "A number alone does not say which repository — paste the pull request's address, or owner/repo#123.";
+      return "A number alone does not say which repository. Paste the pull request's address, or owner/repo#123.";
     case "notGitHub":
       return "Only pull requests on github.com can be reviewed here.";
     case "unparseable":
@@ -41,7 +41,7 @@ export function pullRequestFailureMessage(failure: PullRequestFailure): string {
     case "worktreeDirty":
       return worktreeDirtyMessage(failure.path, failure.reason);
     case "worktreeOnBranch":
-      return `${failure.path} has been switched to the branch ${failure.branch}, so it was left on it rather than moved to the pull request's new head. Switch it back to a detached HEAD, or remove it — the branch is kept.`;
+      return `${failure.path} has been switched to the branch ${failure.branch}, so it was left on it rather than moved to the pull request's new head. Switch it back to a detached HEAD, or remove it. The branch is kept.`;
     case "worktreeLocked":
       return worktreeLockedMessage(failure.path, failure.checkout, failure.reason);
     case "worktreePathTaken":
@@ -80,7 +80,7 @@ function worktreeDirtyMessage(path: string, reason: "uncommitted" | "commits"): 
  * the worktrees live under `~/Library/Application Support`, whose space a bare path would split. */
 function worktreeLockedMessage(path: string, checkout: string, reason: string): string {
   if (reason === "initializing") {
-    return `git has ${path} locked because a checkout into it never finished, so it was left alone — its files may be incomplete. If nothing in it is yours, remove it with: ${lockCommand(path, checkout, reason)}. Then try again.`;
+    return `git has ${path} locked because a checkout into it never finished, so it was left alone. Its files may be incomplete. If nothing in it is yours, remove it with: ${lockCommand(path, checkout, reason)}. Then try again.`;
   }
   return `git has ${path} locked${reason === "" ? "" : ` (${reason})`}, so it was left alone. If it no longer needs to be, unlock it with: ${lockCommand(path, checkout, reason)}. Then try again.`;
 }

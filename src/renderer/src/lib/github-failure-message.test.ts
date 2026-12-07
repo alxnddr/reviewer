@@ -227,7 +227,7 @@ describe("a failure said for whoever asked", () => {
 
   it("keeps the token's words for a call made with a pasted token", () => {
     expect(githubPostFailureMessage({ code: "unauthorized" }, TOKEN)).toBe(
-      "GitHub did not accept your token — it may have been revoked or expired. Paste a new one in Settings ▸ GitHub.",
+      "GitHub did not accept your token. It may have been revoked or expired. Paste a new one in Settings ▸ GitHub.",
     );
     expect(githubPostFailureMessage({ code: "forbidden" }, TOKEN)).toContain(
       "Your token may not cover this repository",

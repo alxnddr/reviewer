@@ -84,7 +84,7 @@ export function githubFailureMessage(failure: GitHubFailure, reader: GitHubReade
     case "rateLimited":
       return `${spentLimit(failure, reader)}. It resets at ${resetTime(failure.resetAt)}.`;
     case "notFound":
-      return "GitHub showed Reviewer nothing at that address — it may be private, renamed or deleted.";
+      return "GitHub showed Reviewer nothing at that address. It may be private, renamed or deleted.";
     case "unauthorized":
       return reader.kind === "gh"
         ? `GitHub did not accept gh's sign-in. Run ${GH_SIGN_IN} in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`
@@ -118,7 +118,7 @@ export function githubUncheckedReason(failure: GitHubFailure, reader: GitHubRead
     case "rateLimited":
       return `${spentLimit(failure, reader)} until ${resetTime(failure.resetAt)}`;
     case "notFound":
-      return "GitHub did not show it to Reviewer — it may be private, renamed or deleted";
+      return "GitHub did not show it to Reviewer; it may be private, renamed or deleted";
     case "unauthorized":
       return reader.kind === "gh"
         ? `GitHub did not accept gh's sign-in; ${GH_SIGN_IN} in Terminal signs it in again`
@@ -198,7 +198,7 @@ export function githubPostFailureMessage(failure: GitHubPostFailure, reader: Git
     case "unauthorized":
       return reader.kind === "gh"
         ? `GitHub did not accept gh's sign-in; it may have been revoked or expired. Run ${GH_SIGN_IN} in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`
-        : `GitHub did not accept your token — it may have been revoked or expired. Paste a new one in ${GITHUB_SETTINGS_PLACE}.`;
+        : `GitHub did not accept your token. It may have been revoked or expired. Paste a new one in ${GITHUB_SETTINGS_PLACE}.`;
     case "forbidden":
       return reader.kind === "gh"
         ? `GitHub refused the request made through gh. Run ${GH_REFRESH} in Terminal, then post again. ${GH_SSO_SENTENCE}`
@@ -206,7 +206,7 @@ export function githubPostFailureMessage(failure: GitHubPostFailure, reader: Git
     case "notFound":
       return reader.kind === "gh"
         ? `GitHub has nothing there that ${reader.login} can see. gh's sign-in may not reach this repository, or the pull request was moved or deleted.`
-        : "GitHub has nothing there that your token can see — the token may not cover this repository, or the pull request was moved or deleted.";
+        : "GitHub has nothing there that your token can see. The token may not cover this repository, or the pull request was moved or deleted.";
     case "headMoved":
       return "The pull request has moved past the commit this review read.";
     case "pendingReviewConflict":
@@ -261,14 +261,14 @@ export function tokenRefusalMessage(failure: GitHubTokenRefusal): string {
       return unsupportedTokenMessage(failure.kind);
     case "classicScopes":
       return failure.scopes.length === 0
-        ? "This classic token has no scopes, so it cannot comment. Give it public_repo — and only that."
+        ? "This classic token has no scopes, so it cannot comment. Give it public_repo and nothing else."
         : `This classic token has ${failure.scopes.join(", ")}. Reviewer takes a classic token only when its one scope is public_repo; anything wider reaches more than posting comments needs.`;
     case "classicScopesUnknown":
       return "GitHub did not say what this classic token can do, so Reviewer cannot take it.";
     case "debuggingEnabled":
       return DEBUGGING_SENTENCE;
     case "unauthorized":
-      return "GitHub did not accept this token — check it was copied whole, and that it has not expired or been revoked.";
+      return "GitHub did not accept this token. Check it was copied whole, and that it has not expired or been revoked.";
     case "rateLimited":
     case "notFound":
     case "forbidden":

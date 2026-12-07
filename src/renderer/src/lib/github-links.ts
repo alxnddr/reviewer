@@ -367,7 +367,7 @@ export function openOnGitHubHint(
     case "same":
       return `${OPEN_ON_GITHUB_LABEL}${tail}`;
     case "moved":
-      return `${OPEN_ON_GITHUB_LABEL} — ${movedBecause(drift.known)}, so the pull request's lines may have shifted${tail}`;
+      return `${OPEN_ON_GITHUB_LABEL}. ${movedBecause(drift.known)}, so the pull request's lines may have shifted${tail}`;
   }
 }
 
@@ -383,11 +383,11 @@ function checkNoteSentence(note: GitHubCheckNote, reader: GitHubReader): string 
 function movedBecause(known: "github" | "prRef" | "branch"): string {
   switch (known) {
     case "github":
-      return "the pull request on GitHub has moved past the reviewed commit";
+      return "The pull request on GitHub has moved past the reviewed commit";
     case "prRef":
-      return "the pull request's head, as last fetched, has moved past the reviewed commit";
+      return "The pull request's head, as last fetched, has moved past the reviewed commit";
     case "branch":
-      return "the local branch has moved past the reviewed commit (the pull request's own head is not known here)";
+      return "The local branch has moved past the reviewed commit (the pull request's own head is not known here)";
   }
 }
 

@@ -231,13 +231,13 @@ describe("openOnGitHubHint", () => {
   it("names the action, and warns only when the pull request is known to have moved", () => {
     expect(openOnGitHubHint({ kind: "same" }, null, TOKEN)).toBe("Copy & open on GitHub");
     expect(openOnGitHubHint({ kind: "moved", known: "prRef" }, null, TOKEN)).toBe(
-      "Copy & open on GitHub — the pull request's head, as last fetched, has moved past the reviewed commit, so the pull request's lines may have shifted",
+      "Copy & open on GitHub. The pull request's head, as last fetched, has moved past the reviewed commit, so the pull request's lines may have shifted",
     );
   });
 
   it("says GitHub's own head moved, when GitHub said so", () => {
     expect(openOnGitHubHint({ kind: "moved", known: "github" }, null, TOKEN)).toBe(
-      "Copy & open on GitHub — the pull request on GitHub has moved past the reviewed commit, so the pull request's lines may have shifted",
+      "Copy & open on GitHub. The pull request on GitHub has moved past the reviewed commit, so the pull request's lines may have shifted",
     );
   });
 
@@ -249,7 +249,7 @@ describe("openOnGitHubHint", () => {
         TOKEN,
       ),
     ).toBe(
-      "Copy & open on GitHub. Not checked against GitHub's diff: GitHub did not show it to Reviewer — it may be private, renamed or deleted",
+      "Copy & open on GitHub. Not checked against GitHub's diff: GitHub did not show it to Reviewer; it may be private, renamed or deleted",
     );
     expect(
       openOnGitHubHint(
@@ -276,7 +276,7 @@ describe("openOnGitHubHint", () => {
 
   it("says when the warning comes from the local branch rather than the pull request itself", () => {
     expect(openOnGitHubHint({ kind: "moved", known: "branch" }, null, TOKEN)).toBe(
-      "Copy & open on GitHub — the local branch has moved past the reviewed commit (the pull request's own head is not known here), so the pull request's lines may have shifted",
+      "Copy & open on GitHub. The local branch has moved past the reviewed commit (the pull request's own head is not known here), so the pull request's lines may have shifted",
     );
   });
 });

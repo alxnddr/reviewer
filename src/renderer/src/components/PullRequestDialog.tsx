@@ -284,7 +284,7 @@ function CheckoutSection(): ReactElement | null {
         <>
           <p className="text-sm text-text-muted">
             None of the repositories Reviewer knows has a remote for {target.owner}/{target.repo}.
-            Point it at your checkout — it is remembered for this repository&apos;s next pull
+            Point it at your checkout. Reviewer remembers it for this repository&apos;s next pull
             request.
           </p>
           <div className="flex flex-wrap items-center gap-2">
@@ -558,7 +558,7 @@ function baseNote(
     case "remoteHead":
       return `${remote}'s default branch.${why}${compared}`;
     case "localDefault":
-      return `This checkout's default branch — check it is the one the pull request targets.${why}${compared}`;
+      return `This checkout's default branch. Check it is the one the pull request targets.${why}${compared}`;
     case null:
       return `The branch the pull request targets.${compared}`;
   }
@@ -896,21 +896,22 @@ function WorktreesSection(): ReactElement {
   );
 }
 
-/** What a row says about its worktree when that is anything but "clean, detached, ours". */
+/** What a row says about its worktree when that is anything but "clean, detached, ours": one or
+ * two plain sentences, what git says of it and what Reviewer does about it. */
 function worktreeState(row: PullRequestWorktree): string | null {
   if (row.checkout === null) {
-    return "git does not list this as a worktree of its repository — delete the folder by hand if it is not needed";
+    return "git does not list this as a worktree of its repository. If it is not needed, delete the folder by hand.";
   }
   if (row.locked !== null) {
-    return `locked by git${row.locked === "" ? "" : ` (${row.locked})`} — a checkout that may not have finished; left alone`;
+    return `Locked by git${row.locked === "" ? "" : ` (${row.locked})`}, so a checkout into it may not have finished. Reviewer leaves it alone.`;
   }
   switch (row.changes) {
     case "uncommitted":
-      return "has uncommitted changes — kept until they are dealt with";
+      return "Has uncommitted changes. Reviewer keeps it until they are dealt with.";
     case "commits":
-      return "has commits not on any branch — kept until they are on one";
+      return "Has commits not on any branch. Reviewer keeps it until they are on one.";
     case "none":
-      return row.branch === null ? null : `switched to the branch ${row.branch}`;
+      return row.branch === null ? null : `Switched to the branch ${row.branch}.`;
   }
 }
 
@@ -966,8 +967,8 @@ function WorktreeRow({
       {removable && confirming && (
         <div className="flex flex-wrap items-center gap-2 rounded-md bg-destructive/5 px-2 py-1.5">
           <p className="min-w-0 flex-1 text-xs text-foreground">
-            Delete this worktree&apos;s folder? Its ignored files go with it — build output, an
-            installed node_modules. The pull request&apos;s commits stay in your repository.
+            Delete this worktree&apos;s folder? Its ignored files go with it, such as build output
+            or an installed node_modules. The pull request&apos;s commits stay in your repository.
           </p>
           <Button variant="destructive" size="xs" onClick={onConfirm}>
             Remove
