@@ -1,4 +1,5 @@
-// First, before anything else main bundles runs: Node's network globals go (the module says why).
+// First, before any other module of main's own runs: Node's network globals go (the module says
+// why, and what the bundle loads ahead of it).
 import "./network-globals";
 import { app, BrowserWindow, net } from "electron";
 import { join } from "node:path";
