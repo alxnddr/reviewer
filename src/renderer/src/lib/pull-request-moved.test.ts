@@ -78,7 +78,7 @@ describe("pullRequestMoved", () => {
 
   it("counts the commits pushed on top, naming nobody, and offers the fetch", () => {
     expect(pullRequestMoved(input())).toEqual({
-      sentence: "3 commits were pushed since this review.",
+      sentence: "3 commits were pushed after this review.",
       fetched: false,
       fetch: { base: "main" },
       reReview: false,
@@ -95,7 +95,7 @@ describe("pullRequestMoved", () => {
           compare: compared({ status: "ahead", aheadBy: 1, behindBy: 0 }),
         }),
       )?.sentence,
-    ).toBe("1 commit was pushed since this review.");
+    ).toBe("1 commit was pushed after this review.");
   });
 
   it("says force-pushed only for histories that diverged", () => {
@@ -104,7 +104,7 @@ describe("pullRequestMoved", () => {
         input({ compare: compared({ status: "diverged", aheadBy: 2, behindBy: 4 }) }),
       ),
     ).toMatchObject({
-      sentence: "The pull request was force-pushed since this review.",
+      sentence: "The pull request was force-pushed after this review.",
       fetch: { base: "main" },
     });
   });
@@ -166,7 +166,7 @@ describe("pullRequestMoved", () => {
           }),
         ),
       ).toEqual({
-        sentence: "3 commits were pushed since this review.",
+        sentence: "3 commits were pushed after this review. It does not cover them.",
         fetched: false,
         fetch: null,
         reReview: false,
@@ -176,11 +176,21 @@ describe("pullRequestMoved", () => {
   });
 
   it("offers no fetch to a session that does not read the pull request's worktree", () => {
-    expect(pullRequestMoved(input({ worktree: null }))).toMatchObject({
+    expect(pullRequestMoved(input({ worktree: null }))).toEqual({
+      sentence: "3 commits were pushed after this review. It does not cover them.",
       fetch: null,
       reReview: false,
       fetched: false,
+      head: HEAD,
     });
+    expect(
+      pullRequestMoved(
+        input({
+          worktree: null,
+          compare: compared({ status: "diverged", aheadBy: 2, behindBy: 4 }),
+        }),
+      )?.sentence,
+    ).toBe("The pull request was force-pushed after this review.");
   });
 
   it("offers no fetch when GitHub names no base branch git would take", () => {
@@ -199,7 +209,7 @@ describe("pullRequestMoved", () => {
 
   it("once the worktree stands on GitHub's head, says so and offers the re-review instead", () => {
     expect(pullRequestMoved(input({ worktree: worktree({ head: HEAD }) }))).toEqual({
-      sentence: "3 commits were pushed since this review.",
+      sentence: "3 commits were pushed after this review.",
       fetched: true,
       fetch: null,
       reReview: true,

@@ -5,32 +5,26 @@ import {
   type GitHubReview,
   type GitHubReviewThread,
 } from "../../../shared/github-ipc";
-import { githubPullRequestOf } from "../../../shared/pull-request";
 import type { Comment } from "../../../shared/review";
-import { githubStatus, pullRequestActivity } from "../stores/__fixtures__/github";
+import { githubStatus, pullRequestActivity, pullRequestInfo } from "../stores/__fixtures__/github";
 import {
   activityView,
-  checksLine,
-  closingIssues,
-  conversationsLine,
-  descriptionCutShort,
+  checksItem,
   descriptionLabel,
   descriptionMarkdown,
+  descriptionView,
   nameList,
+  openConversations,
   overlappingThreads,
-  overlapShown,
   readerLogin,
-  reviewersLine,
-  waitingRows,
+  reviewersItem,
 } from "./pull-request-activity";
 
-// What the overview says about what is happening on a pull request, line by line: each sentence
-// in each state, and nothing at all where GitHub said nothing.
+// What the overview says about what is happening on a pull request, item by item: each string in
+// each state, and nothing at all where GitHub said nothing.
 
-const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);
 const HEAD = "a".repeat(40);
 const REVIEWED = "b".repeat(40);
-const CHECKS_PAGE = "https://github.com/acme/widget/pull/482/checks";
 
 function checks(overrides: Partial<GitHubChecks>): GitHubChecks {
   return {
@@ -120,57 +114,51 @@ describe("nameList", () => {
     expect(nameList(["a", "b", "c"])).toBe("a, b and c");
     expect(nameList(["a", "b", "c", "d", "e"])).toBe("a, b, c and 2 more");
   });
+
+  it("counts names the list does not hold into the same more", () => {
+    expect(nameList(["a", "b", "c", "d"], 2)).toBe("a, b, c and 3 more");
+    expect(nameList(["a"], 1)).toBe("a and 1 more");
+  });
 });
 
-describe("checksLine", () => {
+describe("checksItem", () => {
   it("says passing with the count, and the skipped ones apart", () => {
     expect(
-      checksLine(
+      checksItem(
         checks({ counts: { passing: 12, failing: 0, running: 0, skipped: 0 } }),
-        PR,
         HEAD,
         HEAD,
       ),
-    ).toEqual({
-      tone: "passing",
-      summary: "12 checks passing",
-      failing: [],
-      moreFailing: 0,
-      newer: false,
-    });
+    ).toEqual({ tone: "passing", text: "12 checks passing", tooltip: null });
     expect(
-      checksLine(
-        checks({ counts: { passing: 1, failing: 0, running: 0, skipped: 2 } }),
-        PR,
-        HEAD,
-        null,
-      ).summary,
+      checksItem(checks({ counts: { passing: 1, failing: 0, running: 0, skipped: 2 } }), HEAD, null)
+        ?.text,
     ).toBe("1 check passing, 2 skipped");
   });
 
   it("says skipped, not zero passing, when GitHub rolls up only skipped checks as passing", () => {
-    const summary = (passing: number, skipped: number): string =>
-      checksLine(checks({ counts: { passing, failing: 0, running: 0, skipped } }), PR, HEAD, HEAD)
-        .summary;
-    expect(summary(0, 2)).toBe("2 checks skipped");
-    expect(summary(0, 1)).toBe("1 check skipped");
-    expect(summary(0, 0)).toBe("Checks passing");
+    const text = (passing: number, skipped: number): string | undefined =>
+      checksItem(checks({ counts: { passing, failing: 0, running: 0, skipped } }), HEAD, HEAD)
+        ?.text;
+    expect(text(0, 2)).toBe("2 checks skipped");
+    expect(text(0, 1)).toBe("1 check skipped");
+    expect(text(0, 0)).toBe("Checks passing");
   });
 
   it("counts failing checks without 'of' when every check failed, in the singular for one", () => {
-    const summary = (failing: number, passing: number): string =>
-      checksLine(
+    const text = (failing: number, passing: number): string | undefined =>
+      checksItem(
         checks({ state: "failing", counts: { passing, failing, running: 0, skipped: 0 } }),
-        PR,
         HEAD,
         HEAD,
-      ).summary;
-    expect(summary(1, 0)).toBe("1 check failing");
-    expect(summary(3, 0)).toBe("3 checks failing");
-    expect(summary(1, 1)).toBe("1 of 2 checks failing");
+      )?.text;
+    expect(text(1, 0)).toBe("1 check failing");
+    expect(text(3, 0)).toBe("3 checks failing");
+    expect(text(1, 1)).toBe("1 of 2 checks failing");
+    expect(text(0, 2)).toBe("Checks failing");
   });
 
-  it("names the first failing checks, linking a status with no page to the Checks tab", () => {
+  it("names the failing checks in the tooltip, not in the strip, and counts the rest", () => {
     const failing = checks({
       state: "failing",
       counts: { passing: 9, failing: 5, running: 0, skipped: 0 },
@@ -182,43 +170,48 @@ describe("checksLine", () => {
         { name: "types", outcome: "failing", url: "https://github.com/acme/widget/runs/4" },
       ],
     });
-    expect(checksLine(failing, PR, HEAD, HEAD)).toEqual({
+    expect(checksItem(failing, HEAD, HEAD)).toEqual({
       tone: "failing",
-      summary: "5 of 14 checks failing",
-      failing: [
-        { name: "e2e", url: "https://github.com/acme/widget/runs/2" },
-        { name: "ci/legacy", url: CHECKS_PAGE },
-        { name: "lint", url: "https://github.com/acme/widget/runs/3" },
-      ],
-      moreFailing: 2,
-      newer: false,
+      text: "5 of 14 checks failing",
+      tooltip: "Failing: e2e, ci/legacy, lint and 2 more.",
     });
   });
 
-  it("says how many are done while checks run, and no checks when there are none", () => {
+  it("says how many are done while checks run, and nothing when there are none", () => {
     expect(
-      checksLine(
+      checksItem(
         checks({ state: "running", counts: { passing: 6, failing: 0, running: 3, skipped: 1 } }),
-        PR,
         HEAD,
         HEAD,
-      ).summary,
-    ).toBe("Checks running, 7 of 10 done");
-    expect(checksLine(checks({ state: "none" }), PR, HEAD, HEAD).summary).toBe("No checks");
+      ),
+    ).toEqual({ tone: "running", text: "Checks running, 7 of 10 done", tooltip: null });
+    expect(checksItem(checks({ state: "none" }), HEAD, HEAD)).toBeNull();
   });
 
-  it("says the checks are for a newer commit only when both commits are known and differ", () => {
-    expect(checksLine(checks({}), PR, HEAD, REVIEWED).newer).toBe(true);
-    expect(checksLine(checks({}), PR, HEAD, HEAD).newer).toBe(false);
-    expect(checksLine(checks({}), PR, null, REVIEWED).newer).toBe(false);
-    expect(checksLine(checks({}), PR, HEAD, null).newer).toBe(false);
+  it("says the checks ran on a newer commit only when both commits are known and differ", () => {
+    const newer = "They ran on the newest commit, not the one this review read.";
+    expect(checksItem(checks({}), HEAD, REVIEWED)?.tooltip).toBe(newer);
+    expect(checksItem(checks({}), HEAD, HEAD)?.tooltip).toBeNull();
+    expect(checksItem(checks({}), null, REVIEWED)?.tooltip).toBeNull();
+    expect(checksItem(checks({}), HEAD, null)?.tooltip).toBeNull();
+    expect(
+      checksItem(
+        checks({
+          state: "failing",
+          counts: { passing: 0, failing: 1, running: 0, skipped: 0 },
+          checks: [{ name: "e2e", outcome: "failing", url: null }],
+        }),
+        HEAD,
+        REVIEWED,
+      )?.tooltip,
+    ).toBe(`Failing: e2e. ${newer}`);
   });
 });
 
-describe("reviewersLine", () => {
-  it("groups reviewers by how they reviewed, changes requested first, and names who is still asked", () => {
+describe("reviewersItem", () => {
+  it("says the verdicts, changes requested first, with comments and who is asked in the tooltip", () => {
     expect(
-      reviewersLine(
+      reviewersItem(
         [
           review("lee", "approved"),
           review("kim", "changesRequested"),
@@ -232,51 +225,67 @@ describe("reviewersLine", () => {
         ],
         "sam",
       ),
-    ).toBe(
-      "Changes requested by kim · Approved by lee · Comments from coderabbitai (bot) and ghost · Waiting on you, platform (team) and copilot (bot)",
-    );
+    ).toEqual({
+      text: "kim requested changes, lee approved",
+      tooltip:
+        "coderabbitai (bot) and ghost commented. Waiting on you, platform (team) and copilot (bot).",
+    });
   });
 
-  it("says nobody has reviewed yet, and who is asked", () => {
-    expect(reviewersLine([], [], null)).toBe("No reviews yet");
-    expect(reviewersLine([], [{ kind: "user", name: "lee" }], "sam")).toBe(
-      "No reviews yet · Waiting on lee",
-    );
-    expect(reviewersLine([review("sam", "approved")], [], "SAM")).toBe("Approved by you");
+  it("leads with the comments only when nobody gave a verdict", () => {
+    expect(reviewersItem([review("coderabbitai", "commented", true)], [], null)).toEqual({
+      text: "coderabbitai (bot) commented",
+      tooltip: null,
+    });
+  });
+
+  it("says nobody has reviewed yet, and calls the reader you", () => {
+    expect(reviewersItem([], [], null)).toEqual({ text: "No reviews yet", tooltip: null });
+    expect(reviewersItem([], [{ kind: "user", name: "lee" }], "sam")).toEqual({
+      text: "No reviews yet",
+      tooltip: "Waiting on lee.",
+    });
+    expect(reviewersItem([review("sam", "approved")], [], "SAM")).toEqual({
+      text: "you approved",
+      tooltip: null,
+    });
   });
 
   it("says what GitHub said when one half was withheld, and nothing when both were", () => {
-    expect(reviewersLine(null, [{ kind: "user", name: "lee" }], null)).toBe("Waiting on lee");
-    expect(reviewersLine(null, [], null)).toBeNull();
-    expect(reviewersLine([review("lee", "approved")], null, null)).toBe("Approved by lee");
-    expect(reviewersLine(null, null, null)).toBeNull();
+    expect(reviewersItem(null, [{ kind: "user", name: "lee" }], null)).toEqual({
+      text: "Waiting on lee",
+      tooltip: null,
+    });
+    expect(reviewersItem(null, [], null)).toBeNull();
+    expect(reviewersItem([review("lee", "approved")], null, null)).toEqual({
+      text: "lee approved",
+      tooltip: null,
+    });
+    expect(reviewersItem(null, null, null)).toBeNull();
   });
 });
 
-describe("conversationsLine", () => {
-  it("counts the unresolved ones against all of them", () => {
+describe("openConversations", () => {
+  it("counts the open ones", () => {
     expect(
-      conversationsLine([thread(), thread({ resolved: true }), thread({ resolved: true })], 3),
-    ).toBe("1 of 3 conversations unresolved");
-    expect(conversationsLine([thread({ resolved: true }), thread({ resolved: true })], 2)).toBe(
-      "All 2 conversations resolved",
-    );
-    expect(conversationsLine([thread({ resolved: true })], 1)).toBe("1 conversation, resolved");
-    expect(conversationsLine([thread()], 1)).toBe("1 of 1 conversation unresolved");
+      openConversations([thread(), thread({ resolved: true }), thread({ resolved: true })], 3),
+    ).toBe("1 open conversation");
+    expect(openConversations([thread(), thread()], 2)).toBe("2 open conversations");
   });
 
   it("says at least when GitHub has more threads than it named", () => {
-    expect(conversationsLine([thread(), thread({ resolved: true })], 250)).toBe(
-      "At least 1 of 250 conversations unresolved",
-    );
-    expect(conversationsLine([thread({ resolved: true })], 250)).toBe(
-      "No unresolved conversation among the first 1 of 250",
+    expect(openConversations([thread(), thread({ resolved: true })], 250)).toBe(
+      "At least 1 open conversation",
     );
   });
 
-  it("says nothing with no conversations, or none GitHub named", () => {
-    expect(conversationsLine([], 0)).toBeNull();
-    expect(conversationsLine(null, null)).toBeNull();
+  it("says nothing when none is open, there are none, or GitHub named none", () => {
+    expect(
+      openConversations([thread({ resolved: true }), thread({ resolved: true })], 2),
+    ).toBeNull();
+    expect(openConversations([thread({ resolved: true })], 250)).toBeNull();
+    expect(openConversations([], 0)).toBeNull();
+    expect(openConversations(null, null)).toBeNull();
   });
 });
 
@@ -354,43 +363,6 @@ describe("overlappingThreads", () => {
       "you",
     ]);
   });
-
-  it("shows three and counts the rest", () => {
-    const five = Array.from({ length: 5 }, (_, index) => ({
-      label: `a.ts:${index + 1}`,
-      author: "lee",
-      url: null,
-    }));
-    expect(overlapShown(five)).toEqual({ shown: five.slice(0, 3), more: 2 });
-  });
-});
-
-describe("closingIssues", () => {
-  it("labels an issue here by number and one elsewhere by its repository", () => {
-    expect(
-      closingIssues([
-        {
-          number: 470,
-          title: "Uploads fail",
-          url: "https://github.com/acme/widget/issues/470",
-          repository: null,
-        },
-        {
-          number: 12,
-          title: "Write the guide",
-          url: "https://github.com/acme/handbook/issues/12",
-          repository: { owner: "acme", repo: "handbook" },
-        },
-      ]),
-    ).toEqual([
-      { label: "#470", title: "Uploads fail", url: "https://github.com/acme/widget/issues/470" },
-      {
-        label: "acme/handbook#12",
-        title: "Write the guide",
-        url: "https://github.com/acme/handbook/issues/12",
-      },
-    ]);
-  });
 });
 
 describe("the description", () => {
@@ -429,20 +401,51 @@ describe("the description", () => {
     expect(descriptionMarkdown("<!-- nothing written -->\n\n")).toBe("");
   });
 
-  it("knows a description main cut short", () => {
-    expect(descriptionCutShort("x".repeat(PULL_REQUEST_BODY_MAX))).toBe(true);
-    expect(descriptionCutShort("x".repeat(PULL_REQUEST_BODY_MAX - 1))).toBe(false);
-  });
-
   it("names whose description it is when GitHub said", () => {
-    expect(descriptionLabel("sam")).toBe("Description from sam");
+    expect(descriptionLabel("sam")).toBe("sam's description");
     expect(descriptionLabel(null)).toBe("Description");
   });
 });
 
-describe("waitingRows", () => {
-  it("holds the checks and reviews rows, and the description's until the description is known", () => {
-    expect(waitingRows(false)).toBe(3);
-    expect(waitingRows(true)).toBe(2);
+describe("descriptionView", () => {
+  it("holds the fold's row until GitHub's account of the pull request is in", () => {
+    expect(descriptionView(null, true)).toEqual({ kind: "waiting" });
+    expect(descriptionView({ phase: "idle" }, true)).toEqual({ kind: "waiting" });
+    expect(descriptionView({ phase: "loading" }, true)).toEqual({ kind: "waiting" });
+  });
+
+  it("draws nothing, and holds no row, for a reader who is not signed in", () => {
+    expect(descriptionView(null, false)).toEqual({ kind: "none" });
+    expect(
+      descriptionView(
+        { phase: "loaded", value: pullRequestInfo({ body: "Retries uploads." }), fetchedAt: 1 },
+        false,
+      ),
+    ).toEqual({ kind: "none" });
+  });
+
+  it("draws nothing for a failure, an empty description or one that was only comments", () => {
+    expect(descriptionView({ phase: "failed", failure: { code: "notFound" } }, true)).toEqual({
+      kind: "none",
+    });
+    const loaded = (body: string) =>
+      descriptionView({ phase: "loaded", value: pullRequestInfo({ body }), fetchedAt: 1 }, true);
+    expect(loaded("")).toEqual({ kind: "none" });
+    expect(loaded("<!-- nothing written -->\n")).toEqual({ kind: "none" });
+  });
+
+  it("shows the description with its author, and knows one main cut short", () => {
+    const loaded = (body: string) =>
+      descriptionView({ phase: "loaded", value: pullRequestInfo({ body }), fetchedAt: 1 }, true);
+    expect(loaded("Retries uploads.")).toEqual({
+      kind: "shown",
+      text: "Retries uploads.",
+      author: "mira",
+      cutShort: false,
+    });
+    const long = "x".repeat(PULL_REQUEST_BODY_MAX);
+    expect(loaded(long)).toEqual({ kind: "shown", text: long, author: "mira", cutShort: true });
+    const under = "x".repeat(PULL_REQUEST_BODY_MAX - 1);
+    expect(loaded(under)).toEqual({ kind: "shown", text: under, author: "mira", cutShort: false });
   });
 });

@@ -9,7 +9,7 @@ import { expandPrompt } from "./pull-request-prompt";
 import { shortSha } from "./refs";
 
 // Whether the pull request has moved past the commit its review read, and what the overview's
-// identity block says and offers about it (`components/PullRequestIdentity.tsx`). A review is a
+// moved callout says and offers about it (`components/PullRequestMovedLine.tsx`). A review is a
 // snapshot of one head commit (`reviewOrigin.reviewedHead`); GitHub's facts say where the head is
 // now. Decided here so every state has a test:
 //
@@ -32,6 +32,9 @@ import { shortSha } from "./refs";
 //     is open, and GitHub's head is not older than the reviewed commit — there is nothing new to
 //     fetch then, and the fetch would move the worktree back. The fetch is that flow's own, under all its rules: it moves the worktree
 //     only when it holds no work (`main/pull-request/flow.ts`).
+//   - **No fetch to offer** for commits pushed on top (the session reads something other than
+//     the worktree, or the pull request is closed): the sentence adds "It does not cover them.",
+//     the consequence a button would otherwise have implied.
 //   - **After the fetch** — the worktree stands on GitHub's head, re-derived from the worktree
 //     list, not remembered from a click — the line says plainly that the review is still of the
 //     commit the agent read, and offers the re-review prompt (`pullRequestReReviewPrompt`) — after
@@ -41,7 +44,7 @@ import { shortSha } from "./refs";
 //   - **A closed or merged pull request** keeps the sentence and offers nothing: there is no
 //     review left to ask for.
 
-/** What the identity block's moved line draws. */
+/** What the moved callout draws. */
 export type PullRequestMoved = {
   /** How the head moved, in one sentence. */
   sentence: string;
@@ -90,21 +93,25 @@ export function pullRequestMoved({
   const offers = facts.state === "open" && !words.older;
   const fetched = worktree !== null && worktree.head === facts.head;
   const base = facts.base === null ? null : PullRequestBase.safeParse(facts.base);
+  const fetch =
+    offers && worktree !== null && !fetched && base?.success === true ? { base: base.data } : null;
   return {
-    sentence: words.sentence,
+    // With no fetch to offer, the count alone leaves the reader to work out what it means for
+    // the review on screen, so the sentence says it.
+    sentence:
+      words.pushed && fetch === null && !fetched
+        ? `${words.sentence} It does not cover them.`
+        : words.sentence,
     fetched,
-    fetch:
-      offers && worktree !== null && !fetched && base?.success === true
-        ? { base: base.data }
-        : null,
+    fetch,
     reReview: offers && fetched,
     head: facts.head,
   };
 }
 
-/** The line's sentence, and whether GitHub's head is older than the reviewed commit, when the
- * line offers nothing. */
-type MovedWords = { sentence: string; older: boolean };
+/** The line's sentence; whether GitHub's head is older than the reviewed commit, when the line
+ * offers nothing; and whether commits were pushed on top of it, which the review does not cover. */
+type MovedWords = { sentence: string; older: boolean; pushed: boolean };
 
 /** The words, or null while the compare that words them is still to come. */
 function movedWords(
@@ -118,21 +125,28 @@ function movedWords(
     return {
       sentence: `GitHub has the pull request at ${shortSha(head)}, not at the commit this review read.`,
       older: false,
+      pushed: false,
     };
   }
   const { status, aheadBy } = compare.value;
   switch (status) {
     case "ahead":
       return {
-        sentence: `${countLabel(aheadBy, "commit")} ${aheadBy === 1 ? "was" : "were"} pushed since this review.`,
+        sentence: `${countLabel(aheadBy, "commit")} ${aheadBy === 1 ? "was" : "were"} pushed after this review.`,
         older: false,
+        pushed: true,
       };
     case "diverged":
-      return { sentence: "The pull request was force-pushed since this review.", older: false };
+      return {
+        sentence: "The pull request was force-pushed after this review.",
+        older: false,
+        pushed: false,
+      };
     case "behind":
       return {
         sentence: `GitHub has the pull request at ${shortSha(head)}, an older commit than this review read.`,
         older: true,
+        pushed: false,
       };
     case "identical":
       // Two shas GitHub calls the same commit: nothing moved that a reader could act on.
@@ -140,13 +154,13 @@ function movedWords(
   }
 }
 
-/** How far the moved line is from being decided, for what the page holds in its place:
+/** How far the moved callout is from being decided, for what the page holds in its place:
  * `unknown` while GitHub's facts are on their way — the line may or may not come, and the facts
  * line under the name arrives in the same moment; `awaited` once they say the head is not the
  * reviewed commit and the compare that words the line is on its way — the line is coming, so its
  * row is held; `settled` when there is nothing left to wait for (no reviewed commit recorded, the
  * facts failed, the head is the reviewed commit, or the compare answered). The overview's branch
- * line waits for `settled` too, so it never shows and then gives way to the moved line. */
+ * line waits for `settled` too, so it never shows and then gives way to the callout. */
 export type MovedProgress = "unknown" | "awaited" | "settled";
 
 export function movedProgress({

@@ -1,12 +1,12 @@
 import type { ReactElement } from "react";
-import { Check, Copy, Download, LoaderCircle } from "lucide-react";
+import { Check, Copy, Download, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { CommitSha } from "../../../shared/git";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useCopyFeedback } from "@/lib/copy-feedback";
-import { refetchFailureMessage } from "@/lib/pull-request-failure-message";
+import { refetchFailureWords } from "@/lib/pull-request-failure-message";
 import { fetchWaitsFor, reReviewPrompt, type PullRequestMoved } from "@/lib/pull-request-moved";
 import { shortSha } from "@/lib/refs";
 import { cn } from "@/lib/utils";
@@ -14,18 +14,34 @@ import { refetchKey, usePullRequestStore } from "@/stores/pull-request";
 import { useReviewStore } from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
 
-// The identity block's line for a pull request that moved past the commit its review read
+// The pull request block's callout for a pull request that moved past the commit its review read
 // (`lib/pull-request-moved.ts` decides what it says and offers). A section of its own that reads
 // the stores it acts through — the flow's fetch, the re-review template, the review's fetched
-// head — because the identity block above it is drawn from props and this line is the one part of
-// it with controls that change anything.
+// head — because the block around it is drawn from props and this is the one part of it with
+// controls that change anything.
 //
-// The words come first and stand alone: a reader who wants neither action has been told the one
-// thing that matters, that the review on screen is of another commit. After a fetch it says so
-// again, plainly, because the worktree now holds commits the review never read and nothing else
-// on the page has changed to show it. That clause is short on purpose — "Fetched. This review is
-// still of 9e2d41c." — so the sentence and Copy re-review prompt share one line at 1280 wide; it
-// says nothing about the old commit's place in the history, which a force-push changes.
+// A callout, not a line: it is the only safety signal on the page — the review on screen is of
+// another commit — and drawn as one more muted line it read as metadata. So it is a warning box,
+// with the words first and standing alone, and its one action pushed to the right while it fits,
+// wrapping under the words rather than shrinking at the minimum window. After a fetch it says
+// plainly that the worktree has the new commits and the review is still of the old one, because
+// nothing else on the page has changed to show it; it says nothing about the old commit's place in
+// the history, which a force-push changes. A refused fetch replaces the words in the same box, its
+// problem in warning ink and the worktree's path only in its tooltip (`refetchFailureWords`).
+
+/** The callout's frame: the held row (`MovedRowHeld`) wears it too, so it is the same height. */
+const CALLOUT_CLASS =
+  "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-2 text-sm leading-5";
+
+/** The callout's row held, empty, while the compare that words it is on its way, so the agent's
+ * title does not drop when it lands. */
+export function MovedRowHeld(): ReactElement {
+  return (
+    <div aria-hidden="true" className={cn(CALLOUT_CLASS, "border-transparent")}>
+      <span className="h-6" />
+    </div>
+  );
+}
 
 type PullRequestMovedLineProps = {
   pr: PullRequest;
@@ -79,74 +95,78 @@ export function PullRequestMovedLine({
     navigator.clipboard.writeText(prompt).then(confirm, () => {});
   };
 
+  const failure = refetch?.phase === "failed" ? refetchFailureWords(refetch.failure, pr) : null;
+
   return (
-    <div className="flex flex-col gap-1 pl-6 text-xs">
-      <p className="flex flex-wrap items-center gap-x-1.5 text-text-muted">
-        <span className="select-text">
-          {moved.sentence}
-          {moved.fetched && (
-            <>
-              {" "}
-              Fetched. This review is still of{" "}
-              <code className="font-mono text-foreground">{shortSha(reviewedHead)}</code>.
-            </>
-          )}
-        </span>
-        {moved.fetch !== null && (
-          <TooltipHint
-            content={
-              waitsFor ??
-              "Fetches the pull request into its worktree, and moves the worktree to the new commits if it holds no work of yours."
-            }
-            side="bottom"
-            align="start"
-          >
-            <Button
-              variant="ghost"
-              size="xs"
-              // `aria-disabled` while it waits, not `disabled`: a disabled button takes no pointer
-              // events, and the tooltip that says what it waits for would never open
-              // (`OpenInEditorButton` has the same reason).
-              className={cn(
-                "h-5 px-1 text-xs text-foreground",
-                waitsFor !== null &&
-                  "cursor-default opacity-50 hover:bg-transparent hover:text-foreground",
-              )}
-              disabled={fetching}
-              aria-disabled={waitsFor !== null}
-              onClick={() => {
-                if (waitsFor === null) {
-                  fetch(moved.fetch);
-                }
-              }}
-            >
-              {fetching ? <LoaderCircle className="animate-spin" /> : <Download />}
-              {fetching ? "Fetching…" : "Fetch new commits"}
-            </Button>
-          </TooltipHint>
+    <div
+      role={failure === null ? undefined : "status"}
+      className={cn(CALLOUT_CLASS, "border-warning/30 bg-warning/10 text-foreground")}
+    >
+      <span className="flex min-w-0 items-start gap-2 py-0.5">
+        <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+        {failure === null ? (
+          <span className="select-text">
+            {moved.fetched ? (
+              <>
+                The worktree now has the new commits. This review is still of{" "}
+                <code className="font-mono text-[0.8125rem]">{shortSha(reviewedHead)}</code>.
+              </>
+            ) : (
+              moved.sentence
+            )}
+          </span>
+        ) : (
+          <span className="select-text">
+            <TooltipHint content={failure.path} side="bottom" align="start">
+              <span className="text-warning">{failure.problem}</span>
+            </TooltipHint>
+            {failure.remedy !== null && ` ${failure.remedy}`}
+          </span>
         )}
-        {moved.reReview && worktree !== null && (
-          <TooltipHint
-            content="Copies a prompt asking your agent to review what changed since this review. The prompt is yours to edit in Settings."
-            side="bottom"
-            align="start"
+      </span>
+      {moved.fetch !== null && (
+        <TooltipHint
+          content={
+            waitsFor ??
+            "Fetches the pull request into its worktree, and moves the worktree to the new commits if it holds no work of yours."
+          }
+          side="bottom"
+          align="start"
+        >
+          <Button
+            variant="outline"
+            size="xs"
+            // `aria-disabled` while it waits, not `disabled`: a disabled button takes no pointer
+            // events, and the tooltip that says what it waits for would never open
+            // (`OpenInEditorButton` has the same reason).
+            className={cn(
+              "ml-auto",
+              waitsFor !== null && "cursor-default opacity-50 hover:bg-background",
+            )}
+            disabled={fetching}
+            aria-disabled={waitsFor !== null}
+            onClick={() => {
+              if (waitsFor === null) {
+                fetch(moved.fetch);
+              }
+            }}
           >
-            <Button
-              variant="ghost"
-              size="xs"
-              className="h-5 px-1 text-xs text-foreground"
-              onClick={copy}
-            >
-              {copied ? <Check /> : <Copy />}
-              {copied ? "Copied" : "Copy re-review prompt"}
-            </Button>
-          </TooltipHint>
-        )}
-      </p>
-      {refetch?.phase === "failed" && (
-        <p role="status" className="leading-snug text-warning">
-          {refetchFailureMessage(refetch.failure)}
-        </p>
+            {fetching ? <LoaderCircle className="animate-spin" /> : <Download />}
+            {fetching ? "Fetching…" : "Fetch new commits"}
+          </Button>
+        </TooltipHint>
+      )}
+      {moved.reReview && worktree !== null && (
+        <TooltipHint
+          content="Copies a prompt asking your agent to review what changed since this review. The prompt is yours to edit in Settings."
+          side="bottom"
+          align="start"
+        >
+          <Button variant="outline" size="xs" className="ml-auto" onClick={copy}>
+            {copied ? <Check /> : <Copy />}
+            {copied ? "Copied" : "Copy re-review prompt"}
+          </Button>
+        </TooltipHint>
       )}
     </div>
   );

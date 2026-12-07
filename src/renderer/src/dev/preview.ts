@@ -50,8 +50,10 @@ import {
 } from "./preview-posting";
 import { usePostSheetStore } from "../stores/post-sheet";
 import {
+  ACTIVITY_HEAD,
   ACTIVITY_REVIEWED_EARLIER,
   ACTIVITY_SCENES,
+  ACTIVITY_TITLE,
   movedSceneActivity,
   type ActivityScene,
 } from "./preview-activity";
@@ -619,11 +621,11 @@ function seedPullRequestOverview(
  * into `main`, unless a scene says otherwise. */
 function previewInfo(overrides: Partial<GitHubPullRequestInfo> = {}): GitHubPullRequestInfo {
   return {
-    title: "Retry flaky uploads with exponential backoff",
+    title: ACTIVITY_TITLE,
     state: "open",
     draft: false,
     base: "main",
-    head: "4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345",
+    head: ACTIVITY_HEAD,
     author: "mira",
     headRef: "ws-queue",
     headOwner: null,
@@ -829,7 +831,7 @@ const SETTINGS_GITHUB_SCENES: Readonly<Record<string, GitHubStatus | null>> = {
 };
 
 /** The overview of a review of a pull request with GitHub's answer about it in each of the
- * identity block's states: loaded (open, draft, merged, from a fork, a very long title), hidden
+ * pull request block's states: loaded (open, draft, merged, from a fork, a very long title), hidden
  * from a stranger, and not asked just now. */
 function seedPullRequestFactsOverview(scene: string): void {
   const ago = (hours: number): string => new Date(Date.now() - hours * HOUR_MS).toISOString();
@@ -903,11 +905,12 @@ function previewWorktree(head: CommitSha): PullRequestWorktree {
 }
 
 /** The overview of a review whose pull request moved past the commit it read, in each of the
- * moved line's states (`lib/pull-request-moved.ts`): commits pushed on top with the worktree
- * ready to fetch into, a force-push read by a session that is not the worktree, a compare GitHub
+ * moved callout's states (`lib/pull-request-moved.ts`): commits pushed on top with the worktree
+ * ready to fetch into, the same read by a session that is not the worktree, a force-push read by
+ * one that is not either, a compare GitHub
  * would not answer, the fetch running, the fetch refused, the worktree fetched, and a merged pull
- * request. The activity lines under it are a quiet answer (`movedSceneActivity`), so the moved
- * line is read beside the checks line as the reader sees them together. */
+ * request. The strip under it is a quiet answer (`movedSceneActivity`), so the callout is read
+ * beside the checks item as the reader sees them together. */
 function seedPullRequestMovedOverview(scene: string): void {
   const info = previewInfo(scene === "overview-pr-moved-merged" ? { state: "merged" } : {});
   const compared = (value: GitHubComparison): Loadable<GitHubComparison> => ({
@@ -921,7 +924,7 @@ function seedPullRequestMovedOverview(scene: string): void {
   };
   const fetched = scene === "overview-pr-moved-fetched";
   const worktree: PullRequestWorktree | null =
-    scene === "overview-pr-moved-force-pushed"
+    scene === "overview-pr-moved-force-pushed" || scene === "overview-pr-moved-no-worktree"
       ? null
       : previewWorktree(fetched ? info.head : ACTIVITY_REVIEWED_EARLIER);
   useGitHubStore.setState({
@@ -977,7 +980,7 @@ function sceneActivity(activity: ActivityScene["activity"]): PullRequestFacts["a
  * drafts pending on GitHub and a head that moved past the reviewed commit, with the session
  * reading the pull request's worktree at that commit so Fetch new commits is offered. */
 function seedPullRequestActivityOverview(scene: ActivityScene): void {
-  seedPullRequestOverview(PREVIEW_PR, scene.pending ?? 0, undefined, scene.reviewedHead);
+  seedPullRequestOverview(PREVIEW_PR, scene.pending ?? 0, scene.title, scene.reviewedHead);
   useGitHubStore.setState({ status: scene.status });
   setDescriptionOpen(PREVIEW_PR, scene.descriptionOpen);
   const info = previewInfo({ body: scene.body });
@@ -1672,11 +1675,27 @@ export function applyPreviewState(): void {
       seedPullRequestOverview(PREVIEW_PR, 0);
       break;
     case "overview-pr-pending":
+      // Anonymous, with GitHub's facts in: the pending line under the facts line, nothing else.
+      useGitHubStore.setState({ status: { tokens: [], gh: { kind: "missing" }, exposedBy: [] } });
       seedPullRequestOverview(
         LONG_PREVIEW_PR,
         3,
         "Retry flaky uploads with exponential backoff, and stop the ingest worker from re-queueing a batch the upstream already acknowledged",
       );
+      seedFacts(LONG_PREVIEW_PR, {
+        phase: "loaded",
+        value: previewInfo({ title: "ingest: stop re-queueing acknowledged batches" }),
+        fetchedAt: Date.now(),
+      });
+      break;
+    case "overview-pr-loading":
+      // Signed in, both of GitHub's answers on their way: the facts row, the strip's row and the
+      // fold's row held, so the title sits where `overview-pr-activity-changes` has it.
+      useGitHubStore.setState({
+        status: { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
+      });
+      seedPullRequestOverview(PREVIEW_PR, 0, undefined, ACTIVITY_HEAD);
+      seedFacts(PREVIEW_PR, { phase: "loading" }, { phase: "loading" });
       break;
     case "comments-pr-card": {
       // A pull request review whose comments carry no text for the author, so each card's
@@ -1888,7 +1907,7 @@ export function applyPreviewState(): void {
     }
     case "overview-pr-cli-shadowed": {
       // The standing notice above a pull request review's overview — the case that used to put
-      // the pill over the identity block's first line.
+      // the pill over the pull request block's first line.
       seedPullRequestOverview(PREVIEW_PR, 0);
       useOnboardingStore.setState({
         open: false,
@@ -2010,6 +2029,7 @@ export function applyPreviewState(): void {
       seedPullRequestFactsOverview(state);
       break;
     case "overview-pr-moved-ahead":
+    case "overview-pr-moved-no-worktree":
     case "overview-pr-moved-force-pushed":
     case "overview-pr-moved-unreadable":
     case "overview-pr-moved-fetching":

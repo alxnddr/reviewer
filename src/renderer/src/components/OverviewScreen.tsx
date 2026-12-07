@@ -23,9 +23,9 @@ import { ReadRing } from "@/components/ReadRing";
 import { OverviewLayerSection, layerSectionDomId } from "@/components/OverviewLayerSection";
 import { Markdown } from "@/components/Markdown";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
-import { PullRequestMovedLine } from "@/components/PullRequestMovedLine";
+import { MovedRowHeld, PullRequestMovedLine } from "@/components/PullRequestMovedLine";
 import { PullRequestActivity } from "@/components/PullRequestActivity";
-import { activityView, readerLogin } from "@/lib/pull-request-activity";
+import { activityView, descriptionView, readerLogin } from "@/lib/pull-request-activity";
 import { readerFor } from "@/lib/github-connection";
 import { identityFacts } from "@/lib/pull-request-facts";
 import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
@@ -194,7 +194,7 @@ export function OverviewScreen(): ReactElement | null {
   );
   const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
   // The pull request the review is of, and what the session last heard about the drafts the
-  // reader left on it — each a value, so the identity block repaints only when one changes.
+  // reader left on it — each a value, so the pull request block repaints only when one changes.
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
   const pendingDrafts = useReviewStore((state) => {
     const posting = selectActiveSlice(state)?.posting;
@@ -231,9 +231,9 @@ export function OverviewScreen(): ReactElement | null {
     return null;
   }
   const loaded = files !== null;
-  // The branch line says less than the moved line once that shows — GitHub's head is the pull
-  // request's own, and the moved line counts from it — so the page says it once. It waits until
-  // the moved line is decided (`movedProgress`), so it never shows and then gives way to it.
+  // The branch line says less than the moved callout once that shows — GitHub's head is the pull
+  // request's own, and the callout counts from it — so the page says it once. It waits until
+  // the callout is decided (`movedProgress`), so it never shows and then gives way to it.
   const drift =
     moved === null && progress === "settled"
       ? reviewDrift({ reviewedHead, reviewDiff, log })
@@ -299,6 +299,7 @@ export function OverviewScreen(): ReactElement | null {
           {pr !== null && (
             <PullRequestIdentity
               pr={pr}
+              agentTitle={overview.title}
               facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus, pr.owner), pr)}
               pending={{ count: pendingDrafts, checked: pendingChecked }}
               moved={
@@ -312,8 +313,8 @@ export function OverviewScreen(): ReactElement | null {
                   />
                 ) : (
                   // GitHub says the head moved and the compare that words it is on its way: the
-                  // line's row is held, so the title does not drop a line when it lands.
-                  progress === "awaited" && <div aria-hidden="true" className="h-5" />
+                  // callout's row is held, so the title does not drop when it lands.
+                  progress === "awaited" && <MovedRowHeld />
                 )
               }
               activity={
@@ -321,15 +322,11 @@ export function OverviewScreen(): ReactElement | null {
                   pr={pr}
                   view={activityView(prFacts?.activity ?? null, canAskActivity)}
                   reviewedHead={reviewedHead}
-                  comments={comments}
                   me={readerLogin(githubStatus, pr.owner)}
-                  description={
-                    prFacts?.info.phase === "loaded"
-                      ? { body: prFacts.info.value.body, author: prFacts.info.value.author }
-                      : null
-                  }
+                  description={descriptionView(prFacts?.info ?? null, canAskActivity)}
                 />
               }
+              post={null}
             />
           )}
           {/* The title, and the author's verdict on the same line — the one thing on this
@@ -350,8 +347,8 @@ export function OverviewScreen(): ReactElement | null {
               more items in the row above — that row was cut to three on purpose, and this is
               a sentence about *when* the review is from, not a measurement of the change.
               It appears only when the two shas actually differ, so a review read the hour it
-              was written says nothing at all — and gives way to the identity block's moved
-              line when GitHub has said where the pull request's head is. */}
+              was written says nothing at all — and gives way to the pull request block's moved
+              callout when GitHub has said where the pull request's head is. */}
           {drift !== null && (
             <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-text-muted">
               Written at

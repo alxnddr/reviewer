@@ -4,8 +4,8 @@ import {
   PULL_REQUEST_BODY_MAX,
   type GitHubActivityFailure,
   type GitHubChecks,
-  type GitHubClosingIssue,
   type GitHubPullRequestActivity,
+  type GitHubPullRequestInfo,
   type GitHubRequestedReviewer,
   type GitHubReview,
   type GitHubReviewThread,
@@ -14,33 +14,43 @@ import {
 import type { GitHubStatus } from "../../../shared/github-posting";
 import { parseMarkdown } from "../../../shared/markdown";
 import { countLabel } from "../../../shared/plural";
-import type { PullRequest } from "../../../shared/pull-request";
 import type { Comment, ReviewSide } from "../../../shared/review";
 import type { Loadable } from "../stores/pull-request-facts";
-import { githubChecksPageUrl } from "./github-links";
 
-// What the overview of a pull request review says about what is happening on it, in the last
-// lines of the identity block (`components/PullRequestActivity.tsx`): the checks, who reviewed it and how, the
-// open conversations — and which of them sit where this review also comments — the issues it
-// closes, and the author's own description. Every sentence is decided here, so each has a test
-// and the component only lays the lines out.
+// What the overview of a pull request review says about what is happening on it, in the status
+// strip of the pull request block (`components/PullRequestActivity.tsx`): the checks, who reviewed
+// it and how, and the open conversations, each one short item; then the author's own description,
+// folded. Every string is decided here, so each has a test and the component only lays them out.
 //
-// **Quiet by construction.** A part GitHub did not answer about is drawn as nothing — no error,
-// no "couldn't load": the reader came for the agent's review, and these lines are context. A
+// **Short items, detail in the tooltip.** The strip answers three questions in one glance: is CI
+// red, has anyone already objected, is something already being discussed. So an item says the
+// answer (`2 of 4 checks failing`, `kim requested changes, lee approved`, `1 open conversation`)
+// and its tooltip says the rest: which checks fail, who only commented, who is still asked. An
+// item with nothing to answer is not drawn: no checks, no open conversation.
+//
+// **What the strip does not say, and why.** The issues the pull request closes were a line here
+// and were cut: they do not tell the reader which pull request this is, whether to trust the
+// review, or what to post, and GitHub's sidebar has them one click away. The note on open
+// conversations that sit where this review comments left the overview too: it named a line the
+// reader had not seen yet, so it belongs where the comment is posted from. `overlappingThreads`
+// still decides it, for that place.
+//
+// **Quiet by construction.** A part GitHub did not answer about is drawn as nothing: no error,
+// no "couldn't load". The reader came for the agent's review, and these lines are context. A
 // reader with no sign-in sees none of it, and nothing that asks them to sign in: Settings ▸ GitHub
-// already says what a sign-in adds, and the identity block's line says it when a pull request is
-// hidden (`lib/pull-request-facts.ts`).
+// already says what a sign-in adds, and the facts line says it when a pull request is hidden
+// (`lib/pull-request-facts.ts`).
 //
 // **Read, never act.** Nothing here offers to resolve a thread, re-run a check, request a
 // reviewer or submit: each is a write the app does not make (`main/github/never-submit.test.ts`).
 // The links go to GitHub, where the reader acts with their own hand.
 
-/** How many names a line spells before it says how many more. */
+/** How many names a list spells before it says how many more. */
 const NAMES_SHOWN = 3;
 
-/** What the activity lines draw: nothing (no sign-in, or GitHub gave no answer), the rows held
- * open while the answer is on its way — so the agent's title below does not jump when it lands —
- * or the answer. */
+/** What the status strip draws: nothing (no sign-in, or GitHub gave no answer), its row held open
+ * while the answer is on its way, so the agent's title below does not jump when it lands, or the
+ * answer. */
 export type ActivityView =
   | { kind: "nothing" }
   | { kind: "waiting" }
@@ -67,17 +77,6 @@ export function activityView(
   }
 }
 
-/** The rows `waiting` holds open: the checks line and the reviews line, the two drawn whenever
- * GitHub answers, and — while GitHub's account of the pull request, which carries its
- * description, is itself still on its way — the description fold's, which most pull requests
- * have. Once the description is known, the fold is drawn as it is rather than held for: it comes
- * from that account, not from the activity. The conversations, the overlap note and the issues
- * appear only when they have something to say, and cannot be known before the answer, so a
- * pull request with them still moves the title by those lines. */
-export function waitingRows(descriptionKnown: boolean): number {
-  return descriptionKnown ? 2 : 3;
-}
-
 /** The reader's own login as GitHub knows it when main asks about `owner`'s repository, in
  * main's order (`lib/github-connection.ts`'s `readerFor`): the token pasted for that owner, the
  * reader's `gh`, a classic token. Null when nobody is signed in. */
@@ -96,10 +95,11 @@ export function readerLogin(status: GitHubStatus | null, owner: string): string 
   return status.tokens.find((token) => token.owner === null)?.login ?? null;
 }
 
-/** `a`, `a and b`, `a, b and c`, `a, b, c and 4 more`. */
-export function nameList(names: readonly string[]): string {
+/** `a`, `a and b`, `a, b and c`, `a, b, c and 4 more`. `unnamed` counts more that the list does
+ * not hold, into the same "and N more". */
+export function nameList(names: readonly string[], unnamed = 0): string {
   const shown = names.slice(0, NAMES_SHOWN);
-  const more = names.length - shown.length;
+  const more = names.length - shown.length + unnamed;
   if (more > 0) {
     return `${shown.join(", ")} and ${more} more`;
   }
@@ -109,75 +109,69 @@ export function nameList(names: readonly string[]): string {
   return `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) ?? ""}`;
 }
 
+/** One item of the status strip: its words, and the detail its tooltip adds, or null for none. */
+export type StripItem = { text: string; tooltip: string | null };
+
 // --- checks ---------------------------------------------------------------------------------
 
-/** A failing check named on the line, with where it opens: its page on github.com, else the pull
+/** The checks item: the rollup in words and counts, drawn in `tone`'s ink, linking to the pull
  * request's Checks tab. */
-export type FailingCheck = { name: string; url: string };
+export type ChecksItem = StripItem & { tone: Exclude<GitHubChecks["state"], "none"> };
 
-/** The checks line. `summary` is the rollup in words and counts, drawn in `tone`'s ink;
- * `failing` names the first few failing checks and `moreFailing` counts the rest; `newer` says
- * the checks are for a newer commit than the one the review read. */
-export type ChecksLine = {
-  tone: GitHubChecks["state"];
-  summary: string;
-  failing: readonly FailingCheck[];
-  moreFailing: number;
-  newer: boolean;
-};
-
-/** What the checks line says. `head` is the commit GitHub has as the pull request's head — the
- * one the checks ran on — and `reviewedHead` the one the review read, when it says. */
-export function checksLine(
+/** The checks item, or null when the pull request has no checks. Its tooltip names the failing
+ * checks, and says when the checks ran on a newer commit than the one the review read: `head` is
+ * GitHub's head now, the one the checks ran on, and `reviewedHead` the one the review read. */
+export function checksItem(
   checks: GitHubChecks,
-  pr: PullRequest,
   head: CommitSha | null,
   reviewedHead: CommitSha | null,
-): ChecksLine {
+): ChecksItem | null {
   const { passing, failing, running, skipped } = checks.counts;
   const total = passing + failing + running + skipped;
-  const named = checks.checks
+  const failingNames = checks.checks
     .filter((check) => check.outcome === "failing")
-    .slice(0, NAMES_SHOWN)
-    .map((check) => ({ name: check.name, url: check.url ?? githubChecksPageUrl(pr) }));
-  return {
-    tone: checks.state,
-    summary: checksSummary(checks.state, checks.counts, total),
-    failing: checks.state === "failing" ? named : [],
-    moreFailing: checks.state === "failing" ? Math.max(0, failing - named.length) : 0,
-    newer: head !== null && reviewedHead !== null && head !== reviewedHead,
-  };
+    .map((check) => check.name);
+  const notes = [
+    ...(checks.state === "failing" && failingNames.length > 0
+      ? [`Failing: ${nameList(failingNames, Math.max(0, failing - failingNames.length))}.`]
+      : []),
+    ...(head !== null && reviewedHead !== null && head !== reviewedHead
+      ? ["They ran on the newest commit, not the one this review read."]
+      : []),
+  ];
+  const tooltip = notes.length === 0 ? null : notes.join(" ");
+  switch (checks.state) {
+    case "none":
+      return null;
+    case "passing":
+      return { tone: "passing", text: passingSummary(checks.counts), tooltip };
+    case "failing":
+      return {
+        tone: "failing",
+        text:
+          failing === 0 || failing === total
+            ? `${failing === 0 ? "Checks" : countLabel(failing, "check")} failing`
+            : `${failing} of ${total} checks failing`,
+        tooltip,
+      };
+    case "running":
+      return {
+        tone: "running",
+        text: `Checks running, ${total - running} of ${total} done`,
+        tooltip,
+      };
+  }
 }
 
-function checksSummary(
-  state: GitHubChecks["state"],
-  counts: GitHubChecks["counts"],
-  total: number,
-): string {
-  switch (state) {
-    case "none":
-      return "No checks";
-    case "passing":
-      // GitHub rolls a run where every check was skipped up as passing: say what happened, not
-      // "0 checks passing".
-      if (counts.passing === 0) {
-        return counts.skipped > 0
-          ? `${countLabel(counts.skipped, "check")} skipped`
-          : "Checks passing";
-      }
-      return counts.skipped > 0
-        ? `${countLabel(counts.passing, "check")} passing, ${counts.skipped} skipped`
-        : `${countLabel(counts.passing, "check")} passing`;
-    case "failing":
-      if (counts.failing === 0) {
-        return "Checks failing";
-      }
-      return counts.failing === total
-        ? `${countLabel(counts.failing, "check")} failing`
-        : `${counts.failing} of ${total} checks failing`;
-    case "running":
-      return `Checks running, ${total - counts.running} of ${total} done`;
+/** GitHub rolls a run where every check was skipped up as passing: say what happened, not
+ * "0 checks passing". */
+function passingSummary(counts: GitHubChecks["counts"]): string {
+  if (counts.passing === 0) {
+    return counts.skipped > 0 ? `${countLabel(counts.skipped, "check")} skipped` : "Checks passing";
   }
+  return counts.skipped > 0
+    ? `${countLabel(counts.passing, "check")} passing, ${counts.skipped} skipped`
+    : `${countLabel(counts.passing, "check")} passing`;
 }
 
 // --- reviewers ------------------------------------------------------------------------------
@@ -207,60 +201,69 @@ function requestedName(reviewer: GitHubRequestedReviewer, me: string | null): st
   }
 }
 
-/** Who reviewed the pull request and how, and who is still asked:
- * `Changes requested by kim · Approved by lee · Comments from coderabbitai (bot) · Waiting on you`.
- * A request for changes leads: it is the one a reader must not miss, and an approval beside it
- * does not clear it. `No reviews yet` leads when nobody has reviewed. Null when GitHub said
- * neither. */
-export function reviewersLine(
+/** The reviewers item: the verdicts others gave, as `kim requested changes, lee approved`. A
+ * request for changes leads, because it is the one a reader must not miss, and an approval beside
+ * it does not clear it. Its tooltip holds the rest: who only commented (`coderabbitai (bot)
+ * commented`) and who is still asked (`Waiting on platform (team)`). Neither changes how the reader
+ * reads this review, and both made the strip wrap at full width. Comments lead the item only when
+ * nobody gave a verdict; `No reviews yet` when nobody has reviewed. Null when GitHub said neither. */
+export function reviewersItem(
   reviews: readonly GitHubReview[] | null,
   requested: readonly GitHubRequestedReviewer[] | null,
   me: string | null,
-): string | null {
+): StripItem | null {
   if (reviews === null && requested === null) {
     return null;
   }
   const by = (state: GitHubReview["state"]): string[] =>
     (reviews ?? []).filter((review) => review.state === state).map((r) => reviewerName(r, me));
   const asked = (requested ?? []).map((reviewer) => requestedName(reviewer, me));
-  const parts = [
-    ...(reviews !== null && reviews.length === 0 ? ["No reviews yet"] : []),
-    ...group("Changes requested by", by("changesRequested")),
-    ...group("Approved by", by("approved")),
-    ...group("Comments from", by("commented")),
-    ...group("Waiting on", asked),
+  const waiting = asked.length === 0 ? [] : [`Waiting on ${nameList(asked)}.`];
+  const verdicts = [
+    ...group(by("changesRequested"), "requested changes"),
+    ...group(by("approved"), "approved"),
   ];
-  return parts.length === 0 ? null : parts.join(" · ");
+  const comments = group(by("commented"), "commented");
+  const tooltip = (notes: readonly string[]): string | null =>
+    notes.length === 0 ? null : notes.join(" ");
+  if (verdicts.length > 0) {
+    return {
+      text: verdicts.join(", "),
+      tooltip: tooltip([...comments.map((words) => `${words}.`), ...waiting]),
+    };
+  }
+  if (comments.length > 0) {
+    return { text: comments.join(""), tooltip: tooltip(waiting) };
+  }
+  if (reviews !== null) {
+    return { text: "No reviews yet", tooltip: tooltip(waiting) };
+  }
+  return asked.length === 0 ? null : { text: `Waiting on ${nameList(asked)}`, tooltip: null };
 }
 
-function group(lead: string, names: readonly string[]): string[] {
-  return names.length === 0 ? [] : [`${lead} ${nameList(names)}`];
+function group(names: readonly string[], verb: string): string[] {
+  return names.length === 0 ? [] : [`${nameList(names)} ${verb}`];
 }
 
 // --- conversations --------------------------------------------------------------------------
 
-/** How many of the pull request's conversations are still open: `3 of 7 conversations
- * unresolved`, `All 7 conversations resolved`, or — when GitHub has more threads than it named —
- * `At least 3 of 250 conversations unresolved`. Null with no conversations, or none named. */
-export function conversationsLine(
+/** How many of the pull request's conversations are still open: `1 open conversation`, or, when
+ * GitHub has more threads than it named, `At least 3 open conversations`. Null when none of the
+ * named ones is open: the item answers "is a finding already being discussed", and with nothing
+ * open there is nothing to read. */
+export function openConversations(
   threads: readonly GitHubReviewThread[] | null,
   threadCount: number | null,
 ): string | null {
-  if (threads === null || threadCount === null || threadCount === 0) {
+  if (threads === null || threadCount === null) {
     return null;
   }
-  const unresolved = threads.filter((thread) => !thread.resolved).length;
-  const complete = threads.length >= threadCount;
-  if (unresolved === 0) {
-    if (!complete) {
-      return `No unresolved conversation among the first ${threads.length} of ${threadCount}`;
-    }
-    return threadCount === 1
-      ? "1 conversation, resolved"
-      : `All ${threadCount} conversations resolved`;
+  const open = threads.filter((thread) => !thread.resolved).length;
+  if (open === 0) {
+    return null;
   }
-  const count = `${unresolved} of ${threadCount} ${threadCount === 1 ? "conversation" : "conversations"} unresolved`;
-  return complete ? count : `At least ${count}`;
+  const count = countLabel(open, "open conversation");
+  return threads.length >= threadCount ? count : `At least ${count}`;
 }
 
 /** An open conversation on GitHub that sits where this review also comments: `label` is its
@@ -353,35 +356,6 @@ function threadAuthor(thread: GitHubReviewThread, me: string | null): string {
   return thread.bot ? `${thread.author} (bot)` : thread.author;
 }
 
-/** The lead of the overlap note, before the threads it names. */
-export const OVERLAP_LEAD = "GitHub already has open conversations where this review comments:";
-
-/** The first few of a list a line names, and how many it leaves unnamed. */
-export type FirstFew<Item> = { shown: readonly Item[]; more: number };
-
-/** The overlap note's threads, the first few of them, and how many more. */
-export function overlapShown(threads: readonly OverlapThread[]): FirstFew<OverlapThread> {
-  const shown = threads.slice(0, NAMES_SHOWN);
-  return { shown, more: threads.length - shown.length };
-}
-
-// --- closes ---------------------------------------------------------------------------------
-
-/** An issue the pull request closes, as the line links it: `#470` in the same repository,
- * `acme/handbook#12` in another, with its title for the tooltip. */
-export type ClosingIssueLink = { label: string; title: string; url: string };
-
-export function closingIssues(closes: readonly GitHubClosingIssue[]): ClosingIssueLink[] {
-  return closes.map((issue) => ({
-    label:
-      issue.repository === null
-        ? `#${issue.number}`
-        : `${issue.repository.owner}/${issue.repository.repo}#${issue.number}`,
-    title: issue.title,
-    url: issue.url,
-  }));
-}
-
 // --- the description ------------------------------------------------------------------------
 
 /** Where a piece of the source text starts and ends, as offsets. */
@@ -424,13 +398,49 @@ export function descriptionMarkdown(body: string): string {
   return text.trim();
 }
 
-/** Whether main cut the description at the wire's bound (`PULL_REQUEST_BODY_MAX`), so the rest
- * is only on GitHub. */
-export function descriptionCutShort(body: string): boolean {
-  return body.length >= PULL_REQUEST_BODY_MAX;
+/** What the description fold draws: nothing for a reader who is not signed in, whose overview
+ * shows the pull request's name and facts and nothing of what is happening on it; its row held
+ * while GitHub's account of the pull request, which carries the description, is on its way, so
+ * the agent's title does not jump when it lands; nothing when there is no description (or GitHub
+ * gave no account); or the description as the fold renders it (`descriptionMarkdown`), whose it
+ * is, and whether main cut it short at the wire's bound (`PULL_REQUEST_BODY_MAX`), so the rest is
+ * only on GitHub. */
+export type DescriptionView =
+  | { kind: "waiting" }
+  | { kind: "none" }
+  | { kind: "shown"; text: string; author: string | null; cutShort: boolean };
+
+export function descriptionView(
+  info: Loadable<GitHubPullRequestInfo> | null,
+  signedIn: boolean,
+): DescriptionView {
+  if (!signedIn) {
+    return { kind: "none" };
+  }
+  if (info === null) {
+    return { kind: "waiting" };
+  }
+  switch (info.phase) {
+    case "idle":
+    case "loading":
+      return { kind: "waiting" };
+    case "failed":
+      return { kind: "none" };
+    case "loaded": {
+      const text = descriptionMarkdown(info.value.body);
+      return text === ""
+        ? { kind: "none" }
+        : {
+            kind: "shown",
+            text,
+            author: info.value.author,
+            cutShort: info.value.body.length >= PULL_REQUEST_BODY_MAX,
+          };
+    }
+  }
 }
 
 /** The fold's label: whose description it is, when GitHub said. */
 export function descriptionLabel(author: string | null): string {
-  return author === null ? "Description" : `Description from ${author}`;
+  return author === null ? "Description" : `${author}'s description`;
 }

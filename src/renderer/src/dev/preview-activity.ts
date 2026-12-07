@@ -13,6 +13,8 @@ import type { GitHubStatus } from "../../../shared/github-posting";
 // read, the pull request's description, whether its fold is open, and — for the scene with
 // everything at once — drafts pending on GitHub and a head that moved past the reviewed commit.
 // Dev-only, like the harness.
+//
+// Closes are in the answers because GitHub sends them; the overview draws none of them.
 
 /** GitHub's head of the preview pull request (`preview.ts`'s `previewInfo`), and the commit the
  * review read — the same one, unless a scene says the pull request moved. */
@@ -35,7 +37,13 @@ export type ActivityScene = {
   /** GitHub's compare of `reviewedHead` with the head, when the pull request moved past it. The
    * session then reads the pull request's worktree, still at `reviewedHead`. */
   moved?: GitHubComparison;
+  /** The agent's title, when the scene needs it to be GitHub's (`ACTIVITY_TITLE`), so the name
+   * line leaves GitHub's out; the fixture review's own title otherwise. */
+  title?: string;
 };
+
+/** GitHub's title of the preview pull request (`preview.ts`'s `previewInfo`). */
+export const ACTIVITY_TITLE = "Retry flaky uploads with exponential backoff";
 
 const AS_GH: GitHubStatus = { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] };
 const AS_TOKEN: GitHubStatus = {
@@ -196,9 +204,9 @@ const HTML_BODY = [
   "The banner is drawn with `<img src=…>` in the old template, which this removes.",
 ].join("\n");
 
-/** What the moved scenes (`preview.ts`'s `overview-pr-moved-*`) show under the moved line: the
- * checks passing on the newest commit and the reader still asked, so the moved line is read
- * beside the checks line that also names the newest commit. */
+/** What the moved scenes (`preview.ts`'s `overview-pr-moved-*`) show under the moved callout: the
+ * checks passing on the newest commit and the reader still asked, so the callout is read
+ * beside the checks item, whose tooltip names the newest commit. */
 export function movedSceneActivity(): GitHubPullRequestActivity {
   return everything({
     reviews: [],
@@ -212,11 +220,13 @@ export function movedSceneActivity(): GitHubPullRequestActivity {
 /** The scenes, by preview state name. */
 export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
   "overview-pr-activity-passing": {
+    // The agent's title is GitHub's, so the name line draws the name alone.
     status: AS_GH,
     activity: everything(),
     reviewedHead: ACTIVITY_HEAD,
     body: SHORT_BODY,
     descriptionOpen: false,
+    title: ACTIVITY_TITLE,
   },
   "overview-pr-activity-failing": {
     status: AS_GH,

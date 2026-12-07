@@ -4,17 +4,18 @@ import type { Loadable } from "../stores/pull-request-facts";
 import type { GitHubReader } from "./github-connection";
 import { GITHUB_SETTINGS_PLACE, githubUncheckedReason } from "./github-failure-message";
 
-// What the overview's identity block draws from GitHub's answer about the pull request
+// What the overview's pull request block draws from GitHub's answer about the pull request
 // (`components/PullRequestIdentity.tsx`), decided here so every state has a test:
 //
-//   - nothing yet — not asked, on its way, or a review with no answer to wait for: the block is
-//     the artifact's alone, the name and the link. No skeleton, no "Loading…".
-//   - loaded: GitHub's title after the name, and the facts line under it.
+//   - nothing yet — not asked, or on its way: the name alone, the facts line's row held empty so
+//     the title does not jump when the answer lands. No skeleton, no "Loading…".
+//   - loaded: the facts line under the name, and GitHub's title after the name when it differs
+//     from the agent's.
 //   - hidden: GitHub answered `notFound`, which is what a private repository looks like to
 //     whoever asked. The line under the name says so, naming who asked — Reviewer without a
 //     sign-in, the reader's `gh`, or their token — and what would let it see.
 //   - unchecked: any other failure (a spent limit, no network). Nothing is drawn under the name;
-//     the link's tooltip says GitHub was not asked just now, and why.
+//     the name's tooltip says GitHub was not asked just now, and why.
 
 export type IdentityFacts =
   | { kind: "nothing" }
