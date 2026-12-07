@@ -19,7 +19,8 @@ import { GRAPHQL } from "../graphql-documents";
 // over it with no `default:`, and the test compares its answer for every shape to a literal. The
 // app can produce these command lines and no others.
 //
-// **What each shape refuses, and why** (`research-gh-cli.md`, "Traps"):
+// **What each shape refuses, and why.** Each is a trap read in gh's own source (`cli/cli` at
+// v2.106.1, `go-gh` at v2.17.1), where it is how the code behaves, not a documented promise:
 //
 //   - Only `api`, `auth status` and `--version`: no other subcommand can be built.
 //   - `--hostname github.com` on every call: without it a reader signed in to one Enterprise
@@ -43,6 +44,11 @@ import { GRAPHQL } from "../graphql-documents";
 // ending `\r\n`, then a blank `\r\n`, then the body — to stdout, for every status, because `gh
 // api` exits 1 for any status above 299 (a 304 and a GraphQL answer with `errors` included) and
 // the exit code says nothing else. `createIncludeParser` reads that head as the bytes arrive.
+//
+// **Not yet run against a real gh.** These command lines, that `--include` layout and those exit
+// codes were written from gh's source and have run only against `gh-stand-in.mjs`, which answers
+// the way that source says gh would; the development machine has no gh, by its owner's choice.
+// The first run against a real gh is the check none of this has had.
 
 /** A gh release, as `gh --version` names it. */
 export type GhVersion = { major: number; minor: number; patch: number };

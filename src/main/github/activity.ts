@@ -40,8 +40,9 @@ import { GRAPHQL } from "./graphql-documents";
 // declining to say, which is a null part.
 //
 // **Built from the published schema.** No live answer was available when this was written; the
-// field names, the enums and what is nullable are those of `schema.docs.graphql` (2026-12-07),
-// and the fixtures in `fixtures.ts` are built from the same file. An enum value GitHub adds later
+// field names, the enums and what is nullable are those of GitHub's published schema
+// (`schema.docs.graphql` from docs.github.com, read 2026-12-07), and the fixtures in `fixtures.ts`
+// are built from the same schema. An enum value GitHub adds later
 // drops the one item that carries it, not the part.
 
 /** How long an answer is reused, and why: `rest.ts`'s `PULL_REQUEST_MEMO_MS` — one errand, not
