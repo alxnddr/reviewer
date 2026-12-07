@@ -12,10 +12,12 @@ import {
 } from "./github-links";
 
 // Taking the reader to the pull request on github.com: the pull request itself (`G`, the File
-// menu, the overview's button, the rail's), a file or a comment's lines in its Files view
-// (`⇧G`, a file header's control, a card's), and a comment the reader posted (the card's Pending
-// and Submitted marks). No API and no credential: the reader's browser is
-// already signed in, and a link is all it needs.
+// menu, the rail's bar, Review Pull Request…'s name and rows; the overview's pull request name is
+// a plain link to the same address), a file or a comment's lines in its Files view (`⇧G`, a file
+// header's control, a card's), its Files tab (Finish on GitHub, on the overview's pending line and
+// in the Post to GitHub sheet), and a comment the reader posted (the card's Pending and Submitted
+// marks). No API and no credential: the reader's browser is already signed in, and a link is all
+// it needs.
 //
 // Every one of these leaves through `window.open`, which main never lets create a window: it
 // hands the URL to `main/external-links.ts`, the https-only door every link in the app takes
