@@ -1,4 +1,11 @@
-import { useEffect, useState, type FormEvent, type ReactElement, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import {
   Check,
@@ -307,8 +314,18 @@ function PrepareSection(): ReactElement | null {
   const close = usePullRequestStore((state) => state.close);
   const recents = useRecentReviewsStore((state) => state.reviews);
   const { copied, confirm } = useCopyFeedback();
-  // Whether the automatic copy landed, so the line under the prompt says so only when it did.
+  // Whether the automatic copy landed, so the line over the prompt says so only when it did.
   const [onClipboard, setOnClipboard] = useState(false);
+  const nextRow = useRef<HTMLDivElement>(null);
+  // The worktree lands at the foot of a body that scrolls, under everything the reader filled in
+  // to get there; at a small window, or with a long checkout path, the row they need next — the
+  // copy, the link, the clipboard sentence — would sit under the dialog's edge. It is brought into
+  // view once, when it appears.
+  useEffect(() => {
+    if (prepared !== null) {
+      nextRow.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [prepared]);
 
   if (target === null || checkout.kind !== "found") {
     return null;
@@ -416,11 +433,9 @@ function PrepareSection(): ReactElement | null {
               <span className="font-mono text-[13px]">{prepared.result.head.slice(0, 12)}</span>.
             </span>
           </p>
-          {/* Ligatures off for the reason the Settings field gives (`TextControl`). */}
-          <p className="font-mono text-[13px] leading-5 break-words whitespace-pre-wrap text-foreground [font-variant-ligatures:none] select-text">
-            {prepared.prompt}
-          </p>
-          <div className="flex items-center gap-2">
+          {/* The row over the prompt, not under it: the prompt is long and already on the
+              clipboard, so it is what may run past the dialog's edge, never the row. */}
+          <div ref={nextRow} className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => copy(prepared.prompt)}>
               {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
               {copied ? "Copied" : "Copy prompt"}
@@ -435,6 +450,10 @@ function PrepareSection(): ReactElement | null {
               </span>
             )}
           </div>
+          {/* Ligatures off for the reason the Settings field gives (`TextControl`). */}
+          <p className="font-mono text-[13px] leading-5 break-words whitespace-pre-wrap text-foreground [font-variant-ligatures:none] select-text">
+            {prepared.prompt}
+          </p>
         </div>
       )}
     </section>
