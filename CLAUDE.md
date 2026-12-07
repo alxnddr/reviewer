@@ -176,29 +176,50 @@ a query named in the test's `READ_ONLY_DOCUMENTS` — `PENDING_REVIEW`, `COMMENT
 TypeScript AST: no submit mutation, `event` key or event value anywhere in non-test files under
 `src/main/`, `src/preload/` or `src/shared/`; outside `client.ts` no request body and no other way
 onto the network; outside `graphql-documents.ts` no string containing `mutation`; each mutation's
-input keys whitelisted. Its fifth rule holds the `gh` path, where the claim is about command lines:
-the app can hand `gh` the four argv shapes `gh/call.ts`'s `ghArgv` writes for a `GhCall` —
-`--version`, one `auth status --json hosts`, a `GET` of an `ApiPath` after `--`, and one `POST` to
-`graphql` whose body comes in on stdin and must hold one of the documents above (`ghCallFor`) —
-and no others. `ghArgv` is a value-returning switch with no `default:`, compared to a literal per
-kind; `child_process` is imported, for more than its types, only by the five files that spawn a
-fixed binary (`git/runner.ts`, `cli-install.ts`, `shared/node/ssh-host.ts`, `gh/gh.ts`,
-`gh/shell-env.ts`); `gh`'s flags are string literals only in `gh/call.ts`; and nothing under
+input keys whitelisted. Both senders also check the document at runtime (`isGraphqlDocument`),
+because a value typed `any` satisfies any type. Its fourth rule keeps the types and the scan from
+being walked round: under `src/main/github/` no type assertion or type predicate but the three it
+names; nowhere a value asserted to `GraphqlDocument`, `GhCall`, `never` or `any`; every `import()`
+and `require()` takes a string literal, and `createRequire`, `process.binding`,
+`getBuiltinModule`, `dlopen`, `eval`, `new Function`, `vm`, `worker_threads`, `cluster` and
+`utilityProcess` are not used; no write to `process.env`; and none of git's spellings of "run this
+program" (an alias, `core.sshCommand`, `--upload-pack`, `ext::`, a credential helper,
+`GIT_CONFIG_PARAMETERS` and kin), nor a `-c` outside `git/ops.ts` and `shared/node/git-diff.ts`.
+Its fifth rule holds the `gh` path, where the claim is about command lines: the app can hand `gh`
+the four argv shapes `gh/call.ts`'s `ghArgv` writes for a `GhCall` — `--version`, one `auth status
+--json hosts`, a `GET` of an `ApiPath` after `--`, and one `POST` to `graphql` whose body comes in
+on stdin — and no other bytes. The compiler holds most of it: a `GhCall` carries a brand only
+`call.ts` can mint (`GH_VERSION`, `GH_AUTH_STATUS`, `ghCallFor`, which admits a POST only of one of
+the documents above); a GraphQL call carries its document and variables, and only `ghStdin` writes
+what gh reads; and the runner is not on the `Gh` object — only `Gh.transport` is, which takes what
+`client.ts` sends. The test holds the rest: `ghArgv` compared to a literal per kind; `gh/gh.ts`'s
+one spawn passes `[...ghArgv(call)]`; the modules that could run another program are imported, for
+more than their types, only where its `RESTRICTED_MODULES` says (`git/process-runner.ts`, the
+engine that takes a binary, only by `git/runner.ts`, which runs `git` and takes no binary;
+`createGh` only by the test fixture, and `index.ts` only `createReaderGh`; `gh/shell-env.ts` only
+by `gh/gh.ts`); `child_process` is imported, for more than its types, only by the six files that
+spawn a fixed binary (`git/process-runner.ts`, `cli-install.ts`, `pull-request/ssh.ts`,
+`shared/node/ssh-host.ts`, `gh/gh.ts`, `gh/shell-env.ts`); `gh`'s flags are string literals only
+in `gh/call.ts`; and nothing under
 `src/` names `gh auth token`, `--show-token`, `--with-token`, `hosts.yml`, `oauth_token`, a token
 variable (`GH_TOKEN`, `GITHUB_TOKEN` and the two Enterprise ones), or a `gh api` flag that has gh
 build a body or a request of its own (`--field`, `--raw-field`, `--paginate`, `--slurp`, `--jq`,
-`--template`, `--cache`, `--preview`). That holds what the app's source can ask, not what `gh`
-does with a request. `cli/no-github-credentials.test.ts` holds the other side, so nothing an agent
-can make `rvw` do talks to GitHub: nothing under `cli/`, nor anything in the shipped `dist/rvw.js`,
-names `api.github.com` or reads `GITHUB_TOKEN` / `GH_TOKEN`; every process `rvw` can start is
-named, read off the TypeScript AST of every module in its import graph from `cli/index.ts`, and is
-`git`, `/usr/bin/ssh` or `/usr/bin/open` (a literal program, an argv, no shell, no `exec`, no
-options it cannot read); and the bundle names no `gh auth token`, `hosts.yml`, `"gh"` or path
-ending `/gh`, `gh <subcommand>` command line, `graphql`, or module under `src/main/`, and mentions
+`--template`, `--cache`, `--preview`). Each rule has a planted sample it must refuse, the ones a
+review found its way round among them, and the ones the compiler refuses are type-checked there
+and must fail to compile. That holds what the app's source can ask, not what `gh` or git does with
+it: a source that wrote a script or a git configuration to disk and had git run it is outside a
+scan of string literals, and that residue is stated in the test's header.
+`cli/no-github-credentials.test.ts` holds the other side, so nothing an agent can make `rvw` do
+talks to GitHub: nothing under `cli/`, nor anything in the shipped `dist/rvw.js`, names
+`api.github.com` or reads `GITHUB_TOKEN` / `GH_TOKEN`; every process `rvw` can start is named,
+read off the TypeScript AST of every module in its import graph from `cli/index.ts`, and is `git`,
+`/usr/bin/ssh` or `/usr/bin/open` (a literal program, an argv, no shell, no `exec`, no options it
+cannot read); and the bundle names no `gh auth token`, `hosts.yml`, `"gh"` or path ending `/gh`,
+`gh <subcommand>` command line, `graphql`, or module under `src/main/`, and mentions
 `child_process` no more often than the graph imports it. What it does not hold is the arguments:
 `git` and ssh can be told to run another program, which only a `gh` the bundle names would give
-away. Never add a fourth mutation, or a fifth `GhCall` kind, without reading `never-submit.test.ts`'s
-header, nor a spawn to `rvw` without reading this one's.
+away. Never add a fourth mutation, or a fifth `GhCall` kind, without reading
+`never-submit.test.ts`'s header, nor a spawn to `rvw` without reading this one's.
 
 ## The renderer
 
@@ -259,8 +280,12 @@ Other renderer-wide rules:
   `select`, `number`, `font`, `boolean` (`useGh`, on by default, among them), a multi-line `text`
   (the PR prompt template and the re-review one, `pullRequestReReviewPrompt`, which adds `{since}`
   for the commit the last review read; each with its placeholders and the schema's own
-  `maxLength`) and a one-line `line` held to a format by its `accept` (the GitHub username, and
-  `ghPath`, an absolute path or empty for "find it"). The GitHub tab carries two blocks that are
+  `maxLength`), a one-line `line` held to a format by its `accept` (the GitHub username), and one
+  row that is not a setting, `ghLocation` ("Where gh is"): main runs that file, so main keeps it
+  (`main/github/gh/chosen-gh.ts`, a key of main's own in `settings.json` that `settings:set` does
+  not accept), chosen only in main's own open dialog (`github:choose-gh`, which carries no path) or
+  forgotten (`github:reset-gh`), and the row shows what `github:status`'s `chosenGh` says. The
+  GitHub tab carries two blocks that are
   **not settings** (`components/settings/GitHubConnection.tsx`): over the rows, how Reviewer
   reaches GitHub now, in one sentence with the one action that changes it (`lib/github-connection.ts`
   words every state; the only command it shows is one the reader types, never one the app runs for
@@ -365,7 +390,9 @@ Other renderer-wide rules:
 - `main/ipc-registry.ts` is the only place an IPC payload is trusted: the sender frame is checked
   first, then the request is parsed, then the response is parsed. A registration site passes no
   schema — the pair is looked up by channel — so it cannot pass the wrong one.
-- git is spawned directly: `git/runner.ts` is argv-only (never a shell), with an explicit output
+- git is spawned directly: `git/runner.ts` runs `git` and nothing else (the engine,
+  `git/process-runner.ts`, takes a binary, and only the runner may import it), argv-only (never a
+  shell), with an explicit output
   cap that fails as a typed `outputOverflow`, a timeout, and child tracking so quit can kill
   in-flight processes. An operation that reaches a remote runs `detached`, so a timeout, a Cancel
   (its `AbortSignal`) or quit signals git's whole process group and the ssh or `git-remote-https`
@@ -381,11 +408,14 @@ Other renderer-wide rules:
   (`flow.ts`'s header says what each step writes; `flow.test.ts` proves it). A checkout is found by
   a remote that names the pull request's repository in any spelling `parseGitHubRemote` reads. An
   ssh remote whose host is an alias (`git@github.com-work:o/r.git`, a second account's key) is
-  matched by asking ssh where the alias goes: `shared/node/ssh-host.ts` runs `/usr/bin/ssh -G --
+  matched by asking ssh where the alias goes: `shared/node/ssh-host.ts` asks `/usr/bin/ssh -G --
   <host>` (argv only, connects nowhere, the host held to a letter-or-digit-first charset, a short
-  timeout, output capped, stdin closed) and reads its last `hostname` line, once per alias per
-  process; any failure leaves the alias not GitHub. `rvw emit --pr <number>` asks the same way,
-  which is why it sits in the node half of shared. A review whose repository is one of the flow's
+  timeout, output capped, stdin closed) and reads its last `hostname` line, keeping an answer once
+  per alias per process and a failure not at all; a failure leaves the alias not GitHub this time.
+  The runner takes a host, never an argv, because ssh handed free flags runs commands. Main's is
+  `pull-request/ssh.ts` (asynchronous, its own process group, tracked, killed on timeout by the
+  grace rule and at quit); `rvw emit --pr <number>` asks the same way through the CLI's, which is
+  why the resolver sits in the node half of shared. A review whose repository is one of the flow's
   worktrees is of that worktree's pull request even when the artifact names none
   (`worktreePullRequest`, passed into `shared/review.ts`'s `reviewOriginFor`); an authored `pr`
   wins. One fetch, run with
@@ -427,16 +457,22 @@ Other renderer-wide rules:
   gets JavaScript to run as Reviewer. It leaves that closure only as a `bearer` function the client
   calls; IPC answers describe a token, never carry one. `posting.ts` posts pending comments —
   every read first, then the writes — and `exposure.ts` refuses tokens, and posting whatever the
-  credential, for a packaged run started with a debugging, logging or proxy switch; reads through
-  `gh` still run there, because `gh`'s token is never in this process for a switch to expose.
+  credential, for a packaged run started with a debugging, logging or proxy switch; `gh` is not run
+  there at all, reads included (its status reads `off`), because a door into the window drives
+  everything a signed-in `gh` can do.
 - `main/github/gh/` is the reader's `gh`, and its token never comes here: Reviewer has `gh` make
   each request and reads the answer. `call.ts` is every command line the app can hand it (`GhCall`,
   `ghArgv`) and the reader of `--include` output; `gh.ts` detects and runs it; `env.ts` builds its
   environment; `shell-env.ts` finds it. Detection runs on the first GitHub need and is kept until
-  Settings' Check again (`github:check-gh`), a change to `useGh` or `ghPath`, a 401, or `gh`'s
-  exit 4 (no sign-in): `useGh` off is `off`; the binary is the `ghPath` setting when one is set, and
-  then only it, else the reader's login shell's `command -v gh` (`$SHELL -ilc` with a constant
-  script, five seconds, stdin closed, its process group killed after), else a fixed list of install
+  Settings' Check again (`github:check-gh`), a change to `useGh`, a gh chosen or reset, or a run
+  that finds the binary gone; a detection a later one replaced never becomes the kept one. The
+  sign-in alone is read again (one `auth status`) after a 401, after `gh`'s exit 4 (no sign-in),
+  and on an ask once it is `REVERIFY_MS` old, which the window's focus refresh makes while gh is
+  ready, so a `gh auth switch` reaches the status. `useGh` off is `off`; the binary is the chosen gh
+  when one is set and still passes `chosen-gh.ts`'s checks, and then only it, else the reader's
+  login shell's `command -v gh` (`$SHELL -ilc` with a constant script, five seconds, stdin closed,
+  in its own process group, tracked, killed at quit and after a timeout by the grace rule), else a
+  fixed list of install
   paths, else `missing`; `gh --version` must be at least `GH_MIN_VERSION`, 2.81.0, the first with
   `auth status --json hosts`, a machine-readable answer that never holds a token (else `tooOld`);
   then that answer's `state` decides, never the exit code, which is 0 whatever the sign-in's state.

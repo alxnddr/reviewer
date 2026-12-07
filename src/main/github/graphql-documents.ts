@@ -1,4 +1,4 @@
-// Every GraphQL document the app sends to GitHub, and nothing else (`next-features.md`, C3/C4).
+// Every GraphQL document the app sends to GitHub, and nothing else.
 //
 // They live alone in this file so that what the app can ask GitHub to *do* is one short list a
 // person — or a test — can read whole. `never-submit.test.ts` reads this file and holds it to
@@ -198,3 +198,13 @@ export const GRAPHQL = {
 
 /** A document the app may send: one of the constants above, and no other string. */
 export type GraphqlDocument = (typeof GRAPHQL)[keyof typeof GRAPHQL];
+
+const DOCUMENTS: ReadonlySet<string> = new Set(Object.values(GRAPHQL));
+
+/** Whether `text` is one of the constants above, checked at runtime: the type alone does not hold
+ * against a value typed `any` (a `JSON.parse` result passes as a `GraphqlDocument`), so both
+ * senders — `client.ts`'s `graphql` and the gh path's `ghCallFor` — ask this before a document
+ * leaves. The one type predicate `never-submit.test.ts` allows under `src/main/github/`. */
+export function isGraphqlDocument(text: string): text is GraphqlDocument {
+  return DOCUMENTS.has(text);
+}

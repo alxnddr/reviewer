@@ -35,25 +35,40 @@ describe("hostnameIn", () => {
 });
 
 describe("createSshHostResolver", () => {
-  it("asks each alias once, as written, keeps failures, and leaves unanswered aliases out", async () => {
-    const asked: (readonly string[])[] = [];
-    const run: SshRun = (argv) => {
-      asked.push(argv);
-      return Promise.resolve(argv[2] === "github.com-work" ? CONFIG : null);
+  it("asks each alias once, as written, keeps answers, and leaves unanswered aliases out", async () => {
+    const asked: string[] = [];
+    const run: SshRun = (host) => {
+      asked.push(host);
+      return Promise.resolve(host === "github.com-work" ? CONFIG : "user git\n");
     };
     const resolve = createSshHostResolver(run);
-    expect(await resolve(["GitHub.com-Work", "broken", "github.com-work"])).toEqual(
+    expect(await resolve(["GitHub.com-Work", "nohost", "github.com-work"])).toEqual(
       new Map([["github.com-work", "github.com"]]),
     );
-    expect(await resolve(["github.com-work", "broken", "-bad"])).toEqual(
+    expect(await resolve(["github.com-work", "nohost", "-bad"])).toEqual(
       new Map([["github.com-work", "github.com"]]),
     );
     // `GitHub.com-Work` is asked about as written, and ssh's case-sensitive `Host` match has no
     // block for it here; `github.com-work` is a different question.
-    expect(asked).toEqual([
-      ["-G", "--", "GitHub.com-Work"],
-      ["-G", "--", "broken"],
-      ["-G", "--", "github.com-work"],
-    ]);
+    expect(asked).toEqual(["GitHub.com-Work", "nohost", "github.com-work"]);
+  });
+
+  it("asks again after a run that failed — a timeout is not an answer", async () => {
+    let failing = true;
+    const asked: string[] = [];
+    const run: SshRun = (host) => {
+      asked.push(host);
+      return Promise.resolve(failing ? null : CONFIG);
+    };
+    const resolve = createSshHostResolver(run);
+    expect(await resolve(["github.com-work"])).toEqual(new Map());
+    failing = false;
+    expect(await resolve(["github.com-work"])).toEqual(
+      new Map([["github.com-work", "github.com"]]),
+    );
+    expect(await resolve(["github.com-work"])).toEqual(
+      new Map([["github.com-work", "github.com"]]),
+    );
+    expect(asked).toEqual(["github.com-work", "github.com-work"]);
   });
 });

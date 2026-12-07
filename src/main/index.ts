@@ -6,12 +6,13 @@ import { IpcEvent } from "../shared/ipc";
 import { crashLogPath, installCrashHandlers } from "./crash";
 import { createGitRunner } from "./git/runner";
 import { createGitHubClient } from "./github/client";
+import { chosenGhNow, type ChosenGhStore } from "./github/gh/chosen-gh";
 import { createReaderGh } from "./github/gh/gh";
-import { ghTransport } from "./github/gh/transport";
 import { netTransport } from "./github/net-transport";
 import { registerIpcHandlers } from "./ipc";
 import { installApplicationMenu, syncPullRequestMenuItem } from "./menu";
 import { pullRequestDeps } from "./pull-request/handlers";
+import { createSshRunner } from "./pull-request/ssh";
 import { reviewOpenFromArgv } from "./review/guard";
 import { importReviewSessionFromArg, type ReviewOpenDeps } from "./review/handlers";
 import { createReviewOpenQueue } from "./review/open-queue";
@@ -21,6 +22,7 @@ import { repinReviewSessions } from "./review/source";
 import { createSessionStore } from "./sessions";
 import { flushSessionsThenTerminateGit } from "./shutdown";
 import { applyPersistedTheme } from "./theme";
+import { readChosenGhPath, writeChosenGhPath } from "./settings";
 import { getUserSettings } from "./user-settings";
 import { resolveSettings } from "../shared/settings";
 import { createMainWindow, whenPageLoaded } from "./window";
@@ -48,10 +50,15 @@ if (app.requestSingleInstanceLock()) {
   // at module scope.
   const progressStore = createProgressStore(join(app.getPath("userData"), "progress"));
   // The reader's `gh`, found and asked lazily — nothing runs until a GitHub call or the status
-  // wants it (`main/github/gh/gh.ts`). Run from userData, which is no repository.
+  // wants it (`main/github/gh/gh.ts`). Run from userData, which is no repository. The gh the
+  // reader picked is main's own key, checked again at each detection (`gh/chosen-gh.ts`).
+  // `ssh -G`, for Review Pull Request…'s locate of a checkout cloned through an ssh alias.
+  const ssh = createSshRunner(process.env);
+  const chosenGh: ChosenGhStore = { read: readChosenGhPath, write: writeChosenGhPath };
   const gh = createReaderGh({
     cwd: app.getPath("userData"),
-    settings: () => resolveSettings(getUserSettings(), { systemDark: false }),
+    useGh: () => resolveSettings(getUserSettings(), { systemDark: false }).useGh,
+    chosenGh: () => chosenGhNow(chosenGh, app.getPath("userData")),
   });
   const reviewDeps: ReviewOpenDeps = {
     runner: gitRunner,
@@ -136,10 +143,12 @@ if (app.requestSingleInstanceLock()) {
   });
 
   // Graceful shutdown: the pending session write lands before git children are
-  // torn down; then any gh still running goes too.
+  // torn down; then every other child main started goes too — any gh still running and the
+  // login shell detection may be asking, and any `ssh -G`.
   app.on("will-quit", () => {
     flushSessionsThenTerminateGit(sessionStore, gitRunner);
     gh.terminateAll();
+    ssh.terminateAll();
   });
 
   void app.whenReady().then(() => {
@@ -169,14 +178,16 @@ if (app.requestSingleInstanceLock()) {
     // `main/github/net-transport.ts`), not Node's `fetch`, so it honours the system proxy and
     // trust store — `main/github/client.ts` says why that matters, and `net-transport.ts` why it
     // is not `net.fetch`. Created after `ready`, which `net` requires. A call made as the
-    // reader's `gh` sign-in goes by `gh api` instead (`main/github/gh/transport.ts`).
-    registerIpcHandlers(reviewDeps, sessionsRepinned, pullRequestDeps(reviewDeps), {
+    // reader's `gh` sign-in goes by `gh api` instead (`main/github/gh/transport.ts`, reached only
+    // as `gh.transport`).
+    registerIpcHandlers(reviewDeps, sessionsRepinned, pullRequestDeps(reviewDeps, ssh.run), {
       client: createGitHubClient({
         transport: netTransport((options) => net.request(options)),
-        gh: ghTransport(gh),
+        gh: gh.transport,
         userAgent: `Reviewer/${app.getVersion()}`,
       }),
       gh,
+      chosenGh,
     });
 
     // A first-instance launch-by-file (`reviewer x.reviewer.json` cold start)

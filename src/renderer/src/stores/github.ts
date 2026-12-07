@@ -1,5 +1,9 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
-import type { GitHubSetTokenResponse, GitHubStatus } from "../../../shared/github-posting";
+import type {
+  GhChoiceRefusal,
+  GitHubSetTokenResponse,
+  GitHubStatus,
+} from "../../../shared/github-posting";
 
 // How Reviewer reaches GitHub, as the renderer knows it (`GitHubStatus`): the tokens main holds,
 // described, never held; the reader's `gh`, as main last found it; and whether this run is one
@@ -12,10 +16,12 @@ import type { GitHubSetTokenResponse, GitHubStatus } from "../../../shared/githu
 //
 // **gh is detected, not polled.** Main finds the reader's `gh` once, on the first ask, and again
 // only when asked to (`checkGh`: Settings' Check again, and a change to how gh is found —
-// `lib/github-recheck.ts`) — detection asks the reader's login shell and can take seconds, so
-// the status is null until then and Settings draws a placeholder. A check asked for while one
-// runs is not dropped: it runs once that one ends, and every ask made meanwhile shares it,
-// because the setting it was asked for may have changed after the running one started.
+// `lib/github-recheck.ts`; `chooseGh` and `resetGh`, the "Where gh is" row) — detection asks the
+// reader's login shell and can take seconds, so the status is null until then and Settings draws
+// a placeholder. A check asked for while one runs is not dropped: it runs once that one ends, and
+// every ask made meanwhile shares it, because the setting it was asked for may have changed after
+// the running one started. Main reads gh's sign-in again on an ask once its answer is five
+// minutes old, which is how a `gh auth switch` reaches `load` (`App.tsx` asks on focus).
 //
 // **The token passes through, never stays.** `setToken` hands the pasted text straight to the
 // bridge and keeps nothing; what it keeps is main's answer, which has no field for a token. The
@@ -27,8 +33,10 @@ import type { GitHubSetTokenResponse, GitHubStatus } from "../../../shared/githu
 type GitHubState = {
   /** What main holds, or null until it has answered. */
   status: GitHubStatus | null;
-  /** Ask main again — at launch, and whenever Settings opens. */
-  load: () => Promise<void>;
+  /** Ask main again — at launch, whenever Settings opens, and on focus while gh is signed in.
+   * Answers whether gh is now signed in as someone else than before, when what was asked as the
+   * old login is worth asking again. */
+  load: () => Promise<boolean>;
   /** True while main is finding the reader's `gh` again (`checkGh`). */
   checking: boolean;
   /** Have main find the reader's `gh` from scratch, then keep its answer. Answers whether `gh`
@@ -40,7 +48,22 @@ type GitHubState = {
   setToken: (token: string, owner: string | undefined) => Promise<GitHubSetTokenResponse>;
   /** Forget one token: the one for `owner`, or the classic one (null). */
   forget: (owner: string | null) => Promise<void>;
+  /** Have main show its open dialog for the reader to pick their gh. Answers why the file was
+   * refused, or null; and whether gh went from not ready to ready. */
+  chooseGh: () => Promise<{ refused: GhChoiceRefusal | null; nowReady: boolean }>;
+  /** Have main forget the picked gh and find one again. Answers whether gh went to ready. */
+  resetGh: () => Promise<boolean>;
 };
+
+/** Whether gh is ready in `after` and was not in `before`. */
+function becameReady(before: GitHubStatus | null, after: GitHubStatus): boolean {
+  return before?.gh.kind !== "ready" && after.gh.kind === "ready";
+}
+
+/** gh's login in `status`, when it is signed in. */
+function ghLogin(status: GitHubStatus | null): string | null {
+  return status?.gh.kind === "ready" ? status.gh.login : null;
+}
 
 export type GitHubStore = UseBoundStore<StoreApi<GitHubState>>;
 
@@ -72,12 +95,17 @@ export function createGitHubStore(): GitHubStore {
       load: async () => {
         const bridge = window.reviewer;
         if (!bridge) {
-          return;
+          return false;
         }
         try {
-          set({ status: await bridge.getGitHubStatus() });
+          const before = ghLogin(get().status);
+          const status = await bridge.getGitHubStatus();
+          set({ status });
+          const after = ghLogin(status);
+          return before !== null && after !== null && before.toLowerCase() !== after.toLowerCase();
         } catch (error) {
           console.error("Reading the GitHub token status failed:", error);
+          return false;
         }
       },
 
@@ -113,6 +141,41 @@ export function createGitHubStore(): GitHubStore {
         }
         await get().load();
         return answer;
+      },
+
+      chooseGh: async () => {
+        const bridge = window.reviewer;
+        if (!bridge) {
+          return { refused: null, nowReady: false };
+        }
+        const before = get().status;
+        try {
+          const answer = await bridge.chooseGitHubGh();
+          set({ status: answer.status });
+          return {
+            refused: answer.ok ? null : answer.refused,
+            nowReady: becameReady(before, answer.status),
+          };
+        } catch (error) {
+          console.error("Choosing gh failed:", error);
+          return { refused: null, nowReady: false };
+        }
+      },
+
+      resetGh: async () => {
+        const bridge = window.reviewer;
+        if (!bridge) {
+          return false;
+        }
+        const before = get().status;
+        try {
+          const status = await bridge.resetGitHubGh();
+          set({ status });
+          return becameReady(before, status);
+        } catch (error) {
+          console.error("Resetting gh failed:", error);
+          return false;
+        }
       },
 
       forget: async (owner) => {

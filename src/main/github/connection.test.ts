@@ -18,21 +18,20 @@ function fakeGh(initial: GhState) {
     state: vi.fn(() => Promise.resolve(current)),
     recheck: vi.fn(() => Promise.resolve(current)),
     forget: vi.fn(),
-    run: vi.fn(),
-    terminateAll: vi.fn(),
-  } satisfies Gh;
+  } satisfies Pick<Gh, "state" | "recheck" | "forget">;
   return { gh, set: (next: GhState) => (current = next) };
 }
 
-function connectionWith(state: GhState, settings?: { useGh: boolean; ghPath: string }) {
+function connectionWith(state: GhState, exposedBy: readonly string[] = []) {
   const vault = createCredentialVault();
   const { gh, set } = fakeGh(state);
-  const live = { useGh: true, ghPath: "", ...settings };
+  const live = { useGh: true, chosenGh: null as string | null };
   const connection = createGitHubConnection({
     vault,
     gh,
-    settings: () => live,
-    exposedBy: () => [],
+    useGh: () => live.useGh,
+    chosenGh: () => live.chosenGh,
+    exposedBy: () => exposedBy,
   });
   return { connection, vault, gh, set, live };
 }
@@ -63,7 +62,7 @@ describe("authFor", () => {
     });
   });
 
-  it("drops gh's kept state when the settings that decide it change", async () => {
+  it("drops gh's kept state when the setting that decides it changes", async () => {
     const { connection, gh, live } = connectionWith(READY);
     await connection.authFor("octocat");
     await connection.authFor("octocat");
@@ -71,9 +70,21 @@ describe("authFor", () => {
     live.useGh = false;
     await connection.authFor("octocat");
     expect(gh.forget).toHaveBeenCalledTimes(1);
-    live.ghPath = "/opt/homebrew/bin/gh";
+    live.useGh = true;
     await connection.authFor("octocat");
     expect(gh.forget).toHaveBeenCalledTimes(2);
+  });
+
+  it("never asks gh on an exposed run, for a read or the inbox, and says gh is off", async () => {
+    const { connection, gh, vault } = connectionWith(READY, ["remote-debugging-port"]);
+    expect(await connection.authFor("octocat")).toBeNull();
+    expect(await connection.inboxAsk("someone")).toEqual({ kind: "login", login: "someone" });
+    vault.add(token(null));
+    expect(await connection.authFor("octocat")).toMatchObject({ kind: "token", scope: "*" });
+    expect((await connection.status()).gh).toEqual({ kind: "off" });
+    expect((await connection.recheck()).gh).toEqual({ kind: "off" });
+    expect(gh.state).not.toHaveBeenCalled();
+    expect(gh.recheck).not.toHaveBeenCalled();
   });
 });
 

@@ -1,6 +1,6 @@
 import type * as z from "zod";
 import type { GitHubFailure, GitHubResult } from "../../shared/github-ipc";
-import type { GraphqlDocument } from "./graphql-documents";
+import { isGraphqlDocument, type GraphqlDocument } from "./graphql-documents";
 
 // The one way anything in this app reaches GitHub over HTTP. Every request main makes to GitHub
 // — the inbox search and the pull request reads (`rest.ts`, GETs, as `GitHubCall`s) and Layer C's
@@ -690,14 +690,17 @@ export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
         ? Promise.resolve(fail({ code: "badResponse", status: null }))
         : text(getOnly(call)),
     graphql: (auth, document, variables) =>
-      text({
-        path: GRAPHQL_PATH,
-        media: "json",
-        auth,
-        resource: "graphql",
-        maxBytes: GRAPHQL_MAX_BYTES,
-        graphql: { document, variables },
-      }),
+      // The type holds against every string but one typed `any`; this holds against that too.
+      isGraphqlDocument(document)
+        ? text({
+            path: GRAPHQL_PATH,
+            media: "json",
+            auth,
+            resource: "graphql",
+            maxBytes: GRAPHQL_MAX_BYTES,
+            graphql: { document, variables },
+          })
+        : Promise.resolve(fail({ code: "unexpected" })),
     sendWithHeaders: async (call, names) => {
       if (graphqlPath(call.path)) {
         return fail({ code: "badResponse", status: null });

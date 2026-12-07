@@ -63,7 +63,8 @@ import {
 // scenario passed or was skipped (`ssh-alias`, on a machine it cannot run on), 1 when one did not,
 // 2 when the driver itself could not start.
 //
-//   no-gh       no gh anywhere and `ghPath` empty: what Settings ▸ GitHub's connection sentence
+//   no-gh       no gh anywhere and `ghPath` empty (main's own key in settings.json, written
+//               before launch the way a 0.6.0 file holds it; the window cannot set it): what Settings ▸ GitHub's connection sentence
 //               says (read by its id; missing fails), and what `github:status` answers
 //               (`gh: missing`).
 //   gh-ready    `ghPath` names a stand-in gh signed in as `octocat`: the status reads ready with

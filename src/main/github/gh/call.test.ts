@@ -6,6 +6,7 @@ import {
   ApiPath,
   createIncludeParser,
   ghCallFor,
+  ghStdin,
   parseGhVersion,
   versionAtLeast,
   type GhCallResult,
@@ -117,12 +118,14 @@ describe("ghCallFor, on what client.ts sends", () => {
     expect(callsFor(sent)).toEqual([
       {
         ok: true,
-        call: {
-          kind: "graphql",
-          body: JSON.stringify({ query: GRAPHQL.COMMENT_STATE, variables: { id: "PRRC_1" } }),
-        },
+        call: { kind: "graphql", document: GRAPHQL.COMMENT_STATE, variables: { id: "PRRC_1" } },
       },
     ]);
+    // What gh reads on stdin is written from the call alone.
+    const [made] = callsFor(sent);
+    expect(made?.ok === true ? ghStdin(made.call) : null).toBe(
+      JSON.stringify({ query: GRAPHQL.COMMENT_STATE, variables: { id: "PRRC_1" } }),
+    );
   });
 
   it("refuses a request carrying the app's own credential", async () => {

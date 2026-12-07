@@ -76,7 +76,7 @@ export const ExposingSwitch = z
 /** The reader's `gh`, as main last found it (`main/github/gh/gh.ts`'s `GhState`, cut to what the
  * window may know): `off` in Settings, not installed, older than the app needs, installed but not
  * signed in to github.com (and why: no sign-in, one GitHub refused, no answer in time, a refresh
- * token past its expiry), or signed in as `login`. No path, version or token source crosses: the
+ * token past its expiry), or signed in as `login`. No version or token source crosses: the
  * window has no use for them, and none is the window's to show. */
 export const GhStatus = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("off") }),
@@ -90,16 +90,42 @@ export const GhStatus = z.discriminatedUnion("kind", [
 ]);
 export type GhStatus = z.infer<typeof GhStatus>;
 
-/** What `github:status` answers: the tokens main holds, the reader's `gh` (`GhStatus`), and the
- * switches this packaged app was started with that would let another program read its window or
- * its network traffic (`main/github/exposure.ts`) — while there are any, adding a token and
- * posting are refused (`debuggingEnabled`), whatever the credential, and Settings says which. */
+/** A file the reader picked in main's own open dialog as their `gh` (`main/github/gh/chosen-gh.ts`
+ * says what it must be). Only main writes it — the window asks main to show the dialog and gets
+ * this back to draw the Settings row from. */
+export const ChosenGhPath = z
+  .string()
+  .max(1024)
+  .regex(/^\/[^\n\r]*$/u)
+  .refine((path) => !path.includes("\u0000"));
+
+/** What `github:status` answers: the tokens main holds, the reader's `gh` (`GhStatus`), the gh the
+ * reader chose in Settings (`chosenGh`, absent for "find it"), and the switches this packaged app
+ * was started with that would let another program read its window or its network traffic
+ * (`main/github/exposure.ts`) — while there are any, adding a token and posting are refused
+ * (`debuggingEnabled`), whatever the credential, gh is not used at all (`gh` reads `off`), and
+ * Settings says which. */
 export const GitHubStatus = z.object({
   tokens: z.array(GitHubTokenStatus).max(TOKENS_MAX),
   gh: GhStatus,
+  chosenGh: ChosenGhPath.optional(),
   exposedBy: z.array(ExposingSwitch).max(32),
 });
 export type GitHubStatus = z.infer<typeof GitHubStatus>;
+
+/** Why a file the reader picked as their gh was not taken: it is gone (or not a path), it is not
+ * a regular file with an execute bit, or it sits inside Reviewer's own data directory — where the
+ * worktrees of other people's pull requests are, so a file one of them committed could be named. */
+export const GhChoiceRefusal = z.enum(["notFound", "notExecutable", "insideApp"]);
+export type GhChoiceRefusal = z.infer<typeof GhChoiceRefusal>;
+
+/** What `github:choose-gh` answers: the status after the choice (unchanged when the reader
+ * cancelled the dialog), or why the file was refused, with the status as it stands. */
+export const GitHubChooseGhResponse = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), status: GitHubStatus }),
+  z.object({ ok: z.literal(false), refused: GhChoiceRefusal, status: GitHubStatus }),
+]);
+export type GitHubChooseGhResponse = z.infer<typeof GitHubChooseGhResponse>;
 
 /** A classic token scope as `X-OAuth-Scopes` lists it (`public_repo`, `repo:status`,
  * `admin:org`). Only ever a name GitHub defines — never a value derived from the token. */

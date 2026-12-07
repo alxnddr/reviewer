@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { githubPullRequestOf, type PullRequest } from "../../shared/pull-request";
+import { createProcessRunner } from "../git/process-runner";
 import { createGitRunner, type GitRunRequest, type GitRunner } from "../git/runner";
 import { checkReviewSource } from "../review/source";
 import type { CheckoutMemory } from "./checkouts";
@@ -380,7 +381,7 @@ describe("locateCheckout", () => {
     expect(checkouts.get(PR_7)).toBe(unmounted);
     const noGit = depsWith({
       checkouts,
-      runner: createGitRunner({ gitBinary: "/nonexistent/git" }),
+      runner: createProcessRunner("/nonexistent/git"),
     });
     checkouts.remember(PR_7, user);
     expect(expectOk(await locateCheckout(noGit, PR_7))).toEqual({ kind: "notFound" });

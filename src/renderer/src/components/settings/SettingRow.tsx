@@ -2,7 +2,8 @@ import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { assertNever } from "../../../../shared/assert";
 import type { ResolvedSettings, Settings, SettingsPatch } from "../../../../shared/settings";
-import { settingPatch, type SettingEntry } from "@/lib/settings-catalog";
+import { settingPatch, type SettingEntry, type SettingKeyEntry } from "@/lib/settings-catalog";
+import { GhLocationRow } from "@/components/settings/GhLocationRow";
 import {
   BooleanControl,
   FontControl,
@@ -35,7 +36,7 @@ type SettingRowProps = {
  * switch has no default on purpose: a new kind in the catalog has to be drawn here before the
  * build passes. */
 function control(
-  entry: SettingEntry,
+  entry: SettingKeyEntry,
   resolved: ResolvedSettings,
   fonts: readonly string[],
   onChange: (patch: SettingsPatch) => void,
@@ -112,6 +113,10 @@ export function SettingRow({
   note,
   onChange,
 }: SettingRowProps): ReactElement {
+  // Not a setting: main keeps it, and the row asks main (`GhLocationRow`).
+  if (entry.kind === "ghLocation") {
+    return <GhLocationRow label={entry.label} description={entry.description} />;
+  }
   const modified = stored[entry.key] !== undefined;
   // A paragraph of text does not fit the column the other controls sit in: it goes under the
   // sentence, full width, and the row stacks.

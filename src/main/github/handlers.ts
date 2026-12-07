@@ -1,4 +1,4 @@
-import { app, clipboard } from "electron";
+import { app, BrowserWindow, clipboard, dialog, type OpenDialogOptions } from "electron";
 import { IpcChannel } from "../../shared/ipc";
 import type { GitHubInboxResponse, GitHubResult } from "../../shared/github-ipc";
 import type { GitHubPostAnswer } from "../../shared/github-posting";
@@ -11,6 +11,7 @@ import { createGitHubConnection } from "./connection";
 import { acceptToken, createCredentialVault } from "./credentials";
 import { createDiffChecker } from "./diff-check";
 import { exposingSwitches } from "./exposure";
+import { checkChosenGh, type ChosenGhStore } from "./gh/chosen-gh";
 import type { Gh } from "./gh/gh";
 import { createPoster } from "./posting";
 import { createPullRequestReader, getComparison, listReviewRequests, wireInfo } from "./rest";
@@ -57,6 +58,9 @@ export type GitHubHandlerDeps = {
   progress: ProgressStore;
   /** The reader's stored settings, read at the moment they matter. */
   settings: () => Settings;
+  /** Where the gh the reader picked is kept (`main/settings.ts`), the one store `gh.ts` reads it
+   * from too. */
+  chosenGh: ChosenGhStore;
 };
 
 export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
@@ -81,7 +85,8 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
   const connection = createGitHubConnection({
     vault,
     gh: deps.gh,
-    settings: () => resolved(),
+    useGh: () => resolved().useGh,
+    chosenGh: () => deps.chosenGh.read(),
     exposedBy,
   });
   const poster = createPoster({
@@ -147,6 +152,36 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
     return connection.status();
   });
   registerIpcHandler(IpcChannel.githubCheckGh, () => connection.recheck());
+  // Which gh to run: picked in main's own dialog, never named by the window (`gh/chosen-gh.ts`
+  // says why), checked before it is kept, and gh detected again under the new choice.
+  registerIpcHandler(IpcChannel.githubChooseGh, async () => {
+    const options: OpenDialogOptions = {
+      title: "Choose gh",
+      buttonLabel: "Choose",
+      properties: ["openFile", "treatPackageAsDirectory"],
+    };
+    const owner = BrowserWindow.getFocusedWindow();
+    const picked =
+      owner === null
+        ? await dialog.showOpenDialog(options)
+        : await dialog.showOpenDialog(owner, options);
+    const [path] = picked.filePaths;
+    if (picked.canceled || path === undefined) {
+      return { ok: true, status: await connection.status() };
+    }
+    const check = await checkChosenGh(path, app.getPath("userData"));
+    if (!check.ok) {
+      return { ok: false, refused: check.refused, status: await connection.status() };
+    }
+    deps.chosenGh.write(path);
+    deps.gh.forget();
+    return { ok: true, status: await connection.status() };
+  });
+  registerIpcHandler(IpcChannel.githubResetGh, () => {
+    deps.chosenGh.write(null);
+    deps.gh.forget();
+    return connection.status();
+  });
   registerIpcHandler(IpcChannel.githubPostComments, (request) =>
     settled(IpcChannel.githubPostComments, () => poster.post(request)),
   );

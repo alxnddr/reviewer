@@ -62,13 +62,6 @@ function choice<T extends z.ZodType>(schema: T) {
   return schema.optional().catch(undefined);
 }
 
-/** An absolute path to a `gh` executable, as the reader types it. Whether it is one is main's to
- * find out when it runs it (`main/github/gh/shell-env.ts`'s `findGh`). */
-export const GhPath = z
-  .string()
-  .max(1024)
-  .regex(/^\/[^\n\r]*$/u);
-
 export const Settings = z.object({
   /** One curated theme. Absent until first picked; the OS preference seeds the default. */
   theme: choice(ThemeId),
@@ -116,9 +109,9 @@ export const Settings = z.object({
    * in (`main/github/gh/`), so no token has to be pasted. On by default: it asks gh to make a
    * request, never for its token, and with no gh it changes nothing. */
   useGh: choice(z.boolean()),
-  /** Which `gh` to run, when the one the reader's login shell finds is not it (`GhPath`). Empty,
-   * the default, is "find it". */
-  ghPath: choice(GhPath),
+  // Which gh to run is deliberately not a setting: a value here is one the window can write
+  // (`settings:set`), and main runs it. Main alone keeps it, from its own open dialog
+  // (`main/github/gh/chosen-gh.ts`).
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -194,7 +187,6 @@ export const SETTINGS_DEFAULTS: Omit<ResolvedSettings, "theme"> = {
   // the pointer to Settings rather than as a search (`githubLogin`).
   githubUsername: "",
   useGh: true,
-  ghPath: "",
 };
 
 /** Fills every unchosen key. `systemDark` is an input rather than read here so this stays a
@@ -221,7 +213,6 @@ export function resolveSettings(
       settings.pullRequestReReviewPrompt ?? SETTINGS_DEFAULTS.pullRequestReReviewPrompt,
     githubUsername: settings.githubUsername ?? SETTINGS_DEFAULTS.githubUsername,
     useGh: settings.useGh ?? SETTINGS_DEFAULTS.useGh,
-    ghPath: settings.ghPath ?? SETTINGS_DEFAULTS.ghPath,
   };
 }
 

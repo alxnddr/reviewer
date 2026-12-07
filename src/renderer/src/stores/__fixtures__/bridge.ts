@@ -127,6 +127,13 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     checkGitHubGh: vi
       .fn()
       .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
+    chooseGitHubGh: vi.fn().mockResolvedValue({
+      ok: true,
+      status: { tokens: [], gh: { kind: "missing" }, exposedBy: [] },
+    }),
+    resetGitHubGh: vi
+      .fn()
+      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
     postGitHubComments: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
     getGitHubPosted: vi.fn().mockResolvedValue({
       ok: true,

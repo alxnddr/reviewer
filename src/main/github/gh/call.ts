@@ -6,7 +6,7 @@ import {
   isAllowedUrl,
   type GitHubMedia,
 } from "../client";
-import { GRAPHQL } from "../graphql-documents";
+import { isGraphqlDocument, type GraphqlDocument } from "../graphql-documents";
 
 // Every command line Reviewer can hand the reader's `gh`, and nothing else. Pure: no spawn, no
 // I/O. `gh.ts` spawns, `transport.ts` turns `client.ts`'s requests into calls, and this file is
@@ -18,6 +18,15 @@ import { GRAPHQL } from "../graphql-documents";
 // guarantee moves here: `GhCall` is a union of four shapes, `ghArgv` is a value-returning switch
 // over it with no `default:`, and the test compares its answer for every shape to a literal. The
 // app can produce these command lines and no others.
+//
+// **Only this file makes a call, and the call is all gh is sent.** A `GhCall` carries a brand
+// keyed by a symbol this module does not export, so an object literal written anywhere else is
+// not one — a type error, not a convention — and the only ways to get one are `GH_VERSION`,
+// `GH_AUTH_STATUS` and `ghCallFor`. A GraphQL call carries its document (a `GraphqlDocument`)
+// and its variables as data, and `ghStdin` is the one place they become the bytes gh reads: an
+// earlier version carried the body as a string beside a `stdin` option `gh.ts` wrote as given,
+// so a call `ghCallFor` had approved could go out with any body at all. `gh.ts` takes no stdin
+// from anyone; it writes `ghStdin(call)`.
 //
 // **What each shape refuses, and why.** Each is a trap read in gh's own source (`cli/cli` at
 // v2.106.1, `go-gh` at v2.17.1), where it is how the code behaves, not a documented promise:
@@ -31,7 +40,7 @@ import { GRAPHQL } from "../graphql-documents";
 //     placeholders from the working directory. `ApiPath` refuses `://`, `:`, `{`, `}`, a leading
 //     `-`, whitespace and control characters, and the path comes after `--`.
 //   - A GraphQL body only on stdin, through `--input -`, sent byte for byte, and only a body
-//     whose `query` is one of `graphql-documents.ts`'s constants. Never `-f`/`-F`: `-F` reads a
+//     whose `query` is one of `graphql-documents.ts`'s constants (`ghStdin` writes it). Never `-f`/`-F`: `-F` reads a
 //     file for any value starting with `@`, so an agent-written comment body could post a file
 //     from the reader's disk, and it retypes `"42"` and `true`.
 //   - Never `--cache` (it writes authenticated answers, mutations included, to disk), never
@@ -101,12 +110,31 @@ const HeaderValue = z
   .max(256)
   .regex(/^[ -~]+$/u);
 
-/** Everything the app can ask gh to do. */
-export type GhCall =
+/** Named by nothing outside this module: what makes a `GhCall` impossible to write elsewhere. */
+declare const minted: unique symbol;
+
+/** Everything the app can ask gh to do, before it is minted. */
+type GhCallShape =
   | { kind: "version" }
   | { kind: "authStatus" }
   | { kind: "get"; path: ApiPath; accept: GitHubMedia; etag: string | null; allowEscapes: boolean }
-  | { kind: "graphql"; body: string };
+  | {
+      kind: "graphql";
+      document: GraphqlDocument;
+      variables: Readonly<Record<string, unknown>>;
+    };
+
+/** A call this module made: `GH_VERSION`, `GH_AUTH_STATUS`, or what `ghCallFor` answers. */
+export type GhCall = GhCallShape & { readonly [minted]: true };
+
+/** The one place a shape becomes a call, and the one type assertion `never-submit.test.ts` allows
+ * this file. The brand exists only in the types, so nothing is added at runtime. */
+function mint(shape: GhCallShape): GhCall {
+  return shape as GhCall;
+}
+
+export const GH_VERSION: GhCall = mint({ kind: "version" });
+export const GH_AUTH_STATUS: GhCall = mint({ kind: "authStatus" });
 
 /** The command line for a call — the only place one is written. */
 export function ghArgv(call: GhCall): readonly string[] {
@@ -147,6 +175,14 @@ export function ghArgv(call: GhCall): readonly string[] {
   }
 }
 
+/** What gh reads on stdin for `call`: a GraphQL call's document and variables, serialized here
+ * and nowhere else; nothing for the others. */
+export function ghStdin(call: GhCall): string | null {
+  return call.kind === "graphql"
+    ? JSON.stringify({ query: call.document, variables: call.variables })
+    : null;
+}
+
 /** Why a request could not become a call. Never shown to the reader: the transport throws, and
  * `client.ts` answers `network`, as it does for any transport that cannot send. */
 export type GhRefusal =
@@ -171,12 +207,9 @@ const KNOWN_HEADERS = new Set([
   "if-none-match",
 ]);
 
-/** The documents a body may carry, as strings. */
-const DOCUMENTS: ReadonlySet<string> = new Set(Object.values(GRAPHQL));
-
 /** `client.ts`'s GraphQL body: `{ query, variables }` and nothing else. */
 const GraphqlBody = z.strictObject({
-  query: z.string().refine((query) => DOCUMENTS.has(query)),
+  query: z.string(),
   variables: z.record(z.string(), z.unknown()),
 });
 
@@ -226,13 +259,13 @@ export function ghCallFor(url: string, init: RequestInit, version: GhVersion): G
       const etag = HeaderValue.safeParse(headers.get("if-none-match"));
       return {
         ok: true,
-        call: {
+        call: mint({
           kind: "get",
           path: path.data,
           accept,
           etag: etag.success ? etag.data : null,
           allowEscapes: accept === "diff" && versionAtLeast(version, GH_ESCAPES_VERSION),
-        },
+        }),
       };
     }
     case "POST": {
@@ -249,10 +282,13 @@ export function ghCallFor(url: string, init: RequestInit, version: GhVersion): G
         return { ok: false, refused: "body" };
       }
       const body = GraphqlBody.safeParse(raw);
-      if (!body.success) {
+      if (!body.success || !isGraphqlDocument(body.data.query)) {
         return { ok: false, refused: "document" };
       }
-      return { ok: true, call: { kind: "graphql", body: JSON.stringify(body.data) } };
+      return {
+        ok: true,
+        call: mint({ kind: "graphql", document: body.data.query, variables: body.data.variables }),
+      };
     }
     default:
       return { ok: false, refused: "method" };

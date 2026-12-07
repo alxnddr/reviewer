@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,13 +12,15 @@ import {
   type StandInTable,
 } from "../gh-fixture";
 import { addPendingThread } from "../graphql";
-import { ApiPath, ghArgv } from "./call";
-import type { Gh, GhDeps, GhRun } from "./gh";
-import { ghTransport } from "./transport";
+import { GRAPHQL } from "../graphql-documents";
+import { ghStatusOf } from "../connection";
+import { GH_AUTH_STATUS, GH_VERSION, ghArgv, ghCallFor, type GhVersion } from "./call";
+import { REVERIFY_MS, stateFromAuthStatus, type Gh, type GhDeps } from "./gh";
 
 // The real spawn path — `createGh` running a `gh` with argv, an environment, a process group and a
 // stdin — against `gh-fixture.ts`'s stand-in, which answers like gh 2.106.1. A proxy for the real
-// binary: what it proves is what Reviewer asks and how it reads the answer, not gh itself.
+// binary: what it proves is what Reviewer asks and how it reads the answer, not gh itself. Runs
+// are made the only way the app can make them, through `Gh.transport`.
 //
 // Each test writes and starts a fresh executable, and macOS scans a newly written executable the
 // first time it runs — measured at up to 38s under load (`cli/fixtures.ts`'s
@@ -66,23 +68,40 @@ function ghFor(made: StandIn, overrides: Partial<GhDeps> = {}): Gh {
   });
 }
 
-const ghPathOf = (text: string): ApiPath => ApiPath.parse(text);
-const signal = (): AbortSignal => new AbortController().signal;
+const V2_106: GhVersion = { major: 2, minor: 106, patch: 1 };
+const JSON_ACCEPT = "application/vnd.github+json";
 
-async function drain(run: GhRun): Promise<{ text: string; error: boolean }> {
-  const chunks: Uint8Array[] = [];
-  const reader = run.stdout.getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        return { text: Buffer.concat(chunks).toString("utf8"), error: false };
-      }
-      chunks.push(value);
-    }
-  } catch {
-    return { text: Buffer.concat(chunks).toString("utf8"), error: true };
+/** `GET /user` as `client.ts` would hand it to the transport. */
+const getUser = (gh: Gh): Promise<Response> =>
+  gh.transport("https://api.github.com/user", { method: "GET", headers: { Accept: JSON_ACCEPT } });
+
+/** The argv a GET of `path` is run with — made by `ghCallFor`, the one way to make a call. */
+function getArgv(path: string, etag: string | null = null): readonly string[] {
+  const made = ghCallFor(
+    `https://api.github.com${path}`,
+    {
+      method: "GET",
+      headers: { Accept: JSON_ACCEPT, ...(etag === null ? {} : { "If-None-Match": etag }) },
+    },
+    V2_106,
+  );
+  if (!made.ok) {
+    throw new Error(made.refused);
   }
+  return ghArgv(made.call);
+}
+
+/** The argv every GraphQL call is run with. */
+function graphqlArgv(): readonly string[] {
+  const made = ghCallFor(
+    "https://api.github.com/graphql",
+    { method: "POST", body: JSON.stringify({ query: GRAPHQL.COMMENT_STATE, variables: {} }) },
+    V2_106,
+  );
+  if (!made.ok) {
+    throw new Error(made.refused);
+  }
+  return ghArgv(made.call);
 }
 
 /** Polls until `check` holds or `ms` pass: a killed process takes a moment to be reaped. */
@@ -108,8 +127,8 @@ describe("detection", () => {
     });
     expect(await gh.state()).toEqual(await gh.state());
     expect(made.calls().map((call) => call.argv)).toEqual([
-      ghArgv({ kind: "version" }),
-      ghArgv({ kind: "authStatus" }),
+      ghArgv(GH_VERSION),
+      ghArgv(GH_AUTH_STATUS),
     ]);
     expect(made.calls().every((call) => realpathSync(call.cwd) === realpathSync(made.dir))).toBe(
       true,
@@ -132,21 +151,21 @@ describe("detection", () => {
 
   it("is off when the setting is, and runs nothing", async () => {
     const made = standIn();
-    const gh = ghFor(made, { settings: () => ({ useGh: false, ghPath: made.path }) });
+    const gh = ghFor(made, { useGh: () => false });
     expect(await gh.state()).toEqual({ kind: "off" });
     expect(made.calls()).toEqual([]);
   });
 
-  it("is missing when the named path is not an executable, and when nothing is found", async () => {
+  it("is missing when the chosen file is not there, and when nothing is found", async () => {
     const made = standIn();
     expect(
       await ghFor(made, {
-        settings: () => ({ useGh: true, ghPath: `${made.dir}/nothing-here` }),
+        chosenGh: () => Promise.resolve(`${made.dir}/nothing-here`),
       }).state(),
     ).toEqual({ kind: "missing" });
     expect(
       await ghFor(made, {
-        settings: () => ({ useGh: true, ghPath: "" }),
+        chosenGh: () => Promise.resolve(null),
         isExecutable: () => Promise.resolve(false),
       }).state(),
     ).toEqual({ kind: "missing" });
@@ -157,7 +176,7 @@ describe("detection", () => {
     for (const version of ["2.80.9", null]) {
       const made = standIn({ version, auth: signedInAs("octocat") });
       expect(await ghFor(made).state()).toEqual({ kind: "tooOld" });
-      expect(made.calls().map((call) => call.argv)).toEqual([ghArgv({ kind: "version" })]);
+      expect(made.calls().map((call) => call.argv)).toEqual([ghArgv(GH_VERSION)]);
     }
   });
 
@@ -284,15 +303,9 @@ describe("running gh", () => {
       auth: signedInAs("octocat"),
       api: { "GET /user": [{ hang: true }] },
     });
-    const gh = ghFor(made, { killGraceMs: 200 });
+    const gh = ghFor(made, { killGraceMs: 200, runTimeoutMs: 1_500 });
     await gh.state();
-    const run = gh.run(
-      { kind: "get", path: ghPathOf("/user"), accept: "json", etag: null, allowEscapes: false },
-      { signal: signal(), timeoutMs: 1_500 },
-    );
-    const read = await drain(run);
-    expect(read.error).toBe(true);
-    expect(await run.exit).toEqual({ kind: "stopped", why: "timeout" });
+    await expect(getUser(gh)).rejects.toThrow();
     const [hung] = made.hanging();
     expect(
       await eventually(() => !isAlive(hung?.hanging ?? 0) && !isAlive(hung?.sleeper ?? 0)),
@@ -307,14 +320,8 @@ describe("running gh", () => {
     });
     const gh = ghFor(made, { maxOutputBytes: 1024 * 1024 });
     await gh.state();
-    const run = gh.run(
-      { kind: "get", path: ghPathOf("/user"), accept: "json", etag: null, allowEscapes: false },
-      { signal: signal() },
-    );
-    const read = await drain(run);
-    expect(read.error).toBe(true);
-    expect(read.text.length).toBeLessThanOrEqual(1024 * 1024);
-    expect(await run.exit).toEqual({ kind: "stopped", why: "overflow" });
+    const response = await getUser(gh);
+    await expect(response.arrayBuffer()).rejects.toThrow();
   });
 
   it("runs at most the cap at once, and terminateAll stops every one in flight", async () => {
@@ -325,28 +332,137 @@ describe("running gh", () => {
     });
     const gh = ghFor(made, { maxConcurrent: 2, killGraceMs: 200 });
     await gh.state();
-    const call = {
-      kind: "get",
-      path: ghPathOf("/user"),
-      accept: "json",
-      etag: null,
-      allowEscapes: false,
-    } as const;
-    const runs = [1, 2, 3].map(() => gh.run(call, { signal: signal() }));
+    const runs = [1, 2, 3].map(() =>
+      getUser(gh).then(
+        () => "answered",
+        () => "stopped",
+      ),
+    );
     expect(await eventually(() => made.hanging().length === 2)).toBe(true);
     // The third is waiting for a slot, not running.
     await delay(500);
     expect(made.hanging()).toHaveLength(2);
     gh.terminateAll();
-    expect(await Promise.all(runs.map((run) => run.exit))).toEqual([
-      { kind: "stopped", why: "cancelled" },
-      { kind: "stopped", why: "cancelled" },
-      { kind: "stopped", why: "cancelled" },
-    ]);
+    expect(await Promise.all(runs)).toEqual(["stopped", "stopped", "stopped"]);
     for (const hung of made.hanging()) {
       expect(await eventually(() => !isAlive(hung.hanging) && !isAlive(hung.sleeper))).toBe(true);
     }
     expect(made.hanging()).toHaveLength(2);
+  });
+
+  it("sends a GraphQL call's own document and variables on stdin, and nothing else", async () => {
+    const made = standIn({
+      version: "2.106.1",
+      auth: signedInAs("octocat"),
+      api: { "POST graphql CommentState": [{ body: '{"data":{"node":null}}' }] },
+    });
+    const gh = ghFor(made);
+    await gh.state();
+    const variables = { id: "PRRC_1" };
+    await gh.transport("https://api.github.com/graphql", {
+      method: "POST",
+      headers: { Accept: JSON_ACCEPT, "Content-Type": "application/json" },
+      body: JSON.stringify({ query: GRAPHQL.COMMENT_STATE, variables }),
+    });
+    const [posted] = made.calls().filter((recorded) => recorded.argv[0] === "api");
+    expect(posted?.argv).toEqual(graphqlArgv());
+    expect(posted?.stdin).toBe(JSON.stringify({ query: GRAPHQL.COMMENT_STATE, variables }));
+  });
+});
+
+describe("keeping the state true", () => {
+  it("reads the sign-in again once a ready answer is REVERIFY_MS old: one auth status, not a detection", async () => {
+    const made = standIn();
+    let clock = 1_000_000;
+    const gh = ghFor(made, { now: () => clock });
+    expect(await gh.state()).toMatchObject({ kind: "ready", login: "octocat" });
+    made.setTable({ version: "2.106.1", auth: signedInAs("hubot") });
+    clock += REVERIFY_MS - 1;
+    expect(await gh.state()).toMatchObject({ kind: "ready", login: "octocat" });
+    expect(made.calls()).toHaveLength(2);
+    clock += 1;
+    expect(await gh.state()).toMatchObject({ kind: "ready", login: "hubot" });
+    expect(await gh.state()).toMatchObject({ kind: "ready", login: "hubot" });
+    expect(
+      made
+        .calls()
+        .slice(2)
+        .map((call) => call.argv),
+    ).toEqual([ghArgv(GH_AUTH_STATUS)]);
+  });
+
+  it("forgets a gh whose binary is gone, so the next ask finds out", async () => {
+    const made = standIn();
+    const gh = ghFor(made);
+    expect(await gh.state()).toMatchObject({ kind: "ready" });
+    rmSync(made.path);
+    await expect(getUser(gh)).rejects.toThrow();
+    expect(await gh.state()).toEqual({ kind: "missing" });
+  });
+
+  it("runs the gh the latest detection found, though an earlier one finishes after it", async () => {
+    const slow = standIn({ version: "2.106.1", auth: null, authHang: true });
+    const fast = standIn({
+      version: "2.106.1",
+      auth: signedInAs("hubot"),
+      api: { "GET /user": [{ body: "{}" }] },
+    });
+    let chosen = slow.path;
+    const gh = ghFor(slow, {
+      // No GH_CONFIG_DIR from the shell: each stand-in keeps its table beside itself, so which
+      // one ran is which one answered.
+      shellEnv: () => Promise.resolve({ env: {}, gh: null }),
+      chosenGh: () => Promise.resolve(chosen),
+      detectTimeoutMs: 2_000,
+      killGraceMs: 200,
+    });
+    const first = gh.state();
+    await eventually(() => slow.hanging().length === 1);
+    chosen = fast.path;
+    gh.forget();
+    expect(await gh.state()).toMatchObject({ kind: "ready", login: "hubot" });
+    expect(await first).toEqual({ kind: "signedOut", why: "timeout" });
+    expect(await gh.state()).toMatchObject({ kind: "ready", login: "hubot" });
+    await getUser(gh);
+    expect(fast.calls().filter((call) => call.argv[0] === "api")).toHaveLength(1);
+    expect(slow.calls().filter((call) => call.argv[0] === "api")).toEqual([]);
+  });
+
+  it("keeps nothing of auth status but the state and the login: a token field goes nowhere", () => {
+    const SECRET = "gho_PLANTEDtokenInAuthStatus";
+    const answer = JSON.stringify({
+      hosts: {
+        "github.com": [{ state: "success", active: true, login: "octocat", token: SECRET }],
+      },
+    });
+    const state = stateFromAuthStatus(answer, V2_106);
+    expect(state).toEqual({ kind: "ready", login: "octocat", version: V2_106 });
+    expect(JSON.stringify(ghStatusOf(state))).not.toContain(SECRET);
+    for (const broken of [answer.replace('"success"', '"error"'), `${answer}x`]) {
+      expect(JSON.stringify(stateFromAuthStatus(broken, V2_106))).not.toContain(SECRET);
+    }
+  });
+
+  it("puts no part of auth status's answer into a state, a status or an error", async () => {
+    const SECRET = "gho_PLANTEDtokenInAuthStatus";
+    const made = standIn({
+      version: "2.106.1",
+      auth: {
+        hosts: {
+          "github.com": [{ state: "success", active: true, login: "octocat", token: SECRET }],
+        },
+      },
+      api: { "GET /user": [{ hang: true }] },
+    });
+    const gh = ghFor(made, { runTimeoutMs: 500, killGraceMs: 100 });
+    const state = await gh.state();
+    expect(JSON.stringify(state)).not.toContain(SECRET);
+    expect(JSON.stringify(ghStatusOf(state))).not.toContain(SECRET);
+    const error = await getUser(gh).then(
+      () => null,
+      (thrown: unknown) => thrown,
+    );
+    expect(String(error)).not.toContain(SECRET);
   });
 });
 
@@ -356,7 +472,7 @@ describe("the client through the gh transport", () => {
     const unused = () => Promise.reject(new Error("the HTTP transport is not for gh calls"));
     return {
       gh,
-      client: createGitHubClient({ transport: unused, gh: ghTransport(gh), userAgent: "t" }),
+      client: createGitHubClient({ transport: unused, gh: gh.transport, userAgent: "t" }),
     };
   }
 
@@ -386,20 +502,8 @@ describe("the client through the gh transport", () => {
     expect(await client.send(call)).toEqual({ ok: true, value: '{"login":"octocat"}' });
     const apis = made.calls().filter((recorded) => recorded.argv[0] === "api");
     expect(apis.map((recorded) => recorded.argv)).toEqual([
-      ghArgv({
-        kind: "get",
-        path: ghPathOf("/user"),
-        accept: "json",
-        etag: null,
-        allowEscapes: false,
-      }),
-      ghArgv({
-        kind: "get",
-        path: ghPathOf("/user"),
-        accept: "json",
-        etag: 'W/"abc"',
-        allowEscapes: false,
-      }),
+      getArgv("/user"),
+      getArgv("/user", 'W/"abc"'),
     ]);
   });
 
@@ -430,13 +534,13 @@ describe("the client through the gh transport", () => {
     const answer = await addPendingThread(client, GH, input, 0);
     expect(answer).toEqual({ ok: false, failure: { code: "forbidden" } });
     const [posted] = made.calls().filter((recorded) => recorded.argv[0] === "api");
-    expect(posted?.argv).toEqual(ghArgv({ kind: "graphql", body: "" }));
+    expect(posted?.argv).toEqual(graphqlArgv());
     expect(JSON.parse(posted?.stdin ?? "null")).toMatchObject({
       variables: { reviewId: "PRR_1", path: "README", line: 1, side: "RIGHT", body: "b" },
     });
   });
 
-  it("reads a 401 as unauthorized and detects again on the next call", async () => {
+  it("reads a 401 as unauthorized, and reads the sign-in again — one auth status — on the next ask", async () => {
     const made = standIn({
       version: "2.106.1",
       auth: signedInAs("octocat"),
@@ -452,10 +556,17 @@ describe("the client through the gh transport", () => {
     } as const;
     expect(await client.send(call)).toEqual({ ok: false, failure: { code: "unauthorized" } });
     made.setTable({ version: "2.106.1", auth: { hosts: {} } });
+    const before = made.calls().length;
     expect(await gh.state()).toEqual({ kind: "signedOut", why: "none" });
+    expect(
+      made
+        .calls()
+        .slice(before)
+        .map((recorded) => recorded.argv),
+    ).toEqual([ghArgv(GH_AUTH_STATUS)]);
   });
 
-  it("reads exit 4 with nothing written as a network failure, and detects again", async () => {
+  it("reads exit 4 with nothing written as a network failure, and reads the sign-in again", async () => {
     const made = standIn({
       version: "2.106.1",
       auth: signedInAs("octocat"),

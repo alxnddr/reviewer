@@ -1,10 +1,12 @@
 import type { ChildProcess } from "node:child_process";
 
-// How main stops a child it spawned: the two binaries it runs for longer than a moment, git
-// (`git/runner.ts`) and the reader's `gh` (`github/gh/gh.ts`), stop the same way, so the rule
-// lives once. A child that reaches the network is spawned `detached` and leads its own process
-// group, and the group is what gets the signal: git's ssh or `git-remote-https`, and the
-// `/usr/bin/security` or `gh send-telemetry` a `gh` starts, would otherwise outlive it.
+// How main stops a child it spawned: git (`git/process-runner.ts`), the reader's `gh`
+// (`github/gh/gh.ts`), the login shell that finds it (`github/gh/shell-env.ts`) and `ssh -G`
+// (`pull-request/ssh.ts`) stop the same way, so the rule lives once. Each is tracked and stopped
+// at quit. A child that reaches the network or runs the reader's configuration is spawned
+// `detached` and leads its own process group, and the group is what gets the signal: git's ssh or
+// `git-remote-https`, the `/usr/bin/security` or `gh send-telemetry` a `gh` starts, and whatever a
+// shell's rc file or an ssh `Match exec` starts would otherwise outlive it.
 
 /** The grace between SIGTERM and SIGKILL for a timeout or a cancel. git cleans up after itself
  * on SIGTERM — `worktree add` deletes the half-written worktree and its registration, `clone`

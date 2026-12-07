@@ -62,7 +62,7 @@ const Hanging = z.object({ hanging: z.number(), sleeper: z.number() });
 export type Hanging = z.infer<typeof Hanging>;
 
 export type StandIn = {
-  /** The executable to hand `ghPath`. */
+  /** The executable to choose as the reader's gh. */
   path: string;
   dir: string;
   setTable: (table: StandInTable) => void;
@@ -147,13 +147,14 @@ export function isAlive(pid: number): boolean {
   }
 }
 
-/** The app's `Gh` pointed at `made`: its path as the `ghPath` setting, its directory as gh's
+/** The app's `Gh` pointed at `made`: its path as the gh the reader chose, its directory as gh's
  * config directory (as the reader's shell would say it) and as where gh runs. */
 export function ghOf(made: StandIn, overrides: Partial<GhDeps> = {}): Gh {
   const home = realpathSync(tmpdir());
   return createGh({
     shellEnv: () => Promise.resolve({ env: { GH_CONFIG_DIR: made.dir }, gh: null }),
-    settings: () => ({ useGh: true, ghPath: made.path }),
+    useGh: () => true,
+    chosenGh: () => Promise.resolve(made.path),
     base: { HOME: home, USER: "reader", LOGNAME: "reader", TMPDIR: home },
     home,
     user: "reader",

@@ -20,9 +20,17 @@ import type { Gh, GhState } from "./gh/gh";
 // pasted tokens stay out of it: a fine-grained token covers one owner and would quietly narrow
 // the inbox to it (`handlers.ts`).
 //
-// **gh's state is kept** (`gh.ts`) and dropped when GitHub refuses gh's sign-in or gh says it has
-// none (`gh/transport.ts`), and when the two settings that decide it change — read here at each
-// ask, so turning `useGh` off in Settings takes effect on the next call without a restart.
+// **gh's state is kept** (`gh.ts`), read again when GitHub refuses gh's sign-in or gh says it has
+// none (`gh/transport.ts`), and dropped when the setting that decides it changes — `useGh`, read
+// here at each ask, so turning it off in Settings takes effect on the next call without a
+// restart — and when the reader chooses another gh or resets the choice (`handlers.ts`).
+//
+// **An exposed run does not use gh at all** (`exposure.ts`): not for posting, which is refused
+// for every credential, and not for reads either. gh's token never enters this process, but what
+// a debugging switch hands another program is the window, and through it everything the reader's
+// gh can read — private repositories included, for a process another user on this Mac runs. So
+// on such a run `authFor` and the inbox never ask gh, nothing spawns it, not even to detect it,
+// and the status says `off`; Settings leads with the exposed sentence whatever gh says.
 
 /** The inbox's question: the signed-in reader's requests, asked with their sign-in; the login's,
  * asked anonymously; or nobody's — no `gh` and no username in Settings. */
@@ -44,8 +52,10 @@ export type GitHubConnection = {
 
 export type ConnectionDeps = {
   vault: CredentialVault;
-  gh: Gh;
-  settings: () => { useGh: boolean; ghPath: string };
+  gh: Pick<Gh, "state" | "recheck" | "forget">;
+  useGh: () => boolean;
+  /** The gh the reader chose in Settings, as stored, for the status; null for none. */
+  chosenGh: () => string | null;
   exposedBy: () => readonly string[];
 };
 
@@ -64,26 +74,34 @@ export function ghStatusOf(state: GhState): GhStatus {
 }
 
 export function createGitHubConnection(deps: ConnectionDeps): GitHubConnection {
-  let seen: string | null = null;
-  /** gh's state, detected again when the settings that decide it changed since it was kept. */
+  let seen: boolean | null = null;
+  const exposed = (): boolean => deps.exposedBy().length > 0;
+  /** gh's state, detected again when the setting that decides it changed since it was kept —
+   * and `off`, asking gh nothing, on an exposed run. */
   const ghState = (): Promise<GhState> => {
-    const { useGh, ghPath } = deps.settings();
-    const key = JSON.stringify([useGh, ghPath]);
-    if (seen !== null && seen !== key) {
+    if (exposed()) {
+      return Promise.resolve({ kind: "off" });
+    }
+    const useGh = deps.useGh();
+    if (seen !== null && seen !== useGh) {
       deps.gh.forget();
     }
-    seen = key;
+    seen = useGh;
     return deps.gh.state();
   };
   const ghAuth = async (): Promise<GitHubAuth | null> => {
     const state = await ghState();
     return state.kind === "ready" ? { kind: "gh", login: state.login } : null;
   };
-  const statusWith = (state: GhState): GitHubStatus => ({
-    tokens: deps.vault.status(),
-    gh: ghStatusOf(state),
-    exposedBy: [...deps.exposedBy()],
-  });
+  const statusWith = (state: GhState): GitHubStatus => {
+    const chosen = deps.chosenGh();
+    return {
+      tokens: deps.vault.status(),
+      gh: ghStatusOf(state),
+      ...(chosen === null ? {} : { chosenGh: chosen }),
+      exposedBy: [...deps.exposedBy()],
+    };
+  };
 
   return {
     authFor: async (owner) =>
@@ -97,6 +115,9 @@ export function createGitHubConnection(deps: ConnectionDeps): GitHubConnection {
     },
     status: async () => statusWith(await ghState()),
     recheck: async () => {
+      if (exposed()) {
+        return statusWith(await ghState());
+      }
       seen = null;
       return statusWith(await deps.gh.recheck());
     },

@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createProcessRunner } from "./process-runner";
 import { createGitRunner } from "./runner";
 
 let workDir: string;
@@ -52,7 +53,7 @@ describe("createGitRunner", () => {
 
   it("kills the child and reports a timeout when it runs past the deadline", async () => {
     // The binary override doubles as the test seam for a child that never exits.
-    const sleepRunner = createGitRunner({ gitBinary: "/bin/sleep" });
+    const sleepRunner = createProcessRunner("/bin/sleep");
     const result = await sleepRunner.run({ cwd: workDir, args: ["5"], timeoutMs: 100 });
     expect(result).toEqual({ ok: false, failure: { code: "timeout" } });
   });
@@ -65,7 +66,7 @@ describe("createGitRunner", () => {
   it("takes a detached child's whole process group down on a timeout", async () => {
     // The shell stands in for git, the backgrounded sleep for the ssh it would have started:
     // killing the leader alone would leave the sleep running for its full 30 seconds.
-    const shellRunner = createGitRunner({ gitBinary: "/bin/sh" });
+    const shellRunner = createProcessRunner("/bin/sh");
     const pidFile = join(workDir, "helper.pid");
     const result = await shellRunner.run({
       cwd: workDir,
@@ -82,7 +83,7 @@ describe("createGitRunner", () => {
   });
 
   it("kills a run whose signal is aborted, and answers cancelled", async () => {
-    const shellRunner = createGitRunner({ gitBinary: "/bin/sh" });
+    const shellRunner = createProcessRunner("/bin/sh");
     const controller = new AbortController();
     const running = shellRunner.run({
       cwd: workDir,
@@ -103,7 +104,7 @@ describe("createGitRunner", () => {
 
   it("lets a timed-out child clean up on SIGTERM before anything harder", async () => {
     // The trap is git's own cleanup in miniature: it runs on SIGTERM and never on SIGKILL.
-    const shellRunner = createGitRunner({ gitBinary: "/bin/sh", killGraceMs: 2_000 });
+    const shellRunner = createProcessRunner("/bin/sh", { killGraceMs: 2_000 });
     const marker = join(workDir, "cleaned-up");
     const controller = new AbortController();
     const running = shellRunner.run({
@@ -118,7 +119,7 @@ describe("createGitRunner", () => {
   });
 
   it("SIGKILLs a child that ignores SIGTERM once the grace runs out", async () => {
-    const shellRunner = createGitRunner({ gitBinary: "/bin/sh", killGraceMs: 200 });
+    const shellRunner = createProcessRunner("/bin/sh", { killGraceMs: 200 });
     const started = Date.now();
     const result = await shellRunner.run({
       cwd: workDir,
@@ -131,7 +132,7 @@ describe("createGitRunner", () => {
   });
 
   it("reports a missing git binary", async () => {
-    const brokenRunner = createGitRunner({ gitBinary: "/nonexistent/git" });
+    const brokenRunner = createProcessRunner("/nonexistent/git");
     const result = await brokenRunner.run({ cwd: workDir, args: ["--version"] });
     expect(result).toEqual({ ok: false, failure: { code: "gitMissing" } });
   });

@@ -5,7 +5,6 @@ import {
   DIFF_FONT_SIZE,
   DIFF_LINE_HEIGHT,
   DIFF_TAB_SIZE,
-  GhPath,
   type NumberRange,
   PROMPT_TEMPLATE_MAX,
   type Settings,
@@ -106,7 +105,8 @@ export type LineEntry = Row<KeysOf<string>> & {
   readonly invalid: string;
 };
 
-export type SettingEntry =
+/** A row for a key of `Settings`: what the dialog stores, through the settings store. */
+export type SettingKeyEntry =
   | SelectEntry<"theme">
   | SelectEntry<"editor">
   | NumberEntry
@@ -115,12 +115,19 @@ export type SettingEntry =
   | TextEntry
   | LineEntry;
 
-/** A typed gh location, or null when it is not an absolute path. `~` is not expanded: main runs
- * exactly the path it is given. */
-export function acceptGhPath(text: string): string | null {
-  const parsed = GhPath.safeParse(text.trim());
-  return parsed.success ? parsed.data : null;
-}
+/** Which gh Reviewer runs. A row like the others — found by the search, drawn in the GitHub tab —
+ * but not a `Settings` key: main runs that file, so main alone keeps it, from an open dialog it
+ * shows itself (`main/github/gh/chosen-gh.ts`); the window asks for the dialog or for a reset and
+ * never names a path. Its `key` is the row's own, for the search and the React key. */
+export type GhLocationEntry = {
+  readonly kind: "ghLocation";
+  readonly key: "ghLocation";
+  readonly group: SettingGroupId;
+  readonly label: string;
+  readonly description: string;
+};
+
+export type SettingEntry = SettingKeyEntry | GhLocationEntry;
 
 /** A GitHub login as a reader types it: trimmed, with the `@` a mention carries taken off, then
  * held to the schema's own charset (`GitHubOwner`) — the parse the stored value goes through. */
@@ -248,15 +255,12 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
       "Reviewer asks GitHub's gh to make requests as you, so private pull requests show and you can post drafts without a token. Reviewer never reads gh's token.",
   },
   {
-    kind: "line",
-    key: "ghPath",
+    kind: "ghLocation",
+    key: "ghLocation",
     group: "github",
     label: "Where gh is",
     description:
-      "Leave empty and Reviewer finds gh the way your terminal does. Fill it in only if it finds the wrong one.",
-    placeholder: "Found for you",
-    accept: acceptGhPath,
-    invalid: "Not a full path: it starts with /.",
+      "Reviewer finds gh the way your terminal does. Choose the file yourself only if it finds the wrong one.",
   },
   {
     kind: "text",

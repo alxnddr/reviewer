@@ -8,7 +8,7 @@ import type {
   PullRequestResult,
 } from "../../shared/pull-request-ipc";
 import { registerIpcHandler } from "../ipc-registry";
-import { createSshHostResolver, runSsh } from "../../shared/node/ssh-host";
+import { createSshHostResolver, type SshRun } from "../../shared/node/ssh-host";
 import { listRecentReviews } from "../review/recent";
 import type { ReviewOpenDeps } from "../review/handlers";
 import { createCancellation, type Track } from "./cancellation";
@@ -57,7 +57,7 @@ import { listPullRequestWorktrees, repositoryOf, worktreeLocation } from "./work
  * directory `worktrees.ts` lays worktrees out in (`reviewDeps.worktreesDir`); created on first use
  * and resolved, because git reports every worktree path with symlinks resolved and the flow
  * compares against those. */
-export function pullRequestDeps(reviewDeps: ReviewOpenDeps): PullRequestDeps {
+export function pullRequestDeps(reviewDeps: ReviewOpenDeps, ssh: SshRun): PullRequestDeps {
   const worktreesDir = reviewDeps.worktreesDir;
   let root: Promise<string> | null = null;
   return {
@@ -78,8 +78,9 @@ export function pullRequestDeps(reviewDeps: ReviewOpenDeps): PullRequestDeps {
     openRepoPaths: () =>
       reviewDeps.store.list().sessions.map((session) => session.source.repo.path),
     checkouts: storeCheckouts(),
-    // ssh is run with main's own environment, as git runs it for a fetch from the same remote.
-    sshHosts: createSshHostResolver(runSsh(process.env)),
+    // ssh is run with main's own environment, as git runs it for a fetch from the same remote
+    // (`ssh.ts`, made in `index.ts` so quit can stop it).
+    sshHosts: createSshHostResolver(ssh),
     worktreesRoot: () => {
       root ??= mkdir(worktreesDir, { recursive: true }).then(() => realpath(worktreesDir));
       // A failed creation is not cached: the next call tries again rather than failing forever.

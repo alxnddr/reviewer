@@ -36,6 +36,7 @@ import {
   GitHubSetTokenRequest,
   GitHubSetTokenResponse,
   GitHubStatus,
+  GitHubChooseGhResponse,
 } from "./github-posting";
 import type { IpcChannelName } from "./ipc";
 import {
@@ -144,6 +145,8 @@ export const IPC_SCHEMAS = {
   "github:forget": { request: GitHubForgetTokenRequest, response: GitHubStatus },
   // Detect the reader's `gh` again — after they install it or sign in — and answer the status.
   "github:check-gh": { request: NoPayload, response: GitHubStatus },
+  "github:choose-gh": { request: NoPayload, response: GitHubChooseGhResponse },
+  "github:reset-gh": { request: NoPayload, response: GitHubStatus },
   "github:post-comments": { request: GitHubPostRequest, response: GitHubPostResponse },
   "github:posted": { request: GitHubPostedRequest, response: GitHubPostedResponse },
   "github:delete-pending-comment": {

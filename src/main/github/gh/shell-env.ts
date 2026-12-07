@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { killChild } from "../../process-group";
+import { KILL_GRACE_MS, killChild, terminateThenKill } from "../../process-group";
 
 // Where the reader's `gh` is, and the environment their own terminal would run it with — found
 // once per launch, and again when the reader asks (`gh.ts`'s `recheck`).
@@ -15,19 +15,22 @@ import { killChild } from "../../process-group";
 // `$SHELL -ilc` with a constant script that prints `command -v gh` and `env -0` between NUL
 // sentinels, so whatever `.zshrc` prints (a banner, a prompt's escape codes) is skipped. stdin is
 // closed, so a prompt in a startup file (an update question, a `read`) gets end-of-file rather
-// than waiting; the shell gets five seconds and its whole process group is killed after them;
-// its output is capped. Any failure is an empty answer, and the fixed list below still runs.
-// Only `gh/env.ts`'s allowlist of what this finds ever reaches gh.
+// than waiting; the shell runs in a process group of its own, which is stopped once the answer
+// is in, after five seconds without one (SIGTERM, then SIGKILL after `KILL_GRACE_MS`: the rule
+// `process-group.ts` keeps for every child), and at once when the caller's signal aborts — `gh.ts`
+// aborts it from `terminateAll`, so quitting mid-probe does not leave the reader's shell, or
+// whatever its startup files started, running after Reviewer is gone. Its output is capped. Any
+// failure is an empty answer, and the fixed list below still runs. Only `gh/env.ts`'s allowlist
+// of what this finds ever reaches gh.
 //
 // **The shell's own environment** is built, not inherited: a variable the app was launched with
 // (`open -a Reviewer` from a shell that exports a token, a proxy, a debug switch) never reaches
 // the shell, so it never reaches gh. What gh sees is what the reader's startup files set.
 //
-// **Which gh** (`findGh`), first that answers: the reader's Settings ▸ GitHub path (`ghPath`) —
-// their explicit choice, and how a gh no shell finds (a conda environment, a shim that needs a
-// working directory) is named; then the shell's `command -v gh`; then the places installers put
-// it. An absolute path to a regular executable file, or nothing. The shell's answer is spawned as
-// given, not with symlinks resolved, as gh itself prefers, so a Homebrew upgrade keeps working.
+// **Which gh** (`findGh`), when the reader has not chosen one in Settings ▸ GitHub
+// (`chosen-gh.ts`): the shell's `command -v gh`, then the places installers put it. An absolute
+// path to a regular executable file, or nothing. The shell's answer is spawned as given, not with
+// symlinks resolved, as gh itself prefers, so a Homebrew upgrade keeps working.
 
 /** What the login shell said: its environment (empty when it could not be read) and where it
  * finds gh, if it does. */
@@ -74,7 +77,10 @@ export type ShellEnvOptions = {
   home: string;
   user: string;
   tmpdir: string;
+  /** Stops the shell at once — quit. */
+  signal: AbortSignal;
   timeoutMs?: number;
+  killGraceMs?: number;
 };
 
 /** Ask the reader's login shell. Never rejects: any failure is an empty answer. */
@@ -92,6 +98,10 @@ export function resolveShellEnv(options: ShellEnvOptions): Promise<ShellEnv> {
     TERM: "dumb",
   };
   return new Promise((resolve) => {
+    if (options.signal.aborted) {
+      resolve(NO_SHELL);
+      return;
+    }
     let child: ReturnType<typeof spawn>;
     try {
       child = spawn(options.shell, ["-ilc", SHELL_SCRIPT], {
@@ -104,20 +114,39 @@ export function resolveShellEnv(options: ShellEnvOptions): Promise<ShellEnv> {
       resolve(NO_SHELL);
       return;
     }
+    const running = child;
+    const kill = (signal: NodeJS.Signals): void => killChild(running, signal, true);
     const chunks: Buffer[] = [];
     let bytes = 0;
     let settled = false;
+    let exited = false;
+    let cancelGrace: (() => void) | undefined;
     const settle = (answer: ShellEnv): void => {
       if (settled) {
         return;
       }
       settled = true;
       clearTimeout(timer);
-      // Whatever the shell left running — a `sleep` in `.zshrc`, a stuck `Match exec` — goes
-      // with its group; a no-op once it has all exited.
-      killChild(child, "SIGKILL", true);
+      // Whatever the shell left running — a `sleep` in `.zshrc`, a daemon holding stdout — goes
+      // with its group; and a shell still running past its answer or its time is stopped the
+      // way every child is, its SIGKILL called off if it exits inside the grace.
+      if (exited) {
+        kill("SIGTERM");
+      } else {
+        cancelGrace = terminateThenKill(kill, options.killGraceMs ?? KILL_GRACE_MS);
+      }
       resolve(answer);
     };
+    // Heard until the shell is gone, not until it answers: a quit inside the grace after a
+    // timeout must still stop a shell that ignored the SIGTERM, since the SIGKILL timer dies with
+    // the app.
+    const onAbort = (): void => {
+      settle(NO_SHELL);
+      // Quit: no grace, nothing waits for it.
+      cancelGrace?.();
+      kill("SIGKILL");
+    };
+    options.signal.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(() => settle(NO_SHELL), options.timeoutMs ?? SHELL_TIMEOUT_MS);
     child.stdout?.on("data", (chunk: Buffer) => {
       bytes += chunk.length;
@@ -133,10 +162,16 @@ export function resolveShellEnv(options: ShellEnvOptions): Promise<ShellEnv> {
         settle(shellEnvFrom(text) ?? NO_SHELL);
       }
     });
-    child.on("error", () => settle(NO_SHELL));
-    child.on("close", () =>
-      settle(shellEnvFrom(Buffer.concat(chunks).toString("utf8")) ?? NO_SHELL),
-    );
+    child.on("error", () => {
+      exited = true;
+      settle(NO_SHELL);
+    });
+    child.on("close", () => {
+      exited = true;
+      cancelGrace?.();
+      options.signal.removeEventListener("abort", onAbort);
+      settle(shellEnvFrom(Buffer.concat(chunks).toString("utf8")) ?? NO_SHELL);
+    });
   });
 }
 
@@ -165,24 +200,15 @@ export async function isExecutableFile(path: string): Promise<boolean> {
 }
 
 export type GhSearch = {
-  /** The `ghPath` setting: empty for "find it". */
-  override: string;
   shell: ShellEnv;
   home: string;
   user: string;
   isExecutable?: (path: string) => Promise<boolean>;
 };
 
-/** The gh to run, or null when there is none. A path set in Settings is the answer when it is
- * one, and nothing is when it is not: the reader named that gh, and running another would be a
- * surprise. */
+/** The gh to run when the reader chose none, or null when there is none. */
 export async function findGh(search: GhSearch): Promise<string | null> {
   const executable = search.isExecutable ?? isExecutableFile;
-  if (search.override !== "") {
-    return isAbsolute(search.override) && (await executable(search.override))
-      ? search.override
-      : null;
-  }
   const candidates = [
     ...(search.shell.gh === null ? [] : [search.shell.gh]),
     ...fixedGhPaths(search.home, search.user),

@@ -1,11 +1,12 @@
 import type { GitHubTransport } from "../client";
-import { createIncludeParser, ghCallFor } from "./call";
-import type { Gh, GhRun } from "./gh";
+import { createIncludeParser, ghCallFor, type GhCall, type GhVersion } from "./call";
+import type { GhRun } from "./gh";
 
 // The gh transport: `client.ts`'s request, made by the reader's `gh` and handed back as a
 // `Response`, so everything the client holds — the one POST, the timeout over the whole exchange,
 // the size cap, the status mapping, the ETag cache, the rate-limit gate — holds on this path
-// without a line of it repeated here.
+// without a line of it repeated here. Built by `gh.ts` over its own runner (`GhRunner`), and
+// reached only as `Gh.transport`: nothing else in the app holds a way to run gh.
 //
 // A request becomes a gh call through `call.ts`'s `ghCallFor`, which refuses anything the client
 // should never have sent (another origin, a second POST, a body that is not one of the documents,
@@ -16,9 +17,26 @@ import type { Gh, GhRun } from "./gh";
 // 299 and for a GraphQL answer with `errors`, both of which the client reads from the answer
 // itself.
 //
-// **Two answers drop gh's kept state** (`Gh.forget`), so the next call detects again and the
-// status the reader sees catches up: a 401 (GitHub refused gh's token — revoked, or signed out in
-// another terminal) and gh's exit 4 with no answer at all (gh has no sign-in for github.com).
+// **Three answers change what gh's kept state is worth.** A 401 (GitHub refused gh's token —
+// revoked, signed out or switched in another terminal) and gh's exit 4 with no answer at all (gh
+// has no sign-in for github.com) mark it stale, so the next ask reads the sign-in again. A run
+// that could not start because the binary is gone (`missing`: uninstalled, or the chosen file
+// removed) forgets it whole, so the next call is detected afresh and falls back to a token or to
+// anonymous rather than failing on a gh that is not there. That one call still answers `network`:
+// no failure code says "the program you chose is gone", and `unauthorized` would blame GitHub.
+
+/** A detection that found gh ready: its version, and a runner bound to the binary it found. */
+export type GhReady = { version: GhVersion; run: (call: GhCall, signal: AbortSignal) => GhRun };
+
+/** What the transport needs of `gh.ts`. */
+export type GhRunner = {
+  /** The ready gh, or null when gh is not ready. */
+  ready: () => Promise<GhReady | null>;
+  /** gh's sign-in may have changed: read it again before the next answer. */
+  stale: () => void;
+  /** gh is gone: detect from scratch on the next ask. */
+  forget: () => void;
+};
 
 /** Statuses whose `Response` may not have a body. */
 const NULL_BODY = new Set([204, 205, 304]);
@@ -55,7 +73,7 @@ function bodyAfter(
 }
 
 /** Reads `run`'s head, or throws when gh wrote none. */
-async function responseOf(run: GhRun, gh: Gh): Promise<Response> {
+async function responseOf(run: GhRun, runner: GhRunner): Promise<Response> {
   const parser = createIncludeParser();
   const reader = run.stdout.getReader();
   for (;;) {
@@ -63,12 +81,16 @@ async function responseOf(run: GhRun, gh: Gh): Promise<Response> {
     try {
       chunk = await reader.read();
     } catch {
+      const exit = await run.exit;
+      if (exit.kind === "stopped" && exit.why === "missing") {
+        runner.forget();
+      }
       throw new Error("gh stopped");
     }
     if (chunk.done) {
       const exit = await run.exit;
       if (exit.kind === "exited" && exit.code === GH_NO_AUTH) {
-        gh.forget();
+        runner.stale();
       }
       throw new Error("gh answered nothing");
     }
@@ -82,7 +104,7 @@ async function responseOf(run: GhRun, gh: Gh): Promise<Response> {
       case "head": {
         const { status, headers, rest } = read.head;
         if (status === 401) {
-          gh.forget();
+          runner.stale();
         }
         // A null-body status's (empty) rest is left for gh to finish writing on its own.
         return new Response(NULL_BODY.has(status) ? null : bodyAfter(rest, reader), {
@@ -94,21 +116,16 @@ async function responseOf(run: GhRun, gh: Gh): Promise<Response> {
   }
 }
 
-export function ghTransport(gh: Gh): GitHubTransport {
+export function ghTransport(runner: GhRunner): GitHubTransport {
   return async (url, init) => {
-    const state = await gh.state();
-    if (state.kind !== "ready") {
+    const ready = await runner.ready();
+    if (ready === null) {
       throw new Error("gh is not ready");
     }
-    const result = ghCallFor(url, init, state.version);
+    const result = ghCallFor(url, init, ready.version);
     if (!result.ok) {
       throw new Error(`gh call refused: ${result.refused}`);
     }
-    const { call } = result;
-    const run = gh.run(call, {
-      signal: init.signal ?? new AbortController().signal,
-      ...(call.kind === "graphql" ? { stdin: call.body } : {}),
-    });
-    return responseOf(run, gh);
+    return responseOf(ready.run(result.call, init.signal ?? new AbortController().signal), runner);
   };
 }

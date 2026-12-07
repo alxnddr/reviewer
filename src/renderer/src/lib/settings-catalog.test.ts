@@ -17,10 +17,19 @@ import {
 // are the groups it declares.
 
 describe("SETTING_ENTRIES", () => {
-  it("has exactly one row per key in the schema", () => {
-    const keys = SETTING_ENTRIES.map((entry) => entry.key);
+  it("has exactly one row per key in the schema, and one for where gh is", () => {
+    const rows = SETTING_ENTRIES.map((entry) => entry.key);
+    const keys = SETTING_ENTRIES.filter((entry) => entry.kind !== "ghLocation").map(
+      (entry) => entry.key,
+    );
     expect(keys.toSorted()).toEqual(SETTING_KEYS.toSorted());
-    expect(new Set(keys).size).toBe(keys.length);
+    expect(new Set(rows).size).toBe(rows.length);
+    // Main keeps the gh it runs; a row for it must never be a key the window could write.
+    expect(SETTING_ENTRIES.filter((entry) => entry.kind === "ghLocation")).toEqual([
+      expect.objectContaining({ key: "ghLocation", group: "github" }),
+    ]);
+    expect(SETTING_KEYS).not.toContain("ghPath");
+    expect(Settings.safeParse({ ghPath: "/usr/bin/true" }).data).not.toHaveProperty("ghPath");
   });
 
   it("leaves no group empty", () => {

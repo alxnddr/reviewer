@@ -34,10 +34,11 @@
 // **Packaged builds only.** `bun run dev` starts Electron with its own debugging switches, and a
 // developer is the one person who means to have them.
 //
-// **The reader's `gh`** (`gh/`). Posting is refused on an exposed run whatever the credential —
-// a pasted token or gh's sign-in — because the DevTools door presses Post as easily either way;
-// reads through gh still run, as reads with a pasted token do not (the token cannot be added at
-// all), since gh's token never enters this process for a switch to expose. The switches above are
+// **The reader's `gh`** (`gh/`). On an exposed run gh is not run at all, reads included:
+// `connection.ts` answers `off` without asking it, so every call falls to anonymous, as with a
+// pasted token, which cannot be added at all. gh's token never enters this process for a switch
+// to expose, but a DevTools door into the window drives every read and every Post a signed-in gh
+// can make, and the reader's whole account stands behind that sign-in. The switches above are
 // Chromium's and reach nothing gh does: gh is its own Go process with its own network stack. What
 // does reach gh is its environment, and that is why `gh/env.ts` builds it from an allowlist over
 // the reader's *login shell* (`gh/shell-env.ts`), never from this process's: a `GH_DEBUG`,

@@ -11,7 +11,6 @@ import { createGitHubConnection } from "./connection";
 import { createCredentialVault, type CredentialVault } from "./credentials";
 import { createDiffChecker } from "./diff-check";
 import { createStandIn, ghOf, signedInAs } from "./gh-fixture";
-import { ghTransport } from "./gh/transport";
 import {
   DIFF_TYPE,
   diffResponse,
@@ -1247,13 +1246,14 @@ describe("posting through the reader's gh", () => {
         const gh = ghOf(made);
         const client = createGitHubClient({
           transport: () => Promise.reject(new Error("a gh call went over HTTP")),
-          gh: ghTransport(gh),
+          gh: gh.transport,
           userAgent: "Reviewer/test",
         });
         const connection = createGitHubConnection({
           vault: createCredentialVault(),
           gh,
-          settings: () => ({ useGh: true, ghPath: made.path }),
+          useGh: () => true,
+          chosenGh: () => made.path,
           exposedBy: () => [],
         });
         const reader = createPullRequestReader(client, { memoMs: 0 });

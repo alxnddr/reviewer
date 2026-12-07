@@ -28,13 +28,41 @@ function fakeShell(body: string): string {
   return path;
 }
 
-const options = (shell: string, timeoutMs?: number) => ({
+const options = (shell: string, timeoutMs?: number, signal = new AbortController().signal) => ({
   shell,
   home: tmpdir(),
   user: "reader",
   tmpdir: tmpdir(),
+  signal,
+  killGraceMs: 200,
   ...(timeoutMs === undefined ? {} : { timeoutMs }),
 });
+
+/** A "shell" that starts a sleeper in its group, writes its pid to a file, and waits; with
+ * `ignoreTerm`, it shrugs off SIGTERM as a hung startup file might. */
+function hangingShell(ignoreTerm = false): { shell: string; sleeper: () => number } {
+  const pidFile = join(tmpdir(), `rvw-shell-pid-${process.pid}-${Date.now()}-${Math.random()}`);
+  const shell = fakeShell(
+    `${ignoreTerm ? "trap '' TERM\n" : ""}/bin/sleep 600 &\necho $! > '${pidFile}'\nwait`,
+  );
+  return {
+    shell,
+    sleeper: () => {
+      const pid = Number(readFileSync(pidFile, "utf8").trim());
+      rmSync(pidFile, { force: true });
+      return pid;
+    },
+  };
+}
+
+/** Polls until the process is gone, or 5 s pass. */
+async function gone(pid: number): Promise<boolean> {
+  const until = Date.now() + 5_000;
+  while (isAlive(pid) && Date.now() < until) {
+    await delay(50);
+  }
+  return !isAlive(pid);
+}
 
 describe("shellEnvFrom", () => {
   it("reads the gh line and the environment between the sentinels, skipping what is around them", () => {
@@ -78,19 +106,39 @@ describe("resolveShellEnv", () => {
     }
   });
 
-  it("answers nothing from a shell that never returns, and kills its group", async () => {
-    const pidFile = join(tmpdir(), `rvw-shell-pid-${process.pid}-${Date.now()}`);
-    const shell = fakeShell(`/bin/sleep 600 &\necho $! > '${pidFile}'\nwait`);
-    const started = Date.now();
-    expect(await resolveShellEnv(options(shell, 1_000))).toEqual({ env: {}, gh: null });
-    expect(Date.now() - started).toBeLessThan(10_000);
-    const sleeper = Number(readFileSync(pidFile, "utf8").trim());
-    rmSync(pidFile, { force: true });
-    const until = Date.now() + 5_000;
-    while (isAlive(sleeper) && Date.now() < until) {
-      await delay(50);
+  it("answers nothing from a shell that never returns, and stops its group, SIGKILL past the grace", async () => {
+    for (const ignoreTerm of [false, true]) {
+      const { shell, sleeper } = hangingShell(ignoreTerm);
+      const started = Date.now();
+      expect(await resolveShellEnv(options(shell, 1_000))).toEqual({ env: {}, gh: null });
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(await gone(sleeper()), `ignoring SIGTERM: ${ignoreTerm}`).toBe(true);
     }
-    expect(isAlive(sleeper)).toBe(false);
+  });
+
+  it("stops the shell and its group at once when its signal aborts — quit", async () => {
+    const { shell, sleeper } = hangingShell(true);
+    const quit = new AbortController();
+    const answer = resolveShellEnv(options(shell, 60_000, quit.signal));
+    // Long enough for the shell to have started its sleeper and written the pid.
+    await delay(1_000);
+    const started = Date.now();
+    quit.abort();
+    expect(await answer).toEqual({ env: {}, gh: null });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(await gone(sleeper())).toBe(true);
+  });
+
+  it("stops at quit a shell that timed out and is still inside its grace", async () => {
+    const { shell, sleeper } = hangingShell(true);
+    const quit = new AbortController();
+    const answer = await resolveShellEnv({
+      ...options(shell, 1_000, quit.signal),
+      killGraceMs: 60_000,
+    });
+    expect(answer).toEqual({ env: {}, gh: null });
+    quit.abort();
+    expect(await gone(sleeper())).toBe(true);
   });
 
   it("answers nothing for a shell that is not there", async () => {
@@ -102,21 +150,8 @@ describe("findGh", () => {
   const shell = { env: {}, gh: "/Users/reader/.asdf/shims/gh" };
   const only = (path: string) => (candidate: string) => Promise.resolve(candidate === path);
 
-  it("takes the setting's path when it is an executable, and nothing else when it is not", async () => {
-    const search = { override: "/custom/gh", shell, home: "/Users/reader", user: "reader" };
-    expect(await findGh({ ...search, isExecutable: only("/custom/gh") })).toBe("/custom/gh");
-    expect(await findGh({ ...search, isExecutable: only("/opt/homebrew/bin/gh") })).toBeNull();
-    expect(
-      await findGh({
-        ...search,
-        override: "relative/gh",
-        isExecutable: () => Promise.resolve(true),
-      }),
-    ).toBeNull();
-  });
-
   it("takes the shell's gh first, then the fixed list in order", async () => {
-    const search = { override: "", shell, home: "/Users/reader", user: "reader" };
+    const search = { shell, home: "/Users/reader", user: "reader" };
     expect(await findGh({ ...search, isExecutable: () => Promise.resolve(true) })).toBe(
       "/Users/reader/.asdf/shims/gh",
     );

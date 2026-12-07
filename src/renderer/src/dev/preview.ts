@@ -804,6 +804,12 @@ const SETTINGS_GITHUB_SCENES: Readonly<Record<string, GitHubStatus | null>> = {
     gh: { kind: "ready", login: "sam" },
     exposedBy: ["remote-debugging-port"],
   },
+  "settings-github-chosen": {
+    tokens: [],
+    gh: { kind: "ready", login: "sam" },
+    chosenGh: "/Users/sam/miniconda3/envs/tools/bin/gh",
+    exposedBy: [],
+  },
   "settings-github-loading": null,
 };
 
@@ -1933,6 +1939,7 @@ export function applyPreviewState(): void {
     case "settings-github-missing":
     case "settings-github-missing-token":
     case "settings-github-exposed":
+    case "settings-github-chosen":
     case "settings-github-loading": {
       // Settings ▸ GitHub in each connection state, opened on its tab the way a "Settings ▸
       // GitHub" link opens it.

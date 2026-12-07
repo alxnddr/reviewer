@@ -1,4 +1,4 @@
-import { execFile, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 
 // Which machine an ssh host alias names, asked of ssh itself. A checkout cloned as
 // `git@github.com-work:owner/repo.git` reaches GitHub through a `Host github.com-work` block in
@@ -19,6 +19,14 @@ import { execFile, spawnSync } from "node:child_process";
 // existed: not GitHub, and the reader can still Locate the checkout by hand or pass the full
 // URL. Answers are kept for the life of the process (`createSshHostResolver`'s map), because
 // the reader's ssh configuration does not change between two locates, and the CLI asks once.
+// Failures are not: an ssh that timed out on a slow `Match exec` or could not start answers
+// nothing about the alias, and keeping that as "not GitHub" would cost the reader a restart. The
+// next locate asks again.
+//
+// **Two runners.** `rvw` asks synchronously, here (`resolveSshHostsSync`), once per run. Main
+// asks through `main/pull-request/ssh.ts`, which runs ssh in a process group of its own and
+// tracks it, so a timeout stops a `Match exec` child with it and quit stops whatever is still
+// running.
 //
 // **`Match exec`.** ssh evaluates `Match exec` lines while printing `-G`, which runs whatever
 // command the reader's configuration names. That is the reader's own configuration running as
@@ -32,15 +40,17 @@ export const SSH_BINARY = "/usr/bin/ssh";
 const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9.-]*$/u;
 
 /** `ssh -G` reads files and prints a few kilobytes; anything slower is a `Match exec` hanging. */
-const SSH_TIMEOUT_MS = 5_000;
-const SSH_MAX_OUTPUT_BYTES = 256 * 1024;
+export const SSH_TIMEOUT_MS = 5_000;
+export const SSH_MAX_OUTPUT_BYTES = 256 * 1024;
 
 /** Host as the remote writes it (ssh matches `Host` patterns case-sensitively, so its case is
  * kept) to the host ssh would connect to (lowercased). */
 export type SshHosts = ReadonlyMap<string, string>;
 
-/** ssh's answer for one argv: its stdout, or null when it could not answer. */
-export type SshRun = (argv: readonly string[]) => Promise<string | null>;
+/** ssh's `-G` answer for one host — asked with `sshConfigArgv`'s argv and no other — its stdout,
+ * or null when it could not answer. A host, not an argv: ssh given free arguments runs any
+ * command (`-o ProxyCommand=…`, a `-F` file's `Match exec`). */
+export type SshRun = (host: string) => Promise<string | null>;
 
 /** The argv that asks ssh about `host`, or null for a host it must not be asked about. */
 export function sshConfigArgv(host: string): readonly string[] | null {
@@ -59,29 +69,8 @@ export function hostnameIn(config: string): string | null {
   return found;
 }
 
-/** `ssh -G`, asynchronously — for main, which must not block its event loop on a child. */
-export function runSsh(env: NodeJS.ProcessEnv): SshRun {
-  return (argv) =>
-    new Promise((resolve) => {
-      const child = execFile(
-        SSH_BINARY,
-        [...argv],
-        {
-          env,
-          timeout: SSH_TIMEOUT_MS,
-          maxBuffer: SSH_MAX_OUTPUT_BYTES,
-          killSignal: "SIGKILL",
-          encoding: "utf8",
-        },
-        (error, stdout) => {
-          resolve(error === null ? stdout : null);
-        },
-      );
-      child.stdin?.end();
-    });
-}
-
-/** Asks ssh about each alias once per resolver and keeps the answer, a failure included. */
+/** Asks ssh about each alias once per resolver and keeps its answer — but not a run that failed,
+ * which is asked again next time. */
 export function createSshHostResolver(
   run: SshRun,
 ): (aliases: readonly string[]) => Promise<SshHosts> {
@@ -91,12 +80,17 @@ export function createSshHostResolver(
     if (kept !== undefined) {
       return kept;
     }
-    const argv = sshConfigArgv(alias);
-    const answer =
-      argv === null
-        ? Promise.resolve(null)
-        : run(argv).then((stdout) => (stdout === null ? null : hostnameIn(stdout)));
+    if (sshConfigArgv(alias) === null) {
+      return Promise.resolve(null);
+    }
+    const asked = run(alias);
+    const answer = asked.then((stdout) => (stdout === null ? null : hostnameIn(stdout)));
     known.set(alias, answer);
+    void asked.then((stdout) => {
+      if (stdout === null && known.get(alias) === answer) {
+        known.delete(alias);
+      }
+    });
     return answer;
   };
   return async (aliases) => {

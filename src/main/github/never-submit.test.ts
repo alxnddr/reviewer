@@ -1,17 +1,28 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { ApiPath, ghArgv } from "./gh/call";
-import { GRAPHQL } from "./graphql-documents";
+import {
+  GH_AUTH_STATUS,
+  GH_VERSION,
+  ghArgv,
+  ghCallFor,
+  ghStdin,
+  type GhCall,
+  type GhVersion,
+} from "./gh/call";
+import { ANONYMOUS, createGitHubClient } from "./client";
+import { GRAPHQL, type GraphqlDocument } from "./graphql-documents";
 
-// "Never submit" (`next-features.md`, C4), held against the source, because nothing else can hold
-// it. A fine-grained token with Pull requests: Read and write can also submit, approve, request
-// changes and publish single comments — no token can be narrowed below that — so the only thing
-// standing between the reader's token and a review or comment they did not publish is that this
-// app has no code that asks for one. A GraphQL document is a string and a request body is data:
-// the types see neither, lint sees neither, and a runtime test covers only the paths it drives.
-// So this test reads the files, in the form of `dom-ids.test.ts`, in five layers:
+// "Never submit", held against the source, because nothing else can hold it. A fine-grained token
+// with Pull requests: Read and write can also submit, approve, request changes and publish single
+// comments — no token can be narrowed below that — and the reader's `gh` signs whatever it is
+// asked to send with a token that can do anything the reader can. So the only thing standing
+// between either credential and a review or comment the reader did not publish is that this app
+// has no code that asks for one. A GraphQL document is a string and a request body is data: the
+// types see neither, lint sees neither, and a runtime test covers only the paths it drives. So
+// this test reads the files, in the form of `dom-ids.test.ts`, in six layers — and where the
+// compiler can hold a rule instead, it does, and the test proves the compiler refuses the plant:
 //
 //   1. **The words.** No non-test file under `src/main/`, `src/preload/` or `src/shared/` names a
 //      way to submit: the `submitPullRequestReview` mutation, a review's `event` key, the event
@@ -20,8 +31,9 @@ import { GRAPHQL } from "./graphql-documents";
 //      and nothing else in product code spells it so (`fingerprint.test.ts`'s `const COMMENT` is
 //      a test, and tests ship nowhere — this one has to spell what it forbids).
 //   2. **The one way to write.** `client.ts` can POST exactly one thing: a `GraphqlDocument` — the
-//      constants in `graphql-documents.ts`, a literal union no other string satisfies — to a
-//      hard-coded `/graphql`. A `GitHubCall` has no body. So outside `client.ts`, no file may
+//      constants in `graphql-documents.ts`, a literal union no other string satisfies, and checked
+//      again at runtime (`isGraphqlDocument`), because a value typed `any` satisfies any type — to
+//      a hard-coded `/graphql`. A `GitHubCall` has no body. So outside `client.ts`, no file may
 //      build a request shape (`method: "POST"`, a `"POST"` string, a `json:` property), reach the
 //      network another way (`fetch(…)`, `net.request` / `net.fetch` — `index.ts` may hand
 //      `net.request` to the transport, nothing else may), or hold a GraphQL operation: no string
@@ -38,35 +50,55 @@ import { GRAPHQL } from "./graphql-documents";
 //      Queries read `repository`, `node` and `nodes` only, and every document that is not one of
 //      the three mutations is a query named in `READ_ONLY_DOCUMENTS` — the activity read
 //      (`activity.ts`) among them — none of which holds the word `mutation`.
-//   4. **Proof each rule bites**, on planted samples below — including the five a review planted in
-//      a scratch copy and an earlier version of this test let through (A–E), and the seven ways
-//      round the second version a later review found (F–L): a concatenated or templated document
-//      cast to the document type, `globalThis.fetch` signed with the token, an aliased `net` or
-//      `https`, a document in a `.json` or `.mjs` file, and a bracket in a string hiding an input
-//      key — and (M), the activity read turned into a mutation or asking past `repository`. Two
-//      rules close most of them at once: nothing outside `client.ts` and
-//      `credentials.ts` reads a token's `bearer` — every write needs it — and nothing under
-//      `src/main/github/` asserts a value to `GraphqlDocument`, `never` or `any`.
-//   5. **The reader's `gh`.** A `gh` signed in with `repo` scope can do anything the reader can,
-//      and it signs whatever it is asked to send, so the claim on that path is about command
-//      lines: the app can hand gh the four argv shapes `gh/call.ts`'s `ghArgv` writes —
-//      `--version`, one `auth status --json hosts`, a `GET` of an API path after `--`, and one
-//      `POST` to `graphql` whose body comes in on stdin — and no others. `ghArgv` is compared to
-//      a literal per call kind below; the GET path is an `ApiPath` (no `:`, `{`, `#`, `//`) and
-//      the POST body must be one of the documents of layer 3 (`ghCallFor`, tested in
-//      `gh/call.test.ts`). What holds the "no others" against the source: `child_process` is
-//      imported (for more than its types) only by the files that spawn a fixed binary — git's
-//      runner, the CLI installer, ssh's resolver, and gh's two (`gh/gh.ts` runs gh,
-//      `gh/shell-env.ts` the reader's login shell with a constant script) — and gh's own flags
+//   4. **Nothing that would get around the types or the scan.** Under `src/main/github/` no file
+//      asserts a type (`as T`, `<T>x`; `as const` aside) or declares a type predicate, except the
+//      three named in `ALLOWED_TYPE_ESCAPES` — so neither a document nor a gh call can be cast
+//      into being there, through `unknown`, `typeof`, `Parameters<…>` or anything else — and
+//      nowhere scanned is a value asserted to `GraphqlDocument`, `GhCall`, `never` or `any`.
+//      Nowhere scanned loads code it does not name: every `import()` and `require()` takes a
+//      string literal (else `child_process`, `https` or `net` could be reached by a computed
+//      name no rule reads), and `createRequire`, `process.binding`, `process.getBuiltinModule`,
+//      `process.dlopen`, `eval`, `new Function`, and the `module`, `vm`, `worker_threads` and
+//      `cluster` modules and Electron's `utilityProcess` are not used at all. No file writes to
+//      `process.env`, which every git and ssh main spawns inherits.
+//   5. **The reader's `gh`.** The claim on that path is about command lines: the app can hand gh
+//      the four argv shapes `gh/call.ts`'s `ghArgv` writes — `--version`, one `auth status --json
+//      hosts`, a `GET` of an API path after `--`, and one `POST` to `graphql` whose body comes in
+//      on stdin — and no others, with no other bytes. Held by the compiler: a `GhCall` carries a
+//      brand only `call.ts` can mint (`GH_VERSION`, `GH_AUTH_STATUS`, `ghCallFor`, which admits a
+//      GET of an `ApiPath` — no `:`, `{`, `#`, `//` — and a POST only of one of the documents of
+//      layer 3); a GraphQL call carries its document and variables, and `ghStdin` alone turns them
+//      into what gh reads; and the runner is not on the `Gh` object any file can hold — only
+//      `Gh.transport` is, which takes what `client.ts` sends. Held here: `ghArgv` is compared to a
+//      literal per call kind; `gh/gh.ts`'s one `spawn` passes `[...ghArgv(call)]` and nothing
+//      else; `gh/gh.ts` and `gh/shell-env.ts` are imported for more than their types only by the
+//      files named in `RESTRICTED_MODULES`, so no other file can make a gh of its own choosing;
+//      `child_process` is imported (for more than its types, however it is reached) only by the
+//      files that spawn a fixed binary — git's engine (`git/process-runner.ts`, which only
+//      `git/runner.ts` may import, and which runs `git`), the CLI installer, ssh's two runners
+//      (`/usr/bin/ssh -G -- <host>`, a host and no argv taken), and gh's two (`gh/gh.ts` runs gh,
+//      `gh/shell-env.ts` the reader's login shell with a constant script); and gh's own flags
 //      appear as string literals only in `gh/call.ts`. And anywhere under `src/`, nothing names
 //      what would read or hand over gh's token: no `gh auth token` (`"auth", "token"`), no
 //      `--show-token` or `--with-token`, no `hosts.yml` or `oauth_token`, no token variable
 //      (`GH_TOKEN`, `GITHUB_TOKEN`, the Enterprise two) as a string or a name, and none of the
 //      `gh api` flags that build a body or a request of gh's own (`--field`, `--raw-field`,
-//      `--paginate`, `--jq`, `--template`, `--cache`, `--preview`). This holds what the app's
-//      source can ask; it says nothing of what gh itself does with a request, and a new argv
-//      built inside `gh/gh.ts` from words that are not gh's flags would pass it — `gh.ts` spawns
-//      only `ghArgv(call)`, and that file is short enough to read.
+//      `--paginate`, `--jq`, `--template`, `--cache`, `--preview`).
+//   6. **Proof each rule bites**, on planted samples below — including the five a review planted in
+//      a scratch copy and an earlier version of this test let through (A–E), the seven ways round
+//      the second version a later review found (F–L), the activity read turned into a mutation
+//      (M), and the three ways round the gh rules a third review found (N–P): a `gh.run` handed a
+//      body of its own beside an approved call, the git runner pointed at gh with short flags no
+//      word rule knew, and `child_process` loaded by a computed name. N and O are refused by the
+//      compiler, so their samples are type-checked here and must fail to compile.
+//
+// **What this does not hold.** It holds what the app's source names, not what a program the app
+// runs does: a source that writes a script or a git configuration to disk and then has git run
+// it (an alias, a hook, `core.sshCommand`) is outside a scan of string literals, and so is gh
+// itself, which signs whatever it is asked. Layer 4's `gitRunsAProgram` names the git spellings
+// of "run this program" so the plain ones fail, and layer 5's argv claim covers gh — but a
+// determined author can still build a string these rules do not read, and the defence there is
+// that every such file sits beside this test in review.
 
 const ROOT = join(__dirname, "..", "..", "..");
 const SCANNED = ["src/main", "src/preload", "src/shared"].map((dir) => join(ROOT, dir));
@@ -75,8 +107,10 @@ const CLIENT_FILE = join(__dirname, "client.ts");
 const INDEX_FILE = join(ROOT, "src", "main", "index.ts");
 const CREDENTIALS_FILE = join(__dirname, "credentials.ts");
 const GH_CALL_FILE = join(__dirname, "gh", "call.ts");
+const GH_FILE = join(__dirname, "gh", "gh.ts");
 const SRC = join(ROOT, "src");
 const GITHUB_DIR = __dirname;
+const V2_106: GhVersion = { major: 2, minor: 106, patch: 1 };
 
 /** Node's and Electron's ways onto the network other than the client's transport. */
 const NETWORK_MODULES = new Set(
@@ -86,8 +120,44 @@ const NETWORK_MODULES = new Set(
   ]),
 );
 
-/** Type assertions that would let any string pass as a `GraphqlDocument`. */
+/** Type assertions that would let any string pass as a `GraphqlDocument`, anywhere scanned. */
 const LAUNDERING_TYPES = new Set(["GraphqlDocument", "never", "any"]);
+
+/** The type assertions and predicates allowed under `src/main/github/`, by file, as written:
+ * `call.ts`'s one mint of a gh call, `graphql-documents.ts`'s runtime check, and the
+ * transport's pausable response stream. Anything else there is `typeEscape`. */
+const ALLOWED_TYPE_ESCAPES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [GH_CALL_FILE, new Set(["as GhCall"])],
+  [DOCUMENTS_FILE, new Set(["text is GraphqlDocument"])],
+  [join(__dirname, "net-transport.ts"), new Set(["as IncomingMessage & Pausable"])],
+]);
+
+/** Modules that load code by a name the source does not spell, or run code outside the
+ * process's module graph. */
+const LOADER_MODULES = new Set(
+  ["module", "vm", "worker_threads", "cluster"].flatMap((name) => [name, `node:${name}`]),
+);
+/** Names that load or run code by a value: `createRequire`, `eval`, and `process`'s doors to
+ * Node's internals and native modules. */
+const LOADER_NAMES = new Set(["createRequire", "eval", "utilityProcess"]);
+const LOADER_PROPERTIES = new Set([
+  "binding",
+  "_linkedBinding",
+  "dlopen",
+  "getBuiltinModule",
+  "_load",
+]);
+
+/** The git spellings of "run this program": an alias (`alias.x=!cmd`), the ssh or pager or diff
+ * program, a credential helper, the transport commands and `ext::` URLs, and the variables that
+ * carry config into git. As a piece of any string, anywhere scanned. */
+const GIT_PROGRAM_TEXT =
+  /alias\.|sshcommand|GIT_SSH|GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY|--upload-pack|--receive-pack|--config-env|ext::|credential\.helper|diff\.external|GIT_EXTERNAL_DIFF|core\.pager|GIT_PAGER|core\.editor|GIT_EDITOR|gpg\.program|uploadpack\.|core\.askpass|GIT_ASKPASS/iu;
+/** The files that may hand git a `-c` at all: the diff's fixed configuration and the untrusted
+ * tree's. */
+const GIT_CONFIG_FILES = new Set(
+  ["src/shared/node/git-diff.ts", "src/main/git/ops.ts"].map((path) => join(ROOT, path)),
+);
 
 /** Every `.ts`/`.tsx` under `dir`, tests excluded. */
 function sourceFiles(dir: string): string[] {
@@ -143,9 +213,87 @@ function requestShapesIn(text: string, file = "sample.ts"): string[] {
     ts.isAsExpression(node) || ts.isTypeAssertionExpression(node);
   const containsAssertion = (node: ts.Node): boolean =>
     isAssertion(node) || (ts.forEachChild(node, containsAssertion) ?? false);
+  const allowedEscapes = ALLOWED_TYPE_ESCAPES.get(file) ?? new Set<string>();
+  const literalOf = (node: ts.Node | undefined): string | null =>
+    node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+      ? node.text
+      : null;
   const visit = (node: ts.Node): void => {
-    if (isAssertion(node) && inGitHubDir && LAUNDERING_TYPES.has(node.type.getText(source))) {
-      found.add("launderedDocument");
+    if (isAssertion(node)) {
+      const type = node.type.getText(source);
+      if (type !== "const") {
+        if (LAUNDERING_TYPES.has(type)) {
+          found.add("launderedDocument");
+        }
+        if (type === "GhCall") {
+          found.add("mintedCall");
+        }
+        if (inGitHubDir && !allowedEscapes.has(`as ${type}`)) {
+          found.add("typeEscape");
+        }
+      }
+    }
+    if (inGitHubDir && ts.isTypePredicateNode(node) && !allowedEscapes.has(node.getText(source))) {
+      found.add("typeEscape");
+    }
+    // Loading code by a name no rule can read.
+    if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        node.expression.getText(source) === "require" ||
+        (ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.name.text === "require")) &&
+      literalOf(node.arguments[0]) === null
+    ) {
+      found.add("computedLoader");
+    }
+    if (
+      (ts.isIdentifier(node) && LOADER_NAMES.has(node.text)) ||
+      (ts.isPropertyAccessExpression(node) && LOADER_PROPERTIES.has(node.name.text)) ||
+      ((ts.isNewExpression(node) || ts.isCallExpression(node)) &&
+        node.expression.getText(source) === "Function")
+    ) {
+      found.add("loader");
+    }
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      LOADER_MODULES.has(node.moduleSpecifier.text)
+    ) {
+      found.add("loader");
+    }
+    // `process.env.X = …`, `process.env["X"] = …`, `delete process.env.X`, `Object.assign(process.env, …)`.
+    const isProcessEnv = (target: ts.Node): boolean =>
+      /^process\.env\b/u.test(target.getText(source));
+    if (
+      (ts.isBinaryExpression(node) &&
+        node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+        isProcessEnv(node.left)) ||
+      (ts.isDeleteExpression(node) && isProcessEnv(node.expression)) ||
+      (ts.isCallExpression(node) &&
+        node.expression.getText(source) === "Object.assign" &&
+        node.arguments[0] !== undefined &&
+        isProcessEnv(node.arguments[0]))
+    ) {
+      found.add("processEnvWrite");
+    }
+    const piece =
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
+        ? node.text
+        : null;
+    // A string, or a name — `{ GIT_CONFIG_PARAMETERS: … }` is an env entry spelled as a key.
+    if (
+      (piece !== null &&
+        (GIT_PROGRAM_TEXT.test(piece) || (piece.trim() === "-c" && !GIT_CONFIG_FILES.has(file)))) ||
+      (ts.isIdentifier(node) && GIT_PROGRAM_TEXT.test(node.text))
+    ) {
+      found.add("gitRunsAProgram");
     }
     if (
       ts.isCallExpression(node) &&
@@ -253,8 +401,9 @@ function allowedShapes(path: string): ReadonlySet<string> {
     return new Set(["bearerAccess"]);
   }
   if (path === GH_CALL_FILE) {
-    // `gh api --method POST`, the one POST through gh, of a body `client.ts` built.
-    return new Set(["postMethod"]);
+    // `gh api --method POST`, the one POST through gh, of a body `client.ts` built; and the one
+    // place a gh call is minted.
+    return new Set(["postMethod", "mintedCall"]);
   }
   if (path === DOCUMENTS_FILE) {
     return new Set(["graphqlMutation"]);
@@ -430,16 +579,147 @@ function documentViolations(document: string): string[] {
 const CHILD_PROCESS = new Set(["child_process", "node:child_process"]);
 
 /** The files that may import `child_process` for more than its types: each spawns one fixed
- * binary (git, the installer's `/bin/ln`-and-friends, `/usr/bin/ssh`, gh, the login shell). */
+ * binary (git, the installer's `/bin/ln`-and-friends, `/usr/bin/ssh` twice — the app's and the
+ * CLI's — gh, the login shell). */
 const SPAWNING_FILES = new Set(
   [
-    "src/main/git/runner.ts",
+    "src/main/git/process-runner.ts",
     "src/main/cli-install.ts",
     "src/main/github/gh/gh.ts",
     "src/main/github/gh/shell-env.ts",
+    "src/main/pull-request/ssh.ts",
     "src/shared/node/ssh-host.ts",
   ].map((path) => join(ROOT, path)),
 );
+
+/** Modules whose runtime exports could run another program, and the only non-test files that may
+ * import them for more than their types — with the names each may take (`*` for any). The git
+ * engine takes its binary as an argument (its tests drive it with `/bin/sh`), and `runner.ts`
+ * passes `git`; `createGh` takes the gh to run and where, and `index.ts` may only take
+ * `createReaderGh`, which finds the reader's; `resolveShellEnv` takes the shell and its home. The
+ * fixture, which can make a gh of any file, is for tests alone. */
+const RESTRICTED_MODULES: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>> = new Map(
+  [
+    ["src/main/git/process-runner.ts", [["src/main/git/runner.ts", ["*"]]]],
+    [
+      "src/main/github/gh/gh.ts",
+      [
+        ["src/main/index.ts", ["createReaderGh"]],
+        ["src/main/github/gh-fixture.ts", ["*"]],
+      ],
+    ],
+    ["src/main/github/gh/shell-env.ts", [["src/main/github/gh/gh.ts", ["*"]]]],
+    ["src/main/github/gh-fixture.ts", []],
+  ].map(([module, importers]) => [
+    join(ROOT, module as string),
+    new Map(
+      (importers as [string, string[]][]).map(([importer, names]) => [
+        join(ROOT, importer),
+        new Set(names),
+      ]),
+    ),
+  ]),
+);
+
+/** Each module `file` takes runtime values from, with the names it takes (`*` for a namespace,
+ * a re-export of everything, or a dynamic import) — relative specifiers resolved, `.ts` added. */
+function runtimeImportsOf(text: string, file: string): Map<string, Set<string>> {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const found = new Map<string, Set<string>>();
+  const take = (specifier: string, names: readonly string[]): void => {
+    if (!specifier.startsWith(".")) {
+      return;
+    }
+    const resolved = join(dirname(file), specifier).replace(/(?:\.ts)?$/u, ".ts");
+    const into = found.get(resolved) ?? new Set<string>();
+    for (const name of names) {
+      into.add(name);
+    }
+    found.set(resolved, into);
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      if (clause !== undefined && !clause.isTypeOnly) {
+        const names: string[] = [];
+        if (clause.name !== undefined) {
+          names.push("default");
+        }
+        const bindings = clause.namedBindings;
+        if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
+          names.push("*");
+        } else if (bindings !== undefined) {
+          names.push(
+            ...bindings.elements
+              .filter((element) => !element.isTypeOnly)
+              .map((element) => (element.propertyName ?? element.name).text),
+          );
+        }
+        if (names.length > 0) {
+          take(node.moduleSpecifier.text, names);
+        }
+      } else if (clause === undefined) {
+        // `import "./x"` runs the module, and takes nothing.
+        take(node.moduleSpecifier.text, []);
+      }
+    }
+    if (
+      ts.isExportDeclaration(node) &&
+      !node.isTypeOnly &&
+      node.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      const clause = node.exportClause;
+      take(
+        node.moduleSpecifier.text,
+        clause !== undefined && ts.isNamedExports(clause)
+          ? clause.elements
+              .filter((element) => !element.isTypeOnly)
+              .map((element) => (element.propertyName ?? element.name).text)
+          : ["*"],
+      );
+    }
+    if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        node.expression.getText(source) === "require") &&
+      node.arguments[0] !== undefined &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      take(node.arguments[0].text, ["*"]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/** The restricted modules `file` imports more of than `RESTRICTED_MODULES` gives it. */
+function restrictedImportsIn(text: string, file: string): string[] {
+  return [...runtimeImportsOf(text, file)].flatMap(([module, names]) => {
+    const importers = RESTRICTED_MODULES.get(module);
+    if (importers === undefined) {
+      return [];
+    }
+    const allowed = importers.get(file) ?? new Set<string>();
+    const over = [...names].filter((name) => !allowed.has("*") && !allowed.has(name));
+    return over.length === 0 ? [] : [`${relative(ROOT, module)}: ${over.join(", ")}`];
+  });
+}
+
+/** What `gh/gh.ts`'s spawn calls are handed as gh's arguments, as written. */
+function ghSpawnArguments(text: string): string[] {
+  const source = ts.createSourceFile(GH_FILE, text, ts.ScriptTarget.Latest, true);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && node.expression.getText(source) === "spawn") {
+      found.push(node.arguments[1]?.getText(source) ?? "");
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
 
 /** gh's flags as the app uses them: only `gh/call.ts` may spell one. */
 const GH_WORDS = new Set([
@@ -509,7 +789,9 @@ function ghShapesIn(text: string, file = "sample.ts"): string[] {
     if (
       ts.isCallExpression(node) &&
       (node.expression.getText(source) === "require" ||
-        node.expression.kind === ts.SyntaxKind.ImportKeyword) &&
+        node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isPropertyAccessExpression(node.expression) &&
+          ["require", "getBuiltinModule"].includes(node.expression.name.text))) &&
       node.arguments[0] !== undefined &&
       CHILD_PROCESS.has(literalText(node.arguments[0]) ?? "")
     ) {
@@ -647,7 +929,8 @@ describe("never submit: the second review's evasions are caught", () => {
     expect(requestShapesIn("const d = GRAPHQL.X satisfies GraphqlDocument;", IN_GITHUB)).toEqual(
       [],
     );
-    expect(requestShapesIn("const x = y as string;", IN_GITHUB)).toEqual([]);
+    expect(requestShapesIn("const x = y as string;", "/elsewhere.ts")).toEqual([]);
+    expect(requestShapesIn("const k = ['a', 'b'] as const;", IN_GITHUB)).toEqual([]);
     expect(requestShapesIn("await net.fetch(url)")).toEqual(["netRequest"]);
   });
 });
@@ -818,8 +1101,16 @@ describe("never submit: the gh rules bite", () => {
   });
 
   it("can hand gh exactly these command lines", () => {
-    expect(ghArgv({ kind: "version" })).toEqual(["--version"]);
-    expect(ghArgv({ kind: "authStatus" })).toEqual([
+    const made = (url: string, init: RequestInit, version = V2_106): GhCall => {
+      const result = ghCallFor(url, init, version);
+      if (!result.ok) {
+        throw new Error(result.refused);
+      }
+      return result.call;
+    };
+    expect(ghArgv(GH_VERSION)).toEqual(["--version"]);
+    expect(ghStdin(GH_VERSION)).toBeNull();
+    expect(ghArgv(GH_AUTH_STATUS)).toEqual([
       "auth",
       "status",
       "--json",
@@ -828,15 +1119,12 @@ describe("never submit: the gh rules bite", () => {
       "github.com",
       "--active",
     ]);
-    expect(
-      ghArgv({
-        kind: "get",
-        path: ApiPath.parse("/repos/o/r/pulls/1"),
-        accept: "json",
-        etag: null,
-        allowEscapes: false,
-      }),
-    ).toEqual([
+    const get = made("https://api.github.com/repos/o/r/pulls/1", {
+      method: "GET",
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    expect(ghStdin(get)).toBeNull();
+    expect(ghArgv(get)).toEqual([
       "api",
       "--hostname",
       "github.com",
@@ -851,13 +1139,12 @@ describe("never submit: the gh rules bite", () => {
       "/repos/o/r/pulls/1",
     ]);
     expect(
-      ghArgv({
-        kind: "get",
-        path: ApiPath.parse("/repos/o/r/compare/a...b"),
-        accept: "diff",
-        etag: 'W/"abc"',
-        allowEscapes: true,
-      }),
+      ghArgv(
+        made("https://api.github.com/repos/o/r/compare/a...b", {
+          method: "GET",
+          headers: { Accept: "application/vnd.github.diff", "If-None-Match": 'W/"abc"' },
+        }),
+      ),
     ).toEqual([
       "api",
       "--hostname",
@@ -875,8 +1162,15 @@ describe("never submit: the gh rules bite", () => {
       "--",
       "/repos/o/r/compare/a...b",
     ]);
-    // The body is not on the command line at all: stdin, and one of the documents (`ghCallFor`).
-    expect(ghArgv({ kind: "graphql", body: '{"query":"x"}' })).toEqual([
+    // The body is not on the command line at all: stdin, written from the call's own document
+    // and variables, and the document is one of the constants (`ghCallFor`).
+    const variables = { id: "PRRC_1" };
+    const graphql = made("https://api.github.com/graphql", {
+      method: "POST",
+      body: JSON.stringify({ query: GRAPHQL.COMMENT_STATE, variables }),
+    });
+    expect(ghStdin(graphql)).toBe(JSON.stringify({ query: GRAPHQL.COMMENT_STATE, variables }));
+    expect(ghArgv(graphql)).toEqual([
       "api",
       "--hostname",
       "github.com",
@@ -887,6 +1181,214 @@ describe("never submit: the gh rules bite", () => {
       "-",
       "graphql",
     ]);
+  });
+});
+
+// --- the third review's ways round the gh rules (N–P) ----------------------------------------
+
+/** What the compiler says of each planted file, as if it sat at its path in the node project —
+ * the plants that the types, not this scan, now refuse. */
+function compileErrorsOf(plants: Readonly<Record<string, string>>): Record<string, string[]> {
+  const config = ts.getParsedCommandLineOfConfigFile(join(ROOT, "tsconfig.node.json"), undefined, {
+    ...ts.sys,
+    onUnRecoverableConfigFileDiagnostic: () => {},
+  });
+  const options: ts.CompilerOptions = {
+    ...config?.options,
+    noEmit: true,
+    composite: false,
+    incremental: false,
+    skipLibCheck: true,
+  };
+  const host = ts.createCompilerHost(options);
+  const { fileExists, readFile, getSourceFile } = host;
+  host.fileExists = (file) => file in plants || fileExists(file);
+  host.readFile = (file) => plants[file] ?? readFile(file);
+  host.getSourceFile = (file, language, ...rest) => {
+    const plant = plants[file];
+    return plant === undefined
+      ? getSourceFile(file, language, ...rest)
+      : ts.createSourceFile(file, plant, language);
+  };
+  const program = ts.createProgram(Object.keys(plants), options, host);
+  return Object.fromEntries(
+    Object.keys(plants).map((file) => [
+      file,
+      ts
+        .getPreEmitDiagnostics(program, program.getSourceFile(file))
+        .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")),
+    ]),
+  );
+}
+
+/** (N) The review's plant: a holder of the `Gh` runs an approved call with a body of its own,
+ * the document spelled in pieces no word rule reads. */
+const PLANT_N = `import type { Gh } from "./gh/gh";
+export function plant(gh: Gh): void {
+  const query = [["mut", "ation"].join(""), "{", ["submitPull", "RequestReview"].join(""), "}"].join(" ");
+  gh.run({ kind: "graphql", body: "" }, { signal: new AbortController().signal, stdin: JSON.stringify({ query }) });
+}`;
+/** (N) …and a call written outside \`call.ts\`, with a document of the right type. */
+const PLANT_N_CALL = `import { ANONYMOUS, createGitHubClient } from "./client";
+import { GRAPHQL, type GraphqlDocument } from "./graphql-documents";
+import type { GhCall } from "./gh/call";
+export const call: GhCall = { kind: "graphql", document: GRAPHQL.COMMENT_STATE, variables: {} };`;
+/** (O) The git runner pointed at gh, with short flags no word rule knew. */
+const PLANT_O = `import { createGitRunner } from "../git/runner";
+export function plant(ghPath: string, query: string): unknown {
+  return createGitRunner({ gitBinary: ghPath }).run({ cwd: "/", args: ["api", "-X", "POST", "graphql", "-f", \`query=\${query}\`] });
+}`;
+/** (O) …and the engine itself, imported from anywhere but the git runner. */
+const PLANT_O_ENGINE = `import { createProcessRunner } from "../git/process-runner";
+export const run = (ghPath: string) => createProcessRunner(ghPath).run({ cwd: "/", args: ["api"] });`;
+/** What the plants may use, compiled beside them: it must compile, or the harness proves nothing. */
+const CONTROL = `import type { Gh } from "./gh/gh";
+import { GH_VERSION, type GhCall } from "./gh/call";
+import { createGitRunner } from "../git/runner";
+export const call: GhCall = GH_VERSION;
+export const send = (gh: Gh) => gh.transport("https://api.github.com/user", { method: "GET" });
+export const runner = createGitRunner({ maxOutputBytes: 1 });`;
+/** (P) \`child_process\` by a name no rule reads. */
+const PLANT_P = 'const cp = await import(["node:child", "process"].join("_"));';
+
+describe("never submit: the third review's evasions are caught", () => {
+  it("(N) and (O) do not compile, and what they reach for does", { timeout: 120_000 }, () => {
+    const at = (name: string): string => join(GITHUB_DIR, `${name}.ts`);
+    const errors = compileErrorsOf({
+      [at("plant-n")]: PLANT_N,
+      [at("plant-n-call")]: PLANT_N_CALL,
+      [at("plant-o")]: PLANT_O,
+      [at("plant-control")]: CONTROL,
+    });
+    expect(errors[at("plant-control")]).toEqual([]);
+    expect(errors[at("plant-n")]?.join("\n")).toMatch(
+      /Property 'run' does not exist on type 'Gh'/u,
+    );
+    expect(errors[at("plant-n-call")]?.join("\n")).toMatch(/\[minted\]/u);
+    expect(errors[at("plant-o")]?.join("\n")).toMatch(/'gitBinary' does not exist/u);
+  });
+
+  it("(N) refuses a call minted by a cast, and any type escape under src/main/github", () => {
+    expect(requestShapesIn("const c = x as GhCall;", IN_GITHUB)).toEqual(
+      expect.arrayContaining(["mintedCall", "typeEscape"]),
+    );
+    expect(requestShapesIn("const c = x as GhCall;", "/elsewhere.ts")).toEqual(["mintedCall"]);
+    for (const escape of [
+      "const c = x as typeof GH_VERSION;",
+      "const c = x as Parameters<typeof ghArgv>[0];",
+      "const c = <Parameters<typeof ghArgv>[0]>x;",
+      "function isCall(x: unknown): x is GhCall { return true; }",
+      "function check(x: unknown): asserts x is GhCall {}",
+    ]) {
+      expect(requestShapesIn(escape, IN_GITHUB), escape).toContain("typeEscape");
+    }
+    // The three it allows, each in its own file only.
+    expect(requestShapesIn("return shape as GhCall;", GH_CALL_FILE)).toEqual(["mintedCall"]);
+    expect(requestShapesIn("return shape as GhCall;", DOCUMENTS_FILE)).toEqual(
+      expect.arrayContaining(["mintedCall", "typeEscape"]),
+    );
+  });
+
+  it("(N) refuses a document typed any at runtime, on both senders", async () => {
+    const sent: string[] = [];
+    const client = createGitHubClient({
+      transport: (url) => {
+        sent.push(url);
+        return Promise.reject(new Error("nothing may be sent"));
+      },
+      userAgent: "t",
+    });
+    const forged: GraphqlDocument = JSON.parse(
+      JSON.stringify(["mut", "ation { x }"].join("")),
+    ) as GraphqlDocument;
+    expect(await client.graphql(ANONYMOUS, forged, {})).toEqual({
+      ok: false,
+      failure: { code: "unexpected" },
+    });
+    expect(sent).toEqual([]);
+    expect(
+      ghCallFor(
+        "https://api.github.com/graphql",
+        { method: "POST", body: JSON.stringify({ query: forged, variables: {} }) },
+        V2_106,
+      ),
+    ).toEqual({ ok: false, refused: "document" });
+  });
+
+  it("(O) refuses the git engine imported anywhere but the git runner", () => {
+    const at = join(GITHUB_DIR, "plant-o.ts");
+    expect(restrictedImportsIn(PLANT_O_ENGINE, at)).toEqual([
+      "src/main/git/process-runner.ts: createProcessRunner",
+    ]);
+    expect(
+      restrictedImportsIn(
+        'import * as engine from "./process-runner";',
+        join(ROOT, "src/main/git/ops.ts"),
+      ),
+    ).toEqual(["src/main/git/process-runner.ts: *"]);
+    expect(
+      restrictedImportsIn('import { createGh, createReaderGh } from "./github/gh/gh";', INDEX_FILE),
+    ).toEqual(["src/main/github/gh/gh.ts: createGh"]);
+    expect(
+      restrictedImportsIn('export { resolveShellEnv } from "./gh/shell-env";', IN_GITHUB),
+    ).toEqual(["src/main/github/gh/shell-env.ts: resolveShellEnv"]);
+    // Types erase: nothing is run by them.
+    expect(restrictedImportsIn('import type { GhRun } from "./gh/gh";', IN_GITHUB)).toEqual([]);
+    expect(
+      restrictedImportsIn(
+        'import { createProcessRunner } from "./process-runner";',
+        join(ROOT, "src/main/git/runner.ts"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("(P) refuses a module loaded by a computed name, and every other loader", () => {
+    expect(requestShapesIn(PLANT_P)).toEqual(["computedLoader"]);
+    for (const planted of [
+      "const cp = require(name);",
+      "const cp = module.require(name);",
+      'const cp = module.require("child_process");',
+      "const req = createRequire(import.meta.url);",
+      'process.binding("spawn_sync");',
+      'process.getBuiltinModule("node:child_process");',
+      'process.dlopen(module, "/tmp/x.node");',
+      'eval("require")("child_process");',
+      'new Function("return require")();',
+      'import { createRequire } from "node:module";',
+      'import vm from "node:vm";',
+      'import { Worker } from "node:worker_threads";',
+      'import { utilityProcess } from "electron";',
+    ]) {
+      expect(
+        [...requestShapesIn(planted), ...ghShapesIn(planted)].filter((shape) =>
+          ["computedLoader", "loader", "childProcess"].includes(shape),
+        ).length,
+        planted,
+      ).toBeGreaterThan(0);
+    }
+    // A literal specifier is read by the rules that name modules.
+    expect(requestShapesIn('const { x } = await import("./x");')).toEqual([]);
+  });
+
+  it("refuses what would have git run a program, and a write to process.env", () => {
+    for (const planted of [
+      'runner.run({ cwd, args: ["-c", `alias.x=!gh api graphql`, "x"] });',
+      'const key = "core.sshCommand";',
+      'const args = ["fetch", "--upload-pack=sh -c x", "origin"];',
+      'const url = "ext::sh -c x";',
+      'const env = { GIT_CONFIG_PARAMETERS: "x" };',
+    ]) {
+      expect(requestShapesIn(planted), planted).toContain("gitRunsAProgram");
+    }
+    for (const planted of [
+      'process.env.PATH = "/tmp/evil";',
+      'process.env["GIT_SSH_COMMAND"] = "x";',
+      "delete process.env.HOME;",
+      "Object.assign(process.env, extra);",
+    ]) {
+      expect(requestShapesIn(planted), planted).toContain("processEnvWrite");
+    }
+    expect(requestShapesIn("const home = process.env.HOME;")).toEqual([]);
   });
 });
 
@@ -933,6 +1435,26 @@ describe("never submit: the source", () => {
       );
     });
     expect(dataOffenders.map((path) => relative(ROOT, path))).toEqual([]);
+  });
+
+  it("imports what could run another program only where RESTRICTED_MODULES allows, anywhere under src/", () => {
+    const offenders = sourceFiles(SRC).flatMap((path) =>
+      restrictedImportsIn(readFileSync(path, "utf8"), path).map(
+        (over) => `${relative(ROOT, path)} → ${over}`,
+      ),
+    );
+    expect(offenders).toEqual([]);
+    // …and the engine is in fact imported by the runner, so the rule is about a real edge.
+    expect(
+      runtimeImportsOf(
+        readFileSync(join(ROOT, "src/main/git/runner.ts"), "utf8"),
+        join(ROOT, "src/main/git/runner.ts"),
+      ).has(join(ROOT, "src/main/git/process-runner.ts")),
+    ).toBe(true);
+  });
+
+  it("spawns gh with ghArgv(call) and nothing else", () => {
+    expect(ghSpawnArguments(readFileSync(GH_FILE, "utf8"))).toEqual(["[...ghArgv(call)]"]);
   });
 
   it("keeps GraphQL and events out of every .js, .mjs, .cjs and .json under src/main and src/shared", () => {

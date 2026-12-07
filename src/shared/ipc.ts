@@ -76,6 +76,10 @@ export const IpcChannel = {
   githubStatus: "github:status",
   githubForgetToken: "github:forget",
   githubCheckGh: "github:check-gh",
+  // Which gh main runs, chosen in main's own open dialog — the window asks for the dialog and
+  // never names a path — or reset to "find it".
+  githubChooseGh: "github:choose-gh",
+  githubResetGh: "github:reset-gh",
   githubPostComments: "github:post-comments",
   githubPosted: "github:posted",
   githubDeletePendingComment: "github:delete-pending-comment",
@@ -285,6 +289,11 @@ export type ReviewerBridge = {
   ) => Promise<IpcResponse<"github:forget">>;
   /** Looks for the reader's `gh` again (installed, signed in since); answers the status after. */
   checkGitHubGh: () => Promise<IpcResponse<"github:check-gh">>;
+  /** Shows main's open dialog for the reader to pick their gh; answers the status after, or why
+   * the file was refused. */
+  chooseGitHubGh: () => Promise<IpcResponse<"github:choose-gh">>;
+  /** Forgets the gh the reader picked, so main finds one again; answers the status after. */
+  resetGitHubGh: () => Promise<IpcResponse<"github:reset-gh">>;
   /** Posts comments of a review to its pull request as pending (draft) review comments. */
   postGitHubComments: (
     request: IpcRequest<"github:post-comments">,
