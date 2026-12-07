@@ -352,7 +352,9 @@ export const GitHubPostedRecordEntry = z.object({
   postable: PostableDigest,
   /** Absent in a record written before the app kept it, and dropped — not the whole record — when
    * a hand edit leaves it anything but a github.com address: the link is a convenience, the
-   * record is what stops a second copy. */
+   * record is what stops a second copy. A build older than this field (0.6.0) drops it from every
+   * entry when it writes the posting record, which is the known cost of downgrading: the comments
+   * stay posted and recorded, and lose only their links. */
   url: GitHubCommentUrl.optional().catch(undefined),
 });
 export type GitHubPostedRecordEntry = z.infer<typeof GitHubPostedRecordEntry>;
