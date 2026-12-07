@@ -115,8 +115,6 @@ export type SettingEntry =
   | TextEntry
   | LineEntry;
 
-/** A GitHub login as a reader types it: trimmed, with the `@` a mention carries taken off, then
- * held to the schema's own charset (`GitHubOwner`) — the parse the stored value goes through. */
 /** A typed gh location, or null when it is not an absolute path. `~` is not expanded: main runs
  * exactly the path it is given. */
 export function acceptGhPath(text: string): string | null {
@@ -124,6 +122,8 @@ export function acceptGhPath(text: string): string | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** A GitHub login as a reader types it: trimmed, with the `@` a mention carries taken off, then
+ * held to the schema's own charset (`GitHubOwner`) — the parse the stored value goes through. */
 export function acceptGitHubLogin(text: string): string | null {
   const parsed = GitHubOwner.safeParse(text.trim().replace(/^@/u, ""));
   return parsed.success ? parsed.data : null;
@@ -234,7 +234,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "github",
     label: "GitHub username",
     description:
-      "Review Pull Request… lists the pull requests that request your review. Public repositories only.",
+      "Whose review requests Review Pull Request… lists when Reviewer is not connected through gh. Public repositories only.",
     placeholder: "octocat",
     accept: acceptGitHubLogin,
     invalid: "Not a GitHub username: letters, digits, hyphens and underscores.",
@@ -243,17 +243,18 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     kind: "boolean",
     key: "useGh",
     group: "github",
-    label: "Use the GitHub CLI",
+    label: "Use gh when it is installed",
     description:
-      "When gh is installed and signed in, Reviewer asks it to make GitHub requests as you, so you don't need to paste a token. Reviewer never reads gh's token.",
+      "Reviewer asks GitHub's gh to make requests as you, so private pull requests show and you can post drafts without a token. Reviewer never reads gh's token.",
   },
   {
     kind: "line",
     key: "ghPath",
     group: "github",
-    label: "GitHub CLI location",
-    description: "Leave empty to use the gh your terminal finds.",
-    placeholder: "/opt/homebrew/bin/gh",
+    label: "Where gh is",
+    description:
+      "Leave empty and Reviewer finds gh the way your terminal does. Fill it in only if it finds the wrong one.",
+    placeholder: "Found for you",
     accept: acceptGhPath,
     invalid: "Not a full path: it starts with /.",
   },

@@ -12,16 +12,19 @@ import {
 } from "@/lib/github-posting";
 import { acceptGitHubLogin } from "@/lib/settings-catalog";
 import { useGitHubStore } from "@/stores/github";
+import { usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { useReviewStore } from "@/stores/review";
 
 // Settings ▸ GitHub's token block (Layer C): the tokens main holds, described; a field to paste
 // one into; how to make a narrow one; and what the app can and cannot promise about it. Not a
 // settings row — a token is not a setting (`shared/settings.ts` never sees one) and never sits in
-// the settings store or on disk — so it is drawn here, under the section's rows, by the dialog.
+// the settings store or on disk — so it is drawn under the section's rows, folded under "Use a
+// token instead" (`GitHubConnection.tsx`): the reader's `gh` is the first way in, this the other.
 //
 // **A new token reaches the open reviews at once**: the ones of a pull request it covers ask
 // GitHub again with it (`recheckWithToken`) — a private repository's diff check, and where their
-// comments stand.
+// comments stand — and every pull request GitHub hid before is asked about again
+// (`refreshFailed`).
 //
 // **Write-only.** The field is a password field that empties itself the moment it is submitted,
 // whatever main answers; the token goes straight to main (`stores/github.ts`), which answers with
@@ -76,8 +79,10 @@ export function GitHubTokens(): ReactElement {
       setBusy(false);
       if (answer.ok) {
         setOwner("");
-        // Open reviews of pull requests it covers ask GitHub again, with it.
+        // Open reviews of pull requests it covers ask GitHub again, with it, and so does every
+        // pull request GitHub would not show before.
         void useReviewStore.getState().recheckWithToken(answer.owner);
+        void usePullRequestFactsStore.getState().refreshFailed();
         setMessage({
           tone: "ok",
           text: `Token added: ${tokenCoverage(answer)}.${

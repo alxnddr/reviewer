@@ -3,15 +3,15 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { SearchIcon } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { GitHubTokens } from "@/components/settings/GitHubTokens";
+import { GitHubConnection, GitHubTokenDisclosure } from "@/components/settings/GitHubConnection";
 import { SettingRow } from "@/components/settings/SettingRow";
 import { listMonospaceFonts } from "@/lib/local-fonts";
+import { githubUsernameNote } from "@/lib/github-connection";
 import {
   filterSettings,
   SETTING_ENTRIES,
   SETTING_GROUPS,
   settingSections,
-  type SettingGroupId,
 } from "@/lib/settings-catalog";
 import { cn } from "@/lib/utils";
 import { useGitHubStore } from "@/stores/github";
@@ -32,10 +32,12 @@ import { useSettingsStore } from "@/stores/settings";
 // diff does repaint live behind the overlay as a font size is committed, which is the one
 // reason the overlay is as light as it is.
 //
-// Every row is `lib/settings-catalog`; nothing about a setting is decided in here. The one block
-// that is not a row is GitHub's tokens (`settings/GitHubTokens.tsx`), drawn under that section's
-// rows: a token is not a setting and never touches the settings store. The tokens' status is
-// re-asked of main on each opening. The store is read directly (`useSettingsStore`), the way a rail section reads the review store: this
+// Every row is `lib/settings-catalog`; nothing about a setting is decided in here. The GitHub tab
+// carries two blocks that are not rows (`settings/GitHubConnection.tsx`): how Reviewer reaches
+// GitHub, over the rows, and the tokens, under them behind "Use a token instead" — a token is not
+// a setting and never touches the settings store. Main's GitHub status is re-asked on each
+// opening. The tab is the store's (`dialogSection`), so a "Settings ▸ GitHub" link elsewhere in
+// the window opens the dialog on it. The store is read directly (`useSettingsStore`), the way a rail section reads the review store: this
 // dialog is mounted once and names its own state, and the rows take props.
 
 export function SettingsDialog(): ReactElement {
@@ -46,20 +48,22 @@ export function SettingsDialog(): ReactElement {
   const stored = useSettingsStore((state) => state.settings);
   const update = useSettingsStore((state) => state.update);
 
+  const active = useSettingsStore((state) => state.dialogSection);
+  const setActive = useSettingsStore((state) => state.setDialogSection);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState<SettingGroupId>(SETTING_GROUPS[0].id);
   const [fonts, setFonts] = useState<readonly string[]>([resolved.diffFontFamily]);
 
   const loadGitHub = useGitHubStore((state) => state.load);
+  const usernameNote = useGitHubStore((state) => githubUsernameNote(state.status));
   const sections = useMemo(() => settingSections(filterSettings(SETTING_ENTRIES, query)), [query]);
   const current = sections.find((section) => section.id === active) ?? sections[0] ?? null;
 
-  // A closed dialog forgets its search and its tab: reopening to the last filter would hide
-  // rows the reader has no way of knowing were filtered.
+  // A closed dialog forgets its search: reopening to the last filter would hide rows the reader
+  // has no way of knowing were filtered. The tab is the store's, set by whoever opens the dialog
+  // (`openDialog`), which forgets it the same way.
   useEffect(() => {
     if (!open) {
       setQuery("");
-      setActive(SETTING_GROUPS[0].id);
     }
   }, [open]);
 
@@ -166,6 +170,7 @@ export function SettingsDialog(): ReactElement {
                 <h3 className="text-sm font-medium tracking-wide text-text-muted uppercase">
                   {current.title}
                 </h3>
+                {current.id === "github" && <GitHubConnection />}
                 <div className="mt-1 divide-y divide-border">
                   {current.entries.map((entry) => (
                     <SettingRow
@@ -174,11 +179,12 @@ export function SettingsDialog(): ReactElement {
                       resolved={resolved}
                       stored={stored ?? {}}
                       fonts={fonts}
+                      note={entry.key === "githubUsername" ? usernameNote : null}
                       onChange={(patch) => void update(patch)}
                     />
                   ))}
                 </div>
-                {current.id === "github" && <GitHubTokens />}
+                {current.id === "github" && <GitHubTokenDisclosure />}
               </section>
             )}
           </div>
