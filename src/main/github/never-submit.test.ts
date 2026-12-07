@@ -1106,7 +1106,7 @@ type GraphqlToken = { readonly kind: "name" | "punctuator" | "literal"; readonly
 
 /** What GraphQL's lexical grammar skips: whitespace, commas, a byte-order mark, and a `#` comment
  * to the end of its line. Skipped here as GitHub's parser skips it, so a `# {` is not a brace. */
-const IGNORED = /(?:[﻿\t \n\r,]|#[^\n\r]*)+/uy;
+const IGNORED = /(?:[\uFEFF\t \n\r,]|#[^\n\r]*)+/uy;
 
 /** GraphQL's tokens, in the order they are tried: a block string and a string whole, escapes
  * included, so a brace inside one is not a brace; a number; a name; a punctuator. */
@@ -3307,6 +3307,9 @@ describe("never submit: the source", () => {
   it("pins every document by name and by the digest of the text that is sent", () => {
     expect(pinViolations(GRAPHQL)).toEqual([]);
     expect(Object.keys(GRAPHQL).toSorted()).toEqual(Object.keys(PINNED_DOCUMENTS).toSorted());
+    // A pinned document removed is a change to read too: a caller may now send another.
+    const { COMMENT_STATE: _removed, ...rest } = GRAPHQL;
+    expect(pinViolations(rest)).toEqual(["pin:missing COMMENT_STATE"]);
   });
 
   it("holds every document to plain GraphQL, one operation it can read", () => {
