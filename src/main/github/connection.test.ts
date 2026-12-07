@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GitHubStatus } from "../../shared/github-posting";
+import type { ExposingSwitch, GitHubStatus } from "../../shared/github-posting";
 import { connectionChanged, createGitHubConnection, TELL_COALESCE_MS } from "./connection";
 import { createCredentialVault } from "./credentials";
 import type { Gh, GhState } from "./gh/gh";
@@ -35,7 +35,7 @@ function fakeGh(initial: GhState) {
   return { gh, set: (next: GhState) => (current = next), goStale };
 }
 
-function connectionWith(state: GhState, exposedBy: readonly string[] = []) {
+function connectionWith(state: GhState, exposedBy: readonly ExposingSwitch[] = []) {
   const vault = createCredentialVault();
   const { gh, set, goStale } = fakeGh(state);
   const live = { useGh: true, chosenGh: null as string | null };

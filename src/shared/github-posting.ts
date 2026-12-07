@@ -66,12 +66,123 @@ export type GitHubTokenStatus = z.infer<typeof GitHubTokenStatus>;
 /** Bounds the status list; one token per owner, and nobody reviews in thirty-two organisations. */
 export const TOKENS_MAX = 32;
 
-/** A command-line switch or environment variable, by name only (`remote-debugging-port`,
- * `SSLKEYLOGFILE`) — never its value. */
-export const ExposingSwitch = z
-  .string()
-  .regex(/^[A-Za-z][A-Za-z0-9_-]*$/u)
-  .max(64);
+// --- the switches that expose a run -------------------------------------------------------------
+//
+// What main checks at start (`main/github/exposure.ts` says why it checks at all), by name only,
+// never by value, and what each exposes. Here rather than in main because Settings ▸ GitHub says
+// what the switch the reader started Reviewer with does, and `exposedBy` carries only its name: the
+// window reads the kind off the same closed list main checks, as it reads `GH_MIN_VERSION`, so a
+// switch added to the list without a kind is a compile error in `exposureKind`.
+//
+//   - the DevTools protocol (`devtools`): `remote-debugging-port`, `remote-debugging-pipe`,
+//     `remote-debugging-address`, `remote-allow-origins`, `auto-open-devtools-for-tabs` — any
+//     process on the machine can drive the window: read a token field as it is typed, press Post;
+//   - Node's inspector (`inspector`), in case a fuse is ever turned back on: `inspect`,
+//     `inspect-brk`, `inspect-port`, `inspect-publish-uid` — code run inside main itself;
+//   - network logs (`networkLog`): `log-net-log`, `net-log-capture-mode`, and Chromium's verbose
+//     logging (`enable-logging`, `v`, `vmodule`, and Electron's `ELECTRON_ENABLE_LOGGING` /
+//     `ELECTRON_LOG_FILE` variables), whose network modules can print request details, an
+//     `Authorization` header among them;
+//   - traces (`trace`): `trace-startup`, `trace-startup-file`, `enable-tracing`, which record the
+//     process's internals to a file;
+//   - the TLS that carries the token: `ssl-key-log-file` and the `SSLKEYLOGFILE` environment
+//     variable write the session keys to a file (`tlsKeys`); `ignore-certificate-errors` and its
+//     `-spki-list` accept a man in the middle (`tlsTrust`);
+//   - where the traffic goes (`redirect`): `proxy-server`, `proxy-pac-url`, `host-rules`,
+//     `host-resolver-rules` send api.github.com somewhere else. The system's own proxy settings
+//     are not a switch and are honoured: that is a corporate network's business, and it still has
+//     to present a certificate this Mac trusts.
+
+export const EXPOSING_SWITCHES = [
+  "remote-debugging-port",
+  "remote-debugging-pipe",
+  "remote-debugging-address",
+  "remote-allow-origins",
+  "auto-open-devtools-for-tabs",
+  "inspect",
+  "inspect-brk",
+  "inspect-port",
+  "inspect-publish-uid",
+  "log-net-log",
+  "net-log-capture-mode",
+  "enable-logging",
+  "v",
+  "vmodule",
+  "ssl-key-log-file",
+  "ignore-certificate-errors",
+  "ignore-certificate-errors-spki-list",
+  "proxy-server",
+  "proxy-pac-url",
+  "host-rules",
+  "host-resolver-rules",
+  "trace-startup",
+  "trace-startup-file",
+  "enable-tracing",
+] as const;
+
+export const EXPOSING_ENVIRONMENT = [
+  "SSLKEYLOGFILE",
+  "ELECTRON_ENABLE_LOGGING",
+  "ELECTRON_LOG_FILE",
+] as const;
+
+/** A command-line switch or environment variable on the lists above, by name only — never its
+ * value. */
+export const ExposingSwitch = z.enum([...EXPOSING_SWITCHES, ...EXPOSING_ENVIRONMENT]);
+export type ExposingSwitch = z.infer<typeof ExposingSwitch>;
+
+/** What a switch hands another program: the window to drive, code run inside the app, a log of
+ * its requests, a trace of its internals, the keys to its encrypted connections, its trust in a
+ * server's certificate, or where its traffic goes. */
+export type ExposureKind =
+  | "devtools"
+  | "inspector"
+  | "networkLog"
+  | "trace"
+  | "tlsKeys"
+  | "tlsTrust"
+  | "redirect";
+
+/** The kind of exposure a switch is, as the list above sorts them. A value-returning switch with
+ * no `default:`, so a name added to the lists without a kind does not compile. */
+export function exposureKind(name: ExposingSwitch): ExposureKind {
+  switch (name) {
+    case "remote-debugging-port":
+    case "remote-debugging-pipe":
+    case "remote-debugging-address":
+    case "remote-allow-origins":
+    case "auto-open-devtools-for-tabs":
+      return "devtools";
+    case "inspect":
+    case "inspect-brk":
+    case "inspect-port":
+    case "inspect-publish-uid":
+      return "inspector";
+    case "log-net-log":
+    case "net-log-capture-mode":
+    case "enable-logging":
+    case "v":
+    case "vmodule":
+    case "ELECTRON_ENABLE_LOGGING":
+    case "ELECTRON_LOG_FILE":
+      return "networkLog";
+    case "trace-startup":
+    case "trace-startup-file":
+    case "enable-tracing":
+      return "trace";
+    case "ssl-key-log-file":
+    case "SSLKEYLOGFILE":
+      return "tlsKeys";
+    case "ignore-certificate-errors":
+    case "ignore-certificate-errors-spki-list":
+      return "tlsTrust";
+    case "proxy-server":
+    case "proxy-pac-url":
+    case "host-rules":
+    case "host-resolver-rules":
+      return "redirect";
+  }
+}
 
 /** The reader's `gh`, as main last found it (`main/github/gh/gh.ts`'s `GhState`, cut to what the
  * window may know): `off` in Settings, not installed, older than the app needs, installed but not

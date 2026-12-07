@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, type OpenDialogOptions } from "electron";
 import { IpcChannel, IpcEvent } from "../../shared/ipc";
 import type { GitHubInboxResponse, GitHubResult } from "../../shared/github-ipc";
-import type { GitHubPostAnswer } from "../../shared/github-posting";
+import type { ExposingSwitch, GitHubPostAnswer } from "../../shared/github-posting";
 import { resolveSettings, type Settings } from "../../shared/settings";
 import type { Session } from "../../shared/session";
 import { registerIpcHandler } from "../ipc-registry";
@@ -78,7 +78,7 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
     argv: process.argv,
     env: process.env,
   });
-  const exposedBy = (): readonly string[] => exposed;
+  const exposedBy = (): readonly ExposingSwitch[] => exposed;
   const resolved = (): ReturnType<typeof resolveSettings> =>
     // `systemDark` decides only the theme, which nothing here reads.
     resolveSettings(deps.settings(), { systemDark: false });

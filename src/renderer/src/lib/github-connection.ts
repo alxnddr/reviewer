@@ -1,6 +1,9 @@
 import {
+  exposureKind,
   GH_MIN_VERSION,
   ghVersionLabel,
+  type ExposingSwitch,
+  type ExposureKind,
   type GitHubPostFailure,
   type GitHubStatus,
   type GitHubTokenStatus,
@@ -126,16 +129,54 @@ function switchName(name: string): string {
   return name.toUpperCase() === name ? name : `--${name}`;
 }
 
+/** What a kind of switch hands another program, as the clause after "which". Each reads after one
+ * name or several, so a sentence naming two switches of one kind needs no second form. */
+function exposureClause(kind: ExposureKind): string {
+  switch (kind) {
+    case "devtools":
+      return "other programs can use to drive this window";
+    case "inspector":
+      return "other programs can use to run code inside Reviewer";
+    case "networkLog":
+      return "can write Reviewer's network requests to a log";
+    case "trace":
+      return "can record Reviewer's internals to a file";
+    case "tlsKeys":
+      return "can write the keys to Reviewer's encrypted connections to a file";
+    case "tlsTrust":
+      return "can make Reviewer trust a server that is not GitHub";
+    case "redirect":
+      return "can send Reviewer's network traffic somewhere else";
+  }
+}
+
+/** Which switches the run was started with and what each kind of them exposes: one sentence per
+ * kind, in the order main named them, each switch named as the reader typed it. A proxy switch
+ * exposes the traffic and not the window, so one clause for every switch would be false for most
+ * of them. */
+function exposedSentences(names: readonly ExposingSwitch[]): string {
+  const byKind = new Map<ExposureKind, string[]>();
+  for (const name of names) {
+    const kind = exposureKind(name);
+    byKind.set(kind, [...(byKind.get(kind) ?? []), switchName(name)]);
+  }
+  return [...byKind]
+    .map(([kind, named], index) => {
+      const lead = index === 0 ? "Reviewer was started with" : "It was also started with";
+      return `${lead} ${joinNames(named)}, which ${exposureClause(kind)}.`;
+    })
+    .join(" ");
+}
+
 /** Settings ▸ GitHub's line for `status`. A run main refuses posting for says that first, naming
- * the switches, and offers nothing, whatever else is true: no action here can change it, only a
- * normal launch. Main does not run gh on such a run either (`main/github/exposure.ts`), so the
- * sentence names gh beside posting: Check again or Use gh would change nothing. */
+ * the switches and what each kind exposes, and offers nothing, whatever else is true: no action
+ * here can change it, only a normal launch. Main does not run gh on such a run either
+ * (`main/github/exposure.ts`), so the sentence names gh beside posting: Check again or Use gh
+ * would change nothing. */
 export function connectionLine(status: GitHubStatus): ConnectionLine {
   if (status.exposedBy.length > 0) {
-    const names = joinNames(status.exposedBy.map((name) => switchName(name)));
-    const lets = status.exposedBy.length === 1 ? "lets" : "let";
     return {
-      sentence: `Reviewer was started with ${names}, which ${lets} other programs read this window. gh, tokens and posting are off. Quit Reviewer and open it again from the Dock or Finder.`,
+      sentence: `${exposedSentences(status.exposedBy)} gh, tokens and posting are off. Quit Reviewer and open it again from the Dock or Finder.`,
       actions: [],
     };
   }

@@ -1,4 +1,4 @@
-import type { GhStatus, GitHubStatus } from "../../shared/github-posting";
+import type { ExposingSwitch, GhStatus, GitHubStatus } from "../../shared/github-posting";
 import type { GitHubAuth } from "./client";
 import type { CredentialVault } from "./credentials";
 import type { Gh, GhState } from "./gh/gh";
@@ -69,7 +69,7 @@ export type ConnectionDeps = {
   useGh: () => boolean;
   /** The gh the reader chose in Settings, as stored, for the status; null for none. */
   chosenGh: () => string | null;
-  exposedBy: () => readonly string[];
+  exposedBy: () => readonly ExposingSwitch[];
   /** Tells the window the status it holds is out of date. Carries nothing. */
   changed: () => void;
 };

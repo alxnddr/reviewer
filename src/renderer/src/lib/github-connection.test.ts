@@ -107,19 +107,67 @@ describe("connectionLine", () => {
     });
   });
 
-  it("says gh and posting are off on an exposed run, naming the switches, and offers nothing", () => {
+  const OFF =
+    "gh, tokens and posting are off. Quit Reviewer and open it again from the Dock or Finder.";
+
+  it("says gh and posting are off on an exposed run, naming the switch, and offers nothing", () => {
     expect(
       connectionLine(githubStatus({ gh: READY, tokens: [ACME], exposedBy: ["inspect"] })),
     ).toEqual({
-      sentence:
-        "Reviewer was started with --inspect, which lets other programs read this window. gh, tokens and posting are off. Quit Reviewer and open it again from the Dock or Finder.",
+      sentence: `Reviewer was started with --inspect, which other programs can use to run code inside Reviewer. ${OFF}`,
       actions: [],
     });
+  });
+
+  // One case per kind of switch main checks (`shared/github-posting.ts`'s `exposureKind`): what
+  // each hands another program, so a proxy is never said to expose the window.
+  it.each([
+    [
+      "remote-debugging-port",
+      "Reviewer was started with --remote-debugging-port, which other programs can use to drive this window.",
+    ],
+    [
+      "inspect-brk",
+      "Reviewer was started with --inspect-brk, which other programs can use to run code inside Reviewer.",
+    ],
+    [
+      "log-net-log",
+      "Reviewer was started with --log-net-log, which can write Reviewer's network requests to a log.",
+    ],
+    [
+      "enable-tracing",
+      "Reviewer was started with --enable-tracing, which can record Reviewer's internals to a file.",
+    ],
+    [
+      "SSLKEYLOGFILE",
+      "Reviewer was started with SSLKEYLOGFILE, which can write the keys to Reviewer's encrypted connections to a file.",
+    ],
+    [
+      "ignore-certificate-errors",
+      "Reviewer was started with --ignore-certificate-errors, which can make Reviewer trust a server that is not GitHub.",
+    ],
+    [
+      "proxy-server",
+      "Reviewer was started with --proxy-server, which can send Reviewer's network traffic somewhere else.",
+    ],
+  ] as const)("says what %s exposes", (name, said) => {
+    expect(connectionLine(githubStatus({ exposedBy: [name] })).sentence).toBe(`${said} ${OFF}`);
+  });
+
+  it("says each kind once, naming its switches together, in the order main named them", () => {
     expect(
-      connectionLine(githubStatus({ exposedBy: ["remote-debugging-port", "SSLKEYLOGFILE"] }))
-        .sentence,
+      connectionLine(
+        githubStatus({
+          exposedBy: [
+            "remote-debugging-port",
+            "host-rules",
+            "remote-allow-origins",
+            "SSLKEYLOGFILE",
+          ],
+        }),
+      ).sentence,
     ).toBe(
-      "Reviewer was started with --remote-debugging-port and SSLKEYLOGFILE, which let other programs read this window. gh, tokens and posting are off. Quit Reviewer and open it again from the Dock or Finder.",
+      `Reviewer was started with --remote-debugging-port and --remote-allow-origins, which other programs can use to drive this window. It was also started with --host-rules, which can send Reviewer's network traffic somewhere else. It was also started with SSLKEYLOGFILE, which can write the keys to Reviewer's encrypted connections to a file. ${OFF}`,
     );
   });
 
