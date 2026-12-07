@@ -83,7 +83,7 @@ function useSelectionLabel(): SelectionLabel {
   // A review session names its fixed endpoints, never a repo picker's selection, with
   // a badge for as much of the review as the brush holds — a full brush is the whole
   // review and says so by saying nothing. A review of a pull request leads with its number,
-  // then its branches once GitHub has named them (`#482 · ws-queue into main`) and the range
+  // then its branches once GitHub has named them (`#482 · ws-queue → main`) and the range
   // before (`#482 · origin/main → 3f2a9c1`): the range alone is two shas for a Review Pull
   // Request… checkout, and the number and branches are what the reader knows it by. The range
   // the branches stand in for stays in the label's hint.

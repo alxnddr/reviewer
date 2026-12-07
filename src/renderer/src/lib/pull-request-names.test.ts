@@ -5,6 +5,7 @@ import {
   openPullRequestHint,
   pendingDraftsBadge,
   pendingDraftsSentence,
+  githubTitleShown,
   pullRequestBranches,
   pullRequestFactsLine,
   pullRequestName,
@@ -32,10 +33,10 @@ describe("pull request names", () => {
   it("names the rail's pull request by its branches once GitHub has named both", () => {
     const sha = "3f2a9c1d".padEnd(40, "0");
     expect(reviewRangeLabel(PR, "origin/main", sha, pullRequestInfo())).toBe(
-      "#482 · ws-queue into main",
+      "#482 · ws-queue → main",
     );
     expect(reviewRangeLabel(PR, "origin/main", sha, pullRequestInfo({ headOwner: "sam" }))).toBe(
-      "#482 · sam:ws-queue into main",
+      "#482 · sam:ws-queue → main",
     );
     expect(reviewRangeLabel(PR, "origin/main", sha, pullRequestInfo({ base: null }))).toBe(
       "#482 · origin/main → 3f2a9c1",
@@ -46,16 +47,12 @@ describe("pull request names", () => {
   });
 
   it("counts pending drafts in words, one and many", () => {
-    expect(pendingDraftsSentence(1, true)).toBe(
-      "1 comment pending on GitHub, visible only to you.",
-    );
-    expect(pendingDraftsSentence(3, true)).toBe(
-      "3 comments pending on GitHub, visible only to you.",
-    );
+    expect(pendingDraftsSentence(1, true)).toBe("1 draft pending on GitHub, visible only to you.");
+    expect(pendingDraftsSentence(3, true)).toBe("3 drafts pending on GitHub, visible only to you.");
   });
 
   it("does not vouch for drafts GitHub could not confirm just now", () => {
-    expect(pendingDraftsSentence(3, false)).toBe("3 comments pending on GitHub, as last checked.");
+    expect(pendingDraftsSentence(3, false)).toBe("3 drafts pending on GitHub, as last checked.");
   });
 
   it("badges a recents row with the count alone", () => {
@@ -90,22 +87,30 @@ describe("what GitHub says about a pull request", () => {
     expect(pullRequestStateWords(pullRequestInfo({ state: "closed" }), NOW)).toBe("Closed");
   });
 
-  it("names the branches the way GitHub's page does, a fork's head with its owner", () => {
-    expect(pullRequestBranches(pullRequestInfo())).toBe("into main from ws-queue");
-    expect(pullRequestBranches(pullRequestInfo({ headOwner: "sam" }))).toBe(
-      "into main from sam:ws-queue",
-    );
+  it("names the branches head first with an arrow into the base, a fork's head with its owner", () => {
+    expect(pullRequestBranches(pullRequestInfo())).toBe("ws-queue → main");
+    expect(pullRequestBranches(pullRequestInfo({ headOwner: "sam" }))).toBe("sam:ws-queue → main");
     expect(pullRequestBranches(pullRequestInfo({ base: null }))).toBe("from ws-queue");
     expect(pullRequestBranches(pullRequestInfo({ headRef: null }))).toBe("into main");
     expect(pullRequestBranches(pullRequestInfo({ base: null, headRef: null }))).toBeNull();
   });
 
   it("joins state, author and branches, leaving out what GitHub did not give", () => {
-    expect(pullRequestFactsLine(pullRequestInfo(), NOW)).toBe(
-      "Open · mira · into main from ws-queue",
-    );
+    expect(pullRequestFactsLine(pullRequestInfo(), NOW)).toBe("Open · mira · ws-queue → main");
     expect(pullRequestFactsLine(pullRequestInfo({ author: null, draft: true }), NOW)).toBe(
-      "Draft · into main from ws-queue",
+      "Draft · ws-queue → main",
     );
+  });
+});
+
+describe("githubTitleShown", () => {
+  it("shows GitHub's title only when it differs from the agent's, trimmed and case-folded", () => {
+    expect(githubTitleShown("Retry flaky uploads", "Add a shout() greeting")).toBe(true);
+    expect(githubTitleShown("Retry the widget fetch", "Retry the widget fetch")).toBe(false);
+    expect(githubTitleShown("  Retry the Widget fetch ", "retry the widget fetch")).toBe(false);
+  });
+
+  it("never shows an empty title", () => {
+    expect(githubTitleShown("   ", "Retry the widget fetch")).toBe(false);
   });
 });
