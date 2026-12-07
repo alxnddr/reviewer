@@ -1,9 +1,8 @@
 import { useState, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import type { GhChoiceRefusal } from "../../../../shared/github-posting";
+import { chooseGitHubGh, resetGitHubGh } from "@/lib/github-recheck";
 import { useGitHubStore } from "@/stores/github";
-import { usePullRequestFactsStore } from "@/stores/pull-request-facts";
-import { useReviewStore } from "@/stores/review";
 
 // Settings ▸ GitHub's "Where gh is": the one row that is not a setting. Main runs that file, so
 // main alone keeps the choice, from an open dialog it shows itself (`main/github/gh/chosen-gh.ts`
@@ -14,7 +13,8 @@ import { useReviewStore } from "@/stores/review";
 //
 // **What it shows** is the file's name and its folder's name — `gh in bin` — with the full path
 // on hover only: a path is not something the reader acts on here, and a long one would push the
-// button out of the row. A choice that makes gh signed in acts on it the way Check again does.
+// button out of the row. Choose… and Reset go through `lib/github-recheck.ts`, so a choice that
+// signs gh in as someone new is acted on the way Check again's is.
 
 /** What the row says under its sentence when main refused the file. */
 function refusalSentence(refused: GhChoiceRefusal): string {
@@ -44,33 +44,21 @@ export function GhLocationRow({
   description: string;
 }): ReactElement {
   const chosen = useGitHubStore((state) => state.status?.chosenGh ?? null);
-  const chooseGh = useGitHubStore((state) => state.chooseGh);
-  const resetGh = useGitHubStore((state) => state.resetGh);
   const [refused, setRefused] = useState<GhChoiceRefusal | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const signedIn = (): void => {
-    void usePullRequestFactsStore.getState().refreshFailed();
-    void useReviewStore.getState().recheckWithToken(null);
-  };
   const choose = (): void => {
     setBusy(true);
-    void chooseGh().then((answer) => {
+    void chooseGitHubGh().then((answer) => {
       setBusy(false);
-      setRefused(answer.refused);
-      if (answer.nowReady) {
-        signedIn();
-      }
+      setRefused(answer);
     });
   };
   const reset = (): void => {
     setRefused(null);
     setBusy(true);
-    void resetGh().then((nowReady) => {
+    void resetGitHubGh().then(() => {
       setBusy(false);
-      if (nowReady) {
-        signedIn();
-      }
     });
   };
 

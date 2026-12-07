@@ -4,8 +4,9 @@ import { stubBridge } from "./__fixtures__/bridge";
 import { githubStatus } from "./__fixtures__/github";
 import { createGitHubStore } from "./github";
 
-// The GitHub status store's one piece of logic beyond passing main's answer through: finding gh
-// again when asked, without dropping an ask that arrives while a check runs.
+// The GitHub status store's logic beyond passing main's answer through: finding gh again when
+// asked, without dropping an ask that arrives while a check runs; answering, for every ask, whether
+// gh is now signed in as someone it was not; and keeping only the latest ask's answer.
 
 const READY: GitHubStatus = githubStatus({ gh: { kind: "ready", login: "sam" } });
 
@@ -52,6 +53,65 @@ describe("checkGh", () => {
     expect(await second).toBe(true);
     expect(await third).toBe(true);
     expect(check).toHaveBeenCalledTimes(2);
+    expect(store.getState()).toMatchObject({ status: READY, checking: false });
+  });
+
+  it("answers true when gh is signed in as another login than before", async () => {
+    const OTHER = githubStatus({ gh: { kind: "ready", login: "mira" } });
+    stubBridge({ checkGitHubGh: vi.fn().mockResolvedValueOnce(READY).mockResolvedValue(OTHER) });
+    const store = createGitHubStore();
+    await store.getState().checkGh();
+    expect(await store.getState().checkGh()).toBe(true);
+  });
+});
+
+describe("load", () => {
+  it("answers whether gh is signed in as someone it was not, logins compared without case", async () => {
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(READY)
+      .mockResolvedValueOnce(githubStatus({ gh: { kind: "ready", login: "SAM" } }))
+      .mockResolvedValueOnce(githubStatus({ gh: { kind: "ready", login: "mira" } }))
+      .mockResolvedValue(githubStatus());
+    stubBridge({ getGitHubStatus: get });
+    const store = createGitHubStore();
+    expect(await store.getState().load()).toBe(true);
+    expect(await store.getState().load()).toBe(false);
+    expect(await store.getState().load()).toBe(true);
+    expect(await store.getState().load()).toBe(false);
+    expect(store.getState().status).toEqual(githubStatus());
+  });
+});
+
+describe("chooseGh", () => {
+  it("answers main's refusal, and whether the choice signed gh in", async () => {
+    stubBridge({
+      chooseGitHubGh: vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, refused: "insideApp", status: githubStatus() })
+        .mockResolvedValue({ ok: true, status: READY }),
+    });
+    const store = createGitHubStore();
+    expect(await store.getState().chooseGh()).toEqual({
+      refused: "insideApp",
+      signedInAnew: false,
+    });
+    expect(await store.getState().chooseGh()).toEqual({ refused: null, signedInAnew: true });
+    expect(store.getState().status).toEqual(READY);
+  });
+
+  it("is not undone by a check that started before it and answers after", async () => {
+    // Main answers a detection the choice replaced with what that one found: the old gh.
+    const stale = deferred<GitHubStatus>();
+    stubBridge({
+      checkGitHubGh: vi.fn().mockReturnValue(stale.promise),
+      chooseGitHubGh: vi.fn().mockResolvedValue({ ok: true, status: READY }),
+    });
+    const store = createGitHubStore();
+    const checking = store.getState().checkGh();
+    expect((await store.getState().chooseGh()).signedInAnew).toBe(true);
+    stale.resolve(githubStatus());
+    expect(await checking).toBe(false);
     expect(store.getState()).toMatchObject({ status: READY, checking: false });
   });
 });

@@ -1,3 +1,5 @@
+import type { GhChoiceRefusal } from "../../../shared/github-posting";
+import type { PullRequest } from "../../../shared/pull-request";
 import type { ResolvedSettings } from "../../../shared/settings";
 import { useGitHubStore } from "../stores/github";
 import { usePullRequestFactsStore } from "../stores/pull-request-facts";
@@ -5,34 +7,76 @@ import { useReviewStore } from "../stores/review";
 
 // Asking main again how Reviewer reaches GitHub, and acting on the answer: the one way the window
 // re-learns its connection after something outside the stores changed it — Settings' Check
-// again, the gh settings changing, a path to gh chosen. Here, not in a store, because it spans
-// three stores and no store reads another (`stores/github.ts`): it is the composition that the
-// stores' rule leaves to the edge.
+// again, Use gh changing, a gh chosen or the choice reset, a `gh auth switch` in a terminal found
+// on focus. Here, not in a store, because it spans three stores and no store reads another
+// (`stores/github.ts`): it is the composition that the stores' rule leaves to the edge. Each
+// entry is one ask of the GitHub store and then the same follow-up; a surface that changes the
+// connection calls an entry here rather than asking the store and following up itself.
 //
-// **Detected again, not re-read.** It runs `checkGh` (`github:check-gh`), which has main find
-// `gh` from scratch, rather than `load`. Main already re-detects when `useGh` or `ghPath`
+// **Detected again, not re-read,** for Check again and Use gh: `checkGh` (`github:check-gh`)
+// has main find `gh` from scratch, rather than `load`. Main already re-detects when `useGh`
 // differs from what it last saw (`main/github/connection.ts`), so `load` would do for a toggle;
 // `checkGh` also does for a reader who installed or signed in to `gh` meanwhile, and it is what
-// draws "Checking…" in Settings while it runs.
+// draws "Checking…" in Settings while it runs. Choosing a gh or resetting the choice is main's
+// own detection under the new file (`github:choose-gh`, `github:reset-gh`), and the focus re-read
+// is `load`, which main answers with gh's sign-in read again once it is five minutes old
+// (`main/github/gh/gh.ts`'s `REVERIFY_MS`).
 //
-// **What follows a new sign-in.** When `gh` went from not ready to ready, every pull request
-// GitHub hid from a stranger is asked again, and so are the open reviews' checks against
-// GitHub's diff — the same thing adding a token does (`settings/GitHubTokens.tsx`). Everything
-// else keyed on the connection follows the status by itself: Post (`canPost`), the inbox's
-// `inboxWho`, whether the activity may be asked.
+// **What follows a new sign-in.** Every ask answers one question (`stores/github.ts`): is gh now
+// signed in as someone it was not — from not signed in, or as another login. When it is, every
+// pull request GitHub hid from the old reader is asked again, and so are the open reviews' checks
+// against GitHub's diff and what they posted — the same thing adding a token does
+// (`settings/GitHubTokens.tsx`). A login found changed on focus also asks again for the open
+// review's own pull request, whose facts loaded fine as the old login and may not be what the
+// new one sees. Everything else keyed on the connection follows the status by itself: Post
+// (`canPost`), the inbox's `inboxWho`, whether the activity may be asked.
+
+/** Asks again, as whoever gh now signs in as, what an earlier reader was shown. */
+function followNewSignIn(): void {
+  void usePullRequestFactsStore.getState().refreshFailed();
+  void useReviewStore.getState().recheckWithToken(null);
+}
 
 /** Have main find the reader's `gh` again, then ask again what a new sign-in can now see. */
 export async function recheckGitHubConnection(): Promise<void> {
-  const signedIn = await useGitHubStore.getState().checkGh();
-  if (signedIn) {
-    void usePullRequestFactsStore.getState().refreshFailed();
-    void useReviewStore.getState().recheckWithToken(null);
+  if (await useGitHubStore.getState().checkGh()) {
+    followNewSignIn();
+  }
+}
+
+/** Have main show its open dialog for the reader's gh, then ask again what a new sign-in can now
+ * see. Answers why main refused the file, or null. */
+export async function chooseGitHubGh(): Promise<GhChoiceRefusal | null> {
+  const answer = await useGitHubStore.getState().chooseGh();
+  if (answer.signedInAnew) {
+    followNewSignIn();
+  }
+  return answer.refused;
+}
+
+/** Have main forget the chosen gh and find one again, then ask again what a new sign-in can now
+ * see. */
+export async function resetGitHubGh(): Promise<void> {
+  if (await useGitHubStore.getState().resetGh()) {
+    followNewSignIn();
+  }
+}
+
+/** Ask main for the status again on focus, and when gh is now signed in as someone else, ask
+ * again what the old login was shown — `pr`'s facts too, the open review's pull request. */
+export async function rereadGitHubSignIn(pr: PullRequest | null): Promise<void> {
+  if (!(await useGitHubStore.getState().load())) {
+    return;
+  }
+  followNewSignIn();
+  if (pr !== null) {
+    void usePullRequestFactsStore.getState().refresh(pr);
   }
 }
 
 /** Whether a settings change changed whether main uses the reader's `gh`, so the connection is
- * worth asking again. Only `useGh` is compared: the row that sets `ghPath` asks again itself,
- * with `recheckGitHubConnection`, once a path is set. */
+ * worth asking again. Only `useGh` can: which gh is run is not a setting but main's own record,
+ * changed only through `chooseGitHubGh` and `resetGitHubGh`, which ask again themselves. */
 export function ghSettingChanged(before: ResolvedSettings, after: ResolvedSettings): boolean {
   return before.useGh !== after.useGh;
 }

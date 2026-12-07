@@ -24,6 +24,7 @@ import { editorRequestFor } from "@/lib/editor-target";
 import { nextRegion, visibleRegions } from "@/lib/focus-regions";
 import { shouldRefreshOnFocus } from "@/lib/focus-refresh";
 import { readerFor } from "@/lib/github-connection";
+import { rereadGitHubSignIn } from "@/lib/github-recheck";
 import { shortcutBlocked } from "@/lib/shortcut-guard";
 import { useEditorStore } from "@/stores/editor";
 import { useGitHubStore } from "@/stores/github";
@@ -314,19 +315,15 @@ function useOpenPullRequestOnGitHubCommand(): void {
  * A new head is what moves the overview's "moved" line, which asks its compare for the new pair
  * itself. While gh is signed in, the focus also asks main for the status, which reads gh's
  * sign-in again once it is that old (`main/github/gh/gh.ts`'s `REVERIFY_MS`): a `gh auth switch`
- * in a terminal changes the login shown, and the pull request's facts are asked again as the new
- * one. */
+ * in a terminal changes the login shown, and what the old login was shown — this pull request's
+ * facts among it — is asked again as the new one (`lib/github-recheck.ts`). */
 function useFocusRefresh(): void {
   useEffect(() => {
     const onFocus = (): void => {
       const pr = selectActiveSlice(useReviewStore.getState())?.reviewOrigin?.pr ?? null;
       const github = useGitHubStore.getState();
       if (github.status?.gh.kind === "ready") {
-        void github.load().then((switched) => {
-          if (switched && pr !== null) {
-            void usePullRequestFactsStore.getState().refresh(pr);
-          }
-        });
+        void rereadGitHubSignIn(pr);
       }
       if (pr === null) {
         return;
