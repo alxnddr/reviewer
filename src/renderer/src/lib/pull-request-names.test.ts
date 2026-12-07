@@ -23,27 +23,30 @@ describe("pull request names", () => {
     expect(openPullRequestHint(PR)).toBe("Open acme/widget#482 on GitHub");
   });
 
-  it("leads the rail's range with the number, and leaves a review of no pull request as it was", () => {
-    expect(reviewRangeLabel(PR, "origin/main", "3f2a9c1d".padEnd(40, "0"), null)).toBe(
-      "#482 · origin/main → 3f2a9c1",
-    );
-    expect(reviewRangeLabel(null, "main", "feature", null)).toBe("main → feature");
-  });
+  describe("the rail's bar", () => {
+    const BASE = "a23ed49".padEnd(40, "0");
+    const HEAD = "b4cd1c4".padEnd(40, "0");
 
-  it("names the rail's pull request by its branches once GitHub has named both", () => {
-    const sha = "3f2a9c1d".padEnd(40, "0");
-    expect(reviewRangeLabel(PR, "origin/main", sha, pullRequestInfo())).toBe(
-      "#482 · ws-queue → main",
-    );
-    expect(reviewRangeLabel(PR, "origin/main", sha, pullRequestInfo({ headOwner: "sam" }))).toBe(
-      "#482 · sam:ws-queue → main",
-    );
-    expect(reviewRangeLabel(PR, "origin/main", sha, pullRequestInfo({ base: null }))).toBe(
-      "#482 · origin/main → 3f2a9c1",
-    );
-    expect(reviewRangeLabel(PR, "origin/main", sha, pullRequestInfo({ headRef: null }))).toBe(
-      "#482 · origin/main → 3f2a9c1",
-    );
+    it("names a pull request by its number and branches once GitHub has named both", () => {
+      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo())).toBe("#482 · ws-queue → main");
+      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo({ headOwner: "sam" }))).toBe(
+        "#482 · sam:ws-queue → main",
+      );
+    });
+
+    it("names a pull request by its number alone until GitHub has said its branches", () => {
+      expect(reviewRangeLabel(PR, BASE, HEAD, null)).toBe("#482");
+    });
+
+    it("names a pull request by its number alone when GitHub named one branch only", () => {
+      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo({ base: null }))).toBe("#482");
+      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo({ headRef: null }))).toBe("#482");
+    });
+
+    it("names a review of no pull request by its range, base to head", () => {
+      expect(reviewRangeLabel(null, "main", "feature", null)).toBe("main → feature");
+      expect(reviewRangeLabel(null, BASE, HEAD, null)).toBe("a23ed49 → b4cd1c4");
+    });
   });
 
   it("counts pending drafts in words, one and many", () => {

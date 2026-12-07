@@ -19,9 +19,10 @@ import { shortAge } from "./relative-time";
 // What GitHub says about the pull request (`GitHubPullRequestInfo`) is said in GitHub's own words:
 // `Open`, `Draft`, `Merged 3d ago`, `Closed 2h ago`. The branches are one spelling wherever the
 // window names them, `ws-queue → main`, the head first and an arrow into the base: the rail's bar
-// and the overview's facts line sit on one screen, and the rail and the recents already spell a
-// range with that arrow. A fork's head carries its owner, `sam:ws-queue → main`, because there the
-// branch name alone points at the wrong repository.
+// and the overview's facts line sit on one screen. A fork's head carries its owner,
+// `sam:ws-queue → main`, because there the branch name alone points at the wrong repository. A
+// range of commits runs the other way, base to head, so where a pull request is named the range is
+// not (`reviewRangeLabel`).
 
 /** `#482` — the number alone. */
 export function pullRequestNumber(pr: PullRequest): string {
@@ -36,15 +37,13 @@ export function pullRequestName(pr: PullRequest): string {
   }
 }
 
-/** The reviewed range as the rail reads it: `origin/main → 3f2a9c1`. */
-export function reviewRange(base: string, head: string): string {
-  return `${shortRef(base)} → ${shortRef(head)}`;
-}
-
-/** The rail's top bar for a review: led by the pull request's number when there is one, then its
- * branches once GitHub has named both — `#482 · ws-queue → main` — and the reviewed range until
- * then, `#482 · origin/main → 3f2a9c1`. A review's range is two shas for a Review Pull Request…
- * worktree; the branches are what the reader knows the pull request by. */
+/** The rail's top bar for a review. A review of no pull request reads its range, base to head,
+ * `origin/main → 3f2a9c1`. A review of a pull request reads its number, then its branches once
+ * GitHub has named both, `#482 · ws-queue → main`, and the number alone until then, or when GitHub
+ * never does (anonymous, unreachable, one side unnamed). Never the range there: the branches run
+ * head into base, the range base to head, and the bar used to show the one and then flip to the
+ * other, so one arrow meant two directions in one place. A Review Pull Request… worktree's range
+ * is two shas anyway; the commits themselves are listed when the bar is opened. */
 export function reviewRangeLabel(
   pr: PullRequest | null,
   base: string,
@@ -52,12 +51,10 @@ export function reviewRangeLabel(
   info: GitHubPullRequestInfo | null,
 ): string {
   if (pr === null) {
-    return reviewRange(base, head);
+    return `${shortRef(base)} → ${shortRef(head)}`;
   }
   const branches = info === null ? null : branchPair(info);
-  return branches === null
-    ? `${pullRequestNumber(pr)} · ${reviewRange(base, head)}`
-    : `${pullRequestNumber(pr)} · ${branches}`;
+  return branches === null ? pullRequestNumber(pr) : `${pullRequestNumber(pr)} · ${branches}`;
 }
 
 /** The head branch as GitHub's page names it: `ws-queue`, or `sam:ws-queue` from a fork. */

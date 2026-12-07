@@ -466,8 +466,8 @@ async function drivePullRequestSession(run, home) {
   );
   run.observe("railBarLabel", railLabel);
   run.check(
-    "the rail's bar leads with #42 · feature → main, the facts line's spelling",
-    railLabel?.startsWith("#42 · feature → main") === true,
+    "the rail's bar reads #42 · feature → main, the facts line's spelling, and no commit range",
+    railLabel === "#42 · feature → main",
     railLabel,
   );
 
