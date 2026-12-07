@@ -62,7 +62,9 @@ describe("shouldRefreshOnFocus", () => {
     expect(shouldRefreshOnFocus(facts, GH, AT + FOCUS_REFRESH_MS - 1)).toBe(false);
   });
 
-  it("waits at least two minutes, past main's one-minute memo", () => {
-    expect(FOCUS_REFRESH_MS).toBeGreaterThanOrEqual(2 * 60 * 1000);
+  it("does not ask again on a return within two minutes, past main's one-minute memo", () => {
+    const twoMinutes = 2 * 60 * 1000;
+    expect(shouldRefreshOnFocus(LOADED, GH, AT + twoMinutes)).toBe(false);
+    expect(shouldRefreshOnFocus(withActivity(AT), GH, AT + twoMinutes)).toBe(false);
   });
 });
