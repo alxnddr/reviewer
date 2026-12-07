@@ -48,9 +48,10 @@ import { useCoarseNow } from "@/lib/use-coarse-now";
 //    slot too, drawn from what nothing above needs.
 // 5. The pending line, last: the drafts the reader left pending on GitHub, with `Finish on GitHub`
 //    (a link to the Files tab, where GitHub's own Submit is), and the `post` slot: how many
-//    comments are ready to post and Review and post…, which opens the Post to GitHub sheet
-//    (`PostSheet.tsx`'s `ReviewAndPost`). Drawn while either has something to say, so it appears
-//    with comments ready and nothing pending yet, and not at all with neither. Drafts are
+//    comments are ready to post and Post to GitHub…, which opens the sheet the rail's foot
+//    opens under the same name (`PostSheet.tsx`'s `ReadyToPost`). Drawn while either has
+//    something to say, so it appears with comments ready and nothing pending yet, and not at all
+//    with neither. Drafts are
 //    invisible to the author until they are submitted there, and forgetting to is the likeliest
 //    way posting fails someone.
 //    Never a submit control: the app does not submit (`main/github/never-submit.test.ts`).

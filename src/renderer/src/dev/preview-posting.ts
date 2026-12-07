@@ -38,7 +38,7 @@ export type PostingScene = {
   /** The Post to GitHub sheet is open over the diff. */
   sheetOpen: boolean;
   /** Where the review opens: on the diff, or on its overview, whose pull request block ends with
-   * the pending line (drafts pending, comments ready, Review and post…). */
+   * the pending line (drafts pending, comments ready, Post to GitHub…). */
   opensOn: "diff" | "overview";
 };
 

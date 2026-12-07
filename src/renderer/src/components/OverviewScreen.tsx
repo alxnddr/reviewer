@@ -23,7 +23,7 @@ import { ReadRing } from "@/components/ReadRing";
 import { OverviewLayerSection, layerSectionDomId } from "@/components/OverviewLayerSection";
 import { Markdown } from "@/components/Markdown";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
-import { ReviewAndPost, reviewAndPostOffered, usePostingView } from "@/components/PostSheet";
+import { ReadyToPost, readyToPostOffered, usePostingView } from "@/components/PostSheet";
 import { MovedRowHeld, PullRequestMovedLine } from "@/components/PullRequestMovedLine";
 import { PullRequestActivity } from "@/components/PullRequestActivity";
 import { activityView, descriptionView, readerLogin } from "@/lib/pull-request-activity";
@@ -331,8 +331,8 @@ export function OverviewScreen(): ReactElement | null {
                 />
               }
               post={
-                postingView !== null && reviewAndPostOffered(postingView) ? (
-                  <ReviewAndPost view={postingView} />
+                postingView !== null && readyToPostOffered(postingView) ? (
+                  <ReadyToPost view={postingView} />
                 ) : null
               }
             />

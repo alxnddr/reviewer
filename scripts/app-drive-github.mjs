@@ -36,13 +36,13 @@ import {
 //                        ready. The stand-in serves every read posting makes — the pull request,
 //                        GitHub's diff for the diff check, the pending-review lookup — and answers
 //                        the two mutations with canned ids and addresses. First the overview:
-//                        its pending line says 3 comments ready with Review and post…, which
-//                        opens this review's sheet. The owner's sentence, acted out in the Post
+//                        its pending line says 3 comments ready with Post to GitHub…, the rail
+//                        foot's name for the same door, which opens this review's sheet. The owner's sentence, acted out in the Post
 //                        to GitHub sheet opened from the rail's foot: every comment listed in its
 //                        group, one held back, one posted from its row, the rest posted with the
 //                        primary button; the sheet opened again shows them On GitHub; the
 //                        held-back one included, then the overview's pending line read with two
-//                        drafts pending and one ready, a row each, and its Review and post… used
+//                        drafts pending and one ready, a row each, and its Post to GitHub… used
 //                        to post it; with nothing ready the line is the drafts alone. The stand-in's call log
 //                        holds exactly one thread per comment sent, none sent twice. Each Pending
 //                        mark on a card links to the address GitHub gave. Then the app is started
@@ -382,8 +382,14 @@ function countPendingMarks(page, count) {
 /** The rail foot's one way into the sheet (`components/GitHubPosting.tsx`), with or without the
  * ready count its accessible name carries. */
 const SHEET_ENTRY = /^Post to GitHub…(, \d+ comments? ready)?$/u;
-/** The overview's way into the sheet, at the end of its pending line (`PostSheet.tsx`). */
-const REVIEW_AND_POST = "Review and post…";
+/** The overview's way into the sheet, at the end of its pending line (`PostSheet.tsx`'s
+ * `ReadyToPost`). It has the rail foot's name, so it is found inside the pull request block: with
+ * nothing ready the rail's accessible name is the same words exactly. */
+function overviewEntry(page) {
+  return page
+    .locator('section[aria-label^="Pull request "]')
+    .getByRole("button", { name: "Post to GitHub…", exact: true });
+}
 
 /** The sheet's group headings, in the order it draws them (`components/PostSheet.tsx`). */
 const SHEET_GROUPS = ["Ready", "Held back", "On GitHub", "Can't post"];
@@ -438,7 +444,7 @@ function sheetRow(page, location) {
 }
 
 /** The overview's pending line, one text per row ("2 drafts pending on GitHub, …  Finish on
- * GitHub", "1 comment ready to post.  Review and post…"), or an empty list with neither. */
+ * GitHub", "1 comment ready to post.  Post to GitHub…"), or an empty list with neither. */
 function pendingRows(page) {
   return page.evaluate(() => {
     const section = document.querySelector('section[aria-label^="Pull request "]');
@@ -1258,25 +1264,25 @@ export const GITHUB_SCENARIOS = {
     run: async (run) => {
       await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
       // The overview's way into the sheet: with nothing on GitHub yet, the pending line is the
-      // count ready and Review and post…, and the sheet it opens is this review's.
+      // count ready and Post to GitHub…, and the sheet it opens is this review's.
       const readyAlone = await pendingRowsRead(run.page, [
-        "3 comments ready to post. Review and post…",
+        "3 comments ready to post. Post to GitHub…",
       ]);
       run.observe("overviewPendingLine", readyAlone ?? (await pendingRows(run.page)));
       run.check(
-        "with nothing pending, the overview's pending line says 3 comments ready to post, with Review and post…",
+        "with nothing pending, the overview's pending line says 3 comments ready to post, with Post to GitHub…",
         readyAlone !== null,
         readyAlone ?? (await pendingRows(run.page)),
       );
       await run.shot("overview-ready");
-      await run.page.getByRole("button", { name: REVIEW_AND_POST, exact: true }).click();
+      await overviewEntry(run.page).click();
       const fromOverview = await sheetShows(run.page, {
         Ready: ["retry.ts:1-2", "retry.ts:6", "widget.ts:4"],
         "Can't post": [`${LEFT_OUT}:3`],
       });
       run.observe("sheetFromOverview", fromOverview ?? (await sheetGroups(run.page)));
       run.check(
-        "Review and post… opens this review's sheet, the three under Ready",
+        "the overview's Post to GitHub… opens this review's sheet, the three under Ready",
         fromOverview !== null,
         fromOverview ?? (await sheetGroups(run.page)),
       );
@@ -1484,29 +1490,29 @@ export const GITHUB_SCENARIOS = {
       await run.shot("sheet-included");
 
       // The same moment from the overview: two drafts pending and one ready, each with its own
-      // action on its own row, and Review and post… back into the same sheet.
+      // action on its own row, and Post to GitHub… back into the same sheet.
       await page.keyboard.press("Escape");
       await until(async () => ((await sheetGroups(page)) === null ? true : null));
       await page.keyboard.press("o");
       const both = await pendingRowsRead(page, [
         "2 drafts pending on GitHub, visible only to you. Finish on GitHub",
-        "1 comment ready to post. Review and post…",
+        "1 comment ready to post. Post to GitHub…",
       ]);
       run.observe("overviewPendingAndReady", both ?? (await pendingRows(page)));
       run.check(
-        "with two pending and one ready, the overview's pending line has a row for each: the drafts with Finish on GitHub, the ready one with Review and post…",
+        "with two pending and one ready, the overview's pending line has a row for each: the drafts with Finish on GitHub, the ready one with Post to GitHub…",
         both !== null,
         both ?? (await pendingRows(page)),
       );
       await run.shot("overview-pending-and-ready");
-      await page.getByRole("button", { name: REVIEW_AND_POST, exact: true }).click();
+      await overviewEntry(page).click();
       const reopenedFromOverview = await sheetShows(page, {
         Ready: [held],
         "On GitHub": [fromRow, byButton],
         "Can't post": [leftOut],
       });
       run.check(
-        `Review and post… opens the sheet again, ${held} under Ready`,
+        `the overview's Post to GitHub… opens the sheet again, ${held} under Ready`,
         reopenedFromOverview !== null,
         reopenedFromOverview ?? (await sheetGroups(page)),
       );
@@ -1528,14 +1534,12 @@ export const GITHUB_SCENARIOS = {
       const draftsAlone = await pendingRowsRead(page, [
         "3 drafts pending on GitHub, visible only to you. Finish on GitHub",
       ]);
-      const reviewAndPostLeft = await page
-        .getByRole("button", { name: REVIEW_AND_POST, exact: true })
-        .count();
+      const overviewEntryLeft = await overviewEntry(page).count();
       run.observe("overviewWithNothingReady", draftsAlone ?? (await pendingRows(page)));
       run.check(
-        "with nothing ready, the overview's pending line is the drafts alone, and Review and post… is gone",
-        draftsAlone !== null && reviewAndPostLeft === 0,
-        { rows: draftsAlone ?? (await pendingRows(page)), reviewAndPostLeft },
+        "with nothing ready, the overview's pending line is the drafts alone, and its Post to GitHub… is gone",
+        draftsAlone !== null && overviewEntryLeft === 0,
+        { rows: draftsAlone ?? (await pendingRows(page)), overviewEntryLeft },
       );
       await enterDiff(run);
 
