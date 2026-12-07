@@ -35,11 +35,16 @@ import {
 //   post-through-gh      a review of acme/widget#42 whose comments carry text for the author, gh
 //                        ready. The stand-in serves every read posting makes — the pull request,
 //                        GitHub's diff for the diff check, the pending-review lookup — and answers
-//                        the two mutations with canned ids and addresses. Post on one card, then
-//                        Post all for the rest; each Pending mark links to the address GitHub
-//                        gave. Then the app is started again on the same userData and the marks
-//                        are still there, links and all: the record persisted. One comment's file
-//                        is left out of GitHub's diff, and the JSON says how the app treated it.
+//                        the two mutations with canned ids and addresses. The owner's sentence,
+//                        acted out in the Post to GitHub sheet opened from the rail's foot: every
+//                        comment listed in its group, one held back, one posted from its row, the
+//                        rest posted with the primary button; the sheet opened again shows them
+//                        On GitHub; the held-back one included and posted. The stand-in's call log
+//                        holds exactly one thread per comment sent, none sent twice. Each Pending
+//                        mark on a card links to the address GitHub gave. Then the app is started
+//                        again on the same userData and the marks are still there, links and all:
+//                        the record persisted. One comment's file is left out of GitHub's diff,
+//                        and the sheet lists it under Can't post.
 //   review-pull-request  File ▸ Review Pull Request… from the address to the prompt: the dialog
 //                        names the pull request and shows what GitHub says of it, finds the
 //                        reader's checkout among the reviews the app knows and draws its path on
@@ -86,10 +91,10 @@ import {
 //                        signed out the way a revoked token leaves gh — every API call answers
 //                        401 Bad credentials and exits 1, and `auth status` reports the sign-in
 //                        as an error — and Post clicked on one card. The foot says GitHub did not
-//                        accept gh's sign-in, and then, with no focus change and Settings never
-//                        opened, Post is gone from every card and Post all from the rail, and the
-//                        foot says there is no way to post: main read the sign-in again after the
-//                        401 and told the window (`IpcEvent.githubConnectionChanged`). Settings ▸
+//                        accept gh's sign-in, in one sentence, and then, with no focus change and
+//                        Settings never opened, Post is gone from every card and Post to GitHub…
+//                        from the rail: main read the sign-in again after the 401 and told the
+//                        window (`IpcEvent.githubConnectionChanged`). Settings ▸
 //                        GitHub's sentence says the sign-in stopped working. Then the stand-in is
 //                        signed in again, Check again is pressed, and Post is offered again, the
 //                        foot no longer says the post was refused and no card says Not posted.
@@ -364,6 +369,71 @@ function countPendingMarks(page, count) {
     const marks = await postedMarks(page);
     return marks.length === count ? marks : null;
   }, 20_000);
+}
+
+// --- the Post to GitHub sheet ------------------------------------------------------------------
+
+/** The rail foot's one way into the sheet (`components/GitHubPosting.tsx`), with or without the
+ * ready count its accessible name carries. */
+const SHEET_ENTRY = /^Post to GitHub…(, \d+ comments? ready)?$/u;
+
+/** The sheet's group headings, in the order it draws them (`components/PostSheet.tsx`). */
+const SHEET_GROUPS = ["Ready", "Held back", "On GitHub", "Can't post"];
+
+/** Each comment's location in the sheet, by the group it is drawn under. A group the sheet does
+ * not draw (it draws no empty one) is an empty list. Null while no sheet is open. */
+function sheetGroups(page) {
+  return page.evaluate((groups) => {
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].find((element) =>
+      element.textContent?.includes("Reviewer never submits."),
+    );
+    if (dialog === undefined) {
+      return null;
+    }
+    return Object.fromEntries(
+      groups.map((title) => {
+        const section = [...dialog.querySelectorAll("section")].find(
+          (element) => element.getAttribute("aria-label") === title,
+        );
+        const rows = section === undefined ? [] : [...section.querySelectorAll("li")];
+        return [title, rows.map((row) => row.querySelector("button")?.textContent?.trim() ?? "")];
+      }),
+    );
+  }, SHEET_GROUPS);
+}
+
+/** Waits until the open sheet draws exactly `expected` (title → locations, in any order). */
+function sheetShows(page, expected) {
+  const want = JSON.stringify(
+    Object.fromEntries(
+      SHEET_GROUPS.map((title) => [title, [...(expected[title] ?? [])].toSorted()]),
+    ),
+  );
+  return until(async () => {
+    const seen = await sheetGroups(page);
+    if (seen === null) {
+      return null;
+    }
+    const sorted = Object.fromEntries(
+      SHEET_GROUPS.map((title) => [title, [...seen[title]].toSorted()]),
+    );
+    return JSON.stringify(sorted) === want ? seen : null;
+  }, 20_000);
+}
+
+/** The sheet's row for the comment at `location`. */
+function sheetRow(page, location) {
+  return page
+    .getByRole("dialog")
+    .locator("li")
+    .filter({ has: page.getByRole("button", { name: location, exact: true }) });
+}
+
+/** The `AddPendingThread` mutations the stand-in has recorded, as `path:line` each. */
+function threadsAsked(standIn) {
+  return auditGhCalls(standIn.calls())
+    .filter((entry) => entry.kind === "graphql" && entry.document === "ADD_PENDING_THREAD")
+    .map((entry) => `${entry.variables.path}:${entry.variables.line}`);
 }
 
 // --- review-pull-request and fetch-new-commits -------------------------------------------------
@@ -1034,8 +1104,7 @@ function signInLostTable(posting) {
  * Settings ▸ GitHub draw them. */
 const REFUSED_POST =
   "GitHub did not accept gh's sign-in; it may have been revoked or expired. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.";
-const NO_WAY_TO_POST =
-  "To post these as drafts on the pull request, connect gh or add a token in Settings ▸ GitHub.";
+const NO_WAY_TO_POST = "To post these to the pull request, connect gh in Settings ▸ GitHub.";
 const STOPPED_WORKING =
   "gh's sign-in to github.com has stopped working. Run gh auth login in Terminal, then check again.";
 const CONNECTED = `Connected through gh as ${STAND_IN_LOGIN}.`;
@@ -1197,42 +1266,198 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("before-post");
 
-      await posts.first().click();
-      const afterOne = await countPendingMarks(run.page, 1);
-      run.observe("marksAfterPost", afterOne);
-      run.check(
-        "after Post, one card reads Pending on GitHub and its mark is a link",
-        afterOne?.length === 1 && afterOne[0]?.link === true,
-        afterOne,
+      // The owner's sentence, acted out in the sheet. Each comment by where it is: the one held
+      // back (its thread would be asked on line 2), the one posted from its row, the one the
+      // primary button sends, and the one GitHub's diff leaves out.
+      const held = "retry.ts:1-2";
+      const fromRow = "retry.ts:6";
+      const byButton = "widget.ts:4";
+      const leftOut = `${LEFT_OUT}:3`;
+      const page = run.page;
+      const railEntry = page.getByRole("button", { name: SHEET_ENTRY });
+      const entryName = await until(async () =>
+        (await railEntry.count()) === 1 ? await railEntry.getAttribute("aria-label") : null,
       );
-      await run.shot("after-post");
-      if (afterOne !== null) {
-        await run.page.getByRole("button", { name: PENDING_MARK }).first().click();
-        const opened = await openedAfter(run.app, 0);
-        run.observe("openedFromMark", opened);
+      run.observe("railEntry", entryName);
+      run.check(
+        "the rail's foot offers one way to post, Post to GitHub…, with the three ready",
+        entryName === "Post to GitHub…, 3 comments ready",
+        entryName,
+      );
+      await railEntry.click();
+      const sheetFirst = await sheetShows(page, {
+        Ready: [fromRow, held, byButton],
+        "Can't post": [leftOut],
+      });
+      run.observe("sheetOpened", sheetFirst ?? (await sheetGroups(page)));
+      run.check(
+        `the sheet lists the three under Ready and ${leftOut} under Can't post`,
+        sheetFirst !== null,
+        sheetFirst ?? (await sheetGroups(page)),
+      );
+      // Focus moves once the dialog's popup has mounted, a frame or two after the click.
+      const focused = () =>
+        page.evaluate(() => {
+          const active = document.activeElement;
+          return {
+            inSheet: active?.closest('[role="dialog"]') != null,
+            element:
+              active === null
+                ? null
+                : `${active.tagName} ${active.getAttribute("aria-label") ?? ""}`,
+          };
+        });
+      const focusInSheet =
+        (await until(async () => {
+          const now = await focused();
+          return now.inSheet ? now : null;
+        })) ?? (await focused());
+      run.observe("focusInSheet", focusInSheet);
+      run.check("focus lands in the sheet", focusInSheet.inSheet, focusInSheet);
+      await run.shot("sheet-opened");
+
+      await sheetRow(page, held).getByRole("button", { name: "Hold back", exact: true }).click();
+      const afterHold = await sheetShows(page, {
+        Ready: [fromRow, byButton],
+        "Held back": [held],
+        "Can't post": [leftOut],
+      });
+      run.observe("sheetAfterHoldBack", afterHold ?? (await sheetGroups(page)));
+      run.check(
+        `Hold back moves ${held} under Held back`,
+        afterHold !== null,
+        afterHold ?? (await sheetGroups(page)),
+      );
+      await run.shot("sheet-held-back");
+
+      await sheetRow(page, fromRow)
+        .getByRole("button", {
+          name: `Post this comment to ${PR.owner}/${PR.repo}#${PR.number} as a pending draft`,
+        })
+        .click();
+      const afterRow = await sheetShows(page, {
+        Ready: [byButton],
+        "Held back": [held],
+        "On GitHub": [fromRow],
+        "Can't post": [leftOut],
+      });
+      run.observe("sheetAfterRowPost", afterRow ?? (await sheetGroups(page)));
+      run.check(
+        `Post on ${fromRow}'s row moves it under On GitHub`,
+        afterRow !== null,
+        afterRow ?? (await sheetGroups(page)),
+      );
+      await run.shot("sheet-posted-from-row");
+
+      const primary = page.getByRole("dialog").getByRole("button", { name: "Post 1 as a draft" });
+      const primaryCount = await primary.count();
+      run.observe("primaryAfterRowPost", primaryCount);
+      run.check(
+        "the primary button offers the one comment left: Post 1 as a draft",
+        primaryCount === 1,
+        primaryCount,
+      );
+      await primary.click();
+      const afterBatch = await sheetShows(page, {
+        "Held back": [held],
+        "On GitHub": [fromRow, byButton],
+        "Can't post": [leftOut],
+      });
+      const primaryLeft = await page
+        .getByRole("dialog")
+        .getByRole("button", { name: /^Post \d+ /u })
+        .count();
+      run.observe("sheetAfterPrimary", afterBatch ?? (await sheetGroups(page)));
+      run.check(
+        "the primary button posts the Ready group, and with nothing ready it is gone",
+        afterBatch !== null && primaryLeft === 0,
+        { groups: afterBatch ?? (await sheetGroups(page)), primaryLeft },
+      );
+      await run.shot("sheet-posted-rest");
+
+      const threadsSoFar = threadsAsked(run.standIn);
+      run.observe("threadsAfterPrimary", threadsSoFar);
+      run.check(
+        "the stand-in recorded one thread for each of the two sent, none for the held-back one",
+        JSON.stringify(threadsSoFar.toSorted()) === JSON.stringify(["retry.ts:6", "widget.ts:4"]),
+        threadsSoFar,
+      );
+
+      await page.keyboard.press("Escape");
+      const closed = await until(async () => ((await sheetGroups(page)) === null ? true : null));
+      run.observe("escapeClosesSheet", closed);
+      run.check("Escape closes the sheet", closed === true, closed);
+      const afterTwo = await countPendingMarks(page, 2);
+      run.observe("marksAfterSheetPosts", afterTwo);
+      run.check(
+        "the two cards posted from the sheet read Pending on GitHub, each mark a link",
+        afterTwo?.length === 2 && afterTwo.every((mark) => mark.link),
+        afterTwo,
+      );
+      if (afterTwo !== null) {
+        await page.getByRole("button", { name: PENDING_MARK }).first().click();
+        const openedFromMark = await openedAfter(run.app, 0);
+        run.observe("openedFromMark", openedFromMark);
         run.check(
-          `clicking the mark asks the OS to open ${THREADS[0].url}`,
-          opened?.length === 1 && opened[0] === THREADS[0].url,
-          opened,
+          "clicking a card's mark asks the OS to open an address GitHub gave",
+          openedFromMark?.length === 1 &&
+            [THREADS[0].url, THREADS[1].url].includes(openedFromMark[0]),
+          openedFromMark,
         );
       }
 
-      const postAll = run.page.getByRole("button", { name: /^Post all \(\d+\)$/u });
-      const postAllLabel = await postAll
-        .first()
-        .innerText()
-        .catch(() => null);
-      run.observe("postAllLabel", postAllLabel);
-      run.check(
-        "the rail offers Post all (2)",
-        postAllLabel?.trim() === "Post all (2)",
-        postAllLabel,
+      const entryAgain = await until(async () =>
+        (await railEntry.count()) === 1 ? await railEntry.getAttribute("aria-label") : null,
       );
-      await postAll.first().click();
-      const afterAll = await countPendingMarks(run.page, 3);
-      run.observe("marksAfterPostAll", afterAll);
+      run.observe("railEntryWithNothingReady", entryAgain);
+      await railEntry.click();
+      const reopened = await sheetShows(page, {
+        "Held back": [held],
+        "On GitHub": [fromRow, byButton],
+        "Can't post": [leftOut],
+      });
+      const footer = await page.getByRole("dialog").innerText();
+      run.observe("sheetReopened", reopened ?? (await sheetGroups(page)));
       run.check(
-        "after Post all, three cards read Pending on GitHub, each mark a link, and no Post is left",
+        "opened again, the sheet shows the two under On GitHub, says two drafts are pending, and offers Finish on GitHub",
+        reopened !== null &&
+          footer.includes("2 drafts pending") &&
+          footer.includes("Finish on GitHub"),
+        { groups: reopened ?? (await sheetGroups(page)), footer },
+      );
+      await run.shot("sheet-reopened");
+
+      await sheetRow(page, held).getByRole("button", { name: "Include", exact: true }).click();
+      const included = await sheetShows(page, {
+        Ready: [held],
+        "On GitHub": [fromRow, byButton],
+        "Can't post": [leftOut],
+      });
+      run.observe("sheetAfterInclude", included ?? (await sheetGroups(page)));
+      run.check(
+        `Include moves ${held} back under Ready`,
+        included !== null,
+        included ?? (await sheetGroups(page)),
+      );
+      await run.shot("sheet-included");
+      await primary.click();
+      const allSent = await sheetShows(page, {
+        "On GitHub": [fromRow, held, byButton],
+        "Can't post": [leftOut],
+      });
+      run.observe("sheetAfterIncludedPost", allSent ?? (await sheetGroups(page)));
+      run.check(
+        "posting it moves it under On GitHub too",
+        allSent !== null,
+        allSent ?? (await sheetGroups(page)),
+      );
+      await run.shot("sheet-all-sent");
+      await page.keyboard.press("Escape");
+
+      const afterAll = await countPendingMarks(page, 3);
+      run.observe("marksAfterAll", afterAll);
+      run.check(
+        "three cards read Pending on GitHub, each mark a link, and no card offers Post",
         afterAll?.every((mark) => mark.link) === true && (await posts.count()) === 0,
         afterAll,
       );
@@ -1254,14 +1479,13 @@ export const GITHUB_SCENARIOS = {
           byDocument.DELETE_PENDING_COMMENT === 0,
         byDocument,
       );
-      const threadPaths = mutations
-        .filter((entry) => entry.document === "ADD_PENDING_THREAD")
-        .map((entry) => entry.variables.path);
-      run.observe("threadPaths", threadPaths);
+      const threadLines = threadsAsked(run.standIn);
+      run.observe("threadLines", threadLines);
       run.check(
-        `no thread was asked for on ${LEFT_OUT}`,
-        !threadPaths.includes(LEFT_OUT),
-        threadPaths,
+        `one thread per comment sent, none sent twice, none on ${LEFT_OUT}`,
+        JSON.stringify(threadLines.toSorted()) ===
+          JSON.stringify(["retry.ts:2", "retry.ts:6", "widget.ts:4"]),
+        threadLines,
       );
 
       // The record is main's, on disk: a new app on the same userData shows the same marks.
@@ -2005,7 +2229,7 @@ export const GITHUB_SCENARIOS = {
       await page.locator('section[aria-label^="Pull request "]').first().waitFor();
       await enterDiff(run);
       const posts = page.getByRole("button", { name: POST_LABEL });
-      const postAll = page.getByRole("button", { name: /^Post all \(\d+\)$/u });
+      const railEntry = page.getByRole("button", { name: SHEET_ENTRY });
       const offered = await until(async () => ((await posts.count()) === 3 ? 3 : null));
       run.observe("postOfferedWhileSignedIn", offered);
       run.check("with gh signed in, Post is offered on the three cards", offered === 3, offered);
@@ -2032,13 +2256,12 @@ export const GITHUB_SCENARIOS = {
         refused,
       );
       const gone = await until(async () => {
-        const left = { post: await posts.count(), postAll: await postAll.count() };
-        const hint = await drawnCount(page, NO_WAY_TO_POST);
-        return left.post === 0 && left.postAll === 0 && hint === 1 ? { ...left, hint } : null;
+        const left = { post: await posts.count(), railEntry: await railEntry.count() };
+        return left.post === 0 && left.railEntry === 0 ? left : null;
       });
       const after = {
         post: await posts.count(),
-        postAll: await postAll.count(),
+        railEntry: await railEntry.count(),
         refusedSentence: await drawnCount(page, REFUSED_POST),
         noWayToPostHint: await drawnCount(page, NO_WAY_TO_POST),
         focusEvents: await page.evaluate(() => globalThis.rigFocusEvents),
@@ -2046,13 +2269,13 @@ export const GITHUB_SCENARIOS = {
       };
       run.observe("afterRefusedPost", after);
       run.check(
-        "then, with no focus change and Settings never opened, no card offers Post, the rail offers no Post all, and the foot says there is no way to post",
+        "then, with no focus change and Settings never opened, no card offers Post and the rail offers no Post to GitHub…",
         gone !== null && after.focusEvents === 0 && after.dialogsOpen === 0,
         after,
       );
       run.check(
-        "the refused post's sentence is still there beside the no-way-to-post line, and neither offers Post",
-        after.refusedSentence === 1 && after.noWayToPostHint === 1 && after.post === 0,
+        "the foot says it in one sentence: the refused post's, which names Settings ▸ GitHub, and no second no-way-to-post line under it",
+        after.refusedSentence === 1 && after.noWayToPostHint === 0 && after.post === 0,
         after,
       );
       const runs = runsSince(run.standIn, callsBefore);
@@ -2134,7 +2357,7 @@ export const GITHUB_SCENARIOS = {
       await page.locator('section[aria-label^="Pull request "]').first().waitFor();
       await enterDiff(run);
       const posts = page.getByRole("button", { name: POST_LABEL });
-      const postAll = page.getByRole("button", { name: /^Post all \(\d+\)$/u });
+      const railEntry = page.getByRole("button", { name: SHEET_ENTRY });
       const offered = await until(async () => ((await posts.count()) === 3 ? 3 : null));
       run.observe("postOfferedWhileSignedIn", offered);
       run.check("with gh signed in, Post is offered on the three cards", offered === 3, offered);
@@ -2166,13 +2389,13 @@ export const GITHUB_SCENARIOS = {
         await run.shot(state.name);
         await page.keyboard.press("Escape");
         const left = await until(async () => {
-          const now = { post: await posts.count(), postAll: await postAll.count() };
-          return now.post === 0 && now.postAll === 0 ? now : null;
+          const now = { post: await posts.count(), railEntry: await railEntry.count() };
+          return now.post === 0 && now.railEntry === 0 ? now : null;
         });
         run.check(
-          `${state.name}: no card offers Post and the rail offers no Post all`,
+          `${state.name}: no card offers Post and the rail offers no Post to GitHub…`,
           left !== null,
-          left ?? { post: await posts.count(), postAll: await postAll.count() },
+          left ?? { post: await posts.count(), railEntry: await railEntry.count() },
         );
       }
     },
