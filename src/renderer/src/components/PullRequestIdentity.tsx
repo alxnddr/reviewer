@@ -51,9 +51,8 @@ import { useCoarseNow } from "@/lib/use-coarse-now";
 //    comments are ready to post and Post to GitHub…, which opens the sheet the rail's foot
 //    opens under the same name (`PostSheet.tsx`'s `ReadyToPost`). Drawn while either has
 //    something to say, so it appears with comments ready and nothing pending yet, and not at all
-//    with neither. Drafts are
-//    invisible to the author until they are submitted there, and forgetting to is the likeliest
-//    way posting fails someone.
+//    with neither. Drafts are invisible to the author until they are submitted there, and
+//    forgetting to is the likeliest way posting fails someone.
 //    Never a submit control: the app does not submit (`main/github/never-submit.test.ts`).
 //
 // Cut from the block, each for a reason: the issues the pull request closes, and the note on
