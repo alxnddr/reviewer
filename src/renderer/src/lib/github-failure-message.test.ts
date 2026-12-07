@@ -6,6 +6,7 @@ import {
   githubPostFailureMessage,
   githubUncheckedReason,
   inboxFailureMessage,
+  postStoppedMessage,
   settingsLinkParts,
   tokenRefusalMessage,
 } from "./github-failure-message";
@@ -183,7 +184,7 @@ describe("a failure said for whoever asked", () => {
 
   it("says gh's sign-in was not accepted, and gh auth login, for a 401 through gh", () => {
     expect(githubPostFailureMessage({ code: "unauthorized" }, GH)).toBe(
-      "GitHub did not accept gh's sign-in; it may have been revoked or expired. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.",
+      "gh's sign-in stopped working. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.",
     );
     expect(githubFailureMessage({ code: "unauthorized" }, GH)).toBe(
       "GitHub did not accept gh's sign-in. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.",
@@ -239,5 +240,30 @@ describe("a failure said for whoever asked", () => {
       "GitHub refused the request as unauthorized.",
     );
     expect(githubUncheckedReason({ code: "forbidden" }, TOKEN)).toBe("GitHub refused the request");
+  });
+});
+
+describe("the line for a post that stopped", () => {
+  const SIGN_IN_LOST: GitHubPostFailure = { code: "unauthorized" };
+
+  it("says nothing was posted when gh's sign-in stopped the post before any comment", () => {
+    expect(postStoppedMessage(SIGN_IN_LOST, GH, false)).toBe(
+      "gh's sign-in stopped working, so nothing was posted. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.",
+    );
+  });
+
+  it("says the batch stopped before the rest when gh's sign-in stopped it partway", () => {
+    expect(postStoppedMessage(SIGN_IN_LOST, GH, true)).toBe(
+      "Stopped before the rest: gh's sign-in stopped working. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.",
+    );
+  });
+
+  it("says any other failure in its own sentence", () => {
+    expect(postStoppedMessage(SIGN_IN_LOST, TOKEN, false)).toBe(
+      githubPostFailureMessage(SIGN_IN_LOST, TOKEN),
+    );
+    expect(postStoppedMessage({ code: "network" }, GH, false)).toBe(
+      githubPostFailureMessage({ code: "network" }, GH),
+    );
   });
 });

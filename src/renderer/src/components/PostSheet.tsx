@@ -36,7 +36,7 @@ import {
   readerFor,
   type GitHubReader,
 } from "@/lib/github-connection";
-import { githubPostFailureMessage } from "@/lib/github-failure-message";
+import { githubPostFailureMessage, postStoppedMessage } from "@/lib/github-failure-message";
 import { OUTSIDE_GITHUB_DIFF_HINT, OUTSIDE_GITHUB_DIFF_NOTE } from "@/lib/github-links";
 import {
   canPost,
@@ -231,8 +231,10 @@ export function PostingStatus({
       ) : (
         posting.failure !== null && (
           <span className={cn(lineClassName, "text-warning")}>
-            {posting.stoppedPartway ? "Stopped before the rest: " : ""}
-            <WithSettingsLink text={githubPostFailureMessage(posting.failure, asked)} {...link} />
+            <WithSettingsLink
+              text={postStoppedMessage(posting.failure, asked, posting.stoppedPartway)}
+              {...link}
+            />
           </span>
         )
       )}

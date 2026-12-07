@@ -10,7 +10,7 @@ import {
   ghDiagnosticFor,
 } from "./gh-commands";
 import { connectionLine } from "./github-connection";
-import { githubPostFailureMessage } from "./github-failure-message";
+import { postStoppedMessage } from "./github-failure-message";
 
 // One state, one command. Settings ▸ GitHub's line and the sentence a refused post shows are
 // written in two modules, and the reader sees them side by side: the rail says why the post was
@@ -45,9 +45,10 @@ function commandsIn(text: string): string[] {
 }
 
 /** What the rail says for a post refused because GitHub did not accept gh's sign-in. */
-const REFUSED_SIGN_IN = githubPostFailureMessage(
+const REFUSED_SIGN_IN = postStoppedMessage(
   { code: "unauthorized" },
   { kind: "gh", login: "octocat" },
+  false,
 );
 
 describe("the command each gh state asks for", () => {

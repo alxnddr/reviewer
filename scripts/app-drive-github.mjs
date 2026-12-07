@@ -96,8 +96,8 @@ import {
 //   sign-in-lost        post-through-gh's review, gh ready and Post offered; then the stand-in
 //                        signed out the way a revoked token leaves gh — every API call answers
 //                        401 Bad credentials and exits 1, and `auth status` reports the sign-in
-//                        as an error — and Post clicked on one card. The foot says GitHub did not
-//                        accept gh's sign-in, in one sentence, and then, with no focus change and
+//                        as an error — and Post clicked on one card. The foot says gh's sign-in
+//                        stopped working and nothing was posted, in one sentence, and then, with no focus change and
 //                        Settings never opened, Post is gone from every card and Post to GitHub…
 //                        from the rail: main read the sign-in again after the 401 and told the
 //                        window (`IpcEvent.githubConnectionChanged`). Settings ▸
@@ -1125,7 +1125,7 @@ function signInLostTable(posting) {
 /** The sentences under test, as `lib/github-failure-message.ts`, `lib/github-connection.ts` and
  * Settings ▸ GitHub draw them. */
 const REFUSED_POST =
-  "GitHub did not accept gh's sign-in; it may have been revoked or expired. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.";
+  "gh's sign-in stopped working, so nothing was posted. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.";
 const NO_WAY_TO_POST = "To post these to the pull request, connect gh in Settings ▸ GitHub.";
 const STOPPED_WORKING =
   "gh's sign-in to github.com has stopped working. Run gh auth login in Terminal, then check again.";
@@ -1142,7 +1142,7 @@ function commandIn(sentence) {
 }
 
 /** How the rail's sentence for a refused sign-in starts, whatever command it goes on to name. */
-const REFUSED_LEAD = "GitHub did not accept gh's sign-in";
+const REFUSED_LEAD = "gh's sign-in stopped working";
 
 /** The command the drawn text starting with `lead` names, read off the screen, or null when no
  * such text is drawn. */
@@ -2350,7 +2350,7 @@ export const GITHUB_SCENARIOS = {
       );
       run.observe("refusedSentenceShown", refused === true ? REFUSED_POST : null);
       run.check(
-        "the refused post says GitHub did not accept gh's sign-in, and to Check again",
+        "the refused post says gh's sign-in stopped working, so nothing was posted, and to Check again",
         refused === true,
         refused,
       );

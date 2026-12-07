@@ -20,7 +20,9 @@ import type { GitHubReader } from "./github-connection";
 // the token was not granted, not one hidden from a stranger.
 //
 //   - `githubPostFailureMessage`: why posting, or removing a draft, did not happen — and, for an
-//     answer that never arrived, that posting again cannot make a second copy.
+//     answer that never arrived, that posting again cannot make a second copy. Said the same on
+//     a card, in a "not checked" line and in the rail, so it never claims what the post came to;
+//     `postStoppedMessage` adds that for the one line that knows, the rail's and the sheet's.
 //   - `tokenRefusalMessage`: why a pasted token was not accepted. Never quotes the token.
 //
 // **Said for whoever asked.** Every function that can name a credential takes the `GitHubReader`
@@ -197,7 +199,7 @@ export function githubPostFailureMessage(failure: GitHubPostFailure, reader: Git
       return `Your GitHub token has expired. Make a new one and paste it in ${GITHUB_SETTINGS_PLACE}.`;
     case "unauthorized":
       return reader.kind === "gh"
-        ? `GitHub did not accept gh's sign-in; it may have been revoked or expired. Run ${GH_SIGN_IN} in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`
+        ? ghSignInLost("gh's sign-in stopped working.")
         : `GitHub did not accept your token. It may have been revoked or expired. Paste a new one in ${GITHUB_SETTINGS_PLACE}.`;
     case "forbidden":
       return reader.kind === "gh"
@@ -250,6 +252,31 @@ export function githubPostFailureMessage(failure: GitHubPostFailure, reader: Git
     default:
       return assertNever(failure);
   }
+}
+
+/** The sentence for a post GitHub refused because gh's sign-in is gone, after `what` happened: the
+ * state in the words Settings ▸ GitHub uses for it (`lib/github-connection.ts`), and the way out
+ * the Settings line gives, from `lib/gh-commands.ts`. */
+function ghSignInLost(what: string): string {
+  return `${what} Run ${GH_SIGN_IN} in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`;
+}
+
+/** The line that says why the last post stopped (`PostingState.failure`), on the rail's foot and
+ * over the sheet. A batch that stopped partway posted some first, so it says so before the reason.
+ * A post that stopped before any comment, for a sign-in gh lost, says nothing was posted: the
+ * sign-in's own sentence leaves that open, and a reader who clicked Post wants it first. */
+export function postStoppedMessage(
+  failure: GitHubPostFailure,
+  reader: GitHubReader,
+  stoppedPartway: boolean,
+): string {
+  if (stoppedPartway) {
+    return `Stopped before the rest: ${githubPostFailureMessage(failure, reader)}`;
+  }
+  if (failure.code === "unauthorized" && reader.kind === "gh") {
+    return ghSignInLost("gh's sign-in stopped working, so nothing was posted.");
+  }
+  return githubPostFailureMessage(failure, reader);
 }
 
 /** Why a pasted token was not accepted. Names the kind or the scopes it found, never the token. */
