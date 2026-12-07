@@ -53,6 +53,15 @@ import {
 //                        again on the same userData and the marks are still there, links and all:
 //                        the record persisted. One comment's file is left out of GitHub's diff,
 //                        and the sheet lists it under Can't post.
+//   diff-restore-short   post-through-gh's review, whose diff is a little taller than the window:
+//                        the diff scrolled 250px down with the wheel comes back there after a
+//                        switch to another tab and back, again at the same place after a second
+//                        switch, and after a relaunch; a wheel 250 ms after a switch back moves it
+//                        and it stays; and scrolled to the top it comes back at the top. The mount lays the diff out
+//                        from estimates that fit in the window, so a restore that is not held
+//                        until the diff has measured itself lands at the top
+//                        (`lib/diff/use-diff-scroll.ts`).
+//   diff-restore-long    the same on a review of six long files, scrolled 3000px down.
 //   post-stopped-last    post-through-gh's review, its three ready comments posted as one batch
 //                        from the sheet, and gh's sign-in refused on the third write: the line
 //                        over the sheet and on the rail's foot says two of three were posted and
@@ -1220,6 +1229,226 @@ function signInLostTable(posting) {
   };
 }
 
+// --- diff-restore-short and diff-restore-long ---------------------------------------------------
+
+/** How far a restored scroll position may land from the one saved: the sticky file header's
+ * height, which the diff library takes off a position it restores (`lib/diff/use-diff-scroll.ts`'s
+ * header says why), and a few pixels of rounding. */
+const RESTORE_TOLERANCE_PX = 48;
+
+/** The diff's scroll container's position, or null with no diff on screen. */
+function diffScrollTop(page) {
+  return page.evaluate(() => {
+    const region = document.querySelector('[role="region"][aria-label="Diff"]');
+    return region === null ? null : Math.round(region.scrollTop);
+  });
+}
+
+/** The pointer over the middle of the diff, where a wheel scrolls it. */
+async function pointAtDiff(page) {
+  const box = await page.locator('[role="region"][aria-label="Diff"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/** The diff scrolled with the wheel to `delta` from its top, as the reader scrolls it, and the
+ * position it came to once the capture has recorded it. */
+async function wheelTo(page, delta) {
+  await pointAtDiff(page);
+  await page.mouse.wheel(0, -100_000);
+  await page.waitForTimeout(400);
+  await page.mouse.wheel(0, delta);
+  await page.waitForTimeout(1500);
+  return diffScrollTop(page);
+}
+
+/** Activates `tab` (a locator for one tab) by a click, and says whether it took. */
+async function activateTab(tab) {
+  await tab.click();
+  return (
+    (await until(async () =>
+      (await tab.getAttribute("aria-selected")) === "true" ? true : null,
+    )) === true
+  );
+}
+
+/** The diff's position at each of `times` (ms from now). */
+async function scrollSeries(page, times) {
+  const start = Date.now();
+  const seen = [];
+  for (const at of times) {
+    const left = at - (Date.now() - start);
+    if (left > 0) {
+      await page.waitForTimeout(left);
+    }
+    seen.push({ at, scrollTop: await diffScrollTop(page) });
+  }
+  return seen;
+}
+
+/** Whether every sample from `from` ms on is within `tolerance` of `want`. */
+function heldAt(seen, want, from, tolerance) {
+  return seen
+    .filter((sample) => sample.at >= from)
+    .every((sample) => sample.scrollTop !== null && Math.abs(sample.scrollTop - want) <= tolerance);
+}
+
+/** A review of six files of seventy changed lines each, two comments: a diff many screens tall. */
+function longFixture(fixtures) {
+  const kept = fixtures.shared.get("long");
+  if (kept !== undefined) {
+    return kept;
+  }
+  const path = join(fixtures.scratch, "long-repo");
+  mkdirSync(path, { recursive: true });
+  git(path, "init", "-q", "-b", "main");
+  const files = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "f.ts"];
+  const write = (line) => {
+    for (const file of files) {
+      const lines = Array.from({ length: 70 }, (_, n) => line(file.slice(0, 1), n));
+      writeFileSync(join(path, file), `${lines.join("\n")}\n`);
+    }
+  };
+  write((name, n) => `export const ${name}${n} = ${n};`);
+  git(path, "add", ".");
+  git(path, "commit", "-q", "-m", "base");
+  const base = git(path, "rev-parse", "HEAD");
+  git(path, "checkout", "-q", "-b", "feature");
+  write((name, n) => `export const ${name}${n} = ${n} + 1; // changed`);
+  git(path, "add", ".");
+  git(path, "commit", "-q", "-m", "feature");
+  const head = git(path, "rev-parse", "HEAD");
+  const draft = {
+    overview: { title: "Six long files", body: "Every line of six files changed." },
+    comments: [
+      { file: "a.ts", side: "additions", startLine: 5, endLine: 5, body: "The first comment." },
+      { file: "d.ts", side: "additions", startLine: 20, endLine: 20, body: "The second comment." },
+    ],
+    layers: [],
+  };
+  const made = {
+    artifact: emitReview(fixtures.scratch, fixtures.rvwHome, { path, base, head }, draft, []),
+  };
+  fixtures.shared.set("long", made);
+  return made;
+}
+
+/** A scenario that scrolls a review's diff to `at` with the wheel and checks it comes back there,
+ * within `RESTORE_TOLERANCE_PX`: after a switch to another tab and back, again with a wheel 250 ms
+ * after the switch back (the reader's scroll stands, and the restore does not pull it back), and
+ * after a relaunch on the same userData. `at` is past what the diff's first, estimated layout
+ * holds on the short review, which is the case the restore lost to the top. */
+function diffRestore({ standIn, settings, argv, at }) {
+  return {
+    ...(standIn === undefined ? {} : { standIn }),
+    settings,
+    argv,
+    run: async (run) => {
+      // `n` from the overview, again until the diff is on screen: the first may arrive before
+      // the review has loaded its comments. Then the way back and the stepper are put away, as
+      // `enterDiff` does.
+      await run.page.locator("[data-overview-doc]").first().waitFor();
+      const diff = run.page.locator('[role="region"][aria-label="Diff"]');
+      await until(async () => {
+        await run.page.keyboard.press("n");
+        await run.page.waitForTimeout(300);
+        return (await diff.count()) > 0;
+      });
+      for (const name of ["Dismiss the way back to the overview", "Stop navigating comments"]) {
+        const button = run.page.getByRole("button", { name });
+        if ((await button.count()) > 0) {
+          await button.first().click();
+        }
+      }
+      // The review's tab, by its place in the strip: the new tab opens after it.
+      const tabs = run.page.getByRole("tab");
+      const selected = await tabs.evaluateAll((all) =>
+        all.findIndex((tab) => tab.getAttribute("aria-selected") === "true"),
+      );
+      const reviewTab = tabs.nth(selected);
+      const saved = await wheelTo(run.page, at);
+      run.observe("saved", saved);
+      run.check(
+        `the wheel takes the diff ${at}px down (the fixture scrolls)`,
+        saved !== null && Math.abs(saved - at) <= 4,
+        saved,
+      );
+      await run.page.getByRole("button", { name: "New tab", exact: true }).click();
+      await run.page.waitForTimeout(800);
+      const back = await activateTab(reviewTab);
+      const afterTab = await scrollSeries(run.page, [100, 500, 1500, 3000]);
+      run.observe("afterTab", { back, afterTab });
+      run.check(
+        "after a switch to another tab and back, the diff is where the reader left it",
+        back && heldAt(afterTab, saved, 500, RESTORE_TOLERANCE_PX),
+        { back, saved, afterTab },
+      );
+      await run.shot("after-tab");
+
+      // A wheel 250 ms after the switch back, inside the restore's hold: it stands.
+      const restored = afterTab.at(-1).scrollTop;
+      await activateTab(run.page.getByRole("tab", { name: /^Start/u }));
+      await run.page.waitForTimeout(800);
+      await activateTab(reviewTab);
+      await run.page.waitForTimeout(250);
+      const restoredAgain = await diffScrollTop(run.page);
+      run.check(
+        "a second switch away and back lands where the first did: the saved place does not climb",
+        restoredAgain !== null && Math.abs(restoredAgain - restored) <= 4,
+        { restored, restoredAgain },
+      );
+      await pointAtDiff(run.page);
+      await run.page.mouse.wheel(0, -120);
+      await run.page.waitForTimeout(300);
+      const wheeled = await diffScrollTop(run.page);
+      const afterWheel = await scrollSeries(run.page, [500, 1500, 3000]);
+      run.observe("wheelAfterRestore", { restored, restoredAgain, wheeled, afterWheel });
+      run.check(
+        "a wheel 250 ms after a restore moves the diff, and it stays where the wheel left it",
+        wheeled !== null && wheeled < restored - 40 && heldAt(afterWheel, wheeled, 0, 4),
+        { restored, wheeled, afterWheel },
+      );
+
+      // Scrolled back to the top: it comes back at the top, not at the file the jump into the
+      // diff focused, further down.
+      const top = await wheelTo(run.page, 0);
+      await activateTab(run.page.getByRole("tab", { name: /^Start/u }));
+      await run.page.waitForTimeout(800);
+      await activateTab(reviewTab);
+      const afterTop = await scrollSeries(run.page, [100, 500, 1500, 3000]);
+      run.observe("afterTabAtTop", { top, afterTop });
+      run.check(
+        "scrolled to the top, a switch away and back leaves it at the top",
+        top === 0 && heldAt(afterTop, 0, 500, 4),
+        { top, afterTop },
+      );
+
+      const savedForRelaunch = await wheelTo(run.page, at);
+      await run.page.waitForTimeout(1500);
+      await run.relaunch();
+      const { page } = run;
+      await until(async () =>
+        (await page.locator('[role="region"][aria-label="Diff"]').count()) > 0 ||
+        (await page.locator("[data-overview-doc]").count()) > 0
+          ? true
+          : null,
+      );
+      // A review opens on its overview; `o` closes it on the diff the session was left on, with
+      // no jump of its own.
+      if ((await page.locator("[data-overview-doc]").count()) > 0) {
+        await page.keyboard.press("o");
+      }
+      const afterRelaunch = await scrollSeries(page, [100, 1000, 3000]);
+      run.observe("afterRelaunch", { savedForRelaunch, afterRelaunch });
+      run.check(
+        "after a relaunch, the diff is where the reader left it",
+        heldAt(afterRelaunch, savedForRelaunch, 1000, RESTORE_TOLERANCE_PX),
+        { savedForRelaunch, afterRelaunch },
+      );
+      await run.shot("after-relaunch");
+    },
+  };
+}
+
 // --- post-stopped-last and post-stopped-partway -----------------------------------------------
 
 /** A scenario that posts post-through-gh's three ready comments as one batch from the sheet,
@@ -1811,6 +2040,19 @@ export const GITHUB_SCENARIOS = {
       }
     },
   },
+
+  "diff-restore-short": diffRestore({
+    standIn: (fixtures) => postingTable(postingFixture(fixtures)),
+    settings: (standIn) => ({ ghPath: standIn.path }),
+    argv: (fixtures) => [postingFixture(fixtures).artifact],
+    at: 250,
+  }),
+
+  "diff-restore-long": diffRestore({
+    settings: () => ({ ghPath: "" }),
+    argv: (fixtures) => [longFixture(fixtures).artifact],
+    at: 3000,
+  }),
 
   "post-stopped-last": batchStopped({
     answers: [threadAnswer(THREADS[0]), threadAnswer(THREADS[1]), BAD_CREDENTIALS],
