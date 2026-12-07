@@ -31,6 +31,9 @@ const FOUND: PullRequestLocateResponse = {
 
 const INITIAL = usePullRequestStore.getState();
 
+/** The shape of the operation ids the store names its fetches and clones with. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
 beforeEach(() => {
   usePullRequestStore.setState(INITIAL, true);
 });
@@ -146,6 +149,7 @@ describe("usePullRequestStore", () => {
       pullRequest: PR,
       checkout: { repoPath: "/code/widget", remote: "upstream" },
       base: "release",
+      operation: expect.stringMatching(UUID),
     });
     expect(prepared?.prompt).toBe(`review https://github.com/acme/widget/pull/12 at ${SHA_A}`);
     expect(usePullRequestStore.getState().prepared).toEqual(prepared);
@@ -227,12 +231,109 @@ describe("usePullRequestStore", () => {
     const preparing = usePullRequestStore.getState().prepare("{pr}");
     expect(usePullRequestStore.getState().busy).toBe("preparing");
     await usePullRequestStore.getState().cancel();
+    // The cancel names the operation the prepare was started under, and no other.
+    const [prepareRequest] = vi.mocked(bridge.preparePullRequest).mock.calls[0] ?? [];
     expect(bridge.cancelPullRequest).toHaveBeenCalledTimes(1);
+    expect(bridge.cancelPullRequest).toHaveBeenCalledWith({
+      operation: prepareRequest?.operation,
+    });
     expect(await preparing).toBeNull();
     expect(usePullRequestStore.getState()).toMatchObject({
       busy: null,
       failure: { code: "cancelled" },
     });
+  });
+
+  it("names the dialog's operation in a cancel, never the overview's fetch running beside it", async () => {
+    let answerOverview: (value: unknown) => void = () => {};
+    const bridge = stubBridge({
+      locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND),
+      preparePullRequest: vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              answerOverview = resolve;
+            }),
+        )
+        .mockResolvedValue({ ok: false, failure: { code: "cancelled" } }),
+    });
+    // The overview fetches acme/widget#12; the dialog then works on another pull request.
+    const overview = usePullRequestStore.getState().fetchNewCommits(PR, "main");
+    await vi.waitFor(() => expect(bridge.preparePullRequest).toHaveBeenCalledTimes(1));
+    const other = githubPullRequestOf({ owner: "acme", repo: "gadget" }, 3);
+    await usePullRequestStore.getState().locate(other);
+    const preparing = usePullRequestStore.getState().prepare("{pr}");
+    await usePullRequestStore.getState().cancel();
+
+    const calls = vi.mocked(bridge.preparePullRequest).mock.calls;
+    const overviewOperation = calls[0]?.[0].operation;
+    const dialogOperation = calls[1]?.[0].operation;
+    expect(dialogOperation).toEqual(expect.stringMatching(UUID));
+    expect(overviewOperation).not.toBe(dialogOperation);
+    expect(bridge.cancelPullRequest).toHaveBeenCalledWith({ operation: dialogOperation });
+    expect(await preparing).toBeNull();
+
+    answerOverview({
+      ok: true,
+      value: {
+        worktree: "/wt/acme/widget-12",
+        head: SHA_A,
+        base: "upstream/main",
+        change: "moved",
+      },
+    });
+    expect(await overview).toBe(true);
+    expect(bridge.cancelPullRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts nothing for the pull request the overview is fetching", async () => {
+    const bridge = stubBridge({ locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND) });
+    await usePullRequestStore.getState().locate(PR);
+    usePullRequestStore.setState({ refetch: { phase: "fetching", about: refetchKey(PR) } });
+
+    expect(await usePullRequestStore.getState().prepare("{pr}")).toBeNull();
+    await usePullRequestStore.getState().cloneCheckout();
+    await usePullRequestStore.getState().locate(PR);
+    expect(bridge.preparePullRequest).not.toHaveBeenCalled();
+    expect(bridge.clonePullRequestRepo).not.toHaveBeenCalled();
+    expect(bridge.locatePullRequestCheckout).toHaveBeenCalledTimes(1);
+    expect(usePullRequestStore.getState().busy).toBeNull();
+
+    // Another pull request is the dialog's to look up while that fetch runs.
+    const other = githubPullRequestOf({ owner: "acme", repo: "gadget" }, 3);
+    await usePullRequestStore.getState().locate(other);
+    expect(bridge.locatePullRequestCheckout).toHaveBeenLastCalledWith({ pullRequest: other });
+  });
+
+  it("settles each dialog step on a failure when its IPC call rejects, so the next can run", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const unexpected = { code: "git", failure: { code: "unexpected" } };
+    const rejected = vi.fn().mockRejectedValue(new Error("answer did not parse"));
+    stubBridge({ locatePullRequestCheckout: rejected });
+    await usePullRequestStore.getState().locate(PR);
+    expect(usePullRequestStore.getState()).toMatchObject({ busy: null, failure: unexpected });
+
+    stubBridge({
+      locatePullRequestCheckout: vi
+        .fn()
+        .mockResolvedValue({ ok: true, value: { kind: "notFound" } }),
+      clonePullRequestRepo: rejected,
+    });
+    await usePullRequestStore.getState().locate(PR);
+    await usePullRequestStore.getState().cloneCheckout();
+    expect(usePullRequestStore.getState()).toMatchObject({ busy: null, failure: unexpected });
+
+    const bridge = stubBridge({
+      locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND),
+      preparePullRequest: rejected,
+    });
+    await usePullRequestStore.getState().locate(PR);
+    expect(await usePullRequestStore.getState().prepare("{pr}")).toBeNull();
+    expect(usePullRequestStore.getState()).toMatchObject({ busy: null, failure: unexpected });
+    // Nothing is left for a Cancel to name.
+    await usePullRequestStore.getState().cancel();
+    expect(bridge.cancelPullRequest).not.toHaveBeenCalled();
   });
 
   it("keeps an operation running, and visible, across closing the dialog", async () => {
@@ -352,6 +453,7 @@ describe("the overview's Fetch new commits", () => {
       pullRequest: PR,
       checkout: { repoPath: "/code/widget", remote: "upstream" },
       base: "main",
+      operation: expect.stringMatching(UUID),
     });
     expect(bridge.listPullRequestWorktrees).toHaveBeenCalledTimes(1);
     expect(usePullRequestStore.getState().refetch).toBeNull();

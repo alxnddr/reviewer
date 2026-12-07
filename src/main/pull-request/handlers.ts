@@ -2,11 +2,16 @@ import { BrowserWindow, dialog, type OpenDialogOptions } from "electron";
 import { mkdir, realpath } from "node:fs/promises";
 import { IpcChannel } from "../../shared/ipc";
 import { pullRequestLabel, type PullRequest } from "../../shared/pull-request";
-import type { PullRequestLocateResponse, PullRequestResult } from "../../shared/pull-request-ipc";
+import type {
+  PullRequestCloneRequest,
+  PullRequestLocateResponse,
+  PullRequestResult,
+} from "../../shared/pull-request-ipc";
 import { registerIpcHandler } from "../ipc-registry";
 import { createSshHostResolver, runSsh } from "../../shared/node/ssh-host";
 import { listRecentReviews } from "../review/recent";
 import type { ReviewOpenDeps } from "../review/handlers";
+import { createCancellation, type Track } from "./cancellation";
 import { storeCheckouts } from "./checkouts";
 import {
   adoptCheckout,
@@ -38,10 +43,12 @@ import { listPullRequestWorktrees, repositoryOf, worktreeLocation } from "./work
 // would otherwise remove a concurrent one's directory). The reads (locating, listing, the head)
 // never are.
 //
-// **Cancel** stops the fetch or clone in flight (there is only ever the one the dialog started):
-// the runner sends git's process group SIGTERM, which git cleans up after, and SIGKILL only if
-// it has not gone after a grace (`process-group.ts`'s `KILL_GRACE_MS`); the operation answers
-// `cancelled`. A checkout (`worktree add`, the move's `switch`) is never cancelled — it is let
+// **Cancel** stops the one fetch or clone it names. Each runs under an operation id the renderer
+// chose when it started it, and a cancel carries one (`cancellation.ts`), so the dialog's Cancel
+// stops the dialog's operation and never the overview's Fetch new commits, which runs under an id
+// of its own that nothing names. The runner sends git's process group SIGTERM, which git cleans
+// up after, and SIGKILL only if it has not gone after a grace (`process-group.ts`'s
+// `KILL_GRACE_MS`); the operation answers `cancelled`. A checkout (`worktree add`, the move's `switch`) is never cancelled — it is let
 // finish, because a worktree stopped halfway is a truncated tree an agent could be sent to
 // review. Closing the dialog is *not* a cancel: a fetch the reader asked for runs on, and the
 // dialog shows it still running when reopened (`stores/pull-request.ts`), with Cancel there.
@@ -98,30 +105,6 @@ async function settled<T>(
   }
 }
 
-/** The abort controllers of the operations Cancel can stop, while they run. */
-function createCancellation(): {
-  track: <T>(task: (signal: AbortSignal) => Promise<T>) => Promise<T>;
-  cancelAll: () => void;
-} {
-  const running = new Set<AbortController>();
-  return {
-    track: async (task) => {
-      const controller = new AbortController();
-      running.add(controller);
-      try {
-        return await task(controller.signal);
-      } finally {
-        running.delete(controller);
-      }
-    },
-    cancelAll: () => {
-      for (const controller of running) {
-        controller.abort();
-      }
-    },
-  };
-}
-
 /** A directory picker parented to the focused window — a window-modal sheet on macOS, so a
  * second request cannot stack a parallel picker over this one. Null on a dismiss. */
 async function pickDirectory(options: OpenDialogOptions): Promise<string | null> {
@@ -154,8 +137,8 @@ async function locateViaPicker(
  * the picker has answered. */
 async function cloneViaPicker(
   deps: PullRequestDeps,
-  pr: PullRequest,
-  track: ReturnType<typeof createCancellation>["track"],
+  { pullRequest: pr, operation }: PullRequestCloneRequest,
+  track: Track,
   exclusive: Queue,
 ): Promise<PullRequestLocateResponse> {
   const picked = await pickDirectory({
@@ -166,14 +149,14 @@ async function cloneViaPicker(
   });
   return picked === null
     ? CANCELED
-    : track((signal) =>
+    : track(operation, (signal) =>
         exclusive([cloneQueueKey(picked, pr)], () => cloneCheckout(deps, pr, picked, signal)),
       );
 }
 
 export function registerPullRequestIpcHandlers(deps: PullRequestDeps): void {
   const exclusive = createKeyedQueue();
-  const { track, cancelAll } = createCancellation();
+  const { track, cancel } = createCancellation();
 
   registerIpcHandler(IpcChannel.pullRequestLocate, ({ pullRequest }) =>
     settled(() => locateCheckout(deps, pullRequest)),
@@ -181,8 +164,8 @@ export function registerPullRequestIpcHandlers(deps: PullRequestDeps): void {
   registerIpcHandler(IpcChannel.pullRequestLocateCheckout, ({ pullRequest }) =>
     settled(() => locateViaPicker(deps, pullRequest)),
   );
-  registerIpcHandler(IpcChannel.pullRequestClone, ({ pullRequest }) =>
-    settled(() => cloneViaPicker(deps, pullRequest, track, exclusive)),
+  registerIpcHandler(IpcChannel.pullRequestClone, (request) =>
+    settled(() => cloneViaPicker(deps, request, track, exclusive)),
   );
   registerIpcHandler(IpcChannel.pullRequestPrepare, (request) =>
     settled(async () => {
@@ -191,13 +174,13 @@ export function registerPullRequestIpcHandlers(deps: PullRequestDeps): void {
       // so two prepares reaching one repository through different paths still share a key.
       const repo = await repositoryOf(deps.runner, request.checkout.repoPath);
       const repoKey = `repo:${repo.ok ? repo.value.path : request.checkout.repoPath}`;
-      return track((signal) =>
+      return track(request.operation, (signal) =>
         exclusive([repoKey, `worktree:${path}`], () => preparePullRequest(deps, request, signal)),
       );
     }),
   );
-  registerIpcHandler(IpcChannel.pullRequestCancel, () => {
-    cancelAll();
+  registerIpcHandler(IpcChannel.pullRequestCancel, ({ operation }) => {
+    cancel(operation);
   });
   registerIpcHandler(IpcChannel.pullRequestWorktrees, async () => {
     try {

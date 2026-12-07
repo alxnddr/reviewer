@@ -16,6 +16,7 @@ import {
   type PullRequestCheckout,
   type PullRequestFailure,
   type PullRequestLocateResponse,
+  type PullRequestOperation,
   type PullRequestWorktree,
 } from "../../../shared/pull-request-ipc";
 // Relative, not `@/`, like every unit-tested store (`recent-reviews.ts` says why).
@@ -40,7 +41,11 @@ import { expandPrompt } from "../lib/pull-request-prompt";
 //
 // **The overview's Fetch new commits** (`fetchNewCommits`) runs the same locate and prepare for
 // the pull request a review is open on, when GitHub says its head moved past the reviewed commit
-// (`lib/pull-request-moved.ts`). Its state is `refetch`, beside the dialog's, never in it.
+// (`lib/pull-request-moved.ts`). Its state is `refetch`, beside the dialog's, never in it. The two
+// keep out of each other's way: the overview's fetch waits while the dialog runs anything, the
+// dialog starts nothing for the pull request the overview is fetching (`refetchRunsFor`), and
+// each fetch or clone carries its own operation id, so the dialog's Cancel stops only the
+// dialog's (`main/pull-request/cancellation.ts`).
 //
 // **GitHub's answers ride beside git's, never in front of them** (`next-features.md`, B3 step 2
 // and B5). Looking a pull request up also asks GitHub for its title, state and base (`info`) —
@@ -110,6 +115,35 @@ export function refetchKey(pr: PullRequest): string {
   return pullRequestUrl(pr).toLowerCase();
 }
 
+/** Whether the overview's Fetch new commits is running for `pr`. The dialog starts nothing for
+ * that pull request meanwhile: its fetch would queue in main behind the overview's on the same
+ * worktree, and its Look up would redraw the dialog around a checkout being fetched into. */
+export function refetchRunsFor(refetch: RefetchState, pr: PullRequest | null): boolean {
+  return pr !== null && refetch?.phase === "fetching" && refetch.about === refetchKey(pr);
+}
+
+/** What stands for a dialog step whose IPC call rejected instead of answering (main threw past
+ * its guard, or its answer did not parse): main's own answer for an unexpected throw
+ * (`settled` in `main/pull-request/handlers.ts`), so the dialog settles on a failure line instead
+ * of a spinner that stays for the rest of the launch and disables every button. */
+const UNEXPECTED: PullRequestFailure = { code: "git", failure: { code: "unexpected" } };
+
+type Refused = { ok: false; failure: PullRequestFailure };
+
+async function answered<Answer>(ask: () => Promise<Answer>): Promise<Answer | Refused> {
+  try {
+    return await ask();
+  } catch (error) {
+    console.error("A Review Pull Request step failed unexpectedly:", error);
+    return { ok: false, failure: UNEXPECTED };
+  }
+}
+
+/** A name for one fetch or clone, which a Cancel of it carries (`PullRequestOperation`). */
+function newOperation(): PullRequestOperation {
+  return crypto.randomUUID();
+}
+
 /** How long a fetched inbox counts as fresh enough that reopening the dialog does not ask again.
  * A reader toggling the dialog is not asking for news; Refresh always asks. */
 export const INBOX_FRESH_MS = 60_000;
@@ -170,7 +204,8 @@ type PullRequestState = {
   /** Steps 2–4: fetch, worktree, and the prompt — answered so the caller can copy it. */
   prepare: (template: string) => Promise<PreparedState | null>;
   refreshWorktrees: () => Promise<void>;
-  /** Kills the fetch, clone or checkout in flight; it answers `cancelled`. */
+  /** Stops the dialog's own fetch or clone in flight, by the name it was started under; it
+   * answers `cancelled`. The overview's Fetch new commits runs on. */
   cancel: () => Promise<void>;
   askRemove: (path: string) => void;
   cancelRemove: () => void;
@@ -252,6 +287,10 @@ const NO_TARGET = {
 } as const satisfies Partial<PullRequestState>;
 
 export const usePullRequestStore = create<PullRequestState>((set, get) => {
+  /** The dialog's fetch or clone in flight, by the name its Cancel carries. Not state: nothing
+   * draws it, and `busy` already says what is running. */
+  let dialogOperation: PullRequestOperation | null = null;
+
   /** A locate-shaped answer landed for `pr`: a checkout to show, the dialog's "none known", a
    * dismissed picker (which changes nothing), or a failure. Ignored when the reader has moved
    * on to another pull request while it was in flight. */
@@ -346,12 +385,12 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
 
     locate: async (pr) => {
       const bridge = window.reviewer;
-      if (!bridge || get().busy !== null) {
+      if (!bridge || get().busy !== null || refetchRunsFor(get().refetch, pr)) {
         return;
       }
       set({ ...NO_TARGET, target: pr, busy: "locating", info: { phase: "loading" } });
       void loadInfo(pr);
-      settleLocate(pr, await bridge.locatePullRequestCheckout({ pullRequest: pr }));
+      settleLocate(pr, await answered(() => bridge.locatePullRequestCheckout({ pullRequest: pr })));
     },
 
     pickCheckout: async () => {
@@ -361,38 +400,58 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
         return;
       }
       set({ busy: "picking", failure: null });
-      settleLocate(target, await bridge.pickPullRequestCheckout({ pullRequest: target }));
+      settleLocate(
+        target,
+        await answered(() => bridge.pickPullRequestCheckout({ pullRequest: target })),
+      );
     },
 
     cloneCheckout: async () => {
       const bridge = window.reviewer;
-      const { target, busy } = get();
-      if (!bridge || target === null || busy !== null) {
+      const { target, busy, refetch } = get();
+      if (!bridge || target === null || busy !== null || refetchRunsFor(refetch, target)) {
         return;
       }
+      const operation = newOperation();
+      dialogOperation = operation;
       set({ busy: "cloning", failure: null });
-      settleLocate(target, await bridge.clonePullRequestRepo({ pullRequest: target }));
+      const response = await answered(() =>
+        bridge.clonePullRequestRepo({ pullRequest: target, operation }),
+      );
+      if (dialogOperation === operation) {
+        dialogOperation = null;
+      }
+      settleLocate(target, response);
     },
 
     prepare: async (template) => {
       const bridge = window.reviewer;
-      const { target, checkout, busy } = get();
+      const { target, checkout, busy, refetch } = get();
       const base = validBase(get().base);
       if (
         !bridge ||
         target === null ||
         checkout.kind !== "found" ||
         base === null ||
-        busy !== null
+        busy !== null ||
+        refetchRunsFor(refetch, target)
       ) {
         return null;
       }
+      const operation = newOperation();
+      dialogOperation = operation;
       set({ busy: "preparing", failure: null, prepared: null });
-      const response = await bridge.preparePullRequest({
-        pullRequest: target,
-        checkout: { repoPath: checkout.checkout.repo.path, remote: checkout.checkout.remote },
-        base,
-      });
+      const response = await answered(() =>
+        bridge.preparePullRequest({
+          pullRequest: target,
+          checkout: { repoPath: checkout.checkout.repo.path, remote: checkout.checkout.remote },
+          base,
+          operation,
+        }),
+      );
+      if (dialogOperation === operation) {
+        dialogOperation = null;
+      }
       if (get().target !== target) {
         return null;
       }
@@ -431,10 +490,13 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
           return fail({ code: "noCheckout" });
         }
         const { checkout } = located.value;
+        // Its own name, which no Cancel carries: the overview offers none, and the dialog's names
+        // only the dialog's operation.
         const response = await bridge.preparePullRequest({
           pullRequest: pr,
           checkout: { repoPath: checkout.repo.path, remote: checkout.remote },
           base,
+          operation: newOperation(),
         });
         // The list is what says the worktree now stands on the new head, and a failure after the
         // fetch (a worktree holding work, left alone) still moved what its row shows.
@@ -463,12 +525,13 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
     cancel: async () => {
       const bridge = window.reviewer;
       const { busy } = get();
+      const operation = dialogOperation;
       // Only what a Cancel can stop: a picker is the OS's to dismiss, and a locate is quick.
-      if (!bridge || (busy !== "preparing" && busy !== "cloning")) {
+      if (!bridge || operation === null || (busy !== "preparing" && busy !== "cloning")) {
         return;
       }
       set({ cancelling: true });
-      await bridge.cancelPullRequest();
+      await bridge.cancelPullRequest({ operation });
     },
 
     askRemove: (path) => set({ confirmingRemoval: path, removeFailure: null }),

@@ -252,8 +252,9 @@ export type ReviewerBridge = {
   removePullRequestWorktree: (
     request: IpcRequest<"pr:remove-worktree">,
   ) => Promise<IpcResponse<"pr:remove-worktree">>;
-  /** Kills the running fetch, clone or checkout; the operation answers `cancelled`. */
-  cancelPullRequest: () => Promise<IpcResponse<"pr:cancel">>;
+  /** Stops the fetch or clone started under the operation named, which answers `cancelled`; a
+   * checkout already under way is let finish. Any other operation runs on. */
+  cancelPullRequest: (request: IpcRequest<"pr:cancel">) => Promise<IpcResponse<"pr:cancel">>;
   /** The pull request's head as last fetched into a repo (`pullRequestRef`), or null. */
   getPullRequestHead: (request: IpcRequest<"pr:head">) => Promise<IpcResponse<"pr:head">>;
   /** The open pull requests on GitHub that request `login`'s review — public repositories only,

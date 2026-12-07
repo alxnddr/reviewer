@@ -39,6 +39,8 @@ import {
 } from "./github-posting";
 import type { IpcChannelName } from "./ipc";
 import {
+  PullRequestCancelRequest,
+  PullRequestCloneRequest,
   PullRequestHeadRequest,
   PullRequestLocateResponse,
   PullRequestPrepareRequest,
@@ -117,7 +119,7 @@ export const IPC_SCHEMAS = {
   // requests name only the pull request.
   "pr:locate": { request: PullRequestRequest, response: PullRequestLocateResponse },
   "pr:locate-checkout": { request: PullRequestRequest, response: PullRequestLocateResponse },
-  "pr:clone": { request: PullRequestRequest, response: PullRequestLocateResponse },
+  "pr:clone": { request: PullRequestCloneRequest, response: PullRequestLocateResponse },
   "pr:prepare": { request: PullRequestPrepareRequest, response: PullRequestPrepareResponse },
   // Answers plainly, like `reviews:recent`: a worktree git cannot read is a row, not a failure.
   "pr:worktrees": { request: NoPayload, response: PullRequestWorktreesResponse },
@@ -125,7 +127,8 @@ export const IPC_SCHEMAS = {
     request: PullRequestRemoveWorktreeRequest,
     response: PullRequestRemoveWorktreeResponse,
   },
-  "pr:cancel": { request: NoPayload, response: NoPayload },
+  // Names the fetch or clone it stops; every other one runs on.
+  "pr:cancel": { request: PullRequestCancelRequest, response: NoPayload },
   // A git read like `git:log`, in the same envelope; null is "never fetched", not a failure.
   "pr:head": { request: PullRequestHeadRequest, response: GitResultOf(CommitSha.nullable()) },
   // GitHub's API. Each answers a `GitHubResult` envelope: the parsed value, or a failure code

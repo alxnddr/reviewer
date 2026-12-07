@@ -148,16 +148,35 @@ export type PullRequestResult<T> =
 export const PullRequestRequest = z.object({ pullRequest: PullRequest });
 export type PullRequestRequest = z.infer<typeof PullRequestRequest>;
 
+/** The name of one fetch or clone, chosen by the renderer when it starts it, so a Cancel names
+ * the operation it stops and no other (`main/pull-request/cancellation.ts`). A uuid: bounded,
+ * and nothing a second caller would pick by accident. */
+export const PullRequestOperation = z.uuid();
+export type PullRequestOperation = z.infer<typeof PullRequestOperation>;
+
+/** The clone fallback names the pull request and the operation a Cancel would name. */
+export const PullRequestCloneRequest = z.object({
+  pullRequest: PullRequest,
+  operation: PullRequestOperation,
+});
+export type PullRequestCloneRequest = z.infer<typeof PullRequestCloneRequest>;
+
+/** Stop the operation started under `operation`, if it is still running. */
+export const PullRequestCancelRequest = z.object({ operation: PullRequestOperation });
+export type PullRequestCancelRequest = z.infer<typeof PullRequestCancelRequest>;
+
 export const PullRequestLocateResponse = resultOf(PullRequestLocateOutcome);
 export type PullRequestLocateResponse = PullRequestResult<PullRequestLocateOutcome>;
 
 /** Fetch the pull request and give it a worktree. `checkout` is what an earlier locate
  * answered — untrusted on the way back in, so main validates the path and re-matches the remote
- * before it fetches anything. `base` is the reader's, prefilled from the suggestion. */
+ * before it fetches anything. `base` is the reader's, prefilled from the suggestion. `operation`
+ * is what a Cancel of this fetch names. */
 export const PullRequestPrepareRequest = z.object({
   pullRequest: PullRequest,
   checkout: z.object({ repoPath: RepoPath, remote: RemoteName }),
   base: PullRequestBase,
+  operation: PullRequestOperation,
 });
 export type PullRequestPrepareRequest = z.infer<typeof PullRequestPrepareRequest>;
 

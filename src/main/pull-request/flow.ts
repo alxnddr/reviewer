@@ -451,6 +451,10 @@ async function placeWorktree(
   return { ok: true, value: change };
 }
 
+/** What preparing needs: the request less its operation id, which names the fetch for a Cancel
+ * and is `handlers.ts`'s business, not the flow's — the flow is handed the signal instead. */
+export type PrepareTarget = Omit<PullRequestPrepareRequest, "operation">;
+
 /** Steps 2 and 3: fetch the pull request's head into its ref and its base into the
  * remote-tracking ref, then put the worktree on that head.
  *
@@ -460,7 +464,7 @@ async function placeWorktree(
  * answer is `cancelled`. */
 export async function preparePullRequest(
   deps: PullRequestDeps,
-  request: PullRequestPrepareRequest,
+  request: PrepareTarget,
   signal?: AbortSignal,
 ): Promise<PullRequestResult<PreparedPullRequest>> {
   const { pullRequest: pr, base } = request;
