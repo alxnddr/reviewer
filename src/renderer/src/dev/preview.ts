@@ -21,6 +21,7 @@ import { useOnboardingStore } from "../stores/onboarding";
 import { promptFor, usePullRequestStore } from "../stores/pull-request";
 import { useSettingsStore } from "../stores/settings";
 import { SETTINGS_DEFAULTS } from "../../../shared/settings";
+import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import type { GitHubInbox } from "../../../shared/github-ipc";
 import { useRecentReviewsStore } from "../stores/recent-reviews";
@@ -323,7 +324,7 @@ function readFixture(
 /** One inactive tab to seed beside the active one. A `title` makes it a *review* session,
  * which is what the strip is mostly full of in practice and what the naming rule is really
  * about; without one it is a plain repository session, named after its folder. */
-type SiblingSpec = { name: string; title?: string; head?: string };
+type SiblingSpec = { name: string; title?: string; head?: string; pr?: PullRequest };
 
 /** A derived sibling slice for the tab-strip states; id must be a unique uuid. */
 function siblingSlice(ordinal: number, spec: SiblingSpec): SessionSlice {
@@ -347,7 +348,7 @@ function siblingSlice(ordinal: number, spec: SiblingSpec): SessionSlice {
               head: review.head,
               patch: null,
               reviewedHead: null,
-              pr: null,
+              pr: spec.pr ?? null,
             },
       overview: title === undefined ? null : { title, body: "" },
     },
@@ -440,6 +441,34 @@ function fixtureRecents(): RecentReview[] {
   return reviews;
 }
 
+/** The pull requests the PR scenes are of: an everyday one, and one whose owner and repository
+ * are as long as GitHub lets a reader meet in practice, which is what every surface naming a
+ * pull request has to survive. */
+const PREVIEW_PR: PullRequest = { host: "github.com", owner: "acme", repo: "widget", number: 482 };
+const LONG_PREVIEW_PR: PullRequest = {
+  host: "github.com",
+  owner: "northwind-platform-engineering",
+  repo: "ingest-pipeline-orchestration-service",
+  number: 13077,
+};
+
+/** The recents list with reviews of pull requests among it: the first row names one with drafts
+ * still pending on GitHub, the third the long one with a single draft, and a fifth one with none
+ * pending, so the badge is seen on and off rows that otherwise read alike. */
+function fixturePullRequestRecents(): RecentReview[] {
+  const prs: Record<number, { pr: PullRequest; pending: number }> = {
+    0: { pr: PREVIEW_PR, pending: 3 },
+    2: { pr: LONG_PREVIEW_PR, pending: 1 },
+    5: { pr: { ...PREVIEW_PR, number: 471 }, pending: 0 },
+  };
+  return fixtureRecents().map((review, index) => {
+    const extra = prs[index];
+    return extra === undefined || review.summary === null
+      ? review
+      : { ...review, summary: { ...review.summary, ...extra } };
+  });
+}
+
 /** Puts the recents store where a real one lands after a read, so the start screen's list is
  * populated in the browser. `extra` pads the count past what the screen shows, which is what
  * makes the "search all N" door and the "most recent of N" footnote appear. */
@@ -502,6 +531,52 @@ function seedSession(overrides: Partial<SessionSlice>): void {
     sessions: { [slice.id]: slice },
     tabs: [{ kind: "session", id: slice.id }],
     activeSessionId: slice.id,
+  });
+}
+
+/** The overview of a review of a pull request, on the session the scene seeds: the identity
+ * block above the agent's title, prose that uses GitHub's shorthand so the autolinks show, and —
+ * when `pending` is above zero — drafts still pending on GitHub from an earlier post. */
+function seedPullRequestOverview(pr: PullRequest, pending: number, title?: string): void {
+  const files = parsePatch(MULTI_STATUS_PATCH, `preview:overview-pr-${pending}`);
+  const comments = fixtureComments();
+  const base = fixtureOverview();
+  const overview: ReviewOverview = {
+    ...base,
+    title: title ?? base.title,
+    body: [
+      `Follows up #${pr.number - 11} and the design note in acme/handbook#12; the retry loop it replaces was added in 3f2a9c1d and reviewed by @mira. A plain \`#7\` inside code stays code, and [a plain-http page](http://example.com/legacy) is not offered as a link.`,
+      base.body,
+    ].join("\n\n"),
+  };
+  seedSession({
+    diff: { phase: "loaded", loadId: 1, files },
+    selectedFilePath: files[0]?.path ?? null,
+    comments,
+    layers: fixtureLayers(),
+    overview,
+    overviewOpen: true,
+    reviewDiff: { kind: "refs", base: "origin/main", head: "f".repeat(40) },
+    reviewOrigin: {
+      repo: { path: `/preview/${pr.repo}-${pr.number}`, name: `${pr.repo}-${pr.number}` },
+      base: "origin/main",
+      head: "f".repeat(40),
+      patch: null,
+      reviewedHead: null,
+      pr,
+    },
+    reviewPath: "/preview/fixture.reviewer.json",
+    posting: {
+      ...NO_POSTING,
+      posted: {
+        comments: Object.fromEntries(
+          comments
+            .slice(0, pending)
+            .map((comment) => [comment.id, { state: "pending" as const, postable: null }]),
+        ),
+        unverified: null,
+      },
+    },
   });
 }
 
@@ -1232,6 +1307,71 @@ export function applyPreviewState(): void {
         [{ name: "reviewer", title: "Name tabs after the review, not the repository" }],
         [{ name: "web-app" }],
       );
+      break;
+    }
+    case "overview-pr":
+      seedPullRequestOverview(PREVIEW_PR, 0);
+      break;
+    case "overview-pr-pending":
+      seedPullRequestOverview(
+        LONG_PREVIEW_PR,
+        3,
+        "Retry flaky uploads with exponential backoff, and stop the ingest worker from re-queueing a batch the upstream already acknowledged",
+      );
+      break;
+    case "comments-pr-card": {
+      // A pull request review whose comments carry no text for the author, so each card's
+      // toolbar holds the pull request glyph; the shot script hovers the first card to show it.
+      const files = parsePatch(MULTI_STATUS_PATCH, "preview:comments-pr-card");
+      seedSession({
+        diff: { phase: "loaded", loadId: 1, files },
+        selectedFilePath: files[0]?.path ?? null,
+        comments: fixtureComments(),
+        reviewDiff: { kind: "refs", base: "main", head: "feature/brush-selection" },
+        reviewOrigin: {
+          repo: { path: "/preview/widget-482", name: "widget-482" },
+          base: "main",
+          head: "feature/brush-selection",
+          patch: null,
+          reviewedHead: null,
+          pr: PREVIEW_PR,
+        },
+      });
+      break;
+    }
+    case "tabs-pr": {
+      // A strip of pull request reviews: each tab led by its number, beside one review of a
+      // local branch and one plain repository, which keep their old names.
+      seedPullRequestOverview(PREVIEW_PR, 0);
+      seedSiblingTabs(
+        [
+          {
+            name: "ingest-pipeline-orchestration-service-13077",
+            title: "Stop re-queueing acknowledged batches",
+            pr: LONG_PREVIEW_PR,
+          },
+          { name: "reviewer", title: "Name tabs after the review, not the repository" },
+        ],
+        [
+          {
+            name: "gadget-97",
+            title: "Validate settings on read",
+            pr: { ...PREVIEW_PR, repo: "gadget", number: 97 },
+          },
+          { name: "web-app" },
+        ],
+      );
+      break;
+    }
+    case "start-pr": {
+      // The start screen with reviews of pull requests among the recents, two with drafts
+      // still pending on GitHub.
+      useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
+      useOnboardingStore.setState({
+        open: false,
+        cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
+      });
+      seedRecents(fixturePullRequestRecents(), 14);
       break;
     }
     case "tabs-overflow": {
