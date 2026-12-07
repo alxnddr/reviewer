@@ -88,8 +88,11 @@ import {
 //   focus-refresh        the activity up, then the stand-in moved on (a commit pushed, every check
 //                        passing) and the window's focus taken and given back: inside the five
 //                        minutes `lib/focus-refresh.ts` waits, nothing asked; past it, one pull
-//                        request read and one activity query, and the lines change; with gh
-//                        turned off in Settings, nothing asked. The page's clock is moved with
+//                        request read and one activity query, and the lines change, while the
+//                        compare of the new head fails once, so the callout can only say where
+//                        GitHub has the pull request; past it again, the failed compare asked
+//                        once more with the rest, and the callout says how many were pushed; with
+//                        gh turned off in Settings, nothing asked. The page's clock is moved with
 //                        Playwright's `clock.setSystemTime` rather than waited out, and the focus
 //                        is the system's own once Playwright's focus emulation is off for the
 //                        page (`leaveAndReturn` says how).
@@ -1120,6 +1123,20 @@ function askedSoFar(run) {
 
 /** How long a focus is given to ask, when the check is that it asks nothing. */
 const QUIET_MS = 2500;
+
+/** How many times gh was asked GitHub's compare of `base` with `head`. */
+function compareReads(run, base, head) {
+  const path = compareEndpoint(base, head).slice("GET ".length);
+  return run.standIn.calls().filter((call) => Array.isArray(call.argv) && call.argv.at(-1) === path)
+    .length;
+}
+
+/** What GitHub answers when it is having trouble: the client's `unavailable`. */
+const SERVER_ERROR = {
+  status: 502,
+  headers: { "content-type": "application/json; charset=utf-8" },
+  body: JSON.stringify({ message: "Server Error" }),
+};
 
 // --- sign-in-lost ------------------------------------------------------------------------------
 
@@ -2218,8 +2235,10 @@ export const GITHUB_SCENARIOS = {
               statusCheckRollup: rollup("SUCCESS", PASSING_RUNS),
             }),
           ),
+          // The compare of the new head fails the first time it is asked, and answers after.
           extra: {
             [compareEndpoint(head, PUSHED_HEAD)]: [
+              SERVER_ERROR,
               jsonAnswer({ status: "ahead", ahead_by: 1, behind_by: 0, commits: [], files: [] }),
             ],
           },
@@ -2286,15 +2305,40 @@ export const GITHUB_SCENARIOS = {
       );
       checkActivityQueries(run, 2);
       const changed = await activityShown(run, "4 checks passing");
-      const moved = await movedLine(run, (text) => text.includes("after this review"));
+      const atNewHead = `GitHub has the pull request at ${PUSHED_HEAD.slice(0, 7)}, not at the commit this review read.`;
+      const unanswered = await movedLine(run, (text) => text.includes(atNewHead));
       run.observe("linesAfter", changed?.rows.map((row) => row.text) ?? null);
+      run.observe("movedLineWhileCompareFailed", unanswered);
+      run.check(
+        "the block takes the new answers: 4 checks passing, and, with the compare of the new head failed, the callout says where GitHub has the pull request",
+        rowStarting(changed, "4 checks passing")?.text === "4 checks passing" &&
+          unanswered !== null &&
+          compareReads(run, head, PUSHED_HEAD) === 1,
+        {
+          rows: changed?.rows ?? null,
+          moved: unanswered,
+          compares: compareReads(run, head, PUSHED_HEAD),
+        },
+      );
+      await run.shot("compare-failed");
+
+      // Past the interval again: the failed compare is asked again with the pull request.
+      await run.page.clock.setSystemTime(new Date(Date.now() + 2 * offsetMs));
+      const again = await leaveAndReturn(run);
+      const moved = await movedLine(run, (text) => text.includes("after this review"));
+      await run.page.waitForTimeout(1000);
+      const afterAgain = { ...askedSoFar(run), compareReads: compareReads(run, head, PUSHED_HEAD) };
+      run.observe("focusPastIntervalAgain", { ...again, asked: afterAgain });
       run.observe("movedLineAfter", moved);
       run.check(
-        "the block takes the new answers: 4 checks passing, and the callout says 1 commit was pushed after this review",
-        rowStarting(changed, "4 checks passing")?.text === "4 checks passing" &&
+        "a focus past the interval asks the failed compare again with the pull request and its activity, and the callout says 1 commit was pushed after this review",
+        afterAgain.pullRequestReads === atLaunch.pullRequestReads + 2 &&
+          afterAgain.activityQueries === atLaunch.activityQueries + 2 &&
+          afterAgain.compareReads === 2 &&
           moved?.includes("1 commit was pushed after this review.") === true,
-        { rows: changed?.rows ?? null, moved },
+        { asked: afterAgain, moved },
       );
+      checkActivityQueries(run, 3);
       await run.shot("after");
 
       // Anonymous: gh turned off in Settings, as the reader would, then the clock moved past the
@@ -2331,7 +2375,7 @@ export const GITHUB_SCENARIOS = {
       );
       const beforeAnonymous = askedSoFar(run);
       const blockedBefore = (await recorded(run.app)).blocked.length;
-      await run.page.clock.setSystemTime(new Date(Date.now() + 2 * offsetMs));
+      await run.page.clock.setSystemTime(new Date(Date.now() + 3 * offsetMs));
       const anonymous = await leaveAndReturn(run);
       await run.page.waitForTimeout(QUIET_MS);
       const afterAnonymous = askedSoFar(run);
@@ -2349,7 +2393,7 @@ export const GITHUB_SCENARIOS = {
         { off: off?.gh ?? null, afterAnonymous, blocked },
       );
       await run.shot("anonymous");
-      const focuses = [inside, past, anonymous];
+      const focuses = [inside, past, again, anonymous];
       run.check(
         "(the driver's condition, not the app's) every focus above was the system's own, not a dispatched event",
         focuses.every((focus) => focus.how.startsWith("a second window")),
