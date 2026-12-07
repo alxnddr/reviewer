@@ -676,7 +676,9 @@ function fixtureInbox(): GitHubInbox {
  * changes), no checkout known (Locate and the clone), or a refusal under the fetch. GitHub's
  * answer rides along: the prepared scene has the title, state and base from GitHub; the failure
  * scene has GitHub's refusal (a private repository) under the local guess. */
-function seedPullRequestDialog(kind: "prepared" | "not-found" | "failure" | "busy"): void {
+function seedPullRequestDialog(
+  kind: "found" | "prepared" | "not-found" | "failure" | "busy",
+): void {
   useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
   useOnboardingStore.setState({
     open: false,
@@ -789,6 +791,11 @@ const SETTINGS_GITHUB_SCENES: Readonly<Record<string, GitHubStatus | null>> = {
   "settings-github-stopped": {
     tokens: [],
     gh: { kind: "signedOut", why: "refreshExpired" },
+    exposedBy: [],
+  },
+  "settings-github-no-answer": {
+    tokens: [],
+    gh: { kind: "signedOut", why: "timeout" },
     exposedBy: [],
   },
   "settings-github-too-old": { tokens: [], gh: { kind: "tooOld" }, exposedBy: [] },
@@ -1881,6 +1888,9 @@ export function applyPreviewState(): void {
     case "pr-dialog":
       seedPullRequestDialog("prepared");
       break;
+    case "pr-dialog-found":
+      seedPullRequestDialog("found");
+      break;
     case "pr-dialog-not-found":
       seedPullRequestDialog("not-found");
       break;
@@ -1934,6 +1944,7 @@ export function applyPreviewState(): void {
     case "settings-github-ready-token":
     case "settings-github-signed-out":
     case "settings-github-stopped":
+    case "settings-github-no-answer":
     case "settings-github-too-old":
     case "settings-github-off":
     case "settings-github-missing":

@@ -1,7 +1,6 @@
-import { useState, type ReactElement } from "react";
-import { Check, ChevronRight, Copy, ExternalLink, LoaderCircle } from "lucide-react";
+import type { ReactElement } from "react";
+import { Check, Copy, ExternalLink, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { GitHubTokens } from "@/components/settings/GitHubTokens";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { connectionLine, GH_HOME_URL, type ConnectionAction } from "@/lib/github-connection";
 import { recheckGitHubConnection } from "@/lib/github-recheck";
@@ -12,9 +11,16 @@ import { useSettingsStore } from "@/stores/settings";
 // Settings ▸ GitHub's first block: how Reviewer reaches GitHub right now, in one sentence, and the
 // one thing that changes it (`lib/github-connection.ts` has every state's words). The reader's
 // `gh` comes first because it is the way most readers already have: Reviewer runs it to make
-// requests as them and never holds its token. A pasted token is the other way, and sits under
-// this block behind "Use a token instead" — open on its own while `gh` is not connected, folded
-// once it is, since then a token is the exception (another account's organisation, SSO).
+// requests as them and never holds its token. What is drawn under it in each state is
+// `lib/github-settings-tab.ts`'s (`GitHubTab.tsx` draws it).
+//
+// **No heading.** The tab and the section's eyebrow already say GitHub; a "GitHub connection"
+// heading over the sentence said it a third time and pushed the one line the reader came for
+// down a row.
+//
+// **Check again is a text link, flush with the sentence.** It is the quiet second action in most
+// states and the only one when gh works, and as a ghost button its padding set it a few pixels in
+// from the sentence's left edge, where it read as misaligned rather than as a link.
 //
 // **Detection takes seconds.** Main asks the reader's login shell where `gh` is, once, on the
 // first GitHub need, so the status can be null when the sheet opens. While it waits the block
@@ -36,7 +42,6 @@ export function GitHubConnection(): ReactElement {
       aria-label="GitHub connection"
       className="flex flex-col gap-2 border-b border-border py-3"
     >
-      <span className="text-base font-medium text-foreground">GitHub connection</span>
       {/* The id is how `scripts/app-drive.mjs` reads the sentence in the built app. */}
       <p
         id="github-connection-sentence"
@@ -48,7 +53,7 @@ export function GitHubConnection(): ReactElement {
       >
         {line === null ? "Finding out how Reviewer reaches GitHub…" : line.sentence}
       </p>
-      <div className="flex h-7 items-center gap-2">
+      <div className="flex h-7 items-center gap-3">
         {line?.actions.map((action) => (
           <ActionButton key={action.kind} action={action} />
         ))}
@@ -89,16 +94,15 @@ function CheckAgainButton(): ReactElement {
     void recheckGitHubConnection();
   };
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="text-text-muted"
+    <button
+      type="button"
+      className="inline-flex items-center gap-1.5 rounded-sm text-sm text-text-muted underline decoration-border underline-offset-2 outline-none hover:text-foreground hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:no-underline"
       disabled={checking}
       onClick={check}
     >
-      {checking && <LoaderCircle aria-hidden="true" className="animate-spin" />}
+      {checking && <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />}
       {checking ? "Checking…" : "Check again"}
-    </Button>
+    </button>
   );
 }
 
@@ -146,33 +150,5 @@ function ForgetButton({ owner }: { owner: string | null }): ReactElement {
     >
       Forget token
     </Button>
-  );
-}
-
-/** The token block, folded under "Use a token instead": open while `gh` is not connected (and
- * while main has not said), folded once it is — until the reader opens or folds it themselves. */
-export function GitHubTokenDisclosure(): ReactElement {
-  const ghReady = useGitHubStore((state) => state.status?.gh.kind === "ready");
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? !ghReady;
-  return (
-    <section className="flex flex-col pt-3">
-      <button
-        type="button"
-        aria-expanded={open}
-        className="flex items-center gap-1 self-start rounded-md py-1 pr-2 text-base font-medium text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        onClick={() => setChosen(!open)}
-      >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            "size-4 text-text-muted transition-transform duration-(--duration-fast)",
-            open && "rotate-90",
-          )}
-        />
-        Use a token instead
-      </button>
-      {open && <GitHubTokens />}
-    </section>
   );
 }

@@ -26,9 +26,6 @@ type SettingRowProps = {
   stored: Settings;
   /** The monospace families installed here, for the font row (`lib/local-fonts`). */
   fonts: readonly string[];
-  /** A sentence about the row's standing right now, under its description — the GitHub
-   * username's "not needed while connected through gh". Null for nothing to add. */
-  note: string | null;
   onChange: (patch: SettingsPatch) => void;
 };
 
@@ -110,7 +107,6 @@ export function SettingRow({
   resolved,
   stored,
   fonts,
-  note,
   onChange,
 }: SettingRowProps): ReactElement {
   // Not a setting: main keeps it, and the row asks main (`GhLocationRow`).
@@ -145,7 +141,6 @@ export function SettingRow({
         <p className="mt-0.5 max-w-prose text-sm leading-snug text-text-muted">
           {entry.description}
         </p>
-        {note !== null && <p className="mt-1 text-sm leading-snug text-foreground">{note}</p>}
       </div>
       <div className={stacked ? "flex" : "flex shrink-0 items-center self-center"}>
         {control(entry, resolved, fonts, onChange)}

@@ -3,16 +3,16 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { SearchIcon } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { GitHubConnection, GitHubTokenDisclosure } from "@/components/settings/GitHubConnection";
+import { GitHubTab } from "@/components/settings/GitHubTab";
 import { SettingRow } from "@/components/settings/SettingRow";
 import { listMonospaceFonts } from "@/lib/local-fonts";
-import { githubUsernameNote } from "@/lib/github-connection";
 import { ghSettingChanged, recheckGitHubConnection } from "@/lib/github-recheck";
 import {
   filterSettings,
   SETTING_ENTRIES,
   SETTING_GROUPS,
   settingSections,
+  type SettingEntry,
 } from "@/lib/settings-catalog";
 import { cn } from "@/lib/utils";
 import { useGitHubStore } from "@/stores/github";
@@ -35,13 +35,19 @@ import type { SettingsPatch } from "../../../shared/settings";
 // reason the overlay is as light as it is.
 //
 // Every row is `lib/settings-catalog`; nothing about a setting is decided in here. The GitHub tab
-// carries two blocks that are not rows (`settings/GitHubConnection.tsx`): how Reviewer reaches
-// GitHub, over the rows, and the tokens, under them behind "Use a token instead" — a token is not
-// a setting and never touches the settings store. Main's GitHub status is re-asked on each
-// opening, and asked again — `gh` found from scratch — when a row changes whether `gh` is used,
+// is drawn by `settings/GitHubTab.tsx` from `lib/github-settings-tab.ts`: how Reviewer reaches
+// GitHub, then only the rows its state needs, the tokens behind "Use a token instead" (a token is
+// not a setting and never touches the settings store), and an Advanced fold. A search still finds
+// every row there, whatever the state. Main's GitHub status is re-asked on each opening, and asked again — `gh` found from scratch — when a row changes whether `gh` is used,
 // so the connection sentence, Post and the inbox follow the toggle at once rather than at the
 // next opening (`lib/github-recheck.ts`). The tab is the store's (`dialogSection`), so a
-// "Settings ▸ GitHub" link elsewhere in the window opens the dialog on it. The store is read directly (`useSettingsStore`), the way a rail section reads the review store: this
+// "Settings ▸ GitHub" link elsewhere in the window opens the dialog on it.
+//
+// **The chosen tab is filled with ink, not with the selection fill.** `--selected` is the theme's
+// border at 60%, which on this slab's `--popover` in a dark theme sits within a few hundredths of
+// lightness of the slab: the chosen tab barely showed, and a hovered one looked the same. Ink at
+// 10% (5% on hover) is a step off the slab in every theme, light or dark, because it is mixed from
+// the theme's own text colour. The store is read directly (`useSettingsStore`), the way a rail section reads the review store: this
 // dialog is mounted once and names its own state, and the rows take props.
 
 export function SettingsDialog(): ReactElement {
@@ -58,7 +64,6 @@ export function SettingsDialog(): ReactElement {
   const [fonts, setFonts] = useState<readonly string[]>([resolved.diffFontFamily]);
 
   const loadGitHub = useGitHubStore((state) => state.load);
-  const usernameNote = useGitHubStore((state) => githubUsernameNote(state.status));
   const sections = useMemo(() => settingSections(filterSettings(SETTING_ENTRIES, query)), [query]);
   const current = sections.find((section) => section.id === active) ?? sections[0] ?? null;
 
@@ -70,6 +75,17 @@ export function SettingsDialog(): ReactElement {
       }
     });
   };
+
+  const row = (entry: SettingEntry): ReactElement => (
+    <SettingRow
+      key={entry.key}
+      entry={entry}
+      resolved={resolved}
+      stored={stored ?? {}}
+      fonts={fonts}
+      onChange={change}
+    />
+  );
 
   // A closed dialog forgets its search: reopening to the last filter would hide rows the reader
   // has no way of knowing were filtered. The tab is the store's, set by whoever opens the dialog
@@ -161,8 +177,8 @@ export function SettingsDialog(): ReactElement {
                   className={cn(
                     "rounded-md px-2 py-1 text-left text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40",
                     selected
-                      ? "bg-selected text-foreground"
-                      : "text-text-muted hover:bg-border/30 hover:text-foreground",
+                      ? "bg-foreground/10 text-foreground"
+                      : "text-text-muted hover:bg-foreground/5 hover:text-foreground",
                   )}
                   onClick={() => setActive(group.id)}
                 >
@@ -185,21 +201,11 @@ export function SettingsDialog(): ReactElement {
                 <h3 className="text-sm font-medium tracking-wide text-text-muted uppercase">
                   {current.title}
                 </h3>
-                {current.id === "github" && <GitHubConnection />}
-                <div className="mt-1 divide-y divide-border">
-                  {current.entries.map((entry) => (
-                    <SettingRow
-                      key={entry.key}
-                      entry={entry}
-                      resolved={resolved}
-                      stored={stored ?? {}}
-                      fonts={fonts}
-                      note={entry.key === "githubUsername" ? usernameNote : null}
-                      onChange={change}
-                    />
-                  ))}
-                </div>
-                {current.id === "github" && <GitHubTokenDisclosure />}
+                {current.id === "github" ? (
+                  <GitHubTab entries={current.entries} searching={query.trim() !== ""} row={row} />
+                ) : (
+                  <div className="mt-1 divide-y divide-border">{current.entries.map(row)}</div>
+                )}
               </section>
             )}
           </div>
