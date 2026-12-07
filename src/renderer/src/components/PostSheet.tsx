@@ -42,6 +42,7 @@ import {
   canPost,
   cardNoteText,
   conversationNote,
+  editedSincePostedHint,
   postBatchLabel,
   postSheet,
   rowsIn,
@@ -492,7 +493,7 @@ function RowState({ row, view }: { row: PostSheetRow; view: PostingView }): Reac
         <>
           {row.edited && (
             <TooltipHint
-              content="GitHub has the text from before your edit. Remove the draft, then post the new text."
+              content={editedSincePostedHint(row.state, row.actions.includes("removeDraft"))}
               side="top"
               align="end"
             >

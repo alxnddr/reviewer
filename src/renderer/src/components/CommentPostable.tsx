@@ -25,6 +25,7 @@ import {
   cardNoteText,
   conversationNote,
   editedSincePosted,
+  editedSincePostedHint,
   postable,
   postedStateOf,
   postedUrlOf,
@@ -127,7 +128,10 @@ import { useSettingsStore } from "@/stores/settings";
 // a way to take the draft back off, or "Submitted on GitHub", with nothing to offer. Either mark
 // is a link to the comment on GitHub when main recorded where GitHub put it (`PostedMark`). A pending
 // comment whose text was edited after it went says "Edited since posted" instead — GitHub still
-// has the old words — and its tooltip says how to send the new ones (remove, post again). Every
+// has the old words — and its tooltip says how to send the new ones (remove, post again) while
+// the trash is offered, and that the reader can once Reviewer can post here while it is not
+// (`editedSincePostedHint`, the sheet's words too). A submitted comment that was edited keeps
+// "Submitted on GitHub": it went out as it was, and nothing here can change it. Every
 // tooltip names the pull request it is about. A state not checked against GitHub just now says
 // so in its tooltip. A post that failed for this comment — or a batch that stopped before it —
 // says "Not posted" in the row, quietly, with the reason in its tooltip
@@ -647,7 +651,7 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
           <TooltipHint
             content={
               edited
-                ? `GitHub has the text from before your edit. Remove the draft and post again to send this text.${stale}`
+                ? `${editedSincePostedHint("pending", covered)}${stale}`
                 : `A draft in your pending review on ${where}: only you can see it until you submit the review on GitHub.${stale}${opensSentence(url)}`
             }
             side="top"

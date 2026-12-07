@@ -125,6 +125,22 @@ export function editedSincePosted(posting: PostingState, comment: Comment): bool
   );
 }
 
+/** What "Edited since posted" says about a comment GitHub holds older words of, for the sheet's
+ * row and the card alike. The advice depends on what the reader can do from here: a pending draft
+ * can be removed and posted again only while Remove draft is offered (`canRemoveDraft`, which the
+ * window offers only while it can post), and a submitted comment is out of Reviewer's reach for
+ * good, since the app changes nothing that is published. */
+export function editedSincePostedHint(state: PostedCommentState, canRemoveDraft: boolean): string {
+  switch (state) {
+    case "pending":
+      return canRemoveDraft
+        ? "GitHub has the text from before your edit. Remove the draft, then post the new text."
+        : "The draft on GitHub has the text from before your edit. Once Reviewer can post here, you can remove the draft and post the new text.";
+    case "submitted":
+      return "The comment on GitHub has the text from before your edit. Reviewer cannot change a submitted comment, so edit it on GitHub.";
+  }
+}
+
 /** Why the posted states on screen were not checked against GitHub just now, or null when they
  * were — or when there is nothing on GitHub to check. */
 export function unverifiedReason(posting: PostingState): GitHubPostFailure | null {

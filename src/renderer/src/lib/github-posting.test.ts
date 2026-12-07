@@ -18,6 +18,7 @@ import {
   conversationNote,
   credentialFailure,
   editedSincePosted,
+  editedSincePostedHint,
   NO_POSTING,
   pendingCount,
   postable,
@@ -570,6 +571,25 @@ describe("the review's findings, in the renderer", () => {
         { ...A, postable: "Reworded." },
       ),
     ).toBe(false);
+  });
+
+  it("tells the reader to remove a pending draft and post again while Remove draft is offered", () => {
+    expect(editedSincePostedHint("pending", true)).toBe(
+      "GitHub has the text from before your edit. Remove the draft, then post the new text.",
+    );
+  });
+
+  it("says what a pending draft holds, and what posting again needs, while Reviewer cannot post", () => {
+    expect(editedSincePostedHint("pending", false)).toBe(
+      "The draft on GitHub has the text from before your edit. Once Reviewer can post here, you can remove the draft and post the new text.",
+    );
+  });
+
+  it("sends a submitted comment's edit to GitHub, whatever Reviewer can post", () => {
+    const submitted =
+      "The comment on GitHub has the text from before your edit. Reviewer cannot change a submitted comment, so edit it on GitHub.";
+    expect(editedSincePostedHint("submitted", true)).toBe(submitted);
+    expect(editedSincePostedHint("submitted", false)).toBe(submitted);
   });
 
   it("(C7) says the states were not checked, only when there are states to doubt", () => {
