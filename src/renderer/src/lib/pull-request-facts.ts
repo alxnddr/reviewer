@@ -54,7 +54,7 @@ export function identityFacts(
         ? { kind: "hidden", sentence: hiddenSentence(reader, pr) }
         : {
             kind: "unchecked",
-            hint: `Not checked with GitHub just now: ${githubUncheckedReason(info.failure)}.`,
+            hint: `Not checked with GitHub just now: ${githubUncheckedReason(info.failure, reader)}.`,
           };
   }
 }

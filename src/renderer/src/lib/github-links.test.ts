@@ -224,23 +224,30 @@ describe("prHeadDrift", () => {
   });
 });
 
+/** Who the diff check was asked as, where the words do not depend on it. */
+const TOKEN = { kind: "token" } as const;
+
 describe("openOnGitHubHint", () => {
   it("names the action, and warns only when the pull request is known to have moved", () => {
-    expect(openOnGitHubHint({ kind: "same" })).toBe("Copy & open on GitHub");
-    expect(openOnGitHubHint({ kind: "moved", known: "prRef" })).toBe(
+    expect(openOnGitHubHint({ kind: "same" }, null, TOKEN)).toBe("Copy & open on GitHub");
+    expect(openOnGitHubHint({ kind: "moved", known: "prRef" }, null, TOKEN)).toBe(
       "Copy & open on GitHub — the pull request's head, as last fetched, has moved past the reviewed commit, so the pull request's lines may have shifted",
     );
   });
 
   it("says GitHub's own head moved, when GitHub said so", () => {
-    expect(openOnGitHubHint({ kind: "moved", known: "github" })).toBe(
+    expect(openOnGitHubHint({ kind: "moved", known: "github" }, null, TOKEN)).toBe(
       "Copy & open on GitHub — the pull request on GitHub has moved past the reviewed commit, so the pull request's lines may have shifted",
     );
   });
 
   it("adds, quietly, that GitHub could not be asked — and why", () => {
     expect(
-      openOnGitHubHint({ kind: "same" }, { kind: "unchecked", failure: { code: "notFound" } }),
+      openOnGitHubHint(
+        { kind: "same" },
+        { kind: "unchecked", failure: { code: "notFound" } },
+        TOKEN,
+      ),
     ).toBe(
       "Copy & open on GitHub. Not checked against GitHub's diff: GitHub did not show it to Reviewer — it may be private, renamed or deleted",
     );
@@ -248,14 +255,27 @@ describe("openOnGitHubHint", () => {
       openOnGitHubHint(
         { kind: "moved", known: "branch" },
         { kind: "unchecked", failure: { code: "network" } },
+        TOKEN,
       ),
     ).toMatch(
       /may have shifted\. Not checked against GitHub's diff: GitHub could not be reached$/u,
     );
   });
 
+  it("says gh's sign-in was refused, not a token, when the check was asked through gh", () => {
+    expect(
+      openOnGitHubHint(
+        { kind: "same" },
+        { kind: "unchecked", failure: { code: "unauthorized" } },
+        { kind: "gh", login: "sam" },
+      ),
+    ).toBe(
+      "Copy & open on GitHub. Not checked against GitHub's diff: GitHub did not accept gh's sign-in; gh auth login in Terminal signs it in again",
+    );
+  });
+
   it("says when the warning comes from the local branch rather than the pull request itself", () => {
-    expect(openOnGitHubHint({ kind: "moved", known: "branch" })).toBe(
+    expect(openOnGitHubHint({ kind: "moved", known: "branch" }, null, TOKEN)).toBe(
       "Copy & open on GitHub — the local branch has moved past the reviewed commit (the pull request's own head is not known here), so the pull request's lines may have shifted",
     );
   });
@@ -314,7 +334,7 @@ describe("settleGitHubCheck", () => {
     // The marks stand; the head no longer outranks the fetched ref; the tooltip says why.
     expect(outsideGitHubDiff(stale, "c1")).toBe(true);
     expect(githubHeadOf(stale)).toBeNull();
-    expect(openOnGitHubHint({ kind: "same" }, githubCheckNote(stale))).toMatch(
+    expect(openOnGitHubHint({ kind: "same" }, githubCheckNote(stale), TOKEN)).toMatch(
       /Checked against GitHub's diff earlier; checking again failed: GitHub's limit/u,
     );
   });

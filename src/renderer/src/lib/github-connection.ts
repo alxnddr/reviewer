@@ -163,6 +163,15 @@ export function readerFor(status: GitHubStatus | null, owner: string): GitHubRea
   return tokenCovers(status, owner) ? { kind: "token" } : { kind: "anonymous" };
 }
 
+/** Who the inbox is asked as: the reader's `gh` while it is signed in, else nobody — main keeps
+ * pasted tokens out of the inbox (`main/github/connection.ts`'s `inboxAsk`), so a token never
+ * asked it whatever is held. */
+export function inboxReader(status: GitHubStatus | null): GitHubReader {
+  return status?.gh.kind === "ready"
+    ? { kind: "gh", login: status.gh.login }
+    : { kind: "anonymous" };
+}
+
 /** Whom the inbox lists (`inboxWho`): someone to ask about; nobody, and then the inbox is a line
  * saying how to name someone, never an empty list that would claim nothing is waiting; or not
  * known yet, while main is still finding the reader's `gh` with no username typed to fall back on

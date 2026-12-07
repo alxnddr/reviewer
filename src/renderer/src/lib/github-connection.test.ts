@@ -5,6 +5,7 @@ import { githubStatus } from "../stores/__fixtures__/github";
 import {
   connectionLine,
   githubUsernameNote,
+  inboxReader,
   inboxWho,
   postingBlocked,
   postingBlockedSentence,
@@ -139,6 +140,17 @@ describe("readerFor", () => {
       login: "sam",
     });
     expect(readerFor(githubStatus({ tokens: [CLASSIC] }), "acme")).toEqual({ kind: "token" });
+  });
+});
+
+describe("inboxReader", () => {
+  it("is gh while it is signed in, and nobody otherwise, whatever tokens are held", () => {
+    expect(inboxReader(githubStatus({ gh: READY, tokens: [ACME] }))).toEqual({
+      kind: "gh",
+      login: "sam",
+    });
+    expect(inboxReader(githubStatus({ tokens: [ACME, CLASSIC] }))).toEqual({ kind: "anonymous" });
+    expect(inboxReader(null)).toEqual({ kind: "anonymous" });
   });
 });
 

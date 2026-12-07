@@ -51,4 +51,17 @@ describe("identityFacts", () => {
       },
     );
   });
+
+  it("says gh's sign-in was refused, with gh's command, when gh asked", () => {
+    expect(
+      identityFacts(
+        { phase: "failed", failure: { code: "forbidden" } },
+        { kind: "gh", login: "sam" },
+        PR,
+      ),
+    ).toEqual({
+      kind: "unchecked",
+      hint: "Not checked with GitHub just now: GitHub refused the request made through gh; gh auth refresh in Terminal renews its sign-in, and an organization may require it authorized for single sign-on.",
+    });
+  });
 });

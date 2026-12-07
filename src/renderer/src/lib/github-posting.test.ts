@@ -58,6 +58,9 @@ function status(tokens: GitHubStatus["tokens"]): GitHubStatus {
   return { tokens, gh: { kind: "missing" }, exposedBy: [] };
 }
 
+/** Who a post was made as, where the words do not depend on it. */
+const TOKEN = { kind: "token" } as const;
+
 describe("canPost", () => {
   const fine = { kind: "fineGrained" as const, login: "me", owner: "acme", expiresAt: null };
   const classic = { kind: "classic" as const, login: "me", owner: null, expiresAt: null };
@@ -278,7 +281,7 @@ describe("the review's findings, in the renderer", () => {
     expect(next.failure).toMatchObject({ code: "rateLimited" });
     expect(next.stoppedPartway).toBe(true);
     expect(cardNote(next, B.id)).toMatchObject({ kind: "skipped" });
-    expect(cardNoteText(cardNote(next, B.id), false)?.hint).toMatch(
+    expect(cardNoteText(cardNote(next, B.id), false, TOKEN)?.hint).toMatch(
       /^The batch stopped before this comment\./u,
     );
   });
@@ -294,8 +297,8 @@ describe("the review's findings, in the renderer", () => {
 
   it("(C11e) says 'Not in GitHub's diff' once, not twice", () => {
     const note = { kind: "failed", failure: { code: "lineNotInDiff" } } as const;
-    expect(cardNoteText(note, true)).toBeNull();
-    expect(cardNoteText(note, false)?.label).toBe("Not in GitHub's diff");
+    expect(cardNoteText(note, true, TOKEN)).toBeNull();
+    expect(cardNoteText(note, false, TOKEN)?.label).toBe("Not in GitHub's diff");
   });
 });
 

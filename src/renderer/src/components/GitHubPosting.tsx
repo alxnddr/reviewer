@@ -16,7 +16,7 @@ import {
 import { TooltipHint } from "@/components/ui/tooltip";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { RailFoot } from "@/components/rail";
-import { postingBlocked, postingBlockedSentence } from "@/lib/github-connection";
+import { postingBlocked, postingBlockedSentence, readerFor } from "@/lib/github-connection";
 import { githubFilesPageUrl } from "@/lib/github-links";
 import { githubPostFailureMessage } from "@/lib/github-failure-message";
 import { canPost, pendingCount, postAllBatch, unverifiedReason } from "@/lib/github-posting";
@@ -91,6 +91,8 @@ export function PostAllFoot(): ReactElement | null {
     return null;
   }
   const where = pullRequestLabel(pr);
+  // Who main posts as, for words that depend on it (`gh`'s sign-in, or a token).
+  const reader = readerFor(status, pr.owner);
   return (
     // The sentence, when there is one, takes a line of its own above the two buttons: at the
     // rail's width a sentence beside them would leave each a word wide.
@@ -101,7 +103,7 @@ export function PostAllFoot(): ReactElement | null {
         posting.failure !== null && (
           <span className="w-full text-warning">
             {posting.stoppedPartway ? "Stopped before the rest: " : ""}
-            <WithSettingsLink text={githubPostFailureMessage(posting.failure)} />
+            <WithSettingsLink text={githubPostFailureMessage(posting.failure, reader)} />
           </span>
         )
       )}
@@ -110,7 +112,7 @@ export function PostAllFoot(): ReactElement | null {
       {!posting.busy && unverified !== null && (
         <span className="w-full text-text-faint">
           Not checked against GitHub just now:{" "}
-          <WithSettingsLink text={githubPostFailureMessage(unverified)} />
+          <WithSettingsLink text={githubPostFailureMessage(unverified, reader)} />
         </span>
       )}
       {/* Comments written for the author, and nothing that can post them: said once, here, with

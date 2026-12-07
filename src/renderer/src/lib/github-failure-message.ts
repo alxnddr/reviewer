@@ -1,6 +1,7 @@
 import { assertNever } from "../../../shared/assert";
 import type { GitHubFailure, GitHubInboxFailure } from "../../../shared/github-ipc";
 import type { GitHubPostFailure, GitHubTokenRefusal } from "../../../shared/github-posting";
+import type { GitHubReader } from "./github-connection";
 
 // The sentences for what GitHub's API answered instead of a value, composed here from the codes
 // main sends (`shared/github-ipc.ts`) — the rule every failure in the app follows
@@ -20,6 +21,15 @@ import type { GitHubPostFailure, GitHubTokenRefusal } from "../../../shared/gith
 //   - `githubPostFailureMessage`: why posting, or removing a draft, did not happen — and, for an
 //     answer that never arrived, that posting again cannot make a second copy.
 //   - `tokenRefusalMessage`: why a pasted token was not accepted. Never quotes the token.
+//
+// **Said for whoever asked.** Every function that can name a credential takes the `GitHubReader`
+// the call was made as (`lib/github-connection.ts`'s `readerFor`, which mirrors main's order), so
+// a 401 or a 403 through the reader's `gh` is not described as a token problem with a token's
+// fix. Through `gh` the sentence names gh's sign-in and the command that renews it — `gh auth
+// login` for a sign-in GitHub no longer accepts, `gh auth refresh` for a refusal, which is also
+// how an organization's single sign-on gets authorized — and says SSO may be why without claiming
+// it is. Through a pasted token, or nobody, the words are the token's, as they were. The command
+// is one the reader types; the app never runs it.
 //
 // **Nothing here says a pull request does not exist.** An unauthenticated call sees a private
 // repository as `notFound`, and so does a token that was not granted it, so that code always
@@ -42,16 +52,23 @@ export function settingsLinkParts(text: string): { before: string; after: string
 }
 
 /** Whose limit is spent, said so the reader knows what it is about: the limit for asking
- * without a sign-in, which GitHub counts per network address, or the reader's own token's. A
- * closed switch on the scope — "without a sign-in" would be false for a token. */
-function spentLimit(failure: RateLimited): string {
+ * without a sign-in, which GitHub counts per network address, or the signed-in one's — gh's,
+ * when gh asked, else the reader's own token's. A closed switch on the scope — "without a
+ * sign-in" would be false for a token. */
+function spentLimit(failure: RateLimited, reader: GitHubReader): string {
   switch (failure.scope) {
     case "anonymous":
       return "GitHub's limit for requests without a sign-in is used up on this network";
     case "token":
-      return "GitHub's limit for your token is used up";
+      return reader.kind === "gh"
+        ? "GitHub's limit for requests made through gh is used up"
+        : "GitHub's limit for your token is used up";
   }
 }
+
+/** Said after a refusal through gh, of the one cause the reader cannot see from here. */
+const GH_SSO_SENTENCE =
+  "If an organization owns the repository, it may require gh's sign-in to be authorized for its single sign-on.";
 
 /** A reset as the reader's wall-clock time, `14:32` — what they compare with a clock. */
 export function resetTime(resetAt: number): string {
@@ -60,16 +77,20 @@ export function resetTime(resetAt: number): string {
   );
 }
 
-export function githubFailureMessage(failure: GitHubFailure): string {
+export function githubFailureMessage(failure: GitHubFailure, reader: GitHubReader): string {
   switch (failure.code) {
     case "rateLimited":
-      return `${spentLimit(failure)}. It resets at ${resetTime(failure.resetAt)}.`;
+      return `${spentLimit(failure, reader)}. It resets at ${resetTime(failure.resetAt)}.`;
     case "notFound":
       return "GitHub showed Reviewer nothing at that address — it may be private, renamed or deleted.";
     case "unauthorized":
-      return "GitHub refused the request as unauthorized.";
+      return reader.kind === "gh"
+        ? `GitHub did not accept gh's sign-in. Run gh auth login in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`
+        : "GitHub refused the request as unauthorized.";
     case "forbidden":
-      return "GitHub refused the request.";
+      return reader.kind === "gh"
+        ? `GitHub refused the request made through gh. Run gh auth refresh in Terminal. ${GH_SSO_SENTENCE}`
+        : "GitHub refused the request.";
     case "unprocessable":
       return "GitHub could not run that request as asked.";
     case "tooLarge":
@@ -90,15 +111,20 @@ export function githubFailureMessage(failure: GitHubFailure): string {
 }
 
 /** Why GitHub's answer is missing, as the tail of a quiet note: "…: <reason>". */
-export function githubUncheckedReason(failure: GitHubFailure): string {
+export function githubUncheckedReason(failure: GitHubFailure, reader: GitHubReader): string {
   switch (failure.code) {
     case "rateLimited":
-      return `${spentLimit(failure)} until ${resetTime(failure.resetAt)}`;
+      return `${spentLimit(failure, reader)} until ${resetTime(failure.resetAt)}`;
     case "notFound":
       return "GitHub did not show it to Reviewer — it may be private, renamed or deleted";
     case "unauthorized":
+      return reader.kind === "gh"
+        ? "GitHub did not accept gh's sign-in; gh auth login in Terminal signs it in again"
+        : "GitHub refused the request";
     case "forbidden":
-      return "GitHub refused the request";
+      return reader.kind === "gh"
+        ? "GitHub refused the request made through gh; gh auth refresh in Terminal renews its sign-in, and an organization may require it authorized for single sign-on"
+        : "GitHub refused the request";
     case "unprocessable":
     case "badResponse":
       return "GitHub's answer was not one Reviewer understands";
@@ -119,14 +145,19 @@ export function githubUncheckedReason(failure: GitHubFailure): string {
 
 /** The inbox's sentence. Two codes mean something only here: a 422 is the search naming a user
  * GitHub does not have — the login from Settings, `who` — and `noLogin` is main finding neither a
- * signed-in `gh` nor a username to ask about. Everything else is the general sentence. */
-export function inboxFailureMessage(failure: GitHubInboxFailure, who: string): string {
+ * signed-in `gh` nor a username to ask about. Everything else is the general sentence, for
+ * `reader` (`inboxReader`). */
+export function inboxFailureMessage(
+  failure: GitHubInboxFailure,
+  who: string,
+  reader: GitHubReader,
+): string {
   switch (failure.code) {
     case "noLogin":
       return `Connect gh, or add your GitHub username, in ${GITHUB_SETTINGS_PLACE} to list the pull requests that request your review.`;
     case "unprocessable":
       return who === "@me"
-        ? githubFailureMessage(failure)
+        ? githubFailureMessage(failure, reader)
         : `GitHub has no user named ${who}. Check the GitHub username in ${GITHUB_SETTINGS_PLACE}.`;
     case "rateLimited":
     case "notFound":
@@ -138,7 +169,7 @@ export function inboxFailureMessage(failure: GitHubInboxFailure, who: string): s
     case "network":
     case "badResponse":
     case "unexpected":
-      return githubFailureMessage(failure);
+      return githubFailureMessage(failure, reader);
     default:
       return assertNever(failure);
   }
@@ -148,20 +179,27 @@ export function inboxFailureMessage(failure: GitHubInboxFailure, who: string): s
 const DEBUGGING_SENTENCE =
   "Reviewer was started with debugging or network-logging switches, which would let another program read this window or its traffic. Tokens and posting are off until you quit Reviewer and open it normally.";
 
-/** Why posting comments — or removing a pending draft — did not happen. The base codes take the
- * general sentence except where the reader's token changes what they mean. */
-export function githubPostFailureMessage(failure: GitHubPostFailure): string {
+/** Why posting comments — or removing a pending draft — did not happen, for the credential that
+ * asked (`reader`). The base codes take the general sentence except where the credential changes
+ * what they mean. */
+export function githubPostFailureMessage(failure: GitHubPostFailure, reader: GitHubReader): string {
   switch (failure.code) {
     case "noToken":
       return `Reviewer can't post to this pull request as you. Connect gh, or add a token for its owner, in ${GITHUB_SETTINGS_PLACE}.`;
     case "tokenExpired":
       return `Your GitHub token has expired. Make a new one and paste it in ${GITHUB_SETTINGS_PLACE}.`;
     case "unauthorized":
-      return `GitHub did not accept your token — it may have been revoked or expired. Paste a new one in ${GITHUB_SETTINGS_PLACE}.`;
+      return reader.kind === "gh"
+        ? "GitHub did not accept gh's sign-in; it may have been revoked or expired. Run gh auth login in Terminal, then post again."
+        : `GitHub did not accept your token — it may have been revoked or expired. Paste a new one in ${GITHUB_SETTINGS_PLACE}.`;
     case "forbidden":
-      return "GitHub refused. Your token may not cover this repository with Pull requests: Read and write, or the organization has not approved it yet. For a public repository of an organization you don't belong to, use a classic token with only public_repo.";
+      return reader.kind === "gh"
+        ? `GitHub refused the request made through gh. Run gh auth refresh in Terminal, then post again. ${GH_SSO_SENTENCE}`
+        : "GitHub refused. Your token may not cover this repository with Pull requests: Read and write, or the organization has not approved it yet. For a public repository of an organization you don't belong to, use a classic token with only public_repo.";
     case "notFound":
-      return "GitHub has nothing there that your token can see — the token may not cover this repository, or the pull request was moved or deleted.";
+      return reader.kind === "gh"
+        ? `GitHub has nothing there that ${reader.login} can see. gh's sign-in may not reach this repository, or the pull request was moved or deleted.`
+        : "GitHub has nothing there that your token can see — the token may not cover this repository, or the pull request was moved or deleted.";
     case "headMoved":
       return "The pull request has moved past the commit this review read.";
     case "pendingReviewConflict":
@@ -201,7 +239,7 @@ export function githubPostFailureMessage(failure: GitHubPostFailure): string {
     case "tooLarge":
     case "badResponse":
     case "unexpected":
-      return githubFailureMessage(failure);
+      return githubFailureMessage(failure, reader);
     default:
       return assertNever(failure);
   }
@@ -234,11 +272,14 @@ export function tokenRefusalMessage(failure: GitHubTokenRefusal): string {
     case "network":
     case "badResponse":
     case "unexpected":
-      return githubFailureMessage(failure);
+      return githubFailureMessage(failure, PASTED_TOKEN);
     default:
       return assertNever(failure);
   }
 }
+
+/** The one reader a token being checked is asked as: itself. */
+const PASTED_TOKEN: GitHubReader = { kind: "token" };
 
 function unsupportedTokenMessage(
   kind: Extract<GitHubTokenRefusal, { code: "unsupportedKind" }>["kind"],

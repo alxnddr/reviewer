@@ -43,6 +43,7 @@ import {
 } from "@/lib/github-links";
 import { reviewDrift } from "@/lib/review-drift";
 import { openPostedCommentOnGitHub } from "@/lib/open-on-github";
+import { readerFor } from "@/lib/github-connection";
 import { headShaOf } from "@/lib/session-projection";
 import { cn } from "@/lib/utils";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
@@ -363,6 +364,7 @@ function OpenOnGitHubButton({ comment }: { comment: Comment }): ReactElement | n
   const log = useReviewStore((state) => selectActiveSlice(state)?.log ?? null);
   const prHead = useReviewStore((state) => selectActiveSlice(state)?.prHead ?? null);
   const githubCheck = useReviewStore((state) => selectActiveSlice(state)?.githubCheck ?? null);
+  const githubStatus = useGitHubStore((state) => state.status);
 
   if (pr === null) {
     return null;
@@ -373,7 +375,11 @@ function OpenOnGitHubButton({ comment }: { comment: Comment }): ReactElement | n
     prHead,
     branchDrift: reviewDrift({ reviewedHead, reviewDiff, log }),
   });
-  const hint = openOnGitHubHint(drift, githubCheckNote(githubCheck));
+  const hint = openOnGitHubHint(
+    drift,
+    githubCheckNote(githubCheck),
+    readerFor(githubStatus, pr.owner),
+  );
 
   const open = (): void => {
     const { options, reviewedFiles } = postableNow();
@@ -459,6 +465,7 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
   // A review opened before per-review records existed cannot post (`noRecord`); no Post for it.
   const recorded = useReviewStore((state) => selectActiveSlice(state)?.reviewPath != null);
   const covered = useGitHubStore((state) => canPost(state.status, pr));
+  const githubStatus = useGitHubStore((state) => state.status);
   const posted = useReviewStore((state) => {
     const slice = selectActiveSlice(state);
     return slice === null ? null : postedStateOf(slice.posting, comment.id);
@@ -494,12 +501,14 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
     return null;
   }
   const where = pullRequestLabel(pr);
+  // Who main asked GitHub as, for words that depend on it (`gh`'s sign-in, or a token).
+  const reader = readerFor(githubStatus, pr.owner);
   /** Said after a state's own sentence when the state was not checked against GitHub just now. */
   const stale =
     unverified === null
       ? ""
-      : ` Not checked against GitHub just now: ${githubPostFailureMessage(unverified)}`;
-  const noteText = cardNoteText(note, outside);
+      : ` Not checked against GitHub just now: ${githubPostFailureMessage(unverified, reader)}`;
+  const noteText = cardNoteText(note, outside, reader);
   const noteView =
     noteText === null ? null : (
       <TooltipHint content={noteText.hint} side="top" align="end">

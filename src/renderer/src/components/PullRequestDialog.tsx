@@ -30,7 +30,7 @@ import { OpenNamedPullRequestButton } from "@/components/OpenOnGitHub";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useCopyFeedback } from "@/lib/copy-feedback";
-import { inboxWho } from "@/lib/github-connection";
+import { inboxReader, inboxWho, readerFor, type GitHubReader } from "@/lib/github-connection";
 import {
   GITHUB_SETTINGS_PLACE,
   githubUncheckedReason,
@@ -280,6 +280,7 @@ function PrepareSection(): ReactElement | null {
   const prepared = usePullRequestStore((state) => state.prepared);
   const prepare = usePullRequestStore((state) => state.prepare);
   const info = usePullRequestStore((state) => state.info);
+  const githubStatus = useGitHubStore((state) => state.status);
   const template = useSettingsStore((state) => state.resolved.pullRequestPrompt);
   const refreshPullRequestHeads = useReviewStore((state) => state.refreshPullRequestHeads);
   const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
@@ -371,7 +372,9 @@ function PrepareSection(): ReactElement | null {
             suggestedBase(checkout.suggested, info)?.from ?? null,
             checkout.checkout.remote,
             validated,
-            info.phase === "failed" ? info.failure : null,
+            info.phase === "failed"
+              ? { failure: info.failure, reader: readerFor(githubStatus, target.owner) }
+              : null,
           )}
         </p>
         {busy === "preparing" && <CancelNote />}
@@ -412,21 +415,27 @@ function PrepareSection(): ReactElement | null {
   );
 }
 
+/** GitHub's failure to answer about the pull request, and who it was asked as. */
+type Unanswered = { failure: GitHubFailure; reader: GitHubReader };
+
 /** Where the prefilled base came from, said plainly — unless GitHub said, it is the one guess
  * in the dialog — and the name the prompt will give it: the remote-tracking branch the fetch
- * refreshes. When GitHub was asked and did not answer, the guess says why it is a guess. */
+ * refreshes. When GitHub was asked and did not answer, the guess says why it is a guess, for
+ * whoever it was asked as. */
 function baseNote(
   from: BaseSuggestion["from"] | null,
   remote: string,
   base: string | null,
-  unanswered: GitHubFailure | null,
+  unanswered: Unanswered | null,
 ): string {
   const compared =
     base === null
       ? ""
       : ` Fetched with the pull request; your agent compares against ${remote}/${base}.`;
   const why =
-    unanswered === null ? "" : ` (Not from GitHub: ${githubUncheckedReason(unanswered)}.)`;
+    unanswered === null
+      ? ""
+      : ` (Not from GitHub: ${githubUncheckedReason(unanswered.failure, unanswered.reader)}.)`;
   switch (from) {
     case "api":
       return `The branch the pull request targets, from GitHub.${compared}`;
@@ -549,7 +558,7 @@ function InboxSection(): ReactElement {
             "Asking GitHub…"
           ) : (
             <WithSettingsLink
-              text={inboxFailureMessage({ code: "noLogin" }, "@me")}
+              text={inboxFailureMessage({ code: "noLogin" }, "@me", inboxReader(status))}
               onBeforeOpen={close}
             />
           )}
@@ -594,7 +603,10 @@ function InboxSection(): ReactElement {
       {current?.phase === "failed" && (
         // Quiet rather than an alert: the list is an extra, and pasting still works.
         <p className="text-sm text-text-muted">
-          <WithSettingsLink text={inboxFailureMessage(current.failure, who)} onBeforeOpen={close} />
+          <WithSettingsLink
+            text={inboxFailureMessage(current.failure, who, inboxReader(status))}
+            onBeforeOpen={close}
+          />
         </p>
       )}
       {rows === null ? (

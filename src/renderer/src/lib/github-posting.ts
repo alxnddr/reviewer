@@ -15,6 +15,7 @@ import { resolutionOf, type CommentResolutions } from "../../../shared/comment-r
 import { hasPostable } from "../../../shared/postable-comment";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { Comment } from "../../../shared/review";
+import type { GitHubReader } from "./github-connection";
 import { githubPostFailureMessage } from "./github-failure-message";
 import { outsideGitHubDiff, type GitHubCheckState } from "./github-links";
 
@@ -270,6 +271,7 @@ export function tokenExpiryLabel(expiresAt: string | null, now: number): string 
 export function cardNoteText(
   note: CardNote | null,
   outsideNoteShown: boolean,
+  reader: GitHubReader,
 ): { label: string; hint: string } | null {
   if (note === null) {
     return null;
@@ -279,13 +281,16 @@ export function cardNoteText(
       if (note.failure.code === "lineNotInDiff") {
         return outsideNoteShown
           ? null
-          : { label: "Not in GitHub's diff", hint: githubPostFailureMessage(note.failure) };
+          : {
+              label: "Not in GitHub's diff",
+              hint: githubPostFailureMessage(note.failure, reader),
+            };
       }
-      return { label: "Not posted", hint: githubPostFailureMessage(note.failure) };
+      return { label: "Not posted", hint: githubPostFailureMessage(note.failure, reader) };
     case "skipped":
       return {
         label: "Not posted",
-        hint: `The batch stopped before this comment. ${githubPostFailureMessage(note.because)}`,
+        hint: `The batch stopped before this comment. ${githubPostFailureMessage(note.because, reader)}`,
       };
   }
 }
