@@ -74,9 +74,9 @@ describe("pullRequestMoved", () => {
     expect(pullRequestMoved(input({ compare: { phase: "loading" } }))).toBeNull();
   });
 
-  it("counts the commits pushed on top, by the author GitHub names, and offers the fetch", () => {
+  it("counts the commits pushed on top, naming nobody, and offers the fetch", () => {
     expect(pullRequestMoved(input())).toEqual({
-      sentence: "mira pushed 3 commits since this review.",
+      sentence: "3 commits were pushed since this review.",
       fetched: false,
       fetch: { base: "main" },
       reReview: false,
@@ -87,7 +87,7 @@ describe("pullRequestMoved", () => {
         input({
           info: {
             phase: "loaded",
-            value: pullRequestInfo({ head: HEAD, author: null }),
+            value: pullRequestInfo({ head: HEAD }),
             fetchedAt: 0,
           },
           compare: compared({ status: "ahead", aheadBy: 1, behindBy: 0 }),
@@ -96,22 +96,55 @@ describe("pullRequestMoved", () => {
     ).toBe("1 commit was pushed since this review.");
   });
 
-  it("says a rewritten history was force-pushed, whichever way it diverged", () => {
-    for (const status of ["diverged", "behind"] as const) {
-      expect(
-        pullRequestMoved(input({ compare: compared({ status, aheadBy: 2, behindBy: 4 }) }))
-          ?.sentence,
-      ).toBe("The pull request was force-pushed since this review.");
-    }
+  it("says force-pushed only for histories that diverged", () => {
+    expect(
+      pullRequestMoved(
+        input({ compare: compared({ status: "diverged", aheadBy: 2, behindBy: 4 }) }),
+      ),
+    ).toMatchObject({
+      sentence: "The pull request was force-pushed since this review.",
+      fetch: { base: "main" },
+    });
   });
 
-  it("says the pull request moved, without a count, when the compare could not be read", () => {
+  it("says GitHub's head is older, and offers nothing, when the review read commits past it", () => {
+    expect(
+      pullRequestMoved(input({ compare: compared({ status: "behind", aheadBy: 0, behindBy: 2 }) })),
+    ).toEqual({
+      sentence: "GitHub has the pull request at 2222222, an older commit than this review read.",
+      fetched: false,
+      fetch: null,
+      reReview: false,
+      head: HEAD,
+    });
+    expect(
+      pullRequestMoved(
+        input({
+          compare: compared({ status: "behind", aheadBy: 0, behindBy: 2 }),
+          worktree: worktree({ head: HEAD }),
+        }),
+      )?.reReview,
+    ).toBe(false);
+  });
+
+  it("names GitHub's head and claims no push when the compare could not be read", () => {
     expect(
       pullRequestMoved(input({ compare: { phase: "failed", failure: { code: "notFound" } } })),
     ).toMatchObject({
-      sentence: "The pull request moved since this review.",
+      sentence: "GitHub has the pull request at 2222222, not at the commit this review read.",
       fetch: { base: "main" },
     });
+  });
+
+  it("offers the re-review after a force-push once the worktree stands on the new head", () => {
+    expect(
+      pullRequestMoved(
+        input({
+          compare: compared({ status: "diverged", aheadBy: 2, behindBy: 4 }),
+          worktree: worktree({ head: HEAD }),
+        }),
+      ),
+    ).toMatchObject({ fetched: true, reReview: true });
   });
 
   it("says nothing when GitHub calls the two the same commit", () => {
@@ -131,7 +164,7 @@ describe("pullRequestMoved", () => {
           }),
         ),
       ).toEqual({
-        sentence: "mira pushed 3 commits since this review.",
+        sentence: "3 commits were pushed since this review.",
         fetched: false,
         fetch: null,
         reReview: false,
@@ -164,7 +197,7 @@ describe("pullRequestMoved", () => {
 
   it("once the worktree stands on GitHub's head, says so and offers the re-review instead", () => {
     expect(pullRequestMoved(input({ worktree: worktree({ head: HEAD }) }))).toEqual({
-      sentence: "mira pushed 3 commits since this review.",
+      sentence: "3 commits were pushed since this review.",
       fetched: true,
       fetch: null,
       reReview: true,

@@ -20,9 +20,11 @@ import { useSettingsStore } from "@/stores/settings";
 // it with controls that change anything.
 //
 // The words come first and stand alone: a reader who wants neither action has been told the one
-// thing that matters, that the review on screen is of an older commit. After a fetch it says so
+// thing that matters, that the review on screen is of another commit. After a fetch it says so
 // again, plainly, because the worktree now holds commits the review never read and nothing else
-// on the page has changed to show it.
+// on the page has changed to show it. That clause is short on purpose — "Fetched. This review is
+// still of 9e2d41c." — so the sentence and Copy re-review prompt share one line at 1280 wide; it
+// says nothing about the old commit's place in the history, which a force-push changes.
 
 type PullRequestMovedLineProps = {
   pr: PullRequest;
@@ -82,9 +84,8 @@ export function PullRequestMovedLine({
           {moved.fetched && (
             <>
               {" "}
-              Fetched — this review is still of{" "}
-              <code className="font-mono text-foreground">{shortSha(reviewedHead)}</code>, the
-              commit your agent read.
+              Fetched. This review is still of{" "}
+              <code className="font-mono text-foreground">{shortSha(reviewedHead)}</code>.
             </>
           )}
         </span>

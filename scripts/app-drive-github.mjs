@@ -1263,8 +1263,8 @@ export const GITHUB_SCENARIOS = {
       const moved = await movedLine(run, (text) => text.includes("Fetch new commits"));
       run.observe("movedLine", moved);
       run.check(
-        "the overview says mira pushed 2 commits since this review and offers Fetch new commits",
-        moved?.includes("mira pushed 2 commits since this review.") === true,
+        "the overview says 2 commits were pushed since this review and offers Fetch new commits",
+        moved?.includes("2 commits were pushed since this review.") === true,
         moved,
       );
       await run.shot("moved");
@@ -1297,14 +1297,14 @@ export const GITHUB_SCENARIOS = {
       const fetched = await movedLine(
         run,
         (text) =>
-          text.includes("Fetched — this review is still of") &&
+          text.includes("Fetched. This review is still of") &&
           text.includes("Copy re-review prompt"),
         60_000,
       );
       run.observe("fetchedLine", fetched);
       run.check(
         "after Fetch, the line says the review is still of the old commit and offers Copy re-review prompt",
-        fetched?.includes(`Fetched — this review is still of ${reviewed.slice(0, 7)}`) === true,
+        fetched?.includes(`Fetched. This review is still of ${reviewed.slice(0, 7)}.`) === true,
         fetched,
       );
       const movedTo = worktreeHead(flow.worktree);

@@ -375,8 +375,8 @@ async function drivePullRequestSession(run, home) {
   });
   run.observe("overviewIdentityMoved", movedText);
   run.check(
-    "the identity block says mira pushed 2 commits since this review, and offers no fetch",
-    movedText?.includes("mira pushed 2 commits since this review.") === true &&
+    "the identity block says 2 commits were pushed since this review, and offers no fetch",
+    movedText?.includes("2 commits were pushed since this review.") === true &&
       !movedText.includes("Fetch new commits"),
     movedText,
   );

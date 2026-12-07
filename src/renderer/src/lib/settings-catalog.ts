@@ -274,7 +274,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "pullRequests",
     label: "Prompt for a re-review",
     description:
-      "When a pull request gains commits after its review, the overview copies this once they are fetched. {since} is the commit your agent reviewed; {pr}, {worktree}, {base} and {head} are as above, with {head} the new commit.",
+      "Once a pull request has moved past its review and you fetch it from the overview, Copy re-review prompt copies this. {since} is the commit your agent reviewed; {pr}, {worktree}, {base} and {head} are as above, with {head} the new commit.",
     placeholders: RE_REVIEW_PROMPT_PLACEHOLDERS,
     maxLength: PROMPT_TEMPLATE_MAX,
   },
