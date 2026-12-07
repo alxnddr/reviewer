@@ -1,4 +1,5 @@
 import type { GitHubPullRequestInfo } from "../../../shared/github-ipc";
+import { countLabel } from "../../../shared/plural";
 import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
 import { shortRef } from "./refs";
 import { shortAge } from "./relative-time";
@@ -118,7 +119,7 @@ export function openPullRequestHint(pr: PullRequest): string {
  * false is a count from the record that GitHub could not confirm just now, and the sentence
  * says so rather than vouching for it. */
 export function pendingDraftsSentence(count: number, checked: boolean): string {
-  const drafts = count === 1 ? "1 comment" : `${count} comments`;
+  const drafts = countLabel(count, "comment");
   return checked
     ? `${drafts} pending on GitHub, visible only to you.`
     : `${drafts} pending on GitHub, as last checked.`;
