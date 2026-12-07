@@ -101,6 +101,11 @@ export const Settings = z.object({
   /** What Review Pull Request… puts on the clipboard once the worktree is ready — the reader's
    * own way of asking their agent for a review, since the app never runs the agent itself. */
   pullRequestPrompt: choice(PromptTemplate),
+  /** What the overview's "the pull request moved" line copies once the new commits are fetched
+   * into the pull request's worktree: the reader's way of asking their agent to review what
+   * changed since the commit the last review read — the same template as `pullRequestPrompt`,
+   * plus `{since}`, that commit. */
+  pullRequestReReviewPrompt: choice(PromptTemplate),
   /** The reader's GitHub login, for Review Pull Request…'s inbox: the open pull requests that
    * request this user's review. Not a credential — a name anyone can read on their profile —
    * and needed only because an unauthenticated search cannot say "me". Held to GitHub's login
@@ -180,6 +185,11 @@ export const SETTINGS_DEFAULTS: Omit<ResolvedSettings, "theme"> = {
   // which on macOS is `~/Library/Application Support/…` — a space a shell would split on.
   pullRequestPrompt:
     '/code-review PR {pr} in {worktree} against {base} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {base}.',
+  // The same shape, narrowed to the new commits: the review and the rvw clause both start at
+  // `{since}`, the commit the last review read, so the new review is a short tour of what changed
+  // rather than the whole pull request again.
+  pullRequestReReviewPrompt:
+    '/code-review what PR {pr} changed since {since}, in {worktree} against {since} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {since}.',
   // No login until the reader gives one: the empty string is "not set", which the inbox reads as
   // the pointer to Settings rather than as a search (`githubLogin`).
   githubUsername: "",
@@ -207,6 +217,8 @@ export function resolveSettings(
     postableIncludesEvidence:
       settings.postableIncludesEvidence ?? SETTINGS_DEFAULTS.postableIncludesEvidence,
     pullRequestPrompt: settings.pullRequestPrompt ?? SETTINGS_DEFAULTS.pullRequestPrompt,
+    pullRequestReReviewPrompt:
+      settings.pullRequestReReviewPrompt ?? SETTINGS_DEFAULTS.pullRequestReReviewPrompt,
     githubUsername: settings.githubUsername ?? SETTINGS_DEFAULTS.githubUsername,
     useGh: settings.useGh ?? SETTINGS_DEFAULTS.useGh,
     ghPath: settings.ghPath ?? SETTINGS_DEFAULTS.ghPath,

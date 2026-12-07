@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PROMPT_TEMPLATE_MAX, SETTING_KEYS, Settings } from "../../../shared/settings";
 import { EDITOR_CHOICES } from "../../../shared/editors";
 import { THEME_IDS } from "../../../shared/themes";
-import { PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
+import { PROMPT_PLACEHOLDERS, RE_REVIEW_PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
 import {
   acceptGitHubLogin,
   filterSettings,
@@ -59,6 +59,19 @@ describe("SETTING_ENTRIES", () => {
         pullRequestPrompt: "x".repeat(prompt.maxLength),
       });
       for (const placeholder of PROMPT_PLACEHOLDERS) {
+        expect(prompt.description).toContain(placeholder);
+      }
+    }
+  });
+
+  it("offers the re-review template with the four placeholders and {since}, named in its sentence", () => {
+    const prompt = SETTING_ENTRIES.find((entry) => entry.key === "pullRequestReReviewPrompt");
+    expect(prompt?.kind).toBe("text");
+    if (prompt?.kind === "text") {
+      expect(prompt.placeholders).toEqual([...PROMPT_PLACEHOLDERS, "{since}"]);
+      expect(prompt.placeholders).toEqual([...RE_REVIEW_PROMPT_PLACEHOLDERS]);
+      expect(prompt.maxLength).toBe(PROMPT_TEMPLATE_MAX);
+      for (const placeholder of RE_REVIEW_PROMPT_PLACEHOLDERS) {
         expect(prompt.description).toContain(placeholder);
       }
     }

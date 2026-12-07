@@ -1,11 +1,13 @@
-// The prompt Review Pull Request… hands the reader for their agent: the template from Settings
-// (`pullRequestPrompt`) with the prepared pull request's facts written into it. Pure, so the
-// rules are tested rather than eyeballed in a dialog:
+// The prompts the app hands the reader for their agent: Review Pull Request…'s, the template from
+// Settings (`pullRequestPrompt`) with the prepared pull request's facts written into it, and the
+// overview's re-review prompt (`pullRequestReReviewPrompt`), which adds the commit the last review
+// read. Pure, so the rules are tested rather than eyeballed in a dialog:
 //
-// - **Exactly four placeholders**, `{pr}`, `{worktree}`, `{base}`, `{head}`. Anything else in
-//   braces is the reader's own text and is left as written — a template that says
-//   `{"severity": …}` to its agent must not lose its braces to a substitution it never asked
-//   for.
+// - **Exactly four placeholders**, `{pr}`, `{worktree}`, `{base}`, `{head}` — and a fifth,
+//   `{since}`, in a re-review prompt only. Anything else in braces is the reader's own text and
+//   is left as written — a template that says `{"severity": …}` to its agent must not lose its
+//   braces to a substitution it never asked for, and a `{since}` typed into the first prompt,
+//   which has no such commit, stays as typed.
 // - **One pass, no recursion.** Each placeholder is replaced by its value and the value is not
 //   read again, so a worktree path that happened to contain `{head}` stays a path.
 // - **Values are inserted literally.** The replacement is a function, never a replacement
@@ -20,6 +22,9 @@
 /** The placeholders a template may use, in the order the Settings row lists them. */
 export const PROMPT_PLACEHOLDERS = ["{pr}", "{worktree}", "{base}", "{head}"] as const;
 
+/** A re-review template's: the four, and the commit the last review read. */
+export const RE_REVIEW_PROMPT_PLACEHOLDERS = [...PROMPT_PLACEHOLDERS, "{since}"] as const;
+
 export type PromptValues = {
   readonly pr: string;
   readonly worktree: string;
@@ -27,9 +32,33 @@ export type PromptValues = {
   readonly head: string;
 };
 
-const PLACEHOLDER = /\{(pr|worktree|base|head)\}/gu;
+/** A re-review's values: `since` is the full sha of the commit the last review read. */
+export type ReReviewPromptValues = PromptValues & { readonly since: string };
 
-/** `template` with every known placeholder replaced by its value, in a single pass. */
-export function expandPrompt(template: string, values: PromptValues): string {
-  return template.replaceAll(PLACEHOLDER, (_match, name: keyof PromptValues) => values[name]);
+const PLACEHOLDER = /\{(pr|worktree|base|head|since)\}/gu;
+
+/** The value a placeholder name stands for in `values`, or null for one it has none for. */
+function valueOf(values: PromptValues | ReReviewPromptValues, name: string): string | null {
+  switch (name) {
+    case "pr":
+      return values.pr;
+    case "worktree":
+      return values.worktree;
+    case "base":
+      return values.base;
+    case "head":
+      return values.head;
+    case "since":
+      return "since" in values ? values.since : null;
+    default:
+      return null;
+  }
+}
+
+/** `template` with every placeholder `values` has a value for replaced, in a single pass. */
+export function expandPrompt(
+  template: string,
+  values: PromptValues | ReReviewPromptValues,
+): string {
+  return template.replaceAll(PLACEHOLDER, (match, name: string) => valueOf(values, name) ?? match);
 }

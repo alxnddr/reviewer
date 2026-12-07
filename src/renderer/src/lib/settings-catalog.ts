@@ -12,7 +12,7 @@ import {
   type SettingsPatch,
 } from "../../../shared/settings";
 import { THEMES } from "../../../shared/themes";
-import { PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
+import { PROMPT_PLACEHOLDERS, RE_REVIEW_PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
 
 // What the settings dialog shows, as data: every setting's row — its group, label, the sentence
 // under it, and which control edits it. The dialog renders this and nothing else, so adding a
@@ -266,6 +266,16 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     description:
       "Review Pull Request… copies this when the worktree is ready. Paste it into your agent. {pr} is the pull request's URL, {worktree} the folder, {base} the base branch, {head} the commit. The folder path has a space in it, so quote {worktree} in shell commands.",
     placeholders: PROMPT_PLACEHOLDERS,
+    maxLength: PROMPT_TEMPLATE_MAX,
+  },
+  {
+    kind: "text",
+    key: "pullRequestReReviewPrompt",
+    group: "pullRequests",
+    label: "Prompt for a re-review",
+    description:
+      "When a pull request gains commits after its review, the overview copies this once they are fetched. {since} is the commit your agent reviewed; {pr}, {worktree}, {base} and {head} are as above, with {head} the new commit.",
+    placeholders: RE_REVIEW_PROMPT_PLACEHOLDERS,
     maxLength: PROMPT_TEMPLATE_MAX,
   },
 ];

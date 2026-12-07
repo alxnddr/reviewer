@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { SETTINGS_DEFAULTS } from "../../../shared/settings";
-import { expandPrompt, PROMPT_PLACEHOLDERS, type PromptValues } from "./pull-request-prompt";
+import {
+  expandPrompt,
+  PROMPT_PLACEHOLDERS,
+  RE_REVIEW_PROMPT_PLACEHOLDERS,
+  type PromptValues,
+  type ReReviewPromptValues,
+} from "./pull-request-prompt";
 
 const VALUES: PromptValues = {
   pr: "https://github.com/acme/widget/pull/12",
@@ -43,6 +49,33 @@ describe("expandPrompt", () => {
   it("lists exactly the placeholders it expands", () => {
     for (const placeholder of PROMPT_PLACEHOLDERS) {
       expect(expandPrompt(placeholder, VALUES)).not.toBe(placeholder);
+    }
+  });
+});
+
+describe("expandPrompt for a re-review", () => {
+  const RE_REVIEW: ReReviewPromptValues = { ...VALUES, since: "c".repeat(40) };
+
+  it("fills {since} with the commit the last review read", () => {
+    expect(expandPrompt("{since}..{head}", RE_REVIEW)).toBe(`${RE_REVIEW.since}..${VALUES.head}`);
+  });
+
+  it("leaves {since} as written in a prompt that has no such commit", () => {
+    expect(expandPrompt("{pr} {since}", VALUES)).toBe(`${VALUES.pr} {since}`);
+  });
+
+  it("expands the default re-review template into a review of only the new commits", () => {
+    const prompt = expandPrompt(SETTINGS_DEFAULTS.pullRequestReReviewPrompt, RE_REVIEW);
+    expect(prompt).toContain(
+      `--pr ${VALUES.pr} --repo "${VALUES.worktree}" --base ${RE_REVIEW.since}`,
+    );
+    expect(prompt).toContain(`since ${RE_REVIEW.since}`);
+    expect(prompt).not.toMatch(/\{(?:pr|worktree|base|head|since)\}/u);
+  });
+
+  it("lists exactly the placeholders it expands", () => {
+    for (const placeholder of RE_REVIEW_PROMPT_PLACEHOLDERS) {
+      expect(expandPrompt(placeholder, RE_REVIEW)).not.toBe(placeholder);
     }
   });
 });
