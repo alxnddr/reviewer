@@ -26,6 +26,8 @@ import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import type { GitHubInbox, GitHubPullRequestInfo } from "../../../shared/github-ipc";
 import { useRecentReviewsStore } from "../stores/recent-reviews";
 import { useGitHubStore } from "../stores/github";
+import { factsKey, usePullRequestFactsStore, type Loadable } from "../stores/pull-request-facts";
+import type { GitHubStatus } from "../../../shared/github-posting";
 import { NO_POSTING } from "../lib/github-posting";
 import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores/review";
 
@@ -729,6 +731,129 @@ function seedPullRequestDialog(kind: "prepared" | "not-found" | "failure" | "bus
         ? { result, prompt: promptFor(SETTINGS_DEFAULTS.pullRequestPrompt, pr, result) }
         : null,
     worktrees: { phase: "loaded", rows: kind === "not-found" ? [] : rows },
+  });
+}
+
+/** Puts GitHub's answer about `pr` where the facts store keeps it, as if it had been asked. With
+ * no bridge in the browser the store's own `load` stands down, so the seeded entry is what shows. */
+function seedFacts(pr: PullRequest, info: Loadable<GitHubPullRequestInfo>): void {
+  usePullRequestFactsStore.setState({ facts: { [factsKey(pr)]: { pr, info } } });
+}
+
+/** `github:status` as each Settings ▸ GitHub scene has it: gh in one of its states, the tokens
+ * main holds, and whether the run is exposed. `settings-github-loading` is main still finding gh. */
+const SETTINGS_GITHUB_SCENES: Readonly<Record<string, GitHubStatus | null>> = {
+  "settings-github-ready": { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
+  "settings-github-ready-token": {
+    tokens: [{ kind: "fineGrained", login: "sam", owner: "acme", expiresAt: null }],
+    gh: { kind: "ready", login: "sam" },
+    exposedBy: [],
+  },
+  "settings-github-signed-out": {
+    tokens: [],
+    gh: { kind: "signedOut", why: "none" },
+    exposedBy: [],
+  },
+  "settings-github-stopped": {
+    tokens: [],
+    gh: { kind: "signedOut", why: "refreshExpired" },
+    exposedBy: [],
+  },
+  "settings-github-too-old": { tokens: [], gh: { kind: "tooOld" }, exposedBy: [] },
+  "settings-github-off": { tokens: [], gh: { kind: "off" }, exposedBy: [] },
+  "settings-github-missing": { tokens: [], gh: { kind: "missing" }, exposedBy: [] },
+  "settings-github-missing-token": {
+    tokens: [{ kind: "fineGrained", login: "sam", owner: "acme", expiresAt: null }],
+    gh: { kind: "missing" },
+    exposedBy: [],
+  },
+  "settings-github-exposed": {
+    tokens: [],
+    gh: { kind: "ready", login: "sam" },
+    exposedBy: ["remote-debugging-port"],
+  },
+  "settings-github-loading": null,
+};
+
+/** The overview of a review of a pull request with GitHub's answer about it in each of the
+ * identity block's states: loaded (open, draft, merged, from a fork, a very long title), hidden
+ * from a stranger, and not asked just now. */
+function seedPullRequestFactsOverview(scene: string): void {
+  const ago = (hours: number): string => new Date(Date.now() - hours * HOUR_MS).toISOString();
+  const loaded = (info: GitHubPullRequestInfo): Loadable<GitHubPullRequestInfo> => ({
+    phase: "loaded",
+    value: info,
+    fetchedAt: Date.now(),
+  });
+  useGitHubStore.setState({ status: { tokens: [], gh: { kind: "missing" }, exposedBy: [] } });
+  switch (scene) {
+    case "overview-pr-facts-long": {
+      seedPullRequestOverview(
+        LONG_PREVIEW_PR,
+        0,
+        "Stop the ingest worker from re-queueing a batch the upstream already acknowledged",
+      );
+      seedFacts(
+        LONG_PREVIEW_PR,
+        loaded(
+          previewInfo({
+            title:
+              "ingest: stop re-queueing acknowledged batches when the upstream acknowledgement races the worker's visibility timeout on a cold partition",
+            author: "priya-raman-platform",
+            headRef: "fix/ingest-requeue-acknowledged-batches-on-visibility-timeout",
+            base: "release/2026.12",
+          }),
+        ),
+      );
+      return;
+    }
+    case "overview-pr-facts-hidden":
+      seedPullRequestOverview(PREVIEW_PR, 0);
+      seedFacts(PREVIEW_PR, { phase: "failed", failure: { code: "notFound" } });
+      return;
+    case "overview-pr-facts-unchecked":
+      seedPullRequestOverview(PREVIEW_PR, 0);
+      seedFacts(PREVIEW_PR, {
+        phase: "failed",
+        failure: { code: "rateLimited", resetAt: Date.now() + 23 * 60 * 1000, scope: "anonymous" },
+      });
+      return;
+    default: {
+      seedPullRequestOverview(PREVIEW_PR, scene === "overview-pr-facts-merged" ? 0 : 1);
+      const infos: Readonly<Record<string, GitHubPullRequestInfo>> = {
+        "overview-pr-facts-open": previewInfo(),
+        "overview-pr-facts-draft": previewInfo({ draft: true }),
+        "overview-pr-facts-merged": previewInfo({
+          state: "merged",
+          mergedAt: ago(72),
+          closedAt: ago(72),
+        }),
+        "overview-pr-facts-fork": previewInfo({ author: "sam", headOwner: "sam" }),
+      };
+      seedFacts(PREVIEW_PR, loaded(infos[scene] ?? previewInfo()));
+    }
+  }
+}
+
+/** A review of a pull request whose first comment is written for its author, opened from its
+ * file (the one kind that can post), with main's GitHub status as `status` says. */
+function seedPullRequestComments(status: GitHubStatus): void {
+  const files = parsePatch(MULTI_STATUS_PATCH, "preview:comments-pr-connection");
+  useGitHubStore.setState({ status });
+  seedSession({
+    diff: { phase: "loaded", loadId: 1, files },
+    selectedFilePath: files[0]?.path ?? null,
+    comments: fixtureComments(),
+    reviewDiff: { kind: "refs", base: "main", head: "feature/brush-selection" },
+    reviewOrigin: {
+      repo: { path: "/preview/fixture", name: "fixture" },
+      base: "main",
+      head: "feature/brush-selection",
+      patch: null,
+      reviewedHead: "2".repeat(40),
+      pr: { host: "github.com", owner: "acme", repo: "fixture", number: 42 },
+    },
+    reviewPath: "/preview/fixture.reviewer.json",
   });
 }
 
@@ -1571,7 +1696,7 @@ export function applyPreviewState(): void {
           exposedBy: [],
         },
       });
-      useSettingsStore.getState().openDialog();
+      useSettingsStore.getState().openDialog("github");
       break;
     }
     case "pr-dialog":
@@ -1615,6 +1740,83 @@ export function applyPreviewState(): void {
                 },
               }
             : { phase: "loaded", who: "you", rows: fixtureInbox(), fetchedAt: Date.now() },
+      });
+      break;
+    }
+    case "settings-github-ready":
+    case "settings-github-ready-token":
+    case "settings-github-signed-out":
+    case "settings-github-stopped":
+    case "settings-github-too-old":
+    case "settings-github-off":
+    case "settings-github-missing":
+    case "settings-github-missing-token":
+    case "settings-github-exposed":
+    case "settings-github-loading": {
+      // Settings ▸ GitHub in each connection state, opened on its tab the way a "Settings ▸
+      // GitHub" link opens it.
+      seedPullRequestDialog("not-found");
+      usePullRequestStore.setState({ open: false });
+      useGitHubStore.setState({ status: SETTINGS_GITHUB_SCENES[state] ?? null });
+      useSettingsStore.getState().openDialog("github");
+      break;
+    }
+    case "overview-pr-facts-open":
+    case "overview-pr-facts-draft":
+    case "overview-pr-facts-merged":
+    case "overview-pr-facts-fork":
+    case "overview-pr-facts-long":
+    case "overview-pr-facts-hidden":
+    case "overview-pr-facts-unchecked":
+      seedPullRequestFactsOverview(state);
+      break;
+    case "comments-pr-gh":
+      // Post through the reader's gh: no token held, gh signed in.
+      seedPullRequestComments({ tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] });
+      break;
+    case "comments-pr-no-sign-in":
+      // A comment for the author and nothing to post it with: the one line under Comments.
+      seedPullRequestComments({ tokens: [], gh: { kind: "missing" }, exposedBy: [] });
+      break;
+    case "pr-dialog-inbox-gh":
+    case "pr-dialog-inbox-gh-empty": {
+      // The inbox asked as the reader through gh: no username needed, no "public only"
+      // footnote, and the first row marked as reviewed here (the recents hold a review of it).
+      seedPullRequestDialog("not-found");
+      seedRecents(fixturePullRequestRecents(), 14);
+      useGitHubStore.setState({
+        status: { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
+      });
+      const empty = state === "pr-dialog-inbox-gh-empty";
+      usePullRequestStore.setState({
+        input: "",
+        target: null,
+        checkout: { kind: "none" },
+        info: { phase: "idle" },
+        inbox: {
+          phase: "loaded",
+          who: "@me",
+          rows: empty ? { items: [], total: 0, incomplete: false } : fixtureInbox(),
+          fetchedAt: Date.now(),
+        },
+      });
+      break;
+    }
+    case "pr-dialog-reviewed": {
+      // A pull request the reader already has a review of: Open the review beside the fetch,
+      // and the summary with GitHub's author and branches.
+      seedPullRequestDialog("not-found");
+      seedRecents(fixturePullRequestRecents(), 14);
+      usePullRequestStore.setState({
+        checkout: {
+          kind: "found",
+          checkout: {
+            repo: { path: "/Users/you/code/widget", name: "widget" },
+            remote: "upstream",
+          },
+          suggested: { name: "main", from: "remoteHead" },
+        },
+        info: { phase: "loaded", info: previewInfo({ headOwner: "sam", author: "sam" }) },
       });
       break;
     }
