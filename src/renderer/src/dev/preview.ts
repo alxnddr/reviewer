@@ -2030,7 +2030,7 @@ export function applyPreviewState(): void {
       break;
     }
     case "pr-dialog-reviewed": {
-      // A pull request the reader already has a review of: Open the review beside the fetch,
+      // A pull request the reader already has a review of: Open existing review beside the fetch,
       // and the summary with GitHub's author and branches.
       seedPullRequestDialog("not-found");
       seedRecents(fixturePullRequestRecents(), 14);

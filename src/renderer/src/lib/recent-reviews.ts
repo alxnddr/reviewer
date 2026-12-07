@@ -165,7 +165,7 @@ export function stepIndex(current: number, delta: number, count: number): number
 }
 
 /** The newest review in the list that is of `pr`, or null — what Review Pull Request… marks an
- * inbox row "Reviewed here" with, and what its Open the review opens. The list is newest first
+ * inbox row "Reviewed here" with, and what its Open existing review opens. The list is newest first
  * (main sorts it by `modified`), so the first match is the newest. */
 export function reviewedHere(
   reviews: readonly RecentReview[],

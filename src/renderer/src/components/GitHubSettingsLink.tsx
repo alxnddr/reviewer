@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { GITHUB_SETTINGS_PLACE, settingsLinkParts } from "@/lib/github-failure-message";
+import type { SettingGroupId } from "@/lib/settings-catalog";
 import { useSettingsStore } from "@/stores/settings";
 
 // "Settings ▸ GitHub" as a link to that tab, wherever a sentence sends the reader there: a
@@ -16,8 +17,19 @@ type SettingsLinkProps = {
   onBeforeOpen?: () => void;
 };
 
-/** The place itself, opening Settings on the GitHub tab. */
-export function GitHubSettingsLink({ onBeforeOpen }: SettingsLinkProps): ReactElement {
+type SettingsPlaceLinkProps = SettingsLinkProps & {
+  /** The tab it opens. */
+  section: SettingGroupId;
+  /** The place as the sentence names it: `Settings ▸ Pull requests`. */
+  place: string;
+};
+
+/** A place in Settings named in a sentence, opening the dialog on its tab. */
+export function SettingsPlaceLink({
+  section,
+  place,
+  onBeforeOpen,
+}: SettingsPlaceLinkProps): ReactElement {
   const openDialog = useSettingsStore((state) => state.openDialog);
   return (
     <button
@@ -25,11 +37,22 @@ export function GitHubSettingsLink({ onBeforeOpen }: SettingsLinkProps): ReactEl
       className="cursor-pointer rounded-sm text-foreground underline decoration-border underline-offset-2 outline-none hover:decoration-foreground focus-visible:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       onClick={() => {
         onBeforeOpen?.();
-        openDialog("github");
+        openDialog(section);
       }}
     >
-      {GITHUB_SETTINGS_PLACE}
+      {place}
     </button>
+  );
+}
+
+/** The place itself, opening Settings on the GitHub tab. */
+export function GitHubSettingsLink({ onBeforeOpen }: SettingsLinkProps): ReactElement {
+  return (
+    <SettingsPlaceLink
+      section="github"
+      place={GITHUB_SETTINGS_PLACE}
+      {...(onBeforeOpen === undefined ? {} : { onBeforeOpen })}
+    />
   );
 }
 

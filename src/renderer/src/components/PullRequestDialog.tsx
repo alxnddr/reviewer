@@ -9,6 +9,7 @@ import {
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import {
   Check,
+  ChevronRight,
   Copy,
   ExternalLink,
   FolderGit2,
@@ -34,7 +35,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { OpenNamedPullRequestButton } from "@/components/OpenOnGitHub";
-import { WithSettingsLink } from "@/components/GitHubSettingsLink";
+import { SettingsPlaceLink, WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { inboxReader, inboxWho, readerFor, type GitHubReader } from "@/lib/github-connection";
@@ -49,10 +50,17 @@ import {
   pullRequestInputMessage,
 } from "@/lib/pull-request-failure-message";
 import { readPullRequestInput } from "@/lib/pull-request-input";
-import { pullRequestFactsLine } from "@/lib/pull-request-names";
+import {
+  openPullRequestHint,
+  pullRequestFactsLine,
+  pullRequestName,
+} from "@/lib/pull-request-names";
 import { reviewedHere } from "@/lib/recent-reviews";
+import { shortSha } from "@/lib/refs";
+import { shortPath } from "@/lib/short-path";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
 import { useCoarseNow } from "@/lib/use-coarse-now";
+import { cn } from "@/lib/utils";
 import { useGitHubStore } from "@/stores/github";
 import {
   refetchRunsFor,
@@ -97,10 +105,20 @@ import { useSettingsStore } from "@/stores/settings";
 // Sections read the store (`stores/pull-request.ts`), the rail's rule (`ReviewRail.tsx`): each
 // is mounted once and names its own state; a worktree row is drawn per item and takes props.
 //
-// **Every pull request named here opens on GitHub** — the checkout's heading, an inbox row, a
-// worktree row, the worktree just made — through an icon beside the name. Beside, never instead:
-// an inbox row's click still looks the pull request up, and the icon is its own button next to
-// the row's, not one nested in it.
+// **Every pull request named here opens on GitHub.** The one found is drawn the way the overview
+// draws it, its name as the link and GitHub's facts under it (`pullRequestName`,
+// `pullRequestFactsLine`, so the two cannot spell it apart); an inbox row and a worktree row carry
+// an icon beside the name. Beside, never instead: an inbox row's click still looks the pull
+// request up, and the icon is its own button next to the row's, not one nested in it. The result
+// after a fetch has no Open on GitHub of its own: it was the third way to the same page in one
+// dialog, under the name that already links there.
+//
+// **The result fits the smallest window.** After a fetch the reader wants two facts, that the
+// worktree is made and that the prompt is on the clipboard, and both must be in view at 800×500.
+// So paths are one line (`lib/short-path.ts`, the whole path on hover), the sha is seven
+// characters as everywhere else, the base branch's explanation is the label's tooltip rather
+// than two lines under the field, and the prompt, already on the clipboard, is folded behind Show
+// prompt instead of printed in full in the code font.
 
 export function PullRequestDialog(): ReactElement {
   const open = usePullRequestStore((state) => state.open);
@@ -146,6 +164,13 @@ function Problem({ children }: { children: ReactNode }): ReactElement {
     </p>
   );
 }
+
+/** The most characters a path is drawn with (`lib/short-path.ts`): one line beside the checkout's
+ * remote and Use another…, and inside the result's sentence, at the smallest window. */
+const PATH_MAX = 44;
+
+/** Where the prompt template is, as the clipboard sentence names it. */
+const PROMPT_SETTINGS_PLACE = "Settings ▸ Pull requests";
 
 function Spinner(): ReactElement {
   return <LoaderCircle aria-hidden="true" className="animate-spin" />;
@@ -227,21 +252,23 @@ function CheckoutSection(): ReactElement | null {
 
   return (
     <section className="flex flex-col gap-2">
-      <div className="flex items-center gap-1">
-        <SectionTitle>Checkout of {pullRequestLabel(target)}</SectionTitle>
-        <OpenNamedPullRequestButton pr={target} />
-      </div>
-      {info.phase === "loaded" && <PullRequestSummary info={info.info} />}
+      <PullRequestHeading pr={target} info={info.phase === "loaded" ? info.info : null} />
       {checkout.kind === "none" && busy === "locating" && (
         <p className="text-sm text-text-muted">Looking among the repositories Reviewer knows…</p>
       )}
       {checkout.kind === "found" && (
-        <div className="flex items-start gap-2">
-          <FolderGit2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-text-muted" />
-          <p className="min-w-0 flex-1 text-sm break-words text-foreground">
-            {checkout.checkout.repo.path}
-            <span className="text-text-muted"> · remote {checkout.checkout.remote}</span>
-          </p>
+        <div className="flex items-center gap-2">
+          <FolderGit2 aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
+          <TooltipHint content={checkout.checkout.repo.path} side="top" align="start">
+            {/* The ids here are how `scripts/app-drive-github.mjs` reads the dialog in the built app. */}
+            <p
+              id="pull-request-checkout"
+              className="min-w-0 flex-1 truncate text-sm text-foreground"
+            >
+              {shortPath(checkout.checkout.repo.path, PATH_MAX)}
+              <span className="text-text-muted"> · remote {checkout.checkout.remote}</span>
+            </p>
+          </TooltipHint>
           <Button
             variant="ghost"
             size="xs"
@@ -316,15 +343,17 @@ function PrepareSection(): ReactElement | null {
   const { copied, confirm } = useCopyFeedback();
   // Whether the automatic copy landed, so the line over the prompt says so only when it did.
   const [onClipboard, setOnClipboard] = useState(false);
-  const nextRow = useRef<HTMLDivElement>(null);
+  // The prompt is on the clipboard already; reading it is the exception, so it starts folded.
+  const [promptShown, setPromptShown] = useState(false);
+  const resultBox = useRef<HTMLDivElement>(null);
   // The worktree lands at the foot of a body that scrolls, under everything the reader filled in
-  // to get there; at a small window, or with a long checkout path, the row they need next — the
-  // copy, the link, the clipboard sentence — would sit under the dialog's edge. It is brought into
-  // view when it appears, and again when the clipboard sentence lands in it a moment later, which
-  // at a narrow dialog wraps the row onto a second line.
+  // to get there; at a small window the result (the worktree made, Copy, the clipboard sentence)
+  // would sit under the dialog's edge. It is brought into view whole when it appears, and again
+  // when the clipboard sentence lands in it a moment later, which at a narrow dialog wraps its row
+  // onto a second line. Not when the prompt is unfolded: then the reader is scrolling it.
   useEffect(() => {
     if (prepared !== null) {
-      nextRow.current?.scrollIntoView({ block: "nearest" });
+      resultBox.current?.scrollIntoView({ block: "nearest" });
     }
   }, [prepared, onClipboard]);
 
@@ -368,9 +397,29 @@ function PrepareSection(): ReactElement | null {
   return (
     <section className="flex flex-col gap-3">
       <form className="flex flex-col gap-1.5" onSubmit={run}>
-        <label htmlFor="pull-request-base" className="text-sm text-foreground">
-          Base branch
-        </label>
+        {/* The explanation is the label's tooltip: two lines under the field pushed the result
+            under the dialog's edge at the smallest window, and the field is right far more
+            often than it needs explaining. The dotted underline says there is more to read. */}
+        <TooltipHint
+          content={baseNote(
+            suggestedBase(checkout.suggested, info)?.from ?? null,
+            checkout.checkout.remote,
+            validated,
+            info.phase === "failed"
+              ? { failure: info.failure, reader: readerFor(githubStatus, target.owner) }
+              : null,
+          )}
+          side="top"
+          align="start"
+          className="max-w-sm"
+        >
+          <label
+            htmlFor="pull-request-base"
+            className="cursor-help self-start text-sm text-foreground underline decoration-text-faint decoration-dotted underline-offset-4"
+          >
+            Base branch
+          </label>
+        </TooltipHint>
         <div className="flex gap-2">
           <Input
             id="pull-request-base"
@@ -389,7 +438,7 @@ function PrepareSection(): ReactElement | null {
           {busy === "preparing" && <CancelButton />}
           {reviewed !== null && busy !== "preparing" && (
             <TooltipHint
-              content={`Open the review of it from ${absoluteTime(reviewed.modified)}`}
+              content={`Open your review of it from ${absoluteTime(reviewed.modified)}`}
               side="top"
             >
               <Button
@@ -400,21 +449,11 @@ function PrepareSection(): ReactElement | null {
                   void openReviewByPath(reviewed.path);
                 }}
               >
-                Open the review
+                Open existing review
               </Button>
             </TooltipHint>
           )}
         </div>
-        <p className="text-xs text-text-faint">
-          {baseNote(
-            suggestedBase(checkout.suggested, info)?.from ?? null,
-            checkout.checkout.remote,
-            validated,
-            info.phase === "failed"
-              ? { failure: info.failure, reader: readerFor(githubStatus, target.owner) }
-              : null,
-          )}
-        </p>
         {busy === "preparing" && <CancelNote />}
         {overviewFetching && (
           <p className="text-xs text-text-muted">
@@ -425,36 +464,62 @@ function PrepareSection(): ReactElement | null {
       </form>
       {failure !== null && <FailureLine failure={failure} />}
       {prepared !== null && (
-        <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
-          <p className="flex items-start gap-2 text-sm text-foreground">
-            <GitPullRequest aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-text-muted" />
-            <span className="min-w-0 break-words">
-              {worktreeSentence(prepared.result.change)}{" "}
-              <span className="text-text-muted">{prepared.result.worktree}</span>, at{" "}
-              <span className="font-mono text-[13px]">{prepared.result.head.slice(0, 12)}</span>.
-            </span>
-          </p>
-          {/* The row over the prompt, not under it: the prompt is long and already on the
-              clipboard, so it is what may run past the dialog's edge, never the row. */}
-          <div ref={nextRow} className="flex flex-wrap items-center gap-2">
+        <div
+          ref={resultBox}
+          id="pull-request-result"
+          className="flex flex-col gap-2 rounded-lg border border-border p-3"
+        >
+          <TooltipHint content={prepared.result.worktree} side="top" align="start">
+            <p className="flex min-w-0 items-center gap-2 text-sm text-foreground">
+              <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
+              <span className="min-w-0 truncate">
+                {worktreeSentence(prepared.result.change)}{" "}
+                <span className="text-text-muted">
+                  {shortPath(prepared.result.worktree, PATH_MAX)}
+                </span>
+                , at <span className="font-mono text-[13px]">{shortSha(prepared.result.head)}</span>
+                .
+              </span>
+            </p>
+          </TooltipHint>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <Button variant="outline" size="sm" onClick={() => copy(prepared.prompt)}>
               {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
               {copied ? "Copied" : "Copy prompt"}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => openPullRequestOnGitHub(target)}>
-              <ExternalLink aria-hidden="true" />
-              Open on GitHub
-            </Button>
             {onClipboard && (
               <span className="text-xs text-text-muted">
-                On your clipboard — paste it into your agent. The template is in Settings.
+                Copied. Paste it into your agent. Change the prompt in{" "}
+                <SettingsPlaceLink
+                  section="pullRequests"
+                  place={PROMPT_SETTINGS_PLACE}
+                  onBeforeOpen={close}
+                />
+                .
               </span>
             )}
           </div>
+          <button
+            type="button"
+            aria-expanded={promptShown}
+            className="flex items-center gap-1 self-start rounded-md py-0.5 pr-2 text-xs text-text-muted outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            onClick={() => setPromptShown(!promptShown)}
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={cn(
+                "size-3.5 transition-transform duration-(--duration-fast)",
+                promptShown && "rotate-90",
+              )}
+            />
+            Show prompt
+          </button>
           {/* Ligatures off for the reason the Settings field gives (`TextControl`). */}
-          <p className="font-mono text-[13px] leading-5 break-words whitespace-pre-wrap text-foreground [font-variant-ligatures:none] select-text">
-            {prepared.prompt}
-          </p>
+          {promptShown && (
+            <p className="font-mono text-[13px] leading-5 break-words whitespace-pre-wrap text-foreground [font-variant-ligatures:none] select-text">
+              {prepared.prompt}
+            </p>
+          )}
         </div>
       )}
     </section>
@@ -494,15 +559,48 @@ function baseNote(
   }
 }
 
-/** The pull request's title, and under it what GitHub says of it — state, author, branches — so
- * the reader sees they pasted the one they meant before anything is fetched. The facts line is
- * the overview's identity block's (`pullRequestFactsLine`), so the two say it alike. */
-function PullRequestSummary({ info }: { info: GitHubPullRequestInfo }): ReactElement {
+type PullRequestHeadingProps = {
+  pr: PullRequest;
+  /** What GitHub said of it, or null while it has not (or would not). */
+  info: GitHubPullRequestInfo | null;
+};
+
+/** The pull request found, as the overview names it: its name as the link to it on GitHub, then
+ * GitHub's title, and under them what GitHub says of it (state, author, branches), so the reader
+ * sees they pasted the one they meant before anything is fetched. The name and the facts line
+ * are `lib/pull-request-names.ts`'s, so the dialog and the overview say it alike. */
+function PullRequestHeading({ pr, info }: PullRequestHeadingProps): ReactElement {
   const now = useCoarseNow();
+  const hint = openPullRequestHint(pr);
   return (
-    <div className="flex flex-col gap-0.5">
-      <p className="text-sm break-words text-foreground">{info.title}</p>
-      <p className="text-xs break-words text-text-muted">{pullRequestFactsLine(info, now)}</p>
+    <div className="flex flex-col gap-1">
+      <p className="flex min-w-0 items-center gap-2 text-sm leading-5">
+        <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
+        <TooltipHint content={hint} side="top" align="start">
+          <button
+            type="button"
+            aria-label={hint}
+            className="inline-flex shrink-0 items-center gap-1 rounded-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            onClick={() => openPullRequestOnGitHub(pr)}
+          >
+            {pullRequestName(pr)}
+            <ExternalLink aria-hidden="true" className="size-3.5 text-text-faint" />
+          </button>
+        </TooltipHint>
+        {info !== null && (
+          <TooltipHint content={info.title} whenTruncated side="top">
+            <span className="min-w-0 truncate text-foreground">
+              <span className="text-text-faint">· </span>
+              {info.title}
+            </span>
+          </TooltipHint>
+        )}
+      </p>
+      {info !== null && (
+        <p className="pl-6 text-xs leading-5 break-words text-text-muted">
+          {pullRequestFactsLine(info, now)}
+        </p>
+      )}
     </div>
   );
 }
@@ -565,7 +663,7 @@ function FailureLine({ failure }: { failure: PullRequestFailure }): ReactElement
  * empty list would claim nothing is waiting.
  *
  * A row the reader already has a review of says so (`Reviewed here · 2d`), from the recents list
- * re-read as the dialog opens; picking it offers Open the review beside the fetch. */
+ * re-read as the dialog opens; picking it offers Open existing review beside the fetch. */
 function InboxSection(): ReactElement {
   const typed = useSettingsStore((state) => githubLogin(state.resolved));
   const status = useGitHubStore((state) => state.status);
@@ -842,7 +940,7 @@ function WorktreeRow({
         <div className="min-w-0 flex-1">
           <p className="text-sm text-foreground">{pullRequestLabel(row.pullRequest)}</p>
           <p className="truncate text-xs text-text-muted" title={row.path}>
-            {row.path}
+            {shortPath(row.path, PATH_MAX)}
           </p>
           {state !== null && <p className="text-xs text-text-faint">{state}</p>}
         </div>
