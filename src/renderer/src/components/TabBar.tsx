@@ -19,8 +19,7 @@ import {
   TOOLTIP_DELAY_MS,
 } from "@/components/ui/tooltip";
 import { ShortcutHint } from "@/components/ui/kbd";
-import { shortRef } from "@/lib/refs";
-import { tabNames, type TabSubject } from "@/lib/tab-name";
+import { tabHint, tabNames, type TabSubject } from "@/lib/tab-name";
 import { useOverflowing } from "@/lib/use-overflowing";
 import { useScrollIntoViewById } from "@/lib/use-scroll-into-view";
 import { cn } from "@/lib/utils";
@@ -90,19 +89,10 @@ function tabSubject(slice: SessionSlice): TabSubject {
     repoName: slice.repo.name,
     repoPath: slice.repo.path,
     title: review === null ? null : (slice.overview?.title ?? null),
+    base: review?.base ?? null,
     head: review?.head ?? null,
+    pr: review?.pr ?? null,
   };
-}
-
-/** The second line of a tab's hover hint: what the first line cannot say. For a review that
- * is which project and which range it covers — the name above is the change, not the code it
- * is against. For a repository session it is the path, which is the only thing that tells two
- * checkouts of one project apart. */
-function tabHint(slice: SessionSlice): string {
-  const review = slice.reviewOrigin;
-  return review === null
-    ? slice.repo.path
-    : `${slice.repo.name} · ${shortRef(review.base)} → ${shortRef(review.head)}`;
 }
 
 /** True while a tab is not wholly inside the scrollable strip — the gate on the
@@ -604,7 +594,11 @@ export function TabBar(): ReactElement {
                 key={`${stop.kind}-${stop.id}`}
                 domId={tabDomId(stop)}
                 name={name}
-                hint={slice === undefined ? "Ask for a review, or reopen one" : tabHint(slice)}
+                hint={
+                  slice === undefined
+                    ? "Ask for a review, or reopen one"
+                    : tabHint(tabSubject(slice))
+                }
                 active={current !== null && sameTabStop(stop, current)}
                 focusStop={index === focusIndex}
                 closeLabel={`Close ${name}`}

@@ -1,3 +1,5 @@
+import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
+import { pullRequestNumber } from "./pull-request-names";
 import { shortRef } from "./refs";
 
 // What a tab is called.
@@ -14,6 +16,10 @@ import { shortRef } from "./refs";
 // genuinely about a folder — the repository. Same rule in both places, so a review is
 // called the same thing in the picker it was opened from and the tab it opened into.
 //
+// A review of a pull request leads with its number — `#482 Replace polling with a socket` —
+// because the number is how the reader was asked for the review ("can you look at #482") and the
+// one fact that tells two reviews of one repository apart before their titles are read.
+//
 // Uniqueness is the other half, and it cannot come from the name alone: two reviews can
 // carry the same title, and two checkouts of one project have the same folder name. So the
 // strip is named as a *set* (`tabNames`), and only the names that collide take a qualifier —
@@ -29,8 +35,11 @@ export type TabSubject = {
   repoPath: string;
   /** The review's authored tour-doc title, when it has one. */
   title: string | null;
-  /** The review's head endpoint — a branch name or a sha. */
+  /** The review's endpoints — a branch name or a sha each. Null on a repository session. */
+  base: string | null;
   head: string | null;
+  /** The pull request the review is of, or null. */
+  pr: PullRequest | null;
 };
 
 /** The folder above the repository, which is what tells two checkouts of one project apart:
@@ -44,6 +53,12 @@ function parentDirName(path: string): string {
 
 /** What one tab is called, ignoring its neighbours. */
 export function tabName(subject: TabSubject): string {
+  const name = contentName(subject);
+  return subject.pr === null ? name : `${pullRequestNumber(subject.pr)} ${name}`;
+}
+
+/** The name before any pull request number: the title, else the branch, else the folder. */
+function contentName(subject: TabSubject): string {
   const title = subject.title?.trim() ?? "";
   if (title !== "") {
     return title;
@@ -52,6 +67,19 @@ export function tabName(subject: TabSubject): string {
     return shortRef(subject.head);
   }
   return subject.repoName;
+}
+
+/** The second line of a tab's hover hint: what the name cannot say. For a review, what it is
+ * against — the pull request when there is one, else the project — and the range it covers;
+ * for a repository session, the path, the only thing that tells two checkouts of one project
+ * apart. A pull request replaces the project name rather than joining it: a Review Pull
+ * Request… checkout's folder is `widget-482`, which says the same thing worse. */
+export function tabHint(subject: TabSubject): string {
+  if (subject.base === null || subject.head === null) {
+    return subject.repoPath;
+  }
+  const against = subject.pr === null ? subject.repoName : pullRequestLabel(subject.pr);
+  return `${against} · ${shortRef(subject.base)} → ${shortRef(subject.head)}`;
 }
 
 /** The candidates a colliding name may be qualified by, in the order they are tried: the
