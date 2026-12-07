@@ -46,7 +46,8 @@ function commandsIn(text: string): string[] {
 
 /** What the rail says for a post refused because GitHub did not accept gh's sign-in. */
 const REFUSED_SIGN_IN = postStoppedMessage(
-  { failure: { code: "unauthorized" }, asked: 1, posted: 0, failed: 1, unreached: 0 },
+  { code: "unauthorized" },
+  { onGitHub: 0, notPosted: 1, neverTried: 0 },
   { kind: "gh", login: "octocat" },
 );
 

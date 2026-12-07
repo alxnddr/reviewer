@@ -61,13 +61,7 @@ describe("Check again, after a post GitHub refused gh's sign-in for", () => {
             reviewOrigin: ORIGIN,
             posting: {
               ...NO_POSTING,
-              stopped: {
-                failure: { code: "unauthorized" },
-                asked: 1,
-                posted: 0,
-                failed: 1,
-                unreached: 0,
-              },
+              stopped: { failure: { code: "unauthorized" }, ids: [COMMENT] },
               askedAs: { kind: "gh", login: "octocat" },
               outcomes: { [COMMENT]: { kind: "failed", failure: { code: "unauthorized" } } },
             },

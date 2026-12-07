@@ -3,7 +3,7 @@ import type { GitHubFailure, GitHubInboxFailure } from "../../../shared/github-i
 import type { GitHubPostFailure, GitHubTokenRefusal } from "../../../shared/github-posting";
 import { GH_REFRESH, GH_SIGN_IN } from "./gh-commands";
 import type { GitHubReader } from "./github-connection";
-import type { PostStop } from "./github-posting";
+import type { StopTally } from "./github-posting";
 
 // The sentences for what GitHub's API answered instead of a value, composed here from the codes
 // main sends (`shared/github-ipc.ts`) — the rule every failure in the app follows
@@ -23,7 +23,8 @@ import type { PostStop } from "./github-posting";
 //   - `githubPostFailureMessage`: why posting, or removing a draft, did not happen — and, for an
 //     answer that never arrived, that posting again cannot make a second copy. Said the same on
 //     a card, in a "not checked" line and in the rail, so it never claims what the post came to;
-//     `postStoppedMessage` adds that for the one line that knows, the rail's and the sheet's.
+//     `postStoppedMessage` adds where the comments stand for the one line that knows, the
+//     rail's and the sheet's.
 //   - `tokenRefusalMessage`: why a pasted token was not accepted. Never quotes the token.
 //
 // **Said for whoever asked.** Every function that can name a credential takes the `GitHubReader`
@@ -236,8 +237,10 @@ export function githubPostFailureMessage(failure: GitHubPostFailure, reader: Git
       return "Your pending review on GitHub holds more comments than Reviewer reads back, so it cannot tell what is already there. Submit it or remove some on GitHub, then post again.";
     case "bodyTooLong":
       return "This comment is longer than GitHub takes (65,536 characters, evidence included). Shorten it, or turn off copying evidence in Settings.";
+    // Not "this comment": the sentence is also the reason on the cards the batch never reached,
+    // after "The batch stopped before this comment".
     case "submittedMeanwhile":
-      return "Your pending review was submitted on GitHub while Reviewer was adding to it. This comment went out with it; Reviewer stopped there.";
+      return "Your pending review was submitted on GitHub while Reviewer was adding to it. The comment being added went out with it, and Reviewer stopped there.";
     case "timeout":
       return "GitHub did not answer in time. The comment may still have been posted; posting again will not post it twice.";
     case "network":
@@ -262,42 +265,56 @@ function ghSignInLost(what: string): string {
   return `${what} Run ${GH_SIGN_IN} in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`;
 }
 
-/** The line that says why the last post stopped (`PostingState.stopped`), on the rail's foot and
- * over the sheet, worded from how far it got, because a reader who clicked Post wants first to
- * know what went:
+/** The line that says why the last post stopped, on the rail's foot and over the sheet
+ * (`lib/github-posting.ts`'s `stoppedLine`), because a reader who clicked Post wants first to know
+ * where their comments stand. It says where they stand on GitHub now (`StopTally`), not what this
+ * post did, so it stays true whoever put a comment there: one already pending before the post,
+ * and one that went out with a review the reader submitted while the post was adding to it, are
+ * on GitHub, and the sheet lists them under On GitHub.
  *
- * - Nothing went, whether it stopped before the first write or at it: the reason alone, as a
- *   failure before the post began says it. For a sign-in gh lost the outcome is said outright,
- *   since the sign-in's own sentence leaves it open: "nothing was posted" for a batch, "the
- *   comment was not posted" for one comment's Post, where there was no batch to speak of.
- * - Some went: how many of how many, then what became of the others, then the reason. "The
- *   other one" rather than "the last one", because a comment GitHub's diff refused earlier in the
- *   batch is one of the others too; and those the post never tried are named as never tried, which
- *   is what their cards say.
- * - Every comment went (an answer lost, then found on GitHub): the reason alone.
- *
- * Every count is the post's own (`PostStop`), so the line cannot say less went than the cards and
- * the sheet's On GitHub group show. */
-export function postStoppedMessage(stop: PostStop, reader: GitHubReader): string {
-  const reason = githubPostFailureMessage(stop.failure, reader);
-  if (stop.posted === 0) {
-    if (stop.failure.code === "unauthorized" && reader.kind === "gh") {
-      const outcome = stop.asked === 1 ? "the comment was not posted" : "nothing was posted";
+ * - None of them is on GitHub: the reason alone, as a failure before the post began says it. For
+ *   a sign-in gh lost that is said outright, since the sign-in's own sentence leaves it open:
+ *   "nothing was posted" for a batch, "the comment was not posted" for one comment's Post.
+ * - All of them are: the reason alone, which then never claims one is missing.
+ * - Some are: how many of how many, then the others, then the reason. "The other one" rather
+ *   than "the last one", because a comment GitHub's diff refused earlier in the batch is one of
+ *   the others too; and those the post never tried are named as never tried, which is what their
+ *   cards and rows say. */
+export function postStoppedMessage(
+  failure: GitHubPostFailure,
+  tally: StopTally,
+  reader: GitHubReader,
+): string {
+  const reason = githubPostFailureMessage(failure, reader);
+  const { onGitHub, notPosted, neverTried } = tally;
+  const others = notPosted + neverTried;
+  if (onGitHub === 0) {
+    if (failure.code === "unauthorized" && reader.kind === "gh") {
+      const outcome = others === 1 ? "the comment was not posted" : "nothing was posted";
       return ghSignInLost(`gh's sign-in stopped working, so ${outcome}.`);
     }
     return reason;
   }
-  const others = stop.failed + stop.unreached;
   if (others === 0) {
     return reason;
   }
-  const went = `Posted ${stop.posted} of ${stop.posted + others} comments`;
-  if (stop.unreached === 0) {
-    const rest = others === 1 ? "The other one was not." : `The other ${others} were not.`;
-    return `${went}. ${rest} ${reason}`;
+  const on = `${onGitHub} of ${onGitHub + others} comments ${onGitHub === 1 ? "is" : "are"} on GitHub.`;
+  return `${on} ${theOthers(notPosted, neverTried)} ${reason}`;
+}
+
+/** What became of the comments a stopped post's line does not count as on GitHub: `notPosted`
+ * tried and not there, `neverTried` not reached. At least one of them is not zero. */
+function theOthers(notPosted: number, neverTried: number): string {
+  if (neverTried === 0) {
+    return notPosted === 1 ? "The other one is not." : `The other ${notPosted} are not.`;
   }
-  const untried = stop.unreached === 1 ? "1 was" : `${stop.unreached} were`;
-  return `${went}, then stopped, so ${untried} never tried. ${reason}`;
+  if (notPosted === 0) {
+    return neverTried === 1
+      ? "The other one was never tried."
+      : `The other ${neverTried} were never tried.`;
+  }
+  const not = `${notPosted} ${notPosted === 1 ? "is" : "are"} not`;
+  return `${not}, and ${neverTried} ${neverTried === 1 ? "was" : "were"} never tried.`;
 }
 
 /** Why a pasted token was not accepted. Names the kind or the scopes it found, never the token. */

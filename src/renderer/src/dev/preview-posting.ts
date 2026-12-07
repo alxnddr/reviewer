@@ -263,10 +263,7 @@ export function postingScene(name: string): PostingScene | undefined {
           // One card's Post, refused.
           stopped: {
             failure: { code: "unauthorized" },
-            asked: 1,
-            posted: 0,
-            failed: 1,
-            unreached: 0,
+            ids: first === undefined ? [] : [first.id],
           },
           askedAs: { kind: "gh", login: "sam" },
           outcomes:

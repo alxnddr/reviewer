@@ -11,7 +11,7 @@ import {
   tokenRefusalMessage,
 } from "./github-failure-message";
 import type { GitHubReader } from "./github-connection";
-import type { PostStop } from "./github-posting";
+import type { StopTally } from "./github-posting";
 
 // Every code has a sentence and a clause, and neither ever claims a pull request does not exist
 // — an unauthenticated call cannot tell that from a private repository.
@@ -247,74 +247,84 @@ describe("a failure said for whoever asked", () => {
 describe("the line for a post that stopped", () => {
   const SIGN_IN_LOST: GitHubPostFailure = { code: "unauthorized" };
   const WAY_OUT = "Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.";
-  /** A post of `asked` comments that `failure` stopped, with how far it got. */
-  const stop = (
-    asked: number,
-    posted: number,
-    failed: number,
-    unreached: number,
-    failure: GitHubPostFailure = SIGN_IN_LOST,
-  ): PostStop => ({ failure, asked, posted, failed, unreached });
+  /** Where the comments a stopped post was asked about stand. */
+  const tally = (onGitHub: number, notPosted: number, neverTried: number): StopTally => ({
+    onGitHub,
+    notPosted,
+    neverTried,
+  });
 
-  it("says nothing was posted when gh's sign-in stopped a batch before or at its first write", () => {
-    expect(postStoppedMessage(stop(3, 0, 3, 0), GH)).toBe(
+  it("says nothing was posted when gh's sign-in stopped a batch with none of it on GitHub", () => {
+    expect(postStoppedMessage(SIGN_IN_LOST, tally(0, 3, 0), GH)).toBe(
       `gh's sign-in stopped working, so nothing was posted. ${WAY_OUT}`,
     );
-    expect(postStoppedMessage(stop(3, 0, 1, 2), GH)).toBe(
+    expect(postStoppedMessage(SIGN_IN_LOST, tally(0, 1, 2), GH)).toBe(
       `gh's sign-in stopped working, so nothing was posted. ${WAY_OUT}`,
     );
   });
 
   it("says the comment was not posted when gh's sign-in refused one comment's Post", () => {
-    expect(postStoppedMessage(stop(1, 0, 1, 0), GH)).toBe(
+    expect(postStoppedMessage(SIGN_IN_LOST, tally(0, 1, 0), GH)).toBe(
       `gh's sign-in stopped working, so the comment was not posted. ${WAY_OUT}`,
     );
   });
 
-  it("says how many went and that the other was not when it stopped at the last write", () => {
-    expect(postStoppedMessage(stop(3, 2, 1, 0), GH)).toBe(
-      `Posted 2 of 3 comments. The other one was not. gh's sign-in stopped working. ${WAY_OUT}`,
+  it("says how many are on GitHub and that the others are not, when every one was tried", () => {
+    expect(postStoppedMessage(SIGN_IN_LOST, tally(2, 1, 0), GH)).toBe(
+      `2 of 3 comments are on GitHub. The other one is not. gh's sign-in stopped working. ${WAY_OUT}`,
     );
     // A comment GitHub's diff refused earlier is one of the others too.
-    expect(postStoppedMessage(stop(4, 2, 2, 0), GH)).toBe(
-      `Posted 2 of 4 comments. The other 2 were not. gh's sign-in stopped working. ${WAY_OUT}`,
+    expect(postStoppedMessage(SIGN_IN_LOST, tally(2, 2, 0), GH)).toBe(
+      `2 of 4 comments are on GitHub. The other 2 are not. gh's sign-in stopped working. ${WAY_OUT}`,
+    );
+    expect(postStoppedMessage(SIGN_IN_LOST, tally(1, 2, 0), GH)).toBe(
+      `1 of 3 comments is on GitHub. The other 2 are not. gh's sign-in stopped working. ${WAY_OUT}`,
     );
   });
 
-  it("says how many went and how many were never tried when it stopped partway", () => {
-    expect(postStoppedMessage(stop(3, 1, 1, 1), GH)).toBe(
-      `Posted 1 of 3 comments, then stopped, so 1 was never tried. gh's sign-in stopped working. ${WAY_OUT}`,
+  it("says how many were never tried when it stopped before some", () => {
+    expect(postStoppedMessage(SIGN_IN_LOST, tally(1, 0, 2), GH)).toBe(
+      `1 of 3 comments is on GitHub. The other 2 were never tried. gh's sign-in stopped working. ${WAY_OUT}`,
     );
-    expect(postStoppedMessage(stop(5, 2, 1, 2, { code: "network" }), TOKEN)).toBe(
-      `Posted 2 of 5 comments, then stopped, so 2 were never tried. ${githubPostFailureMessage({ code: "network" }, TOKEN)}`,
+    expect(postStoppedMessage(SIGN_IN_LOST, tally(2, 0, 1), GH)).toBe(
+      `2 of 3 comments are on GitHub. The other one was never tried. gh's sign-in stopped working. ${WAY_OUT}`,
+    );
+    expect(postStoppedMessage(SIGN_IN_LOST, tally(1, 1, 1), GH)).toBe(
+      `1 of 3 comments is on GitHub. 1 is not, and 1 was never tried. gh's sign-in stopped working. ${WAY_OUT}`,
+    );
+    expect(postStoppedMessage({ code: "network" }, tally(2, 2, 2), TOKEN)).toBe(
+      `2 of 6 comments are on GitHub. 2 are not, and 2 were never tried. ${githubPostFailureMessage({ code: "network" }, TOKEN)}`,
     );
   });
 
-  it("never says nothing was posted once something was", () => {
-    for (const [posted, failed, unreached] of [
+  it("never says nothing was posted once one of them is on GitHub", () => {
+    for (const [onGitHub, notPosted, neverTried] of [
       [1, 1, 0],
       [2, 1, 0],
       [1, 1, 1],
+      [1, 0, 1],
       [2, 0, 0],
     ] as const) {
-      const asked = posted + failed + unreached;
-      expect(postStoppedMessage(stop(asked, posted, failed, unreached), GH)).not.toContain(
-        "nothing was posted",
-      );
+      expect(
+        postStoppedMessage(SIGN_IN_LOST, tally(onGitHub, notPosted, neverTried), GH),
+      ).not.toContain("nothing was posted");
     }
   });
 
-  it("says the reason alone when every comment went, an answer lost and then found on GitHub", () => {
-    expect(postStoppedMessage(stop(2, 2, 0, 0, { code: "timeout" }), GH)).toBe(
+  it("says the reason alone when every one is on GitHub", () => {
+    expect(postStoppedMessage({ code: "timeout" }, tally(2, 0, 0), GH)).toBe(
       githubPostFailureMessage({ code: "timeout" }, GH),
+    );
+    expect(postStoppedMessage({ code: "submittedMeanwhile" }, tally(3, 0, 0), GH)).toBe(
+      githubPostFailureMessage({ code: "submittedMeanwhile" }, GH),
     );
   });
 
-  it("says any other failure that posted nothing in its own sentence", () => {
-    expect(postStoppedMessage(stop(3, 0, 3, 0), TOKEN)).toBe(
+  it("says any other failure that left none of them on GitHub in its own sentence", () => {
+    expect(postStoppedMessage(SIGN_IN_LOST, tally(0, 3, 0), TOKEN)).toBe(
       githubPostFailureMessage(SIGN_IN_LOST, TOKEN),
     );
-    expect(postStoppedMessage(stop(1, 0, 1, 0, { code: "network" }), GH)).toBe(
+    expect(postStoppedMessage({ code: "network" }, tally(0, 1, 0), GH)).toBe(
       githubPostFailureMessage({ code: "network" }, GH),
     );
   });

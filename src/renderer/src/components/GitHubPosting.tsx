@@ -48,7 +48,7 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 // the same.
 //
 // **What the foot says** is `PostingStatus`, the lines the sheet draws over its list too: a post
-// on its way, the failure that stopped one and how many went before it (`postStoppedMessage`),
+// on its way, the failure that stopped one and where its comments stand on GitHub (`stoppedLine`),
 // the states not checked against GitHub just now, and why there is no Post. After a refused
 // sign-in that is one sentence, not two (`blockedSaysMore`).
 //

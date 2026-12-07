@@ -36,7 +36,7 @@ import {
   readerFor,
   type GitHubReader,
 } from "@/lib/github-connection";
-import { githubPostFailureMessage, postStoppedMessage } from "@/lib/github-failure-message";
+import { githubPostFailureMessage } from "@/lib/github-failure-message";
 import { OUTSIDE_GITHUB_DIFF_HINT, OUTSIDE_GITHUB_DIFF_NOTE } from "@/lib/github-links";
 import {
   canPost,
@@ -46,6 +46,7 @@ import {
   postBatchLabel,
   postSheet,
   rowsIn,
+  stoppedLine,
   unverifiedReason,
   type ConversationsOnGitHub,
   type PostingState,
@@ -224,6 +225,7 @@ export function PostingStatus({
   const { posting, pr, reader } = view;
   // A failure is worded for who it was asked as: a refused sign-in makes another reader since.
   const asked = posting.askedAs ?? reader;
+  const stopped = stoppedLine(posting, asked);
   const unverified = unverifiedReason(posting);
   const blocked = blockedReason(view);
   const link = onBeforeSettings === undefined ? {} : { onBeforeOpen: onBeforeSettings };
@@ -232,9 +234,9 @@ export function PostingStatus({
       {posting.busy ? (
         <span className={lineClassName}>Posting to {pullRequestLabel(pr)}…</span>
       ) : (
-        posting.stopped !== null && (
+        stopped !== null && (
           <span className={cn(lineClassName, "text-warning")}>
-            <WithSettingsLink text={postStoppedMessage(posting.stopped, asked)} {...link} />
+            <WithSettingsLink text={stopped} {...link} />
           </span>
         )
       )}

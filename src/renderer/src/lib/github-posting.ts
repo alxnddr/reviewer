@@ -16,7 +16,7 @@ import { hasPostable } from "../../../shared/postable-comment";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { Comment } from "../../../shared/review";
 import type { GitHubReader } from "./github-connection";
-import { githubPostFailureMessage } from "./github-failure-message";
+import { githubPostFailureMessage, postStoppedMessage } from "./github-failure-message";
 import { outsideGitHubDiff, type GitHubCheckState } from "./github-links";
 import { overlappingThreads, type OverlapInput, type OverlapThread } from "./pull-request-activity";
 
@@ -77,23 +77,59 @@ export const NO_POSTING: PostingState = {
   askedAs: null,
 };
 
-/** A post that stopped: what stopped it, and how far it got, counted off the post's own outcomes
- * (`afterPost`). The line on the rail's foot and over the sheet words it (`postStoppedMessage`),
- * and the counts are what keep that line true beside the cards and the sheet's On GitHub group: a
- * flag for "stopped partway" once read a batch that failed on its last write, after two had gone,
- * as one that posted nothing. A post refused before any comment was tried counts every comment it
- * was asked to post as `failed`, as their cards do. */
-export type PostStop = {
-  failure: GitHubPostFailure;
-  /** How many comments the post was asked to post: one for a card's or a row's Post. */
-  asked: number;
-  /** How many it put on GitHub before it stopped. */
-  posted: number;
-  /** How many it tried and did not put there, the one it stopped at among them. */
-  failed: number;
-  /** How many it never tried, because it stopped before them (their cards say `skipped`). */
-  unreached: number;
-};
+/** A post that stopped: what stopped it, and the comments it was asked to post (one for a card's
+ * or a row's Post). How far it got is not kept here: the line on the rail's foot and over the
+ * sheet (`stoppedLine`) counts it, each time it is drawn, off the same posted state the sheet's
+ * groups and the cards' marks are drawn from (`stopTally`). */
+export type PostStop = { failure: GitHubPostFailure; ids: readonly string[] };
+
+/** Where the comments a stopped post was asked about stand now: on GitHub, pending or submitted,
+ * whoever put them there; not on GitHub after the post tried them; and never tried, because it
+ * stopped before them.
+ *
+ * **Read off the posted state, never counted from the outcomes' kinds.** Two fixes counted kinds
+ * and each was wrong beside the sheet in a case the other got right, because a kind does not say
+ * whether GitHub holds the comment: main answers `failed` (`submittedMeanwhile`) for a thread
+ * GitHub added to a review the reader had just submitted, `failed` (`alreadySubmitted`) for one
+ * that went out with an earlier review, `alreadyPending` for one that was there before this post,
+ * and `posted` for one whose answer was lost and then found on read-back. The posted state holds
+ * each of them, and `postSheet` draws its On GitHub group from it, so a line counted from it
+ * cannot disagree with that group. Only "never tried" is read off an outcome: it is what the
+ * card and the sheet's row of such a comment say (`cardNoteText`). */
+export type StopTally = { onGitHub: number; notPosted: number; neverTried: number };
+
+export function stopTally(posting: PostingState, ids: readonly string[]): StopTally {
+  const off = ids.filter((id) => postedStateOf(posting, id) === null);
+  const untried = off.filter((id) => neverTried(posting.outcomes[id])).length;
+  return {
+    onGitHub: ids.length - off.length,
+    notPosted: off.length - untried,
+    neverTried: untried,
+  };
+}
+
+/** Whether a comment's last outcome says the post stopped before trying it. A closed switch, so a
+ * new outcome kind is a compile error here until it is sorted. */
+function neverTried(outcome: GitHubPostOutcome | undefined): boolean {
+  switch (outcome?.kind) {
+    case "skipped":
+      return true;
+    case "posted":
+    case "alreadyPending":
+    case "failed":
+    case undefined:
+      return false;
+  }
+}
+
+/** The line that says why the last post stopped, worded for whoever it was asked as, or null
+ * when none did. */
+export function stoppedLine(posting: PostingState, reader: GitHubReader): string | null {
+  const stop = posting.stopped;
+  return stop === null
+    ? null
+    : postStoppedMessage(stop.failure, stopTally(posting, stop.ids), reader);
+}
 
 /** Whether the reader holds a token that covers `owner` — one for that owner (GitHub's names
  * are case-insensitive), or a classic `public_repo` one, which covers every owner. */
@@ -401,11 +437,10 @@ export function postRequestComments(
  *
  * - every comment's outcome recorded for its card, and the posted states replaced by main's;
  * - `headMoved` held for the reader to answer, nothing else changed;
- * - any other failure that stopped the post before a comment was tried, kept for the rail with
- *   nothing posted, and noted on each card asked;
- * - a post that stopped partway keeps what stopped it and how many of its comments went, failed
- *   and were never reached, for the rail; the ones it did not reach carry `skipped` for their
- *   cards. */
+ * - any other failure that stopped the post before a comment was tried, kept for the rail, and
+ *   noted on each card asked; the posted states stay as they were, since main wrote nothing;
+ * - a post that stopped partway keeps what stopped it and the comments it was asked about, for
+ *   the rail (`stoppedLine`); the ones it did not reach carry `skipped` for their cards. */
 export function afterPost(
   posting: PostingState,
   ids: readonly string[],
@@ -423,13 +458,7 @@ export function afterPost(
     return {
       ...settled,
       outcomes,
-      stopped: {
-        failure: response.failure,
-        asked: ids.length,
-        posted: 0,
-        failed: ids.length,
-        unreached: 0,
-      },
+      stopped: { failure: response.failure, ids },
       headMoved: null,
     };
   }
@@ -438,26 +467,8 @@ export function afterPost(
     ...settled,
     posted: state,
     outcomes: { ...posting.outcomes, ...outcomes },
-    stopped: stoppedBy === null ? null : postStop(stoppedBy, ids, outcomes),
+    stopped: stoppedBy === null ? null : { failure: stoppedBy, ids },
     headMoved: null,
-  };
-}
-
-/** How far a post that `failure` stopped got, by what main says became of each comment asked. */
-function postStop(
-  failure: GitHubPostFailure,
-  ids: readonly string[],
-  outcomes: Readonly<Record<string, GitHubPostOutcome>>,
-): PostStop {
-  const kinds = ids.map((id) => outcomes[id]?.kind);
-  const count = (kind: GitHubPostOutcome["kind"]): number =>
-    kinds.filter((seen) => seen === kind).length;
-  return {
-    failure,
-    asked: ids.length,
-    posted: count("posted"),
-    failed: count("failed"),
-    unreached: count("skipped"),
   };
 }
 
