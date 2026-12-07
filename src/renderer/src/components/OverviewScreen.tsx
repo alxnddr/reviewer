@@ -24,6 +24,8 @@ import { OverviewLayerSection, layerSectionDomId } from "@/components/OverviewLa
 import { Markdown } from "@/components/Markdown";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
 import { PullRequestMovedLine } from "@/components/PullRequestMovedLine";
+import { PullRequestActivity } from "@/components/PullRequestActivity";
+import { activityView, readerLogin } from "@/lib/pull-request-activity";
 import { readerFor } from "@/lib/github-connection";
 import { identityFacts } from "@/lib/pull-request-facts";
 import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
@@ -202,12 +204,14 @@ export function OverviewScreen(): ReactElement | null {
     const posting = selectActiveSlice(state)?.posting;
     return posting === undefined || unverifiedReason(posting) === null;
   });
-  // What GitHub says of that pull request, and who it was asked as — for the block's second line.
-  const prFacts = usePullRequestFacts(pr);
+  // What GitHub says of that pull request, and who it was asked as — for the block's second line,
+  // and, while someone is signed in to ask as, what is happening on it (`PullRequestActivity`).
+  const githubStatus = useGitHubStore((state) => state.status);
+  const canAskActivity = pr !== null && readerFor(githubStatus, pr.owner).kind !== "anonymous";
+  const prFacts = usePullRequestFacts(pr, canAskActivity);
   const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
   // Whether GitHub's head moved past the reviewed commit, and what the line offers about it.
   const { moved, worktree } = usePullRequestMoved(pr, reviewedHead, repoPath);
-  const githubStatus = useGitHubStore((state) => state.status);
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const setLayerRead = useReviewStore((state) => state.setLayerRead);
   const openLayerFile = useReviewStore((state) => state.openLayerFile);
@@ -289,23 +293,37 @@ export function OverviewScreen(): ReactElement | null {
             permanently half-covered by the control that took them there. */}
         <div className="mx-auto max-w-3xl px-6 pt-10 pb-28 select-text">
           {pr !== null && (
-            <PullRequestIdentity
-              pr={pr}
-              facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus, pr.owner), pr)}
-              pending={{ count: pendingDrafts, checked: pendingChecked }}
-              moved={
-                moved !== null &&
-                reviewedHead !== null && (
-                  <PullRequestMovedLine
-                    pr={pr}
-                    moved={moved}
-                    worktree={worktree}
-                    reviewedHead={reviewedHead}
-                    base={prFacts?.info.phase === "loaded" ? prFacts.info.value.base : null}
-                  />
-                )
-              }
-            />
+            <div className="mb-6 flex flex-col gap-1">
+              <PullRequestIdentity
+                pr={pr}
+                facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus, pr.owner), pr)}
+                pending={{ count: pendingDrafts, checked: pendingChecked }}
+                moved={
+                  moved !== null &&
+                  reviewedHead !== null && (
+                    <PullRequestMovedLine
+                      pr={pr}
+                      moved={moved}
+                      worktree={worktree}
+                      reviewedHead={reviewedHead}
+                      base={prFacts?.info.phase === "loaded" ? prFacts.info.value.base : null}
+                    />
+                  )
+                }
+              />
+              <PullRequestActivity
+                pr={pr}
+                view={activityView(prFacts?.activity ?? null, canAskActivity)}
+                reviewedHead={reviewedHead}
+                comments={comments}
+                me={readerLogin(githubStatus, pr.owner)}
+                description={
+                  prFacts?.info.phase === "loaded"
+                    ? { body: prFacts.info.value.body, author: prFacts.info.value.author }
+                    : null
+                }
+              />
+            </div>
           )}
           {/* The title, and the author's verdict on the same line — the one thing on this
               page the app did not measure, so it sits with the one other thing the author

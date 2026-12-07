@@ -8,7 +8,7 @@ import { filesByAnchorPath, type PatchFile } from "../../../shared/diff/patch";
 import { githubUncheckedReason } from "./github-failure-message";
 import type { ReviewDrift } from "./review-drift";
 
-// Every github.com address the window builds — the pull request's Files view, a file or a
+// Every github.com address the window builds — the pull request's Files view and Checks tab, a file or a
 // comment's lines in it, and what a reference in the review's prose points at — and which diff on
 // this machine may speak for the reviewed commit when a comment's text and its link are built.
 // No component spells a GitHub URL itself; it asks here (or `shared/pull-request.ts`'s
@@ -392,4 +392,13 @@ function movedBecause(known: "github" | "prRef" | "branch"): string {
 export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The pull request's Checks tab, where a check with no page of its own on github.com (a commit
+ * status) is listed. A value-returning switch on the host, like `githubFilesPageUrl`. */
+export function githubChecksPageUrl(pr: PullRequest): string {
+  switch (pr.host) {
+    case "github.com":
+      return `${pullRequestUrl(pr)}/checks`;
+  }
 }

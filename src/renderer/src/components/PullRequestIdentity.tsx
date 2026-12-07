@@ -78,7 +78,7 @@ export function PullRequestIdentity({
   const title = facts.kind === "loaded" ? facts.info.title : null;
   const heading = title === null ? name : `${name} · ${title}`;
   return (
-    <section aria-label={`Pull request ${name}`} className="mb-6 flex flex-col gap-1">
+    <section aria-label={`Pull request ${name}`} className="flex flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2 text-sm text-foreground">
         <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
         <TooltipHint content={heading} whenTruncated side="bottom" align="start">
