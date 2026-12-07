@@ -144,10 +144,14 @@ describe("readerFor", () => {
 
 describe("inboxWho", () => {
   it("is the reader through gh, else the typed username, else nobody", () => {
-    expect(inboxWho(githubStatus({ gh: READY }), "octocat")).toBe("@me");
-    expect(inboxWho(githubStatus(), "octocat")).toBe("octocat");
-    expect(inboxWho(null, "octocat")).toBe("octocat");
-    expect(inboxWho(githubStatus(), null)).toBeNull();
+    expect(inboxWho(githubStatus({ gh: READY }), "octocat")).toEqual({ kind: "ask", who: "@me" });
+    expect(inboxWho(githubStatus(), "octocat")).toEqual({ kind: "ask", who: "octocat" });
+    expect(inboxWho(null, "octocat")).toEqual({ kind: "ask", who: "octocat" });
+    expect(inboxWho(githubStatus(), null)).toEqual({ kind: "nobody" });
+  });
+
+  it("is not known yet while main is still finding gh and no username is typed", () => {
+    expect(inboxWho(null, null)).toEqual({ kind: "detecting" });
   });
 });
 

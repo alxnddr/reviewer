@@ -158,11 +158,22 @@ export function readerFor(status: GitHubStatus | null, owner: string): GitHubRea
   return tokenCovers(status, owner) ? { kind: "token" } : { kind: "anonymous" };
 }
 
-/** Whom the inbox lists: `@me` while the reader's `gh` is signed in (main asks as them), else the
- * username typed into Settings, else nobody — and then the inbox is a line saying how to name
- * someone, never an empty list that would claim nothing is waiting. */
-export function inboxWho(status: GitHubStatus | null, typedLogin: string | null): string | null {
-  return status?.gh.kind === "ready" ? "@me" : typedLogin;
+/** Whom the inbox lists (`inboxWho`): someone to ask about; nobody, and then the inbox is a line
+ * saying how to name someone, never an empty list that would claim nothing is waiting; or not
+ * known yet, while main is still finding the reader's `gh` with no username typed to fall back on
+ * — when telling the reader to connect `gh` would be false for one whose `gh` is signed in. */
+export type InboxAsk = { kind: "ask"; who: string } | { kind: "nobody" } | { kind: "detecting" };
+
+/** `@me` while the reader's `gh` is signed in (main asks as them), else the username typed into
+ * Settings, else nobody once main has said how it reaches GitHub. */
+export function inboxWho(status: GitHubStatus | null, typedLogin: string | null): InboxAsk {
+  if (status?.gh.kind === "ready") {
+    return { kind: "ask", who: "@me" };
+  }
+  if (typedLogin !== null) {
+    return { kind: "ask", who: typedLogin };
+  }
+  return status === null ? { kind: "detecting" } : { kind: "nobody" };
 }
 
 /** Said under the GitHub username row while it is not the one the inbox uses. */

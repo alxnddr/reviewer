@@ -523,7 +523,8 @@ function InboxSection(): ReactElement {
   const recents = useRecentReviewsStore((state) => state.reviews);
   const refreshRecents = useRecentReviewsStore((state) => state.refresh);
   const now = useCoarseNow();
-  const who = inboxWho(status, typed);
+  const ask = inboxWho(status, typed);
+  const who = ask.kind === "ask" ? ask.who : null;
 
   // Once per opening (the dialog's content mounts with it), and again when whom it asks about
   // changes while it is up — a username typed, `gh` signed in; the store skips a fresh list.
@@ -542,10 +543,16 @@ function InboxSection(): ReactElement {
       <section className="flex flex-col gap-2">
         <SectionTitle>Waiting on your review</SectionTitle>
         <p className="text-sm text-text-muted">
-          <WithSettingsLink
-            text={inboxFailureMessage({ code: "noLogin" }, "@me")}
-            onBeforeOpen={close}
-          />
+          {ask.kind === "detecting" ? (
+            // The line the list's own wait draws, so a reader whose gh turns out signed in sees
+            // one wait and then the list, never a false "Connect gh" in between.
+            "Asking GitHub…"
+          ) : (
+            <WithSettingsLink
+              text={inboxFailureMessage({ code: "noLogin" }, "@me")}
+              onBeforeOpen={close}
+            />
+          )}
         </p>
       </section>
     );
