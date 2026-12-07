@@ -10,6 +10,7 @@ import {
 import { ArrowRight } from "lucide-react";
 import type { Comment, ReviewLayer } from "../../../shared/review";
 import { countLabel } from "../../../shared/plural";
+import { pendingCount, unverifiedReason } from "@/lib/github-posting";
 import { buildOverview } from "@/lib/overview";
 import { reviewDrift } from "@/lib/review-drift";
 import { shortSha } from "@/lib/refs";
@@ -21,6 +22,7 @@ import { GLASS_PRIMARY } from "@/components/Glass";
 import { ReadRing } from "@/components/ReadRing";
 import { OverviewLayerSection, layerSectionDomId } from "@/components/OverviewLayerSection";
 import { Markdown } from "@/components/Markdown";
+import { PullRequestIdentity } from "@/components/PullRequestIdentity";
 import { VerdictChip } from "@/components/VerdictChip";
 import { cn } from "@/lib/utils";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
@@ -183,6 +185,17 @@ export function OverviewScreen(): ReactElement | null {
     (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
   );
   const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
+  // The pull request the review is of, and what the session last heard about the drafts the
+  // reader left on it — each a value, so the identity block repaints only when one changes.
+  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pendingDrafts = useReviewStore((state) => {
+    const posting = selectActiveSlice(state)?.posting;
+    return posting === undefined ? 0 : pendingCount(posting);
+  });
+  const pendingChecked = useReviewStore((state) => {
+    const posting = selectActiveSlice(state)?.posting;
+    return posting === undefined || unverifiedReason(posting) === null;
+  });
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const setLayerRead = useReviewStore((state) => state.setLayerRead);
   const openLayerFile = useReviewStore((state) => state.openLayerFile);
@@ -261,6 +274,13 @@ export function OverviewScreen(): ReactElement | null {
             has to be able to scroll clear of the pill, or the last thing a reader reaches is
             permanently half-covered by the control that took them there. */}
         <div className="mx-auto max-w-3xl px-6 pt-10 pb-28 select-text">
+          {pr !== null && (
+            <PullRequestIdentity
+              pr={pr}
+              facts={null}
+              pending={{ count: pendingDrafts, checked: pendingChecked }}
+            />
+          )}
           {/* The title, and the author's verdict on the same line — the one thing on this
               page the app did not measure, so it sits with the one other thing the author
               wrote at the top rather than among the counted facts below. Baseline-aligned and
@@ -311,6 +331,7 @@ export function OverviewScreen(): ReactElement | null {
             text={overview.body}
             links={{ paths: filePaths, onSelect: focusReference }}
             diagrams
+            github={pr}
             className="mt-5 space-y-3 text-base leading-relaxed text-foreground"
           />
 
@@ -342,6 +363,7 @@ export function OverviewScreen(): ReactElement | null {
                   onOpen={() => openLayer(chapter.layer.id)}
                   onOpenFile={(path) => openLayerFile(chapter.layer.id, path)}
                   onSelectReference={focusReference}
+                  github={pr}
                   onToggleRead={() =>
                     setLayerRead(chapter.layer.id, chapter.read.read < chapter.read.total)
                   }

@@ -2,6 +2,7 @@ import { useState, type ReactElement } from "react";
 import { AlertTriangle, MessageSquare } from "lucide-react";
 import { clamp } from "../../../shared/clamp";
 import { countLabel } from "../../../shared/plural";
+import type { PullRequest } from "../../../shared/pull-request";
 import { chapterCommentLabel, type OverviewChapter, type OverviewFileEntry } from "@/lib/overview";
 import type { ReadTally } from "@/lib/read-progress";
 import { cn } from "@/lib/utils";
@@ -235,6 +236,9 @@ type OverviewLayerSectionProps = {
    * — like the doc's own body chips. A prose link may name a file this layer does not
    * cover, which soloing would hide. */
   onSelectReference: ProseLinks["onSelect"];
+  /** The pull request the review is of, whose shorthand the prose links (`Markdown`'s
+   * `github`), or null. */
+  github: PullRequest | null;
   /** Open this layer focused on its first comment; absent when it holds none. */
   onOpenComments: (() => void) | null;
   /** Flip the whole chapter's files between read and unread — the doc's own copy of the
@@ -248,6 +252,7 @@ export function OverviewLayerSection({
   onOpen,
   onOpenFile,
   onSelectReference,
+  github,
   onOpenComments,
   onToggleRead,
 }: OverviewLayerSectionProps): ReactElement {
@@ -314,6 +319,7 @@ export function OverviewLayerSection({
           text={layer.description}
           links={{ paths: filePaths, onSelect: onSelectReference }}
           diagrams
+          github={github}
           className="mt-3 space-y-3 text-base leading-relaxed text-foreground"
         />
       )}
