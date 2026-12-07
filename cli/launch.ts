@@ -45,7 +45,7 @@ export type LaunchResult = { readonly ok: true } | { readonly ok: false; readonl
  * cold cases one code path the app already handles: a fresh instance either wins the single-
  * instance lock and reads the review off its own argv (cold), or loses it and hands its argv
  * to the primary through `second-instance`, which imports the review and focuses (running).
- * `--args` puts the path on the app's `process.argv`, where `reviewPathFromArgv` finds it —
+ * `--args` puts the path on the app's `process.argv`, where `reviewOpenFromArgv` finds it —
  * so this needs no `.reviewer.json` document-type declaration in the app's Info.plist, only
  * the argv handling that already exists. The path must be absolute: a `second-instance`
  * resolves a relative arg against the *new* instance's working directory, which an `open`

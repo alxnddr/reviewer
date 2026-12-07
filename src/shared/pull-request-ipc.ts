@@ -45,7 +45,7 @@ export type PullRequestBase = z.infer<typeof PullRequestBase>;
 export const PullRequestCheckout = z.object({ repo: RepoInfo, remote: RemoteName });
 // `repo` is the repository's main working tree — or, for a bare repository whose working trees
 // are all worktrees (the `repo.git` + worktrees layout), the bare directory itself, which is
-// where git's worktree commands run from (`main/pull-request/flow.ts`'s `resolveRepository`).
+// where git's worktree commands run from (`main/pull-request/worktrees.ts`'s `repositoryOf`).
 export type PullRequestCheckout = z.infer<typeof PullRequestCheckout>;
 
 /** The base branch the dialog suggests, and where the suggestion came from, so the dialog can

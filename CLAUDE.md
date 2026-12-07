@@ -466,7 +466,7 @@ Other renderer-wide rules:
   `x.lock` and `a..b` are repositories GitHub allows and ref components git refuses.
   `refs/rvw/placed/…` records what the flow last checked out, so a force-pushed PR doesn't make the
   worktree's old head read as the reader's own commits. Every operation on the PR's tree runs under
-  `UNTRUSTED_TREE_CONFIG` (`git/ops.ts`: no hooks, no fsmonitor, no submodule recursion), because
+  `UNTRUSTED_TREE_CONFIG` (`git/runner.ts`: no hooks, no fsmonitor, no submodule recursion), because
   it is someone else's code on the reader's machine. Writes are queued per repository, worktree and
   clone target (`queue.ts`; the keys and why are in `handlers.ts`). A worktree is moved or removed
   only when it holds no work, and only by the reader: cleanup is manual.

@@ -805,8 +805,9 @@ function unrestorable(snapshot) {
 }
 
 /** Make the window's copies land somewhere other than the system clipboard: a list in the page
- * that `copiedInWindow` reads. Every copy in the app goes through `navigator.clipboard.writeText`
- * (`PullRequestDialog.tsx`, `PullRequestMovedLine.tsx`, `CommentPostable.tsx`, `AgentPrompt.tsx`). */
+ * that `copiedText` reads. Every copy in the app goes through `navigator.clipboard.writeText`
+ * (`PullRequestDialog.tsx`, `PullRequestMovedLine.tsx`, `CommentPostable.tsx`, `AgentPrompt.tsx`,
+ * `GitHubConnection.tsx`, `DiffFileHeader.tsx`, `stores/review/curation.ts`). */
 async function recordCopiesInWindow(page) {
   await page.evaluate(() => {
     const copies = [];

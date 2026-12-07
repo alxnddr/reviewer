@@ -260,7 +260,7 @@ export type WithHeaders = {
 };
 
 /** A call as the exchange runs it: a `GitHubCall`, which is always a GET, or the one POST this
- * module makes — a GraphQL document from `graphql-documents.ts` to `/graphql` (`graphqlCall`).
+ * module makes — a GraphQL document from `graphql-documents.ts` to `/graphql` (`graphql`).
  * Not exported: nothing outside this file can build a request with a body. */
 type Request = GitHubCall & {
   graphql?: { document: GraphqlDocument; variables: Readonly<Record<string, unknown>> };

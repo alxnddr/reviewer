@@ -13,7 +13,7 @@ import { APP_BUNDLE_ID, launchReviewer, openArgsFor } from "./launch";
 describe("openArgsFor", () => {
   it("hands macOS the absolute path on the app's argv, addressed by bundle id", () => {
     // `-b <id>` finds the app wherever installed; `--args <abs path>` lands on the app's
-    // process.argv, where `reviewPathFromArgv` reads it — the argv path, not a document-type
+    // process.argv, where `reviewOpenFromArgv` reads it — the argv path, not a document-type
     // open, so no Info.plist association is required. `-n` makes running and cold one path.
     expect(openArgsFor("darwin", "/abs/change.reviewer.json")).toEqual([
       "-n",
