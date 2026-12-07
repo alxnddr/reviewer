@@ -307,11 +307,12 @@ function useOpenPullRequestOnGitHubCommand(): void {
   );
 }
 
-/** GitHub's facts about the active review's pull request, asked again when the window comes back
- * to the front — signed in, past `FOCUS_REFRESH_MS`, and for that one pull request only
- * (`lib/focus-refresh.ts` holds the rules). Everything is read at the focus rather than subscribed
- * to, so a tab switch or a new answer does not re-bind the listener. A new head is what moves the
- * overview's "moved" line, which asks its compare for the new pair itself. */
+/** GitHub's facts about the active review's pull request, and what is happening on it, asked
+ * again when the window comes back to the front — signed in, past `FOCUS_REFRESH_MS`, and for
+ * that one pull request only (`lib/focus-refresh.ts` holds the rules). Everything is read at the
+ * focus rather than subscribed to, so a tab switch or a new answer does not re-bind the listener.
+ * A new head is what moves the overview's "moved" line, which asks its compare for the new pair
+ * itself. */
 function useFocusRefresh(): void {
   useEffect(() => {
     const onFocus = (): void => {
@@ -319,10 +320,10 @@ function useFocusRefresh(): void {
       if (pr === null) {
         return;
       }
-      const facts = usePullRequestFactsStore.getState();
+      const store = usePullRequestFactsStore.getState();
       const reader = readerFor(useGitHubStore.getState().status, pr.owner);
-      if (shouldRefreshOnFocus(facts.facts[factsKey(pr)]?.info ?? null, reader, Date.now())) {
-        void facts.refresh(pr);
+      if (shouldRefreshOnFocus(store.facts[factsKey(pr)] ?? null, reader, Date.now())) {
+        void store.refresh(pr);
       }
     };
     window.addEventListener("focus", onFocus);
