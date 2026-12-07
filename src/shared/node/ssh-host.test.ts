@@ -35,7 +35,7 @@ describe("hostnameIn", () => {
 });
 
 describe("createSshHostResolver", () => {
-  it("asks each alias once, keeps failures, and leaves unanswered aliases out", async () => {
+  it("asks each alias once, as written, keeps failures, and leaves unanswered aliases out", async () => {
     const asked: (readonly string[])[] = [];
     const run: SshRun = (argv) => {
       asked.push(argv);
@@ -48,9 +48,12 @@ describe("createSshHostResolver", () => {
     expect(await resolve(["github.com-work", "broken", "-bad"])).toEqual(
       new Map([["github.com-work", "github.com"]]),
     );
+    // `GitHub.com-Work` is asked about as written, and ssh's case-sensitive `Host` match has no
+    // block for it here; `github.com-work` is a different question.
     expect(asked).toEqual([
-      ["-G", "--", "github.com-work"],
+      ["-G", "--", "GitHub.com-Work"],
       ["-G", "--", "broken"],
+      ["-G", "--", "github.com-work"],
     ]);
   });
 });

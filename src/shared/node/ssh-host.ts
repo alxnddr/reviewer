@@ -35,7 +35,8 @@ const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9.-]*$/u;
 const SSH_TIMEOUT_MS = 5_000;
 const SSH_MAX_OUTPUT_BYTES = 256 * 1024;
 
-/** Written host (lowercased) to the host ssh would connect to (lowercased). */
+/** Host as the remote writes it (ssh matches `Host` patterns case-sensitively, so its case is
+ * kept) to the host ssh would connect to (lowercased). */
 export type SshHosts = ReadonlyMap<string, string>;
 
 /** ssh's answer for one argv: its stdout, or null when it could not answer. */
@@ -100,7 +101,7 @@ export function createSshHostResolver(
   };
   return async (aliases) => {
     const hosts = new Map<string, string>();
-    for (const alias of new Set(aliases.map((name) => name.toLowerCase()))) {
+    for (const alias of new Set(aliases)) {
       const host = await ask(alias);
       if (host !== null) {
         hosts.set(alias, host);
@@ -114,7 +115,7 @@ export function createSshHostResolver(
  * which asks about one alias, once, per run. */
 export function resolveSshHostsSync(env: NodeJS.ProcessEnv, aliases: readonly string[]): SshHosts {
   const hosts = new Map<string, string>();
-  for (const alias of new Set(aliases.map((name) => name.toLowerCase()))) {
+  for (const alias of new Set(aliases)) {
     const argv = sshConfigArgv(alias);
     if (argv === null) {
       continue;

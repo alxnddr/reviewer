@@ -294,8 +294,10 @@ function githubPullRequest(
  * scp-like `[user@]host:path` form is ssh too, and has no scheme at all. */
 const SSH_SCHEMES = new Set(["ssh", "git+ssh", "ssh+git"]);
 
-/** A remote URL cut into what the parse needs: the host as written, lowercased; the path; and
- * whether git reaches it through ssh, whose own configuration may rename the host. */
+/** A remote URL cut into what the parse needs: the host exactly as written; the path; and
+ * whether git reaches it through ssh, whose own configuration may rename the host. The host keeps
+ * its case because ssh matches `Host` patterns case-sensitively: `GitHub-Work` and `github-work`
+ * can be two blocks, and git hands ssh the one the URL spells. */
 type RemoteParts = { host: string; path: string; ssh: boolean };
 
 function remoteParts(remote: string): RemoteParts | null {
@@ -303,19 +305,17 @@ function remoteParts(remote: string): RemoteParts | null {
   const url = URL_FORM.exec(value)?.groups;
   if (url !== undefined) {
     return {
-      host: (url["host"] ?? "").toLowerCase(),
+      host: url["host"] ?? "",
       path: url["path"] ?? "",
       ssh: SSH_SCHEMES.has((url["scheme"] ?? "").toLowerCase()),
     };
   }
   // A `scheme://` the URL form refused (`file:///srv/x.git`, no host) is not scp-like either.
   const scp = value.includes("://") ? undefined : SCP_FORM.exec(value)?.groups;
-  return scp === undefined
-    ? null
-    : { host: (scp["host"] ?? "").toLowerCase(), path: scp["path"] ?? "", ssh: true };
+  return scp === undefined ? null : { host: scp["host"] ?? "", path: scp["path"] ?? "", ssh: true };
 }
 
-/** The host an ssh remote names, as written and lowercased, when it is not one of GitHub's own
+/** The host an ssh remote names, exactly as written, when it is not one of GitHub's own
  * spellings — the one case where ssh's configuration, not the URL, says which machine git talks
  * to. `git@github.com-work:o/r.git` is the common shape: a `Host github.com-work` block in
  * `~/.ssh/config` with `HostName github.com` and a second key, so one machine can push as two
@@ -325,7 +325,9 @@ function remoteParts(remote: string): RemoteParts | null {
  * GitHub, so nothing is resolved that does not need to be. */
 export function sshAliasOf(remote: string): string | null {
   const parts = remoteParts(remote);
-  return parts !== null && parts.ssh && !GITHUB_REMOTE_HOSTS.has(parts.host) ? parts.host : null;
+  return parts !== null && parts.ssh && !GITHUB_REMOTE_HOSTS.has(parts.host.toLowerCase())
+    ? parts.host
+    : null;
 }
 
 /** `owner/repo` from a git remote URL, in every spelling git accepts for github.com:
@@ -335,8 +337,8 @@ export function sshAliasOf(remote: string): string | null {
  * - `git@github.com:o/r.git` (scp-like), with or without `.git` and a trailing slash;
  * - `ssh://git@github.com/o/r`, `ssh://git@ssh.github.com:443/o/r.git`, `git://github.com/o/r`;
  * - an ssh remote whose host is an alias ssh maps to github.com (`sshAliasOf`), when `hosts`
- *   — written host to the host ssh would connect to, as `shared/node/ssh-host.ts` read it —
- *   says so. Only an ssh remote is looked up: an https URL's host is the host.
+ *   — the host as the URL writes it, case and all, to the host ssh would connect to, as
+ *   `shared/node/ssh-host.ts` read it — says so. Only an ssh remote is looked up: an https URL's host is the host.
  *
  * A remote on any other host — GitLab, a company server, a local path — is `notGitHub`; a
  * github.com remote whose path is not exactly `owner/repo` is `unparseable`. The URL git

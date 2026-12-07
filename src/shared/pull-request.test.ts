@@ -200,9 +200,10 @@ describe("ssh host aliases", () => {
   const WIDGETS = { ok: true, repo: { owner: "acme", repo: "widgets" } };
   const WORK = new Map([["github.com-work", "github.com"]]);
 
-  it("names the host of an ssh remote that is not one of GitHub's own, lowercased", () => {
+  it("names the host of an ssh remote that is not one of GitHub's own, exactly as written", () => {
     expect(sshAliasOf("git@github.com-work:acme/widgets.git")).toBe("github.com-work");
-    expect(sshAliasOf("GitHub.com-Work:acme/widgets")).toBe("github.com-work");
+    // ssh matches `Host` patterns case-sensitively, so the alias is asked about as git hands it.
+    expect(sshAliasOf("GitHub.com-Work:acme/widgets")).toBe("GitHub.com-Work");
     expect(sshAliasOf("ssh://git@work-gh:2222/acme/widgets.git")).toBe("work-gh");
     expect(sshAliasOf("git+ssh://git@work-gh/acme/widgets.git")).toBe("work-gh");
   });
@@ -210,6 +211,7 @@ describe("ssh host aliases", () => {
   it("asks nothing of a remote that is not ssh, or already names GitHub", () => {
     for (const remote of [
       "git@github.com:acme/widgets.git",
+      "git@GitHub.com:acme/widgets.git",
       "ssh://git@ssh.github.com:443/acme/widgets.git",
       "https://github.com-work/acme/widgets.git",
       "git://github.com-work/acme/widgets.git",
@@ -223,7 +225,12 @@ describe("ssh host aliases", () => {
 
   it("reads an aliased ssh remote as GitHub when ssh says it connects there", () => {
     expect(parseGitHubRemote("git@github.com-work:acme/widgets.git", WORK)).toEqual(WIDGETS);
-    expect(parseGitHubRemote("ssh://git@GitHub.com-Work/acme/widgets", WORK)).toEqual(WIDGETS);
+    expect(
+      parseGitHubRemote(
+        "ssh://git@GitHub.com-Work/acme/widgets",
+        new Map([["GitHub.com-Work", "github.com"]]),
+      ),
+    ).toEqual(WIDGETS);
     expect(
       parseGitHubRemote(
         "git@github.com-work:acme/widgets.git",
@@ -234,6 +241,12 @@ describe("ssh host aliases", () => {
 
   it("keeps an alias foreign without an answer, with another answer, and for https", () => {
     expect(parseGitHubRemote("git@github.com-work:acme/widgets.git")).toEqual({
+      ok: false,
+      reason: "notGitHub",
+    });
+    // ssh's answer for `github.com-work` is not an answer for `GitHub.com-Work`, which ssh would
+    // match against its `Host` lines as written.
+    expect(parseGitHubRemote("ssh://git@GitHub.com-Work/acme/widgets", WORK)).toEqual({
       ok: false,
       reason: "notGitHub",
     });
