@@ -39,7 +39,9 @@ export function GitHubConnection(): ReactElement {
       className="flex flex-col gap-2 border-b border-border py-3"
     >
       <span className="text-base font-medium text-foreground">GitHub connection</span>
+      {/* The id is how `scripts/app-drive.mjs` reads the sentence in the built app. */}
       <p
+        id="github-connection-sentence"
         role="status"
         className={cn(
           "max-w-prose text-sm leading-snug",

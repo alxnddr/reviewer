@@ -29,14 +29,18 @@ import { _electron } from "playwright";
 // cannot run says why in its JSON; `passed` is true only for checks it saw pass. Exit 0 when every
 // scenario passed, 1 when one did not, 2 when the driver itself could not start.
 //
-//   no-gh       no gh anywhere and `ghPath` empty: what Settings ▸ GitHub says, and what
-//               `github:status` answers (`gh: missing`).
+//   no-gh       no gh anywhere and `ghPath` empty: what Settings ▸ GitHub's connection sentence
+//               says (read by its id; missing fails), and what `github:status` answers
+//               (`gh: missing`).
 //   gh-ready    `ghPath` names a stand-in gh signed in as `octocat`: the status reads ready with
-//               that login, and Review Pull Request…'s inbox lists the rows gh served, one of
-//               them in a private repository.
+//               that login, the connection sentence names it, and Review Pull Request…'s inbox
+//               lists the rows gh served, one of them in a private repository.
 //   pr-session  a review emitted by the real CLI with `--pr acme/widget#42`, opened the way
-//               `rvw open` opens one (on the app's argv): the overview, the tab, the rail's bar,
-//               File ▸ Open Pull Request on GitHub enabled, and the URL `g` asks the OS to open.
+//               `rvw open` opens one (on the app's argv): the overview, its line saying the pull
+//               request's head moved two commits past the reviewed one (the stand-in serves the
+//               pull request and the compare), the CLI notice — when this machine has one up —
+//               not overlapping the identity line, the tab, the rail's bar, File ▸ Open Pull
+//               Request on GitHub enabled, and the URL `g` asks the OS to open.
 //   ssh-alias   a checkout whose origin is `git@github.com-alxnddr:alxnddr/reviewer.git`: the
 //               app's locate for `alxnddr/reviewer#1` finds it, by asking `/usr/bin/ssh -G` what
 //               the alias stands for (ssh reads its config and connects to nothing).
@@ -311,6 +315,39 @@ function makeStandIn(dir, table) {
   };
 }
 
+/** GitHub's head in the pr-session scenario: a commit past the one the review read. */
+const MOVED_HEAD = "e".repeat(40);
+
+/** A stand-in answer of JSON with GitHub's content type. */
+function jsonAnswer(body) {
+  return {
+    status: 200,
+    headers: { "content-type": "application/json; charset=utf-8" },
+    body: JSON.stringify(body),
+  };
+}
+
+/** `GET /repos/acme/widget/pulls/42`, trimmed to what main reads: open, by mira, from `feature`
+ * into `main`, its head at `MOVED_HEAD`. */
+function pullRequestJson(baseSha) {
+  return {
+    number: PR.number,
+    state: "open",
+    title: "Retry the widget fetch",
+    user: { login: "mira" },
+    draft: false,
+    merged: false,
+    merged_at: null,
+    closed_at: null,
+    body: "",
+    additions: 12,
+    deletions: 1,
+    changed_files: 2,
+    head: { label: `${PR.owner}:feature`, ref: "feature", sha: MOVED_HEAD },
+    base: { label: `${PR.owner}:main`, ref: "main", sha: baseSha },
+  };
+}
+
 function signedInTable(api) {
   return {
     version: STAND_IN_VERSION,
@@ -498,30 +535,35 @@ function clickMenu(app, path) {
 
 // --- scenarios -------------------------------------------------------------------------------
 
-/** The gh rows of the settings catalog at this commit: lines in the GitHub tab that mention gh
- * but are not one of these are read as the connection sentence. */
-const CATALOG_GH_LINES = new Set([
-  "Use the GitHub CLI",
-  "When gh is installed and signed in, Reviewer asks it to make GitHub requests as you, so you don't need to paste a token. Reviewer never reads gh's token.",
-  "GitHub CLI location",
-  "Leave empty to use the gh your terminal finds.",
-]);
+/** The id Settings ▸ GitHub gives its connection sentence (`GitHubConnection.tsx`). */
+const CONNECTION_SENTENCE_ID = "github-connection-sentence";
 
-/** Settings ▸ GitHub, opened through the app menu: the panel's text, and the line that reads as
- * gh's connection, or null when no such line is drawn. */
+/** What the connection sentence says while main has not yet said how it reaches GitHub. */
+const CONNECTION_PENDING = "Finding out how Reviewer reaches GitHub…";
+
+/** Settings ▸ GitHub, opened through the app menu: the panel's text, and the connection sentence
+ * once main has answered, or null when no sentence is drawn. Read by id with `getElementById` —
+ * never `querySelector("#" + id)`, the rule the app holds itself to. */
 async function readGitHubSettings(run) {
   const opened = await clickMenu(run.app, ["Reviewer", "Settings…"]);
   run.observe("settingsOpenedFromMenu", opened);
   await run.page.getByRole("tab", { name: "GitHub" }).click();
   const panel = run.page.getByRole("tabpanel");
   await panel.waitFor();
+  const sentence = await until(() =>
+    run.page.evaluate(
+      ([id, pending]) => {
+        const text = document.getElementById(id)?.textContent?.trim() ?? null;
+        return text === pending ? null : text;
+      },
+      [CONNECTION_SENTENCE_ID, CONNECTION_PENDING],
+    ),
+  );
   const text = await panel.innerText();
   const lines = text
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "");
-  const ghLines = lines.filter((line) => /\bgh\b|GitHub CLI/u.test(line));
-  const sentence = ghLines.find((line) => !CATALOG_GH_LINES.has(line)) ?? null;
   run.observe("settingsGitHubText", lines);
   return sentence;
 }
@@ -539,7 +581,7 @@ const SCENARIOS = {
       run.check("github:status says gh is missing", status.gh.kind === "missing", status.gh);
       const sentence = await readGitHubSettings(run);
       run.observe("connectionSentence", sentence);
-      run.observe("connectionSentenceSource", sentence === null ? "bridge" : "ui");
+      run.check("Settings ▸ GitHub draws the connection sentence", sentence !== null, sentence);
       await run.shot("settings-github");
     },
   },
@@ -573,7 +615,11 @@ const SCENARIOS = {
       );
       const sentence = await readGitHubSettings(run);
       run.observe("connectionSentence", sentence);
-      run.observe("connectionSentenceSource", sentence === null ? "bridge" : "ui");
+      run.check(
+        `Settings ▸ GitHub names ${STAND_IN_LOGIN}`,
+        sentence?.includes(STAND_IN_LOGIN) === true,
+        sentence,
+      );
       await run.shot("settings-github");
       await run.page.keyboard.press("Escape");
 
@@ -604,7 +650,17 @@ const SCENARIOS = {
   },
 
   "pr-session": {
-    standIn: () => signedInTable({}),
+    // GitHub's head is past the commit the review read, two commits on: the overview's identity
+    // block says so. The session is the fixture repository, not a worktree Review Pull Request…
+    // made, so the line offers no fetch.
+    standIn: (fixtures) =>
+      signedInTable({
+        [`GET /repos/${PR.owner}/${PR.repo}/pulls/${PR.number}`]: [
+          jsonAnswer(pullRequestJson(fixtures.repo.base)),
+        ],
+        [`GET /repos/${PR.owner}/${PR.repo}/compare/${fixtures.repo.head}...${MOVED_HEAD}?per_page=1`]:
+          [jsonAnswer({ status: "ahead", ahead_by: 2, behind_by: 0, commits: [], files: [] })],
+      }),
     settings: (standIn) => ({ ghPath: standIn.path }),
     argv: (fixtures) => [fixtures.prArtifact],
     run: async (run) => {
@@ -620,6 +676,51 @@ const SCENARIOS = {
         "the overview names acme/widget #42",
         overviewName === "Pull request acme/widget #42",
         overviewName,
+      );
+      const movedText = await until(async () => {
+        const text = shown ? await identity.first().innerText() : "";
+        return text.includes("since this review") ? text : null;
+      });
+      run.observe("overviewIdentityMoved", movedText);
+      run.check(
+        "the identity block says mira pushed 2 commits since this review, and offers no fetch",
+        movedText?.includes("mira pushed 2 commits since this review.") === true &&
+          !movedText.includes("Fetch new commits"),
+        movedText,
+      );
+
+      // The CLI notice, when this machine has one up, takes its own height above the identity
+      // block's first line instead of lying over it.
+      const boxes = await run.page.evaluate(() => {
+        const box = (element) => {
+          if (element === null || element === undefined) {
+            return null;
+          }
+          const rect = element.getBoundingClientRect();
+          return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+        };
+        const section = [...document.querySelectorAll("section")].find((element) =>
+          element.getAttribute("aria-label")?.startsWith("Pull request "),
+        );
+        return {
+          notice: box(document.getElementById("cli-notice")),
+          identityLine: box(section?.firstElementChild),
+        };
+      });
+      run.observe("cliNoticeAndIdentityBoxes", boxes);
+      const overlaps =
+        boxes.notice !== null &&
+        boxes.identityLine !== null &&
+        boxes.notice.top < boxes.identityLine.bottom &&
+        boxes.identityLine.top < boxes.notice.bottom &&
+        boxes.notice.left < boxes.identityLine.right &&
+        boxes.identityLine.left < boxes.notice.right;
+      run.check(
+        boxes.notice === null
+          ? "no CLI notice is up, so nothing covers the identity line"
+          : "the CLI notice does not overlap the identity line",
+        boxes.identityLine !== null && !overlaps,
+        boxes,
       );
       await run.shot("overview");
 
@@ -726,7 +827,9 @@ async function runScenario(name, scenario, fixtures, outDir) {
   const log = [];
   const home = mkdtempSync(join(fixtures.scratch, `${name}-`));
   const standIn =
-    scenario.standIn === undefined ? null : makeStandIn(join(home, "gh"), scenario.standIn());
+    scenario.standIn === undefined
+      ? null
+      : makeStandIn(join(home, "gh"), scenario.standIn(fixtures));
   let app = null;
   try {
     const launched = await launch({
