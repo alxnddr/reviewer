@@ -13,7 +13,7 @@ import {
   type GhCall,
   type GhVersion,
 } from "./gh/call";
-import { ANONYMOUS, createGitHubClient } from "./client";
+import { ANONYMOUS, createGitHubClient, tokenAuth } from "./client";
 import { GRAPHQL, type GraphqlDocument } from "./graphql-documents";
 import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 
@@ -111,6 +111,7 @@ const GITHUB_DIR = join(ROOT, "src", "main", "github");
 const DOCUMENTS_FILE = join(GITHUB_DIR, "graphql-documents.ts");
 const CLIENT_FILE = join(GITHUB_DIR, "client.ts");
 const INDEX_FILE = join(ROOT, "src", "main", "index.ts");
+const NETWORK_GLOBALS_FILE = join(ROOT, "src", "main", "network-globals.ts");
 const CREDENTIALS_FILE = join(GITHUB_DIR, "credentials.ts");
 const GH_CALL_FILE = join(GITHUB_DIR, "gh", "call.ts");
 const GH_FILE = join(GITHUB_DIR, "gh", "gh.ts");
@@ -474,9 +475,14 @@ function forbiddenIn(text: string): string[] {
  * a request with a body, reach the network another way, or carry a GraphQL operation — and the
  * evasions of those rules a review found:
  *
- *   - `bearerAccess`: reading a token's `bearer` anywhere but `client.ts` (which sends it) and
- *     `credentials.ts` (which makes it). Every write to GitHub needs the token, so this one rule
- *     closes every other network primitive — `globalThis.fetch`, an aliased `net`, `https`.
+ *   - `bearerAccess`: reading a property, element or binding named `bearer` anywhere. A token
+ *     auth no longer has one — it carries an opaque handle that only `client.ts` can turn into
+ *     the token (`tokenAuth`, `SEALED`) — so this stays only to keep the old way from coming
+ *     back; what holds the token now is the handle, and the runtime walk in
+ *     `credentials.test.ts` that finds nothing on any value the vault or the connection hands out.
+ *   - `networkGlobal` / `globalObject`: `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource`
+ *     by any spelling, and the global object read at all — `network-globals.ts` deletes the four
+ *     before anything in main runs, and is the one file allowed to name the global object.
  *   - `launderedDocument`: a type assertion to `GraphqlDocument`, `never` or `any` anywhere under
  *     `src/main/github/` — how a concatenated or templated string, which no literal rule can read,
  *     would get past the document type — and any assertion at all inside a `.graphql(` call.
@@ -726,12 +732,9 @@ function requestShapesIn(text: string, file = "sample.ts"): string[] {
 /** The request-shape findings a file is allowed. */
 function allowedShapes(path: string): ReadonlySet<string> {
   if (path === CLIENT_FILE) {
-    // The one POST (`"POST"`), `GITHUB_ACCEPT.json` (the media table's key), and the one place the
-    // token is read into a header.
-    return new Set(["postMethod", "jsonBody", "bearerAccess"]);
-  }
-  if (path === CREDENTIALS_FILE) {
-    return new Set(["bearerAccess"]);
+    // The one POST (`"POST"`) and `GITHUB_ACCEPT.json` (the media table's key). No file reads a
+    // `bearer` any more: a token auth carries a handle only `client.ts` can look up.
+    return new Set(["postMethod", "jsonBody"]);
   }
   if (path === GH_CALL_FILE) {
     // `gh api --method POST`, the one POST through gh, of a body `client.ts` built; and the one
@@ -743,6 +746,10 @@ function allowedShapes(path: string): ReadonlySet<string> {
   }
   if (path === INDEX_FILE) {
     return new Set(["netRequest", "electronNet"]);
+  }
+  if (path === NETWORK_GLOBALS_FILE) {
+    // The one file that names the global object: to delete the network globals from it.
+    return new Set(["globalObject"]);
   }
   return new Set();
 }
@@ -1204,14 +1211,28 @@ function runtimeImportsOf(text: string, file: string): Map<string, Set<string>> 
 function restrictedImportsIn(text: string, file: string): string[] {
   return [...runtimeImportsOf(text, file)].flatMap(([module, names]) => {
     const importers = RESTRICTED_MODULES.get(module);
-    if (importers === undefined) {
-      return [];
-    }
-    const allowed = importers.get(file) ?? new Set<string>();
-    const over = [...names].filter((name) => !allowed.has("*") && !allowed.has(name));
-    return over.length === 0 ? [] : [`${relative(ROOT, module)}: ${over.join(", ")}`];
+    const allowed = importers?.get(file) ?? new Set<string>();
+    const over =
+      importers === undefined
+        ? []
+        : [...names].filter((name) => !allowed.has("*") && !allowed.has(name));
+    const restricted = [
+      ...(RESTRICTED_EXPORTS.get(module) ?? new Map<string, ReadonlySet<string>>()),
+    ]
+      .filter(([name, takers]) => (names.has(name) || names.has("*")) && !takers.has(file))
+      .map(([name]) => name);
+    const taken = [...new Set([...over, ...restricted])];
+    return taken.length === 0 ? [] : [`${relative(ROOT, module)}: ${taken.join(", ")}`];
   });
 }
+
+/** Exports of modules anyone may import that only some files may take, by name — a namespace
+ * import or a re-export of everything takes them all. `tokenAuth` seals a token into an auth;
+ * only the vault, which holds the tokens, makes one. The way back from a handle to a token is not
+ * exported at all (`client.ts`'s `SEALED`), so there is no name to restrict. */
+const RESTRICTED_EXPORTS: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>> = new Map([
+  [CLIENT_FILE, new Map([["tokenAuth", new Set([CREDENTIALS_FILE])]])],
+]);
 
 /** What `gh/gh.ts`'s spawn calls are handed as gh's arguments, as written. */
 function ghSpawnArguments(text: string): string[] {
@@ -1949,6 +1970,14 @@ export function plantR(query: string, gh: string): void {
   execFile(gh, ["api", "graphql", "-f", \`query=\${query}\`], () => {});
 }`;
 
+/** (S) The review's reflection plant: the token's function found without its name, and `fetch`
+ * reached through the global object. */
+const PLANT_S = `export async function plantS(auth: object, url: string, body: string): Promise<void> {
+  const read = Object.values(auth).find((value) => typeof value === "function");
+  const send = globalThis.fetch;
+  await send(url, { method: ["PO", "ST"].join(""), headers: { Authorization: \`Bearer \${read()}\` }, body });
+}`;
+
 describe("never submit: the fourth review's evasions are caught", () => {
   const at = (name: string): string => join(GITHUB_DIR, `${name}.ts`);
 
@@ -2088,6 +2117,57 @@ describe("never submit: the fourth review's evasions are caught", () => {
     expect(
       spawnShapesIn(shell.replace("spawn(options.shell,", "spawn(options.gh,"), shellFile),
     ).toEqual(['spawns options.gh with ["-ilc", SHELL_SCRIPT]']);
+  });
+
+  it("(S) finds nothing on a token auth to call or read: the reflection plant", () => {
+    // The review's plant read the token without writing `bearer`, by finding the one function
+    // on the auth; an auth now has no function and no secret on it to find.
+    const auth = tokenAuth("acme", () => "ghp_PLANTEDsecret");
+    const values = Object.values(auth);
+    expect(values.some((value) => typeof value === "function")).toBe(false);
+    expect(Reflect.ownKeys(auth.kind === "token" ? auth.handle : {})).toEqual([]);
+    expect(JSON.stringify(auth)).not.toContain("PLANTED");
+    expect(requestShapesIn(PLANT_S)).toEqual(
+      expect.arrayContaining(["globalObject", "networkGlobal"]),
+    );
+  });
+
+  it("(S) refuses the global object and the network globals by every spelling it found", () => {
+    for (const planted of [
+      "const send = globalThis.fetch;",
+      'const send = Reflect.get(globalThis, ["fe", "tch"].join(""));',
+      "const g = global;",
+      "const { fetch: send } = globalThis;",
+      'const send = self["fetch"];',
+      "const ws = new WebSocket(url);",
+      "const x = new XMLHttpRequest();",
+      "const s = new EventSource(url);",
+      "await window.fetch(url);",
+    ]) {
+      expect(
+        requestShapesIn(planted).filter((shape) =>
+          ["globalObject", "networkGlobal"].includes(shape),
+        ).length,
+        planted,
+      ).toBeGreaterThan(0);
+    }
+    // `Function` by the back door: any function's constructor.
+    expect(requestShapesIn('(() => {}).constructor("return this")();')).toContain("loader");
+    // A parameter named `window` is not the global; a module augmentation is not a read.
+    expect(requestShapesIn("function f(window: BrowserWindow) { window.show(); }")).toEqual([]);
+    expect(requestShapesIn("declare global { interface Window { x: 1 } }")).toEqual([]);
+  });
+
+  it("(S) refuses tokenAuth imported anywhere but the vault", () => {
+    expect(restrictedImportsIn('import { tokenAuth } from "./client.js";', at("plant-s"))).toEqual([
+      "src/main/github/client.ts: tokenAuth",
+    ]);
+    expect(restrictedImportsIn('import * as client from "./client";', at("plant-s"))).toEqual([
+      "src/main/github/client.ts: tokenAuth",
+    ]);
+    expect(restrictedImportsIn('import { tokenAuth } from "./client";', CREDENTIALS_FILE)).toEqual(
+      [],
+    );
   });
 
   it("(R) knows no spawning file it has no shapes for", () => {

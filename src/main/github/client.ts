@@ -86,9 +86,13 @@ import { isGraphqlDocument, type GraphqlDocument } from "./graphql-documents";
 // `transportFor` are closed switches, so another kind of credential is a compile error here
 // until it says which header it sends, whose limit it counts against and how it travels. The rule:
 // **a credential never appears in a failure, a log line, a cache key, or anything that crosses
-// IPC.** The token arm does not even carry the secret as a value — it carries a function that
-// returns it (`bearer`), closed over in `credentials.ts`, so a `JSON.stringify` or a
-// `console.log` of a call, an auth or a failure has no string to print. This module logs
+// IPC.** The token arm does not even carry a way to the secret: it carries an opaque handle — a
+// frozen object with no prototype and no property — which only this module can turn back into
+// the token, through `SEALED`, a `WeakMap` it does not export. The token itself stays in
+// `credentials.ts`'s closure. So a `JSON.stringify`, a `console.log`, a `structuredClone` or a
+// reflection over a call, an auth or a failure finds nothing to print and nothing to call (an
+// earlier `bearer` function on the auth could be found by `Object.values` and called), and
+// nothing outside this file can read a token by any name. This module logs
 // nothing, never echoes a request, and maps every transport throw to a code without reading the
 // error — so an error that quotes a header (an invalid header value) dies here unread. It reads
 // back exactly two response headers, by name (`ResponseHeaderName`), for `credentials.ts`'s
@@ -121,20 +125,39 @@ const ETAG_MAX_BODY_BYTES = 1024 * 1024;
  * `signal`, `credentials`, `cache` and headers. */
 export type GitHubTransport = (url: string, init: RequestInit) => Promise<Response>;
 
+/** What a token credential carries instead of its token: an object with no property and no
+ * prototype, frozen. The brand is a type only — no value has it but the ones `tokenAuth` makes. */
+declare const tokenHandle: unique symbol;
+export type TokenHandle = { readonly [tokenHandle]: true };
+
+/** Each token handle's way back to its token, read when a request's header is built and nowhere
+ * else. Not exported: no other module can turn a handle into a token. */
+const SEALED = new WeakMap<TokenHandle, () => string>();
+
+/** A token credential for `scope`, read through `read` at the moment each header is built — so a
+ * token forgotten after its auth was handed out is still sent by a call already holding it, and
+ * by nothing after. Only `credentials.ts`, which holds the tokens, makes one
+ * (`never-submit.test.ts`). */
+export function tokenAuth(scope: string, read: () => string): GitHubAuth {
+  // `Object.create(null)` is typed `any`, which is how a handle is minted with no assertion.
+  const handle: TokenHandle = Object.freeze(Object.create(null));
+  SEALED.set(handle, read);
+  return Object.freeze({ kind: "token", scope, handle });
+}
+
 /** Who a call is made as.
  *
  * - `anonymous`: no credential — unauthenticated limits are per network address.
  * - `token`: a personal access token the reader pasted (`credentials.ts`). `scope` names *whose*
  *   token it is — the owner it covers, `*` for a classic `public_repo` token, or a one-off name
  *   for a token still being validated — and is what limits and kept answers are keyed by
- *   (`authScope`). `bearer` returns the secret at the moment the header is built and nowhere
- *   else; it is a function so that the secret is never a property of this object (see the
- *   header's rule).
+ *   (`authScope`). `handle` stands for the secret, which only this module can look up, at the
+ *   moment the header is built (see the header's rule and `tokenAuth`).
  * - `gh`: the reader's `gh` sign-in, as `gh auth status` named it (`gh/gh.ts`). No secret at
  *   all: the call goes through the gh transport and `gh` signs it. */
 export type GitHubAuth =
   | { kind: "anonymous" }
-  | { kind: "token"; scope: string; bearer: () => string }
+  | { kind: "token"; scope: string; handle: TokenHandle }
   | { kind: "gh"; login: string };
 export const ANONYMOUS: GitHubAuth = { kind: "anonymous" };
 
@@ -152,12 +175,16 @@ export type AuthScope = "anonymous" | `token:${string}` | `gh:${string}`;
  * it is ("without a sign-in" is false for a token). */
 export type RateLimitScope = Extract<GitHubFailure, { code: "rateLimited" }>["scope"];
 
+/** The headers a credential adds. A token whose handle `tokenAuth` did not make has no transport
+ * (`transportFor`), so it never gets here, and is never sent as an anonymous call either. */
 function authHeaders(auth: GitHubAuth): Record<string, string> {
   switch (auth.kind) {
     case "anonymous":
       return {};
-    case "token":
-      return { Authorization: `Bearer ${auth.bearer()}` };
+    case "token": {
+      const read = SEALED.get(auth.handle);
+      return read === undefined ? {} : { Authorization: `Bearer ${read()}` };
+    }
     case "gh":
       // `gh` adds its own; the app has none to add.
       return {};
@@ -515,8 +542,9 @@ export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
   const transportFor = (auth: GitHubAuth): GitHubTransport | null => {
     switch (auth.kind) {
       case "anonymous":
-      case "token":
         return options.transport;
+      case "token":
+        return SEALED.has(auth.handle) ? options.transport : null;
       case "gh":
         return options.gh ?? null;
     }

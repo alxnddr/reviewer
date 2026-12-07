@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { apiPath, createGitHubClient, type GitHubAuth, type GitHubTransport } from "../client";
+import {
+  apiPath,
+  createGitHubClient,
+  tokenAuth,
+  type GitHubAuth,
+  type GitHubTransport,
+} from "../client";
 import { jsonResponse } from "../fixtures";
 import { GRAPHQL } from "../graphql-documents";
 import {
@@ -134,7 +140,7 @@ describe("ghCallFor, on what client.ts sends", () => {
     await client.send({
       path: "/user",
       media: "json",
-      auth: { kind: "token", scope: "acme", bearer: () => "github_pat_x" },
+      auth: tokenAuth("acme", () => "github_pat_x"),
       resource: "core",
       maxBytes: 64,
     });

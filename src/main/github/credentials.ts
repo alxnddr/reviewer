@@ -7,7 +7,7 @@ import {
   type GitHubTokenStatus,
 } from "../../shared/github-posting";
 import { GitHubOwner } from "../../shared/pull-request";
-import { apiPath, type GitHubAuth, type GitHubClient } from "./client";
+import { apiPath, tokenAuth, type GitHubAuth, type GitHubClient } from "./client";
 
 // The reader's GitHub tokens (`next-features.md`, C1 and C2, and the threat model above them):
 // which ones are accepted, how a pasted one is checked, and where it is kept — in this module's
@@ -24,9 +24,11 @@ import { apiPath, type GitHubAuth, type GitHubClient } from "./client";
 // written by `add`/`forget`. Nothing outside this module would change.
 //
 // **Where the secret is, exactly.** One `Map` inside `createCredentialVault`'s closure. The vault
-// hands out a `GitHubAuth` whose `bearer` is a function closed over that entry, so the secret is
-// never a property of any object that leaves this file — a log line, a `JSON.stringify` of a
-// call, a crash record of a thrown request would all find a function, not a string. It is never
+// hands out a `GitHubAuth` made by `client.ts`'s `tokenAuth`, which carries an opaque handle and
+// nothing else: the way from the handle back to the entry is a reader closed over it, kept where
+// only `client.ts` can call it, when it builds a request's header. So no object that leaves this
+// file holds the secret, a function that returns it, or a name to reach it by — a log line, a
+// `JSON.stringify` of a call, a reflection over an auth all find an empty object. It is never
 // written to an environment variable, never passed to git (git keeps the reader's own
 // credentials), never put in a failure, and never sent back over IPC: what leaves is
 // `GitHubTokenStatus` — kind, login, owner, expiry — which GitHub tells anyone who asks.
@@ -151,7 +153,7 @@ export function readTokenExpiry(value: string | null | undefined): string | null
 }
 
 /** One held token. `token` is the secret; it lives in this record inside the vault's map and is
- * read by the `bearer` closure the vault hands out, nowhere else. */
+ * read by the reader the vault seals into each auth it hands out (`tokenAuth`), nowhere else. */
 type HeldToken = GitHubTokenStatus & { token: string };
 
 export type CredentialVault = {
@@ -183,13 +185,7 @@ function ownerKey(owner: string | null): string {
 export function createCredentialVault(): CredentialVault {
   const held = new Map<string, HeldToken>();
 
-  const authOf = (key: string, entry: HeldToken): GitHubAuth => ({
-    kind: "token",
-    scope: key,
-    // Read at the moment the header is built: a token forgotten after this auth was handed out
-    // is still sent by a call already holding it, and by nothing after.
-    bearer: () => entry.token,
-  });
+  const authOf = (key: string, entry: HeldToken): GitHubAuth => tokenAuth(key, () => entry.token);
   const ownerAuth = (owner: string): GitHubAuth | null => {
     const exact = held.get(ownerKey(owner));
     return exact === undefined ? null : authOf(ownerKey(owner), exact);
@@ -248,11 +244,7 @@ export async function validateToken(
     return { ok: false, failure: shape.refusal };
   }
   validationCount += 1;
-  const candidate: GitHubAuth = {
-    kind: "token",
-    scope: `?validating-${validationCount}`,
-    bearer: () => token,
-  };
+  const candidate = tokenAuth(`?validating-${validationCount}`, () => token);
   const answer = await client.sendWithHeaders(
     {
       path: apiPath("user"),

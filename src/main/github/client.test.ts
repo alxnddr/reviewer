@@ -9,6 +9,7 @@ import {
   createGitHubClient,
   getJson,
   GITHUB_API_VERSION,
+  tokenAuth,
   type GitHubAuth,
   type GitHubCall,
 } from "./client";
@@ -510,11 +511,8 @@ describe("getJson", () => {
 
 describe("createGitHubClient: a token (Layer C)", () => {
   const SECRET = "PLANTEDsecret";
-  const token = (scope: string): GitHubAuth => ({
-    kind: "token",
-    scope,
-    bearer: () => `github_pat_${SECRET}${"x".repeat(40)}`,
-  });
+  const token = (scope: string): GitHubAuth =>
+    tokenAuth(scope, () => `github_pat_${SECRET}${"x".repeat(40)}`);
 
   it("sends the token as a bearer header and keys it by whose it is, never by the token", () => {
     expect(authScope(token("acme"))).toBe("token:acme");
@@ -536,6 +534,17 @@ describe("createGitHubClient: a token (Layer C)", () => {
     expect(headers?.["Authorization"]).toBe(`Bearer github_pat_${SECRET}${"x".repeat(40)}`);
     expect(sent?.url).not.toContain(SECRET);
     expect(String(sent?.init.body)).not.toContain(SECRET);
+  });
+
+  it("sends a token credential it did not make as nothing at all", async () => {
+    const fake = fakeTransport(() => jsonResponse("{}"));
+    const tokenClient = createGitHubClient({ transport: fake.transport, userAgent: "t" });
+    const forged: GitHubAuth = JSON.parse('{"kind":"token","scope":"acme","handle":{}}');
+    expect(await tokenClient.send(call({ auth: forged }))).toEqual({
+      ok: false,
+      failure: { code: "network" },
+    });
+    expect(fake.calls).toEqual([]);
   });
 
   it("says a spent token limit is the token's, and keeps it apart from the anonymous one", async () => {

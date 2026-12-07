@@ -1,3 +1,5 @@
+// First, before anything else main bundles runs: Node's network globals go (the module says why).
+import "./network-globals";
 import { app, BrowserWindow, net } from "electron";
 import { join } from "node:path";
 import { optimizer } from "@electron-toolkit/utils";
