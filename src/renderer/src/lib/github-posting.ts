@@ -205,6 +205,80 @@ export function afterPost(
   };
 }
 
+/** Whether `failure` is about the credential the post was asked as: one whose sentence
+ * (`githubPostFailureMessage`) tells the reader to fix their connection, or says who could not see
+ * the pull request. Such a failure is out of date once a new credential can post — the reader
+ * signed gh in again, or pasted a new token — and `withoutCredentialFailures` drops it then. Any
+ * other failure is about the network, GitHub, the pull request or the comment, and a new sign-in
+ * changes none of those, so it stays until the next post; so does `debuggingEnabled`, a run that
+ * cannot post whatever the credential. A closed switch, so a new code is a compile error here
+ * until it is sorted. */
+export function credentialFailure(failure: GitHubPostFailure): boolean {
+  switch (failure.code) {
+    case "noToken":
+    case "tokenExpired":
+    case "unauthorized":
+    case "forbidden":
+    case "notFound":
+      return true;
+    case "rateLimited":
+    case "unprocessable":
+    case "tooLarge":
+    case "unavailable":
+    case "timeout":
+    case "network":
+    case "badResponse":
+    case "unexpected":
+    case "headMoved":
+    case "pendingReviewConflict":
+    case "lineNotInDiff":
+    case "notPullRequest":
+    case "notPostable":
+    case "changedSinceShown":
+    case "alreadySubmitted":
+    case "notPending":
+    case "noRecord":
+    case "recordUnreadable":
+    case "debuggingEnabled":
+    case "pendingReviewFull":
+    case "bodyTooLong":
+    case "submittedMeanwhile":
+      return false;
+  }
+}
+
+/** Whether a card's outcome is a failure about the old credential, its own or the batch's that
+ * stopped before it. */
+function credentialOutcome(outcome: GitHubPostOutcome): boolean {
+  switch (outcome.kind) {
+    case "failed":
+      return credentialFailure(outcome.failure);
+    case "skipped":
+      return credentialFailure(outcome.because);
+    case "posted":
+    case "alreadyPending":
+      return false;
+  }
+}
+
+/** The posting state with every failure about the old credential gone — the rail's and each
+ * card's "Not posted" — for a connection that can post to the pull request again. The same object
+ * when there was none, so the store's no-op guard holds. */
+export function withoutCredentialFailures(posting: PostingState): PostingState {
+  const failureGone = posting.failure !== null && credentialFailure(posting.failure);
+  const kept = Object.entries(posting.outcomes).filter(
+    ([, outcome]) => !credentialOutcome(outcome),
+  );
+  if (!failureGone && kept.length === Object.keys(posting.outcomes).length) {
+    return posting;
+  }
+  return {
+    ...posting,
+    outcomes: Object.fromEntries(kept),
+    ...(failureGone ? { failure: null, stoppedPartway: false } : {}),
+  };
+}
+
 /** How many comments are pending on GitHub — what "Open on GitHub" is there for. */
 export function pendingCount(posting: PostingState): number {
   return Object.values(posting.posted?.comments ?? {}).filter(

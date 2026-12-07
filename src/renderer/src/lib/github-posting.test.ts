@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { postableDigest, type GitHubStatus } from "../../../shared/github-posting";
+import {
+  postableDigest,
+  type GitHubPostFailure,
+  type GitHubStatus,
+} from "../../../shared/github-posting";
 import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
 import { POST_BATCH_MAX } from "../../../shared/github-posting";
 import type { Comment } from "../../../shared/review";
@@ -10,6 +14,7 @@ import {
   afterPost,
   cardNote,
   cardNoteText,
+  credentialFailure,
   editedSincePosted,
   NO_POSTING,
   pendingCount,
@@ -22,6 +27,7 @@ import {
   tokenExpiryLabel,
   tokenFormOffered,
   unverifiedReason,
+  withoutCredentialFailures,
   type PostingState,
 } from "./github-posting";
 
@@ -182,6 +188,80 @@ describe("afterPost", () => {
     });
     expect(next.headMoved).toEqual({ head: "b".repeat(40), ids: [A.id] });
     expect(next.outcomes).toEqual({});
+  });
+});
+
+describe("failures about the credential", () => {
+  /** One failure of every code; a new code is a compile error here until it is listed. */
+  const EVERY_FAILURE: { [Code in GitHubPostFailure["code"]]: GitHubPostFailure & { code: Code } } =
+    {
+      rateLimited: { code: "rateLimited", resetAt: 0, scope: "token" },
+      notFound: { code: "notFound" },
+      unauthorized: { code: "unauthorized" },
+      forbidden: { code: "forbidden" },
+      unprocessable: { code: "unprocessable" },
+      tooLarge: { code: "tooLarge" },
+      unavailable: { code: "unavailable", status: 502 },
+      timeout: { code: "timeout" },
+      network: { code: "network" },
+      badResponse: { code: "badResponse", status: null },
+      unexpected: { code: "unexpected" },
+      noToken: { code: "noToken" },
+      tokenExpired: { code: "tokenExpired" },
+      headMoved: { code: "headMoved", head: "b".repeat(40) },
+      pendingReviewConflict: { code: "pendingReviewConflict" },
+      lineNotInDiff: { code: "lineNotInDiff" },
+      notPullRequest: { code: "notPullRequest" },
+      notPostable: { code: "notPostable" },
+      changedSinceShown: { code: "changedSinceShown" },
+      alreadySubmitted: { code: "alreadySubmitted" },
+      notPending: { code: "notPending" },
+      noRecord: { code: "noRecord" },
+      recordUnreadable: { code: "recordUnreadable" },
+      debuggingEnabled: { code: "debuggingEnabled" },
+      pendingReviewFull: { code: "pendingReviewFull" },
+      bodyTooLong: { code: "bodyTooLong" },
+      submittedMeanwhile: { code: "submittedMeanwhile" },
+    };
+
+  it("are the ones whose sentence sends the reader to their connection, or names who could not see", () => {
+    const about = Object.values(EVERY_FAILURE)
+      .filter((failure) => credentialFailure(failure))
+      .map((failure) => failure.code);
+    expect(about).toEqual(["notFound", "unauthorized", "forbidden", "noToken", "tokenExpired"]);
+  });
+
+  it("leave the rail and the cards once a new credential can post, and nothing else does", () => {
+    const refused: PostingState = {
+      ...NO_POSTING,
+      failure: { code: "unauthorized" },
+      stoppedPartway: true,
+      askedAs: { kind: "gh", login: "octocat" },
+      outcomes: {
+        [A.id]: { kind: "posted" },
+        [B.id]: { kind: "skipped", because: { code: "unauthorized" } },
+        [BARE.id]: { kind: "failed", failure: { code: "network" } },
+        [BLANK.id]: { kind: "failed", failure: { code: "noToken" } },
+      },
+    };
+    expect(withoutCredentialFailures(refused)).toEqual({
+      ...refused,
+      failure: null,
+      stoppedPartway: false,
+      outcomes: {
+        [A.id]: { kind: "posted" },
+        [BARE.id]: { kind: "failed", failure: { code: "network" } },
+      },
+    });
+  });
+
+  it("leave a failure that is not about the credential exactly as it was", () => {
+    const unreachable: PostingState = {
+      ...NO_POSTING,
+      failure: { code: "network" },
+      outcomes: { [A.id]: { kind: "failed", failure: { code: "network" } } },
+    };
+    expect(withoutCredentialFailures(unreachable)).toBe(unreachable);
   });
 });
 

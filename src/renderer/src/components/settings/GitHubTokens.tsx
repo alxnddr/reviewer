@@ -4,6 +4,7 @@ import type { GitHubTokenStatus } from "../../../../shared/github-posting";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { tokenRefusalMessage } from "@/lib/github-failure-message";
+import { followAddedToken } from "@/lib/github-recheck";
 import {
   tokenCoverage,
   tokenExpiryLabel,
@@ -12,8 +13,6 @@ import {
 } from "@/lib/github-posting";
 import { acceptGitHubLogin } from "@/lib/settings-catalog";
 import { useGitHubStore } from "@/stores/github";
-import { usePullRequestFactsStore } from "@/stores/pull-request-facts";
-import { useReviewStore } from "@/stores/review";
 
 // Settings ▸ GitHub's token block (Layer C): the tokens main holds, described; a field to paste
 // one into; how to make a narrow one; and what the app can and cannot promise about it. Not a
@@ -21,10 +20,10 @@ import { useReviewStore } from "@/stores/review";
 // the settings store or on disk — so it is drawn under the section's rows, folded under "Use a
 // token instead" (`GitHubConnection.tsx`): the reader's `gh` is the first way in, this the other.
 //
-// **A new token reaches the open reviews at once**: the ones of a pull request it covers ask
-// GitHub again with it (`recheckWithToken`) — a private repository's diff check, and where their
-// comments stand — and every pull request GitHub hid before is asked about again
-// (`refreshFailed`).
+// **A new token reaches the open reviews at once** (`lib/github-recheck.ts`'s
+// `followAddedToken`): the ones of a pull request it covers ask GitHub again with it — a private
+// repository's diff check, and where their comments stand — every pull request GitHub hid before
+// is asked about again, and a post refused for the credential it replaces stops saying so.
 //
 // **Write-only.** The field is a password field that empties itself the moment it is submitted,
 // whatever main answers; the token goes straight to main (`stores/github.ts`), which answers with
@@ -81,8 +80,7 @@ export function GitHubTokens(): ReactElement {
         setOwner("");
         // Open reviews of pull requests it covers ask GitHub again, with it, and so does every
         // pull request GitHub would not show before.
-        void useReviewStore.getState().recheckWithToken(answer.owner);
-        void usePullRequestFactsStore.getState().refreshFailed();
+        followAddedToken(answer.owner);
         setMessage({
           tone: "ok",
           text: `Token added: ${tokenCoverage(answer)}.${

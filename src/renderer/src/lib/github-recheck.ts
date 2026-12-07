@@ -30,13 +30,37 @@ import { useReviewStore } from "../stores/review";
 // against GitHub's diff and what they posted — the same thing adding a token does
 // (`settings/GitHubTokens.tsx`). A login found changed on focus also asks again for the open
 // review's own pull request, whose facts loaded fine as the old login and may not be what the
-// new one sees. Everything else keyed on the connection follows the status by itself: Post
-// (`canPost`), the inbox's `inboxWho`, whether the activity may be asked.
+// new one sees. And a post refused for the old credential — a sign-in GitHub did not accept,
+// nobody to post as — stops saying so on every review the new one can post to
+// (`dropCredentialFailures`): its sentence told the reader to fix the connection, which they just
+// did. A failure that is not about the credential stays until the next post. Adding a token is
+// the same follow-up for its owner (`followAddedToken`). Everything else keyed on the connection
+// follows the status by itself: Post (`canPost`), the inbox's `inboxWho`, whether the activity
+// may be asked.
+
+/** Forget, on every review the connection main last described can post to, the failures that
+ * were about the credential before it. */
+function dropOutlivedFailures(): void {
+  const { status } = useGitHubStore.getState();
+  if (status !== null) {
+    useReviewStore.getState().dropCredentialFailures(status);
+  }
+}
 
 /** Asks again, as whoever gh now signs in as, what an earlier reader was shown. */
 function followNewSignIn(): void {
   void usePullRequestFactsStore.getState().refreshFailed();
   void useReviewStore.getState().recheckWithToken(null);
+  dropOutlivedFailures();
+}
+
+/** A token for `owner` (null: a classic one, every owner) was just added and main's status read
+ * again: ask again, with it, about the open reviews it covers and every pull request GitHub would
+ * not show before, and forget the failures about the credential it replaces. */
+export function followAddedToken(owner: string | null): void {
+  void useReviewStore.getState().recheckWithToken(owner);
+  void usePullRequestFactsStore.getState().refreshFailed();
+  dropOutlivedFailures();
 }
 
 /** Have main find the reader's `gh` again, then ask again what a new sign-in can now see. */

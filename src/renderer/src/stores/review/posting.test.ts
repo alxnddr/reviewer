@@ -3,6 +3,7 @@ import { postableDigest, type GitHubPostResponse } from "../../../../shared/gith
 import type { Comment, ReviewOrigin } from "../../../../shared/review";
 import { NO_POSTING } from "../../lib/github-posting";
 import { stubBridge } from "../__fixtures__/bridge";
+import { githubStatus } from "../__fixtures__/github";
 import { createReviewStore, createSessionSlice, type ReviewStore } from "../review";
 
 // The posting slice's half of Layer C: what it sends main and in what order, and what it does
@@ -231,5 +232,44 @@ describe("recheckWithToken", () => {
     await store.getState().recheckWithToken("someone-else");
     expect(bridge.checkGitHubDiff).not.toHaveBeenCalled();
     expect(bridge.getGitHubPosted).not.toHaveBeenCalled();
+  });
+});
+
+describe("dropCredentialFailures", () => {
+  const READY = githubStatus({ gh: { kind: "ready", login: "octocat" } });
+  const SIGNED_OUT = githubStatus({ gh: { kind: "signedOut", why: "error" } });
+
+  /** A post refused because GitHub did not accept gh's sign-in, as the rail and a card hold it. */
+  async function refusedSignIn(): Promise<void> {
+    stubBridge({
+      postGitHubComments: vi
+        .fn()
+        .mockResolvedValue({ ok: false, failure: { code: "unauthorized" } }),
+    });
+    await store.getState().postComments([A.id], AS_GH);
+  }
+
+  it("forgets a refused sign-in, on the rail and the card, once gh can post again", async () => {
+    await refusedSignIn();
+    store.getState().dropCredentialFailures(READY);
+    expect(posting().failure).toBeNull();
+    expect(posting().outcomes).toEqual({});
+  });
+
+  it("keeps it while the connection still cannot post to the pull request", async () => {
+    await refusedSignIn();
+    const before = posting();
+    store.getState().dropCredentialFailures(SIGNED_OUT);
+    expect(posting()).toBe(before);
+  });
+
+  it("keeps a failure that is not about the credential", async () => {
+    stubBridge({
+      postGitHubComments: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
+    });
+    await store.getState().postComments([A.id], AS_GH);
+    store.getState().dropCredentialFailures(READY);
+    expect(posting().failure).toEqual({ code: "network" });
+    expect(posting().outcomes[A.id]).toEqual({ kind: "failed", failure: { code: "network" } });
   });
 });

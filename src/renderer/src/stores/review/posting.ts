@@ -1,9 +1,15 @@
 import type { StateCreator } from "zustand";
-import type { GitHubPostResponse } from "../../../../shared/github-posting";
+import type { GitHubPostResponse, GitHubStatus } from "../../../../shared/github-posting";
 import type { SessionId } from "../../../../shared/session";
 import { hasPostable } from "../../../../shared/postable-comment";
 import type { GitHubReader } from "../../lib/github-connection";
-import { afterPost, postRequestComments, type PostingState } from "../../lib/github-posting";
+import {
+  afterPost,
+  canPost,
+  postRequestComments,
+  withoutCredentialFailures,
+  type PostingState,
+} from "../../lib/github-posting";
 import { checkGitHubDiff } from "./effects";
 import { setSlice, withSlice, type Getter, type Setter } from "./slice";
 import type { ReviewState } from "./state";
@@ -48,6 +54,11 @@ export type PostingSlice = {
    * answered "not found" to without one, and where its comments stand. Without this the token
    * would only reach those sessions at the next launch, by when it is gone. */
   recheckWithToken: (owner: string | null) => Promise<void>;
+  /** A new credential arrived — gh signed in anew, or a token added — and `status` is main's
+   * answer since: for every open review of a pull request it can post to, forget the failures
+   * that were about the old credential (`withoutCredentialFailures`), so the rail and the cards
+   * stop telling the reader to fix what they fixed. */
+  dropCredentialFailures: (status: GitHubStatus) => void;
 };
 
 /** Write the session's posting state, if the slice is still there. */
@@ -174,6 +185,18 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
         get().refreshPosted(slice.id),
       ]),
     );
+  },
+
+  dropCredentialFailures: (status) => {
+    for (const slice of Object.values(get().sessions)) {
+      const pr = slice.reviewOrigin?.pr ?? null;
+      if (pr !== null && canPost(status, pr)) {
+        const next = withoutCredentialFailures(slice.posting);
+        if (next !== slice.posting) {
+          setSlice(set, get, slice.id, { posting: next });
+        }
+      }
+    }
   },
 
   refreshPosted: async (sessionId) => {
