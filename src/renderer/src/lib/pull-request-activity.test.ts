@@ -147,6 +147,28 @@ describe("checksLine", () => {
     ).toBe("1 check passing, 2 skipped");
   });
 
+  it("says skipped, not zero passing, when GitHub rolls up only skipped checks as passing", () => {
+    const summary = (passing: number, skipped: number): string =>
+      checksLine(checks({ counts: { passing, failing: 0, running: 0, skipped } }), PR, HEAD, HEAD)
+        .summary;
+    expect(summary(0, 2)).toBe("2 checks skipped");
+    expect(summary(0, 1)).toBe("1 check skipped");
+    expect(summary(0, 0)).toBe("Checks passing");
+  });
+
+  it("counts failing checks without 'of' when every check failed, in the singular for one", () => {
+    const summary = (failing: number, passing: number): string =>
+      checksLine(
+        checks({ state: "failing", counts: { passing, failing, running: 0, skipped: 0 } }),
+        PR,
+        HEAD,
+        HEAD,
+      ).summary;
+    expect(summary(1, 0)).toBe("1 check failing");
+    expect(summary(3, 0)).toBe("3 checks failing");
+    expect(summary(1, 1)).toBe("1 of 2 checks failing");
+  });
+
   it("names the first failing checks, linking a status with no page to the Checks tab", () => {
     const failing = checks({
       state: "failing",

@@ -151,11 +151,23 @@ function checksSummary(
     case "none":
       return "No checks";
     case "passing":
+      // GitHub rolls a run where every check was skipped up as passing: say what happened, not
+      // "0 checks passing".
+      if (counts.passing === 0) {
+        return counts.skipped > 0
+          ? `${countLabel(counts.skipped, "check")} skipped`
+          : "Checks passing";
+      }
       return counts.skipped > 0
         ? `${countLabel(counts.passing, "check")} passing, ${counts.skipped} skipped`
         : `${countLabel(counts.passing, "check")} passing`;
     case "failing":
-      return counts.failing > 0 ? `${counts.failing} of ${total} checks failing` : "Checks failing";
+      if (counts.failing === 0) {
+        return "Checks failing";
+      }
+      return counts.failing === total
+        ? `${countLabel(counts.failing, "check")} failing`
+        : `${counts.failing} of ${total} checks failing`;
     case "running":
       return `Checks running, ${total - counts.running} of ${total} done`;
   }
