@@ -1,7 +1,16 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod";
+import { createGh, type Gh, type GhDeps } from "./gh/gh";
 
 // A `gh` for the tests to spawn: `gh-stand-in.mjs` behind a launcher written into a fresh temp
 // directory, with the table it answers from beside it. Tests drive the real spawn path against it
@@ -136,4 +145,19 @@ export function isAlive(pid: number): boolean {
   } catch {
     return false;
   }
+}
+
+/** The app's `Gh` pointed at `made`: its path as the `ghPath` setting, its directory as gh's
+ * config directory (as the reader's shell would say it) and as where gh runs. */
+export function ghOf(made: StandIn, overrides: Partial<GhDeps> = {}): Gh {
+  const home = realpathSync(tmpdir());
+  return createGh({
+    shellEnv: () => Promise.resolve({ env: { GH_CONFIG_DIR: made.dir }, gh: null }),
+    settings: () => ({ useGh: true, ghPath: made.path }),
+    base: { HOME: home, USER: "reader", LOGNAME: "reader", TMPDIR: home },
+    home,
+    user: "reader",
+    cwd: made.dir,
+    ...overrides,
+  });
 }

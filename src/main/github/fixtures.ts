@@ -91,7 +91,7 @@ index c57eff55e..719be62e9 100644
 `;
 
 const JSON_TYPE = "application/json; charset=utf-8";
-const DIFF_TYPE = "application/vnd.github.diff; charset=utf-8";
+export const DIFF_TYPE = "application/vnd.github.diff; charset=utf-8";
 
 export function jsonResponse(
   body: string,

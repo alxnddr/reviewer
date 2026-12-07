@@ -7,9 +7,13 @@ import type { Comment } from "../../shared/review";
 import { NO_PROGRESS } from "../../shared/review-progress";
 import { Session } from "../../shared/session";
 import { createGitHubClient } from "./client";
+import { createGitHubConnection } from "./connection";
 import { createCredentialVault, type CredentialVault } from "./credentials";
 import { createDiffChecker } from "./diff-check";
+import { createStandIn, ghOf, signedInAs } from "./gh-fixture";
+import { ghTransport } from "./gh/transport";
 import {
+  DIFF_TYPE,
   diffResponse,
   fakeTransport,
   HELLO_WORLD_DIFF,
@@ -1152,4 +1156,151 @@ index 3333333..0000000
     });
     expect(h.github.names()).toEqual([]);
   });
+});
+
+describe("posting through the reader's gh", () => {
+  // The poster, the client and the gh transport over a real spawn of `gh-fixture.ts`'s stand-in,
+  // which answers each request from a table the way gh 2.106.1 does. A newly written executable
+  // is scanned by macOS on its first run (`gh/gh.test.ts` says how long that has taken), hence the
+  // budget on this one test rather than on the file.
+  it(
+    "posts a pending comment with gh signing every request, and hands gh no token",
+    { timeout: 120_000 },
+    async () => {
+      const reviews = { nodes: [] };
+      const made = createStandIn({
+        version: "2.106.1",
+        auth: signedInAs("octocat"),
+        api: {
+          "GET /repos/octocat/Hello-World/pulls/1": [
+            {
+              body: pullRequestBody({
+                head: { sha: SHA_HEAD },
+                base: { ref: "master", sha: BASE_SHA },
+              }),
+            },
+          ],
+          [`GET /repos/octocat/Hello-World/compare/${BASE_SHA}...${SHA_HEAD}`]: [
+            { headers: { "content-type": DIFF_TYPE }, body: HELLO_WORLD_DIFF },
+          ],
+          "POST graphql PendingReview": [
+            {
+              body: JSON.stringify({
+                data: {
+                  repository: {
+                    pullRequest: { id: "PR_node1", reviews, reviewThreads: { nodes: [] } },
+                  },
+                },
+              }),
+            },
+          ],
+          "POST graphql StartPendingReview": [
+            {
+              body: JSON.stringify({
+                data: { addPullRequestReview: { pullRequestReview: { id: "PRR_review1" } } },
+              }),
+            },
+          ],
+          "POST graphql AddPendingThread": [
+            {
+              body: JSON.stringify({
+                data: {
+                  addPullRequestReviewThread: {
+                    thread: {
+                      id: "PRRT_thread1",
+                      comments: { nodes: [{ id: "PRRC_comment1", state: "PENDING" }] },
+                    },
+                  },
+                },
+              }),
+            },
+          ],
+        },
+      });
+      try {
+        const gh = ghOf(made);
+        const client = createGitHubClient({
+          transport: () => Promise.reject(new Error("a gh call went over HTTP")),
+          gh: ghTransport(gh),
+          userAgent: "Reviewer/test",
+        });
+        const connection = createGitHubConnection({
+          vault: createCredentialVault(),
+          gh,
+          settings: () => ({ useGh: true, ghPath: made.path }),
+          exposedBy: () => [],
+        });
+        const reader = createPullRequestReader(client, { memoMs: 0 });
+        const records = new Map<string, GitHubPostRecord>();
+        const poster = createPoster({
+          client,
+          credentials: { authFor: connection.authFor, expired: () => false },
+          readPullRequest: reader,
+          indexAt: createDiffChecker(client, reader).indexAt,
+          findSession: () => session([ON]),
+          records: {
+            read: (path) => Promise.resolve({ ok: true, record: records.get(path) ?? null }),
+            write: (path, record) => {
+              records.set(path, structuredClone(record));
+              return Promise.resolve(true);
+            },
+          },
+          includeEvidence: () => false,
+          exposedBy: () => [],
+          pause: () => Promise.resolve(),
+          now: () => Date.UTC(2026, 9, 3),
+        });
+
+        const answer = await poster.post({
+          sessionId: SESSION_ID,
+          comments: [{ id: ON.id, postable: postableDigest(ON.postable ?? "") }],
+        });
+        expect(answer).toMatchObject({
+          ok: true,
+          value: { outcomes: { [ON.id]: { kind: "posted" } } },
+        });
+
+        const apis = made.calls().filter((call) => call.argv[0] === "api");
+        expect(
+          apis.map((call) =>
+            call.stdin === null
+              ? call.argv.at(-1)
+              : /^\s*\w+\s+(\w+)/u.exec(JSON.parse(call.stdin).query)?.[1],
+          ),
+        ).toEqual([
+          "/repos/octocat/Hello-World/pulls/1",
+          `/repos/octocat/Hello-World/compare/${BASE_SHA}...${SHA_HEAD}`,
+          "PendingReview",
+          "StartPendingReview",
+          "AddPendingThread",
+        ]);
+        const thread = apis.at(-1);
+        expect(JSON.parse(thread?.stdin ?? "null").variables).toEqual({
+          reviewId: "PRR_review1",
+          path: "README",
+          line: 4,
+          side: "RIGHT",
+          startLine: 2,
+          startSide: "RIGHT",
+          body: postableComment(ON, {
+            includeEvidence: false,
+            references: {
+              kind: "github",
+              owner: "octocat",
+              repo: "Hello-World",
+              sha: SHA_HEAD,
+              absentAtHead: new Set(),
+            },
+          }),
+        });
+        for (const call of made.calls()) {
+          expect(call.argv.join(" ")).not.toMatch(/token|event|submit/iu);
+          expect(call.stdin ?? "").not.toMatch(/"event"|submitPullRequestReview/u);
+          expect(Object.keys(call.env).filter((name) => /TOKEN/u.test(name))).toEqual([]);
+        }
+      } finally {
+        made.remove();
+      }
+    },
+  );
 });

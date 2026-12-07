@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { ApiPath, ghArgv } from "./gh/call";
 import { GRAPHQL } from "./graphql-documents";
 
 // "Never submit" (`next-features.md`, C4), held against the source, because nothing else can hold
@@ -10,7 +11,7 @@ import { GRAPHQL } from "./graphql-documents";
 // standing between the reader's token and a review or comment they did not publish is that this
 // app has no code that asks for one. A GraphQL document is a string and a request body is data:
 // the types see neither, lint sees neither, and a runtime test covers only the paths it drives.
-// So this test reads the files, in the form of `dom-ids.test.ts`, in four layers:
+// So this test reads the files, in the form of `dom-ids.test.ts`, in five layers:
 //
 //   1. **The words.** No non-test file under `src/main/`, `src/preload/` or `src/shared/` names a
 //      way to submit: the `submitPullRequestReview` mutation, a review's `event` key, the event
@@ -43,6 +44,26 @@ import { GRAPHQL } from "./graphql-documents";
 //      key. Two rules close most of them at once: nothing outside `client.ts` and
 //      `credentials.ts` reads a token's `bearer` — every write needs it — and nothing under
 //      `src/main/github/` asserts a value to `GraphqlDocument`, `never` or `any`.
+//   5. **The reader's `gh`.** A `gh` signed in with `repo` scope can do anything the reader can,
+//      and it signs whatever it is asked to send, so the claim on that path is about command
+//      lines: the app can hand gh the four argv shapes `gh/call.ts`'s `ghArgv` writes —
+//      `--version`, one `auth status --json hosts`, a `GET` of an API path after `--`, and one
+//      `POST` to `graphql` whose body comes in on stdin — and no others. `ghArgv` is compared to
+//      a literal per call kind below; the GET path is an `ApiPath` (no `:`, `{`, `#`, `//`) and
+//      the POST body must be one of the documents of layer 3 (`ghCallFor`, tested in
+//      `gh/call.test.ts`). What holds the "no others" against the source: `child_process` is
+//      imported (for more than its types) only by the files that spawn a fixed binary — git's
+//      runner, the CLI installer, ssh's resolver, and gh's two (`gh/gh.ts` runs gh,
+//      `gh/shell-env.ts` the reader's login shell with a constant script) — and gh's own flags
+//      appear as string literals only in `gh/call.ts`. And anywhere under `src/`, nothing names
+//      what would read or hand over gh's token: no `gh auth token` (`"auth", "token"`), no
+//      `--show-token` or `--with-token`, no `hosts.yml` or `oauth_token`, no token variable
+//      (`GH_TOKEN`, `GITHUB_TOKEN`, the Enterprise two) as a string or a name, and none of the
+//      `gh api` flags that build a body or a request of gh's own (`--field`, `--raw-field`,
+//      `--paginate`, `--jq`, `--template`, `--cache`, `--preview`). This holds what the app's
+//      source can ask; it says nothing of what gh itself does with a request, and a new argv
+//      built inside `gh/gh.ts` from words that are not gh's flags would pass it — `gh.ts` spawns
+//      only `ghArgv(call)`, and that file is short enough to read.
 
 const ROOT = join(__dirname, "..", "..", "..");
 const SCANNED = ["src/main", "src/preload", "src/shared"].map((dir) => join(ROOT, dir));
@@ -51,6 +72,7 @@ const CLIENT_FILE = join(__dirname, "client.ts");
 const INDEX_FILE = join(ROOT, "src", "main", "index.ts");
 const CREDENTIALS_FILE = join(__dirname, "credentials.ts");
 const GH_CALL_FILE = join(__dirname, "gh", "call.ts");
+const SRC = join(ROOT, "src");
 const GITHUB_DIR = __dirname;
 
 /** Node's and Electron's ways onto the network other than the client's transport. */
@@ -390,6 +412,140 @@ function documentViolations(document: string): string[] {
   return [...new Set(problems)];
 }
 
+// --- 5. the reader's gh -------------------------------------------------------------------
+
+const CHILD_PROCESS = new Set(["child_process", "node:child_process"]);
+
+/** The files that may import `child_process` for more than its types: each spawns one fixed
+ * binary (git, the installer's `/bin/ln`-and-friends, `/usr/bin/ssh`, gh, the login shell). */
+const SPAWNING_FILES = new Set(
+  [
+    "src/main/git/runner.ts",
+    "src/main/cli-install.ts",
+    "src/main/github/gh/gh.ts",
+    "src/main/github/gh/shell-env.ts",
+    "src/shared/node/ssh-host.ts",
+  ].map((path) => join(ROOT, path)),
+);
+
+/** gh's flags as the app uses them: only `gh/call.ts` may spell one. */
+const GH_WORDS = new Set([
+  "--version",
+  "--json",
+  "--active",
+  "--hostname",
+  "--method",
+  "--include",
+  "--input",
+  "--allow-escape-sequences",
+  "-H",
+]);
+
+/** gh flags no file may spell: they would print or take a token, or have gh build a body, a
+ * request or an answer of its own. */
+const GH_FORBIDDEN_FLAGS = new Set([
+  "--show-token",
+  "--with-token",
+  "--field",
+  "--raw-field",
+  "--paginate",
+  "--slurp",
+  "--jq",
+  "--template",
+  "--cache",
+  "--preview",
+]);
+
+/** The variables that carry a token into gh, as a string or a name. */
+const GH_TOKEN_NAMES = new Set([
+  "GH_TOKEN",
+  "GITHUB_TOKEN",
+  "GH_ENTERPRISE_TOKEN",
+  "GITHUB_ENTERPRISE_TOKEN",
+]);
+
+/** Text no file under `src/` may hold, in any string: gh's token file and key, and the command. */
+const GH_FORBIDDEN_TEXT = /hosts\.ya?ml|oauth_token|\bgh\s+auth\s+token\b/iu;
+
+/** What a source text does on the gh path that only some files may, or none:
+ *
+ *   - `childProcess`: importing `child_process` (by `import`, `require` or `import()`) for more
+ *     than its types.
+ *   - `ghWord`: one of gh's flags the app uses, as a whole string.
+ *   - `ghForbidden`: a flag that prints or takes a token or has gh build a request, `"auth"`
+ *     followed by `"token"` in an array, gh's token file or key, or a token variable. */
+function ghShapesIn(text: string, file = "sample.ts"): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const found = new Set<string>();
+  const literalText = (node: ts.Node): string | null =>
+    ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : null;
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      const typeOnly =
+        clause !== undefined &&
+        (clause.isTypeOnly ||
+          (clause.name === undefined &&
+            clause.namedBindings !== undefined &&
+            ts.isNamedImports(clause.namedBindings) &&
+            clause.namedBindings.elements.every((element) => element.isTypeOnly)));
+      if (CHILD_PROCESS.has(node.moduleSpecifier.text) && !typeOnly) {
+        found.add("childProcess");
+      }
+    }
+    if (
+      ts.isCallExpression(node) &&
+      (node.expression.getText(source) === "require" ||
+        node.expression.kind === ts.SyntaxKind.ImportKeyword) &&
+      node.arguments[0] !== undefined &&
+      CHILD_PROCESS.has(literalText(node.arguments[0]) ?? "")
+    ) {
+      found.add("childProcess");
+    }
+    const literal = literalText(node);
+    // Any piece of a string, a template's pieces included: what a command line could be built of.
+    const piece =
+      literal ??
+      (ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)
+        ? node.text
+        : null);
+    if (literal !== null && GH_WORDS.has(literal.trim())) {
+      found.add("ghWord");
+    }
+    if (
+      piece !== null &&
+      (GH_FORBIDDEN_FLAGS.has(piece.trim()) ||
+        GH_TOKEN_NAMES.has(piece.trim()) ||
+        GH_FORBIDDEN_TEXT.test(piece) ||
+        [...GH_FORBIDDEN_FLAGS].some((flag) =>
+          new RegExp(`(?:^|\\s)${flag}(?:=|\\s|$)`, "u").test(piece),
+        ))
+    ) {
+      found.add("ghForbidden");
+    }
+    if (ts.isIdentifier(node) && GH_TOKEN_NAMES.has(node.text)) {
+      found.add("ghForbidden");
+    }
+    if (ts.isArrayLiteralExpression(node)) {
+      const words = node.elements.map((element) => literalText(element));
+      if (words.some((word, index) => word === "auth" && words[index + 1] === "token")) {
+        found.add("ghForbidden");
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return [...found].toSorted();
+}
+
+/** The gh findings a file is allowed. */
+function allowedGhShapes(path: string): ReadonlySet<string> {
+  return new Set([
+    ...(SPAWNING_FILES.has(path) ? ["childProcess"] : []),
+    ...(path === GH_CALL_FILE ? ["ghWord"] : []),
+  ]);
+}
+
 // --- the samples the earlier version let through ------------------------------------------
 
 /** (A) A thread on the pull request rather than the pending review. */
@@ -585,6 +741,142 @@ describe("never submit: the rules bite", () => {
   });
 });
 
+describe("never submit: the gh rules bite", () => {
+  it("refuses child_process outside the files that spawn a fixed binary, however it is reached", () => {
+    expect(
+      ghShapesIn('import { spawn } from "node:child_process";\nspawn("gh", ["pr", "review"]);'),
+    ).toEqual(["childProcess"]);
+    expect(ghShapesIn('import * as cp from "child_process";')).toEqual(["childProcess"]);
+    expect(ghShapesIn('const cp = require("node:child_process");')).toEqual(["childProcess"]);
+    expect(ghShapesIn('const cp = await import("child_process");')).toEqual(["childProcess"]);
+    expect(ghShapesIn('import { type ChildProcess, spawn } from "node:child_process";')).toEqual([
+      "childProcess",
+    ]);
+    // Types erase: nothing is spawned by them.
+    expect(ghShapesIn('import type { ChildProcess } from "node:child_process";')).toEqual([]);
+    expect(ghShapesIn('import { type ChildProcess } from "node:child_process";')).toEqual([]);
+    expect(allowedGhShapes(join(ROOT, "src/main/github/rest.ts")).has("childProcess")).toBe(false);
+  });
+
+  it("refuses gh's flags outside gh/call.ts", () => {
+    expect(ghShapesIn('const argv = ["api", "--method", "PUT", "--input", "-", path];')).toEqual([
+      "ghWord",
+    ]);
+    expect(ghShapesIn("const h = '-H';")).toEqual(["ghWord"]);
+    expect(allowedGhShapes(GH_CALL_FILE)).toEqual(new Set(["ghWord"]));
+  });
+
+  it("refuses what would read or hand over gh's token, anywhere", () => {
+    for (const planted of [
+      'execFile(gh, ["auth", "token"]);',
+      'execFile(gh, ["auth", "status", "--show-token"]);',
+      'const argv = ["auth", "login", "--with-token"];',
+      "const run = `gh auth token --hostname github.com`;",
+      'readFileSync(join(home, ".config", "gh", "hosts.yml"));',
+      'const key = "oauth_token";',
+      "const env = { ...base, GH_TOKEN: token };",
+      "env.GITHUB_TOKEN = token;",
+      'env["GH_ENTERPRISE_TOKEN"] = token;',
+    ]) {
+      expect(ghShapesIn(planted), planted).toContain("ghForbidden");
+    }
+  });
+
+  it("refuses the gh api flags that build a request or answer of gh's own", () => {
+    for (const flag of [
+      "--field",
+      "--raw-field",
+      "--paginate",
+      "--slurp",
+      "--jq",
+      "--template",
+      "--cache",
+      "--preview",
+    ]) {
+      expect(ghShapesIn(`const argv = ["api", "${flag}", "x"];`), flag).toContain("ghForbidden");
+    }
+    expect(ghShapesIn("const argv = `api --field=body=hi graphql`;")).toContain("ghForbidden");
+  });
+
+  it("lets the app's own words through", () => {
+    expect(ghShapesIn('const auth = { kind: "token", scope: "*" };')).toEqual([]);
+    expect(ghShapesIn('const a = ["auth", "status"];')).toEqual([]);
+    expect(ghShapesIn('const tokens = "tokenSource"; // GH_TOKEN in prose')).toEqual([]);
+  });
+
+  it("can hand gh exactly these command lines", () => {
+    expect(ghArgv({ kind: "version" })).toEqual(["--version"]);
+    expect(ghArgv({ kind: "authStatus" })).toEqual([
+      "auth",
+      "status",
+      "--json",
+      "hosts",
+      "--hostname",
+      "github.com",
+      "--active",
+    ]);
+    expect(
+      ghArgv({
+        kind: "get",
+        path: ApiPath.parse("/repos/o/r/pulls/1"),
+        accept: "json",
+        etag: null,
+        allowEscapes: false,
+      }),
+    ).toEqual([
+      "api",
+      "--hostname",
+      "github.com",
+      "--method",
+      "GET",
+      "--include",
+      "-H",
+      "Accept: application/vnd.github+json",
+      "-H",
+      "X-GitHub-Api-Version: 2026-03-10",
+      "--",
+      "/repos/o/r/pulls/1",
+    ]);
+    expect(
+      ghArgv({
+        kind: "get",
+        path: ApiPath.parse("/repos/o/r/compare/a...b"),
+        accept: "diff",
+        etag: 'W/"abc"',
+        allowEscapes: true,
+      }),
+    ).toEqual([
+      "api",
+      "--hostname",
+      "github.com",
+      "--method",
+      "GET",
+      "--include",
+      "-H",
+      "Accept: application/vnd.github.diff",
+      "-H",
+      "X-GitHub-Api-Version: 2026-03-10",
+      "-H",
+      'If-None-Match: W/"abc"',
+      "--allow-escape-sequences",
+      "--",
+      "/repos/o/r/compare/a...b",
+    ]);
+    // The body is not on the command line at all: stdin, and one of the documents (`ghCallFor`).
+    expect(ghArgv({ kind: "graphql", body: '{"query":"x"}' })).toEqual([
+      "api",
+      "--hostname",
+      "github.com",
+      "--method",
+      "POST",
+      "--include",
+      "--input",
+      "-",
+      "graphql",
+    ]);
+  });
+});
+
 describe("never submit: the source", () => {
   const files = SCANNED.flatMap((dir) => sourceFiles(dir));
 
@@ -606,6 +898,28 @@ describe("never submit: the source", () => {
       return shapes.length === 0 ? [] : [`${relative(ROOT, path)}: ${shapes.join(", ")}`];
     });
     expect(offenders).toEqual([]);
+  });
+
+  it("spawns, spells gh's flags and names gh's token only where allowed, anywhere under src/", () => {
+    const everywhere = sourceFiles(SRC);
+    expect(everywhere.length).toBeGreaterThan(files.length);
+    const offenders = everywhere.flatMap((path) => {
+      const allowed = allowedGhShapes(path);
+      const shapes = ghShapesIn(readFileSync(path, "utf8"), path).filter(
+        (shape) => !allowed.has(shape),
+      );
+      return shapes.length === 0 ? [] : [`${relative(ROOT, path)}: ${shapes.join(", ")}`];
+    });
+    expect(offenders).toEqual([]);
+    // …and the data files, the stand-in gh among them, as text.
+    const dataOffenders = dataFiles(SRC).filter((path) => {
+      const text = readFileSync(path, "utf8");
+      return (
+        GH_FORBIDDEN_TEXT.test(text) ||
+        [...GH_FORBIDDEN_FLAGS, ...GH_TOKEN_NAMES].some((word) => text.includes(word))
+      );
+    });
+    expect(dataOffenders.map((path) => relative(ROOT, path))).toEqual([]);
   });
 
   it("keeps GraphQL and events out of every .js, .mjs, .cjs and .json under src/main and src/shared", () => {

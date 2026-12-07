@@ -3,10 +3,17 @@ import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createGitHubClient, type GitHubAuth } from "../client";
-import { createStandIn, isAlive, signedInAs, type StandIn, type StandInTable } from "../gh-fixture";
+import {
+  createStandIn,
+  ghOf,
+  isAlive,
+  signedInAs,
+  type StandIn,
+  type StandInTable,
+} from "../gh-fixture";
 import { addPendingThread } from "../graphql";
 import { ApiPath, ghArgv } from "./call";
-import { createGh, type Gh, type GhDeps, type GhRun } from "./gh";
+import type { Gh, GhDeps, GhRun } from "./gh";
 import { ghTransport } from "./transport";
 
 // The real spawn path — `createGh` running a `gh` with argv, an environment, a process group and a
@@ -46,18 +53,15 @@ function standIn(table?: StandInTable): StandIn {
   return made;
 }
 
+/** `ghOf`, with the planted variables in both the shell's answer and the process basics. */
 function ghFor(made: StandIn, overrides: Partial<GhDeps> = {}): Gh {
-  return createGh({
+  return ghOf(made, {
     shellEnv: () =>
       Promise.resolve({
         env: { GH_CONFIG_DIR: made.dir, HTTPS_PROXY: "http://proxy.example:3128", ...PLANTED },
         gh: null,
       }),
-    settings: () => ({ useGh: true, ghPath: made.path }),
     base: { HOME, USER: "reader", LOGNAME: "reader", TMPDIR: HOME, ...PLANTED },
-    home: HOME,
-    user: "reader",
-    cwd: made.dir,
     ...overrides,
   });
 }
