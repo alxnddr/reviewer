@@ -149,6 +149,8 @@ export function SettingsDialog(): ReactElement {
             {SETTING_GROUPS.map((group) => {
               const present = sections.some((section) => section.id === group.id);
               const selected = current?.id === group.id;
+              // No colour transition: the panel swaps in the frame the tab is chosen, and a fill
+              // that eased over after it left the old tab looking chosen beside the new panel.
               return (
                 <button
                   key={group.id}
@@ -157,7 +159,7 @@ export function SettingsDialog(): ReactElement {
                   disabled={!present}
                   aria-selected={selected}
                   className={cn(
-                    "rounded-md px-2 py-1 text-left text-base transition-colors duration-(--duration-fast) outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40",
+                    "rounded-md px-2 py-1 text-left text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40",
                     selected
                       ? "bg-selected text-foreground"
                       : "text-text-muted hover:bg-border/30 hover:text-foreground",
