@@ -68,9 +68,11 @@ import {
 //   no-gh       no gh anywhere and `ghPath` empty (main's own key in settings.json, written
 //               before launch the way a 0.6.0 file holds it; the window cannot set it): what
 //               Settings ▸ GitHub's connection sentence says (read by its id; missing fails),
-//               and what `github:status` answers (`gh: missing`).
+//               which rows and folds the tab draws for a missing gh, and what `github:status`
+//               answers (`gh: missing`).
 //   gh-ready    `ghPath` names a stand-in gh signed in as `octocat`: the status reads ready with
-//               that login, the connection sentence names it, and Review Pull Request…'s inbox
+//               that login, the connection sentence names it, the tab draws no username row and
+//               folds the token block and Advanced, and Review Pull Request…'s inbox
 //               lists the rows gh served, one of them in a private repository.
 //   pr-session  a review emitted by the real CLI with `--pr acme/widget#42`, opened the way
 //               `rvw open` opens one (on the app's argv): the overview, its line saying the pull
@@ -265,7 +267,8 @@ function movedTable(fixtures) {
 /** The id of the CLI notice's strip (`CliBanner.tsx`). */
 const CLI_NOTICE_ID = "cli-notice";
 
-/** Settings ▸ GitHub, opened through the app menu: the panel's text, and the connection sentence. */
+/** Settings ▸ GitHub, opened through the app menu: the connection sentence, and the panel's text
+ * as lines. */
 async function readGitHubSettings(run) {
   const opened = await clickMenu(run.app, ["Reviewer", "Settings…"]);
   run.observe("settingsOpenedFromMenu", opened);
@@ -279,7 +282,23 @@ async function readGitHubSettings(run) {
     .map((line) => line.trim())
     .filter((line) => line !== "");
   run.observe("settingsGitHubText", lines);
-  return sentence;
+  return { sentence, lines };
+}
+
+/** The rows and folds Settings ▸ GitHub draws, by the words that start them
+ * (`lib/github-settings-tab.ts` decides which, per state). */
+const GITHUB_TAB_PARTS = [
+  "GitHub username",
+  "Where gh is",
+  "Use gh when it is installed",
+  "Use a token instead",
+  "Create a token on GitHub",
+  "Advanced",
+];
+
+/** Which of `GITHUB_TAB_PARTS` the panel's lines show. */
+function githubTabParts(lines) {
+  return GITHUB_TAB_PARTS.filter((part) => lines.includes(part));
 }
 
 function bridgeStatus(page) {
@@ -492,9 +511,24 @@ const SCENARIOS = {
       const status = await bridgeStatus(run.page);
       run.observe("githubStatus", status);
       run.check("github:status says gh is missing", status.gh.kind === "missing", status.gh);
-      const sentence = await readGitHubSettings(run);
+      const { sentence, lines } = await readGitHubSettings(run);
       run.observe("connectionSentence", sentence);
       run.check("Settings ▸ GitHub draws the connection sentence", sentence !== null, sentence);
+      // No gh: the username for the inbox, Where gh is outside the fold (choosing the file is a
+      // fix), the token block open, and Use gh folded under Advanced.
+      const parts = githubTabParts(lines);
+      run.check(
+        "with gh missing, Settings ▸ GitHub draws the username, Where gh is, the token block open, and Advanced folded",
+        JSON.stringify(parts) ===
+          JSON.stringify([
+            "GitHub username",
+            "Where gh is",
+            "Use a token instead",
+            "Create a token on GitHub",
+            "Advanced",
+          ]),
+        parts,
+      );
       await run.shot("settings-github");
     },
   },
@@ -532,12 +566,22 @@ const SCENARIOS = {
       );
       run.observe("githubUsernameInSettings", username);
       run.check("no GitHub username is set in Settings", username === null, username);
-      const sentence = await readGitHubSettings(run);
+      const { sentence, lines } = await readGitHubSettings(run);
       run.observe("connectionSentence", sentence);
       run.check(
         `Settings ▸ GitHub names ${STAND_IN_LOGIN}`,
         sentence?.includes(STAND_IN_LOGIN) === true,
         sentence,
+      );
+      // gh connected: the sentence and Check again, then two folds, and nothing else.
+      const parts = githubTabParts(lines);
+      run.observe("settingsGitHubParts", parts);
+      run.check(
+        "with gh connected, Settings ▸ GitHub draws no username row, and the token block and Advanced folded",
+        JSON.stringify(parts) === JSON.stringify(["Use a token instead", "Advanced"]) &&
+          lines.includes("Check again") &&
+          !lines.includes("GitHub connection"),
+        lines,
       );
       await run.shot("settings-github");
       await run.page.keyboard.press("Escape");

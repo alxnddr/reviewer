@@ -41,9 +41,11 @@ import {
 //                        are still there, links and all: the record persisted. One comment's file
 //                        is left out of GitHub's diff, and the JSON says how the app treated it.
 //   review-pull-request  File ▸ Review Pull Request… from the address to the prompt: the dialog
-//                        shows what GitHub says of the pull request, finds the reader's checkout
-//                        among the reviews the app knows, fetches and makes the worktree, and
-//                        copies the prompt. On disk: the worktree where the flow documents it,
+//                        names the pull request and shows what GitHub says of it, finds the
+//                        reader's checkout among the reviews the app knows and draws its path on
+//                        one line, fetches and makes the worktree, and copies the prompt, which
+//                        stays folded behind Show prompt; the result is in view at the smallest
+//                        window. On disk: the worktree where the flow documents it,
 //                        detached at the pull request's head, and the reader's checkout the same
 //                        as before — HEAD, branch, index, untracked files, every ref but the ones
 //                        the flow writes.
@@ -1113,14 +1115,15 @@ const GH_STATES = [
     table: (signedIn) => ({ ...signedIn, version: "2.80.0" }),
     gh: { kind: "tooOld" },
     sentence:
-      "This gh is too old for Reviewer. Update it, for example with brew upgrade gh, then check again.",
+      "This gh is too old for Reviewer, which needs 2.81.0 or newer. Update it, for example with brew upgrade gh, then check again.",
     waitMs: 15_000,
   },
   {
     name: "sign-in-check-hangs",
     table: (signedIn) => ({ ...signedIn, authHang: true }),
     gh: { kind: "signedOut", why: "timeout" },
-    sentence: "gh didn't answer in time when Reviewer asked whether it is signed in.",
+    sentence:
+      "gh didn't answer in time when Reviewer asked whether it is signed in. If it keeps happening, run gh auth status in Terminal.",
     waitMs: 40_000,
   },
 ];
@@ -1128,15 +1131,15 @@ const GH_STATES = [
 /** The app's smallest window (`main/window-state.ts`'s `MIN_WINDOW_SIZE`). */
 const MIN_WINDOW = { width: 800, height: 500 };
 
-/** Where Review Pull Request…'s row after a fetch sits in the dialog's scrolling body: the row
- * that holds the clipboard sentence, and whether all of it is inside what the body shows. Null
- * when no such row is drawn. */
-function nextRowInView(page) {
+/** The sentence Review Pull Request… draws once the prompt is on the clipboard. */
+const ON_CLIPBOARD = "Copied. Paste it into your agent.";
+
+/** Where Review Pull Request…'s result after a fetch sits in the dialog's scrolling body: the box
+ * (the worktree made, Copy prompt, the clipboard sentence, Show prompt), whether all of it is
+ * inside what the body shows, and what it says. Null when no result is drawn. */
+function resultInView(page) {
   return page.evaluate(() => {
-    const sentence = [...document.querySelectorAll('[role="dialog"] span')].find((span) =>
-      span.textContent?.startsWith("On your clipboard"),
-    );
-    const row = sentence?.parentElement ?? null;
+    const row = document.getElementById("pull-request-result");
     let body = row?.parentElement ?? null;
     while (body !== null && getComputedStyle(body).overflowY !== "auto") {
       body = body.parentElement;
@@ -1149,6 +1152,7 @@ function nextRowInView(page) {
     const inView = drawn.top >= shown.top && drawn.bottom <= shown.bottom;
     return {
       inView,
+      text: row.innerText.split("\n").filter((line) => line.trim() !== ""),
       row: { top: Math.round(drawn.top), bottom: Math.round(drawn.bottom) },
       body: { top: Math.round(shown.top), bottom: Math.round(shown.bottom) },
     };
@@ -1319,17 +1323,45 @@ export const GITHUB_SCENARIOS = {
 
       const shown = await until(async () => {
         const text = await dialog.innerText();
-        return text.includes(flow.reader) && text.includes("Retry the widget fetch") ? text : null;
+        return text.includes("remote origin") && text.includes("Retry the widget fetch")
+          ? text
+          : null;
       });
       run.observe("dialogAfterFind", shown?.split("\n").filter((line) => line !== "") ?? null);
       run.check(
-        "the dialog shows the title, the author and the branches, and finds the reader's checkout",
+        "the dialog names the pull request, shows its title, author and branches, and drops the Checkout of heading",
         shown !== null &&
+          shown.includes(`${PR.owner}/${PR.repo} #${PR.number}`) &&
           shown.includes("mira") &&
           shown.includes("feature") &&
           shown.includes("main") &&
-          shown.includes(`${flow.reader}`),
+          !/checkout of/iu.test(shown),
         shown,
+      );
+      // The reader's checkout on one line: its first folder, the cut middle, its own name.
+      const checkoutLine = await run.page.evaluate(() => {
+        const line = document.getElementById("pull-request-checkout");
+        if (line === null) {
+          return null;
+        }
+        const style = getComputedStyle(line);
+        return {
+          text: line.textContent ?? "",
+          lines: Math.round(
+            line.getBoundingClientRect().height / Number(style.lineHeight.replace("px", "")),
+          ),
+        };
+      });
+      const readerFolders = flow.reader.split("/").filter((folder) => folder !== "");
+      run.observe("checkoutLine", { ...checkoutLine, reader: flow.reader });
+      run.check(
+        "the dialog finds the reader's checkout and draws its path on one line, the middle cut",
+        checkoutLine !== null &&
+          checkoutLine.lines === 1 &&
+          checkoutLine.text.startsWith(`/${readerFolders[0]}/`) &&
+          checkoutLine.text.endsWith(`/${readerFolders.at(-1)} · remote origin`) &&
+          (flow.reader.length <= 44 || checkoutLine.text.includes("…")),
+        checkoutLine,
       );
       const base = await dialog.locator("#pull-request-base").inputValue();
       run.observe("base", base);
@@ -1341,9 +1373,7 @@ export const GITHUB_SCENARIOS = {
       await dialog.getByRole("button", { name: "Fetch and make worktree" }).click();
       const made = await until(async () => {
         const text = await dialog.innerText();
-        return text.includes("Worktree made at") && text.includes("On your clipboard")
-          ? text
-          : null;
+        return text.includes("Worktree made at") && text.includes(ON_CLIPBOARD) ? text : null;
       }, 60_000);
       const dialogText = await dialog.innerText();
       run.observe(
@@ -1356,6 +1386,30 @@ export const GITHUB_SCENARIOS = {
         dialogText,
       );
       await run.shot("prepared");
+      const prepared = await resultInView(run.page);
+      const shortHead = flow.prHead.slice(0, 7);
+      run.observe("result", prepared);
+      run.check(
+        "the result names the seven-character head, offers no Open on GitHub, and folds the prompt behind Show prompt",
+        prepared !== null &&
+          prepared.text.some((line) => line.includes(`at ${shortHead}.`)) &&
+          !prepared.text.some((line) => line.includes(flow.prHead.slice(0, 8))) &&
+          !prepared.text.some((line) => line.includes("Open on GitHub")) &&
+          prepared.text.includes("Show prompt") &&
+          !prepared.text.some((line) => line.includes("https://github.com/")),
+        prepared?.text ?? null,
+      );
+      await dialog.getByRole("button", { name: "Show prompt" }).click();
+      const unfolded = await resultInView(run.page);
+      run.check(
+        "Show prompt draws the prompt, naming the pull request",
+        unfolded?.text.some((line) =>
+          line.includes(`https://github.com/${PR.owner}/${PR.repo}/pull/${PR.number}`),
+        ) === true,
+        unfolded?.text ?? null,
+      );
+      await run.shot("prompt-shown");
+      await dialog.getByRole("button", { name: "Show prompt" }).click();
 
       const copied = await run.copiedText();
       run.observe("clipboardPrompt", copied);
@@ -1390,13 +1444,13 @@ export const GITHUB_SCENARIOS = {
         differs,
       );
 
-      // The row the reader needs next — the copy, the link, the clipboard sentence — in view
-      // without scrolling: at the driver's window size, and again, fetched once more, at the
-      // app's minimum window size, where the body has to scroll to it.
-      const atDriverSize = await nextRowInView(run.page);
-      run.observe("nextRowAtDriverSize", atDriverSize);
+      // The result — the worktree made, Copy prompt, the clipboard sentence — in view without
+      // the reader scrolling: at the driver's window size, and again, fetched once more, at the
+      // app's minimum window size, where the dialog brings it into view itself.
+      const atDriverSize = await resultInView(run.page);
+      run.observe("resultAtDriverSize", atDriverSize);
       run.check(
-        "after the fetch, the copy, the link and the clipboard sentence are in the dialog's view",
+        "after the fetch, the whole result is in the dialog's view",
         atDriverSize?.inView === true,
         atDriverSize,
       );
@@ -1406,19 +1460,19 @@ export const GITHUB_SCENARIOS = {
       await dialog.getByRole("button", { name: "Fetch and make worktree" }).click();
       const again = await until(async () => {
         const text = await dialog.innerText();
-        return text.includes("On your clipboard") && !text.includes("Fetching") ? text : null;
+        return text.includes(ON_CLIPBOARD) && !text.includes("Fetching") ? text : null;
       }, 60_000);
       const atMinimum =
         again === null
           ? null
           : await until(async () => {
-              const seen = await nextRowInView(run.page);
+              const seen = await resultInView(run.page);
               return seen?.inView === true ? seen : null;
             });
-      const seenAtMinimum = atMinimum ?? (await nextRowInView(run.page));
-      run.observe("nextRowAtMinimumSize", seenAtMinimum);
+      const seenAtMinimum = atMinimum ?? (await resultInView(run.page));
+      run.observe("resultAtMinimumSize", seenAtMinimum);
       run.check(
-        `fetched again at the minimum window size (${MIN_WINDOW.width}×${MIN_WINDOW.height}), the dialog has scrolled the row into view`,
+        `fetched again at the minimum window size (${MIN_WINDOW.width}×${MIN_WINDOW.height}), the whole result, worktree and clipboard sentence, is in view`,
         seenAtMinimum?.inView === true,
         seenAtMinimum,
       );
@@ -1880,6 +1934,8 @@ export const GITHUB_SCENARIOS = {
       // learns gh is off.
       await clickMenu(run.app, ["Reviewer", "Settings…"]);
       await run.page.getByRole("tab", { name: "GitHub" }).click();
+      // With gh connected the toggle is in the Advanced fold (`lib/github-settings-tab.ts`).
+      await run.page.getByRole("button", { name: "Advanced" }).click();
       await run.page.getByRole("switch", { name: "Use gh when it is installed" }).click();
       await run.page.keyboard.press("Escape");
       await clickMenu(run.app, ["Reviewer", "Settings…"]);

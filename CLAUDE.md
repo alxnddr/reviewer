@@ -321,13 +321,18 @@ Other renderer-wide rules:
   (`main/github/gh/chosen-gh.ts`, a key of main's own in `settings.json` that `settings:set` does
   not accept), chosen only in main's own open dialog (`github:choose-gh`, which carries no path) or
   forgotten (`github:reset-gh`), and the row shows what `github:status`'s `chosenGh` says. The
-  GitHub tab carries two blocks that are
-  **not settings** (`components/settings/GitHubConnection.tsx`): over the rows, how Reviewer
-  reaches GitHub now, in one sentence with the one action that changes it (`lib/github-connection.ts`
-  words every state; the only command it shows is one the reader types, never one the app runs for
-  them); under the rows, the token block (`GitHubTokens.tsx`) behind "Use a token instead", open
-  while `gh` is not connected and folded once it is. A token never enters `Settings`, the settings
-  store or the disk. The dialog's tab is the store's (`dialogSection`), so a "Settings ▸ GitHub"
+  GitHub tab (`components/settings/GitHubTab.tsx`) draws only what the state main reports needs,
+  and `lib/github-settings-tab.ts` decides it per state, with a test each. First, always, a block
+  that is **not a setting** (`GitHubConnection.tsx`): how Reviewer reaches GitHub now, in one
+  sentence with the one action that changes it and Check again as a text link
+  (`lib/github-connection.ts` words every state; the only command it shows is one the reader
+  types, never one the app runs for them). Then the username row, only while gh is not connected
+  (hidden is drawing, never a reset); the token block (`GitHubTokens.tsx`), also not a setting,
+  behind "Use a token instead", open while gh is missing or off and folded otherwise; and an
+  Advanced fold at the bottom holding `useGh` and "Where gh is", open while gh is off, with
+  "Where gh is" drawn outside it while gh is missing or too old. A run main refuses GitHub for
+  draws the sentence alone. A search draws every row it matches flat, whatever the state. A token
+  never enters `Settings`, the settings store or the disk. The dialog's tab is the store's (`dialogSection`), so a "Settings ▸ GitHub"
   link elsewhere in the window (`GITHUB_SETTINGS_PLACE`) opens the dialog on that tab.
 - `@/` resolves to `src/renderer/src` and nothing else (identically in `electron.vite.config.ts`,
   `vite.preview.config.mts`, `vitest.config.ts` and `tsconfig.web.json`). `src/shared/` is therefore
