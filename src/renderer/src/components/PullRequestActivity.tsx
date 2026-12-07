@@ -282,7 +282,8 @@ type DescriptionFoldProps = Description & { pr: PullRequest };
 
 /** The author's description, folded by default; absent when there is none. Rendered by the app's
  * one prose renderer with GitHub's shorthand linked and no diagram drawn — and, the app drawing no
- * HTML, with the template comments a description is full of dropped (`descriptionMarkdown`). */
+ * HTML, with the template comments a description is full of dropped (`descriptionMarkdown`) and
+ * every other tag read as the words, images and breaks it shows (`descriptionHtml`). */
 function DescriptionFold({ pr, body, author }: DescriptionFoldProps): ReactElement | null {
   const [open, setOpen] = useState(() => isDescriptionOpen(pr));
   const text = descriptionMarkdown(body);
@@ -315,6 +316,7 @@ function DescriptionFold({ pr, body, author }: DescriptionFoldProps): ReactEleme
           <Markdown
             text={text}
             github={pr}
+            descriptionHtml
             className="space-y-2 text-sm leading-relaxed text-foreground"
           />
           {descriptionCutShort(body) && (

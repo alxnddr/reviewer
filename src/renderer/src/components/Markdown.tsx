@@ -23,6 +23,7 @@ import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { InlineCode } from "@/components/InlineCode";
 import { MermaidDiagram } from "@/components/MermaidDiagram";
 import { githubReferenceUrl } from "@/lib/github-links";
+import { remarkDescriptionHtml } from "@/lib/description-html";
 import { mermaidSource } from "@/lib/mermaid";
 import { cn } from "@/lib/utils";
 
@@ -55,6 +56,12 @@ import { cn } from "@/lib/utils";
 // it only for a review that names a pull request, because a bare `#123` means an issue in *that*
 // repository. The "For the author" text never takes it: that is what gets posted, and GitHub
 // links it itself once it is there.
+//
+// `descriptionHtml` is the fourth, and only a pull request's description passes it: GitHub's
+// editor fills descriptions with raw HTML (a pasted screenshot's `<img>`, `<details>`), which
+// this renderer never draws as HTML, so there it is read as the prose it shows first
+// (`lib/description-html.ts`). Everywhere else a tag stays its source, which an agent writing
+// about HTML means.
 //
 // A web link is drawn as a link only when main will open it (`shared/external-url.ts`, https
 // only). An `http:` or `mailto:` target used to render as a link and do nothing when clicked;
@@ -360,6 +367,9 @@ type MarkdownProps = {
    * prose and a comment's body and evidence of a review that names one pass it — see the
    * header. */
   github?: PullRequest | null | undefined;
+  /** Read raw HTML as the words, images and breaks it shows, rather than as its source. Only a
+   * pull request's description passes it — see the header. */
+  descriptionHtml?: boolean;
   /** The measured block when a caller fits a panel to the prose's own height
    * (`lib/fit-panel.ts`); absent everywhere the prose just flows. */
   ref?: RefObject<HTMLDivElement | null> | undefined;
@@ -370,6 +380,7 @@ export function Markdown({
   links,
   diagrams = false,
   github = null,
+  descriptionHtml = false,
   className,
   ref,
 }: MarkdownProps): ReactElement {
@@ -383,12 +394,14 @@ export function Markdown({
   const plugins = useMemo<PluggableList>(
     () => [
       ...MARKDOWN_PLUGINS,
+      // Before the shorthand, so `#12` in a `<summary>` is linked like any other words.
+      ...(descriptionHtml ? [remarkDescriptionHtml] : []),
       ...(paths === undefined ? [] : [remarkFileReferences(new Set(paths))]),
       ...(github === null
         ? []
         : [remarkGitHubReferences((reference) => githubReferenceUrl(github, reference))]),
     ],
-    [paths, github],
+    [paths, github, descriptionHtml],
   );
   const components = useMemo(
     () =>
