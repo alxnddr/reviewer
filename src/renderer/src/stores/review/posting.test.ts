@@ -35,6 +35,9 @@ function comment(id: string, postable: string | null): Comment {
   };
 }
 
+/** Who the posts here are asked as: the reader's gh, as the window held it. */
+const AS_GH = { kind: "gh", login: "octocat" } as const;
+
 const A = comment("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "Text for A.");
 const B = comment("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Text for B.");
 const BARE = comment("cccccccc-cccc-4ccc-8ccc-cccccccccccc", null);
@@ -87,7 +90,7 @@ describe("postComments", () => {
       }),
     });
     store.getState().editComment(A.id, "postable", "Edited for the author.");
-    await store.getState().postComments([A.id]);
+    await store.getState().postComments([A.id], AS_GH);
     expect(order).toEqual(["updateSession", "post"]);
     expect(bridge.postGitHubComments).toHaveBeenCalledWith({
       sessionId: SESSION,
@@ -109,7 +112,7 @@ describe("postComments", () => {
         value: { outcomes: {}, state: { comments: {}, unverified: null }, stoppedBy: null },
       });
     stubBridge({ postGitHubComments: post });
-    await store.getState().postComments([A.id, B.id]);
+    await store.getState().postComments([A.id, B.id], AS_GH);
     expect(posting().headMoved).toEqual({ head: MOVED, ids: [A.id, B.id] });
     await store.getState().confirmHeadMoved();
     expect(post).toHaveBeenLastCalledWith(
@@ -123,7 +126,7 @@ describe("postComments", () => {
       .fn()
       .mockResolvedValue({ ok: false, failure: { code: "headMoved", head: MOVED } });
     stubBridge({ postGitHubComments: post });
-    await store.getState().postComments([A.id]);
+    await store.getState().postComments([A.id], AS_GH);
     store.getState().dismissHeadMoved();
     expect(posting().headMoved).toBeNull();
     expect(post).toHaveBeenCalledTimes(1);
@@ -133,15 +136,29 @@ describe("postComments", () => {
     stubBridge({
       postGitHubComments: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
     });
-    await store.getState().postComments([A.id]);
+    await store.getState().postComments([A.id], AS_GH);
     expect(posting().failure).toEqual({ code: "noToken" });
     expect(posting().outcomes[A.id]).toEqual({ kind: "failed", failure: { code: "noToken" } });
+  });
+
+  it("keeps who the post was asked as, and asks a confirmed moved head as the same", async () => {
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, failure: { code: "headMoved", head: MOVED } })
+      .mockResolvedValueOnce({ ok: false, failure: { code: "unauthorized" } });
+    stubBridge({ postGitHubComments: post });
+    await store.getState().postComments([A.id], AS_GH);
+    expect(posting().askedAs).toEqual(AS_GH);
+    await store.getState().confirmHeadMoved();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(posting().failure).toEqual({ code: "unauthorized" });
+    expect(posting().askedAs).toEqual(AS_GH);
   });
 
   it("turns an IPC that threw into a typed failure, never a rejection", async () => {
     stubBridge({ postGitHubComments: vi.fn().mockRejectedValue(new Error("boom")) });
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(store.getState().postComments([A.id])).resolves.toBeUndefined();
+    await expect(store.getState().postComments([A.id], AS_GH)).resolves.toBeUndefined();
     expect(posting().failure).toEqual({ code: "unexpected" });
     expect(posting().busy).toBe(false);
   });
@@ -155,7 +172,7 @@ describe("removePendingComment", () => {
         value: { comments: {}, unverified: null },
       }),
     });
-    await store.getState().removePendingComment(A.id);
+    await store.getState().removePendingComment(A.id, AS_GH);
     expect(posting().posted).toEqual({ comments: {}, unverified: null });
   });
 
@@ -172,7 +189,7 @@ describe("removePendingComment", () => {
         },
       }),
     });
-    await store.getState().removePendingComment(A.id);
+    await store.getState().removePendingComment(A.id, AS_GH);
     expect(bridge.getGitHubPosted).toHaveBeenCalledWith({ sessionId: SESSION });
     expect(posting().posted?.comments[A.id]?.state).toBe("submitted");
   });

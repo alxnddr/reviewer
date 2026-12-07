@@ -2,6 +2,7 @@ import type { StateCreator } from "zustand";
 import type { GitHubPostResponse } from "../../../../shared/github-posting";
 import type { SessionId } from "../../../../shared/session";
 import { hasPostable } from "../../../../shared/postable-comment";
+import type { GitHubReader } from "../../lib/github-connection";
 import { afterPost, postRequestComments, type PostingState } from "../../lib/github-posting";
 import { checkGitHubDiff } from "./effects";
 import { setSlice, withSlice, type Getter, type Setter } from "./slice";
@@ -20,19 +21,25 @@ import type { ReviewState } from "./state";
 // main checks against the text it holds before posting a word.
 
 export type PostingSlice = {
-  /** Post these comments to the review's pull request as pending review comments. With
-   * `acceptHead`, the reader has agreed to post over that pull request head. */
+  /** Post these comments to the review's pull request as pending review comments, asked as
+   * `askedAs` by the status the caller holds (`PostingState.askedAs`). With `acceptHead`, the
+   * reader has agreed to post over that pull request head. */
   postComments: (
     commentIds: readonly string[],
+    askedAs: GitHubReader,
     options?: { acceptHead?: string; sessionId?: SessionId },
   ) => Promise<void>;
   /** "Post anyway": the question `headMoved` raised, answered yes — the same comments, posted
-   * over the head the reader was shown. */
+   * over the head the reader was shown, asked as the post that raised it was. */
   confirmHeadMoved: (sessionId?: SessionId) => Promise<void>;
   /** The same question answered no: nothing is posted. */
   dismissHeadMoved: (sessionId?: SessionId) => void;
-  /** Remove one pending draft from the reader's pending review on GitHub. */
-  removePendingComment: (commentId: string, sessionId?: SessionId) => Promise<void>;
+  /** Remove one pending draft from the reader's pending review on GitHub, asked as `askedAs`. */
+  removePendingComment: (
+    commentId: string,
+    askedAs: GitHubReader,
+    sessionId?: SessionId,
+  ) => Promise<void>;
   /** Ask main where the comments stand on GitHub. Main re-checks only when it has a record and a
    * token — one request per call — and answers the record alone otherwise. */
   refreshPosted: (sessionId: SessionId) => Promise<void>;
@@ -57,7 +64,7 @@ function setPosting(
 }
 
 export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice> = (set, get) => ({
-  postComments: async (commentIds, options = {}) => {
+  postComments: async (commentIds, askedAs, options = {}) => {
     const bridge = window.reviewer;
     const target = withSlice(get, options.sessionId, (slice, id) => ({ slice, id }));
     if (!bridge || target === undefined || target.slice.posting.busy) {
@@ -78,7 +85,12 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
       return;
     }
     const ids = comments.map((comment) => comment.id);
-    setPosting(set, get, sessionId, (current) => ({ ...current, busy: true, failure: null }));
+    setPosting(set, get, sessionId, (current) => ({
+      ...current,
+      busy: true,
+      failure: null,
+      askedAs,
+    }));
     let response: GitHubPostResponse;
     try {
       response = await bridge.postGitHubComments({
@@ -96,14 +108,15 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
   confirmHeadMoved: async (sessionId) => {
     const target = withSlice(get, sessionId, (slice, id) => ({
       question: slice.posting.headMoved,
+      askedAs: slice.posting.askedAs,
       id,
     }));
-    if (target === undefined || target.question === null) {
+    if (target === undefined || target.question === null || target.askedAs === null) {
       return;
     }
-    const { question, id } = target;
+    const { question, askedAs, id } = target;
     setPosting(set, get, id, (current) => ({ ...current, headMoved: null }));
-    await get().postComments(question.ids, { acceptHead: question.head, sessionId: id });
+    await get().postComments(question.ids, askedAs, { acceptHead: question.head, sessionId: id });
   },
 
   dismissHeadMoved: (sessionId) => {
@@ -114,14 +127,14 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
     });
   },
 
-  removePendingComment: async (commentId, sessionId) => {
+  removePendingComment: async (commentId, askedAs, sessionId) => {
     const bridge = window.reviewer;
     const target = withSlice(get, sessionId, (slice, id) => ({ slice, id }));
     if (!bridge || target === undefined || target.slice.posting.busy) {
       return;
     }
     const { id } = target;
-    setPosting(set, get, id, (current) => ({ ...current, busy: true, failure: null }));
+    setPosting(set, get, id, (current) => ({ ...current, busy: true, failure: null, askedAs }));
     let response: Awaited<ReturnType<typeof bridge.deleteGitHubPendingComment>>;
     try {
       response = await bridge.deleteGitHubPendingComment({ sessionId: id, commentId });

@@ -490,6 +490,7 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
     const slice = selectActiveSlice(state);
     return slice === null ? null : cardNote(slice.posting, comment.id);
   });
+  const askedAs = useReviewStore((state) => selectActiveSlice(state)?.posting.askedAs ?? null);
   const url = useReviewStore((state) => {
     const slice = selectActiveSlice(state);
     return slice === null ? null : postedUrlOf(slice.posting, comment.id);
@@ -508,7 +509,8 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
     unverified === null
       ? ""
       : ` Not checked against GitHub just now: ${githubPostFailureMessage(unverified, reader)}`;
-  const noteText = cardNoteText(note, outside, reader);
+  // The note is about the last post or removal, worded for whoever it was asked as.
+  const noteText = cardNoteText(note, outside, askedAs ?? reader);
   const noteView =
     noteText === null ? null : (
       <TooltipHint content={noteText.hint} side="top" align="end">
@@ -556,7 +558,7 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
                 aria-label="Remove the pending draft from GitHub"
                 className={ACTION_CLASS}
                 disabled={busy}
-                onClick={() => void removePendingComment(comment.id)}
+                onClick={() => void removePendingComment(comment.id, reader)}
               >
                 <Trash2 />
               </Button>
@@ -584,7 +586,7 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
           aria-label={`Post to ${where} as a pending draft`}
           className={ACTION_CLASS}
           disabled={busy}
-          onClick={() => void postComments([comment.id])}
+          onClick={() => void postComments([comment.id], reader)}
         >
           <Send />
           Post

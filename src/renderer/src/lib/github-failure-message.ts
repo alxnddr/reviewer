@@ -195,7 +195,7 @@ export function githubPostFailureMessage(failure: GitHubPostFailure, reader: Git
       return `Your GitHub token has expired. Make a new one and paste it in ${GITHUB_SETTINGS_PLACE}.`;
     case "unauthorized":
       return reader.kind === "gh"
-        ? "GitHub did not accept gh's sign-in; it may have been revoked or expired. Run gh auth login in Terminal, then post again."
+        ? `GitHub did not accept gh's sign-in; it may have been revoked or expired. Run gh auth login in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`
         : `GitHub did not accept your token — it may have been revoked or expired. Paste a new one in ${GITHUB_SETTINGS_PLACE}.`;
     case "forbidden":
       return reader.kind === "gh"

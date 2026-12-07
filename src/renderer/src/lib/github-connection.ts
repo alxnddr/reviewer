@@ -1,4 +1,8 @@
-import type { GitHubStatus, GitHubTokenStatus } from "../../../shared/github-posting";
+import type {
+  GitHubPostFailure,
+  GitHubStatus,
+  GitHubTokenStatus,
+} from "../../../shared/github-posting";
 import type { PullRequest } from "../../../shared/pull-request";
 import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
 import { canPost, tokenCovers } from "./github-posting";
@@ -212,6 +216,22 @@ export function postingBlocked(
     return "exposed";
   }
   return canPost(status, pr) ? null : "connect";
+}
+
+/** Whether the line saying why Post is missing adds anything beside `failure`, the last post's:
+ * not when the failure's own sentence already says it (`noToken` says to connect gh or add a
+ * token, `debuggingEnabled` that this run cannot post). A post refused because gh's sign-in is
+ * gone says what GitHub answered; the line says why Post has gone since. */
+export function blockedSaysMore(
+  blocked: "connect" | "exposed",
+  failure: GitHubPostFailure | null,
+): boolean {
+  switch (blocked) {
+    case "connect":
+      return failure?.code !== "noToken";
+    case "exposed":
+      return failure?.code !== "debuggingEnabled";
+  }
 }
 
 /** The one quiet line under the Comments section that says why Post is missing. */

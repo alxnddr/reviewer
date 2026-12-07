@@ -183,7 +183,7 @@ describe("a failure said for whoever asked", () => {
 
   it("says gh's sign-in was not accepted, and gh auth login, for a 401 through gh", () => {
     expect(githubPostFailureMessage({ code: "unauthorized" }, GH)).toBe(
-      "GitHub did not accept gh's sign-in; it may have been revoked or expired. Run gh auth login in Terminal, then post again.",
+      "GitHub did not accept gh's sign-in; it may have been revoked or expired. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.",
     );
     expect(githubFailureMessage({ code: "unauthorized" }, GH)).toBe(
       "GitHub did not accept gh's sign-in. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.",

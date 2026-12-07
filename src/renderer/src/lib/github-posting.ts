@@ -51,6 +51,12 @@ export type PostingState = {
   failure: GitHubPostFailure | null;
   /** Whether `failure` stopped a batch partway rather than before it began. */
   stoppedPartway: boolean;
+  /** Who the last post or removal was asked as, by the status the window held when it asked —
+   * what `failure` and the cards' notes are worded for. Not the reader now: a post refused
+   * because gh's sign-in is gone changes the status a moment later
+   * (`IpcEvent.githubConnectionChanged`), and its words must still name gh, not a token. Null
+   * before the first. */
+  askedAs: GitHubReader | null;
 };
 
 export const NO_POSTING: PostingState = {
@@ -60,6 +66,7 @@ export const NO_POSTING: PostingState = {
   headMoved: null,
   failure: null,
   stoppedPartway: false,
+  askedAs: null,
 };
 
 /** Whether the reader holds a token that covers `owner` — one for that owner (GitHub's names

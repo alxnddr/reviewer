@@ -16,7 +16,12 @@ import {
 import { TooltipHint } from "@/components/ui/tooltip";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { RailFoot } from "@/components/rail";
-import { postingBlocked, postingBlockedSentence, readerFor } from "@/lib/github-connection";
+import {
+  blockedSaysMore,
+  postingBlocked,
+  postingBlockedSentence,
+  readerFor,
+} from "@/lib/github-connection";
 import { githubFilesPageUrl } from "@/lib/github-links";
 import { githubPostFailureMessage } from "@/lib/github-failure-message";
 import { canPost, pendingCount, postAllBatch, unverifiedReason } from "@/lib/github-posting";
@@ -91,8 +96,10 @@ export function PostAllFoot(): ReactElement | null {
     return null;
   }
   const where = pullRequestLabel(pr);
-  // Who main posts as, for words that depend on it (`gh`'s sign-in, or a token).
+  // Who main posts as now, for words that depend on it (`gh`'s sign-in, or a token) — and who it
+  // posted as when the last post failed, which a refused sign-in makes another reader since.
   const reader = readerFor(status, pr.owner);
+  const asked = posting.askedAs ?? reader;
   return (
     // The sentence, when there is one, takes a line of its own above the two buttons: at the
     // rail's width a sentence beside them would leave each a word wide.
@@ -103,7 +110,7 @@ export function PostAllFoot(): ReactElement | null {
         posting.failure !== null && (
           <span className="w-full text-warning">
             {posting.stoppedPartway ? "Stopped before the rest: " : ""}
-            <WithSettingsLink text={githubPostFailureMessage(posting.failure, reader)} />
+            <WithSettingsLink text={githubPostFailureMessage(posting.failure, asked)} />
           </span>
         )
       )}
@@ -116,8 +123,10 @@ export function PostAllFoot(): ReactElement | null {
         </span>
       )}
       {/* Comments written for the author, and nothing that can post them: said once, here, with
-          the way to change it — not a disabled Post on every card. */}
-      {!posting.busy && blocked !== null && posting.failure === null && (
+          the way to change it — not a disabled Post on every card. Under a failure too, unless
+          the failure already says it: a post refused because gh's sign-in is gone is followed by
+          Post going away, and this line is what says why it went. */}
+      {!posting.busy && blocked !== null && blockedSaysMore(blocked, posting.failure) && (
         <span className="w-full text-text-faint">
           <WithSettingsLink text={postingBlockedSentence(blocked)} />
         </span>
@@ -132,7 +141,12 @@ export function PostAllFoot(): ReactElement | null {
             variant="chrome"
             size="xs"
             disabled={posting.busy}
-            onClick={() => void postComments(batch.map((comment) => comment.id))}
+            onClick={() =>
+              void postComments(
+                batch.map((comment) => comment.id),
+                reader,
+              )
+            }
           >
             <Send />
             Post all ({batch.length})

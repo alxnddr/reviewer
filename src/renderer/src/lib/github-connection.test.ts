@@ -3,6 +3,7 @@ import type { GitHubStatus, GitHubTokenStatus } from "../../../shared/github-pos
 import { githubPullRequestOf } from "../../../shared/pull-request";
 import { githubStatus } from "../stores/__fixtures__/github";
 import {
+  blockedSaysMore,
   connectionLine,
   githubUsernameNote,
   inboxReader,
@@ -202,5 +203,15 @@ describe("postingBlockedSentence", () => {
     expect(postingBlockedSentence("exposed")).toBe(
       "Posting is off for this run of Reviewer. Settings ▸ GitHub says why.",
     );
+  });
+});
+
+describe("blockedSaysMore", () => {
+  it("says why Post went under a failure that does not say it, and not twice under one that does", () => {
+    expect(blockedSaysMore("connect", null)).toBe(true);
+    expect(blockedSaysMore("connect", { code: "unauthorized" })).toBe(true);
+    expect(blockedSaysMore("connect", { code: "noToken" })).toBe(false);
+    expect(blockedSaysMore("exposed", { code: "unauthorized" })).toBe(true);
+    expect(blockedSaysMore("exposed", { code: "debuggingEnabled" })).toBe(false);
   });
 });
