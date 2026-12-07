@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GhStatus, GitHubStatus } from "../../../shared/github-posting";
 import { githubStatus } from "../stores/__fixtures__/github";
-import { githubTab, githubTabState, type GitHubTab } from "./github-settings-tab";
+import { ghLocationValue, githubTab, githubTabState, type GitHubTab } from "./github-settings-tab";
 import { filterSettings, SETTING_ENTRIES, type SettingEntry } from "./settings-catalog";
 
 // The audit's table for Settings ▸ GitHub, one test per state: which rows stand under the
@@ -126,5 +126,42 @@ describe("githubTab, searched", () => {
     const searched = drawn(withGh({ kind: "ready", login: "sam" }), "gh");
     expect(searched.rows).toEqual(["githubUsername", "useGh", "ghLocation"]);
     expect(searched.advanced).toBe("hidden");
+  });
+});
+
+describe("Where gh is", () => {
+  const CHOSEN = "/opt/homebrew/bin/gh";
+  const at = (gh: GhStatus, chosenGh?: string): GitHubStatus =>
+    githubStatus({ gh, ...(chosenGh === undefined ? {} : { chosenGh }) });
+
+  it("says nothing until main answers", () => {
+    expect(ghLocationValue(null)).toEqual({ kind: "unknown" });
+  });
+
+  it("says Found for you only for a gh main found with no file chosen", () => {
+    expect(ghLocationValue(at({ kind: "ready", login: "sam" }))).toEqual({ kind: "found" });
+    expect(ghLocationValue(at({ kind: "signedOut", why: "none" }))).toEqual({ kind: "found" });
+    expect(ghLocationValue(at({ kind: "tooOld" }))).toEqual({ kind: "found" });
+  });
+
+  it("names the chosen file by its folder and name while main runs it", () => {
+    expect(ghLocationValue(at({ kind: "ready", login: "sam" }, CHOSEN))).toEqual({
+      kind: "runs",
+      tail: "…/bin/gh",
+    });
+    expect(ghLocationValue(at({ kind: "tooOld" }, "/gh"))).toEqual({ kind: "runs", tail: "/gh" });
+  });
+
+  it("says Not found when there is no gh, chosen or not", () => {
+    expect(ghLocationValue(at({ kind: "missing" }))).toEqual({ kind: "notFound" });
+    expect(ghLocationValue(at({ kind: "missing" }, CHOSEN))).toEqual({ kind: "notFound" });
+  });
+
+  it("with Use gh off, names a chosen file without saying it runs, and otherwise says Not used", () => {
+    expect(ghLocationValue(at({ kind: "off" }))).toEqual({ kind: "notUsed" });
+    expect(ghLocationValue(at({ kind: "off" }, CHOSEN))).toEqual({
+      kind: "chosen",
+      tail: "…/bin/gh",
+    });
   });
 });

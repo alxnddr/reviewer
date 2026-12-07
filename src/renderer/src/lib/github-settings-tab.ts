@@ -127,3 +127,46 @@ export function githubTab(
     advancedRows: state.advanced === "hidden" ? [] : advancedRows,
   };
 }
+
+/** What `Where gh is` says beside its Choose… button: the chosen file, by the end of its path
+ * (`tail`, drawn in the code font), or a word for where things stand without one. It says only
+ * what is true of the state main reports: "Found for you" only for a gh main found on its own, and
+ * "Not found" when it found none, where the row used to say "Found for you" too. */
+export type GhLocationValue =
+  /** The reader chose `tail`'s file and main runs it. */
+  | { kind: "runs"; tail: string }
+  /** The reader chose `tail`'s file, and Use gh is off, so nothing runs it. */
+  | { kind: "chosen"; tail: string }
+  /** Main found a gh on its own, through the login shell or the usual install paths. */
+  | { kind: "found" }
+  /** No gh anywhere main looks, chosen or not. */
+  | { kind: "notFound" }
+  /** Use gh is off and nothing was chosen: main does not look. */
+  | { kind: "notUsed" }
+  /** Main has not answered yet. */
+  | { kind: "unknown" };
+
+/** `…/bin/gh` for `/opt/homebrew/bin/gh`, and `/gh` for `/gh`: the folder and the file, which is
+ * what tells two installs apart. */
+export function ghPathTail(path: string): string {
+  const parts = path.split("/").filter((part) => part !== "");
+  return parts.length <= 2 ? `/${parts.join("/")}` : `…/${parts.slice(-2).join("/")}`;
+}
+
+/** `Where gh is`'s value for what main reports. */
+export function ghLocationValue(status: GitHubStatus | null): GhLocationValue {
+  if (status === null) {
+    return { kind: "unknown" };
+  }
+  const chosen = status.chosenGh ?? null;
+  switch (status.gh.kind) {
+    case "off":
+      return chosen === null ? { kind: "notUsed" } : { kind: "chosen", tail: ghPathTail(chosen) };
+    case "missing":
+      return { kind: "notFound" };
+    case "tooOld":
+    case "signedOut":
+    case "ready":
+      return chosen === null ? { kind: "found" } : { kind: "runs", tail: ghPathTail(chosen) };
+  }
+}

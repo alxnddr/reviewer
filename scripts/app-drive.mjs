@@ -532,6 +532,14 @@ function githubSshAlias() {
   return [...new Set(aliases)].find((alias) => sshHostname(alias) === "github.com") ?? null;
 }
 
+/** What Settings ▸ GitHub's Where gh is says beside Choose…, or null while it is not drawn. */
+async function ghLocationValueText(page) {
+  const value = await until(() =>
+    page.evaluate(() => document.getElementById("gh-location-value")?.textContent ?? null),
+  );
+  return value?.trim() ?? null;
+}
+
 const SCENARIOS = {
   "no-gh": {
     settings: () => ({ ghPath: "" }),
@@ -557,6 +565,9 @@ const SCENARIOS = {
           ]),
         parts,
       );
+      const where = await ghLocationValueText(run.page);
+      run.observe("whereGhIs", where);
+      run.check("with gh missing, Where gh is says Not found", where === "Not found", where);
       await run.shot("settings-github");
     },
   },
@@ -611,6 +622,17 @@ const SCENARIOS = {
           !lines.includes("GitHub connection"),
         lines,
       );
+      // Where gh is sits in the folded Advanced, still mounted or not: its words are read off main's
+      // status by `ghLocationValue`, so the check opens the fold to read them as drawn.
+      await run.page.getByRole("button", { name: "Advanced" }).click();
+      const where = await ghLocationValueText(run.page);
+      run.observe("whereGhIs", where);
+      run.check(
+        "with the chosen stand-in running, Where gh is names its folder and file",
+        where === "Runs …/gh/gh",
+        where,
+      );
+      await run.page.getByRole("button", { name: "Advanced" }).click();
       await run.shot("settings-github");
       await run.page.keyboard.press("Escape");
 

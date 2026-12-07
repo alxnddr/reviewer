@@ -2,6 +2,7 @@ import { useState, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import type { GhChoiceRefusal } from "../../../../shared/github-posting";
 import { chooseGitHubGh, resetGitHubGh } from "@/lib/github-recheck";
+import { ghLocationValue, type GhLocationValue } from "@/lib/github-settings-tab";
 import { useGitHubStore } from "@/stores/github";
 
 // Settings ▸ GitHub's "Where gh is": the one row that is not a setting. Main runs that file, so
@@ -11,11 +12,14 @@ import { useGitHubStore } from "@/stores/github";
 // taking props, as `GitHubConnection` does: the dialog draws it once and it names main's state,
 // not the settings store's.
 //
-// **What it shows** is the end of the path, the folder and the file — "Runs …/bin/gh", the tail
-// in the code font, so it reads as a path and not as words — with the whole path on hover only: a
-// path is not something the reader acts on here, and a long one would push the button out of the
-// row. Choose… and Reset go through `lib/github-recheck.ts`, so a choice that signs gh in as
-// someone new is acted on the way Check again's is.
+// **What it shows** is what is true of the state main reports (`lib/github-settings-tab.ts`'s
+// `ghLocationValue`, one test per state): a chosen file by the end of its path, the folder and the
+// file ("Runs …/bin/gh", the tail in the code font, so it reads as a path and not as words), with
+// the whole path on hover only, since a path is not something the reader acts on here and a long
+// one would push the button out of the row; "Found for you" for a gh main found on its own; "Not
+// found" when there is none, where this row once said "Found for you" while nothing was found;
+// "Not used" while Use gh is off. Choose… and Reset go through `lib/github-recheck.ts`, so a
+// choice that signs gh in as someone new is acted on the way Check again's is.
 
 /** What the row says under its sentence when main refused the file. */
 function refusalSentence(refused: GhChoiceRefusal): string {
@@ -29,10 +33,26 @@ function refusalSentence(refused: GhChoiceRefusal): string {
   }
 }
 
-/** `…/bin/gh` for `/opt/homebrew/bin/gh`, and `/gh` for `/gh`. */
-function pathTail(path: string): string {
-  const parts = path.split("/").filter((part) => part !== "");
-  return parts.length <= 2 ? `/${parts.join("/")}` : `…/${parts.slice(-2).join("/")}`;
+/** The words beside Choose… (`ghLocationValue` decides which). */
+function GhLocationWords({ value }: { value: GhLocationValue }): ReactElement | null {
+  switch (value.kind) {
+    case "runs":
+      return (
+        <>
+          Runs <code className="font-mono">{value.tail}</code>
+        </>
+      );
+    case "chosen":
+      return <code className="font-mono">{value.tail}</code>;
+    case "found":
+      return <>Found for you</>;
+    case "notFound":
+      return <>Not found</>;
+    case "notUsed":
+      return <>Not used</>;
+    case "unknown":
+      return null;
+  }
 }
 
 export function GhLocationRow({
@@ -42,7 +62,8 @@ export function GhLocationRow({
   label: string;
   description: string;
 }): ReactElement {
-  const chosen = useGitHubStore((state) => state.status?.chosenGh ?? null);
+  const status = useGitHubStore((state) => state.status);
+  const chosen = status?.chosenGh ?? null;
   const [refused, setRefused] = useState<GhChoiceRefusal | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -92,13 +113,7 @@ export function GhLocationRow({
           className="max-w-40 truncate text-sm text-text-muted"
           title={chosen ?? undefined}
         >
-          {chosen === null ? (
-            "Found for you"
-          ) : (
-            <>
-              Runs <code className="font-mono">{pathTail(chosen)}</code>
-            </>
-          )}
+          <GhLocationWords value={ghLocationValue(status)} />
         </span>
         <Button variant="outline" size="sm" disabled={busy} onClick={choose}>
           Choose…
