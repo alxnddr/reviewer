@@ -80,8 +80,7 @@ import {
 //                        Playwright's `clock.setSystemTime` rather than waited out, and the focus
 //                        is the system's own once Playwright's focus emulation is off for the
 //                        page (`leaveAndReturn` says how).
-//
-//   sign-in-lost         post-through-gh's review, gh ready and Post offered; then the stand-in
+//   sign-in-lost        post-through-gh's review, gh ready and Post offered; then the stand-in
 //                        signed out the way a revoked token leaves gh — every API call answers
 //                        401 Bad credentials and exits 1, and `auth status` reports the sign-in
 //                        as an error — and Post clicked on one card. The foot says GitHub did not

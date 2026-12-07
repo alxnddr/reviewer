@@ -41,8 +41,8 @@ type Login = GitHubInboxRequest["login"];
 // `fixtures.ts` are cut down from them.
 //
 // The `auth` parameter is the credential seam (`client.ts`): every read here takes it, defaulting
-// to anonymous, so Layer C's token reaches these reads — a private repository's pull request, a
-// higher limit — without a second copy of any of them.
+// to anonymous, so a pasted token or the reader's `gh` reaches these reads — a private
+// repository's pull request, a higher limit — without a second copy of any of them.
 
 /** Response caps. A search page of 50 rows is ~250 KB and a pull request's JSON ~30 KB; a diff is
  * whatever the pull request is, and a compare diff has no file limit of its own

@@ -47,7 +47,8 @@ export type PostingSlice = {
     sessionId?: SessionId,
   ) => Promise<void>;
   /** Ask main where the comments stand on GitHub. Main re-checks only when it has a record and a
-   * token — one request per call — and answers the record alone otherwise. */
+   * credential to ask with (a token or the reader's `gh`) — one request per call — and answers the
+   * record alone otherwise. */
   refreshPosted: (sessionId: SessionId) => Promise<void>;
   /** A token was just added for `owner` (null: a classic one, every owner): ask again, with it,
    * about every open review of a pull request it covers — B4's check, which a private repository

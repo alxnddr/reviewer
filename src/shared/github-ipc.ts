@@ -30,7 +30,8 @@ import { ReviewSide } from "./review";
  *   epoch milliseconds on *this* machine's clock — GitHub's `x-ratelimit-reset` (or
  *   `retry-after`, for a secondary limit) translated through its `Date` header and clamped to an
  *   hour (`main/github/client.ts`'s `resetAtFrom`). `scope` is which kind of limit it is:
- *   `anonymous` (per network address) or `token` (the reader's own token, Layer C); a closed
+ *   `anonymous` (per network address) or `token` (a signed-in caller's: a pasted token or the
+ *   reader's `gh`, `client.ts`'s `authKind`); a closed
  *   switch in the renderer gives each its own sentence — "without a sign-in" is wrong for a
  *   token. Never *which* token: the wire carries the kind, main keeps the key. Main also stops
  *   asking until then, so a Refresh pressed in the meantime costs nothing.

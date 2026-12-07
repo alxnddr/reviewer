@@ -58,7 +58,7 @@ import type { PullRequestReader } from "./rest";
 //      `headMoved` and posts nothing; the renderer asks the reader, and a confirmed request names
 //      the head it accepted. The comments still pin to the reviewed commit, and GitHub shows them
 //      as outdated against the newer one.
-//   3. GitHub's own diff at the reviewed commit, with the token (so a private repository is
+//   3. GitHub's own diff at the reviewed commit, with that credential (so a private repository is
 //      checked too): a comment whose lines are not in one of its hunks is refused before any
 //      write (`lineNotInDiff`) — the selection already leaves these out when B4 knew, and this is
 //      the check that does not depend on the renderer having asked. Its paths are the ones posted
