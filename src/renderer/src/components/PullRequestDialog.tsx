@@ -47,7 +47,12 @@ import { reviewedHere } from "@/lib/recent-reviews";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
 import { useCoarseNow } from "@/lib/use-coarse-now";
 import { useGitHubStore } from "@/stores/github";
-import { suggestedBase, usePullRequestStore, validBase } from "@/stores/pull-request";
+import {
+  refetchRunsFor,
+  suggestedBase,
+  usePullRequestStore,
+  validBase,
+} from "@/stores/pull-request";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
@@ -146,6 +151,7 @@ function AddressSection(): ReactElement {
   const setInput = usePullRequestStore((state) => state.setInput);
   const locate = usePullRequestStore((state) => state.locate);
   const busy = usePullRequestStore((state) => state.busy);
+  const refetch = usePullRequestStore((state) => state.refetch);
   const read = readPullRequestInput(input);
 
   const submit = (event: FormEvent): void => {
@@ -175,7 +181,11 @@ function AddressSection(): ReactElement {
         <Button
           type="submit"
           variant="outline"
-          disabled={read.kind !== "pullRequest" || busy !== null}
+          disabled={
+            read.kind !== "pullRequest" ||
+            busy !== null ||
+            refetchRunsFor(refetch, read.pullRequest)
+          }
         >
           {busy === "locating" && <Spinner />}
           Find
@@ -197,6 +207,9 @@ function CheckoutSection(): ReactElement | null {
   const pickCheckout = usePullRequestStore((state) => state.pickCheckout);
   const cloneCheckout = usePullRequestStore((state) => state.cloneCheckout);
   const info = usePullRequestStore((state) => state.info);
+  const overviewFetching = usePullRequestStore((state) =>
+    refetchRunsFor(state.refetch, state.target),
+  );
 
   if (target === null) {
     return null;
@@ -247,7 +260,11 @@ function CheckoutSection(): ReactElement | null {
             </Button>
             {/* The fallback, never the default: a second copy of a repository the reader
                 already has somewhere is worse than being asked where it is. */}
-            <Button variant="ghost" disabled={busy !== null} onClick={() => void cloneCheckout()}>
+            <Button
+              variant="ghost"
+              disabled={busy !== null || overviewFetching}
+              onClick={() => void cloneCheckout()}
+            >
               {busy === "cloning" && <Spinner />}
               {busy === "cloning" ? "Cloning…" : "No checkout? Clone one…"}
             </Button>
@@ -280,6 +297,9 @@ function PrepareSection(): ReactElement | null {
   const prepared = usePullRequestStore((state) => state.prepared);
   const prepare = usePullRequestStore((state) => state.prepare);
   const info = usePullRequestStore((state) => state.info);
+  const overviewFetching = usePullRequestStore((state) =>
+    refetchRunsFor(state.refetch, state.target),
+  );
   const githubStatus = useGitHubStore((state) => state.status);
   const template = useSettingsStore((state) => state.resolved.pullRequestPrompt);
   const refreshPullRequestHeads = useReviewStore((state) => state.refreshPullRequestHeads);
@@ -344,7 +364,7 @@ function PrepareSection(): ReactElement | null {
             className="font-mono md:text-[13px]"
             onChange={(event) => setBase(event.target.value)}
           />
-          <Button type="submit" disabled={validated === null || busy !== null}>
+          <Button type="submit" disabled={validated === null || busy !== null || overviewFetching}>
             {busy === "preparing" && <Spinner />}
             {busy === "preparing" ? "Fetching…" : "Fetch and make worktree"}
           </Button>
@@ -378,6 +398,12 @@ function PrepareSection(): ReactElement | null {
           )}
         </p>
         {busy === "preparing" && <CancelNote />}
+        {overviewFetching && (
+          <p className="text-xs text-text-muted">
+            The overview is fetching this pull request&apos;s new commits. Fetch here once it is
+            done.
+          </p>
+        )}
       </form>
       {failure !== null && <FailureLine failure={failure} />}
       {prepared !== null && (
