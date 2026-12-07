@@ -9,6 +9,7 @@ import {
 import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
 import { POST_BATCH_MAX } from "../../../shared/github-posting";
 import type { Comment } from "../../../shared/review";
+import { githubPostFailureMessage, postStoppedMessage } from "./github-failure-message";
 import type { GitHubCheckState } from "./github-links";
 import {
   afterPost,
@@ -611,24 +612,71 @@ describe("the review's findings, in the renderer", () => {
     ).toEqual({ code: "network" });
   });
 
-  it("(C8) keeps what stopped a batch partway, and says it on the cards it did not reach", () => {
+  const RATE_LIMITED = { code: "rateLimited", resetAt: 0, scope: "token" } as const;
+
+  it("(C8) keeps what stopped a batch at its first write, says nothing went, and notes the cards it did not reach", () => {
     const next = afterPost({ ...NO_POSTING, busy: true }, [A.id, B.id], {
       ok: true,
       value: {
         outcomes: {
-          [A.id]: { kind: "failed", failure: { code: "rateLimited", resetAt: 0, scope: "token" } },
-          [B.id]: { kind: "skipped", because: { code: "rateLimited", resetAt: 0, scope: "token" } },
+          [A.id]: { kind: "failed", failure: RATE_LIMITED },
+          [B.id]: { kind: "skipped", because: RATE_LIMITED },
         },
         state: { comments: {}, unverified: null },
-        stoppedBy: { code: "rateLimited", resetAt: 0, scope: "token" },
+        stoppedBy: RATE_LIMITED,
       },
     });
-    expect(next.failure).toMatchObject({ code: "rateLimited" });
-    expect(next.stoppedPartway).toBe(true);
-    expect(cardNote(next, B.id)).toMatchObject({ kind: "skipped" });
-    expect(cardNoteText(cardNote(next, B.id), false, TOKEN)?.hint).toMatch(
-      /^The batch stopped before this comment\./u,
+    expect(next.failure).toEqual(RATE_LIMITED);
+    expect(next.stoppedPartway).toBe(false);
+    // Nothing went, so the rail says what a post refused before it began says.
+    expect(postStoppedMessage(RATE_LIMITED, TOKEN, next.stoppedPartway)).toBe(
+      githubPostFailureMessage(RATE_LIMITED, TOKEN),
     );
+    expect(cardNote(next, B.id)).toEqual({ kind: "skipped", because: RATE_LIMITED });
+    expect(cardNoteText(cardNote(next, B.id), false, TOKEN)?.hint).toBe(
+      `The batch stopped before this comment. ${githubPostFailureMessage(RATE_LIMITED, TOKEN)}`,
+    );
+  });
+
+  it("(C8) says a batch that posted some and never reached the rest stopped before the rest", () => {
+    const C = comment("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+    const next = afterPost({ ...NO_POSTING, busy: true }, [A.id, B.id, C.id], {
+      ok: true,
+      value: {
+        outcomes: {
+          [A.id]: { kind: "posted" },
+          [B.id]: { kind: "failed", failure: RATE_LIMITED },
+          [C.id]: { kind: "skipped", because: RATE_LIMITED },
+        },
+        state: {
+          comments: { [A.id]: { state: "pending", postable: null, url: null } },
+          unverified: null,
+        },
+        stoppedBy: RATE_LIMITED,
+      },
+    });
+    expect(next.stoppedPartway).toBe(true);
+    expect(postStoppedMessage(RATE_LIMITED, TOKEN, next.stoppedPartway)).toBe(
+      `Stopped before the rest: ${githubPostFailureMessage(RATE_LIMITED, TOKEN)}`,
+    );
+  });
+
+  it("(C8) does not say the rest when the batch stopped at its last comment", () => {
+    const next = afterPost({ ...NO_POSTING, busy: true }, [A.id, B.id], {
+      ok: true,
+      value: {
+        outcomes: {
+          [A.id]: { kind: "posted" },
+          [B.id]: { kind: "failed", failure: RATE_LIMITED },
+        },
+        state: {
+          comments: { [A.id]: { state: "pending", postable: null, url: null } },
+          unverified: null,
+        },
+        stoppedBy: RATE_LIMITED,
+      },
+    });
+    expect(next.stoppedPartway).toBe(false);
   });
 
   it("hands a card's selector the stored outcome itself, so React sees a stable snapshot", () => {

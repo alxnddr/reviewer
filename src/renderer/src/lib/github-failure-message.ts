@@ -262,9 +262,11 @@ function ghSignInLost(what: string): string {
 }
 
 /** The line that says why the last post stopped (`PostingState.failure`), on the rail's foot and
- * over the sheet. A batch that stopped partway posted some first, so it says so before the reason.
- * A post that stopped before any comment, for a sign-in gh lost, says nothing was posted: the
- * sign-in's own sentence leaves that open, and a reader who clicked Post wants it first. */
+ * over the sheet. A batch that stopped partway (`stoppedPartway`: some posted, some never tried)
+ * says so before the reason. One that posted nothing, whether it stopped before the first write
+ * or at it, says what a failure before the batch says, because for the reader they are the same:
+ * nothing went. For a sign-in gh lost that is said outright, since the sign-in's own sentence
+ * leaves it open and a reader who clicked Post wants it first. */
 export function postStoppedMessage(
   failure: GitHubPostFailure,
   reader: GitHubReader,

@@ -61,7 +61,10 @@ export type PostingState = {
   /** The last failure that stopped a post — before any comment was tried, or partway through
    * (`stoppedBy`), when the comments it did not reach say `skipped`. */
   failure: GitHubPostFailure | null;
-  /** Whether `failure` stopped a batch partway rather than before it began. */
+  /** Whether `failure` stopped a batch partway: some of it posted and some it never reached.
+   * False when it stopped at the first comment it wrote, which posted nothing and so reads the way
+   * a failure before the batch began does, and when it stopped at the last, which left nothing
+   * behind it (the cards say what went). */
   stoppedPartway: boolean;
   /** Who the last post or removal was asked as, by the status the window held when it asked —
    * what `failure` and the cards' notes are worded for. Not the reader now: a post refused
@@ -388,8 +391,8 @@ export function postRequestComments(
  * - every comment's outcome recorded for its card, and the posted states replaced by main's;
  * - `headMoved` held for the reader to answer, nothing else changed;
  * - any other failure that stopped the post, kept for the rail and noted on each card asked;
- * - a batch that stopped partway keeps what stopped it for the rail, and the comments it did
- *   not reach carry `skipped` for their cards. */
+ * - a batch that stopped keeps what stopped it for the rail, and the comments it did not reach
+ *   carry `skipped` for their cards; it stopped partway only when some of it posted first. */
 export function afterPost(
   posting: PostingState,
   ids: readonly string[],
@@ -412,12 +415,16 @@ export function afterPost(
       headMoved: null,
     };
   }
+  const batch = Object.values(response.value.outcomes);
   return {
     ...settled,
     posted: response.value.state,
     outcomes: { ...posting.outcomes, ...response.value.outcomes },
     failure: response.value.stoppedBy,
-    stoppedPartway: response.value.stoppedBy !== null,
+    stoppedPartway:
+      response.value.stoppedBy !== null &&
+      batch.some((outcome) => outcome.kind === "posted") &&
+      batch.some((outcome) => outcome.kind === "skipped"),
     headMoved: null,
   };
 }
