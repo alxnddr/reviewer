@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -105,9 +106,12 @@ export function createStandIn(table?: StandInTable): StandIn {
   );
   chmodSync(path, 0o755);
   const tablePath = join(dir, "rvw-stand-in.json");
+  // Written aside and renamed in, so a gh starting while the table changes reads the old one or
+  // the new one, never half of one; the uses are cleared so every answer list starts again.
   const setTable = (next: StandInTable): void => {
-    writeFileSync(tablePath, JSON.stringify(next));
-    rmSync(join(dir, "rvw-stand-in-used.json"), { force: true });
+    writeFileSync(`${tablePath}.next`, JSON.stringify(next));
+    renameSync(`${tablePath}.next`, tablePath);
+    rmSync(join(dir, "rvw-stand-in-used"), { recursive: true, force: true });
   };
   setTable(table ?? { version: "2.106.1", auth: signedInAs("octocat") });
   const records = (): unknown[] => {

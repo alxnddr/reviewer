@@ -2,6 +2,7 @@ import { realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 import { createGitHubClient, type GitHubAuth } from "../client";
 import {
   createStandIn,
@@ -349,6 +350,46 @@ describe("running gh", () => {
       expect(await eventually(() => !isAlive(hung.hanging) && !isAlive(hung.sleeper))).toBe(true);
     }
     expect(made.hanging()).toHaveLength(2);
+  });
+
+  // The app runs gh concurrently: a focus refresh asks a pull request and its activity together,
+  // then the compare while the activity is still out. The stand-in once kept each key's place in
+  // its answer list in one JSON file it read and rewrote, so a run that read it mid-rewrite died
+  // with nothing on stdout, which the client reads as a network failure (`focus-refresh` drew the
+  // failed-compare sentence one run in three), and two runs could be handed the same answer.
+  it("hands each of many runs at once an answer of its own, each key's list in order, and fails none", async () => {
+    const perKey = 16;
+    const list = (key: string) =>
+      Array.from({ length: perKey }, (_, use) => ({ body: JSON.stringify({ key, use }) }));
+    const made = standIn({
+      version: "2.106.1",
+      auth: signedInAs("octocat"),
+      api: { "GET /user": list("user"), "GET /repos/acme/widget/pulls/42": list("pull") },
+    });
+    const gh = ghFor(made, { maxConcurrent: 2 * perKey });
+    await gh.state();
+    const Served = z.object({ key: z.string(), use: z.number() });
+    const get = async (path: string): Promise<z.infer<typeof Served>> => {
+      const response = await gh.transport(`https://api.github.com${path}`, {
+        method: "GET",
+        headers: { Accept: JSON_ACCEPT },
+      });
+      return Served.parse(await response.json());
+    };
+    const served = await Promise.all(
+      Array.from({ length: perKey }, () => [
+        get("/user"),
+        get("/repos/acme/widget/pulls/42"),
+      ]).flat(),
+    );
+    const uses = (key: string) =>
+      served
+        .filter((answer) => answer.key === key)
+        .map((answer) => answer.use)
+        .toSorted((a, b) => a - b);
+    const every = Array.from({ length: perKey }, (_, use) => use);
+    expect(uses("user")).toEqual(every);
+    expect(uses("pull")).toEqual(every);
   });
 
   it("sends a GraphQL call's own document and variables on stdin, and nothing else", async () => {

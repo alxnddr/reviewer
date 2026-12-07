@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -333,8 +334,11 @@ export function makeStandIn(dir, table) {
     path,
     /** Answer from `next` from now on, every answer list starting again from its first. */
     setTable: (next) => {
-      writeFileSync(tablePath, JSON.stringify(next));
-      writeFileSync(join(dir, "rvw-stand-in-used.json"), "{}");
+      // Renamed in whole, and the uses cleared, as `gh-fixture.ts`'s `setTable` does: a gh the app
+      // starts meanwhile reads one table or the other, never half of one.
+      writeFileSync(`${tablePath}.next`, JSON.stringify(next));
+      renameSync(`${tablePath}.next`, tablePath);
+      rmSync(join(dir, "rvw-stand-in-used"), { recursive: true, force: true });
     },
     /** argv, stdin and pid of every run, in order, and for a run that hung, the child it started
      * (`sleeper`). The environment it recorded stays behind: it is the login shell's, built by

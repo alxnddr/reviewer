@@ -12,13 +12,19 @@
 //   - `rvw-stand-in.json`: the table (`gh-fixture.ts`'s `StandInTable`). Absent, gh 2.106.1
 //     signed in nowhere.
 //   - `rvw-stand-in-calls.jsonl`: one record per run, appended.
+//   - `rvw-stand-in-used/`: which answer each key has reached (`claimUse`).
 //
 // An `api` answer is looked up by `METHOD endpoint` (a GET's path with its query) or by `POST
 // graphql <OperationName>`, and each key's answers are used in order, the last one repeating.
 
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+
+/** Where each key's uses are claimed (`claimUse`). Removing it starts every answer list again;
+ * `gh-fixture.ts`'s and the driver's `setTable` do. */
+const USED_DIR = "rvw-stand-in-used";
 
 const here = process.env["RVW_STAND_IN_HOME"] ?? dirname(process.argv[1] ?? ".");
 const dir = process.env["GH_CONFIG_DIR"] ?? here;
@@ -167,17 +173,35 @@ function parseApi(args) {
   return parsed;
 }
 
+/** Which use of `key` this run is, counting from 0, claimed so that two runs at once never claim
+ * the same one: each use is an empty file `<key digest>.<n>` under `rvw-stand-in-used/`, created
+ * with `wx`, which fails for every run but one. The app runs gh concurrently (a focus refresh asks
+ * the pull request and its activity together, then the compare while the activity is still out);
+ * one shared JSON of counts, read, bumped and rewritten, let a run read it while another had it
+ * truncated, die on the empty parse with nothing on stdout, and so stand in for a network failure
+ * the app then drew (`focus-refresh`, one run in three). */
+function claimUse(key) {
+  const usedDir = join(dir, USED_DIR);
+  mkdirSync(usedDir, { recursive: true });
+  const digest = createHash("sha256").update(key).digest("hex").slice(0, 16);
+  for (let use = 0; ; use += 1) {
+    try {
+      closeSync(openSync(join(usedDir, `${digest}.${use}`), "wx"));
+      return use;
+    } catch (error) {
+      if (error?.code !== "EEXIST") {
+        throw error;
+      }
+    }
+  }
+}
+
 function answerFor(key) {
   const answers = table.api?.[key];
   if (!Array.isArray(answers) || answers.length === 0) {
     return { status: 404, body: '{"message":"Not Found","status":"404"}' };
   }
-  const usedPath = join(dir, "rvw-stand-in-used.json");
-  const used = existsSync(usedPath) ? JSON.parse(readFileSync(usedPath, "utf8")) : {};
-  const index = Math.min(used[key] ?? 0, answers.length - 1);
-  used[key] = (used[key] ?? 0) + 1;
-  writeFileSync(usedPath, JSON.stringify(used));
-  return answers[index];
+  return answers[Math.min(claimUse(key), answers.length - 1)];
 }
 
 if (argv[0] === "--version") {
