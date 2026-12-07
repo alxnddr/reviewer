@@ -299,7 +299,7 @@ function DescriptionFold({ pr, body, author }: DescriptionFoldProps): ReactEleme
         type="button"
         aria-expanded={open}
         onClick={toggle}
-        className="flex w-fit cursor-pointer items-center gap-2 text-xs leading-4 text-text-muted hover:text-foreground focus-visible:outline-none focus-visible:text-foreground"
+        className="flex w-fit cursor-pointer items-center gap-2 rounded-sm text-xs leading-4 text-text-muted outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <ChevronRight
           aria-hidden="true"

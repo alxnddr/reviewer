@@ -118,11 +118,13 @@ function CopyCommandButton({ command }: { command: string }): ReactElement {
     <Button
       variant="outline"
       size="sm"
-      aria-label={`Copy ${command}`}
       onClick={() => void navigator.clipboard.writeText(command).then(confirm, () => {})}
     >
       {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       {copied ? "Copied" : "Copy command"}
+      {/* Which command, for a screen reader, after the words on the button: a name that starts
+          with the visible label is one a voice-control user can say. */}
+      <span className="sr-only">{` ${command}`}</span>
     </Button>
   );
 }

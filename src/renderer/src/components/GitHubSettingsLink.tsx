@@ -22,7 +22,7 @@ export function GitHubSettingsLink({ onBeforeOpen }: SettingsLinkProps): ReactEl
   return (
     <button
       type="button"
-      className="cursor-pointer text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:decoration-foreground"
+      className="cursor-pointer rounded-sm text-foreground underline decoration-border underline-offset-2 outline-none hover:decoration-foreground focus-visible:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       onClick={() => {
         onBeforeOpen?.();
         openDialog("github");
