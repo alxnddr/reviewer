@@ -193,7 +193,7 @@ describe("checksLine", () => {
 });
 
 describe("reviewersLine", () => {
-  it("groups reviewers by how they reviewed, and names who is still asked", () => {
+  it("groups reviewers by how they reviewed, changes requested first, and names who is still asked", () => {
     expect(
       reviewersLine(
         [
@@ -210,7 +210,7 @@ describe("reviewersLine", () => {
         "sam",
       ),
     ).toBe(
-      "Approved by lee · Changes requested by kim · Comments from coderabbitai (bot) and ghost · Waiting on you, platform (team) and copilot (bot)",
+      "Changes requested by kim · Approved by lee · Comments from coderabbitai (bot) and ghost · Waiting on you, platform (team) and copilot (bot)",
     );
   });
 

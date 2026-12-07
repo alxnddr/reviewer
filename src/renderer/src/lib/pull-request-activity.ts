@@ -189,8 +189,10 @@ function requestedName(reviewer: GitHubRequestedReviewer, me: string | null): st
 }
 
 /** Who reviewed the pull request and how, and who is still asked:
- * `Approved by lee · Changes requested by kim · Comments from coderabbitai (bot) · Waiting on you`.
- * `No reviews yet` leads when nobody has reviewed. Null when GitHub said neither. */
+ * `Changes requested by kim · Approved by lee · Comments from coderabbitai (bot) · Waiting on you`.
+ * A request for changes leads: it is the one a reader must not miss, and an approval beside it
+ * does not clear it. `No reviews yet` leads when nobody has reviewed. Null when GitHub said
+ * neither. */
 export function reviewersLine(
   reviews: readonly GitHubReview[] | null,
   requested: readonly GitHubRequestedReviewer[] | null,
@@ -204,8 +206,8 @@ export function reviewersLine(
   const asked = (requested ?? []).map((reviewer) => requestedName(reviewer, me));
   const parts = [
     ...(reviews !== null && reviews.length === 0 ? ["No reviews yet"] : []),
-    ...group("Approved by", by("approved")),
     ...group("Changes requested by", by("changesRequested")),
+    ...group("Approved by", by("approved")),
     ...group("Comments from", by("commented")),
     ...group("Waiting on", asked),
   ];
