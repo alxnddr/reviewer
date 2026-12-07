@@ -237,6 +237,45 @@ export async function until(read, timeoutMs = STEP_TIMEOUT_MS) {
   }
 }
 
+/** Whether the window has stopped moving: no finite animation or transition running — a dialog
+ * or its overlay fading and zooming in or out (`ui/dialog.tsx`'s `animate-in`/`animate-out`), a
+ * tab's fill, a fold's chevron turning — and no dialog that has closed still on screen, which
+ * Base UI keeps mounted, marked `data-closed`, until its exit animation ends. Read two frames
+ * after the call, so a change made just before has started its animation by then. A spinner's
+ * endless animation does not count: it never ends, and a shot of it turning is the truth. */
+export function settledNow(page) {
+  return page.evaluate(
+    () =>
+      new Promise((answer) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const moving = document
+              .getAnimations()
+              .filter(
+                (animation) =>
+                  animation.playState === "running" &&
+                  animation.effect?.getComputedTiming().endTime !== Infinity,
+              ).length;
+            const closing = document.querySelectorAll(
+              '[data-slot="dialog-content"][data-closed], [data-slot="dialog-overlay"][data-closed]',
+            ).length;
+            answer(moving === 0 && closing === 0 ? true : { moving, closing });
+          }),
+        );
+      }),
+  );
+}
+
+/** Waits for `settledNow`. Answers true, or what was still moving when the wait ran out. */
+export async function settle(page, timeoutMs = STEP_TIMEOUT_MS) {
+  let last = null;
+  const settled = await until(async () => {
+    last = await settledNow(page);
+    return last === true;
+  }, timeoutMs);
+  return settled === true ? true : last;
+}
+
 // --- Settings ▸ GitHub ------------------------------------------------------------------------
 
 /** The id Settings ▸ GitHub gives its connection sentence (`GitHubConnection.tsx`). */

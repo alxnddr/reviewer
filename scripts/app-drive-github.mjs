@@ -62,7 +62,9 @@ import {
 //                        request's name is read by its text and its links; the fold is opened; a
 //                        check, the conversations and an issue are clicked and the URLs the app
 //                        asks the OS to open recorded. The call log holds exactly one activity
-//                        query, on stdin, the constant's text byte for byte.
+//                        query, on stdin, the constant's text byte for byte. Then the app is
+//                        started again in a dark theme, set in its settings file, and the
+//                        overview and Settings ▸ GitHub are shot once in the dark.
 //   pr-activity-anonymous
 //                        the same review with no gh and no token: the name and nothing of the
 //                        activity, the stand-in never run, and the anonymous pull request read —
@@ -88,7 +90,14 @@ import {
 //                        foot says there is no way to post: main read the sign-in again after the
 //                        401 and told the window (`IpcEvent.githubConnectionChanged`). Settings ▸
 //                        GitHub's sentence says the sign-in stopped working. Then the stand-in is
-//                        signed in again, Check again is pressed, and Post is offered again.
+//                        signed in again, Check again is pressed, and Post is offered again, the
+//                        foot no longer says the post was refused and no card says Not posted.
+//                        While the sign-in is refused, the rail and Settings name one command.
+//   gh-states            post-through-gh's review, gh ready and Post offered; then, one at a
+//                        time, the stand-in made a gh signed in nowhere, a gh older than 2.81.0,
+//                        and a gh whose `auth status` never answers, each followed by Check again
+//                        in Settings ▸ GitHub: the status main answers, the sentence Settings
+//                        draws, a screenshot, and no Post on a card or in the rail.
 //
 // **git's GitHub.** A bare repository holds `refs/pull/42/head` the way GitHub's does
 // (`flow.test.ts` plays it the same way). The reader's checkout has origin
@@ -1029,6 +1038,32 @@ const NO_WAY_TO_POST =
 const STOPPED_WORKING =
   "gh's sign-in to github.com has stopped working. Run gh auth login in Terminal, then check again.";
 const CONNECTED = `Connected through gh as ${STAND_IN_LOGIN}.`;
+/** A dark theme (`shared/themes.ts`), for the one pass over the GitHub screens in the dark. */
+const DARK_THEME = "pierre-dark";
+
+/** The word a card shows for a comment its last post did not post (`lib/github-posting.ts`). */
+const NOT_POSTED = "Not posted";
+
+/** The command a sentence tells the reader to run, as "Run <command> in Terminal", or null. */
+function commandIn(sentence) {
+  return /\bRun (.+?) in Terminal\b/u.exec(sentence ?? "")?.[1] ?? null;
+}
+
+/** How the rail's sentence for a refused sign-in starts, whatever command it goes on to name. */
+const REFUSED_LEAD = "GitHub did not accept gh's sign-in";
+
+/** The command the drawn text starting with `lead` names, read off the screen, or null when no
+ * such text is drawn. */
+async function commandNamed(page, lead) {
+  const drawn = await page.evaluate(
+    (wanted) =>
+      [...document.querySelectorAll("span, p")]
+        .map((element) => element.textContent?.trim() ?? "")
+        .find((text) => text.startsWith(wanted)) ?? null,
+    lead,
+  );
+  return commandIn(drawn);
+}
 
 /** How many elements draw exactly `text` — the innermost, as `postedMarks` reads a mark. */
 function drawnCount(page, text) {
@@ -1057,6 +1092,68 @@ function runsSince(standIn, from) {
       }
       return call.argv[0] === "api" ? [`api ${call.argv.at(-1)}`] : [call.argv.join(" ")];
     });
+}
+
+/** The states of gh no other scenario reaches, each made by changing the stand-in under a
+ * signed-in table, and the sentence `lib/github-connection.ts` writes for each (its suite holds the
+ * words; a change there is a change here). `waitMs`: a gh that hangs is waited out by main's own
+ * detection timeout (`main/github/gh/gh.ts`'s `DETECT_TIMEOUT_MS`, 10 s) before it says so. */
+const GH_STATES = [
+  {
+    name: "never-signed-in",
+    // `auth status --json hosts --hostname github.com` for a gh signed in nowhere.
+    table: (signedIn) => ({ ...signedIn, auth: { hosts: {} } }),
+    gh: { kind: "signedOut", why: "none" },
+    sentence:
+      "gh is installed but not signed in to github.com. Run gh auth login in Terminal, then check again.",
+    waitMs: 15_000,
+  },
+  {
+    name: "too-old",
+    // One minor version under `gh/call.ts`'s `GH_MIN_VERSION`, 2.81.0.
+    table: (signedIn) => ({ ...signedIn, version: "2.80.0" }),
+    gh: { kind: "tooOld" },
+    sentence:
+      "This gh is too old for Reviewer. Update it, for example with brew upgrade gh, then check again.",
+    waitMs: 15_000,
+  },
+  {
+    name: "sign-in-check-hangs",
+    table: (signedIn) => ({ ...signedIn, authHang: true }),
+    gh: { kind: "signedOut", why: "timeout" },
+    sentence: "gh didn't answer in time when Reviewer asked whether it is signed in.",
+    waitMs: 40_000,
+  },
+];
+
+/** The app's smallest window (`main/window-state.ts`'s `MIN_WINDOW_SIZE`). */
+const MIN_WINDOW = { width: 800, height: 500 };
+
+/** Where Review Pull Request…'s row after a fetch sits in the dialog's scrolling body: the row
+ * that holds the clipboard sentence, and whether all of it is inside what the body shows. Null
+ * when no such row is drawn. */
+function nextRowInView(page) {
+  return page.evaluate(() => {
+    const sentence = [...document.querySelectorAll('[role="dialog"] span')].find((span) =>
+      span.textContent?.startsWith("On your clipboard"),
+    );
+    const row = sentence?.parentElement ?? null;
+    let body = row?.parentElement ?? null;
+    while (body !== null && getComputedStyle(body).overflowY !== "auto") {
+      body = body.parentElement;
+    }
+    if (row === null || body === null) {
+      return null;
+    }
+    const shown = body.getBoundingClientRect();
+    const drawn = row.getBoundingClientRect();
+    const inView = drawn.top >= shown.top && drawn.bottom <= shown.bottom;
+    return {
+      inView,
+      row: { top: Math.round(drawn.top), bottom: Math.round(drawn.bottom) },
+      body: { top: Math.round(shown.top), bottom: Math.round(shown.bottom) },
+    };
+  });
 }
 
 export const GITHUB_SCENARIOS = {
@@ -1293,6 +1390,40 @@ export const GITHUB_SCENARIOS = {
         differs.length === 0,
         differs,
       );
+
+      // The row the reader needs next — the copy, the link, the clipboard sentence — in view
+      // without scrolling: at the driver's window size, and again, fetched once more, at the
+      // app's minimum window size, where the body has to scroll to it.
+      const atDriverSize = await nextRowInView(run.page);
+      run.observe("nextRowAtDriverSize", atDriverSize);
+      run.check(
+        "after the fetch, the copy, the link and the clipboard sentence are in the dialog's view",
+        atDriverSize?.inView === true,
+        atDriverSize,
+      );
+      await run.app.evaluate(({ BrowserWindow }, size) => {
+        BrowserWindow.getAllWindows()[0]?.setSize(size.width, size.height);
+      }, MIN_WINDOW);
+      await dialog.getByRole("button", { name: "Fetch and make worktree" }).click();
+      const again = await until(async () => {
+        const text = await dialog.innerText();
+        return text.includes("On your clipboard") && !text.includes("Fetching") ? text : null;
+      }, 60_000);
+      const atMinimum =
+        again === null
+          ? null
+          : await until(async () => {
+              const seen = await nextRowInView(run.page);
+              return seen?.inView === true ? seen : null;
+            });
+      const seenAtMinimum = atMinimum ?? (await nextRowInView(run.page));
+      run.observe("nextRowAtMinimumSize", seenAtMinimum);
+      run.check(
+        `fetched again at the minimum window size (${MIN_WINDOW.width}×${MIN_WINDOW.height}), the dialog has scrolled the row into view`,
+        seenAtMinimum?.inView === true,
+        seenAtMinimum,
+      );
+      await run.shot("prepared-minimum-size");
     },
   },
 
@@ -1489,6 +1620,31 @@ export const GITHUB_SCENARIOS = {
         clicked,
       );
       checkActivityQueries(run, 1);
+
+      // The same screens in a dark theme, once: the app started again on this userData with the
+      // theme set in its settings file, the overview with the activity lines, then Settings ▸
+      // GitHub connected through gh.
+      await run.relaunch({ argv: [run.fixtures.prArtifact], settings: { theme: DARK_THEME } });
+      const theme = await run.page.evaluate(() => document.documentElement.dataset.theme ?? null);
+      run.observe("themeAfterRelaunch", theme);
+      run.check(`started again, the window draws ${DARK_THEME}`, theme === DARK_THEME, theme);
+      const darkLines = await activityShown(run, "2 of 4 checks failing");
+      run.check(
+        "in the dark theme, the overview draws the activity lines",
+        darkLines !== null,
+        darkLines?.rows ?? null,
+      );
+      await run.shot("dark-overview");
+      await clickMenu(run.app, ["Reviewer", "Settings…"]);
+      await run.page.getByRole("tab", { name: "GitHub" }).click();
+      const darkSentence = await connectionSentence(run);
+      run.observe("darkSettingsSentence", darkSentence);
+      run.check(
+        `in the dark theme, Settings ▸ GitHub says ${CONNECTED}`,
+        darkSentence === CONNECTED,
+        darkSentence,
+      );
+      await run.shot("dark-settings-github");
     },
   },
 
@@ -1858,6 +2014,15 @@ export const GITHUB_SCENARIOS = {
         stopped === STOPPED_WORKING,
         stopped,
       );
+      // One state, one command: the rail's refused post and Settings name the same one.
+      const railCommand = await commandNamed(page, REFUSED_LEAD);
+      const settingsCommand = commandIn(stopped);
+      run.observe("commandsWhileRefused", { rail: railCommand, settings: settingsCommand });
+      run.check(
+        "while the sign-in is refused, the rail and Settings ▸ GitHub name the same command",
+        railCommand !== null && railCommand === settingsCommand,
+        { rail: railCommand, settings: settingsCommand },
+      );
       await run.shot("settings-stopped-working");
 
       // Signed in again in a terminal, and Check again pressed, as the sentence says.
@@ -1876,7 +2041,80 @@ export const GITHUB_SCENARIOS = {
       const back = await until(async () => ((await posts.count()) === 3 ? 3 : null));
       run.observe("postOfferedAfterCheckAgain", back);
       run.check("Post is offered on the three cards again", back === 3, back);
+      // And what the refusal said goes with it: the instruction to sign in is done, so neither
+      // the rail nor a card still says the post was refused.
+      const cleared = await until(async () => {
+        const left = {
+          refusedSentence: await drawnCount(page, REFUSED_POST),
+          notPosted: await drawnCount(page, NOT_POSTED),
+        };
+        return left.refusedSentence === 0 && left.notPosted === 0 ? left : null;
+      });
+      const leftAfter = cleared ?? {
+        refusedSentence: await drawnCount(page, REFUSED_POST),
+        notPosted: await drawnCount(page, NOT_POSTED),
+      };
+      run.observe("refusalAfterCheckAgain", leftAfter);
+      run.check(
+        "after Check again, the rail no longer says the sign-in was refused, and no card says Not posted",
+        cleared !== null,
+        leftAfter,
+      );
       await run.shot("signed-in-again");
+    },
+  },
+
+  "gh-states": {
+    standIn: (fixtures) => postingTable(postingFixture(fixtures)),
+    settings: (standIn) => ({ ghPath: standIn.path }),
+    argv: (fixtures) => [postingFixture(fixtures).artifact],
+    run: async (run) => {
+      const table = postingTable(postingFixture(run.fixtures));
+      const { page } = run;
+      await page.locator('section[aria-label^="Pull request "]').first().waitFor();
+      await enterDiff(run);
+      const posts = page.getByRole("button", { name: POST_LABEL });
+      const postAll = page.getByRole("button", { name: /^Post all \(\d+\)$/u });
+      const offered = await until(async () => ((await posts.count()) === 3 ? 3 : null));
+      run.observe("postOfferedWhileSignedIn", offered);
+      run.check("with gh signed in, Post is offered on the three cards", offered === 3, offered);
+
+      for (const state of GH_STATES) {
+        // gh changed outside the app, then Check again pressed in Settings ▸ GitHub.
+        run.standIn.setTable(state.table(table));
+        await clickMenu(run.app, ["Reviewer", "Settings…"]);
+        await page.getByRole("tab", { name: "GitHub" }).click();
+        await page.getByRole("button", { name: "Check again" }).click();
+        const sentence = await until(
+          async () =>
+            (await connectionSentenceNow(page)) === state.sentence ? state.sentence : null,
+          state.waitMs,
+        );
+        const drawn = sentence ?? (await connectionSentenceNow(page));
+        const status = await page.evaluate(() => window.reviewer.getGitHubStatus());
+        run.observe(`${state.name}`, { sentence: drawn, gh: status.gh });
+        run.check(
+          `${state.name}: github:status reads ${JSON.stringify(state.gh)}`,
+          JSON.stringify(status.gh) === JSON.stringify(state.gh),
+          status.gh,
+        );
+        run.check(
+          `${state.name}: Settings ▸ GitHub says what lib/github-connection.ts says for it`,
+          sentence === state.sentence,
+          drawn,
+        );
+        await run.shot(state.name);
+        await page.keyboard.press("Escape");
+        const left = await until(async () => {
+          const now = { post: await posts.count(), postAll: await postAll.count() };
+          return now.post === 0 && now.postAll === 0 ? now : null;
+        });
+        run.check(
+          `${state.name}: no card offers Post and the rail offers no Post all`,
+          left !== null,
+          left ?? { post: await posts.count(), postAll: await postAll.count() },
+        );
+      }
     },
   },
 };

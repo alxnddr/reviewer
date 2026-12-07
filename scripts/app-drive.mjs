@@ -42,6 +42,7 @@ import {
   quit,
   recorded,
   releaseClipboard,
+  settle,
   signedInTable,
   survivors,
   until,
@@ -102,8 +103,14 @@ import {
 // The scenarios that post, fetch and make worktrees, and those of the activity lines under a pull
 // request's name, are `app-drive-github.mjs`'s (`post-through-gh`, `review-pull-request`,
 // `fetch-new-commits`, `pr-activity`, `pr-activity-anonymous`, `pr-activity-withheld`,
-// `focus-refresh`, `sign-in-lost`); its header says what each proves and what stands in for
-// GitHub there.
+// `focus-refresh`, `sign-in-lost`, `gh-states`); its header says what each proves and what stands
+// in for GitHub there.
+//
+// **Every screenshot is of a still screen.** The shot waits until no finite animation or
+// transition runs and no closed dialog is still mounted (`app-drive-lib.mjs`'s `settle`): a dialog
+// fades and zooms in and out, and a shot taken during it showed two dialogs at once, or a tab and a
+// chevron in the state they were leaving. A shot the screen never settled for still saves, and
+// fails a check that says what was moving.
 //
 // **The gh is a stand-in.** `src/main/github/gh-stand-in.mjs`, the tests' own, run in place behind
 // a launcher written here with a table of canned answers beside it — `gh-fixture.ts` cannot be
@@ -968,6 +975,12 @@ async function runScenario(name, scenario, fixtures, outDir) {
       check,
       shot: async (label) => {
         const file = `${name}-${label}.png`;
+        // Taken once nothing is moving (`settle`): a shot mid-fade showed two dialogs at once, and
+        // one mid-transition a tab or a chevron in the state it was leaving.
+        const settled = await settle(current.page);
+        if (settled !== true) {
+          check(`the screen settled before the ${label} screenshot`, false, settled);
+        }
         await current.page.screenshot({ path: join(outDir, file) });
         report.screenshots.push(file);
       },
