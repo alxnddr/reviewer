@@ -21,7 +21,6 @@ import type { Comment } from "../../shared/review";
 import type { Session } from "../../shared/session";
 import { createKeyedQueue } from "../pull-request/queue";
 import type { GitHubAuth, GitHubClient } from "./client";
-import type { CredentialVault } from "./credentials";
 import type { DiffChecker } from "./diff-check";
 import {
   addPendingThread,
@@ -52,7 +51,8 @@ import type { PullRequestReader } from "./rest";
 //
 // **The order, and why it is this one.**
 //
-//   1. The credential for the pull request's owner (`credentials.ts`), or `noToken`.
+//   1. The credential for the pull request's owner (`connection.ts`: a token pasted for that
+//      owner, the reader's `gh`, a classic token), or `noToken`.
 //   2. The pull request read *fresh* with it. A head that is not the reviewed commit answers
 //      `headMoved` and posts nothing; the renderer asks the reader, and a confirmed request names
 //      the head it accepted. The comments still pin to the reviewed commit, and GitHub shows them
@@ -128,9 +128,16 @@ export const PACE_MS = 1000;
 /** The record as read: none yet, one, or one on disk this build cannot read. */
 export type StoredRecord = { ok: true; record: GitHubPostRecord | null } | { ok: false };
 
+/** Who a post is made as (`connection.ts`'s `authFor`), and whether a 401 is a token's expiry
+ * (`credentials.ts`'s vault; never, for a `gh` sign-in, whose refresh is gh's). */
+export type PostingCredentials = {
+  authFor: (owner: string) => Promise<GitHubAuth | null>;
+  expired: (auth: GitHubAuth, now: number) => boolean;
+};
+
 export type PostingDeps = {
   client: GitHubClient;
-  vault: CredentialVault;
+  credentials: PostingCredentials;
   readPullRequest: PullRequestReader;
   indexAt: DiffChecker["indexAt"];
   /** The session main persists — the source of every body posted. */
@@ -275,7 +282,7 @@ export function createPoster(deps: PostingDeps): Poster {
 
   /** `failure`, with a 401 read as an expired token when the token's reported expiry passed. */
   const explained = (failure: GitHubFailure, auth: GitHubAuth): GitHubPostFailure =>
-    failure.code === "unauthorized" && deps.vault.expired(auth, now())
+    failure.code === "unauthorized" && deps.credentials.expired(auth, now())
       ? { code: "tokenExpired" }
       : failure;
 
@@ -375,7 +382,7 @@ export function createPoster(deps: PostingDeps): Poster {
       return fail({ code: "recordUnreadable" });
     }
 
-    const auth = deps.vault.authFor(pr.owner);
+    const auth = await deps.credentials.authFor(pr.owner);
     if (auth === null) {
       return fail({ code: "noToken" });
     }
@@ -643,7 +650,7 @@ export function createPoster(deps: PostingDeps): Poster {
       if (reviewIds.length === 0) {
         return { ok: true, value: postedStateOf(session.comments, record, null) };
       }
-      const auth = deps.vault.authFor(pr.owner);
+      const auth = await deps.credentials.authFor(pr.owner);
       if (auth === null) {
         return { ok: true, value: postedStateOf(session.comments, record, { code: "noToken" }) };
       }
@@ -712,7 +719,7 @@ export function createPoster(deps: PostingDeps): Poster {
       if (fingerprint === null || entry === undefined || entry.state !== "pending") {
         return fail({ code: "notPending" });
       }
-      const auth = deps.vault.authFor(pr.owner);
+      const auth = await deps.credentials.authFor(pr.owner);
       if (auth === null) {
         return fail({ code: "noToken" });
       }

@@ -18,7 +18,7 @@ import {
   SHA_HEAD,
   SHA_OTHER,
 } from "./fixtures";
-import { createPoster, PACE_MS } from "./posting";
+import { createPoster, PACE_MS, type PostingCredentials } from "./posting";
 import { createPullRequestReader } from "./rest";
 
 // C3's flow against a GitHub that lives in this file: the pull request, its diff, and a GraphQL
@@ -334,6 +334,12 @@ function fakeGitHub(
   return { state, operations, fake, names: () => operations.map((op) => op.name) };
 }
 
+/** The vault alone as the poster's credentials: no `gh` in these tests (`gh/posting.test.ts`
+ * posts through one). */
+function credentialsOf(vault: CredentialVault): PostingCredentials {
+  return { authFor: (owner) => Promise.resolve(vault.authFor(owner)), expired: vault.expired };
+}
+
 type Harness = ReturnType<typeof harness>;
 
 function harness(
@@ -370,7 +376,7 @@ function harness(
   const pause = vi.fn((_ms: number) => Promise.resolve());
   const poster = createPoster({
     client,
-    vault,
+    credentials: credentialsOf(vault),
     readPullRequest: reader,
     indexAt: createDiffChecker(client, reader).indexAt,
     findSession: (id) => (id === current.id ? current : undefined),
@@ -746,7 +752,7 @@ describe("re-reading what was posted", () => {
     await h.ask([ON]);
     const withoutToken = createPoster({
       client: createGitHubClient({ transport: h.github.fake.transport, userAgent: "t" }),
-      vault: createCredentialVault(),
+      credentials: credentialsOf(createCredentialVault()),
       readPullRequest: () => Promise.reject(new Error("not asked")),
       indexAt: () => Promise.reject(new Error("not asked")),
       findSession: () => session([ON, ALSO, OFF, NONE]),

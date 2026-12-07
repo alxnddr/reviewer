@@ -54,7 +54,7 @@ const OUTSIDE_B: GitHubCheckState = {
 };
 
 function status(tokens: GitHubStatus["tokens"]): GitHubStatus {
-  return { tokens, exposedBy: [] };
+  return { tokens, gh: { kind: "missing" }, exposedBy: [] };
 }
 
 describe("tokenCovers", () => {
@@ -247,8 +247,14 @@ describe("the review's findings, in the renderer", () => {
 describe("the token field", () => {
   it("is offered only once main has said the run is not exposed", () => {
     expect(tokenFormOffered(null)).toBe(false);
-    expect(tokenFormOffered({ tokens: [], exposedBy: ["remote-debugging-port"] })).toBe(false);
-    expect(tokenFormOffered({ tokens: [], exposedBy: [] })).toBe(true);
+    expect(
+      tokenFormOffered({
+        tokens: [],
+        gh: { kind: "missing" },
+        exposedBy: ["remote-debugging-port"],
+      }),
+    ).toBe(false);
+    expect(tokenFormOffered({ tokens: [], gh: { kind: "missing" }, exposedBy: [] })).toBe(true);
   });
 
   it("is drawn only inside that guard — held against the source, which has no DOM here", () => {

@@ -135,6 +135,8 @@ export const IPC_SCHEMAS = {
   "github:set-token": { request: GitHubSetTokenRequest, response: GitHubSetTokenResponse },
   "github:status": { request: NoPayload, response: GitHubStatus },
   "github:forget": { request: GitHubForgetTokenRequest, response: GitHubStatus },
+  // Detect the reader's `gh` again — after they install it or sign in — and answer the status.
+  "github:check-gh": { request: NoPayload, response: GitHubStatus },
   "github:post-comments": { request: GitHubPostRequest, response: GitHubPostResponse },
   "github:posted": { request: GitHubPostedRequest, response: GitHubPostedResponse },
   "github:delete-pending-comment": {

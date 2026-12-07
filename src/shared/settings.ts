@@ -62,6 +62,13 @@ function choice<T extends z.ZodType>(schema: T) {
   return schema.optional().catch(undefined);
 }
 
+/** An absolute path to a `gh` executable, as the reader types it. Whether it is one is main's to
+ * find out when it runs it (`main/github/gh/shell-env.ts`'s `findGh`). */
+export const GhPath = z
+  .string()
+  .max(1024)
+  .regex(/^\/[^\n\r]*$/u);
+
 export const Settings = z.object({
   /** One curated theme. Absent until first picked; the OS preference seeds the default. */
   theme: choice(ThemeId),
@@ -100,6 +107,13 @@ export const Settings = z.object({
    * charset (`GitHubOwner`), so a hand-edited value with a space or a `:` in it reads as never
    * chosen rather than reaching the search as an extra qualifier. */
   githubUsername: choice(GitHubOwner),
+  /** Whether GitHub calls may go through the reader's own `gh` when it is installed and signed
+   * in (`main/github/gh/`), so no token has to be pasted. On by default: it asks gh to make a
+   * request, never for its token, and with no gh it changes nothing. */
+  useGh: choice(z.boolean()),
+  /** Which `gh` to run, when the one the reader's login shell finds is not it (`GhPath`). Empty,
+   * the default, is "find it". */
+  ghPath: choice(GhPath),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -169,6 +183,8 @@ export const SETTINGS_DEFAULTS: Omit<ResolvedSettings, "theme"> = {
   // No login until the reader gives one: the empty string is "not set", which the inbox reads as
   // the pointer to Settings rather than as a search (`githubLogin`).
   githubUsername: "",
+  useGh: true,
+  ghPath: "",
 };
 
 /** Fills every unchosen key. `systemDark` is an input rather than read here so this stays a
@@ -192,6 +208,8 @@ export function resolveSettings(
       settings.postableIncludesEvidence ?? SETTINGS_DEFAULTS.postableIncludesEvidence,
     pullRequestPrompt: settings.pullRequestPrompt ?? SETTINGS_DEFAULTS.pullRequestPrompt,
     githubUsername: settings.githubUsername ?? SETTINGS_DEFAULTS.githubUsername,
+    useGh: settings.useGh ?? SETTINGS_DEFAULTS.useGh,
+    ghPath: settings.ghPath ?? SETTINGS_DEFAULTS.ghPath,
   };
 }
 

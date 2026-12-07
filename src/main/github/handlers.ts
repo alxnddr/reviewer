@@ -1,15 +1,17 @@
 import { app, clipboard } from "electron";
 import { IpcChannel } from "../../shared/ipc";
 import type { GitHubResult } from "../../shared/github-ipc";
-import type { GitHubPostAnswer, GitHubStatus } from "../../shared/github-posting";
+import type { GitHubPostAnswer } from "../../shared/github-posting";
 import { resolveSettings, type Settings } from "../../shared/settings";
 import type { Session } from "../../shared/session";
 import { registerIpcHandler } from "../ipc-registry";
 import type { ProgressStore } from "../review/progress";
 import type { GitHubClient } from "./client";
+import { createGitHubConnection } from "./connection";
 import { acceptToken, createCredentialVault } from "./credentials";
 import { createDiffChecker } from "./diff-check";
 import { exposingSwitches } from "./exposure";
+import type { Gh } from "./gh/gh";
 import { createPoster } from "./posting";
 import { createPullRequestReader, listReviewRequests, wireInfo } from "./rest";
 
@@ -18,12 +20,14 @@ import { createPullRequestReader, listReviewRequests, wireInfo } from "./rest";
 // Electron; this file only binds them to their channels and to Electron — the registry has
 // already checked the sender and parsed the request, and parses the answer on the way out.
 //
-// **The inbox stays anonymous** even with a token: a token makes `@me` resolve, but the reader's
+// **Who each call is made as is `connection.ts`'s to say**, and nothing here reads the vault or
+// gh for itself. The inbox asks as the reader through their `gh` when it is signed in, and is
+// otherwise anonymous even with a pasted token: a token makes `@me` resolve, but the reader's
 // login is already in Settings, and a fine-grained token covers one owner — searching with it
 // would quietly narrow the inbox to that owner's repositories (fine-grained tokens see only what
 // they were granted) for no gain the username does not already give. B4's diff check and B3's
-// lookup use the token for the pull request's owner when there is one: that is what reaches a
-// private repository.
+// lookup use the credential for the pull request's owner when there is one: that is what reaches
+// a private repository.
 
 /** An unexpected throw — a bug, not an answer GitHub gave — as a typed failure, so no rejected
  * promise crosses the bridge. The log line names the channel and the error, and nothing a
@@ -42,6 +46,8 @@ async function settled<Answer extends GitHubResult<unknown> | GitHubPostAnswer<u
 
 export type GitHubHandlerDeps = {
   client: GitHubClient;
+  /** The reader's `gh` (`gh/gh.ts`), made in `index.ts` so quit can stop what it runs. */
+  gh: Gh;
   /** The sessions main persists — what posting reads every body from. */
   sessions: () => readonly Session[];
   progress: ProgressStore;
@@ -68,9 +74,15 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
   const resolved = (): ReturnType<typeof resolveSettings> =>
     // `systemDark` decides only the theme, which nothing here reads.
     resolveSettings(deps.settings(), { systemDark: false });
+  const connection = createGitHubConnection({
+    vault,
+    gh: deps.gh,
+    settings: () => resolved(),
+    exposedBy,
+  });
   const poster = createPoster({
     client,
-    vault,
+    credentials: { authFor: connection.authFor, expired: vault.expired },
     readPullRequest,
     indexAt: checker.indexAt,
     findSession: (id) => deps.sessions().find((session) => session.id === id),
@@ -81,24 +93,27 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
     includeEvidence: () => resolved().postableIncludesEvidence,
     exposedBy,
   });
-  const status = (): GitHubStatus => ({
-    tokens: vault.status(),
-    exposedBy: [...exposed],
-  });
-
   registerIpcHandler(IpcChannel.githubInbox, ({ login }) =>
-    settled(IpcChannel.githubInbox, () => listReviewRequests(client, login)),
+    settled(IpcChannel.githubInbox, async () => {
+      const ask = await connection.inboxAsk(login);
+      switch (ask.kind) {
+        case "me":
+          return listReviewRequests(client, "@me", ask.auth);
+        case "login":
+          return listReviewRequests(client, ask.login);
+      }
+    }),
   );
   registerIpcHandler(IpcChannel.githubPullRequest, ({ pullRequest }) =>
     settled(IpcChannel.githubPullRequest, async () => {
-      const auth = vault.authFor(pullRequest.owner) ?? undefined;
-      const read = await readPullRequest(pullRequest, auth === undefined ? {} : { auth });
+      const auth = await connection.authFor(pullRequest.owner);
+      const read = await readPullRequest(pullRequest, auth === null ? {} : { auth });
       return read.ok ? { ok: true, value: wireInfo(read.value) } : read;
     }),
   );
   registerIpcHandler(IpcChannel.githubCheckDiff, (request) =>
-    settled(IpcChannel.githubCheckDiff, () =>
-      checker.check(request, vault.authFor(request.pullRequest.owner) ?? undefined),
+    settled(IpcChannel.githubCheckDiff, async () =>
+      checker.check(request, (await connection.authFor(request.pullRequest.owner)) ?? undefined),
     ),
   );
 
@@ -106,11 +121,12 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
   registerIpcHandler(IpcChannel.githubSetToken, ({ token, owner }) =>
     acceptToken({ client, vault, clipboard, exposedBy }, token, owner),
   );
-  registerIpcHandler(IpcChannel.githubStatus, () => status());
+  registerIpcHandler(IpcChannel.githubStatus, () => connection.status());
   registerIpcHandler(IpcChannel.githubForgetToken, ({ owner }) => {
     vault.forget(owner);
-    return status();
+    return connection.status();
   });
+  registerIpcHandler(IpcChannel.githubCheckGh, () => connection.recheck());
   registerIpcHandler(IpcChannel.githubPostComments, (request) =>
     settled(IpcChannel.githubPostComments, () => poster.post(request)),
   );

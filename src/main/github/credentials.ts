@@ -162,8 +162,13 @@ export type CredentialVault = {
   /** Forget the token for `owner`, or the classic one (`null`). */
   forget: (owner: string | null) => void;
   /** The credential a pull request of `owner` is posted with: the token for that owner first,
-   * else the classic one, else none. */
+   * else the classic one, else none. The vault's own order; `connection.ts` puts the reader's
+   * `gh` between the two, which is why the halves are also asked for apart. */
   authFor: (owner: string) => GitHubAuth | null;
+  /** The token pasted for `owner`, if one is held. */
+  ownerAuth: (owner: string) => GitHubAuth | null;
+  /** The classic token, if one is held. */
+  classicAuth: () => GitHubAuth | null;
   /** Whether the token behind `auth` is past the expiry GitHub reported — what tells an
    * expired token's 401 from a revoked one's. */
   expired: (auth: GitHubAuth, now: number) => boolean;
@@ -185,6 +190,14 @@ export function createCredentialVault(): CredentialVault {
     // is still sent by a call already holding it, and by nothing after.
     bearer: () => entry.token,
   });
+  const ownerAuth = (owner: string): GitHubAuth | null => {
+    const exact = held.get(ownerKey(owner));
+    return exact === undefined ? null : authOf(ownerKey(owner), exact);
+  };
+  const classicAuth = (): GitHubAuth | null => {
+    const classic = held.get("*");
+    return classic === undefined ? null : authOf("*", classic);
+  };
 
   return {
     status: () =>
@@ -197,14 +210,9 @@ export function createCredentialVault(): CredentialVault {
     forget: (owner) => {
       held.delete(ownerKey(owner));
     },
-    authFor: (owner) => {
-      const exact = held.get(ownerKey(owner));
-      if (exact !== undefined) {
-        return authOf(ownerKey(owner), exact);
-      }
-      const classic = held.get("*");
-      return classic === undefined ? null : authOf("*", classic);
-    },
+    authFor: (owner) => ownerAuth(owner) ?? classicAuth(),
+    ownerAuth,
+    classicAuth,
     expired: (auth, now) => {
       if (auth.kind !== "token") {
         return false;

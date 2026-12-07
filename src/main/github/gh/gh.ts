@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { homedir, tmpdir, userInfo } from "node:os";
 import * as z from "zod";
 import { GitHubOwner } from "../../../shared/pull-request";
 import { errnoCode } from "../../../shared/errors";
@@ -12,7 +13,7 @@ import {
   type GhVersion,
 } from "./call";
 import { ghEnv } from "./env";
-import { findGh, type ShellEnv } from "./shell-env";
+import { findGh, resolveShellEnv, type ShellEnv } from "./shell-env";
 
 // The reader's `gh`: whether it is there and signed in, and running it. The one module that
 // spawns `gh` (`never-submit.test.ts` holds that), argv only, never a shell, and only the command
@@ -426,4 +427,26 @@ export function createGh(deps: GhDeps): Gh {
       }
     },
   };
+}
+
+/** The app's gh: the reader's login shell asked for where gh is and how it runs, this process's
+ * account for the rest, and `cwd` (userData — no repository) to run it in. */
+export function createReaderGh(options: { cwd: string; settings: GhDeps["settings"] }): Gh {
+  const account = userInfo();
+  const home = homedir();
+  const temp = tmpdir();
+  return createGh({
+    shellEnv: () =>
+      resolveShellEnv({
+        shell: account.shell ?? "/bin/zsh",
+        home,
+        user: account.username,
+        tmpdir: temp,
+      }),
+    settings: options.settings,
+    base: { HOME: home, USER: account.username, LOGNAME: account.username, TMPDIR: temp },
+    home,
+    user: account.username,
+    cwd: options.cwd,
+  });
 }

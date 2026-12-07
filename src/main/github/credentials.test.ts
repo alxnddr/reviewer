@@ -231,7 +231,11 @@ describe("createCredentialVault", () => {
     const vault = createCredentialVault();
     vault.add(held.fine);
     vault.add(held.classic);
-    const status = GitHubStatus.parse({ tokens: vault.status(), exposedBy: [] });
+    const status = GitHubStatus.parse({
+      tokens: vault.status(),
+      gh: { kind: "missing" },
+      exposedBy: [],
+    });
     const auth = vault.authFor("acme");
     // What a log line or a crash record would print of it: `inspect` is what `console` and
     // `crash.ts` use for an object.
@@ -280,9 +284,11 @@ function watch(): void {
 describe("what crosses IPC", () => {
   it("strips a token smuggled into a status or a post answer on the way out", () => {
     const token = { kind: "fineGrained", login: "me", owner: "me", expiresAt: null, token: FINE };
-    expect(JSON.stringify(GitHubStatus.parse({ tokens: [token], exposedBy: [] }))).not.toContain(
-      SECRET,
-    );
+    expect(
+      JSON.stringify(
+        GitHubStatus.parse({ tokens: [token], gh: { kind: "missing" }, exposedBy: [] }),
+      ),
+    ).not.toContain(SECRET);
     expect(
       JSON.stringify(
         GitHubPostedResponse.parse({

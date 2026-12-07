@@ -3,6 +3,7 @@ import { withStoredPin } from "../shared/session";
 import { cliStatus, installCli } from "./cli-install";
 import { registerGitIpcHandlers } from "./git/handlers";
 import type { GitHubClient } from "./github/client";
+import type { Gh } from "./github/gh/gh";
 import { registerGitHubIpcHandlers } from "./github/handlers";
 import { registerIpcHandler } from "./ipc-registry";
 import { hasOnboarded, markOnboarded } from "./onboarding";
@@ -20,7 +21,7 @@ export function registerIpcHandlers(
    * after it, so the renderer never hydrates a pin that is about to change underneath it. */
   sessionsRepinned: Promise<void>,
   pullRequestDeps: PullRequestDeps,
-  github: GitHubClient,
+  github: { client: GitHubClient; gh: Gh },
 ): void {
   const { runner: gitRunner, store: sessionStore, progress: progressStore } = reviewDeps;
 
@@ -57,7 +58,8 @@ export function registerIpcHandlers(
   registerReviewSaveHandlers();
   registerPullRequestIpcHandlers(pullRequestDeps);
   registerGitHubIpcHandlers({
-    client: github,
+    client: github.client,
+    gh: github.gh,
     sessions: () => sessionStore.list().sessions,
     progress: progressStore,
     settings: () => getUserSettings(),

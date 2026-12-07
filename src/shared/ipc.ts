@@ -73,6 +73,7 @@ export const IpcChannel = {
   githubSetToken: "github:set-token",
   githubStatus: "github:status",
   githubForgetToken: "github:forget",
+  githubCheckGh: "github:check-gh",
   githubPostComments: "github:post-comments",
   githubPosted: "github:posted",
   githubDeletePendingComment: "github:delete-pending-comment",
@@ -272,6 +273,8 @@ export type ReviewerBridge = {
   forgetGitHubToken: (
     request: IpcRequest<"github:forget">,
   ) => Promise<IpcResponse<"github:forget">>;
+  /** Looks for the reader's `gh` again (installed, signed in since); answers the status after. */
+  checkGitHubGh: () => Promise<IpcResponse<"github:check-gh">>;
   /** Posts comments of a review to its pull request as pending (draft) review comments. */
   postGitHubComments: (
     request: IpcRequest<"github:post-comments">,

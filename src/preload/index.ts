@@ -70,6 +70,7 @@ const bridge: ReviewerBridge = {
   setGitHubToken: (request) => invoke(IpcChannel.githubSetToken, request),
   getGitHubStatus: () => invoke(IpcChannel.githubStatus, undefined),
   forgetGitHubToken: (request) => invoke(IpcChannel.githubForgetToken, request),
+  checkGitHubGh: () => invoke(IpcChannel.githubCheckGh, undefined),
   postGitHubComments: (request) => invoke(IpcChannel.githubPostComments, request),
   getGitHubPosted: (request) => invoke(IpcChannel.githubPosted, request),
   deleteGitHubPendingComment: (request) => invoke(IpcChannel.githubDeletePendingComment, request),

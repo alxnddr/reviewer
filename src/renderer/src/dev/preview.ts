@@ -910,6 +910,7 @@ export function applyPreviewState(): void {
       useGitHubStore.setState({
         status: {
           tokens: [{ kind: "fineGrained", login: "you", owner: "acme", expiresAt: null }],
+          gh: { kind: "missing" },
           exposedBy: [],
         },
       });
@@ -1545,6 +1546,7 @@ export function applyPreviewState(): void {
             },
             { kind: "classic", login: "you", owner: null, expiresAt: null },
           ],
+          gh: { kind: "missing" },
           exposedBy: [],
         },
       });

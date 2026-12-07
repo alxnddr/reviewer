@@ -61,13 +61,18 @@ function pullRequestPath(pr: PullRequest): string {
 
 // --- the inbox ------------------------------------------------------------------------------
 
-/** The search for the open pull requests that request `login`'s review. Without a token `@me`
- * means nobody, so the query names the login. `login` is a validated `GitHubOwner` (`Login`) — letters,
- * digits, `-`, `_` — so it is one token of the query and cannot add a qualifier of its own; the
- * query string is URL-encoded by the client (`URLSearchParams`), not here. `archived:false`
- * because an archived repository's pull request can no longer be reviewed. */
-export function reviewRequestedQuery(login: Login): string {
-  return `is:pr is:open archived:false review-requested:${login}`;
+/** Whose review the inbox lists: `@me`, which means the signed-in reader and so only with a
+ * sign-in (`connection.ts` asks it with the reader's `gh`), or a login — without one, `@me` means
+ * nobody, so the anonymous search names the login from Settings. */
+export type Reviewer = "@me" | Login;
+
+/** The search for the open pull requests that request `reviewer`'s review. A login is a
+ * validated `GitHubOwner` (`Login`) — letters, digits, `-`, `_` — so it is one token of the query
+ * and cannot add a qualifier of its own, and it can never be `@me`; the query string is
+ * URL-encoded by the client (`URLSearchParams`), not here. `archived:false` because an archived
+ * repository's pull request can no longer be reviewed. */
+export function reviewRequestedQuery(reviewer: Reviewer): string {
+  return `is:pr is:open archived:false review-requested:${reviewer}`;
 }
 
 const RawSearch = z.object({
@@ -118,7 +123,7 @@ function inboxRow(raw: unknown): GitHubInbox["items"][number] | null {
 
 export async function listReviewRequests(
   client: GitHubClient,
-  login: Login,
+  reviewer: Reviewer,
   auth: GitHubAuth = ANONYMOUS,
 ): Promise<GitHubResult<GitHubInbox>> {
   const page = await getJson(
@@ -126,7 +131,7 @@ export async function listReviewRequests(
     {
       path: apiPath("search", "issues"),
       query: {
-        q: reviewRequestedQuery(login),
+        q: reviewRequestedQuery(reviewer),
         sort: "updated",
         order: "desc",
         per_page: String(INBOX_PAGE_SIZE),

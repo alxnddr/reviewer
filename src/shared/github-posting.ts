@@ -73,12 +73,30 @@ export const ExposingSwitch = z
   .regex(/^[A-Za-z][A-Za-z0-9_-]*$/u)
   .max(64);
 
-/** What `github:status` answers: the tokens main holds, and the switches this packaged app was
- * started with that would let another program read its window or its network traffic (`main/github/exposure.ts`) —
- * while there are any, adding a token and posting are refused (`debuggingEnabled`), and Settings
- * says which. */
+/** The reader's `gh`, as main last found it (`main/github/gh/gh.ts`'s `GhState`, cut to what the
+ * window may know): `off` in Settings, not installed, older than the app needs, installed but not
+ * signed in to github.com (and why: no sign-in, one GitHub refused, no answer in time, a refresh
+ * token past its expiry), or signed in as `login`. No path, version or token source crosses: the
+ * window has no use for them, and none is the window's to show. */
+export const GhStatus = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("off") }),
+  z.object({ kind: z.literal("missing") }),
+  z.object({ kind: z.literal("tooOld") }),
+  z.object({
+    kind: z.literal("signedOut"),
+    why: z.enum(["none", "error", "timeout", "refreshExpired"]),
+  }),
+  z.object({ kind: z.literal("ready"), login: GitHubOwner }),
+]);
+export type GhStatus = z.infer<typeof GhStatus>;
+
+/** What `github:status` answers: the tokens main holds, the reader's `gh` (`GhStatus`), and the
+ * switches this packaged app was started with that would let another program read its window or
+ * its network traffic (`main/github/exposure.ts`) — while there are any, adding a token and
+ * posting are refused (`debuggingEnabled`), whatever the credential, and Settings says which. */
 export const GitHubStatus = z.object({
   tokens: z.array(GitHubTokenStatus).max(TOKENS_MAX),
+  gh: GhStatus,
   exposedBy: z.array(ExposingSwitch).max(32),
 });
 export type GitHubStatus = z.infer<typeof GitHubStatus>;

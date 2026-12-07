@@ -5,6 +5,7 @@ import {
   DIFF_FONT_SIZE,
   DIFF_LINE_HEIGHT,
   DIFF_TAB_SIZE,
+  GhPath,
   type NumberRange,
   PROMPT_TEMPLATE_MAX,
   type Settings,
@@ -116,6 +117,13 @@ export type SettingEntry =
 
 /** A GitHub login as a reader types it: trimmed, with the `@` a mention carries taken off, then
  * held to the schema's own charset (`GitHubOwner`) — the parse the stored value goes through. */
+/** A typed gh location, or null when it is not an absolute path. `~` is not expanded: main runs
+ * exactly the path it is given. */
+export function acceptGhPath(text: string): string | null {
+  const parsed = GhPath.safeParse(text.trim());
+  return parsed.success ? parsed.data : null;
+}
+
 export function acceptGitHubLogin(text: string): string | null {
   const parsed = GitHubOwner.safeParse(text.trim().replace(/^@/u, ""));
   return parsed.success ? parsed.data : null;
@@ -230,6 +238,24 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     placeholder: "octocat",
     accept: acceptGitHubLogin,
     invalid: "Not a GitHub username: letters, digits, hyphens and underscores.",
+  },
+  {
+    kind: "boolean",
+    key: "useGh",
+    group: "github",
+    label: "Use the GitHub CLI",
+    description:
+      "When gh is installed and signed in, Reviewer asks it to make GitHub requests as you, so you don't need to paste a token. Reviewer never reads gh's token.",
+  },
+  {
+    kind: "line",
+    key: "ghPath",
+    group: "github",
+    label: "GitHub CLI location",
+    description: "Leave empty to use the gh your terminal finds.",
+    placeholder: "/opt/homebrew/bin/gh",
+    accept: acceptGhPath,
+    invalid: "Not a full path: it starts with /.",
   },
   {
     kind: "text",

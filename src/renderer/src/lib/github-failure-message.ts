@@ -213,7 +213,7 @@ function unsupportedTokenMessage(
 ): string {
   switch (kind) {
     case "oauth":
-      return "This is an OAuth token (gho_), the kind the gh CLI and OAuth apps hold. Its scopes cannot be narrowed, so it reaches far more than posting comments needs. Make a fine-grained token instead.";
+      return "This is an OAuth token (gho_), likely the gh CLI's own. You don't need to paste it: when gh is installed and signed in, Reviewer asks it to make GitHub requests for you. Its scopes cannot be narrowed, so Reviewer won't hold it. To use a token anyway, make a fine-grained one.";
     case "appUser":
     case "installation":
     case "refresh":

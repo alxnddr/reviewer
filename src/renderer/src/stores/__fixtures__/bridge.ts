@@ -117,8 +117,15 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     checkGitHubDiff: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     // No token held, nothing posted: the state of every launch until the reader pastes one.
     setGitHubToken: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
-    getGitHubStatus: vi.fn().mockResolvedValue({ tokens: [], exposedBy: [] }),
-    forgetGitHubToken: vi.fn().mockResolvedValue({ tokens: [], exposedBy: [] }),
+    getGitHubStatus: vi
+      .fn()
+      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
+    forgetGitHubToken: vi
+      .fn()
+      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
+    checkGitHubGh: vi
+      .fn()
+      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
     postGitHubComments: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
     getGitHubPosted: vi.fn().mockResolvedValue({
       ok: true,
