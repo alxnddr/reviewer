@@ -66,6 +66,7 @@ const bridge: ReviewerBridge = {
   getPullRequestHead: (request) => invoke(IpcChannel.pullRequestHead, request),
   listReviewRequests: (request) => invoke(IpcChannel.githubInbox, request),
   getGitHubPullRequest: (request) => invoke(IpcChannel.githubPullRequest, request),
+  compareGitHubCommits: (request) => invoke(IpcChannel.githubCompare, request),
   checkGitHubDiff: (request) => invoke(IpcChannel.githubCheckDiff, request),
   setGitHubToken: (request) => invoke(IpcChannel.githubSetToken, request),
   getGitHubStatus: () => invoke(IpcChannel.githubStatus, undefined),

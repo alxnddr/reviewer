@@ -3,6 +3,7 @@ import { PULL_REQUEST_BODY_MAX } from "../../shared/github-ipc";
 import { githubPullRequestOf } from "../../shared/pull-request";
 import { createGitHubClient } from "./client";
 import {
+  compareBody,
   fakeTransport,
   jsonResponse,
   notFoundResponse,
@@ -14,6 +15,7 @@ import {
 } from "./fixtures";
 import {
   createPullRequestReader,
+  getComparison,
   getPullRequestInfo,
   INBOX_PAGE_SIZE,
   listReviewRequests,
@@ -127,6 +129,45 @@ describe("listReviewRequests", () => {
     expect(await listReviewRequests(client, "nobody-at-all")).toEqual({
       ok: false,
       failure: { code: "unprocessable" },
+    });
+  });
+});
+
+describe("getComparison", () => {
+  it("asks for the reviewed commit against the head, one commit per page, and keeps the counts", async () => {
+    const { client, calls } = github(() => jsonResponse(compareBody()));
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+      ok: true,
+      value: { status: "ahead", aheadBy: 2, behindBy: 0 },
+    });
+    expect(calls[0]?.url).toBe(
+      `https://api.github.com/repos/octocat/Hello-World/compare/${SHA_OTHER}...${SHA_HEAD}?per_page=1`,
+    );
+  });
+
+  it("answers a rewritten head as diverged, with both counts", async () => {
+    const { client } = github(() =>
+      jsonResponse(compareBody({ status: "diverged", ahead_by: 3, behind_by: 1 })),
+    );
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+      ok: true,
+      value: { status: "diverged", aheadBy: 3, behindBy: 1 },
+    });
+  });
+
+  it("answers a reviewed commit GitHub no longer has as notFound", async () => {
+    const { client } = github(() => notFoundResponse());
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+      ok: false,
+      failure: { code: "notFound" },
+    });
+  });
+
+  it("refuses a status it does not know rather than guessing at it", async () => {
+    const { client } = github(() => jsonResponse(compareBody({ status: "sideways" })));
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+      ok: false,
+      failure: { code: "badResponse", status: null },
     });
   });
 });

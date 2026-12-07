@@ -66,6 +66,8 @@ export const IpcChannel = {
   // or a typed failure, never a response it would have to trust.
   githubInbox: "github:inbox",
   githubPullRequest: "github:pull-request",
+  // How the pull request's head now relates to the commit a review read (`GitHubComparison`).
+  githubCompare: "github:compare",
   githubCheckDiff: "github:check-diff",
   // Layer C: the reader's token and posting pending comments (`shared/github-posting.ts`). The
   // token crosses once, renderer to main, on `github:set-token`; nothing answers with it. Posting
@@ -258,6 +260,10 @@ export type ReviewerBridge = {
   getGitHubPullRequest: (
     request: IpcRequest<"github:pull-request">,
   ) => Promise<IpcResponse<"github:pull-request">>;
+  /** How the pull request's head relates to the reviewed commit: commits added, or rewritten. */
+  compareGitHubCommits: (
+    request: IpcRequest<"github:compare">,
+  ) => Promise<IpcResponse<"github:compare">>;
   /** Whether GitHub's own diff of the pull request, at the reviewed commit, carries each anchor. */
   checkGitHubDiff: (
     request: IpcRequest<"github:check-diff">,

@@ -5,6 +5,7 @@ import {
   GitHubInboxItem,
   PULL_REQUEST_BODY_MAX,
   TITLE_MAX,
+  type GitHubComparison,
   type GitHubInbox,
   type GitHubInboxRequest,
   type GitHubPullRequestInfo,
@@ -24,9 +25,10 @@ import {
 type Login = GitHubInboxRequest["login"];
 
 // The REST reads Layer B makes (`next-features.md`, B3–B5), anonymous unless a caller passes a
-// credential (`connection.ts` picks it: the lookup and the diff check pass the one for the pull
-// request's owner, the inbox passes the reader's `gh` and never a pasted token): the inbox
-// search, one pull request, and its diff between two commits. Each is a `GitHubCall` through the
+// credential (`connection.ts` picks it: the lookup, the compare and the diff check pass the one
+// for the pull request's owner, the inbox passes the reader's `gh` and never a pasted token): the
+// inbox search, one pull request, how two of its commits relate, and its diff between two
+// commits. Each is a `GitHubCall` through the
 // client (`client.ts` holds the allowlist, the timeout, the cap and the failure codes) and a
 // mapping from GitHub's documented JSON to the app's own wire shape (`shared/github-ipc.ts`).
 //
@@ -327,6 +329,56 @@ export function createPullRequestReader(
     }
     return answer;
   };
+}
+
+// --- two commits of a pull request ---------------------------------------------------------
+
+/** A compare answer carries the commits between the two (up to 250, unless paged) and the
+ * changed files with their patches (up to 300) beside the three fields read here. One commit per
+ * page keeps the first list short; the files cannot be left out, so this cap is what bounds a
+ * rewrite that touched thousands of them — past it the answer is `tooLarge`, and the overview
+ * says the pull request moved without saying how. */
+const COMPARE_MAX_BYTES = 4 * 1024 * 1024;
+
+const RawComparison = z.object({
+  status: z.enum(["ahead", "behind", "diverged", "identical"]),
+  ahead_by: z.int().nonnegative(),
+  behind_by: z.int().nonnegative(),
+});
+
+/** How the pull request's head now relates to a commit it once had — `GET /repos/<o>/<r>/compare/
+ * <base>...<head>` as JSON, on the pull request's own repository, which sees a fork's commits
+ * through the pull request's refs (`getComparisonDiff` says how that was checked). A reviewed
+ * commit that a force-push left unreachable may be gone from GitHub: that is `notFound`, and the
+ * caller says "moved" without a count. */
+export async function getComparison(
+  client: GitHubClient,
+  pr: PullRequest,
+  baseSha: CommitSha,
+  headSha: CommitSha,
+  auth: GitHubAuth = ANONYMOUS,
+): Promise<GitHubResult<GitHubComparison>> {
+  const raw = await getJson(
+    client,
+    {
+      path: comparePath(pr, baseSha, headSha),
+      query: { per_page: "1" },
+      auth,
+      resource: "core",
+      maxBytes: COMPARE_MAX_BYTES,
+    },
+    RawComparison,
+  );
+  return raw.ok
+    ? {
+        ok: true,
+        value: {
+          status: raw.value.status,
+          aheadBy: raw.value.ahead_by,
+          behindBy: raw.value.behind_by,
+        },
+      }
+    : raw;
 }
 
 /** GitHub's diff of a pull request *pinned to two commits*: `GET /repos/<o>/<r>/compare/

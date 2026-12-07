@@ -114,6 +114,7 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     // and the app's own answer to that is "not checked", which changes nothing on screen.
     listReviewRequests: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     getGitHubPullRequest: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
+    compareGitHubCommits: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     checkGitHubDiff: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     // No token held, nothing posted: the state of every launch until the reader pastes one.
     setGitHubToken: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),

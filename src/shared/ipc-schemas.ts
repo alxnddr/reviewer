@@ -15,6 +15,8 @@ import {
   RepoRequest,
 } from "./git";
 import {
+  GitHubCompareRequest,
+  GitHubCompareResponse,
   GitHubDiffCheckRequest,
   GitHubDiffCheckResponse,
   GitHubInboxRequest,
@@ -129,6 +131,7 @@ export const IPC_SCHEMAS = {
   // whose sentence the renderer composes (`lib/github-failure-message.ts`).
   "github:inbox": { request: GitHubInboxRequest, response: GitHubInboxResponse },
   "github:pull-request": { request: GitHubPullRequestRequest, response: GitHubPullRequestResponse },
+  "github:compare": { request: GitHubCompareRequest, response: GitHubCompareResponse },
   "github:check-diff": { request: GitHubDiffCheckRequest, response: GitHubDiffCheckResponse },
   // Layer C. No response schema here has a field a token could ride in — the parse on the way
   // out is the last check that none does.

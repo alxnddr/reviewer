@@ -13,7 +13,7 @@ import { createDiffChecker } from "./diff-check";
 import { exposingSwitches } from "./exposure";
 import type { Gh } from "./gh/gh";
 import { createPoster } from "./posting";
-import { createPullRequestReader, listReviewRequests, wireInfo } from "./rest";
+import { createPullRequestReader, getComparison, listReviewRequests, wireInfo } from "./rest";
 
 // The GitHub rows of the IPC table. Everything that decides anything is in `client.ts`,
 // `rest.ts`, `diff-check.ts`, `credentials.ts` and `posting.ts`, which run without
@@ -28,7 +28,7 @@ import { createPullRequestReader, listReviewRequests, wireInfo } from "./rest";
 // would quietly narrow the inbox to that owner's repositories (fine-grained tokens see only what
 // they were granted) for no gain the username does not already give. B4's diff check and B3's
 // lookup use the credential for the pull request's owner when there is one: that is what reaches
-// a private repository.
+// a private repository; so does the compare of a reviewed commit with the head now.
 
 /** An unexpected throw — a bug, not an answer GitHub gave — as a typed failure, so no rejected
  * promise crosses the bridge. The log line names the channel and the error, and nothing a
@@ -118,6 +118,17 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
       });
       return read.ok ? { ok: true, value: wireInfo(read.value) } : read;
     }),
+  );
+  registerIpcHandler(IpcChannel.githubCompare, ({ pullRequest, base, head }) =>
+    settled(IpcChannel.githubCompare, async () =>
+      getComparison(
+        client,
+        pullRequest,
+        base,
+        head,
+        (await connection.authFor(pullRequest.owner)) ?? undefined,
+      ),
+    ),
   );
   registerIpcHandler(IpcChannel.githubCheckDiff, (request) =>
     settled(IpcChannel.githubCheckDiff, async () =>

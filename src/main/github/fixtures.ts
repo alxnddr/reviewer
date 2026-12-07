@@ -77,6 +77,25 @@ export function pullRequestBody(overrides: Record<string, unknown> = {}): string
   });
 }
 
+/** `GET /repos/<o>/<r>/compare/<base>...<head>?per_page=1`, trimmed to its documented top-level
+ * fields with empty lists — written from GitHub's REST reference for the endpoint, not cut from a
+ * live answer like the others here, because the three fields read are the whole contract. */
+export function compareBody(overrides: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    url: `https://api.github.com/repos/octocat/Hello-World/compare/${SHA_OTHER}...${SHA_HEAD}`,
+    html_url: `https://github.com/octocat/Hello-World/compare/${SHA_OTHER}...${SHA_HEAD}`,
+    base_commit: { sha: SHA_OTHER },
+    merge_base_commit: { sha: SHA_OTHER },
+    status: "ahead",
+    ahead_by: 2,
+    behind_by: 0,
+    total_commits: 2,
+    commits: [],
+    files: [],
+    ...overrides,
+  });
+}
+
 /** `GET /repos/octocat/Hello-World/pulls/1` with `Accept: application/vnd.github.diff`. */
 export const HELLO_WORLD_DIFF = `diff --git a/README b/README
 index c57eff55e..719be62e9 100644

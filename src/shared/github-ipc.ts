@@ -5,8 +5,9 @@ import { ReviewSide } from "./review";
 
 // The wire contracts for what main asks GitHub's API on the reader's behalf (`main/github/`):
 // the pull requests waiting on the reader's review (`next-features.md`, B5), one pull request's
-// title, state, author and branches (B3's prefill, and the open review's identity block), and
-// whether GitHub's own diff of a pull request carries each comment's lines (B4). Each is asked as
+// title, state, author and branches (B3's prefill, and the open review's identity block), how its
+// head now relates to the commit a review read (the overview's "moved" line), and whether
+// GitHub's own diff of a pull request carries each comment's lines (B4). Each is asked as
 // whoever `main/github/connection.ts` picks — a token the reader pasted for the pull request's
 // owner, the reader's own `gh`, or nobody — which decides whether a private repository answers
 // and which limit applies; nothing here changes shape for it except `rateLimited.scope`.
@@ -182,6 +183,31 @@ export type GitHubPullRequestInfo = z.infer<typeof GitHubPullRequestInfo>;
 
 export const GitHubPullRequestResponse = GitHubResultOf(GitHubPullRequestInfo);
 export type GitHubPullRequestResponse = GitHubResult<GitHubPullRequestInfo>;
+
+// --- the pull request over time: its head against the reviewed commit -----------------------
+
+/** How two commits of a pull request relate, as GitHub's compare answers it: the reviewed commit
+ * (`base`) against the pull request's head now (`head`). Asked only when the two differ, so the
+ * overview can say whether the pull request gained commits or was rewritten. */
+export const GitHubCompareRequest = z.object({
+  pullRequest: PullRequest,
+  base: CommitSha,
+  head: CommitSha,
+});
+export type GitHubCompareRequest = z.infer<typeof GitHubCompareRequest>;
+
+/** GitHub's word for it, and its two counts. `ahead` with `aheadBy` is commits added on top of
+ * the reviewed one; `behind` and `diverged` are a head that no longer contains it — a rebase, a
+ * force-push, a reset; `identical` is the same commit. */
+export const GitHubComparison = z.object({
+  status: z.enum(["ahead", "behind", "diverged", "identical"]),
+  aheadBy: z.int().nonnegative(),
+  behindBy: z.int().nonnegative(),
+});
+export type GitHubComparison = z.infer<typeof GitHubComparison>;
+
+export const GitHubCompareResponse = GitHubResultOf(GitHubComparison);
+export type GitHubCompareResponse = GitHubResult<GitHubComparison>;
 
 // --- B4: GitHub's diff against the review's anchors -----------------------------------------
 
