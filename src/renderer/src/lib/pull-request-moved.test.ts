@@ -1,0 +1,210 @@
+import { describe, expect, it } from "vitest";
+import type { GitHubComparison } from "../../../shared/github-ipc";
+import { githubPullRequestOf } from "../../../shared/pull-request";
+import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
+import { SETTINGS_DEFAULTS } from "../../../shared/settings";
+import { pullRequestInfo } from "../stores/__fixtures__/github";
+import type { Loadable } from "../stores/pull-request-facts";
+import {
+  pullRequestMoved,
+  reReviewPrompt,
+  sessionWorktree,
+  type PullRequestMovedInput,
+} from "./pull-request-moved";
+
+// The overview's "the pull request moved" line: every state the identity block can be in once a
+// review's commit and GitHub's head are both known, and the ones where it says nothing.
+
+const PR = githubPullRequestOf({ owner: "Acme", repo: "Widget" }, 42);
+const REVIEWED = "1".repeat(40);
+const HEAD = "2".repeat(40);
+const WORKTREE_PATH = "/Users/me/Library/Application Support/Reviewer/worktrees/acme/widget-42";
+
+function worktree(overrides: Partial<PullRequestWorktree> = {}): PullRequestWorktree {
+  return {
+    path: WORKTREE_PATH,
+    pullRequest: githubPullRequestOf({ owner: "acme", repo: "widget" }, 42),
+    checkout: "/Users/me/code/widget",
+    head: REVIEWED,
+    changes: "none",
+    branch: null,
+    locked: null,
+    ...overrides,
+  };
+}
+
+function compared(value: GitHubComparison): Loadable<GitHubComparison> {
+  return { phase: "loaded", value, fetchedAt: 0 };
+}
+
+const AHEAD_3 = compared({ status: "ahead", aheadBy: 3, behindBy: 0 });
+
+function input(overrides: Partial<PullRequestMovedInput> = {}): PullRequestMovedInput {
+  return {
+    reviewedHead: REVIEWED,
+    info: { phase: "loaded", value: pullRequestInfo({ head: HEAD }), fetchedAt: 0 },
+    compare: AHEAD_3,
+    worktree: worktree(),
+    ...overrides,
+  };
+}
+
+describe("pullRequestMoved", () => {
+  it("says nothing when the head is the commit the review read", () => {
+    expect(
+      pullRequestMoved(
+        input({
+          info: { phase: "loaded", value: pullRequestInfo({ head: REVIEWED }), fetchedAt: 0 },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("says nothing until GitHub's facts are loaded, or for a review with no recorded commit", () => {
+    expect(pullRequestMoved(input({ info: null }))).toBeNull();
+    expect(pullRequestMoved(input({ info: { phase: "loading" } }))).toBeNull();
+    expect(
+      pullRequestMoved(input({ info: { phase: "failed", failure: { code: "network" } } })),
+    ).toBeNull();
+    expect(pullRequestMoved(input({ reviewedHead: null }))).toBeNull();
+  });
+
+  it("waits for the compare rather than drawing a line that changes its words", () => {
+    expect(pullRequestMoved(input({ compare: null }))).toBeNull();
+    expect(pullRequestMoved(input({ compare: { phase: "loading" } }))).toBeNull();
+  });
+
+  it("counts the commits pushed on top, by the author GitHub names, and offers the fetch", () => {
+    expect(pullRequestMoved(input())).toEqual({
+      sentence: "mira pushed 3 commits since this review.",
+      fetched: false,
+      fetch: { base: "main" },
+      reReview: false,
+      head: HEAD,
+    });
+    expect(
+      pullRequestMoved(
+        input({
+          info: {
+            phase: "loaded",
+            value: pullRequestInfo({ head: HEAD, author: null }),
+            fetchedAt: 0,
+          },
+          compare: compared({ status: "ahead", aheadBy: 1, behindBy: 0 }),
+        }),
+      )?.sentence,
+    ).toBe("1 commit was pushed since this review.");
+  });
+
+  it("says a rewritten history was force-pushed, whichever way it diverged", () => {
+    for (const status of ["diverged", "behind"] as const) {
+      expect(
+        pullRequestMoved(input({ compare: compared({ status, aheadBy: 2, behindBy: 4 }) }))
+          ?.sentence,
+      ).toBe("The pull request was force-pushed since this review.");
+    }
+  });
+
+  it("says the pull request moved, without a count, when the compare could not be read", () => {
+    expect(
+      pullRequestMoved(input({ compare: { phase: "failed", failure: { code: "notFound" } } })),
+    ).toMatchObject({
+      sentence: "The pull request moved since this review.",
+      fetch: { base: "main" },
+    });
+  });
+
+  it("says nothing when GitHub calls the two the same commit", () => {
+    expect(
+      pullRequestMoved(
+        input({ compare: compared({ status: "identical", aheadBy: 0, behindBy: 0 }) }),
+      ),
+    ).toBeNull();
+  });
+
+  it("offers nothing for a closed or merged pull request, and still says it moved", () => {
+    for (const state of ["closed", "merged"] as const) {
+      expect(
+        pullRequestMoved(
+          input({
+            info: { phase: "loaded", value: pullRequestInfo({ head: HEAD, state }), fetchedAt: 0 },
+          }),
+        ),
+      ).toEqual({
+        sentence: "mira pushed 3 commits since this review.",
+        fetched: false,
+        fetch: null,
+        reReview: false,
+        head: HEAD,
+      });
+    }
+  });
+
+  it("offers no fetch to a session that does not read the pull request's worktree", () => {
+    expect(pullRequestMoved(input({ worktree: null }))).toMatchObject({
+      fetch: null,
+      reReview: false,
+      fetched: false,
+    });
+  });
+
+  it("offers no fetch when GitHub names no base branch git would take", () => {
+    expect(
+      pullRequestMoved(
+        input({
+          info: {
+            phase: "loaded",
+            value: pullRequestInfo({ head: HEAD, base: null }),
+            fetchedAt: 0,
+          },
+        }),
+      )?.fetch,
+    ).toBeNull();
+  });
+
+  it("once the worktree stands on GitHub's head, says so and offers the re-review instead", () => {
+    expect(pullRequestMoved(input({ worktree: worktree({ head: HEAD }) }))).toEqual({
+      sentence: "mira pushed 3 commits since this review.",
+      fetched: true,
+      fetch: null,
+      reReview: true,
+      head: HEAD,
+    });
+  });
+});
+
+describe("sessionWorktree", () => {
+  it("finds the worktree the session reads, in GitHub's case-insensitive sense", () => {
+    const row = worktree();
+    expect(sessionWorktree([row], WORKTREE_PATH, PR)).toBe(row);
+  });
+
+  it("finds none for another directory, another pull request, or a list not loaded", () => {
+    expect(sessionWorktree([worktree()], "/Users/me/code/widget", PR)).toBeNull();
+    expect(sessionWorktree([worktree()], WORKTREE_PATH, { ...PR, number: 43 })).toBeNull();
+    expect(sessionWorktree([worktree()], WORKTREE_PATH, { ...PR, repo: "gadget" })).toBeNull();
+    expect(sessionWorktree(null, WORKTREE_PATH, PR)).toBeNull();
+  });
+});
+
+describe("reReviewPrompt", () => {
+  it("asks for the commits since the reviewed one, in the worktree, with the default template", () => {
+    const prompt = reReviewPrompt(
+      SETTINGS_DEFAULTS.pullRequestReReviewPrompt,
+      PR,
+      worktree({ head: HEAD }),
+      "main",
+      REVIEWED,
+      HEAD,
+    );
+    expect(prompt).toContain(`since ${REVIEWED}`);
+    expect(prompt).toContain(`--repo "${WORKTREE_PATH}" --base ${REVIEWED}`);
+    expect(prompt).toContain("https://github.com/Acme/Widget/pull/42");
+  });
+
+  it("fills {head} and {base} too", () => {
+    expect(reReviewPrompt("{base} {head}", PR, worktree(), "main", REVIEWED, HEAD)).toBe(
+      `main ${HEAD}`,
+    );
+  });
+});

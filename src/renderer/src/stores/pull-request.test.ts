@@ -9,6 +9,7 @@ import {
   INBOX_FRESH_MS,
   initialBase,
   promptFor,
+  refetchKey,
   suggestedBase,
   usePullRequestStore,
   validBase,
@@ -327,6 +328,73 @@ describe("usePullRequestStore", () => {
     await usePullRequestStore.getState().locate(PR);
     await vi.waitFor(() => expect(usePullRequestStore.getState().info.phase).toBe("failed"));
     expect(usePullRequestStore.getState().base).toBe("main");
+  });
+});
+
+describe("the overview's Fetch new commits", () => {
+  const PREPARED = {
+    ok: true,
+    value: { worktree: "/wt/acme/widget-12", head: SHA_A, base: "upstream/main", change: "moved" },
+  } as const;
+
+  it("locates the remembered checkout, fetches through the flow, and re-reads the worktrees", async () => {
+    const bridge = stubBridge({
+      locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND),
+      preparePullRequest: vi.fn().mockResolvedValue(PREPARED),
+    });
+    const fetching = usePullRequestStore.getState().fetchNewCommits(PR, "main");
+    expect(usePullRequestStore.getState().refetch).toEqual({
+      phase: "fetching",
+      about: refetchKey(PR),
+    });
+    expect(await fetching).toBe(true);
+    expect(bridge.preparePullRequest).toHaveBeenCalledWith({
+      pullRequest: PR,
+      checkout: { repoPath: "/code/widget", remote: "upstream" },
+      base: "main",
+    });
+    expect(bridge.listPullRequestWorktrees).toHaveBeenCalledTimes(1);
+    expect(usePullRequestStore.getState().refetch).toBeNull();
+    // The dialog's own state is not the overview's.
+    expect(usePullRequestStore.getState().busy).toBeNull();
+    expect(usePullRequestStore.getState().target).toBeNull();
+  });
+
+  it("keeps the flow's refusal, and still re-reads the worktrees it may have moved", async () => {
+    const refusal = { code: "worktreeDirty", path: "/wt/acme/widget-12", reason: "uncommitted" };
+    const bridge = stubBridge({
+      locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND),
+      preparePullRequest: vi.fn().mockResolvedValue({ ok: false, failure: refusal }),
+    });
+    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toBe(false);
+    expect(usePullRequestStore.getState().refetch).toEqual({
+      phase: "failed",
+      about: refetchKey(PR),
+      failure: { code: "flow", failure: refusal },
+    });
+    expect(bridge.listPullRequestWorktrees).toHaveBeenCalledTimes(1);
+  });
+
+  it("fetches nothing when main remembers no checkout, and never opens a picker", async () => {
+    const bridge = stubBridge({
+      locatePullRequestCheckout: vi
+        .fn()
+        .mockResolvedValue({ ok: true, value: { kind: "notFound" } }),
+    });
+    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toBe(false);
+    expect(usePullRequestStore.getState().refetch).toMatchObject({
+      failure: { code: "noCheckout" },
+    });
+    expect(bridge.preparePullRequest).not.toHaveBeenCalled();
+    expect(bridge.pickPullRequestCheckout).not.toHaveBeenCalled();
+  });
+
+  it("stands down while the dialog runs an operation of its own", async () => {
+    const bridge = stubBridge({ locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND) });
+    usePullRequestStore.setState({ busy: "preparing" });
+    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toBe(false);
+    expect(bridge.locatePullRequestCheckout).not.toHaveBeenCalled();
+    expect(usePullRequestStore.getState().refetch).toBeNull();
   });
 });
 

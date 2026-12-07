@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { ExternalLink, GitPullRequest } from "lucide-react";
 import type { PullRequest } from "../../../shared/pull-request";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
@@ -26,7 +26,7 @@ import { useCoarseNow } from "@/lib/use-coarse-now";
 // or links the pull request. It does not replace the agent's title either: that title says
 // what the change does, while the pull request's name is how the reader recognises it.
 //
-// Three lines, two of them conditional:
+// Four lines, three of them conditional:
 //
 // 1. The pull request's name and `Open on GitHub`. Always, from the artifact alone, so it
 //    reads the same offline, for a private repository, and before GitHub has said anything.
@@ -37,7 +37,11 @@ import { useCoarseNow } from "@/lib/use-coarse-now";
 //    "Loading…", the way the overview's stat row is simply absent until there is one. When GitHub
 //    would not show a private pull request, this line says to whom, and what would let it see;
 //    when it could not be asked at all, the line stays absent and the link's tooltip says why.
-// 3. The drafts the reader left pending on GitHub, only while there are some, with the way to
+// 3. That the pull request moved past the commit the review read, with the way to fetch the new
+//    commits and, once fetched, to ask the agent for a re-review (`PullRequestMovedLine`, which
+//    `lib/pull-request-moved.ts` decides). A slot, because it is the one line with controls that
+//    change anything, and it reads the stores it acts through.
+// 4. The drafts the reader left pending on GitHub, only while there are some, with the way to
 //    GitHub's Submit button. Drafts are invisible to the author until they are submitted there,
 //    and forgetting to is the likeliest way this feature fails someone. Never a submit control:
 //    the app does not submit (`main/github/never-submit.test.ts`).
@@ -57,12 +61,15 @@ type PullRequestIdentityProps = {
   /** What GitHub said about the pull request, as the block draws it. */
   facts: IdentityFacts;
   pending: PendingDrafts;
+  /** The moved line, or null when the pull request's head is the commit the review read. */
+  moved: ReactNode;
 };
 
 export function PullRequestIdentity({
   pr,
   facts,
   pending,
+  moved,
 }: PullRequestIdentityProps): ReactElement {
   // Here rather than in the overview: the minute tick that keeps "Merged 3d ago" true repaints
   // this block, not the document.
@@ -112,6 +119,7 @@ export function PullRequestIdentity({
           <WithSettingsLink text={facts.sentence} />
         </p>
       )}
+      {moved}
       {pending.count > 0 && (
         <p className="flex flex-wrap items-center gap-x-1.5 pl-6 text-xs text-text-muted">
           {pendingDraftsSentence(pending.count, pending.checked)}

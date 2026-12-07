@@ -38,6 +38,10 @@ import { expandPrompt } from "../lib/pull-request-prompt";
 // its tests need none. The clipboard write is the component's, like every copy in the app
 // (`lib/copy-feedback.ts`). Whom the inbox asks about arrives the same way, as an argument.
 //
+// **The overview's Fetch new commits** (`fetchNewCommits`) runs the same locate and prepare for
+// the pull request a review is open on, when GitHub says its head moved past the reviewed commit
+// (`lib/pull-request-moved.ts`). Its state is `refetch`, beside the dialog's, never in it.
+//
 // **GitHub's answers ride beside git's, never in front of them** (`next-features.md`, B3 step 2
 // and B5). Looking a pull request up also asks GitHub for its title, state and base (`info`) —
 // with the reader's token for its owner when main holds one (Layer C), anonymously otherwise: the answer prefills the base — it is the branch the pull request targets, not a
@@ -83,6 +87,24 @@ export type InboxState =
   | { phase: "loaded"; who: InboxWho; rows: GitHubInbox; fetchedAt: number }
   | { phase: "failed"; who: InboxWho; rows: GitHubInbox | null; failure: GitHubInboxFailure };
 
+/** Why the overview's Fetch new commits did not fetch: the flow's own failure, or no checkout
+ * main remembers for the pull request — the fetch never shows a picker from the overview, since
+ * the worktree being read was made from a checkout main kept, and one it lost is the dialog's
+ * to find again. */
+export type RefetchFailure = { code: "flow"; failure: PullRequestFailure } | { code: "noCheckout" };
+
+/** The overview's Fetch new commits, for the pull request it names (`refetchKey`): running, or
+ * what stopped it. Null when nothing ran, or the last one fetched. */
+export type RefetchState =
+  | { phase: "fetching"; about: string }
+  | { phase: "failed"; about: string; failure: RefetchFailure }
+  | null;
+
+/** A pull request as `RefetchState` names it: its address, folded the way GitHub folds it. */
+export function refetchKey(pr: PullRequest): string {
+  return pullRequestUrl(pr).toLowerCase();
+}
+
 /** How long a fetched inbox counts as fresh enough that reopening the dialog does not ask again.
  * A reader toggling the dialog is not asking for news; Refresh always asks. */
 export const INBOX_FRESH_MS = 60_000;
@@ -109,6 +131,15 @@ type PullRequestState = {
   cancelling: boolean;
   failure: PullRequestFailure | null;
   prepared: PreparedState | null;
+  /** The overview's Fetch new commits (`fetchNewCommits`). Apart from `busy`, which is the
+   * dialog's: the overview's fetch is about the pull request a review is open on, not the one the
+   * dialog holds, and must not be drawn there as the dialog's own. */
+  refetch: RefetchState;
+  /** Fetch a pull request's new commits into the worktree the flow made for it — the overview's
+   * "the pull request moved" line. The same two steps as the dialog's, locate then prepare, under
+   * all of the flow's rules: the worktree moves to the new head only if it holds no work. Answers
+   * whether the fetch ran to the end. Never while the dialog runs an operation of its own. */
+  fetchNewCommits: (pr: PullRequest, base: PullRequestBase) => Promise<boolean>;
   worktrees: { phase: "idle" | "loading" | "loaded"; rows: PullRequestWorktree[] };
   /** The worktree a Remove is running on, so its row alone shows it. */
   removing: string | null;
@@ -280,6 +311,7 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
     busy: null,
     cancelling: false,
     worktrees: { phase: "idle", rows: [] },
+    refetch: null,
     removing: null,
     confirmingRemoval: null,
     removeFailure: null,
@@ -369,6 +401,40 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
       };
       set({ busy: null, cancelling: false, prepared });
       return prepared;
+    },
+
+    fetchNewCommits: async (pr, base) => {
+      const bridge = window.reviewer;
+      if (!bridge || get().busy !== null || get().refetch?.phase === "fetching") {
+        return false;
+      }
+      const about = refetchKey(pr);
+      const fail = (failure: RefetchFailure): false => {
+        set({ refetch: { phase: "failed", about, failure } });
+        return false;
+      };
+      set({ refetch: { phase: "fetching", about } });
+      const located = await bridge.locatePullRequestCheckout({ pullRequest: pr });
+      if (!located.ok) {
+        return fail({ code: "flow", failure: located.failure });
+      }
+      if (located.value.kind !== "found") {
+        return fail({ code: "noCheckout" });
+      }
+      const { checkout } = located.value;
+      const response = await bridge.preparePullRequest({
+        pullRequest: pr,
+        checkout: { repoPath: checkout.repo.path, remote: checkout.remote },
+        base,
+      });
+      // The list is what says the worktree now stands on the new head, and a failure after the
+      // fetch (a worktree holding work, left alone) still moved what its row shows.
+      await get().refreshWorktrees();
+      if (!response.ok) {
+        return fail({ code: "flow", failure: response.failure });
+      }
+      set({ refetch: null });
+      return true;
     },
 
     refreshWorktrees: async () => {

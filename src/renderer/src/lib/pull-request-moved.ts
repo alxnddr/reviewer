@@ -1,0 +1,155 @@
+import type { CommitSha } from "../../../shared/git";
+import type { GitHubComparison, GitHubPullRequestInfo } from "../../../shared/github-ipc";
+import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import { PullRequestBase, type PullRequestWorktree } from "../../../shared/pull-request-ipc";
+import type { Loadable } from "../stores/pull-request-facts";
+import { countLabel } from "../../../shared/plural";
+import { expandPrompt } from "./pull-request-prompt";
+
+// Whether the pull request has moved past the commit its review read, and what the overview's
+// identity block says and offers about it (`components/PullRequestIdentity.tsx`). A review is a
+// snapshot of one head commit (`reviewOrigin.reviewedHead`); GitHub's facts say where the head is
+// now. Decided here so every state has a test:
+//
+//   - **Nothing** while either is unknown — no reviewed commit recorded, GitHub's facts not
+//     loaded, or the compare that words the line still on its way — and when the two are the
+//     same commit. A line that appeared and then changed its words a second later would be read
+//     twice; one that appears once with its count is read once.
+//   - **The sentence**, from GitHub's compare of the two (`GitHubComparison`): commits pushed on
+//     top (`ahead`), or the history rewritten (`behind`, `diverged` — a force-push, a rebase, a
+//     reset). When the compare could not be read — the reviewed commit gone from GitHub after a
+//     force-push is the likeliest — the line still says the pull request moved, without a count.
+//   - **Fetch new commits**, only when the session reads the worktree Review Pull Request… made
+//     for this pull request, that worktree does not yet stand on GitHub's head, and the pull
+//     request is open. The fetch is that flow's own, under all its rules: it moves the worktree
+//     only when it holds no work (`main/pull-request/flow.ts`).
+//   - **After the fetch** — the worktree stands on GitHub's head, re-derived from the worktree
+//     list, not remembered from a click — the line says plainly that the review is still of the
+//     commit the agent read, and offers the re-review prompt (`pullRequestReReviewPrompt`).
+//   - **A closed or merged pull request** keeps the sentence and offers nothing: there is no
+//     review left to ask for.
+
+/** What the identity block's moved line draws. */
+export type PullRequestMoved = {
+  /** How the head moved, in one sentence. */
+  sentence: string;
+  /** The worktree this session reads now stands on GitHub's head. The review does not. */
+  fetched: boolean;
+  /** Fetch new commits is offered, with the branch GitHub says the pull request targets as the
+   * flow's base — or null when it is not. */
+  fetch: { base: PullRequestBase } | null;
+  /** Copy re-review prompt is offered. */
+  reReview: boolean;
+  /** GitHub's head now. */
+  head: CommitSha;
+};
+
+export type PullRequestMovedInput = {
+  /** The commit the review read, or null for an artifact that predates the field. */
+  reviewedHead: CommitSha | null;
+  /** GitHub's facts about the pull request, or null before anything was asked. */
+  info: Loadable<GitHubPullRequestInfo> | null;
+  /** GitHub's compare of `reviewedHead` with the head in `info`, or null before it was asked. */
+  compare: Loadable<GitHubComparison> | null;
+  /** The worktree Review Pull Request… made that this session reads, or null for a session that
+   * reads anything else (`sessionWorktree`). */
+  worktree: PullRequestWorktree | null;
+};
+
+export function pullRequestMoved({
+  reviewedHead,
+  info,
+  compare,
+  worktree,
+}: PullRequestMovedInput): PullRequestMoved | null {
+  if (reviewedHead === null || info?.phase !== "loaded") {
+    return null;
+  }
+  const facts = info.value;
+  if (facts.head === reviewedHead) {
+    return null;
+  }
+  const sentence = movedSentence(facts, compare);
+  if (sentence === null) {
+    return null;
+  }
+  const open = facts.state === "open";
+  const fetched = worktree !== null && worktree.head === facts.head;
+  const base = facts.base === null ? null : PullRequestBase.safeParse(facts.base);
+  return {
+    sentence,
+    fetched,
+    fetch:
+      open && worktree !== null && !fetched && base?.success === true ? { base: base.data } : null,
+    reReview: open && fetched,
+    head: facts.head,
+  };
+}
+
+/** The sentence, or null while the compare that words it is still to come. */
+function movedSentence(
+  facts: GitHubPullRequestInfo,
+  compare: Loadable<GitHubComparison> | null,
+): string | null {
+  if (compare === null || compare.phase === "idle" || compare.phase === "loading") {
+    return null;
+  }
+  if (compare.phase === "failed") {
+    return "The pull request moved since this review.";
+  }
+  const { status, aheadBy } = compare.value;
+  switch (status) {
+    case "ahead": {
+      const commits = countLabel(aheadBy, "commit");
+      return facts.author === null
+        ? `${commits} ${aheadBy === 1 ? "was" : "were"} pushed since this review.`
+        : `${facts.author} pushed ${commits} since this review.`;
+    }
+    case "behind":
+    case "diverged":
+      return "The pull request was force-pushed since this review.";
+    case "identical":
+      // Two shas GitHub calls the same commit: nothing moved that a reader could act on.
+      return null;
+  }
+}
+
+/** The worktree Review Pull Request… made for `pr` that the session reads — the same directory,
+ * of the same pull request (GitHub's names are case-insensitive, and the list reads them back
+ * lowercased) — or null. The list is the flow's own (`pr:worktrees`); null until it is loaded. */
+export function sessionWorktree(
+  worktrees: readonly PullRequestWorktree[] | null,
+  repoPath: string,
+  pr: PullRequest,
+): PullRequestWorktree | null {
+  return (
+    worktrees?.find(
+      (row) =>
+        row.path === repoPath &&
+        row.pullRequest.number === pr.number &&
+        row.pullRequest.owner.toLowerCase() === pr.owner.toLowerCase() &&
+        row.pullRequest.repo.toLowerCase() === pr.repo.toLowerCase(),
+    ) ?? null
+  );
+}
+
+/** The re-review prompt: the reader's template with `{since}` the commit the review read and
+ * `{head}` the one the worktree stands on now. `{base}` is the branch GitHub says the pull
+ * request targets — the worktree list does not keep the remote-tracking name the first prompt
+ * had, and the default template does not use it. */
+export function reReviewPrompt(
+  template: string,
+  pr: PullRequest,
+  worktree: PullRequestWorktree,
+  base: string,
+  since: CommitSha,
+  head: CommitSha,
+): string {
+  return expandPrompt(template, {
+    pr: pullRequestUrl(pr),
+    worktree: worktree.path,
+    base,
+    head,
+    since,
+  });
+}

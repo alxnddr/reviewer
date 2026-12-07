@@ -1,4 +1,4 @@
-import type { BranchList, LogEntry } from "../../../shared/git";
+import type { BranchList, CommitSha, LogEntry } from "../../../shared/git";
 import type { RecentReview } from "../../../shared/review-ipc";
 import type { Comment, ReviewLayer, ReviewOverview, ReviewVerdict } from "../../../shared/review";
 import {
@@ -18,15 +18,24 @@ import {
 import { initialFolds } from "../lib/initial-folds";
 import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
 import { useOnboardingStore } from "../stores/onboarding";
-import { promptFor, usePullRequestStore } from "../stores/pull-request";
+import { promptFor, refetchKey, usePullRequestStore } from "../stores/pull-request";
 import { useSettingsStore } from "../stores/settings";
 import { SETTINGS_DEFAULTS } from "../../../shared/settings";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
-import type { GitHubInbox, GitHubPullRequestInfo } from "../../../shared/github-ipc";
+import type {
+  GitHubComparison,
+  GitHubInbox,
+  GitHubPullRequestInfo,
+} from "../../../shared/github-ipc";
 import { useRecentReviewsStore } from "../stores/recent-reviews";
 import { useGitHubStore } from "../stores/github";
-import { factsKey, usePullRequestFactsStore, type Loadable } from "../stores/pull-request-facts";
+import {
+  compareKey,
+  factsKey,
+  usePullRequestFactsStore,
+  type Loadable,
+} from "../stores/pull-request-facts";
 import type { GitHubStatus } from "../../../shared/github-posting";
 import { NO_POSTING } from "../lib/github-posting";
 import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores/review";
@@ -539,7 +548,12 @@ function seedSession(overrides: Partial<SessionSlice>): void {
 /** The overview of a review of a pull request, on the session the scene seeds: the identity
  * block above the agent's title, prose that uses GitHub's shorthand so the autolinks show, and —
  * when `pending` is above zero — drafts still pending on GitHub from an earlier post. */
-function seedPullRequestOverview(pr: PullRequest, pending: number, title?: string): void {
+function seedPullRequestOverview(
+  pr: PullRequest,
+  pending: number,
+  title?: string,
+  reviewedHead: CommitSha | null = null,
+): void {
   const files = parsePatch(MULTI_STATUS_PATCH, `preview:overview-pr-${pending}`);
   const comments = fixtureComments();
   const base = fixtureOverview();
@@ -564,7 +578,7 @@ function seedPullRequestOverview(pr: PullRequest, pending: number, title?: strin
       base: "origin/main",
       head: "f".repeat(40),
       patch: null,
-      reviewedHead: null,
+      reviewedHead,
       pr,
     },
     reviewPath: "/preview/fixture.reviewer.json",
@@ -836,6 +850,73 @@ function seedPullRequestFactsOverview(scene: string): void {
       seedFacts(PREVIEW_PR, loaded(infos[scene] ?? previewInfo()));
     }
   }
+}
+
+/** The commit the moved scenes' review read, and the head GitHub reports past it. */
+const MOVED_REVIEWED: CommitSha = "9e2d41c07a5b3f68d1e0c2b4a6f8e1d3c5b7a902";
+
+/** The overview of a review whose pull request moved past the commit it read, in each of the
+ * moved line's states (`lib/pull-request-moved.ts`): commits pushed on top with the worktree
+ * ready to fetch into, a force-push read by a session that is not the worktree, a compare GitHub
+ * would not answer, the fetch running, the fetch refused, the worktree fetched, and a merged pull
+ * request. The session's repository is the fixture's, so the worktree row names that path. */
+function seedPullRequestMovedOverview(scene: string): void {
+  const info = previewInfo(scene === "overview-pr-moved-merged" ? { state: "merged" } : {});
+  const compared = (value: GitHubComparison): Loadable<GitHubComparison> => ({
+    phase: "loaded",
+    value,
+    fetchedAt: Date.now(),
+  });
+  const compares: Readonly<Record<string, Loadable<GitHubComparison>>> = {
+    "overview-pr-moved-force-pushed": compared({ status: "diverged", aheadBy: 4, behindBy: 2 }),
+    "overview-pr-moved-unreadable": { phase: "failed", failure: { code: "notFound" } },
+  };
+  const fetched = scene === "overview-pr-moved-fetched";
+  const worktree: PullRequestWorktree | null =
+    scene === "overview-pr-moved-force-pushed"
+      ? null
+      : {
+          path: "/preview/fixture",
+          pullRequest: PREVIEW_PR,
+          checkout: "/Users/demo/code/widget",
+          head: fetched ? info.head : MOVED_REVIEWED,
+          changes: "none",
+          branch: null,
+          locked: null,
+        };
+  useGitHubStore.setState({
+    status: { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
+  });
+  seedPullRequestOverview(PREVIEW_PR, 0, undefined, MOVED_REVIEWED);
+  usePullRequestFactsStore.setState({
+    facts: {
+      [factsKey(PREVIEW_PR)]: {
+        pr: PREVIEW_PR,
+        info: { phase: "loaded", value: info, fetchedAt: Date.now() },
+      },
+    },
+    compares: {
+      [compareKey(PREVIEW_PR, MOVED_REVIEWED, info.head)]:
+        compares[scene] ?? compared({ status: "ahead", aheadBy: 3, behindBy: 0 }),
+    },
+  });
+  const about = refetchKey(PREVIEW_PR);
+  usePullRequestStore.setState({
+    worktrees: { phase: "loaded", rows: worktree === null ? [] : [worktree] },
+    refetch:
+      scene === "overview-pr-moved-fetching"
+        ? { phase: "fetching", about }
+        : scene === "overview-pr-moved-refused"
+          ? {
+              phase: "failed",
+              about,
+              failure: {
+                code: "flow",
+                failure: { code: "worktreeDirty", path: "/preview/fixture", reason: "uncommitted" },
+              },
+            }
+          : null,
+  });
 }
 
 /** A review of a pull request whose first comment is written for its author, opened from its
@@ -1798,6 +1879,15 @@ export function applyPreviewState(): void {
     case "overview-pr-facts-hidden":
     case "overview-pr-facts-unchecked":
       seedPullRequestFactsOverview(state);
+      break;
+    case "overview-pr-moved-ahead":
+    case "overview-pr-moved-force-pushed":
+    case "overview-pr-moved-unreadable":
+    case "overview-pr-moved-fetching":
+    case "overview-pr-moved-refused":
+    case "overview-pr-moved-fetched":
+    case "overview-pr-moved-merged":
+      seedPullRequestMovedOverview(state);
       break;
     case "comments-pr-gh":
       // Post through the reader's gh: no token held, gh signed in.

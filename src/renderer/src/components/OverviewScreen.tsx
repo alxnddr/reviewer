@@ -23,9 +23,11 @@ import { ReadRing } from "@/components/ReadRing";
 import { OverviewLayerSection, layerSectionDomId } from "@/components/OverviewLayerSection";
 import { Markdown } from "@/components/Markdown";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
+import { PullRequestMovedLine } from "@/components/PullRequestMovedLine";
 import { readerFor } from "@/lib/github-connection";
 import { identityFacts } from "@/lib/pull-request-facts";
 import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
+import { usePullRequestMoved } from "@/lib/use-pull-request-moved";
 import { useGitHubStore } from "@/stores/github";
 import { VerdictChip } from "@/components/VerdictChip";
 import { cn } from "@/lib/utils";
@@ -202,6 +204,9 @@ export function OverviewScreen(): ReactElement | null {
   });
   // What GitHub says of that pull request, and who it was asked as — for the block's second line.
   const prFacts = usePullRequestFacts(pr);
+  const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
+  // Whether GitHub's head moved past the reviewed commit, and what the line offers about it.
+  const { moved, worktree } = usePullRequestMoved(pr, reviewedHead, repoPath);
   const githubStatus = useGitHubStore((state) => state.status);
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const setLayerRead = useReviewStore((state) => state.setLayerRead);
@@ -222,7 +227,9 @@ export function OverviewScreen(): ReactElement | null {
     return null;
   }
   const loaded = files !== null;
-  const drift = reviewDrift({ reviewedHead, reviewDiff, log });
+  // The branch line says less than the moved line once that shows — GitHub's head is the pull
+  // request's own, and the moved line counts from it — so the page says it once.
+  const drift = moved === null ? reviewDrift({ reviewedHead, reviewDiff, log }) : null;
   const firstLayerId = layers[0]?.id ?? null;
   const resumeLayerId = model.resumeLayerId;
 
@@ -286,6 +293,18 @@ export function OverviewScreen(): ReactElement | null {
               pr={pr}
               facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus, pr.owner), pr)}
               pending={{ count: pendingDrafts, checked: pendingChecked }}
+              moved={
+                moved !== null &&
+                reviewedHead !== null && (
+                  <PullRequestMovedLine
+                    pr={pr}
+                    moved={moved}
+                    worktree={worktree}
+                    reviewedHead={reviewedHead}
+                    base={prFacts?.info.phase === "loaded" ? prFacts.info.value.base : null}
+                  />
+                )
+              }
             />
           )}
           {/* The title, and the author's verdict on the same line — the one thing on this
@@ -306,7 +325,8 @@ export function OverviewScreen(): ReactElement | null {
               more items in the row above — that row was cut to three on purpose, and this is
               a sentence about *when* the review is from, not a measurement of the change.
               It appears only when the two shas actually differ, so a review read the hour it
-              was written says nothing at all. */}
+              was written says nothing at all — and gives way to the identity block's moved
+              line when GitHub has said where the pull request's head is. */}
           {drift !== null && (
             <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-text-muted">
               Written at

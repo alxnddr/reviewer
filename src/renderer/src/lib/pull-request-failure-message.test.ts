@@ -3,6 +3,7 @@ import type { PullRequestFailure } from "../../../shared/pull-request-ipc";
 import {
   pullRequestFailureMessage,
   pullRequestInputMessage,
+  refetchFailureMessage,
   type PullRequestInputProblem,
 } from "./pull-request-failure-message";
 
@@ -75,5 +76,19 @@ describe("pullRequestInputMessage", () => {
     const sentences = problems.map((problem) => pullRequestInputMessage(problem));
     expect(new Set(sentences).size).toBe(problems.length);
     expect(pullRequestInputMessage("number")).toContain("owner/repo#123");
+  });
+});
+
+describe("refetchFailureMessage", () => {
+  it("says the flow's own sentence for its failures, and where to fetch again without a checkout", () => {
+    const dirty: PullRequestFailure = {
+      code: "worktreeDirty",
+      path: "/wt/acme/widget-12",
+      reason: "uncommitted",
+    };
+    expect(refetchFailureMessage({ code: "flow", failure: dirty })).toBe(
+      pullRequestFailureMessage(dirty),
+    );
+    expect(refetchFailureMessage({ code: "noCheckout" })).toContain("Review Pull Request…");
   });
 });

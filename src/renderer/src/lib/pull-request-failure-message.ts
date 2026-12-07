@@ -1,6 +1,7 @@
 import { assertNever } from "../../../shared/assert";
 import type { PullRequestParseFailure } from "../../../shared/pull-request";
 import type { PullRequestFailure } from "../../../shared/pull-request-ipc";
+import type { RefetchFailure } from "../stores/pull-request";
 import { gitFailureMessage } from "./git-failure-message";
 
 // The sentences Review Pull Request… shows, composed here from the codes main answers with —
@@ -88,4 +89,16 @@ function worktreeLockedMessage(path: string, checkout: string, reason: string): 
 /** `word` as one POSIX shell word: single-quoted, with each `'` closed, escaped and reopened. */
 function shellWord(word: string): string {
   return `'${word.replaceAll("'", "'\\''")}'`;
+}
+
+/** Why the overview's Fetch new commits did not fetch. */
+export function refetchFailureMessage(failure: RefetchFailure): string {
+  switch (failure.code) {
+    case "flow":
+      return pullRequestFailureMessage(failure.failure);
+    case "noCheckout":
+      return "Reviewer no longer knows which checkout this pull request was fetched into. Fetch it again from File ▸ Review Pull Request….";
+    default:
+      return assertNever(failure);
+  }
 }
