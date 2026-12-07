@@ -2,6 +2,7 @@ import { useState, type ReactElement } from "react";
 import { ChevronDown, ChevronUp, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "@/components/Markdown";
+import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
 // What the author ran to confirm a finding, folded under it. A field rather than a
 // convention for a reason the renderer makes concrete: `Markdown` has no `rehype-raw`, so a
@@ -28,6 +29,8 @@ import { Markdown } from "@/components/Markdown";
  * that body alone, so evidence can never leak into the preview. */
 export function CommentEvidence({ evidence }: { evidence: string }): ReactElement {
   const [expanded, setExpanded] = useState(false);
+  // Links GitHub's shorthand on a review of a pull request, as the body above it does.
+  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
 
   return (
     <div>
@@ -51,6 +54,7 @@ export function CommentEvidence({ evidence }: { evidence: string }): ReactElemen
       {expanded && (
         <Markdown
           text={evidence}
+          github={pr}
           // A step down in size and ink from the body above it: the claim keeps the card's
           // reading register and the receipts sit under it as supporting material. The
           // scroll cap is what keeps a comment a comment — a hundred lines of captured

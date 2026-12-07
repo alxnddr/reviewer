@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReviewLayer } from "../../../shared/review";
+import type { PullRequest } from "../../../shared/pull-request";
 import type { FitToContentRefs } from "@/lib/fit-panel";
 import { isFullyRead, type ReadTally } from "@/lib/read-progress";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,9 @@ type LayerIntroProps = {
   /** Where a reference in the prose goes: the same focus move the tree's own rows make, at
    * the line when the author named one. */
   onSelectReference: ProseLinks["onSelect"];
+  /** The pull request the review is of, whose shorthand the prose links (`Markdown`'s
+   * `github`), or null. */
+  github: PullRequest | null;
   /** Whether the long-form prose is hidden; owned by the parent so it can drop the
    * resize panel when there is nothing to resize. */
   collapsed: boolean;
@@ -70,6 +74,7 @@ export function LayerIntro({
   onToggleRead,
   filePaths,
   onSelectReference,
+  github,
   collapsed,
   onToggleCollapsed,
   fill,
@@ -213,6 +218,7 @@ export function LayerIntro({
               text={content}
               links={{ paths: filePaths, onSelect: onSelectReference }}
               diagrams
+              github={github}
               className="max-w-3xl space-y-2 px-6 text-base leading-relaxed text-foreground select-text"
             />
           </div>

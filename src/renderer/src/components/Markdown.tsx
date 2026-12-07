@@ -8,17 +8,21 @@ import {
 } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import type { PluggableList } from "unified";
+import { isAllowedExternalUrl } from "../../../shared/external-url";
 import {
   MARKDOWN_PLUGINS,
   readLinkTarget,
   remarkFileReferences,
   type ReferenceSpan,
 } from "../../../shared/markdown";
+import { remarkGitHubReferences } from "../../../shared/markdown-autolinks";
+import type { PullRequest } from "../../../shared/pull-request";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { InlineCode } from "@/components/InlineCode";
 import { MermaidDiagram } from "@/components/MermaidDiagram";
+import { githubReferenceUrl } from "@/lib/github-links";
 import { mermaidSource } from "@/lib/mermaid";
 import { cn } from "@/lib/utils";
 
@@ -44,6 +48,17 @@ import { cn } from "@/lib/utils";
 // being a comment — so there a mermaid fence stays what every fence is, its source. Off by
 // default rather than on, so a surface added later gets the quiet answer until someone
 // decides otherwise, and `MermaidDiagram.test.ts` holds the two comment surfaces to it.
+//
+// `github` is the third, opt-in the same way: the pull request a review is of, which turns
+// GitHub's own shorthand in the prose — `#123`, `owner/repo#123`, a commit sha, `@login` — into
+// links (`shared/markdown-autolinks.ts` says what counts and what never does). A surface passes
+// it only for a review that names a pull request, because a bare `#123` means an issue in *that*
+// repository. The "For the author" text never takes it: that is what gets posted, and GitHub
+// links it itself once it is there.
+//
+// A web link is drawn as a link only when main will open it (`shared/external-url.ts`, https
+// only). An `http:` or `mailto:` target used to render as a link and do nothing when clicked;
+// now it renders as its words.
 
 /** Where a reference may land, on a surface that can navigate; undefined on one that
  * cannot, which is the whole difference between the artifact's prose and a comment body —
@@ -286,6 +301,19 @@ type ProseLinkProps = {
  * draft carrying one — so what it really serves is a comment body, which nothing gates. */
 function ProseLink({ href, links, files, children }: ProseLinkProps): ReactElement {
   const target = readLinkTarget(href);
+  if (target.kind === "external" && !isAllowedExternalUrl(href)) {
+    // Main would refuse it (`main/external-links.ts`), so it is not offered as a click. The
+    // words stay; the address is in the hint for a reader who wants to copy it by hand.
+    return (
+      <TooltipHint
+        content={href === "" ? "Not a link Reviewer opens" : href}
+        side="top"
+        align="center"
+      >
+        <span>{children}</span>
+      </TooltipHint>
+    );
+  }
   if (target.kind === "external") {
     return (
       <a href={href} className="underline decoration-text-faint underline-offset-2">
@@ -320,6 +348,10 @@ type MarkdownProps = {
   /** Draw ```mermaid fences as diagrams. The artifact's own prose asks for it; a comment
    * surface leaves it off and keeps the fence — see the header. */
   diagrams?: boolean;
+  /** Read GitHub's shorthand as links into this pull request's repository. Only the artifact's
+   * prose and a comment's body and evidence of a review that names one pass it — see the
+   * header. */
+  github?: PullRequest | null | undefined;
   /** The measured block when a caller fits a panel to the prose's own height
    * (`lib/fit-panel.ts`); absent everywhere the prose just flows. */
   ref?: RefObject<HTMLDivElement | null> | undefined;
@@ -329,6 +361,7 @@ export function Markdown({
   text,
   links,
   diagrams = false,
+  github = null,
   className,
   ref,
 }: MarkdownProps): ReactElement {
@@ -337,13 +370,17 @@ export function Markdown({
 
   // Keyed on the file set rather than the `links` object, which callers build inline: a
   // new plugin list re-parses the prose, and prose does not change because its parent
-  // re-rendered.
+  // re-rendered. The pull request is a value off the session's origin, which keeps its
+  // identity for the session's life.
   const plugins = useMemo<PluggableList>(
-    () =>
-      paths === undefined
-        ? MARKDOWN_PLUGINS
-        : [...MARKDOWN_PLUGINS, remarkFileReferences(new Set(paths))],
-    [paths],
+    () => [
+      ...MARKDOWN_PLUGINS,
+      ...(paths === undefined ? [] : [remarkFileReferences(new Set(paths))]),
+      ...(github === null
+        ? []
+        : [remarkGitHubReferences((reference) => githubReferenceUrl(github, reference))]),
+    ],
+    [paths, github],
   );
   const components = useMemo(
     () =>
