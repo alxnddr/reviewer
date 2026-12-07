@@ -19,8 +19,8 @@ import type { Comment, ReviewSide } from "../../../shared/review";
 import type { Loadable } from "../stores/pull-request-facts";
 import { githubChecksPageUrl } from "./github-links";
 
-// What the overview of a pull request review says about what is happening on it, under the
-// identity block (`components/PullRequestActivity.tsx`): the checks, who reviewed it and how, the
+// What the overview of a pull request review says about what is happening on it, in the last
+// lines of the identity block (`components/PullRequestActivity.tsx`): the checks, who reviewed it and how, the
 // open conversations — and which of them sit where this review also comments — the issues it
 // closes, and the author's own description. Every sentence is decided here, so each has a test
 // and the component only lays the lines out.
