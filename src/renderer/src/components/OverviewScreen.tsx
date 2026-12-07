@@ -468,10 +468,14 @@ export function OverviewScreen(): ReactElement | null {
           page, which is what it is.
 
           The outer row is `pointer-events-none` so only the pill itself takes the pointer —
-          the strip beside it stays the document's, and text under it is still selectable. */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center pb-6">
-        <div data-glass className="pointer-events-auto flex items-center rounded-full p-1">
-          {/* One action. "Browse all files" left when the rail grew a permanent "View all"
+          the strip beside it stays the document's, and text under it is still selectable.
+
+          Drawn only while it holds a way on. A review with no layers has none, and the pill
+          drawn around nothing was a bare glass circle at the foot of the page. */}
+      {(resumeLayerId !== null || firstLayerId !== null) && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center pb-6">
+          <div data-glass className="pointer-events-auto flex items-center rounded-full p-1">
+            {/* One action. "Browse all files" left when the rail grew a permanent "View all"
               in its Layers header — same call, same destination, on screen the whole time
               and next to the rows it is about. Two doors to one room, and this was the one
               that had to be carried.
@@ -482,29 +486,30 @@ export function OverviewScreen(): ReactElement | null {
               glass already says "this is a control, above the page"; the label only has to
               be legible, so the weight comes from ink at 500 and hover is a wash faint
               enough to read as glass catching light. */}
-          {resumeLayerId === null ? (
-            firstLayerId !== null && (
+            {resumeLayerId === null ? (
+              firstLayerId !== null && (
+                <Button
+                  variant="ghost"
+                  className={cn("rounded-full", GLASS_PRIMARY)}
+                  onClick={() => setActiveLayer(firstLayerId)}
+                >
+                  Open the first layer
+                  <ArrowRight aria-hidden="true" data-icon="inline-end" />
+                </Button>
+              )
+            ) : (
               <Button
                 variant="ghost"
                 className={cn("rounded-full", GLASS_PRIMARY)}
-                onClick={() => setActiveLayer(firstLayerId)}
+                onClick={() => setActiveLayer(resumeLayerId)}
               >
-                Open the first layer
+                {model.read.read === 0 ? "Start reviewing" : "Continue reviewing"}
                 <ArrowRight aria-hidden="true" data-icon="inline-end" />
               </Button>
-            )
-          ) : (
-            <Button
-              variant="ghost"
-              className={cn("rounded-full", GLASS_PRIMARY)}
-              onClick={() => setActiveLayer(resumeLayerId)}
-            >
-              {model.read.read === 0 ? "Start reviewing" : "Continue reviewing"}
-              <ArrowRight aria-hidden="true" data-icon="inline-end" />
-            </Button>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
