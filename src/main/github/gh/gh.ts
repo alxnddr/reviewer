@@ -68,7 +68,7 @@ import { ghTransport, type GhReady } from "./transport";
 // an abort, a timeout or an output past `MAX_OUTPUT_BYTES` — SIGTERM to its process group, then
 // SIGKILL after `KILL_GRACE_MS` (`process-group.ts`, shared with git). The group, because a gh
 // may start `/usr/bin/security` to read its keychain item. gh is killed mid-refresh only on a
-// timeout or quit; a refresh interrupted that way can cost the reader one `gh auth refresh`. At
+// timeout or quit; a refresh interrupted that way can cost the reader one `gh auth login`. At
 // most `MAX_CONCURRENT` run at once — each is a process and a keychain read, and GitHub's
 // secondary limits count concurrent requests — and the rest wait their turn. Every child this
 // module starts is tracked — each gh, and the login shell detection asks — and `terminateAll`
