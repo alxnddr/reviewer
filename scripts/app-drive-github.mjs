@@ -57,18 +57,30 @@ import {
 //                        the diff scrolled 250px down with the wheel comes back there after a
 //                        switch to another tab and back, again at the same place after a second
 //                        switch, and after a relaunch; a wheel 250 ms after a switch back moves it
-//                        and it stays; and scrolled to the top it comes back at the top. The mount lays the diff out
+//                        and it stays; and scrolled to the top while the first file is the
+//                        focused one, it comes back at the top (both fixtures focus their first
+//                        file, so a reader at the top coming back at a focused file further down
+//                        is not seen here). The mount lays the diff out
 //                        from estimates that fit in the window, so a restore that is not held
 //                        until the diff has measured itself lands at the top
 //                        (`lib/diff/use-diff-scroll.ts`).
 //   diff-restore-long    the same on a review of six long files, scrolled 3000px down.
 //   post-stopped-last    post-through-gh's review, its three ready comments posted as one batch
 //                        from the sheet, and gh's sign-in refused on the third write: the line
-//                        over the sheet and on the rail's foot says two of three were posted and
-//                        the other was not, the sheet's groups agree, and nothing on screen says
-//                        nothing was posted.
+//                        over the sheet and on the rail's foot says two of three are on GitHub
+//                        and the other is not, the number it gives is the number the sheet lists
+//                        under On GitHub, and nothing on screen says nothing was posted.
 //   post-stopped-partway the same batch refused on its second write: the line says one of three
-//                        was posted and one never tried, and the sheet agrees.
+//                        is on GitHub, one is not and one was never tried, and the sheet agrees.
+//   post-stopped-submitted
+//                        the same batch, its third write answered as a comment that went out
+//                        because the reader submitted the pending review on GitHub meanwhile:
+//                        the sheet lists all three under On GitHub, and the line gives that
+//                        reason alone, never that one of them was not posted.
+//   post-stopped-already-pending
+//                        the same batch with the first comment already in the reader's pending
+//                        review, word for word, and gh's sign-in refused on the third: the line
+//                        counts the one already there, two of three on GitHub, as the sheet does.
 //   review-pull-request  File ▸ Review Pull Request… from the address to the prompt: the dialog
 //                        names the pull request and shows what GitHub says of it, finds the
 //                        reader's checkout among the reviews the app knows and draws its path on
@@ -315,16 +327,62 @@ function pendingLookup(repo, first) {
   };
 }
 
-/** GitHub's answer to one thread write, posting `made` (one of `THREADS`). */
-function threadAnswer(made) {
+/** GitHub's answer to one thread write, posting `made` (one of `THREADS`): a draft, or, with
+ * `state` `SUBMITTED`, a comment that went out because the reader submitted the pending review on
+ * GitHub while the batch was adding to it (main's `submittedMeanwhile`). */
+function threadAnswer(made, state = "PENDING") {
   return graphqlAnswer({
     addPullRequestReviewThread: {
       thread: {
         id: made.thread,
-        comments: { nodes: [{ id: made.comment, state: "PENDING", url: made.url }] },
+        comments: { nodes: [{ id: made.comment, state, url: made.url }] },
       },
     },
   });
+}
+
+/** The reader's pending review as GitHub would answer it before any Post, already holding
+ * `POSTING_DRAFT`'s first comment, word for word on its lines: drafted earlier, on GitHub or by a
+ * Reviewer whose record is lost. Main finds it by its text and reports it `alreadyPending`. */
+function pendingHoldingFirst(repo) {
+  const [first] = POSTING_DRAFT.comments;
+  const [made] = THREADS;
+  return {
+    repository: {
+      pullRequest: {
+        id: PULL_REQUEST_NODE,
+        reviews: {
+          nodes: [
+            {
+              id: PENDING_REVIEW_NODE,
+              viewerDidAuthor: true,
+              commit: { oid: repo.head },
+              comments: {
+                pageInfo: { hasNextPage: false },
+                nodes: [
+                  {
+                    id: made.comment,
+                    path: first.file,
+                    line: first.endLine,
+                    originalLine: first.endLine,
+                    startLine: null,
+                    originalStartLine: null,
+                    body: first.postable,
+                    url: made.url,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        reviewThreads: {
+          nodes: [
+            { diffSide: "RIGHT", startDiffSide: null, comments: { nodes: [{ id: made.comment }] } },
+          ],
+        },
+      },
+    },
+  };
 }
 
 function postingTable({ repo, diff }) {
@@ -1408,8 +1466,9 @@ function diffRestore({ standIn, settings, argv, at }) {
         { restored, wheeled, afterWheel },
       );
 
-      // Scrolled back to the top: it comes back at the top, not at the file the jump into the
-      // diff focused, further down.
+      // Scrolled back to the top, with the first file the focused one: it comes back at the top.
+      // Both fixtures focus their first file, so this cannot see a reader at the top come back at
+      // a focused file further down; it claims no more than it tests.
       const top = await wheelTo(run.page, 0);
       await activateTab(run.page.getByRole("tab", { name: /^Start/u }));
       await run.page.waitForTimeout(800);
@@ -1417,7 +1476,7 @@ function diffRestore({ standIn, settings, argv, at }) {
       const afterTop = await scrollSeries(run.page, [100, 500, 1500, 3000]);
       run.observe("afterTabAtTop", { top, afterTop });
       run.check(
-        "scrolled to the top, a switch away and back leaves it at the top",
+        "scrolled to the top while the first file is the focused one, a switch away and back leaves it at the top",
         top === 0 && heldAt(afterTop, 0, 500, 4),
         { top, afterTop },
       );
@@ -1452,16 +1511,31 @@ function diffRestore({ standIn, settings, argv, at }) {
 // --- post-stopped-last and post-stopped-partway -----------------------------------------------
 
 /** A scenario that posts post-through-gh's three ready comments as one batch from the sheet,
- * with the thread writes answered by `answers` in order (one `BAD_CREDENTIALS` among them, after
- * which main stops), and holds the line the sheet and the rail's foot draw to `line`: it names
- * what was posted, and never says nothing was. The sheet's groups must agree with it (`posted`
- * under On GitHub, the rest under Ready with Not posted), and the stand-in must have been asked
+ * with the thread writes answered by `answers` in order (and, with `holdingFirst`, the reader's
+ * pending review already holding the first comment, which main then reports `alreadyPending`),
+ * and holds the line the sheet and the rail's foot draw to `line`.
+ *
+ * The line and the sheet must say one thing, because each fix of this line before was wrong
+ * beside the sheet in a case the one before got right: the count of comments the line says are on
+ * GitHub is the count the sheet lists under On GitHub, which must be `held`; the rest are
+ * under Ready, each saying Not posted; and nothing on screen says nothing was posted, nor that a
+ * comment is not on GitHub when the sheet lists all three there. The stand-in must have been asked
  * for exactly `answers.length` threads. */
-function batchStopped({ answers, posted, line }) {
+function batchStopped({ answers, held, line, holdingFirst = false }) {
   return {
     standIn: (fixtures) => {
-      const table = postingTable(postingFixture(fixtures));
-      return { ...table, api: { ...table.api, "POST graphql AddPendingThread": answers } };
+      const posting = postingFixture(fixtures);
+      const table = postingTable(posting);
+      return {
+        ...table,
+        api: {
+          ...table.api,
+          "POST graphql AddPendingThread": answers,
+          ...(holdingFirst
+            ? { "POST graphql PendingReview": [graphqlAnswer(pendingHoldingFirst(posting.repo))] }
+            : {}),
+        },
+      };
     },
     settings: (standIn) => ({ ghPath: standIn.path }),
     argv: (fixtures) => [postingFixture(fixtures).artifact],
@@ -1481,13 +1555,26 @@ function batchStopped({ answers, posted, line }) {
       run.observe("sheetAfterBatch", { groups, sheetText });
       run.check(`over the sheet, the stopped batch says: ${line}`, drawn === true, sheetText);
       const notPosted = await drawnCount(page, NOT_POSTED);
-      const left = 3 - posted;
+      const shownOnGitHub = groups?.["On GitHub"]?.length ?? null;
+      const left = 3 - held;
       run.check(
-        `the sheet agrees: ${posted} under On GitHub, ${left} under Ready, each saying Not posted`,
-        groups?.["On GitHub"]?.length === posted &&
-          groups?.Ready?.length === left &&
-          notPosted === left,
+        `the sheet agrees: ${held} under On GitHub, ${left} under Ready, each saying Not posted`,
+        shownOnGitHub === held && groups?.Ready?.length === left && notPosted === left,
         { groups, notPosted },
+      );
+      const stated = statedOnGitHub(line);
+      run.check(
+        "the number the line says are on GitHub is the number the sheet lists under On GitHub",
+        drawn === true &&
+          (stated === null ? shownOnGitHub === 0 || shownOnGitHub === 3 : stated === shownOnGitHub),
+        { line, stated, shownOnGitHub },
+      );
+      run.check(
+        "the line never says a comment the sheet lists under On GitHub was not posted",
+        drawn === true &&
+          (shownOnGitHub === 0 || !SAYS_NONE_WENT.test(line)) &&
+          (shownOnGitHub !== 3 || !SAYS_ONE_IS_MISSING.test(line)),
+        { line, shownOnGitHub },
       );
       run.check(
         "the sheet never says nothing was posted",
@@ -1517,9 +1604,25 @@ function batchStopped({ answers, posted, line }) {
   };
 }
 
+/** How many of three comments a stopped batch's line says are on GitHub ("2 of 3 comments are on
+ * GitHub."), or null for a line that gives no count. */
+function statedOnGitHub(line) {
+  const count = /^(\d+) of 3 comments? (?:is|are) on GitHub\./u.exec(line)?.[1];
+  return count === undefined ? null : Number(count);
+}
+
+/** Words in a stopped batch's line that say none of it went. */
+const SAYS_NONE_WENT = /nothing was posted|was not posted/u;
+/** Words in a stopped batch's line that say one of it is not on GitHub. */
+const SAYS_ONE_IS_MISSING = /\b(?:is|are) not\b|never tried|not posted/u;
+
 /** The sentences under test, as `lib/github-failure-message.ts`, `lib/github-connection.ts` and
  * Settings ▸ GitHub draw them. */
 const SIGN_IN_WAY_OUT = "Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.";
+/** Why a batch stopped when the reader submitted the pending review on GitHub while it was being
+ * added to: said alone, because every comment it was asked about is then on GitHub. */
+const SUBMITTED_MEANWHILE =
+  "Your pending review was submitted on GitHub while Reviewer was adding to it. The comment being added went out with it, and Reviewer stopped there.";
 /** One card's Post, refused. */
 const REFUSED_POST = `gh's sign-in stopped working, so the comment was not posted. ${SIGN_IN_WAY_OUT}`;
 const NO_WAY_TO_POST = "To post these to the pull request, connect gh in Settings ▸ GitHub.";
@@ -2056,14 +2159,31 @@ export const GITHUB_SCENARIOS = {
 
   "post-stopped-last": batchStopped({
     answers: [threadAnswer(THREADS[0]), threadAnswer(THREADS[1]), BAD_CREDENTIALS],
-    posted: 2,
-    line: `Posted 2 of 3 comments. The other one was not. gh's sign-in stopped working. ${SIGN_IN_WAY_OUT}`,
+    held: 2,
+    line: `2 of 3 comments are on GitHub. The other one is not. gh's sign-in stopped working. ${SIGN_IN_WAY_OUT}`,
   }),
 
   "post-stopped-partway": batchStopped({
     answers: [threadAnswer(THREADS[0]), BAD_CREDENTIALS],
-    posted: 1,
-    line: `Posted 1 of 3 comments, then stopped, so 1 was never tried. gh's sign-in stopped working. ${SIGN_IN_WAY_OUT}`,
+    held: 1,
+    line: `1 of 3 comments is on GitHub. 1 is not, and 1 was never tried. gh's sign-in stopped working. ${SIGN_IN_WAY_OUT}`,
+  }),
+
+  "post-stopped-submitted": batchStopped({
+    answers: [
+      threadAnswer(THREADS[0]),
+      threadAnswer(THREADS[1]),
+      threadAnswer(THREADS[2], "SUBMITTED"),
+    ],
+    held: 3,
+    line: SUBMITTED_MEANWHILE,
+  }),
+
+  "post-stopped-already-pending": batchStopped({
+    holdingFirst: true,
+    answers: [threadAnswer(THREADS[1]), BAD_CREDENTIALS],
+    held: 2,
+    line: `2 of 3 comments are on GitHub. The other one is not. gh's sign-in stopped working. ${SIGN_IN_WAY_OUT}`,
   }),
 
   "review-pull-request": {
