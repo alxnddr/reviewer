@@ -86,16 +86,24 @@ export function readUserSettings(): Settings {
 
 /** Replaces the reader's settings whole and keeps the file's own flags. Whole rather than
  * merged: a key absent from `next` is a setting reset to its default, and a merge would keep
- * the old choice alive on disk. */
+ * the old choice alive on disk. Only `SETTING_KEYS` are taken from `next`, whatever else it
+ * holds: the file's own keys include the gh main runs (`ghPath`), and `settings:set`'s parse
+ * stripping it is one guard too few for that. */
 export function writeUserSettings(next: Settings): void {
   const file = readSettings();
-  const kept: SettingsFile = {};
+  const written: SettingsFile = {};
   for (const [key, value] of Object.entries(file)) {
     if (!SETTING_KEYS.includes(key as keyof Settings)) {
-      (kept as Record<string, unknown>)[key] = value;
+      (written as Record<string, unknown>)[key] = value;
     }
   }
-  writeSettings({ ...kept, ...next });
+  for (const key of SETTING_KEYS) {
+    if (next[key] !== undefined) {
+      // Same key on both sides of a schema and its extension; the cast only spans the loop.
+      (written as Record<string, unknown>)[key] = next[key];
+    }
+  }
+  writeSettings(written);
 }
 
 /** The gh the reader picked, as stored, or null for none. */
