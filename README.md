@@ -37,11 +37,24 @@ To read a diff that has no review, choose **File ▸ Open Repository…** (⌘O)
 
 ## Review someone else's pull request
 
-Choose **File ▸ Review Pull Request…** (⇧⌘P) and paste the pull request's address. Reviewer finds your checkout of that repository, fetches the pull request with your own git credentials, and puts it in a separate worktree, so your branch and your uncommitted work are not touched. It then copies a prompt for your agent: review in that worktree, then present the findings with `rvw`. The prompt is editable in Settings. If you add your GitHub username in Settings, the dialog also lists the open pull requests that request your review, from public repositories. Remove a worktree from the same dialog when you are done.
+Choose **File ▸ Review Pull Request…** (⇧⌘P) and paste the pull request's address. Reviewer finds your checkout of that repository, fetches the pull request with your own git credentials, and puts it in a separate worktree, so your branch and your uncommitted work are not touched. It then copies a prompt for your agent: review in that worktree, then present the findings with `rvw`. The prompt is editable in Settings. The dialog also lists the open pull requests that request your review. Remove a worktree from the same dialog when you are done.
 
-`rvw emit --pr` records which pull request a review is of. It takes the URL, `owner/repo#123`, or a number. For a pull request, the agent also writes each finding the way it would be posted to the author, and the card shows that text under **For the author**. **Copy** puts it on the clipboard. **Copy & open on GitHub** also opens the pull request's changed files at the comment's lines, where you paste it.
+`rvw emit --pr` records which pull request a review is of. It takes the URL, `owner/repo#123`, or a number. For a pull request, the agent also writes each finding the way it would be posted to the author, and the card shows that text under **For the author**. **Copy** puts it on the clipboard. **Copy & open on GitHub** also opens the pull request's changed files at the comment's lines, where you paste it. The overview opens with the pull request's name and a link to it, and says when the pull request has new commits since the review. Press `G` to open the pull request on GitHub.
 
-You can also let Reviewer post the comments you pick as **pending** review comments, which only you can see. Paste a fine-grained token (Pull requests: read and write, on the repositories you choose) in **Settings ▸ GitHub**. Reviewer never submits a review: you read the drafts on GitHub and submit them yourself. The token stays in memory until you quit, because the app is unsigned, and `rvw` never sees it.
+You can also let Reviewer post the comments you pick as **pending** review comments, which only you can see, once Reviewer can reach GitHub as you (next section). Reviewer never submits a review: you read the drafts on GitHub and submit them yourself.
+
+## Connect to GitHub
+
+If you have GitHub's [`gh`](https://cli.github.com) 2.81 or later, installed and signed in, Reviewer uses it and you set up nothing. You get:
+
+- Private pull requests, wherever your account can see them.
+- The pull requests that request your review, from private repositories too, with no username to type.
+- Posting pending comments without a token.
+- The pull request's checks, reviewers and open conversations on the overview.
+
+Reviewer runs `gh` to make GitHub requests as you. It never reads or keeps `gh`'s token, and it never submits a review. To turn this off, or to point Reviewer at a different `gh`, open **Settings ▸ GitHub**.
+
+Without `gh`, Reviewer reads public pull requests without signing in. Add your GitHub username in Settings to list your review requests from public repositories. To post, or to see what is happening on a pull request, paste a fine-grained token (Pull requests: read and write, on the repositories you choose) under **Use a token instead** in **Settings ▸ GitHub**. The token stays in memory until you quit, because the app is unsigned. `rvw` never talks to GitHub and never sees a token.
 
 ## Install
 
