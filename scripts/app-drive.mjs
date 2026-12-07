@@ -64,9 +64,9 @@ import {
 // 2 when the driver itself could not start.
 //
 //   no-gh       no gh anywhere and `ghPath` empty (main's own key in settings.json, written
-//               before launch the way a 0.6.0 file holds it; the window cannot set it): what Settings ▸ GitHub's connection sentence
-//               says (read by its id; missing fails), and what `github:status` answers
-//               (`gh: missing`).
+//               before launch the way a 0.6.0 file holds it; the window cannot set it): what
+//               Settings ▸ GitHub's connection sentence says (read by its id; missing fails),
+//               and what `github:status` answers (`gh: missing`).
 //   gh-ready    `ghPath` names a stand-in gh signed in as `octocat`: the status reads ready with
 //               that login, the connection sentence names it, and Review Pull Request…'s inbox
 //               lists the rows gh served, one of them in a private repository.
