@@ -37,7 +37,11 @@ import {
 //                        GitHub's diff for the diff check, the pending-review lookup — and answers
 //                        the two mutations with canned ids and addresses. First the overview:
 //                        its pending line says 3 comments ready with Post to GitHub…, the rail
-//                        foot's name for the same door, which opens this review's sheet. The owner's sentence, acted out in the Post
+//                        foot's name for the same door, which opens this review's sheet. From the
+//                        overview, widget.ts:4 is opened twice, by the rail's comment row and by the
+//                        sheet's location, and each time its card is wholly on screen with the way
+//                        back to the overview up: the diff those doors mount aims before it has
+//                        measured itself (`lib/diff/use-diff-scroll.ts`). The owner's sentence, acted out in the Post
 //                        to GitHub sheet opened from the rail's foot: every comment listed in its
 //                        group, one held back, one posted from its row, the rest posted with the
 //                        primary button; the sheet opened again shows them On GitHub; the
@@ -465,6 +469,35 @@ function pendingRowsRead(page, expected) {
     const rows = await pendingRows(page);
     return JSON.stringify(rows) === want ? rows : null;
   }, 20_000);
+}
+
+/** Waits for a jump to a comment to land: the card whose body is `body`, inside the diff, wholly
+ * within the window, and the way back to the overview drawn. What it saw either way. */
+async function jumpLanded(page, body) {
+  const read = () =>
+    page.evaluate((text) => {
+      const cards = [...document.querySelectorAll("p, div, span")]
+        .filter(
+          (element) =>
+            element.textContent?.trim() === text &&
+            ![...element.children].some((child) => child.textContent?.trim() === text) &&
+            element.closest('[role="region"][aria-label="Diff"]') !== null,
+        )
+        .map((element) => {
+          const box = element.getBoundingClientRect();
+          return { top: Math.round(box.top), bottom: Math.round(box.bottom) };
+        });
+      const viewport = window.innerHeight;
+      const wayBack = document.querySelector("[data-doc-return]") !== null;
+      const inView = cards.some((card) => card.top >= 0 && card.bottom <= viewport);
+      return { cards, viewport, wayBack, landed: inView && wayBack };
+    }, body);
+  return (
+    (await until(async () => {
+      const seen = await read();
+      return seen.landed ? seen : null;
+    }, 5000)) ?? (await read())
+  );
 }
 
 /** The `AddPendingThread` mutations the stand-in has recorded, as `path:line` each. */
@@ -1343,6 +1376,42 @@ export const GITHUB_SCENARIOS = {
       );
       await run.page.keyboard.press("Escape");
       await until(async () => ((await sheetGroups(run.page)) === null ? true : null));
+      // A jump from the overview to a card a few screens down, by the two doors that are not the
+      // overview's own: the rail's comment row, and the sheet's location. Each closes the
+      // overview, mounts the diff, and must land the card on screen with the way back up.
+      const magic = "Three is a magic number.";
+      const railRow = run.page.locator("button[aria-current]").filter({ hasText: magic });
+      await run.page.getByText("4 comments", { exact: true }).click();
+      await railRow.click();
+      const fromRail = await jumpLanded(run.page, magic);
+      run.observe("jumpFromOverviewByRail", fromRail);
+      run.check(
+        "from the overview, the rail's row for widget.ts:4 opens the diff with its card on screen and the way back to the overview up",
+        fromRail.landed,
+        fromRail,
+      );
+      await run.page.getByText("4 comments", { exact: true }).click();
+      await run.page.keyboard.press("o");
+      await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
+      await overviewEntry(run.page).click();
+      await sheetShows(run.page, {
+        Ready: ["retry.ts:1-2", "retry.ts:6", "widget.ts:4"],
+        "Can't post": [`${LEFT_OUT}:3`],
+      });
+      await sheetRow(run.page, "widget.ts:4")
+        .getByRole("button", { name: "widget.ts:4", exact: true })
+        .click();
+      const fromSheet = await jumpLanded(run.page, magic);
+      // The sheet fades out, so it is gone a moment after the click rather than at it.
+      const sheetClosed =
+        (await until(async () => ((await sheetGroups(run.page)) === null ? true : null))) === true;
+      run.observe("jumpFromOverviewBySheet", { ...fromSheet, sheetClosed });
+      run.check(
+        "from the overview, the sheet's widget.ts:4 closes the sheet and opens the diff with its card on screen and the way back to the overview up",
+        fromSheet.landed && sheetClosed,
+        { ...fromSheet, sheetClosed },
+      );
+      await run.shot("jump-from-overview-by-sheet");
       await enterDiff(run);
       const posts = run.page.getByRole("button", { name: POST_LABEL });
       // The diff check lands, and the comment on the file GitHub's diff leaves out says so.

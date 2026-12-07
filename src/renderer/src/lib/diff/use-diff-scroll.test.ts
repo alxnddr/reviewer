@@ -132,11 +132,14 @@ beforeEach(() => {
   onScrollServed = vi.fn<(pending: PendingScroll) => void>();
   handleRef = {
     // Only the scroll half of the handle is reachable from this hook; the rest of
-    // CodeView's imperative API belongs to the search and gutter paths.
+    // CodeView's imperative API belongs to the search and gutter paths. No instance: with no
+    // DOM there is no container to watch, so a served jump is not held on its target here
+    // (`aimAt`, which the app driver proves instead).
     current: {
       scrollTo: (target: CodeViewScrollTarget): void => {
         targets.push(target);
       },
+      getInstance: () => {},
     } as CodeViewHandle<DiffSlot>,
   };
 });

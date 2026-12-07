@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import type { CodeViewScrollTarget } from "@pierre/diffs";
 import type { CodeViewHandle } from "@pierre/diffs/react";
 import type { DiffSlot } from "../../../../shared/diff/comment-annotations";
 import type { CommentNavEntry } from "./comment-navigation";
@@ -35,6 +36,50 @@ import { createScrollCapture, planScrollRestore, type PendingScroll } from "@/li
 // (`effects.ts`) — has no request and no reader to disappoint, and the ref-compare below
 // still catches it. They meet at `lastJumpedPath`, which the request claims, so the two can
 // never both scroll. The layer reset is a pure ref-compare for the same reason.
+//
+// **A request is held on its target until the surface has measured itself** (`aimAt`). In the
+// commit that mounts it, CodeView has laid out every file from estimated heights, with no comment
+// card measured yet: on a short review the estimate fits in the viewport, so any target clamps to
+// the top, CodeView counts the jump as done, and the real heights arrive a frame later with
+// nothing left to aim. Every jump into the diff from the overview mounts it, so a card a few
+// screens down (the rail's comment row, the Post to GitHub sheet's location, `n`) opened the diff
+// at its top with the card off screen. Measured in the built app: 612px estimated and 1164px a
+// frame later, the line aimed at 0. So a served request is aimed again each time the surface's
+// height changes, until the reader takes the scroll themselves (the events CodeView itself reads
+// as that), a newer jump replaces it, the view goes, or `AIM_SETTLE_MS` passes, after which a
+// change of height is the reader's own doing (a fold opened, a card edited) and must not move
+// them. The height is read off the element CodeView sizes to its layout (the first child of its
+// scroll container, `syncContainerHeight` in the library): the library offers no event for it.
+// It is aimed on every change and not once a frame later, because each aim can render cards
+// nobody has measured yet, which grows the layout again. The hook's tests run without a DOM, so
+// this half is proven by the app driver (`post-through-gh`), not by them.
+
+/** How long a served jump is held on its target while the surface measures what it first laid
+ * out from estimates. The measured heights arrive within a few frames; this is the bound past
+ * which a change of height cannot be that. */
+const AIM_SETTLE_MS = 1500;
+
+/** The reader taking the scroll: the events CodeView itself drops a pending jump on. */
+const READER_SCROLL_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
+/** Where a comment's card is, as CodeView scrolls to it. A placed comment centres on its own
+ * line; an outdated one has no line on this diff — it renders at the file header — so its file
+ * is brought to the top instead. The target is the entry's host `path`, never `comment.file`: an
+ * anchor authored before a rename names a path no item carries, and the item is keyed by the
+ * file's current one — the same resolution that placed the annotation. */
+function commentTarget(entry: CommentNavEntry): CodeViewScrollTarget {
+  if (entry.status === "placed" && entry.line !== null) {
+    return {
+      type: "line",
+      id: entry.path,
+      lineNumber: entry.line,
+      side: entry.comment.side,
+      align: "center",
+      behavior: "instant",
+    };
+  }
+  return { type: "item", id: entry.path, align: "start", behavior: "instant" };
+}
 
 export type DiffScrollOptions = {
   /** The session's persisted scroll position, applied once on mount. Read
@@ -133,40 +178,55 @@ export function useDiffScroll(
   // this never serves them twice.
   const lastJumpedPath = useRef(selectedFilePath);
 
-  // Put a comment's host row under the reader's eye. A placed comment centres on its
-  // own line; an outdated one has no line on this diff — it renders at the file
-  // header — so its file is brought to the top instead. Pure viewport: it touches no
-  // store state, which is what lets the stepper's counter re-run it as a re-centre
-  // after the reader has scrolled off, without re-triggering the focus effect below.
-  // The scroll target is the entry's host `path`, never `comment.file`: an anchor
-  // authored before a rename names a path no item carries, and the item is keyed by the
-  // file's current one — the same resolution that placed the annotation.
+  // Put a comment's host row under the reader's eye (`commentTarget`). Pure viewport: it
+  // touches no store state, which is what lets the stepper's counter re-run it as a re-centre
+  // after the reader has scrolled off, without re-triggering the focus effect below. Not held
+  // (`aimAt`): a re-centre is asked of a surface that has long measured itself.
   const scrollToComment = useCallback(
     (entry: CommentNavEntry): void => {
+      handleRef.current?.scrollTo(commentTarget(entry));
+    },
+    [handleRef],
+  );
+
+  // The jump being held on its target (see the header), as the way to let it go.
+  const releaseAim = useRef<(() => void) | null>(null);
+  const aimAt = useCallback(
+    (target: CodeViewScrollTarget): void => {
+      releaseAim.current?.();
+      releaseAim.current = null;
       const handle = handleRef.current;
       if (handle === null) {
         return;
       }
-      if (entry.status === "placed" && entry.line !== null) {
-        handle.scrollTo({
-          type: "line",
-          id: entry.path,
-          lineNumber: entry.line,
-          side: entry.comment.side,
-          align: "center",
-          behavior: "instant",
-        });
-      } else {
-        handle.scrollTo({
-          type: "item",
-          id: entry.path,
-          align: "start",
-          behavior: "instant",
-        });
+      handle.scrollTo(target);
+      const root = handle.getInstance()?.getContainerElement();
+      const content = root?.firstElementChild;
+      if (root === undefined || content == null) {
+        return;
       }
+      const observer = new ResizeObserver(() => handle.scrollTo(target));
+      const held = { timer: 0 };
+      const release = (): void => {
+        observer.disconnect();
+        clearTimeout(held.timer);
+        for (const type of READER_SCROLL_EVENTS) {
+          root.removeEventListener(type, release);
+        }
+        if (releaseAim.current === release) {
+          releaseAim.current = null;
+        }
+      };
+      held.timer = window.setTimeout(release, AIM_SETTLE_MS);
+      for (const type of READER_SCROLL_EVENTS) {
+        root.addEventListener(type, release, { passive: true });
+      }
+      observer.observe(content);
+      releaseAim.current = release;
     },
     [handleRef],
   );
+  useEffect(() => () => releaseAim.current?.(), []);
 
   // Serve the reader's outstanding jump to a comment (a sidebar click or an `n`/`p`
   // step). Declared BEFORE the file-jump effect below and seeding `lastJumpedPath`:
@@ -197,7 +257,7 @@ export function useDiffScroll(
         // Claim the jump so the file-jump effect (next) doesn't also scroll to the file.
         // The host path, matching what `focusComment` put in `selectedFilePath`.
         lastJumpedPath.current = entry.path;
-        scrollToComment(entry);
+        aimAt(commentTarget(entry));
         return;
       }
       // A reference names its place outright: the store placed the span against this diff
@@ -212,7 +272,7 @@ export function useDiffScroll(
       // reader wherever the session's recorded scroll was.
       case "file": {
         lastJumpedPath.current = pendingScroll.path;
-        handleRef.current?.scrollTo({
+        aimAt({
           type: "item",
           id: pendingScroll.path,
           align: "start",
@@ -222,7 +282,7 @@ export function useDiffScroll(
       }
       case "line": {
         lastJumpedPath.current = pendingScroll.path;
-        handleRef.current?.scrollTo({
+        aimAt({
           type: "line",
           id: pendingScroll.path,
           lineNumber: pendingScroll.line,
@@ -235,7 +295,7 @@ export function useDiffScroll(
       default:
         return assertNever(pendingScroll);
     }
-  }, [pendingScroll, entries, scrollToComment, onScrollServed, handleRef]);
+  }, [pendingScroll, entries, aimAt, onScrollServed]);
 
   useEffect(() => {
     if (selectedFilePath === lastJumpedPath.current) {
