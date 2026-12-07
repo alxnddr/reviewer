@@ -394,9 +394,12 @@ describe("keeping the state true", () => {
   it("forgets a gh whose binary is gone, so the next ask finds out", async () => {
     const made = standIn();
     const gh = ghFor(made);
+    const told = vi.fn();
+    gh.onStale(told);
     expect(await gh.state()).toMatchObject({ kind: "ready" });
     rmSync(made.path);
     await expect(getUser(gh)).rejects.toThrow();
+    expect(told).toHaveBeenCalledTimes(1);
     expect(await gh.state()).toEqual({ kind: "missing" });
   });
 
@@ -547,6 +550,8 @@ describe("the client through the gh transport", () => {
       api: { "GET /user": [{ status: 401, body: '{"message":"Bad credentials"}' }] },
     });
     const { gh, client } = clientFor(made);
+    const told = vi.fn();
+    gh.onStale(told);
     const call = {
       path: "/user",
       media: "json",
@@ -555,6 +560,7 @@ describe("the client through the gh transport", () => {
       maxBytes: 1024,
     } as const;
     expect(await client.send(call)).toEqual({ ok: false, failure: { code: "unauthorized" } });
+    expect(told).toHaveBeenCalledTimes(1);
     made.setTable({ version: "2.106.1", auth: { hosts: {} } });
     const before = made.calls().length;
     expect(await gh.state()).toEqual({ kind: "signedOut", why: "none" });
@@ -577,6 +583,8 @@ describe("the client through the gh transport", () => {
       },
     });
     const { gh, client } = clientFor(made);
+    const told = vi.fn();
+    gh.onStale(told);
     const call = {
       path: "/user",
       media: "json",
@@ -585,6 +593,7 @@ describe("the client through the gh transport", () => {
       maxBytes: 1024,
     } as const;
     expect(await client.send(call)).toEqual({ ok: false, failure: { code: "network" } });
+    expect(told).toHaveBeenCalledTimes(1);
     made.setTable({ version: "2.106.1", auth: { hosts: {} } });
     expect(await gh.state()).toEqual({ kind: "signedOut", why: "none" });
   });

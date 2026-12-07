@@ -339,6 +339,24 @@ function useFocusRefresh(): void {
   }, []);
 }
 
+/** Main's word that the GitHub status the window holds is out of date — a post refused because
+ * gh's sign-in is gone, gh gone, or a sign-in read again and found changed
+ * (`main/github/connection.ts`). Answered with the same re-read a focus makes, `load` rather than
+ * Check again: main has just read gh's sign-in itself, so finding gh again from the login shell
+ * would cost seconds and draw "Checking…" to learn nothing more. The re-read reaches the cards'
+ * Post, Settings ▸ GitHub's sentence and the inbox through the status they all read, and a new
+ * sign-in also asks again what the old one was shown (`lib/github-recheck.ts`). */
+function useGitHubConnectionChanged(): void {
+  useEffect(
+    () =>
+      window.reviewer?.onGitHubConnectionChanged(() => {
+        const pr = selectActiveSlice(useReviewStore.getState())?.reviewOrigin?.pr ?? null;
+        void rereadGitHubSignIn(pr);
+      }),
+    [],
+  );
+}
+
 export function App(): ReactElement {
   const activeSessionId = useReviewStore((state) => state.activeSessionId);
   // The start screen is the shell's content either because there is no review to show, or
@@ -380,6 +398,7 @@ export function App(): ReactElement {
   useReviewPullRequestCommand();
   useSidebarCommand();
   useFocusRefresh();
+  useGitHubConnectionChanged();
   useOpenRepoInEditorCommand();
   useOpenPullRequestOnGitHubCommand();
 

@@ -105,6 +105,8 @@ const bridge: ReviewerBridge = {
   onCopyAllCommentsPromptCommand: (listener) =>
     subscribeCommand(IpcEvent.menuCopyAllCommentsPrompt, listener),
   onSessionsChanged: (listener) => subscribeCommand(IpcEvent.sessionsChanged, listener),
+  onGitHubConnectionChanged: (listener) =>
+    subscribeCommand(IpcEvent.githubConnectionChanged, listener),
   onNewTabCommand: (listener) => subscribeCommand(IpcEvent.menuNewTab, listener),
   onCloseTabCommand: (listener) => subscribeCommand(IpcEvent.menuCloseTab, listener),
   onCycleTabCommand: (listener) => {

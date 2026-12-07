@@ -137,6 +137,10 @@ export const IpcEvent = {
   // session in main, then fires this so the renderer re-lists via `sessions:list`.
   // The imported path/model never crosses the bridge.
   sessionsChanged: "sessions:changed",
+  // Main's GitHub connection is no longer what the window was last told (`main/github/
+  // connection.ts`): gh's sign-in was refused or gone, or read again and found changed. Carries
+  // nothing — no login, no token, no path; the renderer asks again over `github:status`.
+  githubConnectionChanged: "github:connection-changed",
   // ⌘T. The start screen as a tab of its own: the strip's `+` by the keyboard, and the
   // reason this is a menu command rather than a DOM handler is the reason every other one
   // is — the chord has to fire whatever holds focus, including inside the diff's shadow root.
@@ -352,6 +356,9 @@ export type ReviewerBridge = {
   /** Subscribes to the payload-free push fired after a CLI/`open-file` import
    * wrote a session; the listener re-lists (`sessions:list`). Returns unsubscribe. */
   onSessionsChanged: (listener: () => void) => () => void;
+  /** Subscribes to main's word that the GitHub status the window holds is out of date; the
+   * listener asks again (`github:status`). Returns unsubscribe. */
+  onGitHubConnectionChanged: (listener: () => void) => () => void;
   /** Subscribes to the ⌘T New Tab menu command; returns unsubscribe. */
   onNewTabCommand: (listener: () => void) => () => void;
   /** Subscribes to the ⌘W Close Tab menu command; returns unsubscribe. */

@@ -31,6 +31,19 @@ import type { Gh, GhState } from "./gh/gh";
 // gh can read — private repositories included, for a process another user on this Mac runs. So
 // on such a run `authFor` and the inbox never ask gh, nothing spawns it, not even to detect it,
 // and the status says `off`; Settings leads with the exposed sentence whatever gh says.
+//
+// **The window is told when the status it holds is out of date** (`changed`, which `handlers.ts`
+// sends as `IpcEvent.githubConnectionChanged`, carrying nothing). The window learns the status
+// only by asking, and it asks at launch, when Settings opens, after Check again and on focus — so
+// a post GitHub refused because gh's sign-in is gone would otherwise leave Post on every card
+// and "Connected through gh" in Settings until one of those. A run that finds gh's state stale
+// (`Gh.onStale`) has the status computed again at once, and every call that reads gh's state
+// (`authFor`, `inboxAsk`, which read it again after `REVERIFY_MS`) holds what it read up to what
+// the window was last answered or told (`told`); when the description differs
+// (`connectionChanged`), the window is told once, within `TELL_COALESCE_MS`, however many calls
+// found it. Telling counts as the window knowing, and the window's re-ask through `status` is an
+// answer that resets `told` to what it already knows, so nothing it does can tell it again. A
+// window that has never asked is not told anything: it asks at launch.
 
 /** The inbox's question: the signed-in reader's requests, asked with their sign-in; the login's,
  * asked anonymously; or nobody's — no `gh` and no username in Settings. */
@@ -52,12 +65,48 @@ export type GitHubConnection = {
 
 export type ConnectionDeps = {
   vault: CredentialVault;
-  gh: Pick<Gh, "state" | "recheck" | "forget">;
+  gh: Pick<Gh, "state" | "recheck" | "forget" | "onStale">;
   useGh: () => boolean;
   /** The gh the reader chose in Settings, as stored, for the status; null for none. */
   chosenGh: () => string | null;
   exposedBy: () => readonly string[];
+  /** Tells the window the status it holds is out of date. Carries nothing. */
+  changed: () => void;
 };
+
+/** How long a found change waits before the window is told, so the calls one action makes (Post
+ * all's reads, the inbox beside the activity) tell it once. */
+export const TELL_COALESCE_MS = 50;
+
+/** The part of a status the window draws from, as one comparable string: gh's state (a login
+ * without case, as GitHub compares them), the tokens as a set, the chosen gh and the switches. */
+function describe(status: GitHubStatus): string {
+  const { gh } = status;
+  const ghPart = ((): string => {
+    switch (gh.kind) {
+      case "off":
+      case "missing":
+      case "tooOld":
+        return gh.kind;
+      case "signedOut":
+        return `signedOut:${gh.why}`;
+      case "ready":
+        return `ready:${gh.login.toLowerCase()}`;
+    }
+  })();
+  const tokens = status.tokens
+    .map((token) =>
+      [token.kind, token.owner?.toLowerCase() ?? "", token.login.toLowerCase()].join(":"),
+    )
+    .toSorted();
+  return JSON.stringify([ghPart, tokens, status.chosenGh ?? null, status.exposedBy]);
+}
+
+/** Whether `after` describes another connection than `before`: another gh state or login, another
+ * set of tokens, another chosen gh, other switches. */
+export function connectionChanged(before: GitHubStatus, after: GitHubStatus): boolean {
+  return describe(before) !== describe(after);
+}
 
 /** gh's state as the window may know it: no version, no path. */
 export function ghStatusOf(state: GhState): GhStatus {
@@ -75,6 +124,32 @@ export function ghStatusOf(state: GhState): GhStatus {
 
 export function createGitHubConnection(deps: ConnectionDeps): GitHubConnection {
   let seen: boolean | null = null;
+  /** The status the window was last answered or told; null until it first asks. */
+  let told: GitHubStatus | null = null;
+  /** The status the latest read of gh's state came to. */
+  let latest: GitHubStatus | null = null;
+  let telling = false;
+  const tell = (): void => {
+    telling = false;
+    if (told !== null && latest !== null && connectionChanged(told, latest)) {
+      told = latest;
+      deps.changed();
+    }
+  };
+  /** Keeps `status` as the latest, and tells the window when it is not what the window holds. */
+  const found = (status: GitHubStatus): void => {
+    latest = status;
+    if (!telling && told !== null && connectionChanged(told, status)) {
+      telling = true;
+      setTimeout(tell, TELL_COALESCE_MS);
+    }
+  };
+  /** `status` is going to the window as an answer. */
+  const answered = (status: GitHubStatus): GitHubStatus => {
+    told = status;
+    latest = status;
+    return status;
+  };
   const exposed = (): boolean => deps.exposedBy().length > 0;
   /** gh's state, detected again when the setting that decides it changed since it was kept —
    * and `off`, asking gh nothing, on an exposed run. */
@@ -89,10 +164,6 @@ export function createGitHubConnection(deps: ConnectionDeps): GitHubConnection {
     seen = useGh;
     return deps.gh.state();
   };
-  const ghAuth = async (): Promise<GitHubAuth | null> => {
-    const state = await ghState();
-    return state.kind === "ready" ? { kind: "gh", login: state.login } : null;
-  };
   const statusWith = (state: GhState): GitHubStatus => {
     const chosen = deps.chosenGh();
     return {
@@ -102,6 +173,17 @@ export function createGitHubConnection(deps: ConnectionDeps): GitHubConnection {
       exposedBy: [...deps.exposedBy()],
     };
   };
+  const ghAuth = async (): Promise<GitHubAuth | null> => {
+    const state = await ghState();
+    found(statusWith(state));
+    return state.kind === "ready" ? { kind: "gh", login: state.login } : null;
+  };
+  deps.gh.onStale(() => {
+    ghState().then(
+      (state) => found(statusWith(state)),
+      (error: unknown) => console.error("Reading gh's sign-in again failed:", error),
+    );
+  });
 
   return {
     authFor: async (owner) =>
@@ -113,13 +195,13 @@ export function createGitHubConnection(deps: ConnectionDeps): GitHubConnection {
       }
       return login === undefined ? { kind: "nobody" } : { kind: "login", login };
     },
-    status: async () => statusWith(await ghState()),
+    status: async () => answered(statusWith(await ghState())),
     recheck: async () => {
       if (exposed()) {
-        return statusWith(await ghState());
+        return answered(statusWith(await ghState()));
       }
       seen = null;
-      return statusWith(await deps.gh.recheck());
+      return answered(statusWith(await deps.gh.recheck()));
     },
   };
 }

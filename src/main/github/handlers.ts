@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, type OpenDialogOptions } from "electron";
-import { IpcChannel } from "../../shared/ipc";
+import { IpcChannel, IpcEvent } from "../../shared/ipc";
 import type { GitHubInboxResponse, GitHubResult } from "../../shared/github-ipc";
 import type { GitHubPostAnswer } from "../../shared/github-posting";
 import { resolveSettings, type Settings } from "../../shared/settings";
@@ -88,6 +88,13 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
     useGh: () => resolved().useGh,
     chosenGh: () => deps.chosenGh.read(),
     exposedBy,
+    // To every window of the app's own, and with nothing but the channel: each asks again over
+    // `github:status`, the one row that answers the status (`connection.ts` says when this fires).
+    changed: () => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send(IpcEvent.githubConnectionChanged);
+      }
+    },
   });
   const poster = createPoster({
     client,

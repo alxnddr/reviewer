@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-import { createGitHubConnection } from "./connection";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GitHubStatus } from "../../shared/github-posting";
+import { connectionChanged, createGitHubConnection, TELL_COALESCE_MS } from "./connection";
 import { createCredentialVault } from "./credentials";
 import type { Gh, GhState } from "./gh/gh";
 
@@ -14,26 +15,40 @@ const READY: GhState = {
 
 function fakeGh(initial: GhState) {
   let current = initial;
+  const stale = new Set<() => void>();
   const gh = {
     state: vi.fn(() => Promise.resolve(current)),
     recheck: vi.fn(() => Promise.resolve(current)),
     forget: vi.fn(),
-  } satisfies Pick<Gh, "state" | "recheck" | "forget">;
-  return { gh, set: (next: GhState) => (current = next) };
+    onStale: (listener: () => void) => {
+      stale.add(listener);
+      return () => stale.delete(listener);
+    },
+  } satisfies Pick<Gh, "state" | "recheck" | "forget" | "onStale">;
+  /** What `gh/transport.ts` does after a 401: the state goes stale, and gh says so. */
+  const goStale = (next: GhState): void => {
+    current = next;
+    for (const listener of stale) {
+      listener();
+    }
+  };
+  return { gh, set: (next: GhState) => (current = next), goStale };
 }
 
 function connectionWith(state: GhState, exposedBy: readonly string[] = []) {
   const vault = createCredentialVault();
-  const { gh, set } = fakeGh(state);
+  const { gh, set, goStale } = fakeGh(state);
   const live = { useGh: true, chosenGh: null as string | null };
+  const changed = vi.fn();
   const connection = createGitHubConnection({
     vault,
     gh,
     useGh: () => live.useGh,
     chosenGh: () => live.chosenGh,
     exposedBy: () => exposedBy,
+    changed,
   });
-  return { connection, vault, gh, set, live };
+  return { connection, vault, gh, set, goStale, live, changed };
 }
 
 const token = (owner: string | null) =>
@@ -128,5 +143,130 @@ describe("status", () => {
     set({ kind: "signedOut", why: "refreshExpired" });
     expect((await connection.recheck()).gh).toEqual({ kind: "signedOut", why: "refreshExpired" });
     expect(gh.recheck).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("connectionChanged", () => {
+  const base: GitHubStatus = {
+    tokens: [],
+    gh: { kind: "ready", login: "octocat" },
+    exposedBy: [],
+  };
+  const acme = { kind: "fineGrained", login: "octocat", owner: "acme", expiresAt: null } as const;
+  const classic = { kind: "classic", login: "octocat", owner: null, expiresAt: null } as const;
+
+  it("is false for the same description, in another object, tokens in another order", () => {
+    expect(
+      connectionChanged(
+        { ...base, tokens: [acme, classic] },
+        { ...base, gh: { kind: "ready", login: "octocat" }, tokens: [classic, acme] },
+      ),
+    ).toBe(false);
+  });
+
+  it("is true when gh's kind changes, and when only why it is signed out changes", () => {
+    expect(connectionChanged(base, { ...base, gh: { kind: "signedOut", why: "error" } })).toBe(
+      true,
+    );
+    expect(
+      connectionChanged(
+        { ...base, gh: { kind: "signedOut", why: "none" } },
+        { ...base, gh: { kind: "signedOut", why: "error" } },
+      ),
+    ).toBe(true);
+  });
+
+  it("is true for another login, and false for the same login in another case", () => {
+    expect(connectionChanged(base, { ...base, gh: { kind: "ready", login: "hubot" } })).toBe(true);
+    expect(connectionChanged(base, { ...base, gh: { kind: "ready", login: "OctoCat" } })).toBe(
+      false,
+    );
+  });
+
+  it("is true when a token is added or removed", () => {
+    expect(connectionChanged(base, { ...base, tokens: [acme] })).toBe(true);
+    expect(
+      connectionChanged({ ...base, tokens: [acme, classic] }, { ...base, tokens: [acme] }),
+    ).toBe(true);
+  });
+
+  it("is false on an exposed run, where gh reads off whatever it is", () => {
+    const exposed: GitHubStatus = {
+      tokens: [],
+      gh: { kind: "off" },
+      exposedBy: ["remote-debugging-port"],
+    };
+    expect(connectionChanged(exposed, { ...exposed, exposedBy: ["remote-debugging-port"] })).toBe(
+      false,
+    );
+    expect(connectionChanged(exposed, { ...exposed, exposedBy: [] })).toBe(true);
+  });
+});
+
+describe("telling the window", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("tells it once when gh goes stale and reads signed out, and the window's re-ask tells it nothing", async () => {
+    vi.useFakeTimers();
+    const { connection, goStale, changed } = connectionWith(READY);
+    await connection.status();
+    goStale({ kind: "signedOut", why: "error" });
+    goStale({ kind: "signedOut", why: "error" });
+    await vi.advanceTimersByTimeAsync(TELL_COALESCE_MS);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect((await connection.status()).gh).toEqual({ kind: "signedOut", why: "error" });
+    goStale({ kind: "signedOut", why: "error" });
+    await vi.advanceTimersByTimeAsync(TELL_COALESCE_MS);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells it nothing when the sign-in read again is the one it holds", async () => {
+    vi.useFakeTimers();
+    const { connection, goStale, changed } = connectionWith(READY);
+    await connection.status();
+    goStale({ ...READY, login: "OCTOCAT" });
+    await vi.advanceTimersByTimeAsync(TELL_COALESCE_MS);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("tells it when a call reads gh in another state than the window was answered", async () => {
+    vi.useFakeTimers();
+    const { connection, set, changed } = connectionWith(READY);
+    await connection.status();
+    set({ ...READY, login: "hubot" });
+    await connection.inboxAsk(undefined);
+    await connection.authFor("acme");
+    await vi.advanceTimersByTimeAsync(TELL_COALESCE_MS);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells nothing to a window that has not asked yet", async () => {
+    vi.useFakeTimers();
+    const { goStale, changed } = connectionWith(READY);
+    goStale({ kind: "missing" });
+    await vi.advanceTimersByTimeAsync(TELL_COALESCE_MS);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("tells nothing when the window asked again before the change was told", async () => {
+    vi.useFakeTimers();
+    const { connection, goStale, changed } = connectionWith(READY);
+    await connection.status();
+    goStale({ kind: "missing" });
+    await connection.status();
+    await vi.advanceTimersByTimeAsync(TELL_COALESCE_MS);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("never asks gh on an exposed run when told it went stale, and tells nothing", async () => {
+    vi.useFakeTimers();
+    const { connection, gh, goStale, changed } = connectionWith(READY, ["remote-debugging-port"]);
+    await connection.status();
+    goStale({ kind: "signedOut", why: "error" });
+    await vi.advanceTimersByTimeAsync(TELL_COALESCE_MS);
+    expect(gh.state).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
   });
 });

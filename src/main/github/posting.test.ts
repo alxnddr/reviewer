@@ -1255,6 +1255,7 @@ describe("posting through the reader's gh", () => {
           useGh: () => true,
           chosenGh: () => made.path,
           exposedBy: () => [],
+          changed: () => {},
         });
         const reader = createPullRequestReader(client, { memoMs: 0 });
         const records = new Map<string, GitHubPostRecord>();

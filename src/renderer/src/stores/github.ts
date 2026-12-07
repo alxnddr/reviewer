@@ -21,7 +21,9 @@ import type {
 // a placeholder. A check asked for while one runs is not dropped: it runs once that one ends, and
 // every ask made meanwhile shares it, because the setting it was asked for may have changed after
 // the running one started. Main reads gh's sign-in again on an ask once its answer is five
-// minutes old, which is how a `gh auth switch` reaches `load` (`App.tsx` asks on focus).
+// minutes old, which is how a `gh auth switch` reaches `load` (`App.tsx` asks on focus), and
+// right after GitHub refuses it, when main tells the window to `load` again
+// (`IpcEvent.githubConnectionChanged`).
 //
 // **One question answered by every ask that can change gh's sign-in** (`load`, `checkGh`,
 // `chooseGh`, `resetGh`): is gh now signed in as someone it was not, by the status kept before
@@ -44,8 +46,9 @@ import type {
 type GitHubState = {
   /** What main holds, or null until it has answered. */
   status: GitHubStatus | null;
-  /** Ask main again — at launch, whenever Settings opens, and on focus while gh is signed in.
-   * Answers whether gh is now signed in as someone it was not. */
+  /** Ask main again — at launch, whenever Settings opens, on focus while gh is signed in, and
+   * when main says the status changed. Answers whether gh is now signed in as someone it was
+   * not. */
   load: () => Promise<boolean>;
   /** True while main is finding the reader's `gh` again (`checkGh`). */
   checking: boolean;

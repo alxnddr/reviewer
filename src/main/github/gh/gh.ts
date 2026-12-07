@@ -59,6 +59,9 @@ import { ghTransport, type GhReady } from "./transport";
 // switch` in a terminal reaches the login shown and the key every cache uses (`client.ts`'s
 // `authScope` is `gh:<login>`) by the next return to the window. A run that finds the binary gone
 // (`missing`) forgets the detection whole, so the next call falls back to a token or anonymous.
+// Either way the run also tells whoever listens (`onStale`): `connection.ts` asks again at once
+// and tells the window when the answer differs, so a refused post is not followed by a window
+// still offering Post.
 //
 // **Running**: stdout streams back as it arrives (a diff is megabytes, and `client.ts`'s cap must
 // be able to stop it early), a GraphQL call's body goes in on stdin, and the child is stopped on
@@ -99,6 +102,9 @@ export type Gh = {
   /** Drop the kept state, so the next `state` detects again — after the reader chose another gh
    * or turned it off. The shell's answer is kept. */
   forget: () => void;
+  /** Calls `listener` each time a run found the kept state stale — GitHub refused gh's sign-in,
+   * gh said it has none, or gh is gone — so the next ask reads it again. Answers unsubscribe. */
+  onStale: (listener: () => void) => () => void;
   /** `client.ts`'s requests, made by this gh (`gh/transport.ts`). The only way to run it. */
   transport: GitHubTransport;
   /** Stops every gh in flight, and the login shell if detection is asking it; wired to quit. */
@@ -513,6 +519,13 @@ export function createGh(deps: GhDeps): Gh {
     stale = false;
   };
 
+  const staleListeners = new Set<() => void>();
+  const tellStale = (): void => {
+    for (const listener of staleListeners) {
+      listener();
+    }
+  };
+
   return {
     state: async () => (await detection()).state,
     recheck: async () => {
@@ -521,12 +534,22 @@ export function createGh(deps: GhDeps): Gh {
       return (await detection()).state;
     },
     forget,
+    onStale: (listener) => {
+      staleListeners.add(listener);
+      return () => {
+        staleListeners.delete(listener);
+      };
+    },
     transport: ghTransport({
       ready,
       stale: () => {
         stale = true;
+        tellStale();
       },
-      forget,
+      forget: () => {
+        forget();
+        tellStale();
+      },
     }),
     terminateAll: () => {
       shellAsking?.abort();

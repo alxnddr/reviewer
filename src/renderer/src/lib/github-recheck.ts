@@ -8,7 +8,8 @@ import { useReviewStore } from "../stores/review";
 // Asking main again how Reviewer reaches GitHub, and acting on the answer: the one way the window
 // re-learns its connection after something outside the stores changed it — Settings' Check
 // again, Use gh changing, a gh chosen or the choice reset, a `gh auth switch` in a terminal found
-// on focus. Here, not in a store, because it spans three stores and no store reads another
+// on focus, and main's word that the status changed under it (`IpcEvent.githubConnectionChanged`:
+// a post refused because gh's sign-in is gone, a gh gone). Here, not in a store, because it spans three stores and no store reads another
 // (`stores/github.ts`): it is the composition that the stores' rule leaves to the edge. Each
 // entry is one ask of the GitHub store and then the same follow-up; a surface that changes the
 // connection calls an entry here rather than asking the store and following up itself.
@@ -20,7 +21,8 @@ import { useReviewStore } from "../stores/review";
 // draws "Checking…" in Settings while it runs. Choosing a gh or resetting the choice is main's
 // own detection under the new file (`github:choose-gh`, `github:reset-gh`), and the focus re-read
 // is `load`, which main answers with gh's sign-in read again once it is five minutes old
-// (`main/github/gh/gh.ts`'s `REVERIFY_MS`).
+// (`main/github/gh/gh.ts`'s `REVERIFY_MS`). Main's word is answered by `load` too: main has read
+// the sign-in itself before it says anything.
 //
 // **What follows a new sign-in.** Every ask answers one question (`stores/github.ts`): is gh now
 // signed in as someone it was not — from not signed in, or as another login. When it is, every
@@ -62,8 +64,9 @@ export async function resetGitHubGh(): Promise<void> {
   }
 }
 
-/** Ask main for the status again on focus, and when gh is now signed in as someone else, ask
- * again what the old login was shown — `pr`'s facts too, the open review's pull request. */
+/** Ask main for the status again — on focus, and when main says it changed — and when gh is now
+ * signed in as someone else, ask again what the old login was shown — `pr`'s facts too, the open
+ * review's pull request. */
 export async function rereadGitHubSignIn(pr: PullRequest | null): Promise<void> {
   if (!(await useGitHubStore.getState().load())) {
     return;
