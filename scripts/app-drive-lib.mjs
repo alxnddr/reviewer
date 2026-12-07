@@ -267,6 +267,9 @@ export function settledNow(page) {
   );
 }
 
+/** How long a tooltip the pointer left is given to close before focus is looked at. */
+const POINTER_TOOLTIP_CLOSE_MS = 1500;
+
 /** What answers a pointer resting on it: a tooltip's trigger, or a control with a hover state. */
 const POINTER_TARGETS =
   '[data-slot="tooltip-trigger"], button, a, input, textarea, select, label, [role="button"], [role="tab"], [role="menuitem"], [role="option"]';
@@ -275,7 +278,10 @@ const POINTER_TARGETS =
  * is of the screen as the scenario left it, not of where the last click left the pointer: one
  * shot caught the rail button's tooltip because the pointer was still resting on it. The spot is
  * the first of a few points near the window's edges and centre with no `POINTER_TARGETS` under
- * it. Answers true, or what kept the screen from it: no such spot, or a tooltip still open, by
+ * it. A tooltip can also hang off focus rather than the pointer: a dialog closed with Escape gives
+ * focus back to the button that opened it, focus-visible after a key, and its tooltip opens there.
+ * So a tooltip still open once the pointer has moved has its trigger blurred, when focus is on
+ * one. Answers true, or what kept the screen from it: no such spot, or a tooltip still open, by
  * its text. */
 export async function restPointer(page) {
   const spot = await page.evaluate((targets) => {
@@ -303,8 +309,24 @@ export async function restPointer(page) {
   }
   await page.mouse.move(spot.x, spot.y);
   const tooltips = page.locator('[data-slot="tooltip-content"]');
-  const closed = await until(async () => ((await tooltips.count()) === 0 ? true : null));
-  return closed === true ? true : { tooltipOpen: await tooltips.allInnerTexts() };
+  const allClosed = (timeoutMs) =>
+    until(async () => ((await tooltips.count()) === 0 ? true : null), timeoutMs);
+  // A tooltip the pointer held closes and fades well inside this.
+  if ((await allClosed(POINTER_TOOLTIP_CLOSE_MS)) === true) {
+    return true;
+  }
+  await page.evaluate(() => {
+    const focused = document.activeElement;
+    if (
+      focused instanceof HTMLElement &&
+      focused.closest('[data-slot="tooltip-trigger"]') !== null
+    ) {
+      focused.blur();
+    }
+  });
+  return (await allClosed(STEP_TIMEOUT_MS)) === true
+    ? true
+    : { tooltipOpen: await tooltips.allInnerTexts() };
 }
 
 /** Waits for `settledNow`. Answers true, or what was still moving when the wait ran out. */
