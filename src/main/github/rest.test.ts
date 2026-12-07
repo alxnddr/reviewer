@@ -47,6 +47,21 @@ describe("listReviewRequests", () => {
     expect(url.searchParams.get("per_page")).toBe(String(INBOX_PAGE_SIZE));
   });
 
+  it("asks for @me as the signed-in reader through the gh transport, and names no login", async () => {
+    const http = fakeTransport(() => jsonResponse(searchBody([])));
+    const gh = fakeTransport(() => jsonResponse(searchBody([])));
+    const client = createGitHubClient({
+      transport: http.transport,
+      gh: gh.transport,
+      userAgent: "Reviewer/test",
+    });
+    await listReviewRequests(client, "@me", { kind: "gh", login: "octocat" });
+    expect(http.calls).toEqual([]);
+    expect(new URL(gh.calls[0]?.url ?? "").searchParams.get("q")).toBe(
+      "is:pr is:open archived:false review-requested:@me",
+    );
+  });
+
   it("reads each row's pull request out of its own address", async () => {
     const { client } = github(() => jsonResponse(searchBody([searchItem()], 31)));
     expect(await listReviewRequests(client, "gaearon")).toEqual({
