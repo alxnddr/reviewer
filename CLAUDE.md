@@ -246,7 +246,7 @@ whose header is the map. The rules that keep it a tree rather than a mesh:
   loaded answer stays on screen while it is asked again and through a failure; `refreshFailed`
   asks again for every part GitHub withheld, once a new credential arrives; for gh that is any
   ask that finds it signed in as someone new — Check again, Use gh, a gh chosen or reset, a
-  `gh auth switch` found on focus — and every one goes through `lib/github-recheck.ts`, the one
+  `gh auth switch` found on focus, main's `github:connection-changed` — and every one goes through `lib/github-recheck.ts`, the one
   module that re-asks the connection and follows up, so no surface hand-rolls it. `refresh` asks one
   pull request again when the window comes back to the front, and `lib/focus-refresh.ts` allows
   it only while signed in, only for the active session's pull request, and only once its oldest
@@ -471,7 +471,11 @@ Other renderer-wide rules:
   that finds the binary gone; a detection a later one replaced never becomes the kept one. The
   sign-in alone is read again (one `auth status`) after a 401, after `gh`'s exit 4 (no sign-in),
   and on an ask once it is `REVERIFY_MS` old, which the window's focus refresh makes while gh is
-  ready, so a `gh auth switch` reaches the status. `useGh` off is `off`; the binary is the chosen gh
+  ready, so a `gh auth switch` reaches the status. After a 401, an exit 4 or a gone binary main
+  reads it at once, and whenever what `github:status` would answer differs from what the window
+  was last answered or told (`connection.ts`'s `connectionChanged`), main sends the payload-free
+  `github:connection-changed` and the window re-asks through `lib/github-recheck.ts` — so a
+  refused post takes Post away without a focus or a Settings visit. `useGh` off is `off`; the binary is the chosen gh
   when one is set and still passes `chosen-gh.ts`'s checks, and then only it, else the reader's
   login shell's `command -v gh` (`$SHELL -ilc` with a constant script, five seconds, stdin closed,
   in its own process group, tracked, killed at quit and after a timeout by the grace rule), else a

@@ -237,6 +237,32 @@ export async function until(read, timeoutMs = STEP_TIMEOUT_MS) {
   }
 }
 
+// --- Settings ▸ GitHub ------------------------------------------------------------------------
+
+/** The id Settings ▸ GitHub gives its connection sentence (`GitHubConnection.tsx`). */
+const CONNECTION_SENTENCE_ID = "github-connection-sentence";
+
+/** What the connection sentence says while main has not yet said how it reaches GitHub. */
+const CONNECTION_PENDING = "Finding out how Reviewer reaches GitHub…";
+
+/** The connection sentence as drawn now: null while Settings ▸ GitHub is not open, or while main
+ * has not answered. Read by id with `getElementById` — never `querySelector("#" + id)`, the rule
+ * the app holds itself to. */
+export function connectionSentenceNow(page) {
+  return page.evaluate(
+    ([id, pending]) => {
+      const text = document.getElementById(id)?.textContent?.trim() ?? null;
+      return text === pending ? null : text;
+    },
+    [CONNECTION_SENTENCE_ID, CONNECTION_PENDING],
+  );
+}
+
+/** Settings ▸ GitHub's connection sentence once main has answered, or null when none is drawn. */
+export function connectionSentence(run) {
+  return until(() => connectionSentenceNow(run.page));
+}
+
 // --- the stand-in gh -------------------------------------------------------------------------
 
 /** A gh for `ghPath`: the stand-in behind a launcher in `dir`, answering from `table`.

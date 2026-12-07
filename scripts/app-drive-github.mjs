@@ -8,6 +8,8 @@ import {
   clickMenu,
   compareDiffEndpoint,
   compareEndpoint,
+  connectionSentence,
+  connectionSentenceNow,
   emitReview,
   focusWindow,
   git,
@@ -21,6 +23,7 @@ import {
   recorded,
   signedInTable,
   sourceConstant,
+  STAND_IN_LOGIN,
   standInExit,
   until,
 } from "./app-drive-lib.mjs";
@@ -75,6 +78,17 @@ import {
 //                        Playwright's `clock.setSystemTime` rather than waited out, and the focus
 //                        is the system's own once Playwright's focus emulation is off for the
 //                        page (`leaveAndReturn` says how).
+//
+//   sign-in-lost         post-through-gh's review, gh ready and Post offered; then the stand-in
+//                        signed out the way a revoked token leaves gh — every API call answers
+//                        401 Bad credentials and exits 1, and `auth status` reports the sign-in
+//                        as an error — and Post clicked on one card. The foot says GitHub did not
+//                        accept gh's sign-in, and then, with no focus change and Settings never
+//                        opened, Post is gone from every card and Post all from the rail, and the
+//                        foot says there is no way to post: main read the sign-in again after the
+//                        401 and told the window (`IpcEvent.githubConnectionChanged`). Settings ▸
+//                        GitHub's sentence says the sign-in stopped working. Then the stand-in is
+//                        signed in again, Check again is pressed, and Post is offered again.
 //
 // **git's GitHub.** A bare repository holds `refs/pull/42/head` the way GitHub's does
 // (`flow.test.ts` plays it the same way). The reader's checkout has origin
@@ -968,6 +982,83 @@ function askedSoFar(run) {
 /** How long a focus is given to ask, when the check is that it asks nothing. */
 const QUIET_MS = 2500;
 
+// --- sign-in-lost ------------------------------------------------------------------------------
+
+/** What GitHub answers gh once its token is revoked; gh exits 1, as for any status above 299. */
+const BAD_CREDENTIALS = {
+  status: 401,
+  headers: { "content-type": "application/json; charset=utf-8" },
+  body: JSON.stringify({
+    message: "Bad credentials",
+    documentation_url: "https://docs.github.com/rest",
+    status: "401",
+  }),
+};
+
+/** gh with a sign-in GitHub no longer takes: `auth status` reports it as an error (`gh/gh.ts`'s
+ * `signedOut` with `error`), and every call posting makes answers 401. */
+function signInLostTable(posting) {
+  const table = postingTable(posting);
+  return {
+    ...table,
+    auth: {
+      hosts: {
+        "github.com": [
+          {
+            state: "error",
+            error: "The token in keyring is invalid.",
+            active: true,
+            host: "github.com",
+            login: STAND_IN_LOGIN,
+            tokenSource: "keyring",
+            gitProtocol: "https",
+          },
+        ],
+      },
+    },
+    api: Object.fromEntries(Object.keys(table.api).map((key) => [key, [BAD_CREDENTIALS]])),
+  };
+}
+
+/** The sentences under test, as `lib/github-failure-message.ts`, `lib/github-connection.ts` and
+ * Settings ▸ GitHub draw them. */
+const REFUSED_POST =
+  "GitHub did not accept gh's sign-in; it may have been revoked or expired. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.";
+const NO_WAY_TO_POST =
+  "To post these as drafts on the pull request, connect gh or add a token in Settings ▸ GitHub.";
+const STOPPED_WORKING =
+  "gh's sign-in to github.com has stopped working. Run gh auth refresh in Terminal, then check again.";
+const CONNECTED = `Connected through gh as ${STAND_IN_LOGIN}.`;
+
+/** How many elements draw exactly `text` — the innermost, as `postedMarks` reads a mark. */
+function drawnCount(page, text) {
+  return page.evaluate(
+    (wanted) =>
+      [...document.querySelectorAll("span, p")].filter(
+        (element) =>
+          element.textContent?.trim() === wanted &&
+          ![...element.children].some((child) => child.textContent?.trim() === wanted),
+      ).length,
+    text,
+  );
+}
+
+/** The gh runs since `from` in the call log, each as `auth status` or the API path it asked. */
+function runsSince(standIn, from) {
+  return standIn
+    .calls()
+    .slice(from)
+    .flatMap((call) => {
+      if (!Array.isArray(call.argv)) {
+        return [];
+      }
+      if (call.argv[0] === "auth") {
+        return ["auth status"];
+      }
+      return call.argv[0] === "api" ? [`api ${call.argv.at(-1)}`] : [call.argv.join(" ")];
+    });
+}
+
 export const GITHUB_SCENARIOS = {
   "post-through-gh": {
     standIn: (fixtures) => postingTable(postingFixture(fixtures)),
@@ -1685,6 +1776,107 @@ export const GITHUB_SCENARIOS = {
         focuses.every((focus) => focus.how.startsWith("a second window")),
         focuses,
       );
+    },
+  },
+
+  "sign-in-lost": {
+    standIn: (fixtures) => postingTable(postingFixture(fixtures)),
+    settings: (standIn) => ({ ghPath: standIn.path }),
+    argv: (fixtures) => [postingFixture(fixtures).artifact],
+    run: async (run) => {
+      const posting = postingFixture(run.fixtures);
+      const { page } = run;
+      await page.locator('section[aria-label^="Pull request "]').first().waitFor();
+      await enterDiff(run);
+      const posts = page.getByRole("button", { name: POST_LABEL });
+      const postAll = page.getByRole("button", { name: /^Post all \(\d+\)$/u });
+      const offered = await until(async () => ((await posts.count()) === 3 ? 3 : null));
+      run.observe("postOfferedWhileSignedIn", offered);
+      run.check("with gh signed in, Post is offered on the three cards", offered === 3, offered);
+      await run.shot("signed-in");
+
+      // gh's sign-in goes, as a revoked token takes it: nothing in the window is told of it.
+      const callsBefore = run.standIn.calls().length;
+      run.standIn.setTable(signInLostTable(posting));
+      await page.evaluate(() => {
+        globalThis.rigFocusEvents = 0;
+        window.addEventListener("focus", () => {
+          globalThis.rigFocusEvents += 1;
+        });
+      });
+      await posts.first().click();
+
+      const refused = await until(async () =>
+        (await drawnCount(page, REFUSED_POST)) > 0 ? true : null,
+      );
+      run.observe("refusedSentenceShown", refused === true ? REFUSED_POST : null);
+      run.check(
+        "the refused post says GitHub did not accept gh's sign-in, and to Check again",
+        refused === true,
+        refused,
+      );
+      const gone = await until(async () => {
+        const left = { post: await posts.count(), postAll: await postAll.count() };
+        const hint = await drawnCount(page, NO_WAY_TO_POST);
+        return left.post === 0 && left.postAll === 0 && hint === 1 ? { ...left, hint } : null;
+      });
+      const after = {
+        post: await posts.count(),
+        postAll: await postAll.count(),
+        refusedSentence: await drawnCount(page, REFUSED_POST),
+        noWayToPostHint: await drawnCount(page, NO_WAY_TO_POST),
+        focusEvents: await page.evaluate(() => globalThis.rigFocusEvents),
+        dialogsOpen: await page.getByRole("dialog").count(),
+      };
+      run.observe("afterRefusedPost", after);
+      run.check(
+        "then, with no focus change and Settings never opened, no card offers Post, the rail offers no Post all, and the foot says there is no way to post",
+        gone !== null && after.focusEvents === 0 && after.dialogsOpen === 0,
+        after,
+      );
+      run.check(
+        "the refused post's sentence is still there beside the no-way-to-post line, and neither offers Post",
+        after.refusedSentence === 1 && after.noWayToPostHint === 1 && after.post === 0,
+        after,
+      );
+      const runs = runsSince(run.standIn, callsBefore);
+      run.observe("ghRunsAfterSignInLost", runs);
+      const firstApi = runs.findIndex((entry) => entry.startsWith("api "));
+      run.check(
+        "main read gh's sign-in again (auth status) after the post's call was refused",
+        firstApi !== -1 && runs.slice(firstApi + 1).includes("auth status"),
+        runs,
+      );
+      await run.shot("sign-in-lost");
+
+      await clickMenu(run.app, ["Reviewer", "Settings…"]);
+      await page.getByRole("tab", { name: "GitHub" }).click();
+      const stopped = await connectionSentence(run);
+      run.observe("settingsSentenceAfterSignInLost", stopped);
+      run.check(
+        "Settings ▸ GitHub says gh's sign-in has stopped working",
+        stopped === STOPPED_WORKING,
+        stopped,
+      );
+      await run.shot("settings-stopped-working");
+
+      // Signed in again in a terminal, and Check again pressed, as the sentence says.
+      run.standIn.setTable(postingTable(posting));
+      await page.getByRole("button", { name: "Check again" }).click();
+      const connected = await until(async () =>
+        (await connectionSentenceNow(page)) === CONNECTED ? CONNECTED : null,
+      );
+      run.observe("settingsSentenceAfterCheckAgain", connected);
+      run.check(
+        `after Check again, Settings ▸ GitHub says ${CONNECTED}`,
+        connected === CONNECTED,
+        connected,
+      );
+      await page.keyboard.press("Escape");
+      const back = await until(async () => ((await posts.count()) === 3 ? 3 : null));
+      run.observe("postOfferedAfterCheckAgain", back);
+      run.check("Post is offered on the three cards again", back === 3, back);
+      await run.shot("signed-in-again");
     },
   },
 };

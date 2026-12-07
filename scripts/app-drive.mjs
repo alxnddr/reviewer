@@ -25,6 +25,7 @@ import {
   checkGhCalls,
   clickMenu,
   compareEndpoint,
+  connectionSentence,
   copiedText,
   emitReview,
   git,
@@ -101,7 +102,8 @@ import {
 // The scenarios that post, fetch and make worktrees, and those of the activity lines under a pull
 // request's name, are `app-drive-github.mjs`'s (`post-through-gh`, `review-pull-request`,
 // `fetch-new-commits`, `pr-activity`, `pr-activity-anonymous`, `pr-activity-withheld`,
-// `focus-refresh`); its header says what each proves and what stands in for GitHub there.
+// `focus-refresh`, `sign-in-lost`); its header says what each proves and what stands in for
+// GitHub there.
 //
 // **The gh is a stand-in.** `src/main/github/gh-stand-in.mjs`, the tests' own, run in place behind
 // a launcher written here with a table of canned answers beside it — `gh-fixture.ts` cannot be
@@ -253,29 +255,8 @@ function movedTable(fixtures) {
 
 // --- scenarios -------------------------------------------------------------------------------
 
-/** The id Settings ▸ GitHub gives its connection sentence (`GitHubConnection.tsx`). */
-const CONNECTION_SENTENCE_ID = "github-connection-sentence";
-
-/** What the connection sentence says while main has not yet said how it reaches GitHub. */
-const CONNECTION_PENDING = "Finding out how Reviewer reaches GitHub…";
-
 /** The id of the CLI notice's strip (`CliBanner.tsx`). */
 const CLI_NOTICE_ID = "cli-notice";
-
-/** Settings ▸ GitHub's connection sentence once main has answered, or null when none is drawn.
- * Read by id with `getElementById` — never `querySelector("#" + id)`, the rule the app holds
- * itself to. */
-function connectionSentence(run) {
-  return until(() =>
-    run.page.evaluate(
-      ([id, pending]) => {
-        const text = document.getElementById(id)?.textContent?.trim() ?? null;
-        return text === pending ? null : text;
-      },
-      [CONNECTION_SENTENCE_ID, CONNECTION_PENDING],
-    ),
-  );
-}
 
 /** Settings ▸ GitHub, opened through the app menu: the panel's text, and the connection sentence. */
 async function readGitHubSettings(run) {
