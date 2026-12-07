@@ -517,7 +517,8 @@ function PrepareSection(): ReactElement | null {
                 promptShown && "rotate-90",
               )}
             />
-            Show prompt
+            {/* A verb, so it says what a click does now; the chevron says which way it is. */}
+            {promptShown ? "Hide prompt" : "Show prompt"}
           </button>
           {/* Ligatures off for the reason the Settings field gives (`TextControl`). */}
           {promptShown && (

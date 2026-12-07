@@ -53,7 +53,8 @@ import {
 //                        names the pull request and shows what GitHub says of it, finds the
 //                        reader's checkout among the reviews the app knows and draws its path on
 //                        one line, fetches and makes the worktree, and copies the prompt, which
-//                        stays folded behind Show prompt; the result is in view at the smallest
+//                        stays folded behind Show prompt, which reads Hide prompt while it is
+//                        open; the result is in view at the smallest
 //                        window. On disk: the worktree where the flow documents it,
 //                        detached at the pull request's head, and the reader's checkout the same
 //                        as before — HEAD, branch, index, untracked files, every ref but the ones
@@ -1787,8 +1788,11 @@ export const GITHUB_SCENARIOS = {
         ) === true,
         unfolded?.text ?? null,
       );
+      const hideLabel = await dialog.getByRole("button", { name: "Hide prompt" }).count();
+      run.observe("foldLabelWhileShown", hideLabel === 1 ? "Hide prompt" : "not Hide prompt");
+      run.check("while the prompt is shown its fold reads Hide prompt", hideLabel === 1, hideLabel);
       await run.shot("prompt-shown");
-      await dialog.getByRole("button", { name: "Show prompt" }).click();
+      await dialog.getByRole("button", { name: "Hide prompt" }).click();
 
       const copied = await run.copiedText();
       run.observe("clipboardPrompt", copied);
