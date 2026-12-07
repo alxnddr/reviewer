@@ -6,7 +6,6 @@ import {
   PR_ENDPOINT,
   auditGhCalls,
   clickMenu,
-  clipboardText,
   compareDiffEndpoint,
   compareEndpoint,
   emitReview,
@@ -1171,7 +1170,7 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("prepared");
 
-      const copied = await clipboardText(run.app);
+      const copied = await run.copiedText();
       run.observe("clipboardPrompt", copied);
       run.check(
         "the clipboard holds the prompt, naming the pull request and the worktree",
@@ -1316,7 +1315,7 @@ export const GITHUB_SCENARIOS = {
       run.observe("windowFocusedForCopy", focused);
       await run.page.getByRole("button", { name: "Copy re-review prompt" }).click();
       await run.page.getByRole("button", { name: "Copied" }).first().waitFor();
-      const prompt = await clipboardText(run.app);
+      const prompt = await run.copiedText();
       run.observe("reReviewPrompt", prompt);
       run.check(
         "the copied re-review prompt names the reviewed commit",
@@ -1622,10 +1621,10 @@ export const GITHUB_SCENARIOS = {
       run.observe("linesAfter", changed?.rows.map((row) => row.text) ?? null);
       run.observe("movedLineAfter", moved);
       run.check(
-        "the lines take the new answers: 4 checks passing on the newest commit, and the moved line says mira pushed 1 commit",
+        "the lines take the new answers: 4 checks passing on the newest commit, and the moved line says 1 commit was pushed since this review",
         rowStarting(changed, "4 checks passing")?.text ===
           "4 checks passing · on the newest commit" &&
-          moved?.includes("mira pushed 1 commit since this review.") === true,
+          moved?.includes("1 commit was pushed since this review.") === true,
         { rows: changed?.rows ?? null, moved },
       );
       await run.shot("after");

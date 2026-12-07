@@ -12,7 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { GITHUB_SCENARIOS } from "./app-drive-github.mjs";
 import {
@@ -25,11 +25,13 @@ import {
   checkGhCalls,
   clickMenu,
   compareEndpoint,
+  copiedText,
   emitReview,
   git,
+  holdClipboard,
   inboxEndpoint,
-  isAlive,
   jsonAnswer,
+  keepHolding,
   launch,
   makeRepo,
   makeStandIn,
@@ -38,9 +40,9 @@ import {
   pullRequestJson,
   quit,
   recorded,
-  restoreClipboard,
+  releaseClipboard,
   signedInTable,
-  snapshotClipboard,
+  survivors,
   until,
 } from "./app-drive-lib.mjs";
 
@@ -58,7 +60,8 @@ import {
 // any `gh` it ran is still alive. Every scenario that ran `gh` also holds each command line to the
 // fixed forms `gh/call.ts` writes and each GraphQL body to `graphql-documents.ts`. A scenario that
 // cannot run says why in its JSON; `passed` is true only for checks it saw pass. Exit 0 when every
-// scenario passed, 1 when one did not, 2 when the driver itself could not start.
+// scenario passed or was skipped (`ssh-alias`, on a machine it cannot run on), 1 when one did not,
+// 2 when the driver itself could not start.
 //
 //   no-gh       no gh anywhere and `ghPath` empty: what Settings ▸ GitHub's connection sentence
 //               says (read by its id; missing fails), and what `github:status` answers
@@ -77,9 +80,17 @@ import {
 //               someone else's launcher, so the notice must be up on any machine: it is, it says
 //               so, and it does not cover the identity line. No file under the reader's home is
 //               read or written for it, and Fix is never pressed.
-//   ssh-alias   a checkout whose origin is `git@github.com-alxnddr:alxnddr/reviewer.git`: the
-//               app's locate for `alxnddr/reviewer#1` finds it, by asking `/usr/bin/ssh -G` what
-//               the alias stands for (ssh reads its config and connects to nothing).
+//   ssh-alias   a checkout whose origin is `git@<alias>:acme/aliased.git`, where `<alias>` is a
+//               `Host` in the reader's own `~/.ssh/config` that `ssh -G` resolves to github.com:
+//               the app's locate for `acme/aliased#1` finds it, by asking `/usr/bin/ssh -G` what
+//               the alias stands for (ssh reads its configuration and connects to nothing). It
+//               reads the reader's ssh configuration and writes nothing: OpenSSH takes
+//               `~/.ssh/config` from the account's home directory, not from `$HOME`, so no scratch
+//               directory can stand in for it. The driver reads that file's `Host` lines (not the
+//               files it `Include`s) to find an alias, and asks `ssh -G` about each, which runs any
+//               `Match exec` the reader's configuration names, as every `git fetch` from such a
+//               remote does. On a machine with no such alias the scenario reports `skipped`, which
+//               is neither a pass nor a failure.
 //   keys-and-menus
 //               File ▸ Open Pull Request on GitHub disabled on the start screen and on a review
 //               that names no pull request (where `g` opens nothing), `⇧G` on a file of a pull
@@ -110,25 +121,46 @@ import {
 // handed to the launched app alone (`GIT_CONFIG_GLOBAL`, which the app's git runner passes
 // through), never the reader's.
 //
-// **Nothing touches the reader's state.** Each launch gets its own scratch userData through
-// Electron's own `--user-data-dir`, which an unpackaged run honours after `app.setName` — every
-// store, progress record, worktree, Chromium cache and the single-instance lock move with it —
-// and the driver checks `app.getPath("userData")` before it does anything, closing the app if it
-// is not the scratch one. `RVW_HOME` points the CLI's reviews directory, and the app's recents,
-// at a scratch directory too. A scenario whose app copies to the clipboard has what the clipboard
-// held read in main before the copy and written back before the app quits, and the JSON says
-// whether the text came back. The one path neither moves is `app.getPath("logs")`
+// **What it reads of the reader's, and what it never writes.** Every launch runs with a scratch
+// `HOME` of its scenario's own and `SHELL=/bin/sh`, and without `XDG_CONFIG_HOME`. What follows
+// `HOME` in the app follows it there: main's probe for gh — the account's login shell
+// (`os.userInfo().shell`, which `$SHELL` does not change) run as `-ilc` with the environment main
+// builds — reads the system's startup files under `/etc` and none of the reader's, since every
+// `~/.z*` and `~/.bash*` it looks for is under the scratch `HOME`; the CLI notice looks for rival
+// `rvw`s in the scratch `~/.local/bin` and `~/bin`; git finds no global config there, or the
+// scratch one a scenario hands it (`GIT_CONFIG_GLOBAL`). Each scenario's JSON checks that every gh
+// the app ran had the scratch `HOME`. Each launch gets its own scratch userData through Electron's
+// own `--user-data-dir`, which an unpackaged run honours after `app.setName` — every store,
+// progress record, worktree, Chromium cache and the single-instance lock move with it — and the
+// driver checks `app.getPath("userData")` before it does anything, quitting the app if it is not
+// the scratch one. `RVW_HOME` points the CLI's reviews directory, and the app's recents, at a
+// scratch directory too. Still read: `ssh-alias` reads the reader's ssh configuration (its entry
+// above says why it must), and the owner listing below stats the reader's files. A scenario whose
+// app copies holds the clipboard first (`holdClipboard`): when everything on it is a format
+// Electron can write back, it is kept in memory and put back before the app quits, and the JSON
+// says whether every format and content came back; when it holds anything else, nothing writes to
+// the system clipboard at all, the window's copies go to a list in the page, and the JSON says the
+// system clipboard was not checked. The one path nothing moves is `app.getPath("logs")`
 // (`~/Library/Logs/Reviewer`), written only if main crashes. Everything scratch is under one temp
-// directory, removed at the end; `--keep` leaves it and prints where. Before the first scenario
-// and after the last, the driver lists by stat alone what of the reader's own it could touch —
-// the app's userData and logs, `~/.rvw`, `~/.gitconfig`, `~/.local/bin/rvw` — into
-// `owner-<name>-before.txt` and `-after.txt`, with the lines that differ in `owner-<name>.diff`,
-// and says whether any differ. A difference is reported, not failed on: the reader's own Reviewer
-// may be running.
+// directory, removed at the end, after every app is quit — a launch that fails after Electron
+// started quits its app before it throws; `--keep` leaves the directory and prints where. Before
+// the first scenario and after the last, the driver lists by stat alone what of the reader's own
+// it could touch — the app's userData and logs, `~/.rvw`, `~/.gitconfig`, `~/.local/bin/rvw` —
+// into `owner-<name>-before.txt` and `-after.txt`, with the lines that differ in
+// `owner-<name>.diff`, and says whether any differ. A difference is reported, not failed on: the
+// reader's own Reviewer may be running. The driver never presses the CLI notice's Fix.
 
-const ALIAS_REMOTE = "git@github.com-alxnddr:alxnddr/reviewer.git";
-const ALIAS_PR = { host: "github.com", owner: "alxnddr", repo: "reviewer", number: 1 };
-const CONTROL_PR = { host: "github.com", owner: "alxnddr", repo: "elsewhere", number: 1 };
+/** The pull request ssh-alias locates, on the repository its alias remote names. */
+const ALIAS_PR = { host: "github.com", owner: "acme", repo: "aliased", number: 1 };
+/** One no known checkout has a remote for. */
+const CONTROL_PR = { host: "github.com", owner: "acme", repo: "elsewhere", number: 1 };
+
+/** The account's ssh configuration. OpenSSH reads `~/.ssh/config` from the home directory in the
+ * password database, not from `$HOME`. */
+const SSH_CONFIG = join(userInfo().homedir, ".ssh", "config");
+/** A host the app asks ssh about (`shared/node/ssh-host.ts`'s `SSH_ALIAS`): a concrete name, no
+ * pattern, nothing ssh could read as an option. */
+const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9.-]*$/u;
 /** The inbox rows the stand-in serves for gh-ready: one public, one in a private repository. */
 const INBOX_ROWS = [
   {
@@ -189,11 +221,11 @@ function buildFixtures(scratch) {
   const repo = makeRepo(join(scratch, "widget"));
   const prArtifact = emitReview(scratch, rvwHome, repo, DRAFT, ["--pr", "acme/widget#42"]);
 
-  // A clone whose origin is an ssh host alias — the URL is set, never fetched. A review of it in
-  // the scratch reviews directory is how the app comes to know the checkout (recents).
+  // A clone whose origin ssh-alias points at an ssh host alias — the URL is set, never fetched —
+  // and back at the fixture repository after. A review of it in the scratch reviews directory is
+  // how the app comes to know the checkout (recents).
   const clone = join(scratch, "alias-clone");
   git(scratch, "clone", "-q", repo.path, clone);
-  git(clone, "remote", "set-url", "origin", ALIAS_REMOTE);
   const plainArtifact = emitReview(scratch, rvwHome, { ...repo, path: clone }, DRAFT, []);
 
   return {
@@ -433,6 +465,37 @@ function sha256Hex(text) {
   return createHash("sha256").update(text).digest("hex");
 }
 
+/** The host `ssh -G` says it would connect to for `alias`, lowercased, or null. */
+function sshHostname(alias) {
+  const ssh = spawnSync("/usr/bin/ssh", ["-G", "--", alias], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 5000,
+  });
+  if (ssh.status !== 0) {
+    return null;
+  }
+  const lines = [...ssh.stdout.matchAll(/^hostname\s+(\S+)\s*$/gmu)];
+  return lines.at(-1)?.[1]?.toLowerCase() ?? null;
+}
+
+/** A `Host` alias in the reader's ssh configuration that ssh resolves to github.com, or null when
+ * there is none. Reads the file's own `Host` lines, not the files it `Include`s, and asks ssh
+ * about each concrete one; writes nothing. */
+function githubSshAlias() {
+  let text;
+  try {
+    text = readFileSync(SSH_CONFIG, "utf8");
+  } catch {
+    return null;
+  }
+  const aliases = text
+    .split("\n")
+    .flatMap((line) => /^\s*host[\s=]+(.+)$/iu.exec(line)?.[1]?.trim().split(/\s+/u) ?? [])
+    .filter((name) => SSH_ALIAS.test(name) && name.toLowerCase() !== "github.com");
+  return [...new Set(aliases)].find((alias) => sshHostname(alias) === "github.com") ?? null;
+}
+
 const SCENARIOS = {
   "no-gh": {
     settings: () => ({ ghPath: "" }),
@@ -463,9 +526,10 @@ const SCENARIOS = {
           },
         ],
       }),
-    // The username is set because at this commit the dialog asks for the inbox only with one;
-    // with gh ready main asks `@me` through gh whatever it says.
-    settings: (standIn) => ({ ghPath: standIn.path, githubUsername: STAND_IN_LOGIN }),
+    // No GitHub username in Settings: with gh ready the dialog asks for the reader's own review
+    // requests (`@me`), and the stand-in answers only that search, so a listed inbox is the
+    // README's "no username to type".
+    settings: (standIn) => ({ ghPath: standIn.path }),
     run: async (run) => {
       const status = await bridgeStatus(run.page);
       run.observe("githubStatus", status);
@@ -474,6 +538,11 @@ const SCENARIOS = {
         status.gh.kind === "ready" && status.gh.login === STAND_IN_LOGIN,
         status.gh,
       );
+      const username = await run.page.evaluate(() =>
+        window.reviewer.getSettings().then((settings) => settings.githubUsername ?? null),
+      );
+      run.observe("githubUsernameInSettings", username);
+      run.check("no GitHub username is set in Settings", username === null, username);
       const sentence = await readGitHubSettings(run);
       run.observe("connectionSentence", sentence);
       run.check(
@@ -505,7 +574,11 @@ const SCENARIOS = {
         "dialogText",
         (await dialog.innerText()).split("\n").filter((line) => line !== ""),
       );
-      run.check(`the inbox lists the private ${privateLabel}`, listed !== null, rows);
+      run.check(
+        `with no username typed, the inbox lists the private ${privateLabel}`,
+        listed !== null,
+        rows,
+      );
       await run.shot("review-pull-request");
     },
   },
@@ -518,7 +591,7 @@ const SCENARIOS = {
     settings: (standIn) => ({ ghPath: standIn.path }),
     argv: (fixtures) => [fixtures.prArtifact],
     run: async (run) => {
-      await drivePullRequestSession(run, process.env["HOME"] ?? "");
+      await drivePullRequestSession(run, run.appHome);
     },
   },
 
@@ -526,10 +599,11 @@ const SCENARIOS = {
     standIn: movedTable,
     settings: (standIn) => ({ ghPath: standIn.path }),
     argv: (fixtures) => [fixtures.prArtifact],
-    env: (_fixtures, scenarioHome) => ({ HOME: rivalHome(join(scenarioHome, "home")) }),
+    setup: (_fixtures, appHome) => {
+      rivalHome(appHome);
+    },
     run: async (run) => {
-      const home = join(run.home, "home");
-      const notice = await drivePullRequestSession(run, home);
+      const notice = await drivePullRequestSession(run, run.appHome);
       run.check(
         "the notice names the rival at ~/.local/bin/rvw",
         notice.noticeText?.includes("Another rvw at ~/.local/bin/rvw answers first") === true,
@@ -539,12 +613,28 @@ const SCENARIOS = {
   },
 
   "ssh-alias": {
+    skip: (fixtures) => {
+      const alias = githubSshAlias();
+      if (alias === null) {
+        return "no ssh alias for github.com on this machine";
+      }
+      fixtures.shared.set("sshAlias", alias);
+      return null;
+    },
+    setup: (fixtures) => {
+      const alias = fixtures.shared.get("sshAlias");
+      git(fixtures.clone, "remote", "set-url", "origin", `git@${alias}:acme/aliased.git`);
+    },
+    // Back to the fixture repository, so no later scenario's locate asks ssh about the alias.
+    teardown: (fixtures) => {
+      git(fixtures.clone, "remote", "set-url", "origin", fixtures.repo.path);
+    },
     settings: () => ({}),
     run: async (run) => {
-      const ssh = spawnSync("/usr/bin/ssh", ["-G", "github.com-alxnddr"], { encoding: "utf8" });
-      const hostname =
-        ssh.status === 0 ? (/^hostname (.+)$/mu.exec(ssh.stdout)?.[1]?.trim() ?? null) : null;
-      run.observe("sshResolvesAliasTo", hostname);
+      const alias = run.fixtures.shared.get("sshAlias");
+      const resolved = sshHostname(alias);
+      run.observe("sshResolvesAliasTo", resolved);
+      run.check("ssh -G resolves the alias to github.com", resolved === "github.com", resolved);
       run.observe("cloneOrigin", git(run.fixtures.clone, "remote", "get-url", "origin"));
       const answer = await run.page.evaluate(
         (pullRequest) => window.reviewer.locatePullRequestCheckout({ pullRequest }),
@@ -764,11 +854,20 @@ function callForEvidence(call) {
   return { argv: call.argv, stdin };
 }
 
+/** The one-line console word for a report. */
+function verdict(report) {
+  if (report.skipped !== null) {
+    return "skip";
+  }
+  return report.passed ? "pass" : "FAIL";
+}
+
 async function runScenario(name, scenario, fixtures, outDir) {
   const started = Date.now();
   const report = {
     scenario: name,
     ran: false,
+    skipped: null,
     reason: null,
     passed: false,
     checks: [],
@@ -786,8 +885,20 @@ async function runScenario(name, scenario, fixtures, outDir) {
     quits: [],
     durationMs: 0,
   };
+  const writeReport = () => {
+    report.durationMs = Date.now() - started;
+    writeFileSync(join(outDir, `${name}.json`), `${JSON.stringify(report, null, 2)}\n`);
+  };
+  report.skipped = scenario.skip?.(fixtures) ?? null;
+  if (report.skipped !== null) {
+    writeReport();
+    return report;
+  }
   const log = [];
   const home = mkdtempSync(join(fixtures.scratch, `${name}-`));
+  // The HOME the app runs with: the scenario's own, empty unless its setup puts something there.
+  const appHome = join(home, "home");
+  mkdirSync(appHome, { recursive: true });
   let standIn = null;
   let current = null;
   let clipboardHeld = null;
@@ -802,8 +913,8 @@ async function runScenario(name, scenario, fixtures, outDir) {
     const { app } = current;
     current = null;
     if (clipboardHeld !== null) {
-      report.clipboard = await restoreClipboard(app, clipboardHeld).catch((error) => ({
-        textRestored: false,
+      report.clipboard = await releaseClipboard(app, clipboardHeld).catch((error) => ({
+        restored: false,
         error: String(error),
       }));
     }
@@ -818,13 +929,13 @@ async function runScenario(name, scenario, fixtures, outDir) {
   };
 
   try {
-    await scenario.setup?.(fixtures);
+    await scenario.setup?.(fixtures, appHome);
     standIn =
       scenario.standIn === undefined
         ? null
         : makeStandIn(join(home, "gh"), scenario.standIn(fixtures));
     const userData = scenario.userData?.(fixtures) ?? join(home, "userData");
-    const env = scenario.env?.(fixtures, home) ?? {};
+    const env = { HOME: appHome, SHELL: "/bin/sh", ...scenario.env?.(fixtures) };
     const open = async ({ settings, argv }) => {
       const launched = await launch({
         userData,
@@ -842,8 +953,12 @@ async function runScenario(name, scenario, fixtures, outDir) {
           report.consoleErrors.push(message.text());
         }
       });
-      if (scenario.clipboard === true && clipboardHeld === null) {
-        clipboardHeld = await snapshotClipboard(launched.app);
+      if (scenario.clipboard === true) {
+        if (clipboardHeld === null) {
+          clipboardHeld = await holdClipboard(launched);
+        } else {
+          await keepHolding(clipboardHeld, launched);
+        }
       }
     };
     await open({
@@ -863,6 +978,7 @@ async function runScenario(name, scenario, fixtures, outDir) {
       },
       fixtures,
       home,
+      appHome,
       standIn,
       observe: (key, value) => {
         report.observed[key] = value;
@@ -873,6 +989,9 @@ async function runScenario(name, scenario, fixtures, outDir) {
         await current.page.screenshot({ path: join(outDir, file) });
         report.screenshots.push(file);
       },
+      /** What the app last copied: off the clipboard, or from the window when the clipboard is
+       * held untouched (`holdClipboard`). */
+      copiedText: () => copiedText(current, clipboardHeld),
       /** Quit this app and start it again on the same userData. */
       relaunch: async ({ argv = [], settings } = {}) => {
         await close();
@@ -882,6 +1001,10 @@ async function runScenario(name, scenario, fixtures, outDir) {
     await scenario.run(run);
   } catch (error) {
     report.reason = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    if (error?.quit !== undefined) {
+      // A launch that failed after Electron started quit its app itself.
+      report.quits.push(error.quit);
+    }
     if (current !== null) {
       // What was on screen when it stopped, which is most of what a reader of the JSON needs.
       const file = `${name}-at-failure.png`;
@@ -892,13 +1015,26 @@ async function runScenario(name, scenario, fixtures, outDir) {
     }
   } finally {
     await close();
+    try {
+      scenario.teardown?.(fixtures);
+    } catch (error) {
+      report.reason ??= `teardown: ${String(error)}`;
+    }
     if (standIn !== null) {
       const calls = standIn.calls();
       report.ghCalls = calls.map((call) => (Array.isArray(call.argv) ? call.argv : call));
-      report.ghLeftRunning = calls
-        .map((call) => call.pid ?? call.hanging)
-        .filter((pid) => typeof pid === "number" && isAlive(pid));
+      report.ghLeftRunning = survivors(calls);
       checkGhCalls(check, auditGhCalls(calls));
+      const homes = standIn.environments().map((env) => env["HOME"] ?? null);
+      if (homes.length > 0) {
+        // The value is the scenario's scratch directory, so naming it in the report is safe; the
+        // rest of each environment stays out of the evidence.
+        check(
+          "every gh the app ran had the scenario's scratch HOME",
+          homes.every((value) => value === appHome),
+          { runs: homes.length, scratchHome: appHome },
+        );
+      }
       writeFileSync(
         join(outDir, `${name}.gh-calls.json`),
         `${JSON.stringify(
@@ -922,9 +1058,10 @@ async function runScenario(name, scenario, fixtures, outDir) {
     report.unexpectedBlocked.length === 0 &&
     report.ghLeftRunning.length === 0 &&
     report.quits.every((entry) => !entry.forced) &&
-    (report.clipboard === null || report.clipboard.textRestored === true);
-  report.durationMs = Date.now() - started;
-  writeFileSync(join(outDir, `${name}.json`), `${JSON.stringify(report, null, 2)}\n`);
+    (report.clipboard === null ||
+      report.clipboard.mode === "untouched" ||
+      report.clipboard.restored === true);
+  writeReport();
   writeFileSync(join(outDir, `${name}.main.log`), log.join(""));
   return report;
 }
@@ -956,10 +1093,11 @@ async function main(argv) {
     let failed = 0;
     for (const name of names) {
       const report = await runScenario(name, SCENARIOS[name], fixtures, outDir);
-      if (!report.passed) {
+      if (!report.passed && report.skipped === null) {
         failed += 1;
       }
-      console.log(`${report.passed ? "pass" : "FAIL"} ${name} (${report.durationMs} ms)`);
+      const why = report.skipped === null ? "" : `: ${report.skipped}`;
+      console.log(`${verdict(report)} ${name}${why} (${report.durationMs} ms)`);
     }
     return failed === 0 ? 0 : 1;
   } finally {

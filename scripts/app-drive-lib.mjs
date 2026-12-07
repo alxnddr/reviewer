@@ -191,6 +191,36 @@ export function isAlive(pid) {
   }
 }
 
+/** Whether any process is left in the process group `pgid` leads. main starts gh in a group of
+ * its own, so this is gh and everything gh started that did not leave the group. */
+function isGroupAlive(pgid) {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What of the stand-in's runs is still alive: each gh, the child a hanging gh started, and
+ * anything left in a gh's process group. One line per survivor, naming what it was. */
+export function survivors(calls) {
+  return calls.flatMap((call) => {
+    const gh = call.pid ?? call.hanging;
+    const found = [];
+    if (typeof gh === "number" && isAlive(gh)) {
+      found.push({ pid: gh, what: "gh" });
+    }
+    if (typeof call.sleeper === "number" && isAlive(call.sleeper)) {
+      found.push({ pid: call.sleeper, what: "a child gh started" });
+    }
+    if (typeof gh === "number" && isGroupAlive(gh)) {
+      found.push({ pid: gh, what: "a process in gh's process group" });
+    }
+    return found;
+  });
+}
+
 export async function until(read, timeoutMs = STEP_TIMEOUT_MS) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -241,14 +271,19 @@ export function makeStandIn(dir, table) {
       writeFileSync(tablePath, JSON.stringify(next));
       writeFileSync(join(dir, "rvw-stand-in-used.json"), "{}");
     },
-    /** argv, stdin and pid of every run, in order. The environment it recorded stays behind: it is
-     * the reader's login shell's, and nothing a scenario reports needs it. */
+    /** argv, stdin and pid of every run, in order, and for a run that hung, the child it started
+     * (`sleeper`). The environment it recorded stays behind: it is the login shell's, built by
+     * main, and nothing a scenario reports needs it. */
     calls: () =>
       records().map((record) =>
         Array.isArray(record.argv)
           ? { argv: record.argv, stdin: record.stdin ?? null, pid: record.pid }
-          : { hanging: record.hanging },
+          : { hanging: record.hanging, sleeper: record.sleeper ?? null },
       ),
+    /** The environment of every run as the stand-in recorded it, for a check that reads one
+     * variable and copies nothing of it into evidence. */
+    environments: () =>
+      records().flatMap((record) => (record.env === undefined ? [] : [record.env])),
   };
 }
 
@@ -499,8 +534,10 @@ export function checkGhCalls(check, audit) {
 
 // --- the app ---------------------------------------------------------------------------------
 
-/** The environment the app starts with: this one, minus what would change how it runs, plus
- * `extra`. */
+/** The environment the app starts with: this one, minus what would change how it runs or point
+ * it at the reader's files, plus `extra` — which always carries the scenario's scratch `HOME`
+ * (`app-drive.mjs`'s header says what follows it). `XDG_CONFIG_HOME` goes because git reads its
+ * global config there before `~/.gitconfig`. */
 function appEnv(rvwHome, extra) {
   const env = { ...process.env, RVW_HOME: rvwHome, ...extra };
   for (const name of [
@@ -509,6 +546,7 @@ function appEnv(rvwHome, extra) {
     "NODE_OPTIONS",
     "GITHUB_TOKEN",
     "GH_TOKEN",
+    "XDG_CONFIG_HOME",
   ]) {
     delete env[name];
   }
@@ -535,7 +573,20 @@ export async function launch({ userData, rvwHome, settings, argv, env, log }) {
   const child = app.process();
   child.stdout?.on("data", (chunk) => log.push(String(chunk)));
   child.stderr?.on("data", (chunk) => log.push(String(chunk)));
+  try {
+    return await prepareLaunched(app, userData);
+  } catch (error) {
+    // Started, then something on the way to a usable window threw: the caller never gets the
+    // app, so it is quit here, and how it went rides on the error for the scenario's report.
+    const quitted = await quit(app);
+    throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
+      quit: quitted,
+    });
+  }
+}
 
+/** The checks and recorders a launched app gets before a scenario may use it. */
+async function prepareLaunched(app, userData) {
   const where = await app.evaluate(({ app: electronApp }) => ({
     userData: electronApp.getPath("userData"),
     sessionData: electronApp.getPath("sessionData"),
@@ -547,7 +598,6 @@ export async function launch({ userData, rvwHome, settings, argv, env, log }) {
     realpathSync(where.userData) !== scratchUserData ||
     realpathSync(where.sessionData) !== scratchUserData
   ) {
-    await quit(app);
     throw new Error(`the app is not on the scratch userData: ${JSON.stringify(where)}`);
   }
 
@@ -656,13 +706,21 @@ export async function focusWindow(run) {
 
 // --- the reader's clipboard -------------------------------------------------------------------
 
+/** The formats Electron's clipboard can read and write back as they were: text, HTML, RTF and a
+ * PNG image. A bookmark (a URL with a title) lists as `text/uri-list`, which is also how a file
+ * copied in Finder lists; it counts as restorable only when `readBookmark` gives a web address,
+ * since what Finder copies is more than the URL Electron would write back. That mapping is read
+ * off Chromium's macOS clipboard, not measured here. */
+const RESTORABLE_FORMATS = new Set(["text/plain", "text/html", "text/rtf", "image/png"]);
+const BOOKMARK_FORMAT = "text/uri-list";
+
 /** What the clipboard holds, read in main: every format it names, and the contents of the ones
- * Electron can write back. */
-export function snapshotClipboard(app) {
+ * Electron can write back. Kept in memory only; the report never carries a content. */
+function snapshotClipboard(app) {
   return app.evaluate(({ clipboard }) => {
     const image = clipboard.readImage();
     return {
-      formats: clipboard.availableFormats(),
+      formats: clipboard.availableFormats().toSorted(),
       text: clipboard.readText(),
       html: clipboard.readHTML(),
       rtf: clipboard.readRTF(),
@@ -672,38 +730,126 @@ export function snapshotClipboard(app) {
   });
 }
 
-/** Put `snapshot` back, then read it again: whether the text and the formats came back. */
-export async function restoreClipboard(app, snapshot) {
-  await app.evaluate(({ clipboard, nativeImage }, held) => {
+/** The formats in `snapshot` Electron could not put back as they were. */
+function unrestorable(snapshot) {
+  return snapshot.formats.filter(
+    (format) =>
+      !RESTORABLE_FORMATS.has(format) &&
+      !(format === BOOKMARK_FORMAT && /^https?:\/\//u.test(snapshot.bookmark.url)),
+  );
+}
+
+/** Make the window's copies land somewhere other than the system clipboard: a list in the page
+ * that `copiedInWindow` reads. Every copy in the app goes through `navigator.clipboard.writeText`
+ * (`PullRequestDialog.tsx`, `PullRequestMovedLine.tsx`, `CommentPostable.tsx`, `AgentPrompt.tsx`). */
+async function recordCopiesInWindow(page) {
+  await page.evaluate(() => {
+    const copies = [];
+    globalThis.rigCopies = copies;
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      configurable: true,
+      value: (text) => {
+        copies.push(String(text));
+        return Promise.resolve();
+      },
+    });
+  });
+}
+
+/** Hold the reader's clipboard for a scenario whose app copies, before the first copy:
+ *
+ * - `restore`: everything on it is something Electron can write back, so it is kept in memory and
+ *   put back when the app quits (`releaseClipboard`), and the scenario reads what the app copied
+ *   off the real clipboard.
+ * - `untouched`: it holds a format Electron cannot write back (a file copied in Finder, an app's
+ *   own type), so nothing writes to it at all. The window's copies go to a list in the page
+ *   instead, the scenario reads them from there, and the report says the system clipboard was not
+ *   checked. */
+export async function holdClipboard(launched) {
+  const snapshot = await snapshotClipboard(launched.app);
+  const refused = unrestorable(snapshot);
+  if (refused.length === 0) {
+    return { mode: "restore", snapshot };
+  }
+  await recordCopiesInWindow(launched.page);
+  return { mode: "untouched", formats: snapshot.formats, unrestorable: refused };
+}
+
+/** What a newly launched window needs for the hold already taken: an `untouched` clipboard stays
+ * untouched across a relaunch. */
+export async function keepHolding(held, launched) {
+  if (held.mode === "untouched") {
+    await recordCopiesInWindow(launched.page);
+  }
+}
+
+/** HTML as Chromium reads it back can carry a `<meta charset>` it added on the way in. */
+function comparableHtml(html) {
+  return html.replace(/^<meta charset=['"]?utf-8['"]?>/iu, "");
+}
+
+/** Put a `restore` hold back, then read the clipboard again and compare every format and every
+ * content. The report carries the formats and which fields differ, never a content. */
+export async function releaseClipboard(app, held) {
+  if (held.mode === "untouched") {
+    return {
+      mode: "untouched",
+      systemClipboardChecked: false,
+      reason: `the clipboard held ${held.unrestorable.join(", ")}, which Electron cannot write back, so it was never written; the app's copies were read from the window instead`,
+      formats: held.formats,
+    };
+  }
+  const before = held.snapshot;
+  await app.evaluate(({ clipboard, nativeImage }, kept) => {
     const data = {};
-    if (held.text !== "") {
-      data.text = held.text;
+    if (kept.text !== "") {
+      data.text = kept.text;
     }
-    if (held.html !== "") {
-      data.html = held.html;
+    if (kept.html !== "") {
+      data.html = kept.html;
     }
-    if (held.rtf !== "") {
-      data.rtf = held.rtf;
+    if (kept.rtf !== "") {
+      data.rtf = kept.rtf;
     }
-    if (held.bookmark.url !== "") {
-      data.bookmark = held.bookmark.title;
+    if (kept.bookmark.url !== "") {
+      data.bookmark = kept.bookmark.title;
     }
-    if (held.image !== null) {
-      data.image = nativeImage.createFromDataURL(held.image);
+    if (kept.image !== null) {
+      data.image = nativeImage.createFromDataURL(kept.image);
     }
     clipboard.clear();
     if (Object.keys(data).length > 0) {
       clipboard.write(data);
     }
-  }, snapshot);
+  }, before);
   const after = await snapshotClipboard(app);
+  const differs = [
+    JSON.stringify(after.formats) === JSON.stringify(before.formats) ? null : "formats",
+    after.text === before.text ? null : "text",
+    comparableHtml(after.html) === comparableHtml(before.html) ? null : "html",
+    after.rtf === before.rtf ? null : "rtf",
+    after.image === before.image ? null : "image",
+    after.bookmark.url === before.bookmark.url ? null : "bookmark",
+  ].filter((field) => field !== null);
   return {
-    textRestored: after.text === snapshot.text,
-    formatsBefore: snapshot.formats,
+    mode: "restore",
+    systemClipboardChecked: true,
+    restored: differs.length === 0,
+    differs,
+    formatsBefore: before.formats,
     formatsAfter: after.formats,
   };
 }
 
-export function clipboardText(app) {
+/** The last text the app copied: off the system clipboard, or — for an `untouched` hold — from
+ * the window's own list. */
+export function copiedText(launched, held) {
+  if (held?.mode === "untouched") {
+    return launched.page.evaluate(() => globalThis.rigCopies?.at(-1) ?? "");
+  }
+  return clipboardText(launched.app);
+}
+
+function clipboardText(app) {
   return app.evaluate(({ clipboard }) => clipboard.readText());
 }

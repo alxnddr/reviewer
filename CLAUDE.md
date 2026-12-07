@@ -525,10 +525,16 @@ server.
 To see the built app itself run — main, IPC, real git, the real spawn path for `gh` — use
 `scripts/app-drive.mjs`: `bun run build && node scripts/app-drive.mjs <outDir> <scenario>...`. Its
 header lists the named scenarios. Each launches its own app under Playwright with scratch userData
-(`--user-data-dir`) and a scratch `RVW_HOME`, the stand-in `gh`, Chromium's resolver refusing
-github.com, and `shell.openExternal` replaced by a recorder; it saves screenshots, a JSON of what
-it saw and main's log, checks that no app or `gh` outlives it, and exits 0 only when every check
-it saw passed.
+(`--user-data-dir`), a scratch `RVW_HOME`, a scratch `HOME` (so main's probe for `gh`, the
+account's login shell, reads no startup file of the reader's), the stand-in `gh`, Chromium's
+resolver refusing github.com, and `shell.openExternal` replaced by a recorder; it saves
+screenshots, a JSON of what it saw and main's log, checks that no app, no `gh` and nothing in a
+`gh`'s process group outlives it, and exits 0 only when every check it saw passed or the scenario
+was skipped. What it still reads of the reader's: `ssh-alias` reads `~/.ssh/config`, which OpenSSH
+takes from the account's home and not from `$HOME`, to find a `Host` that resolves to github.com,
+and is skipped on a machine with none; and the driver stats the reader's userData, logs, `~/.rvw`,
+`~/.gitconfig` and `~/.local/bin/rvw` before and after, to report a change. It writes none of
+them, nor the reader's clipboard when that holds anything Electron cannot write back.
 
 ## Gates
 
