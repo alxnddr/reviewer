@@ -146,15 +146,20 @@ export function githubUncheckedReason(failure: GitHubFailure, reader: GitHubRead
 /** The inbox's sentence. Two codes mean something only here: a 422 is the search naming a user
  * GitHub does not have — the login from Settings, `who` — and `noLogin` is main finding neither a
  * signed-in `gh` nor a username to ask about. Everything else is the general sentence, for
- * `reader` (`inboxReader`). */
+ * `reader` (`inboxReader`). `exposed` is a run main does not use gh on
+ * (`main/github/exposure.ts`): there `noLogin` offers only the username, since connecting gh would
+ * change nothing until a normal launch, and Settings says why. */
 export function inboxFailureMessage(
   failure: GitHubInboxFailure,
   who: string,
   reader: GitHubReader,
+  exposed: boolean,
 ): string {
   switch (failure.code) {
     case "noLogin":
-      return `Connect gh, or add your GitHub username, in ${GITHUB_SETTINGS_PLACE} to list the pull requests that request your review.`;
+      return exposed
+        ? `Add your GitHub username in ${GITHUB_SETTINGS_PLACE} to list the public pull requests that request your review.`
+        : `Connect gh, or add your GitHub username, in ${GITHUB_SETTINGS_PLACE} to list the pull requests that request your review.`;
     case "unprocessable":
       return who === "@me"
         ? githubFailureMessage(failure, reader)
@@ -177,7 +182,7 @@ export function inboxFailureMessage(
 
 /** Said for `debuggingEnabled` wherever it comes up. */
 const DEBUGGING_SENTENCE =
-  "Reviewer was started with debugging or network-logging switches, which would let another program read this window or its traffic. Tokens and posting are off until you quit Reviewer and open it normally.";
+  "Reviewer was started with debugging or network-logging switches, which would let another program read this window or its traffic. gh, tokens and posting are off until you quit Reviewer and open it normally.";
 
 /** Why posting comments — or removing a pending draft — did not happen, for the credential that
  * asked (`reader`). The base codes take the general sentence except where the credential changes

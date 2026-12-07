@@ -559,6 +559,7 @@ function InboxSection(): ReactElement {
   const refreshRecents = useRecentReviewsStore((state) => state.refresh);
   const now = useCoarseNow();
   const ask = inboxWho(status, typed);
+  const exposed = (status?.exposedBy.length ?? 0) > 0;
   const who = ask.kind === "ask" ? ask.who : null;
 
   // Once per opening (the dialog's content mounts with it), and again when whom it asks about
@@ -584,7 +585,7 @@ function InboxSection(): ReactElement {
             "Asking GitHub…"
           ) : (
             <WithSettingsLink
-              text={inboxFailureMessage({ code: "noLogin" }, "@me", inboxReader(status))}
+              text={inboxFailureMessage({ code: "noLogin" }, "@me", inboxReader(status), exposed)}
               onBeforeOpen={close}
             />
           )}
@@ -630,7 +631,7 @@ function InboxSection(): ReactElement {
         // Quiet rather than an alert: the list is an extra, and pasting still works.
         <p className="text-sm text-text-muted">
           <WithSettingsLink
-            text={inboxFailureMessage(current.failure, who, inboxReader(status))}
+            text={inboxFailureMessage(current.failure, who, inboxReader(status), exposed)}
             onBeforeOpen={close}
           />
         </p>

@@ -35,9 +35,9 @@ import { useReviewStore } from "@/stores/review";
 //
 // **A run that can be read from outside says so here, and offers no field.** When the app was
 // started with a debugging or network-logging switch (`main/github/exposure.ts`), main refuses
-// tokens and posting for the run — and the field is not drawn at all, nor before main has said
-// the run is clean, because a token typed into a page a debugger is attached to is read before
-// main ever sees it. The block names the switch and what to do instead.
+// tokens and posting for the run and does not run gh — and the field is not drawn at all, nor
+// before main has said the run is clean, because a token typed into a page a debugger is attached
+// to is read before main ever sees it. The block names the switch and what to do instead.
 //
 // **The copy says what to do, not everything that is true.** The first version listed every
 // caveat from `next-features.md`'s threat model (C1) here: eight bullets and five numbered steps,
@@ -123,8 +123,8 @@ export function GitHubTokens(): ReactElement {
               <code className="font-mono">{name.toUpperCase() === name ? name : `--${name}`}</code>
             </span>
           ))}
-          , which lets other programs read this window. Tokens and posting are off. Quit Reviewer
-          and open it again from the Dock or Finder.
+          , which lets other programs read this window. gh, tokens and posting are off. Quit
+          Reviewer and open it again from the Dock or Finder.
         </p>
       )}
 

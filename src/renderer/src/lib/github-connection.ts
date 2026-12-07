@@ -86,12 +86,14 @@ function signedOutLine(
 }
 
 /** Settings ▸ GitHub's line for `status`. A run main refuses posting for says that first and
- * offers nothing, whatever else is true: no action here can change it, only a normal launch. */
+ * offers nothing, whatever else is true: no action here can change it, only a normal launch.
+ * Main does not run gh on such a run either (`main/github/exposure.ts`), so the sentence names
+ * gh beside posting: Check again or Use gh would change nothing. */
 export function connectionLine(status: GitHubStatus): ConnectionLine {
   if (status.exposedBy.length > 0) {
     return {
       sentence:
-        "Reviewer was started with switches that let other programs read this window. Posting is off until you quit and open Reviewer normally.",
+        "Reviewer was started with switches that let other programs read this window. gh and posting are off until you quit and open Reviewer normally.",
       actions: [],
     };
   }

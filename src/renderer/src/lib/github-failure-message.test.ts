@@ -65,23 +65,29 @@ describe("githubFailureMessage", () => {
 
 describe("inboxFailureMessage", () => {
   it("names the login when GitHub does not know it, and falls back otherwise", () => {
-    expect(inboxFailureMessage({ code: "unprocessable" }, "octo-cat", NOBODY)).toContain(
+    expect(inboxFailureMessage({ code: "unprocessable" }, "octo-cat", NOBODY, false)).toContain(
       "octo-cat",
     );
-    expect(inboxFailureMessage({ code: "network" }, "octo-cat", NOBODY)).toBe(
+    expect(inboxFailureMessage({ code: "network" }, "octo-cat", NOBODY, false)).toBe(
       githubFailureMessage({ code: "network" }, NOBODY),
     );
   });
 
   it("names nobody when the inbox was asked as the reader through gh", () => {
-    expect(inboxFailureMessage({ code: "unprocessable" }, "@me", GH)).toBe(
+    expect(inboxFailureMessage({ code: "unprocessable" }, "@me", GH, false)).toBe(
       githubFailureMessage({ code: "unprocessable" }, GH),
     );
   });
 
   it("says how to name someone when there was nobody to ask about", () => {
-    expect(inboxFailureMessage({ code: "noLogin" }, "@me", NOBODY)).toBe(
+    expect(inboxFailureMessage({ code: "noLogin" }, "@me", NOBODY, false)).toBe(
       "Connect gh, or add your GitHub username, in Settings ▸ GitHub to list the pull requests that request your review.",
+    );
+  });
+
+  it("offers only the username on a run main does not use gh on", () => {
+    expect(inboxFailureMessage({ code: "noLogin" }, "@me", NOBODY, true)).toBe(
+      "Add your GitHub username in Settings ▸ GitHub to list the public pull requests that request your review.",
     );
   });
 });
@@ -215,7 +221,7 @@ describe("a failure said for whoever asked", () => {
       expect(githubFailureMessage(failure, GH), failure.code).not.toMatch(/token/u);
       expect(githubUncheckedReason(failure, GH), failure.code).not.toMatch(/token/u);
       expect(githubPostFailureMessage(failure, GH), failure.code).not.toMatch(/token/u);
-      expect(inboxFailureMessage(failure, "@me", GH), failure.code).not.toMatch(/token/u);
+      expect(inboxFailureMessage(failure, "@me", GH, false), failure.code).not.toMatch(/token/u);
     }
   });
 

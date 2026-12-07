@@ -98,12 +98,12 @@ describe("connectionLine", () => {
     });
   });
 
-  it("says posting is off on an exposed run, whatever else holds, and offers nothing", () => {
+  it("says gh and posting are off on an exposed run, whatever else holds, and offers nothing", () => {
     expect(
       connectionLine(githubStatus({ gh: READY, tokens: [ACME], exposedBy: ["inspect"] })),
     ).toEqual({
       sentence:
-        "Reviewer was started with switches that let other programs read this window. Posting is off until you quit and open Reviewer normally.",
+        "Reviewer was started with switches that let other programs read this window. gh and posting are off until you quit and open Reviewer normally.",
       actions: [],
     });
   });
