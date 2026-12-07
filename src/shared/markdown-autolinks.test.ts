@@ -73,6 +73,25 @@ describe("findGitHubReferences", () => {
     expect(references("A1B2C3D")).toEqual([]);
   });
 
+  it("reads a word wearing a placeholder number, or leetspeak, as a word and not a commit", () => {
+    expect(
+      references(
+        "cafe123 add1234 1234abc decade1 abc0000 face0ff fee1dead deadbee5 5ca1ab1e d15ab1ed",
+      ),
+    ).toEqual([]);
+  });
+
+  it("still reads shas that only look a little like words, and words with other numbers", () => {
+    expect(references("a1b2c3d 9e2d41c cafe12f bed2024 cafe1234a 0ddf00d7")).toEqual([
+      { kind: "commit", sha: "a1b2c3d" },
+      { kind: "commit", sha: "9e2d41c" },
+      { kind: "commit", sha: "cafe12f" },
+      { kind: "commit", sha: "bed2024" },
+      { kind: "commit", sha: "cafe1234a" },
+      { kind: "commit", sha: "0ddf00d7" },
+    ]);
+  });
+
   it("leaves addresses, paths, colours, uuids and package scopes alone", () => {
     expect(
       references(

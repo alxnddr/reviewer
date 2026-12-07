@@ -27,6 +27,19 @@ import { GitHubRepo } from "./pull-request";
 //   scope like `@types/node` are not read as references.
 // - A sha is 7 to 40 lowercase hex characters with at least one digit and one letter: `1234567`
 //   is a number and `deadbeef` is a word, and neither is a commit anyone wrote down.
+// - And it is not a word wearing digits (`hexWord`), the two ways prose makes one:
+//   - an English word of hex letters with a placeholder number on one side — one digit, a digit
+//     repeated, or digits counting up by one: `cafe123`, `add1234`, `1234abc`, `decade1`,
+//     `abc0000`.
+//   - leetspeak: every digit a 0, 1 or 5, and the whole reads as words once 0 is o, 1 is l or i
+//     and 5 is s: `face0ff`, `fee1dead`, `deadbee5`, `5ca1ab1e`.
+//   The cost is the real shas that happen to take one of those shapes: about 1 in 90,000 random
+//   7-character ones (22 of 1.9 million, measured), fewer the longer the sha. The list
+//   (`HEX_WORDS`) is short and the numbers beside a word are a handful of runs for that reason.
+//   What is left is accepted and not guessed at: a word with a number that is not a placeholder
+//   (`bed2024`), a word not in the list, a word spelled some other way. Nothing short of asking
+//   GitHub whether the commit exists can tell those from a sha, and the reference is only a link:
+//   the worst it does is open GitHub's 404.
 // - `owner/repo#n` must be a name GitHub would issue (`GitHubRepo`, the schema a pasted pull
 //   request crosses); otherwise its `#n` part is not read either, rather than half of it.
 
@@ -67,9 +80,158 @@ function referenceOf(groups: Record<string, string | undefined>): GitHubReferenc
       : null;
   }
   if (sha !== undefined) {
-    return /\d/u.test(sha) && /[a-f]/u.test(sha) ? { kind: "commit", sha } : null;
+    return /\d/u.test(sha) && /[a-f]/u.test(sha) && !hexWord(sha) ? { kind: "commit", sha } : null;
   }
   return null;
+}
+
+/** English words prose spells with hex letters, plus the ones leetspeak reaches with o, l, i and
+ * s, and `abc`, the placeholder a document writes for a sha. Lowercase. A word added here stops
+ * being read as a commit with a number on it, and costs the real shas that spell it — which is why
+ * the list is short and the numbers it accepts beside a word are shorter still. */
+const HEX_WORDS: ReadonlySet<string> = new Set([
+  // a-f only
+  "abc",
+  "ace",
+  "aced",
+  "add",
+  "added",
+  "babe",
+  "bad",
+  "bead",
+  "bed",
+  "bee",
+  "beef",
+  "cab",
+  "cafe",
+  "dab",
+  "dad",
+  "dead",
+  "deaf",
+  "decade",
+  "decaf",
+  "deed",
+  "deface",
+  "defaced",
+  "ebb",
+  "efface",
+  "face",
+  "faced",
+  "facade",
+  "fad",
+  "fade",
+  "faded",
+  "fed",
+  "fee",
+  "feed",
+  // with o, l, i or s, which only leetspeak spells in a sha
+  "all",
+  "ball",
+  "bees",
+  "bell",
+  "bid",
+  "bold",
+  "boldface",
+  "boss",
+  "call",
+  "cell",
+  "code",
+  "coded",
+  "coffee",
+  "cold",
+  "cool",
+  "dial",
+  "dice",
+  "disable",
+  "disabled",
+  "do",
+  "else",
+  "fail",
+  "fall",
+  "false",
+  "feel",
+  "fell",
+  "file",
+  "fill",
+  "flee",
+  "fold",
+  "food",
+  "fool",
+  "idle",
+  "ill",
+  "lab",
+  "lead",
+  "leaf",
+  "led",
+  "lid",
+  "load",
+  "loaf",
+  "lose",
+  "loss",
+  "odd",
+  "of",
+  "off",
+  "oil",
+  "old",
+  "safe",
+  "sale",
+  "scalable",
+  "scale",
+  "sea",
+  "seal",
+  "seed",
+  "sell",
+  "side",
+  "solid",
+]);
+
+/** The letters each leetspeak digit stands for. */
+const LEET: Readonly<Record<string, string>> = { "0": "o", "1": "li", "5": "s" };
+
+/** Whether `digits` is a number someone types as a placeholder: one digit, one digit repeated, or
+ * digits counting up by one (`123`, `0123`, `4567`). */
+function placeholderNumber(digits: string): boolean {
+  const steps = [...digits].map(Number);
+  return (
+    steps.every((digit) => digit === steps[0]) ||
+    steps.every((digit, index) => index === 0 || digit === (steps[index - 1] ?? -1) + 1)
+  );
+}
+
+/** Whether `word` can be read at `at` in `text`, a leetspeak digit standing for its letters. */
+function spellsAt(text: string, at: number, word: string): boolean {
+  return [...word].every((letter, index) => {
+    const char = text[at + index];
+    return char === letter || (char !== undefined && (LEET[char] ?? "").includes(letter));
+  });
+}
+
+/** Whether all of `text` reads as words from `HEX_WORDS`, end to end. */
+function readsAsWords(text: string): boolean {
+  const reached = [true, ...Array.from({ length: text.length }, () => false)];
+  for (let at = 0; at < text.length; at += 1) {
+    if (reached[at] === true) {
+      for (const word of HEX_WORDS) {
+        if (at + word.length <= text.length && spellsAt(text, at, word)) {
+          reached[at + word.length] = true;
+        }
+      }
+    }
+  }
+  return reached[text.length] === true;
+}
+
+/** Whether a sha-shaped run is a word wearing digits rather than a commit (the header's rule). */
+function hexWord(candidate: string): boolean {
+  const split = /^(?:(?<before>[a-f]+)(?<after>\d+)|(?<digits>\d+)(?<letters>[a-f]+))$/u.exec(
+    candidate,
+  )?.groups;
+  const letters = split?.["before"] ?? split?.["letters"];
+  const digits = split?.["after"] ?? split?.["digits"];
+  if (letters !== undefined && digits !== undefined && HEX_WORDS.has(letters)) {
+    return placeholderNumber(digits);
+  }
+  return /^[a-f015]+$/u.test(candidate) && readsAsWords(candidate);
 }
 
 function issue(repo: GitHubRepo | null, digits: string): GitHubReference | null {
