@@ -1,15 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GitHubPullRequestResponse } from "../../../shared/github-ipc";
+import type {
+  GitHubPullRequestActivityResponse,
+  GitHubPullRequestResponse,
+} from "../../../shared/github-ipc";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 import { stubBridge } from "./__fixtures__/bridge";
-import { pullRequestInfo } from "./__fixtures__/github";
+import { pullRequestActivity, pullRequestInfo } from "./__fixtures__/github";
 import { compareKey, createPullRequestFactsStore, factsKey } from "./pull-request-facts";
 
-// GitHub's facts about a pull request, kept by pull request: asked once per launch however many
-// surfaces and tabs ask, asked again only on purpose, and settled whatever the bridge does.
+// GitHub's facts about a pull request, kept by pull request: each part asked once per launch
+// however many surfaces and tabs ask, one ask at a time, asked again only on purpose, a loaded
+// answer kept through a refresh that fails, and settled whatever the bridge does.
 
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);
 const LOADED: GitHubPullRequestResponse = { ok: true, value: pullRequestInfo() };
+const ACTIVITY: GitHubPullRequestActivityResponse = { ok: true, value: pullRequestActivity() };
 const AT = 1_700_000_000_000;
 const REVIEWED = "a".repeat(40);
 const HEAD = "b".repeat(40);
@@ -30,6 +35,7 @@ describe("the pull request facts store", () => {
     expect(store.getState().facts[factsKey(PR)]).toEqual({
       pr: PR,
       info: { phase: "loaded", value: pullRequestInfo(), fetchedAt: AT },
+      activity: { phase: "idle" },
     });
   });
 
@@ -92,6 +98,110 @@ describe("the pull request facts store", () => {
       failure: { code: "unexpected" },
     });
   });
+
+  it("asks what is happening only when told to, once, beside the pull request's own answer", async () => {
+    const bridge = stubBridge({
+      getGitHubPullRequest: vi.fn().mockResolvedValue(LOADED),
+      getGitHubPullRequestActivity: vi.fn().mockResolvedValue(ACTIVITY),
+    });
+    const store = createPullRequestFactsStore(() => AT);
+    await store.getState().load(PR);
+    expect(bridge.getGitHubPullRequestActivity).not.toHaveBeenCalled();
+    await Promise.all([store.getState().loadActivity(PR), store.getState().loadActivity(PR)]);
+    await store.getState().load(PR);
+    expect(bridge.getGitHubPullRequestActivity).toHaveBeenCalledTimes(1);
+    expect(bridge.getGitHubPullRequestActivity).toHaveBeenCalledWith({ pullRequest: PR });
+    expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(1);
+    expect(store.getState().facts[factsKey(PR)]).toEqual({
+      pr: PR,
+      info: { phase: "loaded", value: pullRequestInfo(), fetchedAt: AT },
+      activity: { phase: "loaded", value: pullRequestActivity(), fetchedAt: AT },
+    });
+  });
+
+  it("asks the activity again after a refusal, and the pull request only if it failed too", async () => {
+    const bridge = stubBridge({
+      getGitHubPullRequest: vi.fn().mockResolvedValue(LOADED),
+      getGitHubPullRequestActivity: vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, failure: { code: "noToken" } })
+        .mockResolvedValue(ACTIVITY),
+    });
+    const store = createPullRequestFactsStore(() => AT);
+    await store.getState().load(PR);
+    await store.getState().loadActivity(PR);
+    expect(store.getState().facts[factsKey(PR)]?.activity).toEqual({
+      phase: "failed",
+      failure: { code: "noToken" },
+    });
+    await store.getState().refreshFailed();
+    expect(bridge.getGitHubPullRequestActivity).toHaveBeenLastCalledWith({
+      pullRequest: PR,
+      fresh: true,
+    });
+    expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(1);
+    expect(store.getState().facts[factsKey(PR)]?.activity.phase).toBe("loaded");
+  });
+
+  it("refreshes the activity with the pull request once it has been asked, and not before", async () => {
+    const bridge = stubBridge({
+      getGitHubPullRequest: vi.fn().mockResolvedValue(LOADED),
+      getGitHubPullRequestActivity: vi.fn().mockResolvedValue(ACTIVITY),
+    });
+    const store = createPullRequestFactsStore(() => AT);
+    await store.getState().refresh(PR);
+    expect(bridge.getGitHubPullRequestActivity).not.toHaveBeenCalled();
+    await store.getState().loadActivity(PR);
+    await store.getState().refresh(PR);
+    expect(bridge.getGitHubPullRequestActivity).toHaveBeenCalledTimes(2);
+    expect(bridge.getGitHubPullRequestActivity).toHaveBeenLastCalledWith({
+      pullRequest: PR,
+      fresh: true,
+    });
+  });
+
+  it("keeps a loaded activity on screen while it asks again, and through a refresh that fails", async () => {
+    let answer: (response: GitHubPullRequestActivityResponse) => void = () => {};
+    const bridge = stubBridge({
+      getGitHubPullRequest: vi.fn().mockResolvedValue(LOADED),
+      getGitHubPullRequestActivity: vi
+        .fn()
+        .mockResolvedValueOnce(ACTIVITY)
+        .mockImplementationOnce(
+          () =>
+            new Promise<GitHubPullRequestActivityResponse>((resolve) => {
+              answer = resolve;
+            }),
+        ),
+    });
+    let clock = AT;
+    const store = createPullRequestFactsStore(() => clock);
+    await store.getState().loadActivity(PR);
+    clock = AT + 1000;
+    const refreshing = store.getState().refresh(PR);
+    // A second refresh while the first is out asks nothing more of either part.
+    await store.getState().refresh(PR);
+    expect(bridge.getGitHubPullRequestActivity).toHaveBeenCalledTimes(2);
+    expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(1);
+    const loaded = { phase: "loaded", value: pullRequestActivity(), fetchedAt: AT };
+    expect(store.getState().facts[factsKey(PR)]?.activity).toEqual(loaded);
+    answer({ ok: false, failure: { code: "network" } });
+    await refreshing;
+    expect(store.getState().facts[factsKey(PR)]?.activity).toEqual(loaded);
+  });
+
+  it("settles a rejected activity call as a failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubBridge({
+      getGitHubPullRequestActivity: vi.fn().mockRejectedValue(new Error("IPC rejected")),
+    });
+    const store = createPullRequestFactsStore();
+    await store.getState().loadActivity(PR);
+    expect(store.getState().facts[factsKey(PR)]?.activity).toEqual({
+      phase: "failed",
+      failure: { code: "unexpected" },
+    });
+  });
 });
 
 describe("the compares it keeps", () => {
@@ -132,5 +242,31 @@ describe("the compares it keeps", () => {
       phase: "failed",
       failure: { code: "unexpected" },
     });
+  });
+
+  it("asks a failed compare again with the other failed parts, and a loaded one never", async () => {
+    const bridge = stubBridge({
+      compareGitHubCommits: vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, failure: { code: "network" } })
+        .mockResolvedValue(AHEAD),
+    });
+    const store = createPullRequestFactsStore(() => AT);
+    await store.getState().loadCompare(PR, REVIEWED, HEAD);
+    await store.getState().refreshFailed();
+    expect(bridge.compareGitHubCommits).toHaveBeenCalledTimes(2);
+    expect(bridge.compareGitHubCommits).toHaveBeenLastCalledWith({
+      pullRequest: PR,
+      base: REVIEWED,
+      head: HEAD,
+    });
+    expect(store.getState().compares[compareKey(PR, REVIEWED, HEAD)]).toEqual({
+      phase: "loaded",
+      value: AHEAD.value,
+      fetchedAt: AT,
+    });
+    // Nothing failed now, so nothing is asked.
+    await store.getState().refreshFailed();
+    expect(bridge.compareGitHubCommits).toHaveBeenCalledTimes(2);
   });
 });

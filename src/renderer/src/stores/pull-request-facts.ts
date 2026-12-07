@@ -1,51 +1,78 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import type { CommitSha } from "../../../shared/git";
 import type {
-  GitHubCompareResponse,
+  GitHubActivityFailure,
+  GitHubCompareRequest,
   GitHubComparison,
   GitHubFailure,
+  GitHubPullRequestActivity,
   GitHubPullRequestInfo,
-  GitHubPullRequestResponse,
 } from "../../../shared/github-ipc";
+import type { ReviewerBridge } from "../../../shared/ipc";
 import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
 
 // What GitHub says about the pull requests the open reviews are of — title, state, author,
-// branches — kept by pull request, not by session. Two tabs of #482 are one pull request with one
-// answer: on a session slice they would ask twice and could disagree, and the answer is derived
-// (`github:pull-request`, re-asked each launch), so it has nothing to persist. What belongs to no
-// session is not a slice (`stores/github.ts` and `stores/pull-request.ts` hold the same line).
+// branches (`info`), what is happening on them (`activity`: checks, reviewers, threads), and how
+// their head relates to the commit a review read (`compares`) — kept by pull request, not by
+// session. Two tabs of #482 are one pull request with one answer: on a session slice they would
+// ask twice and could disagree, and every answer is derived (`github:pull-request`,
+// `github:pull-request-activity`, `github:compare`, re-asked each launch), so it has nothing to
+// persist. What belongs to no session is not a slice (`stores/github.ts` and
+// `stores/pull-request.ts` hold the same line).
 //
-// **Asked once per pull request per launch.** `load` asks only for a pull request it has never
-// asked about; a surface that shows facts calls it when it is drawn (`lib/use-pull-request-facts.ts`),
-// which is when its session derives — never on a timer or a tab switch, because without a sign-in
-// GitHub allows sixty requests an hour per network. `refresh` asks again past main's minute-long
-// memo, keeping a loaded answer on screen while it asks; `refreshFailed` does that for every pull
-// request GitHub did not answer about, which is what a new credential is for — a sign-in that can
-// see what a stranger could not. The one other caller of `refresh` is the window coming back to
-// the front while the reader is signed in (`lib/focus-refresh.ts` decides when).
+// **One discipline for every part.** Each part is its own `Loadable`, asked through its own
+// channel by the one `ask` below, and so under the same four rules:
 //
-// **How the head relates to a reviewed commit** (`compares`) is kept beside the facts, by pull
-// request and pair of commits: GitHub's compare of two fixed commits never changes, so a pair is
-// asked once per launch (`loadCompare`), and a new head is a new pair. The overview asks it only
-// when the two heads differ (`lib/pull-request-moved.ts`).
+//   - **Asked once per launch.** `load`, `loadActivity` and `loadCompare` ask only for a part never
+//     asked; a surface that shows it calls them when it is drawn (`lib/use-pull-request-facts.ts`,
+//     `lib/use-pull-request-moved.ts`), which is when its session derives — never on a timer or a
+//     tab switch, because without a sign-in GitHub allows sixty requests an hour per network.
+//   - **One ask at a time per part.** An ask while the same part is out asks nothing more, whether
+//     it is a load, a refresh or a retry (`asking`, apart from the phase, because of the next rule).
+//   - **A loaded answer stays on screen** while it is asked again, and through an ask that fails:
+//     the lines under the pull request's name would otherwise blink out and back on every
+//     refresh, and GitHub's last word is truer than none. The kept answer keeps its `fetchedAt`,
+//     so the next refresh is still due.
+//   - **`refreshFailed` asks again for every part GitHub gave no answer for**, past main's
+//     minute-long memo — which is what a new credential is for, a sign-in that can see what a
+//     stranger could not, or that the anonymous limit no longer stops.
 //
-// Reads no other store, and nothing here decides what a surface draws: `lib/pull-request-facts.ts`
-// turns an entry and the connection into the identity block's lines.
+// **`refresh` asks again about one pull request past main's memo**: its info, and its activity
+// when that was asked before. Its one caller is the window coming back to the front while the
+// reader is signed in (`lib/focus-refresh.ts` decides when), so the checks and reviews, which move
+// faster than the title, are re-asked with it.
+//
+// **The activity is asked only by a surface that can say it may be.** GitHub's GraphQL answers
+// nobody anonymously, so `loadActivity` is called only while the connection can ask (the caller
+// decides, from `stores/github.ts`'s status — this store reads no other); main answers `noToken`
+// without a request should it still find nobody to ask as.
+//
+// **A compare is kept by pull request and pair of commits**: GitHub's compare of two fixed
+// commits never changes, so a loaded pair is never asked again, and a new head is a new pair. The
+// overview asks it only when the two heads differ (`lib/pull-request-moved.ts`).
+//
+// Nothing here decides what a surface draws: `lib/pull-request-facts.ts`,
+// `lib/pull-request-moved.ts` and `lib/pull-request-activity.ts` turn the parts into lines.
 
 /** One answer as it stands: not asked, on its way, GitHub's answer and when it came, or why not. */
-export type Loadable<Value> =
+export type Loadable<Value, Failure = GitHubFailure> =
   | { phase: "idle" }
   | { phase: "loading" }
   | { phase: "loaded"; value: Value; fetchedAt: number }
-  | { phase: "failed"; failure: GitHubFailure };
+  | { phase: "failed"; failure: Failure };
 
-/** Everything the window knows about one pull request from GitHub. Each part is its own
- * `Loadable`, asked on its own; the checks, reviewers and threads are the next part
- * (`activity`), beside `info`. */
+/** Everything the window knows about one pull request from GitHub, apart from its compares. Each
+ * part is its own `Loadable`, asked on its own. */
 export type PullRequestFacts = {
   pr: PullRequest;
   info: Loadable<GitHubPullRequestInfo>;
+  activity: Loadable<GitHubPullRequestActivity, GitHubActivityFailure>;
 };
+
+/** The parts of an entry, each asked through its own channel. */
+type FactsPart = Exclude<keyof PullRequestFacts, "pr">;
+
+const IDLE = { phase: "idle" } as const;
 
 /** The key an entry is kept under: the pull request's label, case-folded, because GitHub's
  * names are case-insensitive and `Acme/Widget#1` is `acme/widget#1`. */
@@ -62,100 +89,167 @@ type PullRequestFactsState = {
   facts: Readonly<Record<string, PullRequestFacts>>;
   /** GitHub's compare of a reviewed commit with a head, by `compareKey`. */
   compares: Readonly<Record<string, Loadable<GitHubComparison>>>;
-  /** Ask GitHub how `head` relates to `base` on `pr`, unless that pair was asked this launch. */
-  loadCompare: (pr: PullRequest, base: CommitSha, head: CommitSha) => Promise<void>;
   /** Ask GitHub about `pr`, unless it has been asked this launch. */
   load: (pr: PullRequest) => Promise<void>;
-  /** Ask GitHub about `pr` now, whatever was asked before. */
+  /** Ask GitHub what is happening on `pr`, unless it has been asked this launch. Only while the
+   * connection can ask (see the header). */
+  loadActivity: (pr: PullRequest) => Promise<void>;
+  /** Ask GitHub how `head` relates to `base` on `pr`, unless that pair was asked this launch. */
+  loadCompare: (pr: PullRequest, base: CommitSha, head: CommitSha) => Promise<void>;
+  /** Ask GitHub about `pr` now, whatever was asked before — and its activity, when that was
+   * asked before. */
   refresh: (pr: PullRequest) => Promise<void>;
-  /** Ask again about every pull request GitHub gave no answer for. */
+  /** Ask again for every part GitHub gave no answer for: info, activity and compares alike. */
   refreshFailed: () => Promise<void>;
 };
 
 export type PullRequestFactsStore = UseBoundStore<StoreApi<PullRequestFactsState>>;
 
+/** An answer as every channel here gives it: GitHub's, or why not. */
+type Answer<Value, Failure> = { ok: true; value: Value } | { ok: false; failure: Failure };
+
+/** One part to ask about: where it is kept, and how it is asked. */
+type Ask<Value, Failure> = {
+  /** The part and what it is of, unique across the store: what `asking` holds. */
+  key: string;
+  /** What the log line says was being asked, should the IPC call itself fail. */
+  what: string;
+  read: () => Loadable<Value, Failure> | undefined;
+  write: (part: Loadable<Value, Failure>) => void;
+  call: (bridge: ReviewerBridge) => Promise<Answer<Value, Failure>>;
+  /** The failure a rejected IPC call stands for — `unexpected`, in the part's failure type. */
+  unexpected: Failure;
+};
+
+const UNEXPECTED = { code: "unexpected" } as const;
+
 /** A store; `now` is the clock `fetchedAt` is read from, injected so a test can pin it. */
 export function createPullRequestFactsStore(now: () => number = Date.now): PullRequestFactsStore {
   return create<PullRequestFactsState>((set, get) => {
-    const put = (pr: PullRequest, info: Loadable<GitHubPullRequestInfo>): void =>
-      set((state) => ({ facts: { ...state.facts, [factsKey(pr)]: { pr, info } } }));
-
-    /** The pull requests being asked about now, by `factsKey`. Apart from the phase, because a
-     * refresh leaves a loaded answer on screen while it asks. */
+    /** The parts being asked about now, by `Ask.key`. */
     const asking = new Set<string>();
 
-    const ask = async (pr: PullRequest, fresh: boolean): Promise<void> => {
+    const ask = async <Value, Failure>(part: Ask<Value, Failure>): Promise<void> => {
       const bridge = window.reviewer;
-      const key = factsKey(pr);
-      if (!bridge || asking.has(key)) {
+      if (!bridge || asking.has(part.key)) {
         return;
       }
-      asking.add(key);
-      const before = get().facts[key]?.info;
-      // Asked again over an answer already on screen, the answer stays until the new one lands:
-      // the identity block's second line would otherwise blink out and back on every refresh.
+      asking.add(part.key);
+      const before = part.read();
       if (before?.phase !== "loaded") {
-        put(pr, { phase: "loading" });
+        part.write({ phase: "loading" });
       }
-      let response: GitHubPullRequestResponse;
+      let response: Answer<Value, Failure>;
       try {
-        response = await bridge.getGitHubPullRequest(
-          fresh ? { pullRequest: pr, fresh } : { pullRequest: pr },
-        );
+        response = await part.call(bridge);
       } catch (error) {
         // The IPC call itself failed: the same "no answer" as any other, never a promise left
-        // rejected and an entry left loading.
-        console.error("Asking GitHub about a pull request failed:", error);
-        response = { ok: false, failure: { code: "unexpected" } };
+        // rejected and a part left loading.
+        console.error(`Asking GitHub ${part.what} failed:`, error);
+        response = { ok: false, failure: part.unexpected };
       }
-      asking.delete(key);
+      asking.delete(part.key);
       if (response.ok) {
-        put(pr, { phase: "loaded", value: response.value, fetchedAt: now() });
+        part.write({ phase: "loaded", value: response.value, fetchedAt: now() });
       } else if (before?.phase !== "loaded") {
-        put(pr, { phase: "failed", failure: response.failure });
+        part.write({ phase: "failed", failure: response.failure });
       }
-      // A refresh that failed over a loaded answer keeps that answer, and its `fetchedAt`, so the
-      // next refresh is still due: GitHub's last word is truer than none.
     };
 
-    const putCompare = (key: string, compare: Loadable<GitHubComparison>): void =>
-      set((state) => ({ compares: { ...state.compares, [key]: compare } }));
+    const entry = (pr: PullRequest): PullRequestFacts | undefined => get().facts[factsKey(pr)];
+    const phase = (pr: PullRequest, part: FactsPart): Loadable<unknown, unknown>["phase"] =>
+      entry(pr)?.[part].phase ?? "idle";
+
+    const put = (pr: PullRequest, part: Partial<Omit<PullRequestFacts, "pr">>): void =>
+      set((state) => {
+        const key = factsKey(pr);
+        const kept = state.facts[key] ?? { pr, info: IDLE, activity: IDLE };
+        return { facts: { ...state.facts, [key]: { ...kept, pr, ...part } } };
+      });
+
+    const askInfo = (pr: PullRequest, fresh: boolean): Promise<void> =>
+      ask({
+        key: `info|${factsKey(pr)}`,
+        what: "about a pull request",
+        read: () => entry(pr)?.info,
+        write: (info) => put(pr, { info }),
+        call: (bridge) =>
+          bridge.getGitHubPullRequest(fresh ? { pullRequest: pr, fresh } : { pullRequest: pr }),
+        unexpected: UNEXPECTED,
+      });
+
+    const askActivity = (pr: PullRequest, fresh: boolean): Promise<void> =>
+      ask({
+        key: `activity|${factsKey(pr)}`,
+        what: "what is happening on a pull request",
+        read: () => entry(pr)?.activity,
+        write: (activity) => put(pr, { activity }),
+        call: (bridge) =>
+          bridge.getGitHubPullRequestActivity(
+            fresh ? { pullRequest: pr, fresh } : { pullRequest: pr },
+          ),
+        unexpected: UNEXPECTED,
+      });
+
+    /** The request each compare was asked with, by `compareKey`, so `refreshFailed` can ask a
+     * failed one again: the key is case-folded and cannot be read back into a pull request. */
+    const compareRequests = new Map<string, GitHubCompareRequest>();
+
+    const askCompare = (key: string): Promise<void> => {
+      const request = compareRequests.get(key);
+      if (request === undefined) {
+        return Promise.resolve();
+      }
+      return ask({
+        key: `compare|${key}`,
+        what: "to compare two commits",
+        read: () => get().compares[key],
+        write: (compare) => set((state) => ({ compares: { ...state.compares, [key]: compare } })),
+        call: (bridge) => bridge.compareGitHubCommits(request),
+        unexpected: UNEXPECTED,
+      });
+    };
 
     return {
       facts: {},
       compares: {},
-      loadCompare: async (pr, base, head) => {
-        const bridge = window.reviewer;
-        const key = compareKey(pr, base, head);
-        if (!bridge || get().compares[key] !== undefined) {
-          return;
-        }
-        putCompare(key, { phase: "loading" });
-        let response: GitHubCompareResponse;
-        try {
-          response = await bridge.compareGitHubCommits({ pullRequest: pr, base, head });
-        } catch (error) {
-          console.error("Asking GitHub to compare two commits failed:", error);
-          response = { ok: false, failure: { code: "unexpected" } };
-        }
-        putCompare(
-          key,
-          response.ok
-            ? { phase: "loaded", value: response.value, fetchedAt: now() }
-            : { phase: "failed", failure: response.failure },
-        );
-      },
       load: async (pr) => {
-        if (get().facts[factsKey(pr)] === undefined) {
-          await ask(pr, false);
+        if (phase(pr, "info") === "idle") {
+          await askInfo(pr, false);
+        }
+      },
+      loadActivity: async (pr) => {
+        if (phase(pr, "activity") === "idle") {
+          await askActivity(pr, false);
+        }
+      },
+      loadCompare: async (pr, base, head) => {
+        const key = compareKey(pr, base, head);
+        if (get().compares[key] === undefined) {
+          compareRequests.set(key, { pullRequest: pr, base, head });
+          await askCompare(key);
         }
       },
       refresh: async (pr) => {
-        await ask(pr, true);
+        await Promise.all([
+          askInfo(pr, true),
+          phase(pr, "activity") === "idle" ? null : askActivity(pr, true),
+        ]);
       },
       refreshFailed: async () => {
-        const failed = Object.values(get().facts).filter((entry) => entry.info.phase === "failed");
-        await Promise.all(failed.map((entry) => get().refresh(entry.pr)));
+        const entries = Object.values(get().facts);
+        const compares = Object.entries(get().compares);
+        await Promise.all([
+          ...entries
+            .filter((kept) => kept.info.phase === "failed")
+            .map((kept) => askInfo(kept.pr, true)),
+          ...entries
+            .filter((kept) => kept.activity.phase === "failed")
+            .map((kept) => askActivity(kept.pr, true)),
+          ...compares
+            .filter(([, compare]) => compare.phase === "failed")
+            .map(([key]) => askCompare(key)),
+        ]);
       },
     };
   });

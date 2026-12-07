@@ -35,6 +35,7 @@ import {
   factsKey,
   usePullRequestFactsStore,
   type Loadable,
+  type PullRequestFacts,
 } from "../stores/pull-request-facts";
 import type { GitHubStatus } from "../../../shared/github-posting";
 import { NO_POSTING } from "../lib/github-posting";
@@ -751,10 +752,17 @@ function seedPullRequestDialog(kind: "prepared" | "not-found" | "failure" | "bus
   });
 }
 
+const NOT_ASKED = { phase: "idle" } as const;
+
 /** Puts GitHub's answer about `pr` where the facts store keeps it, as if it had been asked. With
- * no bridge in the browser the store's own `load` stands down, so the seeded entry is what shows. */
-function seedFacts(pr: PullRequest, info: Loadable<GitHubPullRequestInfo>): void {
-  usePullRequestFactsStore.setState({ facts: { [factsKey(pr)]: { pr, info } } });
+ * no bridge in the browser the store's own `load` stands down, so the seeded entry is what shows.
+ * `activity` is the checks, reviewers and threads, not asked unless a scene says. */
+function seedFacts(
+  pr: PullRequest,
+  info: Loadable<GitHubPullRequestInfo>,
+  activity: PullRequestFacts["activity"] = NOT_ASKED,
+): void {
+  usePullRequestFactsStore.setState({ facts: { [factsKey(pr)]: { pr, info, activity } } });
 }
 
 /** `github:status` as each Settings ▸ GitHub scene has it: gh in one of its states, the tokens
@@ -893,6 +901,7 @@ function seedPullRequestMovedOverview(scene: string): void {
       [factsKey(PREVIEW_PR)]: {
         pr: PREVIEW_PR,
         info: { phase: "loaded", value: info, fetchedAt: Date.now() },
+        activity: NOT_ASKED,
       },
     },
     compares: {
