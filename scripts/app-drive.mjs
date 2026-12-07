@@ -75,15 +75,16 @@ import {
 //               folds the token block and Advanced, and Review Pull Request…'s inbox
 //               lists the rows gh served, one of them in a private repository.
 //   pr-session  a review emitted by the real CLI with `--pr acme/widget#42`, opened the way
-//               `rvw open` opens one (on the app's argv): the overview, its line saying the pull
-//               request's head moved two commits past the reviewed one (the stand-in serves the
-//               pull request and the compare), the CLI notice — up exactly when the files main
-//               reads say it should be, and then not overlapping the identity line — the tab, the
+//               `rvw open` opens one (on the app's argv): the overview, its callout saying the
+//               pull request's head moved two commits past the reviewed one, which the review
+//               does not cover (the stand-in serves the pull request and the compare), its facts
+//               line and the rail's bar spelling the branches alike, the CLI notice — up exactly when the files main
+//               reads say it should be, and then not overlapping the name line — the tab, the
 //               rail's bar, File ▸ Open Pull Request on GitHub enabled, and the URL `g` asks the
 //               OS to open.
 //   cli-notice  pr-session again with `HOME` a scratch directory whose `~/.local/bin/rvw` is
 //               someone else's launcher, so the notice must be up on any machine: it is, it says
-//               so, and it does not cover the identity line. No file under the reader's home is
+//               so, and it does not cover the pull request block's name line. No file under the reader's home is
 //               read or written for it, and Fix is never pressed.
 //   ssh-alias   a checkout whose origin is `git@<alias>:acme/aliased.git`, where `<alias>` is a
 //               `Host` in the reader's own `~/.ssh/config` that `ssh -G` resolves to github.com:
@@ -411,14 +412,37 @@ async function drivePullRequestSession(run, home) {
   );
   const movedText = await until(async () => {
     const text = shown ? await identity.first().innerText() : "";
-    return text.includes("since this review") ? text : null;
+    return text.includes("after this review") ? text : null;
   });
   run.observe("overviewIdentityMoved", movedText);
   run.check(
-    "the identity block says 2 commits were pushed since this review, and offers no fetch",
-    movedText?.includes("2 commits were pushed since this review.") === true &&
-      !movedText.includes("Fetch new commits"),
+    "the pull request block says 2 commits were pushed after this review, which it does not cover, and offers no fetch",
+    movedText?.includes("2 commits were pushed after this review. It does not cover them.") ===
+      true && !movedText.includes("Fetch new commits"),
     movedText,
+  );
+  run.check(
+    "the facts line spells the branches feature → main",
+    movedText?.includes("feature → main") === true,
+    movedText,
+  );
+  const blockLinks = await identity
+    .first()
+    .locator("a")
+    .evaluateAll((anchors) =>
+      anchors.map((anchor) => ({
+        text: anchor.textContent?.trim() ?? "",
+        href: anchor.getAttribute("href"),
+      })),
+    )
+    .catch(() => null);
+  run.observe("overviewIdentityLinks", blockLinks);
+  run.check(
+    "the name is the block's link to the pull request, and no Open on GitHub button is drawn",
+    blockLinks?.[0]?.text === "acme/widget #42" &&
+      blockLinks[0].href === `https://github.com/${PR.owner}/${PR.repo}/pull/${PR.number}` &&
+      movedText?.includes("Open on GitHub") === false,
+    blockLinks,
   );
 
   const notice = await checkCliNotice(run, home);
@@ -441,7 +465,11 @@ async function drivePullRequestSession(run, home) {
         .find((text) => text.startsWith("#42 · ")) ?? null,
   );
   run.observe("railBarLabel", railLabel);
-  run.check("the rail's bar leads with #42", railLabel !== null, railLabel);
+  run.check(
+    "the rail's bar leads with #42 · feature → main, the facts line's spelling",
+    railLabel?.startsWith("#42 · feature → main") === true,
+    railLabel,
+  );
 
   const item = await menuItem(run.app, "open-pull-request-on-github");
   run.observe("openPullRequestMenuItem", item);
@@ -617,9 +645,9 @@ const SCENARIOS = {
   },
 
   "pr-session": {
-    // GitHub's head is past the commit the review read, two commits on: the overview's identity
-    // block says so. The session is the fixture repository, not a worktree Review Pull Request…
-    // made, so the line offers no fetch.
+    // GitHub's head is past the commit the review read, two commits on: the overview's pull
+    // request block says so. The session is the fixture repository, not a worktree Review Pull
+    // Request… made, so the callout offers no fetch.
     standIn: movedTable,
     settings: (standIn) => ({ ghPath: standIn.path }),
     argv: (fixtures) => [fixtures.prArtifact],

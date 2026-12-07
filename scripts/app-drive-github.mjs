@@ -55,20 +55,22 @@ import {
 //                        as before — HEAD, branch, index, untracked files, every ref but the ones
 //                        the flow writes.
 //   fetch-new-commits    the same pull request, two commits on: a review of the worktree emitted
-//                        by the real CLI, opened; the overview says it moved and offers Fetch new
-//                        commits. With an uncommitted change in the worktree the fetch leaves both
-//                        alone and says why; without it the worktree moves to the new head and
-//                        the line offers the re-review prompt, which names the reviewed commit.
+//                        by the real CLI, opened; the overview's callout says it moved and offers
+//                        Fetch new commits. With an uncommitted change in the worktree the fetch
+//                        leaves both alone and says why, naming the worktree by its pull request
+//                        and not by its path; without it the worktree moves to the new head and
+//                        the callout offers the re-review prompt, which names the reviewed commit.
 //                        Runs on review-pull-request's userData and worktree, or makes them itself
 //                        through the app's own bridge when that scenario did not run first.
 //   pr-activity          a review of acme/widget#42, gh ready, the stand-in answering
 //                        `PULL_REQUEST_ACTIVITY` with two failing checks, a request for changes
 //                        and an approval, a requested team, an open thread where the review's
 //                        comment is, two closing issues, and a description with a template
-//                        comment, a heading, a link and an image. Each line under the pull
-//                        request's name is read by its text and its links; the fold is opened; a
-//                        check, the conversations and an issue are clicked and the URLs the app
-//                        asks the OS to open recorded. The call log holds exactly one activity
+//                        comment, a heading, a link and an image. Each item of the status strip is
+//                        read by its text and its links, and the issues and the overlap with the
+//                        review's comment are held absent from the overview; the fold is opened;
+//                        the name, the checks and the conversations are clicked and the URLs the
+//                        app asks the OS to open recorded. The call log holds exactly one activity
 //                        query, on stdin, the constant's text byte for byte. Then the app is
 //                        started again in a dark theme, set in its settings file, and the
 //                        overview and Settings ▸ GitHub are shot once in the dark.
@@ -560,7 +562,7 @@ function worktreeHead(path) {
   return existsSync(path) ? git(path, "rev-parse", "HEAD") : null;
 }
 
-/** The moved line under the identity block: its text, once `predicate` holds of it. */
+/** The pull request block's text, with its moved callout, once `predicate` holds of it. */
 function movedLine(run, predicate, timeoutMs) {
   const identity = run.page.locator('section[aria-label^="Pull request "]').first();
   return until(async () => {
@@ -575,10 +577,6 @@ const ACTIVITY_KEY = "POST graphql PullRequestActivity";
 const IDENTITY = `section[aria-label="Pull request ${PR.owner}/${PR.repo} #${PR.number}"]`;
 const PR_URL = `https://github.com/${PR.owner}/${PR.repo}/pull/${PR.number}`;
 const PR_READ_URL = `https://api.github.com/repos/${PR.owner}/${PR.repo}/pulls/${PR.number}`;
-const OVERLAP_LEAD = sourceConstant(
-  "src/renderer/src/lib/pull-request-activity.ts",
-  /export const OVERLAP_LEAD = "([^"]+)";/u,
-);
 /** `lib/focus-refresh.ts`'s interval, read off the source: a product of integer literals. */
 const FOCUS_REFRESH_MS = sourceConstant(
   "src/renderer/src/lib/focus-refresh.ts",
@@ -796,8 +794,9 @@ function withheldTable(fixtures) {
   });
 }
 
-/** The identity block's lines as drawn: each row's words and its links, the description fold's
- * button, and what is under the fold when it is open. Null while the block is not drawn. */
+/** The pull request block as drawn: its text; each row (a paragraph, or an item of the status
+ * strip) by its words and its links; the description fold's button, and what is under the fold
+ * when it is open. Null while the block is not drawn. */
 function identityLines(page) {
   return page.evaluate((selector) => {
     const section = document.querySelector(selector);
@@ -813,7 +812,7 @@ function identityLines(page) {
     const body = fold?.parentElement?.querySelector(":scope > div") ?? null;
     return {
       text: section.innerText,
-      rows: [...section.querySelectorAll("p")].map((row) => ({
+      rows: [...section.querySelectorAll("p, li")].map((row) => ({
         text: row.textContent?.trim() ?? "",
         links: links(row),
       })),
@@ -921,7 +920,7 @@ function activityShown(run, lead) {
   });
 }
 
-/** Click each link named in `names` in the identity block, with the mouse at its middle, and
+/** Click each link named in `names` in the pull request block, with the mouse at its middle, and
  * answer the URL each one had the app ask the OS to open. Not `locator.click()`: main's
  * `will-navigate` cancels the navigation and hands the URL to the OS, and Playwright then waits,
  * before every later locator, for a navigation that never finishes. So every link's place is
@@ -955,44 +954,35 @@ async function openFromIdentity(run, names) {
   return opened;
 }
 
-/** The lines pr-activity and pr-activity-withheld both draw apart from the checks. */
+/** The items pr-activity and pr-activity-withheld both draw apart from the checks, and what the
+ * overview no longer draws: the issues the pull request closes, and the open conversation that
+ * sits where the review comments (it belongs where the comment is posted). */
 function checkActivityRows(run, lines) {
-  const reviewers = rowStarting(lines, "Changes requested by");
+  const reviewers = rowStarting(lines, "kim requested changes");
   run.check(
-    "the reviewers line leads with the changes request: Changes requested by kim · Approved by lee · Waiting on platform (team)",
-    reviewers?.text === "Changes requested by kim · Approved by lee · Waiting on platform (team)",
+    "the reviewers item reads kim requested changes, lee approved, and is no link",
+    reviewers?.text === "kim requested changes, lee approved" && reviewers.links.length === 0,
     reviewers ?? lines?.rows,
   );
-  const conversations = rowStarting(lines, "1 of 2 conversations");
+  const conversations = rowStarting(lines, "1 open conversation");
   run.check(
-    `the conversations line reads 1 of 2 conversations unresolved and links ${PR_URL}`,
-    conversations?.text === "1 of 2 conversations unresolved" &&
+    `the conversations item reads 1 open conversation and links ${PR_URL}`,
+    conversations?.text === "1 open conversation" &&
       conversations.links.length === 1 &&
       conversations.links[0].href === PR_URL,
     conversations ?? lines?.rows,
   );
-  const overlap = rowStarting(lines, OVERLAP_LEAD);
-  run.check(
-    "the overlap note names retry.ts:6 by lee, linked to the thread",
-    overlap?.text === `${OVERLAP_LEAD} retry.ts:6 by lee` &&
-      overlap.links.length === 1 &&
-      overlap.links[0].href === `${PR_URL}#discussion_r5001`,
-    overlap ?? lines?.rows,
-  );
-  const closes = rowStarting(lines, "Closes ");
-  run.check(
-    "the closes line reads Closes #470 and acme/handbook#12, each linked to its issue",
-    closes?.text === "Closes #470 and acme/handbook#12" &&
-      JSON.stringify(closes.links) ===
-        JSON.stringify([
-          { text: "#470", href: `https://github.com/${PR.owner}/${PR.repo}/issues/470` },
-          { text: "acme/handbook#12", href: `https://github.com/${PR.owner}/handbook/issues/12` },
-        ]),
-    closes ?? lines?.rows,
+  const gone = ["Closes", "#470", "handbook#12", "retry.ts:6", "Waiting on"].filter(
+    (words) => lines?.text.includes(words) === true,
   );
   run.check(
-    "the description fold is drawn closed, labelled Description from mira",
-    lines?.fold?.label === "Description from mira" &&
+    "the block draws no closing issues, no note on the conversation where the review comments, and nobody still waited on outside a tooltip",
+    lines !== null && gone.length === 0,
+    gone,
+  );
+  run.check(
+    "the description fold is drawn closed, labelled mira's description",
+    lines?.fold?.label === "mira's description" &&
       lines.fold.expanded === "false" &&
       lines.fold.body === null,
     lines?.fold ?? null,
@@ -1727,8 +1717,11 @@ export const GITHUB_SCENARIOS = {
       let reviewed = worktreeHead(flow.worktree);
       run.observe("worktreeFromReviewPullRequest", reviewed !== null);
       if (reviewed === null) {
+        // `operation` is the uuid a Cancel would name (`PullRequestPrepareRequest`), minted in the
+        // page as the dialog mints it.
         const prepared = await run.page.evaluate(
-          (request) => window.reviewer.preparePullRequest(request),
+          (request) =>
+            window.reviewer.preparePullRequest({ ...request, operation: crypto.randomUUID() }),
           {
             pullRequest: PR,
             checkout: { repoPath: flow.reader, remote: "origin" },
@@ -1766,8 +1759,8 @@ export const GITHUB_SCENARIOS = {
       const moved = await movedLine(run, (text) => text.includes("Fetch new commits"));
       run.observe("movedLine", moved);
       run.check(
-        "the overview says 2 commits were pushed since this review and offers Fetch new commits",
-        moved?.includes("2 commits were pushed since this review.") === true,
+        "the overview says 2 commits were pushed after this review and offers Fetch new commits",
+        moved?.includes("2 commits were pushed after this review.") === true,
         moved,
       );
       await run.shot("moved");
@@ -1793,6 +1786,13 @@ export const GITHUB_SCENARIOS = {
           afterRefusal.file === dirty,
         { refusal, ...afterRefusal },
       );
+      run.check(
+        `the refusal names the worktree by its pull request, says what to do, and leaves its path to the tooltip`,
+        refusal?.includes(
+          `The worktree for #${PR.number} has changes of yours, so Reviewer left it as it is. Commit, stash or discard them there, then fetch again.`,
+        ) === true && !refusal.includes(flow.worktree),
+        refusal,
+      );
       await run.shot("refused");
 
       writeFileSync(file, clean);
@@ -1800,14 +1800,16 @@ export const GITHUB_SCENARIOS = {
       const fetched = await movedLine(
         run,
         (text) =>
-          text.includes("Fetched. This review is still of") &&
+          text.includes("The worktree now has the new commits.") &&
           text.includes("Copy re-review prompt"),
         60_000,
       );
       run.observe("fetchedLine", fetched);
       run.check(
-        "after Fetch, the line says the review is still of the old commit and offers Copy re-review prompt",
-        fetched?.includes(`Fetched. This review is still of ${reviewed.slice(0, 7)}.`) === true,
+        "after Fetch, the callout says the worktree has the new commits and the review is still of the old one, and offers Copy re-review prompt",
+        fetched?.includes(
+          `The worktree now has the new commits. This review is still of ${reviewed.slice(0, 7)}.`,
+        ) === true,
         fetched,
       );
       const movedTo = worktreeHead(flow.worktree);
@@ -1838,23 +1840,16 @@ export const GITHUB_SCENARIOS = {
       run.observe("identityLines", lines);
       const checks = rowStarting(lines, "2 of 4 checks failing");
       run.check(
-        "the checks line reads 2 of 4 checks failing: e2e (linux) and typecheck, each failing name a link to its run",
-        checks?.text === "2 of 4 checks failing: e2e (linux) and typecheck" &&
+        "the checks item reads 2 of 4 checks failing, linked to the Checks tab, with the failing names left to its tooltip",
+        checks?.text === "2 of 4 checks failing" &&
           JSON.stringify(checks.links) ===
-            JSON.stringify([
-              { text: "2 of 4 checks failing", href: `${PR_URL}/checks` },
-              { text: "e2e (linux)", href: FAILING_RUNS[2].url },
-              { text: "typecheck", href: FAILING_RUNS[3].url },
-            ]),
+            JSON.stringify([{ text: "2 of 4 checks failing", href: `${PR_URL}/checks` }]),
         checks ?? lines?.rows,
       );
       checkActivityRows(run, lines);
       await run.shot("activity");
 
-      await run.page
-        .locator(IDENTITY)
-        .getByRole("button", { name: "Description from mira" })
-        .click();
+      await run.page.locator(IDENTITY).getByRole("button", { name: "mira's description" }).click();
       const opened = await until(async () => {
         const now = await identityLines(run.page);
         return now?.fold?.body === null || now?.fold?.body === undefined ? null : now.fold;
@@ -1889,14 +1884,14 @@ export const GITHUB_SCENARIOS = {
 
       // Last: after the first click, Playwright's locators wait on the navigation main cancelled.
       const expected = {
-        "e2e (linux)": FAILING_RUNS[2].url,
-        "1 of 2 conversations unresolved": PR_URL,
-        "#470": `https://github.com/${PR.owner}/${PR.repo}/issues/470`,
+        [`${PR.owner}/${PR.repo} #${PR.number}`]: PR_URL,
+        "2 of 4 checks failing": `${PR_URL}/checks`,
+        "1 open conversation": PR_URL,
       };
       const clicked = await openFromIdentity(run, Object.keys(expected));
       run.observe("openedFromLinks", clicked);
       run.check(
-        "the check, conversations and closing-issue links ask the OS to open exactly their https://github.com pages",
+        "the name, checks and conversations links ask the OS to open exactly their https://github.com pages",
         JSON.stringify(clicked) === JSON.stringify(expected) &&
           Object.values(clicked).every((url) => typeof url === "string" && onGitHub(url)),
         clicked,
@@ -1962,18 +1957,17 @@ export const GITHUB_SCENARIOS = {
       );
       const activityWords = [
         "check",
-        "Changes requested",
-        "Approved by",
+        "requested changes",
+        "approved",
         "Waiting on",
         "conversation",
-        OVERLAP_LEAD,
-        "Closes ",
-        "Description",
+        "Closes",
+        "description",
       ];
       const leaked = activityWords.filter((word) => lines?.text.includes(word) === true);
       const links = (lines?.rows ?? []).flatMap((row) => row.links);
       run.check(
-        "nothing from the activity block is drawn: no checks, reviewers, conversations, overlap, closes or description, and no link to GitHub in the block",
+        "nothing of the activity is drawn: no checks, reviewers, conversations, closes or description, and no link in a row of the block (the name, its own line, is the one link)",
         lines !== null && leaked.length === 0 && links.length === 0 && lines.fold === null,
         { leaked, links, fold: lines?.fold ?? null },
       );
@@ -2025,9 +2019,9 @@ export const GITHUB_SCENARIOS = {
         exit,
       );
 
-      // The reviewers line is always drawn once the answer is shown; the checks line is the part
-      // under test, so it is waited for by the line that does not depend on it.
-      const lines = await activityShown(run, "Changes requested by");
+      // The reviewers item is always drawn once the answer is shown; the checks item is the part
+      // under test, so it is waited for by the item that does not depend on it.
+      const lines = await activityShown(run, "kim requested changes");
       run.observe("identityLines", lines);
       run.observe(
         "whatTheWindowDraws",
@@ -2037,7 +2031,7 @@ export const GITHUB_SCENARIOS = {
       );
       const checksRow = lines?.rows.find((row) => /\bchecks?\b/u.test(row.text)) ?? null;
       run.check(
-        "with the checks withheld, no checks line is drawn, and nothing says they failed to load",
+        "with the checks withheld, no checks item is drawn, and nothing says they failed to load",
         lines !== null && checksRow === null && !/could not|couldn't|failed/iu.test(lines.text),
         checksRow ?? lines?.text ?? null,
       );
@@ -2146,14 +2140,13 @@ export const GITHUB_SCENARIOS = {
       );
       checkActivityQueries(run, 2);
       const changed = await activityShown(run, "4 checks passing");
-      const moved = await movedLine(run, (text) => text.includes("since this review"));
+      const moved = await movedLine(run, (text) => text.includes("after this review"));
       run.observe("linesAfter", changed?.rows.map((row) => row.text) ?? null);
       run.observe("movedLineAfter", moved);
       run.check(
-        "the lines take the new answers: 4 checks passing on the newest commit, and the moved line says 1 commit was pushed since this review",
-        rowStarting(changed, "4 checks passing")?.text ===
-          "4 checks passing · on the newest commit" &&
-          moved?.includes("1 commit was pushed since this review.") === true,
+        "the block takes the new answers: 4 checks passing, and the callout says 1 commit was pushed after this review",
+        rowStarting(changed, "4 checks passing")?.text === "4 checks passing" &&
+          moved?.includes("1 commit was pushed after this review.") === true,
         { rows: changed?.rows ?? null, moved },
       );
       await run.shot("after");
@@ -2180,13 +2173,13 @@ export const GITHUB_SCENARIOS = {
       // as (`OverviewScreen`'s `canAskActivity`), so the lines going away is the window agreeing.
       const quiet = await until(async () => {
         const lines = await identityLines(run.page);
-        return lines !== null && rowStarting(lines, "Changes requested by") === undefined
+        return lines !== null && rowStarting(lines, "kim requested changes") === undefined
           ? lines
           : null;
       });
       run.observe("linesWithGhOff", quiet?.rows.map((row) => row.text) ?? null);
       run.check(
-        "with gh off, the window takes the reader as anonymous: the activity lines are gone",
+        "with gh off, the window takes the reader as anonymous: the status strip is gone",
         off !== null && quiet !== null,
         { off: off?.gh ?? null, rows: quiet?.rows ?? null },
       );
