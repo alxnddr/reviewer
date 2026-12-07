@@ -41,7 +41,12 @@ import type { GitHubStatus } from "../../../shared/github-posting";
 import { NO_POSTING } from "../lib/github-posting";
 import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores/review";
 import { setDescriptionOpen } from "../lib/description-fold";
-import { ACTIVITY_SCENES, type ActivityScene } from "./preview-activity";
+import {
+  ACTIVITY_REVIEWED_EARLIER,
+  ACTIVITY_SCENES,
+  movedSceneActivity,
+  type ActivityScene,
+} from "./preview-activity";
 
 const HOUR_MS = 3600 * 1000;
 
@@ -862,14 +867,26 @@ function seedPullRequestFactsOverview(scene: string): void {
   }
 }
 
-/** The commit the moved scenes' review read, and the head GitHub reports past it. */
-const MOVED_REVIEWED: CommitSha = "9e2d41c07a5b3f68d1e0c2b4a6f8e1d3c5b7a902";
+/** The worktree Review Pull Request… made for the preview pull request, as `pr:worktrees` lists
+ * it, standing on `head`. The session's repository is the fixture's, so the row names that path. */
+function previewWorktree(head: CommitSha): PullRequestWorktree {
+  return {
+    path: "/preview/fixture",
+    pullRequest: PREVIEW_PR,
+    checkout: "/Users/demo/code/widget",
+    head,
+    changes: "none",
+    branch: null,
+    locked: null,
+  };
+}
 
 /** The overview of a review whose pull request moved past the commit it read, in each of the
  * moved line's states (`lib/pull-request-moved.ts`): commits pushed on top with the worktree
  * ready to fetch into, a force-push read by a session that is not the worktree, a compare GitHub
  * would not answer, the fetch running, the fetch refused, the worktree fetched, and a merged pull
- * request. The session's repository is the fixture's, so the worktree row names that path. */
+ * request. The activity lines under it are a quiet answer (`movedSceneActivity`), so the moved
+ * line is read beside the checks line as the reader sees them together. */
 function seedPullRequestMovedOverview(scene: string): void {
   const info = previewInfo(scene === "overview-pr-moved-merged" ? { state: "merged" } : {});
   const compared = (value: GitHubComparison): Loadable<GitHubComparison> => ({
@@ -885,29 +902,21 @@ function seedPullRequestMovedOverview(scene: string): void {
   const worktree: PullRequestWorktree | null =
     scene === "overview-pr-moved-force-pushed"
       ? null
-      : {
-          path: "/preview/fixture",
-          pullRequest: PREVIEW_PR,
-          checkout: "/Users/demo/code/widget",
-          head: fetched ? info.head : MOVED_REVIEWED,
-          changes: "none",
-          branch: null,
-          locked: null,
-        };
+      : previewWorktree(fetched ? info.head : ACTIVITY_REVIEWED_EARLIER);
   useGitHubStore.setState({
     status: { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
   });
-  seedPullRequestOverview(PREVIEW_PR, 0, undefined, MOVED_REVIEWED);
+  seedPullRequestOverview(PREVIEW_PR, 0, undefined, ACTIVITY_REVIEWED_EARLIER);
   usePullRequestFactsStore.setState({
     facts: {
       [factsKey(PREVIEW_PR)]: {
         pr: PREVIEW_PR,
         info: { phase: "loaded", value: info, fetchedAt: Date.now() },
-        activity: NOT_ASKED,
+        activity: { phase: "loaded", value: movedSceneActivity(), fetchedAt: Date.now() },
       },
     },
     compares: {
-      [compareKey(PREVIEW_PR, MOVED_REVIEWED, info.head)]:
+      [compareKey(PREVIEW_PR, ACTIVITY_REVIEWED_EARLIER, info.head)]:
         compares[scene] ?? compared({ status: "ahead", aheadBy: 3, behindBy: 0 }),
     },
   });
@@ -930,24 +939,47 @@ function seedPullRequestMovedOverview(scene: string): void {
   });
 }
 
+/** The activity part of the facts store as a scene has it. */
+function sceneActivity(activity: ActivityScene["activity"]): PullRequestFacts["activity"] {
+  if (activity === null) {
+    return NOT_ASKED;
+  }
+  if (activity === "loading") {
+    return { phase: "loading" };
+  }
+  return { phase: "loaded", value: activity, fetchedAt: Date.now() };
+}
+
 /** The overview of a review of a pull request with what is happening on it, as an
  * `ACTIVITY_SCENES` entry has it: who the reader is signed in as, GitHub's answer, the commit the
- * review read, and the description — left open when the scene says. */
+ * review read, and the description — left open when the scene says — and, when the scene says,
+ * drafts pending on GitHub and a head that moved past the reviewed commit, with the session
+ * reading the pull request's worktree at that commit so Fetch new commits is offered. */
 function seedPullRequestActivityOverview(scene: ActivityScene): void {
-  seedPullRequestOverview(PREVIEW_PR, 0, undefined, scene.reviewedHead);
+  seedPullRequestOverview(PREVIEW_PR, scene.pending ?? 0, undefined, scene.reviewedHead);
   useGitHubStore.setState({ status: scene.status });
   setDescriptionOpen(PREVIEW_PR, scene.descriptionOpen);
+  const info = previewInfo({ body: scene.body });
   seedFacts(
     PREVIEW_PR,
-    {
-      phase: "loaded",
-      value: previewInfo({ author: "sam", body: scene.body }),
-      fetchedAt: Date.now(),
-    },
-    scene.activity === null
-      ? NOT_ASKED
-      : { phase: "loaded", value: scene.activity, fetchedAt: Date.now() },
+    { phase: "loaded", value: info, fetchedAt: Date.now() },
+    sceneActivity(scene.activity),
   );
+  if (scene.moved !== undefined) {
+    usePullRequestFactsStore.setState({
+      compares: {
+        [compareKey(PREVIEW_PR, scene.reviewedHead, info.head)]: {
+          phase: "loaded",
+          value: scene.moved,
+          fetchedAt: Date.now(),
+        },
+      },
+    });
+    usePullRequestStore.setState({
+      worktrees: { phase: "loaded", rows: [previewWorktree(scene.reviewedHead)] },
+      refetch: null,
+    });
+  }
 }
 
 /** A review of a pull request whose first comment is written for its author, opened from its
@@ -1928,7 +1960,9 @@ export function applyPreviewState(): void {
     case "overview-pr-activity-threads":
     case "overview-pr-activity-description":
     case "overview-pr-activity-withheld":
-    case "overview-pr-activity-anonymous": {
+    case "overview-pr-activity-anonymous":
+    case "overview-pr-activity-loading":
+    case "overview-pr-activity-everything": {
       // What is happening on the pull request, under its name (`preview-activity.ts`).
       const scene = ACTIVITY_SCENES[state];
       if (scene !== undefined) {
