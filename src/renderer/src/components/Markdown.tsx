@@ -243,6 +243,14 @@ function proseComponents(links: ProseLinks | undefined, diagrams: boolean): Comp
         {children}
       </ProseLink>
     ),
+    // An image is its alt text, linked to where it is. The app draws no remote image — the
+    // window's CSP would block one and leave a broken frame — and a pull request's description,
+    // full of screenshots, is prose this renderer draws too.
+    img: ({ alt, src }) => (
+      <ProseLink href={typeof src === "string" ? src : ""} links={links} files={diffFiles}>
+        {alt === undefined || alt === "" ? "Image" : alt}
+      </ProseLink>
+    ),
     // A table is a small figure inside the prose, not a page element: hairlines, a tinted
     // header row, and its own horizontal scroll so a wide one never widens the column.
     table: ({ children }) => (
