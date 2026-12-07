@@ -320,12 +320,13 @@ function PrepareSection(): ReactElement | null {
   // The worktree lands at the foot of a body that scrolls, under everything the reader filled in
   // to get there; at a small window, or with a long checkout path, the row they need next — the
   // copy, the link, the clipboard sentence — would sit under the dialog's edge. It is brought into
-  // view once, when it appears.
+  // view when it appears, and again when the clipboard sentence lands in it a moment later, which
+  // at a narrow dialog wraps the row onto a second line.
   useEffect(() => {
     if (prepared !== null) {
       nextRow.current?.scrollIntoView({ block: "nearest" });
     }
-  }, [prepared]);
+  }, [prepared, onClipboard]);
 
   if (target === null || checkout.kind !== "found") {
     return null;
