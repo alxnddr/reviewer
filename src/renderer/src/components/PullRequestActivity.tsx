@@ -13,10 +13,11 @@ import {
 } from "lucide-react";
 import type { CommitSha } from "../../../shared/git";
 import type { GitHubChecks, GitHubPullRequestActivity } from "../../../shared/github-ipc";
-import { pullRequestLabel, pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { Comment } from "../../../shared/review";
 import { Markdown } from "@/components/Markdown";
 import { TooltipHint } from "@/components/ui/tooltip";
+import { isDescriptionOpen, setDescriptionOpen } from "@/lib/description-fold";
 import { githubChecksPageUrl } from "@/lib/github-links";
 import {
   checksLine,
@@ -57,12 +58,7 @@ import { cn } from "@/lib/utils";
 // re-run, no request, no submit (`main/github/never-submit.test.ts`). No avatar, no remote image.
 //
 // **The description fold stays as the reader left it** for the rest of the launch, per pull
-// request (`OPEN_DESCRIPTIONS`), not per mount: the overview unmounts every time the reader leaves
-// it, and a fold that closed behind them would move everything under it — and the document's
-// return position is in pixels (`OverviewScreen.tsx`'s `useDocPosition`).
-
-/** The pull requests whose description the reader left open this launch, by label. */
-const OPEN_DESCRIPTIONS = new Set<string>();
+// request, not per mount (`lib/description-fold.ts` says why).
 
 const LINK_CLASS =
   "underline decoration-text-faint underline-offset-2 hover:text-foreground hover:decoration-foreground";
@@ -281,24 +277,19 @@ function ActivityLines({
   );
 }
 
+type DescriptionFoldProps = Description & { pr: PullRequest };
+
 /** The author's description, folded by default; absent when there is none. Rendered by the app's
  * one prose renderer with GitHub's shorthand linked and no diagram drawn — and, the app drawing no
  * HTML, with the template comments a description is full of dropped (`descriptionMarkdown`). */
-type DescriptionFoldProps = Description & { pr: PullRequest };
-
 function DescriptionFold({ pr, body, author }: DescriptionFoldProps): ReactElement | null {
-  const key = pullRequestLabel(pr).toLowerCase();
-  const [open, setOpen] = useState(() => OPEN_DESCRIPTIONS.has(key));
+  const [open, setOpen] = useState(() => isDescriptionOpen(pr));
   const text = descriptionMarkdown(body);
   if (text === "") {
     return null;
   }
   const toggle = (): void => {
-    if (open) {
-      OPEN_DESCRIPTIONS.delete(key);
-    } else {
-      OPEN_DESCRIPTIONS.add(key);
-    }
+    setDescriptionOpen(pr, !open);
     setOpen(!open);
   };
   return (

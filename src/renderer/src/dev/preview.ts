@@ -40,6 +40,8 @@ import {
 import type { GitHubStatus } from "../../../shared/github-posting";
 import { NO_POSTING } from "../lib/github-posting";
 import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores/review";
+import { setDescriptionOpen } from "../lib/description-fold";
+import { ACTIVITY_SCENES, type ActivityScene } from "./preview-activity";
 
 const HOUR_MS = 3600 * 1000;
 
@@ -926,6 +928,26 @@ function seedPullRequestMovedOverview(scene: string): void {
             }
           : null,
   });
+}
+
+/** The overview of a review of a pull request with what is happening on it, as an
+ * `ACTIVITY_SCENES` entry has it: who the reader is signed in as, GitHub's answer, the commit the
+ * review read, and the description — left open when the scene says. */
+function seedPullRequestActivityOverview(scene: ActivityScene): void {
+  seedPullRequestOverview(PREVIEW_PR, 0, undefined, scene.reviewedHead);
+  useGitHubStore.setState({ status: scene.status });
+  setDescriptionOpen(PREVIEW_PR, scene.descriptionOpen);
+  seedFacts(
+    PREVIEW_PR,
+    {
+      phase: "loaded",
+      value: previewInfo({ author: "sam", body: scene.body }),
+      fetchedAt: Date.now(),
+    },
+    scene.activity === null
+      ? NOT_ASKED
+      : { phase: "loaded", value: scene.activity, fetchedAt: Date.now() },
+  );
 }
 
 /** A review of a pull request whose first comment is written for its author, opened from its
@@ -1898,6 +1920,22 @@ export function applyPreviewState(): void {
     case "overview-pr-moved-merged":
       seedPullRequestMovedOverview(state);
       break;
+    case "overview-pr-activity-passing":
+    case "overview-pr-activity-failing":
+    case "overview-pr-activity-running":
+    case "overview-pr-activity-changes":
+    case "overview-pr-activity-no-reviewers":
+    case "overview-pr-activity-threads":
+    case "overview-pr-activity-description":
+    case "overview-pr-activity-withheld":
+    case "overview-pr-activity-anonymous": {
+      // What is happening on the pull request, under its name (`preview-activity.ts`).
+      const scene = ACTIVITY_SCENES[state];
+      if (scene !== undefined) {
+        seedPullRequestActivityOverview(scene);
+      }
+      break;
+    }
     case "comments-pr-gh":
       // Post through the reader's gh: no token held, gh signed in.
       seedPullRequestComments({ tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] });
