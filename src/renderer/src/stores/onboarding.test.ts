@@ -121,9 +121,8 @@ describe("the first-run guide's state", () => {
 });
 
 describe("cliNoticeShowing", () => {
-  // The standing notice's own condition, asserted here because two surfaces depend on it: the
-  // pill that renders it, and the start screen that has to hold room for it (it floats over
-  // that screen's first line).
+  // The standing notice's own condition, asserted here because whether the pill exists — and
+  // so whether every surface in the content well starts under it — is decided by it alone.
   const base = { cli: MISSING, open: false };
 
   it("is up while nothing is installed", () => {

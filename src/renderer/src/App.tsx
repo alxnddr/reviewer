@@ -406,11 +406,12 @@ export function App(): ReactElement {
           here rather than beside the rail's Post all: Post on a card raises it too, with
           the rail put away. */}
       <HeadMovedDialog />
-      {/* The standing "no rvw, no reviews" notice. Above the shell too, because it is true
-          of the app rather than of whatever session happens to be open. */}
-      <CliBanner />
       <ReviewDropZone>
         <AppShell
+          // The standing "no rvw, no reviews" notice. The shell's, not a session's, because it
+          // is true of the app rather than of whatever is open — drawn at the top of the content
+          // well so it never covers what the well shows (`CliBanner`).
+          notice={<CliBanner />}
           banner={
             <>
               <OpenFailureBanner />

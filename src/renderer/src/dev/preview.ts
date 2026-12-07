@@ -1631,9 +1631,8 @@ export function applyPreviewState(): void {
       break;
     }
     case "start-cli-missing": {
-      // The standing "rvw is not installed" notice over the start screen. The one overlap the
-      // document's top inset is sized for: the pill floats at `top-13`, and the screen's own
-      // first line is the same conversation it is having.
+      // The standing "rvw is not installed" notice above the start screen: the heading starts
+      // under the pill, never beneath it.
       useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
       useOnboardingStore.setState({
         open: false,
@@ -1661,8 +1660,8 @@ export function applyPreviewState(): void {
       break;
     }
     case "cli-banner": {
-      // The standing notice over a working session: what it has to stay legible against,
-      // and the one place the app's glass sits above the diff at the top of the window.
+      // The standing notice above a working session: the diff's first file header starts under
+      // the pill, never beneath it.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:cli-banner");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -1672,6 +1671,21 @@ export function applyPreviewState(): void {
       useOnboardingStore.setState({
         open: false,
         cli: { supported: true, installed: false, path: "/usr/local/bin/rvw", shadowedBy: null },
+      });
+      break;
+    }
+    case "overview-pr-cli-shadowed": {
+      // The standing notice above a pull request review's overview — the case that used to put
+      // the pill over the identity block's first line.
+      seedPullRequestOverview(PREVIEW_PR, 0);
+      useOnboardingStore.setState({
+        open: false,
+        cli: {
+          supported: true,
+          installed: true,
+          path: "/usr/local/bin/rvw",
+          shadowedBy: "~/.local/bin/rvw",
+        },
       });
       break;
     }

@@ -95,10 +95,8 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
 
   return (
     <div className="flex h-full flex-col bg-diff-surface">
-      {/* The standing `rvw` notice floats over this screen exactly as it floats over a diff (see
-          CliBanner) — it is a pill laid on the app, not a bar the app makes room for, and a
-          header that grew and shrank under it would move the reader's content for a condition
-          that has nothing to do with their content. */}
+      {/* The standing `rvw` notice, when it shows, sits above this screen in the shell's
+          content well (see CliBanner), so the heading starts under it rather than beneath it. */}
       <header className="shrink-0 px-6 pt-4">
         {/* Inset to the rows' own text edge (see START_INSET) so every line on the screen —
             headings, prompt, search glyph, rows — starts at one x. */}
