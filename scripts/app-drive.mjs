@@ -3,15 +3,17 @@ import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
 import { GITHUB_SCENARIOS } from "./app-drive-github.mjs";
 import {
   DRAFT,
@@ -84,9 +86,10 @@ import {
 //               request's review asking for that file in the pull request's Files view, and the
 //               Settings ▸ GitHub link in the inbox's sentence opening Settings on the GitHub tab.
 //
-// The scenarios that post, fetch and make worktrees are `app-drive-github.mjs`'s
-// (`post-through-gh`, `review-pull-request`, `fetch-new-commits`); its header says what each
-// proves and what stands in for GitHub there.
+// The scenarios that post, fetch and make worktrees, and those of the activity lines under a pull
+// request's name, are `app-drive-github.mjs`'s (`post-through-gh`, `review-pull-request`,
+// `fetch-new-commits`, `pr-activity`, `pr-activity-anonymous`, `pr-activity-withheld`,
+// `focus-refresh`); its header says what each proves and what stands in for GitHub there.
 //
 // **The gh is a stand-in.** `src/main/github/gh-stand-in.mjs`, the tests' own, run in place behind
 // a launcher written here with a table of canned answers beside it — `gh-fixture.ts` cannot be
@@ -100,7 +103,9 @@ import {
 // `shell.openExternal` is replaced in main by a recorder, so no browser opens either. The
 // scenarios are chosen so none should try: no GitHub username is set where gh is not ready
 // (the inbox would search anonymously), and a review whose comments carry a `postable` (which
-// sends the app to GitHub for its diff check) is opened only with the stand-in gh ready. git's
+// sends the app to GitHub for its diff check) is opened only with the stand-in gh ready. The one
+// exception is a scenario that is about what an anonymous reader's app asks: it names the
+// requests it expects cancelled (`blocked`) and checks them itself, and any other fails it. git's
 // side of GitHub is a local bare repository behind `url.<path>.insteadOf` in a scratch git config
 // handed to the launched app alone (`GIT_CONFIG_GLOBAL`, which the app's git runner passes
 // through), never the reader's.
@@ -114,7 +119,12 @@ import {
 // held read in main before the copy and written back before the app quits, and the JSON says
 // whether the text came back. The one path neither moves is `app.getPath("logs")`
 // (`~/Library/Logs/Reviewer`), written only if main crashes. Everything scratch is under one temp
-// directory, removed at the end; `--keep` leaves it and prints where.
+// directory, removed at the end; `--keep` leaves it and prints where. Before the first scenario
+// and after the last, the driver lists by stat alone what of the reader's own it could touch —
+// the app's userData and logs, `~/.rvw`, `~/.gitconfig`, `~/.local/bin/rvw` — into
+// `owner-<name>-before.txt` and `-after.txt`, with the lines that differ in `owner-<name>.diff`,
+// and says whether any differ. A difference is reported, not failed on: the reader's own Reviewer
+// may be running.
 
 const ALIAS_REMOTE = "git@github.com-alxnddr:alxnddr/reviewer.git";
 const ALIAS_PR = { host: "github.com", owner: "alxnddr", repo: "reviewer", number: 1 };
@@ -668,6 +678,76 @@ const SCENARIOS = {
   ...GITHUB_SCENARIOS,
 };
 
+// --- the reader's own state ------------------------------------------------------------------
+
+/** What of the reader's own the app or the driver could touch, by the name its listing is filed
+ * under: the app's userData and logs, the CLI's reviews, git's global config, the `rvw` a shell
+ * finds first. */
+function ownerPaths(home) {
+  return {
+    userdata: join(home, "Library", "Application Support", "Reviewer"),
+    logs: join(home, "Library", "Logs", "Reviewer"),
+    rvw: join(home, ".rvw"),
+    gitconfig: join(home, ".gitconfig"),
+    "localbin-rvw": join(home, ".local", "bin", "rvw"),
+  };
+}
+
+/** `path` and everything under it as `mtime size path` lines, the path relative to its parent.
+ * Stat only: nothing is opened, and a link is listed, not followed. */
+function listing(path) {
+  const parent = dirname(path);
+  const lines = [];
+  const walk = (at) => {
+    let stat;
+    try {
+      stat = lstatSync(at);
+    } catch {
+      return;
+    }
+    const mtime = stat.mtime.toISOString().slice(0, 19);
+    lines.push(`${mtime} ${stat.size} ${relative(parent, at)}`);
+    if (stat.isDirectory()) {
+      for (const name of readdirSync(at).toSorted()) {
+        walk(join(at, name));
+      }
+    }
+  };
+  walk(path);
+  return lines;
+}
+
+function listOwnerState(outDir, phase) {
+  const listed = {};
+  for (const [name, path] of Object.entries(ownerPaths(homedir()))) {
+    listed[name] = listing(path);
+    writeFileSync(join(outDir, `owner-${name}-${phase}.txt`), `${listed[name].join("\n")}\n`);
+  }
+  return listed;
+}
+
+/** Each listing's lines that are only before (`-`) or only after (`+`), in a `.diff` per name.
+ * Answers the names whose listing changed. */
+function diffOwnerState(outDir, before, after) {
+  const changed = [];
+  for (const name of Object.keys(before)) {
+    const was = new Set(before[name]);
+    const now = new Set(after[name]);
+    const lines = [
+      ...before[name].filter((line) => !now.has(line)).map((line) => `- ${line}`),
+      ...after[name].filter((line) => !was.has(line)).map((line) => `+ ${line}`),
+    ];
+    writeFileSync(
+      join(outDir, `owner-${name}.diff`),
+      lines.length === 0 ? "" : `${lines.join("\n")}\n`,
+    );
+    if (lines.length > 0) {
+      changed.push(name);
+    }
+  }
+  return changed;
+}
+
 // --- the run ---------------------------------------------------------------------------------
 
 /** A stand-in run as the evidence keeps it: argv, and stdin parsed when it is JSON. */
@@ -697,6 +777,7 @@ async function runScenario(name, scenario, fixtures, outDir) {
     launches: 0,
     openExternal: [],
     blockedGitHubRequests: [],
+    unexpectedBlocked: [],
     ghCalls: [],
     ghLeftRunning: [],
     consoleErrors: [],
@@ -828,12 +909,17 @@ async function runScenario(name, scenario, fixtures, outDir) {
       );
     }
   }
+  // A scenario that has the app ask GitHub on purpose names what it expects to be blocked, and
+  // checks for it itself; anything else blocked fails it.
+  report.unexpectedBlocked = report.blockedGitHubRequests.filter(
+    (url) => scenario.blocked?.(url) !== true,
+  );
   report.passed =
     report.ran &&
     report.reason === null &&
     report.checks.length > 0 &&
     report.checks.every((entry) => entry.pass) &&
-    report.blockedGitHubRequests.length === 0 &&
+    report.unexpectedBlocked.length === 0 &&
     report.ghLeftRunning.length === 0 &&
     report.quits.every((entry) => !entry.forced) &&
     (report.clipboard === null || report.clipboard.textRestored === true);
@@ -862,6 +948,7 @@ async function main(argv) {
   }
   const outDir = resolve(outArg);
   mkdirSync(outDir, { recursive: true });
+  const ownerBefore = listOwnerState(outDir, "before");
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "rvw-drive-")));
   try {
     const fixtures = buildFixtures(scratch);
@@ -881,6 +968,14 @@ async function main(argv) {
     } else {
       rmSync(scratch, { recursive: true, force: true });
     }
+    // Reported, not failed on: the reader's own Reviewer may be running and writing its userData
+    // while the driver runs, which the listing cannot tell from the driver's doing.
+    const changed = diffOwnerState(outDir, ownerBefore, listOwnerState(outDir, "after"));
+    console.log(
+      changed.length === 0
+        ? "the reader's state is unchanged (owner-*.diff are empty)"
+        : `the reader's state CHANGED: ${changed.map((name) => `owner-${name}.diff`).join(", ")}`,
+    );
   }
 }
 

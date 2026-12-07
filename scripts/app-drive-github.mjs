@@ -13,12 +13,16 @@ import {
   focusWindow,
   git,
   graphqlAnswer,
+  graphqlDocument,
   inboxEndpoint,
   jsonAnswer,
   makeRepo,
   openedAfter,
   pullRequestJson,
+  recorded,
   signedInTable,
+  sourceConstant,
+  standInExit,
   until,
 } from "./app-drive-lib.mjs";
 
@@ -48,6 +52,30 @@ import {
 //                        the line offers the re-review prompt, which names the reviewed commit.
 //                        Runs on review-pull-request's userData and worktree, or makes them itself
 //                        through the app's own bridge when that scenario did not run first.
+//   pr-activity          a review of acme/widget#42, gh ready, the stand-in answering
+//                        `PULL_REQUEST_ACTIVITY` with two failing checks, a request for changes
+//                        and an approval, a requested team, an open thread where the review's
+//                        comment is, two closing issues, and a description with a template
+//                        comment, a heading, a link and an image. Each line under the pull
+//                        request's name is read by its text and its links; the fold is opened; a
+//                        check, the conversations and an issue are clicked and the URLs the app
+//                        asks the OS to open recorded. The call log holds exactly one activity
+//                        query, on stdin, the constant's text byte for byte.
+//   pr-activity-anonymous
+//                        the same review with no gh and no token: the name and nothing of the
+//                        activity, the stand-in never run, and the anonymous pull request read —
+//                        `net.request` to api.github.com — the only request the recorder cancels.
+//   pr-activity-withheld the answer's checks null beside a `FORBIDDEN` error at their path, the
+//                        rest filled, and the stand-in exiting 1 for it as `gh api` does for any
+//                        answer with `errors`: what the window draws then.
+//   focus-refresh        the activity up, then the stand-in moved on (a commit pushed, every check
+//                        passing) and the window's focus taken and given back: inside the five
+//                        minutes `lib/focus-refresh.ts` waits, nothing asked; past it, one pull
+//                        request read and one activity query, and the lines change; with gh
+//                        turned off in Settings, nothing asked. The page's clock is moved with
+//                        Playwright's `clock.setSystemTime` rather than waited out, and the focus
+//                        is the system's own once Playwright's focus emulation is off for the
+//                        page (`leaveAndReturn` says how).
 //
 // **git's GitHub.** A bare repository holds `refs/pull/42/head` the way GitHub's does
 // (`flow.test.ts` plays it the same way). The reader's checkout has origin
@@ -448,6 +476,499 @@ function movedLine(run, predicate, timeoutMs) {
   }, timeoutMs);
 }
 
+// --- what is happening on the pull request ----------------------------------------------------
+
+const ACTIVITY_KEY = "POST graphql PullRequestActivity";
+const IDENTITY = `section[aria-label="Pull request ${PR.owner}/${PR.repo} #${PR.number}"]`;
+const PR_URL = `https://github.com/${PR.owner}/${PR.repo}/pull/${PR.number}`;
+const PR_READ_URL = `https://api.github.com/repos/${PR.owner}/${PR.repo}/pulls/${PR.number}`;
+const OVERLAP_LEAD = sourceConstant(
+  "src/renderer/src/lib/pull-request-activity.ts",
+  /export const OVERLAP_LEAD = "([^"]+)";/u,
+);
+/** `lib/focus-refresh.ts`'s interval, read off the source: a product of integer literals. */
+const FOCUS_REFRESH_MS = sourceConstant(
+  "src/renderer/src/lib/focus-refresh.ts",
+  /export const FOCUS_REFRESH_MS = ([\d\s*]+);/u,
+)
+  .split("*")
+  .reduce((product, factor) => product * Number(factor.trim()), 1);
+
+/** GitHub's head after the push focus-refresh plays: one commit past the reviewed one. */
+const PUSHED_HEAD = "f".repeat(40);
+
+/** The description mira wrote: a template's comment, a heading, a link and an image. */
+const DESCRIPTION_COMMENT = "Thanks for the pull request! Say what it changes and why.";
+const DESCRIPTION_LINK = {
+  text: "retry guide",
+  href: "https://github.com/acme/handbook/blob/main/retry.md",
+};
+const DESCRIPTION_IMAGE = {
+  alt: "Retry timeline",
+  src: "https://github.com/user-attachments/assets/retry-timeline.png",
+};
+const DESCRIPTION = [
+  `<!-- ${DESCRIPTION_COMMENT} -->`,
+  "## Why",
+  "",
+  `The widget fetch fails on a flaky network. The [${DESCRIPTION_LINK.text}](${DESCRIPTION_LINK.href}) says three tries.`,
+  "",
+  `![${DESCRIPTION_IMAGE.alt}](${DESCRIPTION_IMAGE.src})`,
+  "",
+].join("\n");
+
+function checkRun(name, conclusion, id) {
+  return {
+    kind: "CheckRun",
+    name,
+    status: "COMPLETED",
+    conclusion,
+    url: `https://github.com/${PR.owner}/${PR.repo}/runs/${id}`,
+  };
+}
+
+/** Two of four checks failing, each with its own page. */
+const FAILING_RUNS = [
+  checkRun("build", "SUCCESS", 1),
+  checkRun("lint", "SUCCESS", 2),
+  checkRun("e2e (linux)", "FAILURE", 3),
+  checkRun("typecheck", "FAILURE", 4),
+];
+const PASSING_RUNS = FAILING_RUNS.map((run) => ({ ...run, conclusion: "SUCCESS" }));
+
+/** A commit's `statusCheckRollup` over check runs, counted by conclusion as GitHub counts them. */
+function rollup(state, runs) {
+  const counts = new Map();
+  for (const run of runs) {
+    counts.set(run.conclusion, (counts.get(run.conclusion) ?? 0) + 1);
+  }
+  return {
+    state,
+    contexts: {
+      totalCount: runs.length,
+      checkRunCountsByState: [...counts].map(([conclusion, count]) => ({
+        state: conclusion,
+        count,
+      })),
+      statusContextCountsByState: [],
+      nodes: runs,
+    },
+  };
+}
+
+function review(login, state) {
+  return { state, submittedAt: "2026-12-06T10:15:00Z", author: { kind: "User", login } };
+}
+
+/** One thread: its first comment by `login`, written on `commit`. */
+function thread({ resolved, path, line, login, commit, discussion }) {
+  return {
+    isResolved: resolved,
+    isOutdated: false,
+    path,
+    diffSide: "RIGHT",
+    line,
+    startLine: null,
+    originalLine: line,
+    originalStartLine: null,
+    comments: {
+      nodes: [
+        {
+          url: `${PR_URL}#discussion_r${discussion}`,
+          author: { kind: "User", login },
+          originalCommit: { oid: commit },
+        },
+      ],
+    },
+  };
+}
+
+/** `PULL_REQUEST_ACTIVITY`'s data for acme/widget#42, in the shape and with the aliases the
+ * document asks for: lee approved and kim asked for changes (lee listed first, so the line's
+ * order is the app's), the platform team still asked, an open thread on retry.ts:6 — where the
+ * review's one comment is — and a resolved one, and two issues it closes. `statusCheckRollup` is
+ * the head commit's, or null. */
+function activityData({ head, reviewedHead, statusCheckRollup }) {
+  return {
+    repository: {
+      pullRequest: {
+        headRefOid: head,
+        commits: { nodes: [{ commit: { oid: head, statusCheckRollup } }] },
+        latestOpinionatedReviews: {
+          nodes: [review("lee", "APPROVED"), review("kim", "CHANGES_REQUESTED")],
+        },
+        latestReviews: {
+          nodes: [review("lee", "APPROVED"), review("kim", "CHANGES_REQUESTED")],
+        },
+        reviewRequests: { nodes: [{ requestedReviewer: { kind: "Team", name: "platform" } }] },
+        reviewThreads: {
+          totalCount: 2,
+          nodes: [
+            thread({
+              resolved: false,
+              path: "retry.ts",
+              line: 6,
+              login: "lee",
+              commit: reviewedHead,
+              discussion: 5001,
+            }),
+            thread({
+              resolved: true,
+              path: "widget.ts",
+              line: 4,
+              login: "kim",
+              commit: reviewedHead,
+              discussion: 5002,
+            }),
+          ],
+        },
+        closingIssuesReferences: {
+          nodes: [
+            {
+              number: 470,
+              title: "Uploads fail on a flaky network",
+              url: `https://github.com/${PR.owner}/${PR.repo}/issues/470`,
+              repository: { nameWithOwner: `${PR.owner}/${PR.repo}` },
+            },
+            {
+              number: 12,
+              title: "Write the retry guide",
+              url: `https://github.com/${PR.owner}/handbook/issues/12`,
+              repository: { nameWithOwner: `${PR.owner}/handbook` },
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
+/** Where GitHub says it withheld the head commit's checks. */
+const WITHHELD_PATH = [
+  "repository",
+  "pullRequest",
+  "commits",
+  "nodes",
+  0,
+  "commit",
+  "statusCheckRollup",
+];
+
+/** A GraphQL answer with `errors` beside the data, the way GitHub words one for a token that may
+ * not read checks (only `type` and `path` are read; the message is GitHub's prose). */
+function withheldAnswer(data) {
+  return jsonAnswer({
+    data,
+    errors: [
+      {
+        type: "FORBIDDEN",
+        path: WITHHELD_PATH,
+        locations: [{ line: 7, column: 9 }],
+        message: "Resource not accessible by personal access token",
+      },
+    ],
+  });
+}
+
+/** The stand-in's table for a review of acme/widget#42 at `head`, gh signed in. */
+function activityTable({ head, base, activity, extra = {} }) {
+  return signedInTable({
+    [PR_ENDPOINT]: [jsonAnswer(pullRequestJson({ head, baseSha: base, body: DESCRIPTION }))],
+    [ACTIVITY_KEY]: [activity],
+    ...extra,
+  });
+}
+
+function failingTable(fixtures) {
+  const { head, base } = fixtures.repo;
+  return activityTable({
+    head,
+    base,
+    activity: graphqlAnswer(
+      activityData({
+        head,
+        reviewedHead: head,
+        statusCheckRollup: rollup("FAILURE", FAILING_RUNS),
+      }),
+    ),
+  });
+}
+
+function withheldTable(fixtures) {
+  const { head, base } = fixtures.repo;
+  return activityTable({
+    head,
+    base,
+    activity: withheldAnswer(activityData({ head, reviewedHead: head, statusCheckRollup: null })),
+  });
+}
+
+/** The identity block's lines as drawn: each row's words and its links, the description fold's
+ * button, and what is under the fold when it is open. Null while the block is not drawn. */
+function identityLines(page) {
+  return page.evaluate((selector) => {
+    const section = document.querySelector(selector);
+    if (section === null) {
+      return null;
+    }
+    const links = (root) =>
+      [...root.querySelectorAll("a")].map((anchor) => ({
+        text: anchor.textContent?.trim() ?? "",
+        href: anchor.getAttribute("href"),
+      }));
+    const fold = section.querySelector("button[aria-expanded]");
+    const body = fold?.parentElement?.querySelector(":scope > div") ?? null;
+    return {
+      text: section.innerText,
+      rows: [...section.querySelectorAll("p")].map((row) => ({
+        text: row.textContent?.trim() ?? "",
+        links: links(row),
+      })),
+      fold:
+        fold === null
+          ? null
+          : {
+              label: fold.textContent?.trim() ?? "",
+              expanded: fold.getAttribute("aria-expanded"),
+              body:
+                body === null
+                  ? null
+                  : {
+                      text: body.textContent ?? "",
+                      html: body.innerHTML,
+                      headings: [...body.querySelectorAll("h1, h2, h3, h4, h5, h6")].map(
+                        (heading) => ({
+                          level: heading.tagName,
+                          text: heading.textContent?.trim() ?? "",
+                        }),
+                      ),
+                      links: links(body),
+                      images: body.querySelectorAll("img").length,
+                    },
+            },
+    };
+  }, IDENTITY);
+}
+
+/** The row that starts with `lead`, or undefined. */
+function rowStarting(lines, lead) {
+  return lines?.rows.find((row) => row.text.startsWith(lead));
+}
+
+/** Whether a URL is https on github.com itself, with no user-info. */
+function onGitHub(url) {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname === "github.com" &&
+      parsed.username === "" &&
+      parsed.password === ""
+    );
+  } catch {
+    return false;
+  }
+}
+
+const ACTIVITY_DOCUMENT = graphqlDocument("PULL_REQUEST_ACTIVITY");
+
+/** What the stand-in was asked: each activity query (argv, the variables, and whether its query
+ * is the constant's text byte for byte) and the pull request reads. */
+function activityCalls(standIn) {
+  const runs = standIn.calls().filter((call) => Array.isArray(call.argv));
+  const queries = runs
+    .filter((call) => call.argv.at(-1) === "graphql")
+    .map((call) => {
+      let body = null;
+      try {
+        body = JSON.parse(call.stdin ?? "");
+      } catch {
+        // Not JSON: the audit refuses it; here it is not an activity query.
+      }
+      return { argv: call.argv, body };
+    })
+    .filter((call) => /^query PullRequestActivity\b/u.test(call.body?.query ?? ""))
+    .map(({ argv, body }) => ({
+      argv,
+      onStdin: argv.join(" ").endsWith("--input - graphql"),
+      isTheConstant: body.query === ACTIVITY_DOCUMENT,
+      variables: body.variables,
+    }));
+  const pullRequestReads = runs.filter(
+    (call) => call.argv.at(-1) === `/repos/${PR.owner}/${PR.repo}/pulls/${PR.number}`,
+  ).length;
+  return { queries, pullRequestReads, runs: runs.length };
+}
+
+/** The checks a pull request's activity query is held to: exactly `count` of them, each on stdin
+ * with `--input -`, each the constant's text, each asking about acme/widget#42. */
+function checkActivityQueries(run, count) {
+  const seen = activityCalls(run.standIn);
+  run.observe("activityQueries", seen.queries);
+  run.check(
+    `exactly ${count} activity ${count === 1 ? "query" : "queries"} went to gh, on stdin through --input -, holding graphql-documents.ts's PULL_REQUEST_ACTIVITY byte for byte, about ${PR.owner}/${PR.repo}#${PR.number}`,
+    seen.queries.length === count &&
+      seen.queries.every(
+        (query) =>
+          query.onStdin &&
+          query.isTheConstant &&
+          JSON.stringify(query.variables) ===
+            JSON.stringify({ owner: PR.owner, repo: PR.repo, number: PR.number }),
+      ),
+    seen.queries,
+  );
+  return seen;
+}
+
+/** The activity rows, once the line led by `lead` is drawn. */
+function activityShown(run, lead) {
+  return until(async () => {
+    const lines = await identityLines(run.page);
+    return rowStarting(lines, lead) === undefined ? null : lines;
+  });
+}
+
+/** Click each link named in `names` in the identity block, with the mouse at its middle, and
+ * answer the URL each one had the app ask the OS to open. Not `locator.click()`: main's
+ * `will-navigate` cancels the navigation and hands the URL to the OS, and Playwright then waits,
+ * before every later locator, for a navigation that never finishes. So every link's place is
+ * read in one evaluate before the first click, and the clicks are the mouse's. */
+async function openFromIdentity(run, names) {
+  const centres = await run.page.evaluate(
+    ([selector, wanted]) => {
+      const anchors = [...(document.querySelector(selector)?.querySelectorAll("a") ?? [])];
+      return wanted.map((name) => {
+        const anchor = anchors.find((candidate) => candidate.textContent?.trim() === name);
+        const rect = anchor?.getBoundingClientRect();
+        return rect === undefined
+          ? null
+          : { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      });
+    },
+    [IDENTITY, names],
+  );
+  const opened = {};
+  for (const [index, name] of names.entries()) {
+    const centre = centres[index];
+    if (centre === null || centre === undefined) {
+      opened[name] = null;
+      continue;
+    }
+    const before = (await recorded(run.app)).opened.length;
+    await run.page.mouse.click(centre.x, centre.y);
+    const urls = await openedAfter(run.app, before);
+    opened[name] = urls?.length === 1 ? urls[0] : urls;
+  }
+  return opened;
+}
+
+/** The lines pr-activity and pr-activity-withheld both draw apart from the checks. */
+function checkActivityRows(run, lines) {
+  const reviewers = rowStarting(lines, "Changes requested by");
+  run.check(
+    "the reviewers line leads with the changes request: Changes requested by kim · Approved by lee · Waiting on platform (team)",
+    reviewers?.text === "Changes requested by kim · Approved by lee · Waiting on platform (team)",
+    reviewers ?? lines?.rows,
+  );
+  const conversations = rowStarting(lines, "1 of 2 conversations");
+  run.check(
+    `the conversations line reads 1 of 2 conversations unresolved and links ${PR_URL}`,
+    conversations?.text === "1 of 2 conversations unresolved" &&
+      conversations.links.length === 1 &&
+      conversations.links[0].href === PR_URL,
+    conversations ?? lines?.rows,
+  );
+  const overlap = rowStarting(lines, OVERLAP_LEAD);
+  run.check(
+    "the overlap note names retry.ts:6 by lee, linked to the thread",
+    overlap?.text === `${OVERLAP_LEAD} retry.ts:6 by lee` &&
+      overlap.links.length === 1 &&
+      overlap.links[0].href === `${PR_URL}#discussion_r5001`,
+    overlap ?? lines?.rows,
+  );
+  const closes = rowStarting(lines, "Closes ");
+  run.check(
+    "the closes line reads Closes #470 and acme/handbook#12, each linked to its issue",
+    closes?.text === "Closes #470 and acme/handbook#12" &&
+      JSON.stringify(closes.links) ===
+        JSON.stringify([
+          { text: "#470", href: `https://github.com/${PR.owner}/${PR.repo}/issues/470` },
+          { text: "acme/handbook#12", href: `https://github.com/${PR.owner}/handbook/issues/12` },
+        ]),
+    closes ?? lines?.rows,
+  );
+  run.check(
+    "the description fold is drawn closed, labelled Description from mira",
+    lines?.fold?.label === "Description from mira" &&
+      lines.fold.expanded === "false" &&
+      lines.fold.body === null,
+    lines?.fold ?? null,
+  );
+}
+
+/** Take focus away from the review's window and give it back, the way the system does when the
+ * reader goes to another window and returns: `App.tsx`'s `useFocusRefresh` listens for the
+ * window's `focus` event. Playwright turns on Chromium's focus emulation for every page it
+ * drives, under which the document always has focus and the system's focus changes never reach
+ * it, so it is turned off for this page first. Then main opens a second, empty window, focuses
+ * it, closes it and focuses the review's window again. A counter of the driver's own, bound
+ * beside the app's listener, says whether the event fired; when the system did not deliver it,
+ * the event is dispatched in the page instead, and the answer says which. */
+async function leaveAndReturn(run) {
+  const cdp = await run.page.context().newCDPSession(run.page);
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+  await cdp.detach();
+  const before = await run.page.evaluate(() => {
+    if (globalThis.rigFocusEvents === undefined) {
+      globalThis.rigFocusEvents = 0;
+      window.addEventListener("focus", () => {
+        globalThis.rigFocusEvents += 1;
+      });
+    }
+    return globalThis.rigFocusEvents;
+  });
+  const focusedFirst = await focusWindow(run);
+  await run.app.evaluate(({ BrowserWindow }) => {
+    globalThis.rig.reviewWindowId ??= BrowserWindow.getAllWindows()[0]?.id ?? null;
+    const elsewhere = new BrowserWindow({ width: 240, height: 120, show: false });
+    globalThis.rig.elsewhereId = elsewhere.id;
+    elsewhere.show();
+    elsewhere.focus();
+  });
+  const left = await until(() => run.page.evaluate(() => !document.hasFocus()), 3000);
+  await run.app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.fromId(globalThis.rig.elsewhereId)?.destroy();
+    const reviewWindow = BrowserWindow.fromId(globalThis.rig.reviewWindowId);
+    reviewWindow?.show();
+    reviewWindow?.focus();
+  });
+  const fired = await until(
+    async () => (await run.page.evaluate(() => globalThis.rigFocusEvents)) > before,
+    3000,
+  );
+  const steps = { focusedFirst: focusedFirst === true, lostFocus: left === true };
+  if (fired !== null) {
+    return {
+      how: "a second window focused, then closed and the review's window focused",
+      ...steps,
+    };
+  }
+  await run.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  return {
+    how: "window.dispatchEvent(new Event('focus')): moving focus between windows delivered no focus event",
+    ...steps,
+  };
+}
+
+/** Counts of what gh was asked since the start of the scenario. */
+function askedSoFar(run) {
+  const { queries, pullRequestReads } = activityCalls(run.standIn);
+  return { activityQueries: queries.length, pullRequestReads };
+}
+
+/** How long a focus is given to ask, when the check is that it asks nothing. */
+const QUIET_MS = 2500;
+
 export const GITHUB_SCENARIOS = {
   "post-through-gh": {
     standIn: (fixtures) => postingTable(postingFixture(fixtures)),
@@ -801,6 +1322,369 @@ export const GITHUB_SCENARIOS = {
         "the copied re-review prompt names the reviewed commit",
         prompt.includes(reviewed),
         prompt,
+      );
+    },
+  },
+
+  "pr-activity": {
+    standIn: failingTable,
+    settings: (standIn) => ({ ghPath: standIn.path }),
+    argv: (fixtures) => [fixtures.prArtifact],
+    run: async (run) => {
+      const lines = await activityShown(run, "2 of 4 checks failing");
+      run.observe("identityLines", lines);
+      const checks = rowStarting(lines, "2 of 4 checks failing");
+      run.check(
+        "the checks line reads 2 of 4 checks failing: e2e (linux) and typecheck, each failing name a link to its run",
+        checks?.text === "2 of 4 checks failing: e2e (linux) and typecheck" &&
+          JSON.stringify(checks.links) ===
+            JSON.stringify([
+              { text: "2 of 4 checks failing", href: `${PR_URL}/checks` },
+              { text: "e2e (linux)", href: FAILING_RUNS[2].url },
+              { text: "typecheck", href: FAILING_RUNS[3].url },
+            ]),
+        checks ?? lines?.rows,
+      );
+      checkActivityRows(run, lines);
+      await run.shot("activity");
+
+      await run.page
+        .locator(IDENTITY)
+        .getByRole("button", { name: "Description from mira" })
+        .click();
+      const opened = await until(async () => {
+        const now = await identityLines(run.page);
+        return now?.fold?.body === null || now?.fold?.body === undefined ? null : now.fold;
+      });
+      run.observe("descriptionOpened", opened);
+      run.check(
+        "opened, the description draws its heading Why and its link",
+        opened?.expanded === "true" &&
+          opened.body.headings.some((heading) => heading.text === "Why") &&
+          opened.body.links.some(
+            (link) => link.text === DESCRIPTION_LINK.text && link.href === DESCRIPTION_LINK.href,
+          ),
+        opened,
+      );
+      run.check(
+        "the image is drawn as its alt text linked to its address, and no <img> is drawn",
+        opened?.body.images === 0 &&
+          opened.body.links.some(
+            (link) => link.text === DESCRIPTION_IMAGE.alt && link.href === DESCRIPTION_IMAGE.src,
+          ),
+        opened?.body ?? null,
+      );
+      run.check(
+        "the template's HTML comment is not drawn, as text or as markup",
+        opened !== null &&
+          !opened.body.text.includes(DESCRIPTION_COMMENT) &&
+          !opened.body.text.includes("<!--") &&
+          !opened.body.html.includes(DESCRIPTION_COMMENT),
+        opened?.body.text ?? null,
+      );
+      await run.shot("description-open");
+
+      // Last: after the first click, Playwright's locators wait on the navigation main cancelled.
+      const expected = {
+        "e2e (linux)": FAILING_RUNS[2].url,
+        "1 of 2 conversations unresolved": PR_URL,
+        "#470": `https://github.com/${PR.owner}/${PR.repo}/issues/470`,
+      };
+      const clicked = await openFromIdentity(run, Object.keys(expected));
+      run.observe("openedFromLinks", clicked);
+      run.check(
+        "the check, conversations and closing-issue links ask the OS to open exactly their https://github.com pages",
+        JSON.stringify(clicked) === JSON.stringify(expected) &&
+          Object.values(clicked).every((url) => typeof url === "string" && onGitHub(url)),
+        clicked,
+      );
+      checkActivityQueries(run, 1);
+    },
+  },
+
+  "pr-activity-anonymous": {
+    // A stand-in on disk with an answer for everything, which the app has no way to: no `ghPath`,
+    // and no gh on this machine for the login shell's PATH to find. Its empty record is the proof
+    // that nothing reached it.
+    standIn: failingTable,
+    settings: () => ({ ghPath: "" }),
+    argv: (fixtures) => [fixtures.prArtifact],
+    // Anonymous, the app reads the pull request itself through `net.request`; the recorder
+    // cancels it, and this scenario checks it was that and nothing else.
+    blocked: (url) => url === PR_READ_URL,
+    run: async (run) => {
+      const status = await run.page.evaluate(() => window.reviewer.getGitHubStatus());
+      run.observe("githubStatus", status);
+      run.check(
+        "github:status says gh is missing and holds no token",
+        status.gh.kind === "missing" && status.tokens.length === 0,
+        status,
+      );
+      await run.page.locator(IDENTITY).first().waitFor();
+      // What a signed-in reader is shown arrives within a second of the window; anonymous, it
+      // must not arrive at all, so the window is given that long and more.
+      await run.page.waitForTimeout(QUIET_MS);
+      const lines = await identityLines(run.page);
+      run.observe("identityLines", lines);
+      const name = await run.page.locator(IDENTITY).first().getAttribute("aria-label");
+      run.check(
+        "the overview names acme/widget #42",
+        name === `Pull request ${PR.owner}/${PR.repo} #${PR.number}`,
+        name,
+      );
+      const activityWords = [
+        "check",
+        "Changes requested",
+        "Approved by",
+        "Waiting on",
+        "conversation",
+        OVERLAP_LEAD,
+        "Closes ",
+        "Description",
+      ];
+      const leaked = activityWords.filter((word) => lines?.text.includes(word) === true);
+      const links = (lines?.rows ?? []).flatMap((row) => row.links);
+      run.check(
+        "nothing from the activity block is drawn: no checks, reviewers, conversations, overlap, closes or description, and no link to GitHub in the block",
+        lines !== null && leaked.length === 0 && links.length === 0 && lines.fold === null,
+        { leaked, links, fold: lines?.fold ?? null },
+      );
+      await run.shot("overview");
+
+      const asked = run.standIn.calls();
+      run.observe("standInCalls", asked);
+      run.check("the stand-in gh was never run", asked.length === 0, asked);
+      const seen = await recorded(run.app);
+      run.observe("blockedGitHubRequests", seen.blocked);
+      run.check(
+        `the one request to GitHub the app tried is the anonymous pull request read, ${PR_READ_URL}, and no GraphQL`,
+        seen.blocked.length > 0 &&
+          seen.blocked.every((url) => url === PR_READ_URL) &&
+          !seen.blocked.some((url) => url.includes("/graphql")),
+        seen.blocked,
+      );
+    },
+  },
+
+  "pr-activity-withheld": {
+    standIn: withheldTable,
+    settings: (standIn) => ({ ghPath: standIn.path }),
+    argv: (fixtures) => [fixtures.prArtifact],
+    run: async (run) => {
+      const table = withheldTable(run.fixtures);
+      const exit = standInExit(
+        table,
+        [
+          "api",
+          "--hostname",
+          "github.com",
+          "--method",
+          "POST",
+          "--include",
+          "--input",
+          "-",
+          "graphql",
+        ],
+        JSON.stringify({
+          query: ACTIVITY_DOCUMENT,
+          variables: { owner: PR.owner, repo: PR.repo, number: PR.number },
+        }),
+      );
+      run.observe("standInExitForThisAnswer", exit);
+      run.check(
+        "the stand-in exits 1 for this answer, as gh api does for a GraphQL answer holding errors",
+        exit === 1,
+        exit,
+      );
+
+      // The reviewers line is always drawn once the answer is shown; the checks line is the part
+      // under test, so it is waited for by the line that does not depend on it.
+      const lines = await activityShown(run, "Changes requested by");
+      run.observe("identityLines", lines);
+      run.observe(
+        "whatTheWindowDraws",
+        lines === null
+          ? "no activity line at all: the whole block is gone"
+          : lines.rows.map((row) => row.text),
+      );
+      const checksRow = lines?.rows.find((row) => /\bchecks?\b/u.test(row.text)) ?? null;
+      run.check(
+        "with the checks withheld, no checks line is drawn, and nothing says they failed to load",
+        lines !== null && checksRow === null && !/could not|couldn't|failed/iu.test(lines.text),
+        checksRow ?? lines?.text ?? null,
+      );
+      checkActivityRows(run, lines);
+      await run.shot("activity");
+      checkActivityQueries(run, 1);
+    },
+  },
+
+  "focus-refresh": {
+    standIn: failingTable,
+    settings: (standIn) => ({ ghPath: standIn.path }),
+    argv: (fixtures) => [fixtures.prArtifact],
+    run: async (run) => {
+      const { head, base } = run.fixtures.repo;
+      run.observe("focusRefreshMs", FOCUS_REFRESH_MS);
+      const first = await activityShown(run, "2 of 4 checks failing");
+      run.observe("linesBefore", first?.rows.map((row) => row.text) ?? null);
+      run.check("the overview first shows 2 of 4 checks failing", first !== null, first);
+      const atLaunch = askedSoFar(run);
+      run.observe("askedAtLaunch", atLaunch);
+      run.check(
+        "at launch gh was asked once for the pull request and once for its activity",
+        atLaunch.pullRequestReads === 1 && atLaunch.activityQueries === 1,
+        atLaunch,
+      );
+      await run.shot("before");
+
+      // GitHub moves on: a commit pushed, and every check passing on it.
+      run.standIn.setTable(
+        activityTable({
+          head: PUSHED_HEAD,
+          base,
+          activity: graphqlAnswer(
+            activityData({
+              head: PUSHED_HEAD,
+              reviewedHead: head,
+              statusCheckRollup: rollup("SUCCESS", PASSING_RUNS),
+            }),
+          ),
+          extra: {
+            [compareEndpoint(head, PUSHED_HEAD)]: [
+              jsonAnswer({ status: "ahead", ahead_by: 1, behind_by: 0, commits: [], files: [] }),
+            ],
+          },
+        }),
+      );
+
+      // Inside the interval: the answer is seconds old.
+      const inside = await leaveAndReturn(run);
+      await run.page.waitForTimeout(QUIET_MS);
+      const afterInside = askedSoFar(run);
+      run.observe("focusInsideInterval", { ...inside, asked: afterInside });
+      run.check(
+        "a focus inside the interval asks gh nothing",
+        JSON.stringify(afterInside) === JSON.stringify(atLaunch),
+        afterInside,
+      );
+
+      // Past it. The page's clock is moved past the interval with Playwright's clock API; main's
+      // and the timers are left alone. The store took its `fetchedAt` from the real clock, and
+      // `useFocusRefresh` reads `Date.now()` at the focus, so the gap it measures is the move.
+      const offsetMs = FOCUS_REFRESH_MS + 60_000;
+      await run.page.clock.setSystemTime(new Date(Date.now() + offsetMs));
+      const pageAhead = (await run.page.evaluate(() => Date.now())) - Date.now();
+      const timersRun = await Promise.race([
+        run.page.evaluate(
+          () =>
+            new Promise((done) => {
+              setTimeout(() => done(true), 50);
+            }),
+        ),
+        new Promise((done) => {
+          setTimeout(() => done(false), 3000);
+        }),
+      ]);
+      run.observe("clock", {
+        method: "page.clock.setSystemTime: the window's Date moved, nothing waited for",
+        offsetMs,
+        pageAheadByMs: pageAhead,
+        pageTimersStillRun: timersRun,
+      });
+      run.check(
+        "the page's clock reads past the interval, and its timers still run",
+        pageAhead >= FOCUS_REFRESH_MS && timersRun === true,
+        { pageAhead, timersRun },
+      );
+      const past = await leaveAndReturn(run);
+      const afterPast = await until(() => {
+        const asked = askedSoFar(run);
+        return asked.pullRequestReads > atLaunch.pullRequestReads &&
+          asked.activityQueries > atLaunch.activityQueries
+          ? asked
+          : null;
+      });
+      // Anything more the focus would have asked has had time to go out.
+      await run.page.waitForTimeout(1000);
+      const settled = askedSoFar(run);
+      run.observe("focusPastInterval", { ...past, asked: settled });
+      run.check(
+        "a focus past the interval asks gh for the pull request once more and its activity once more",
+        afterPast !== null &&
+          settled.pullRequestReads === atLaunch.pullRequestReads + 1 &&
+          settled.activityQueries === atLaunch.activityQueries + 1,
+        settled,
+      );
+      checkActivityQueries(run, 2);
+      const changed = await activityShown(run, "4 checks passing");
+      const moved = await movedLine(run, (text) => text.includes("since this review"));
+      run.observe("linesAfter", changed?.rows.map((row) => row.text) ?? null);
+      run.observe("movedLineAfter", moved);
+      run.check(
+        "the lines take the new answers: 4 checks passing on the newest commit, and the moved line says mira pushed 1 commit",
+        rowStarting(changed, "4 checks passing")?.text ===
+          "4 checks passing · on the newest commit" &&
+          moved?.includes("mira pushed 1 commit since this review.") === true,
+        { rows: changed?.rows ?? null, moved },
+      );
+      await run.shot("after");
+
+      // Anonymous: gh turned off in Settings, as the reader would, then the clock moved past the
+      // interval again. Settings reads main's status each time it opens, which is how the window
+      // learns gh is off.
+      await clickMenu(run.app, ["Reviewer", "Settings…"]);
+      await run.page.getByRole("tab", { name: "GitHub" }).click();
+      await run.page.getByRole("switch", { name: "Use gh when it is installed" }).click();
+      await run.page.keyboard.press("Escape");
+      await clickMenu(run.app, ["Reviewer", "Settings…"]);
+      await run.page.getByRole("tab", { name: "GitHub" }).click();
+      const off = await until(async () => {
+        const status = await run.page.evaluate(() => window.reviewer.getGitHubStatus());
+        return status.gh.kind === "off" ? status : null;
+      });
+      await run.page.waitForTimeout(500);
+      await run.page.keyboard.press("Escape");
+      run.observe("githubStatusAfterTurningGhOff", off);
+      // The overview draws the activity only while the window's own status names someone to ask
+      // as (`OverviewScreen`'s `canAskActivity`), so the lines going away is the window agreeing.
+      const quiet = await until(async () => {
+        const lines = await identityLines(run.page);
+        return lines !== null && rowStarting(lines, "Changes requested by") === undefined
+          ? lines
+          : null;
+      });
+      run.observe("linesWithGhOff", quiet?.rows.map((row) => row.text) ?? null);
+      run.check(
+        "with gh off, the window takes the reader as anonymous: the activity lines are gone",
+        off !== null && quiet !== null,
+        { off: off?.gh ?? null, rows: quiet?.rows ?? null },
+      );
+      const beforeAnonymous = askedSoFar(run);
+      const blockedBefore = (await recorded(run.app)).blocked.length;
+      await run.page.clock.setSystemTime(new Date(Date.now() + 2 * offsetMs));
+      const anonymous = await leaveAndReturn(run);
+      await run.page.waitForTimeout(QUIET_MS);
+      const afterAnonymous = askedSoFar(run);
+      const blocked = (await recorded(run.app)).blocked.slice(blockedBefore);
+      run.observe("focusAnonymous", {
+        ...anonymous,
+        asked: afterAnonymous,
+        blockedGitHubRequests: blocked,
+      });
+      run.check(
+        "with gh off and no token, a focus past the interval asks nothing: no gh run and no request to GitHub",
+        off !== null &&
+          JSON.stringify(afterAnonymous) === JSON.stringify(beforeAnonymous) &&
+          blocked.length === 0,
+        { off: off?.gh ?? null, afterAnonymous, blocked },
+      );
+      await run.shot("anonymous");
+      const focuses = [inside, past, anonymous];
+      run.check(
+        "(the driver's condition, not the app's) every focus above was the system's own, not a dispatched event",
+        focuses.every((focus) => focus.how.startsWith("a second window")),
+        focuses,
       );
     },
   },

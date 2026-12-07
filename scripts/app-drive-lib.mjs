@@ -3,11 +3,14 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright";
@@ -249,6 +252,23 @@ export function makeStandIn(dir, table) {
   };
 }
 
+/** The exit code the stand-in gives `argv` with `stdin` when it answers from `table`: run once in
+ * a directory of its own, so the scenario's record of calls holds only what the app asked. */
+export function standInExit(table, argv, stdin) {
+  const dir = mkdtempSync(join(tmpdir(), "rvw-stand-in-exit-"));
+  try {
+    writeFileSync(join(dir, "rvw-stand-in.json"), JSON.stringify(table));
+    const result = spawnSync(process.execPath, [STAND_IN_SCRIPT, ...argv], {
+      input: stdin,
+      env: { ...process.env, GH_CONFIG_DIR: dir, RVW_STAND_IN_HOME: dir },
+      encoding: "utf8",
+    });
+    return result.status;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** A stand-in answer of JSON with GitHub's content type. */
 export function jsonAnswer(body) {
   return {
@@ -287,8 +307,8 @@ export function signedInTable(api) {
 }
 
 /** `GET /repos/acme/widget/pulls/42`, trimmed to what main reads: open, by mira, from `feature`
- * into `main`. */
-export function pullRequestJson({ head, baseSha, title = "Retry the widget fetch" }) {
+ * into `main`, with `body` as its description. */
+export function pullRequestJson({ head, baseSha, title = "Retry the widget fetch", body = "" }) {
   return {
     number: PR.number,
     state: "open",
@@ -298,7 +318,7 @@ export function pullRequestJson({ head, baseSha, title = "Retry the widget fetch
     merged: false,
     merged_at: null,
     closed_at: null,
-    body: "",
+    body,
     additions: 12,
     deletions: 1,
     changed_files: 2,
@@ -333,7 +353,7 @@ export function inboxEndpoint(reviewer) {
 
 /** A constant's template literal in a source file, by name — the scripts cannot import
  * TypeScript, so the fixed forms are read off the files that fix them. */
-function sourceConstant(file, pattern) {
+export function sourceConstant(file, pattern) {
   const text = readFileSync(join(ROOT, file), "utf8");
   const match = pattern.exec(text);
   if (match?.[1] === undefined) {
@@ -350,6 +370,15 @@ function graphqlDocuments() {
     documents.set(match[2], match[1]);
   }
   return documents;
+}
+
+/** One document's text, by its constant's name in `graphql-documents.ts`. */
+export function graphqlDocument(name) {
+  const text = [...graphqlDocuments()].find(([, constant]) => constant === name)?.[0];
+  if (text === undefined) {
+    throw new Error(`graphql-documents.ts no longer has ${name}`);
+  }
+  return text;
 }
 
 const MUTATION_DOCUMENTS = new Set([
