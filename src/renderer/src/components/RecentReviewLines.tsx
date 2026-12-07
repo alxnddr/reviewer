@@ -3,7 +3,7 @@ import { FileWarning, Layers, MessageSquare, PackageCheck } from "lucide-react";
 import type { RecentReview } from "../../../shared/review-ipc";
 import { ReadRing } from "@/components/ReadRing";
 import { VerdictChip } from "@/components/VerdictChip";
-import { pendingDraftsBadge } from "@/lib/pull-request-names";
+import { pendingDraftsBadge, pullRequestNumber } from "@/lib/pull-request-names";
 import { recentRange, recentSubject, recentTitle, showsRange } from "@/lib/recent-reviews";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -67,9 +67,21 @@ export function RecentReviewLines({
                 thing on a line the eye already sweeps left to right, and it is the fact a
                 reader choosing between four waiting reviews is choosing on. */}
             {summary.verdict !== null && <VerdictChip verdict={summary.verdict} />}
-            <span className="min-w-0 shrink-0 truncate font-medium text-text-muted">
-              {recentSubject(summary)}
-            </span>
+            {/* A repository name keeps its width and lets the range after it truncate. A pull
+                request has no range after it, so its repository is what gives way to the
+                badges, and the number after it never does: it is the part that tells two rows
+                of one repository apart. */}
+            {summary.pr === null ? (
+              <span className="shrink-0 font-medium text-text-muted">{summary.repoName}</span>
+            ) : (
+              <span
+                className="flex min-w-0 font-medium text-text-muted"
+                title={recentSubject(summary)}
+              >
+                <span className="min-w-0 truncate">{`${summary.pr.owner}/${summary.pr.repo}`}</span>
+                <span className="shrink-0">&nbsp;{pullRequestNumber(summary.pr)}</span>
+              </span>
+            )}
             {/* Absent when the line above already *is* the range — an untitled review would
                 otherwise print its endpoints twice, once as its name and once as its
                 subtitle. */}
