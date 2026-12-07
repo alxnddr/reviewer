@@ -9,6 +9,8 @@ import { RAIL_GLYPH, RailFoot, RailNote, RailSection } from "@/components/rail";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipHint } from "@/components/ui/tooltip";
+import { OpenPullRequestIconButton } from "@/components/OpenOnGitHub";
+import { reviewRangeLabel } from "@/lib/pull-request-names";
 import { shortRef } from "@/lib/refs";
 import {
   brushBounds,
@@ -75,9 +77,11 @@ function useSelectionLabel(): string {
 
   // A review session names its fixed endpoints, never a repo picker's selection, with
   // a badge for as much of the review as the brush holds — a full brush is the whole
-  // review and says so by saying nothing.
+  // review and says so by saying nothing. A review of a pull request leads with its number
+  // (`#482 · origin/main → 3f2a9c1`): the range alone is two shas for a Review Pull Request…
+  // checkout, and the number is the name the reader knows it by.
   if (reviewOrigin !== null) {
-    const range = refRange(reviewOrigin.base, reviewOrigin.head);
+    const range = reviewRangeLabel(reviewOrigin.pr, reviewOrigin.base, reviewOrigin.head);
     const extent =
       entries !== null && brush !== null
         ? brushExtent(entries, brush)
@@ -158,6 +162,8 @@ export function SelectionRow({ expanded, onToggle, locked }: SelectionRowProps):
       onSelect={onToggle}
       bordered={true}
       icon={<GitCompare aria-hidden="true" className={RAIL_GLYPH} />}
+      // The pull request the bar names, one click away; absent for any other diff.
+      action={<OpenPullRequestIconButton />}
     >
       {/* The hint hangs off the label, not the bar: the bar is a full-width hit target
           that never clips, so only the label knows whether anything was cut off. */}

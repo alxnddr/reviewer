@@ -6,6 +6,8 @@ import {
   diffLineFragment,
   githubDiffPath,
   githubFilesPageUrl,
+  githubFileUrl,
+  githubReferenceUrl,
   githubFilesUrl,
   githubCheckNote,
   githubHeadOf,
@@ -40,6 +42,35 @@ describe("githubFilesUrl", () => {
     expect(diffLineFragment("additions", 40, 45)).toBe("R40-R45");
     expect(diffLineFragment("deletions", 7, 7)).toBe("L7");
     expect(diffLineFragment("deletions", 7, 9)).toBe("L7-L9");
+  });
+});
+
+describe("githubFileUrl", () => {
+  it("opens the Files view at the file, with no line", () => {
+    expect(githubFileUrl(PR, DIGEST)).toBe(
+      `https://github.com/acme/widgets/pull/42/files#diff-${DIGEST}`,
+    );
+  });
+});
+
+describe("githubReferenceUrl", () => {
+  it("sends a bare number to the pull request's own repository, through /issues", () => {
+    expect(githubReferenceUrl(PR, { kind: "issue", repo: null, number: 470 })).toBe(
+      "https://github.com/acme/widgets/issues/470",
+    );
+  });
+
+  it("sends another repository's number there", () => {
+    expect(
+      githubReferenceUrl(PR, { kind: "issue", repo: { owner: "acme", repo: "api" }, number: 3 }),
+    ).toBe("https://github.com/acme/api/issues/3");
+  });
+
+  it("looks a commit up in the pull request's repository, and a login up as a profile", () => {
+    expect(githubReferenceUrl(PR, { kind: "commit", sha: "a1b2c3d" })).toBe(
+      "https://github.com/acme/widgets/commit/a1b2c3d",
+    );
+    expect(githubReferenceUrl(PR, { kind: "user", login: "sam" })).toBe("https://github.com/sam");
   });
 });
 

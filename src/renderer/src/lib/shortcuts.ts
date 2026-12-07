@@ -90,6 +90,22 @@ const SHORTCUTS = {
     label: "Open the focused file in your editor",
     short: "Open in editor",
   },
+  // Only for a review of a pull request; elsewhere both keys do nothing. Beside `E` because ⇧G
+  // takes "focused" the way E does — the focused comment's lines, else the focused file — and
+  // "in the pull request" rather than "at the line", because GitHub's newer Files page may land
+  // on the file rather than the line (`lib/open-on-github.ts`).
+  "pr.openOnGitHub": {
+    group: "reading",
+    keys: ["G"],
+    label: "Open the pull request on GitHub",
+    short: "Open on GitHub",
+  },
+  "file.openOnGitHub": {
+    group: "reading",
+    keys: ["⇧G"],
+    label: "Open the focused file in the pull request on GitHub",
+    short: "Open in the pull request on GitHub",
+  },
   "region.next": { group: "reading", keys: ["F6"], label: "Next pane (⇧F6 back)" },
 
   "comment.next": { group: "comments", keys: ["N"], label: "Next comment" },

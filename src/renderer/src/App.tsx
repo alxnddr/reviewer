@@ -12,6 +12,7 @@ import {
 import { ReviewDropZone } from "@/components/ReviewDropZone";
 import { OverviewScreen } from "@/components/OverviewScreen";
 import { HeadMovedDialog } from "@/components/GitHubPosting";
+import { openActiveOnGitHub } from "@/components/OpenOnGitHub";
 import { PullRequestDialog } from "@/components/PullRequestDialog";
 import { RecentReviews } from "@/components/RecentReviews";
 import { SettingsDialog } from "@/components/SettingsDialog";
@@ -63,8 +64,9 @@ function useOverviewShortcut(): void {
 
 /** j/k step the focused file, n/p walk the comments, Escape ends the walk, r marks the focused
  * file read and ⇧R marks it and moves on to the next unread one, e opens the focused file (or
- * the focused comment's line) in the chosen editor — the review's whole letter vocabulary, all
- * of it acting on the session rather than on whatever is painted.
+ * the focused comment's line) in the chosen editor, g and ⇧G open the pull request and the
+ * focused file in it on GitHub — the review's whole letter vocabulary, all of it acting on the
+ * session rather than on whatever is painted.
  *
  * They live here, beside `o` and F6, rather than in DiffScreen, which is where they used to be
  * and where they were only half true: DiffScreen is unmounted the whole time the tour doc is up,
@@ -106,6 +108,14 @@ function useReviewShortcuts(): void {
           }
           break;
         }
+        // g opens the pull request on GitHub, ⇧G the focused file (or the focused comment's
+        // lines) in it — both nothing on a review that names no pull request. Read at the press
+        // like `e`, and for the same reason. `G` is the shifted key, as `R` is below.
+        case "g":
+        case "G":
+          event.preventDefault();
+          openActiveOnGitHub(event.key === "g" ? "pullRequest" : "focused");
+          break;
         case "j":
         case "k":
           event.preventDefault();
@@ -283,6 +293,16 @@ function useOpenRepoInEditorCommand(): void {
   );
 }
 
+/** File ▸ Open Pull Request on GitHub — the same action as `g`, so the two cannot open different
+ * things. Main enables the item only while the active session names a pull request. */
+function useOpenPullRequestOnGitHubCommand(): void {
+  useEffect(
+    () =>
+      window.reviewer?.onOpenPullRequestOnGitHubCommand(() => openActiveOnGitHub("pullRequest")),
+    [],
+  );
+}
+
 export function App(): ReactElement {
   const activeSessionId = useReviewStore((state) => state.activeSessionId);
   // The start screen is the shell's content either because there is no review to show, or
@@ -324,6 +344,7 @@ export function App(): ReactElement {
   useReviewPullRequestCommand();
   useSidebarCommand();
   useOpenRepoInEditorCommand();
+  useOpenPullRequestOnGitHubCommand();
 
   useEffect(() => {
     const bridge = window.reviewer;

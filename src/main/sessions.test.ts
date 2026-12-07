@@ -88,6 +88,19 @@ describe("createSessionStore", () => {
     expect(reopened.list()).toEqual({ sessions: [mutated], activeSessionId: created.id });
   });
 
+  it("announces every change with the active session, so the menu can follow it", () => {
+    const seen: (string | null)[] = [];
+    const store = createSessionStore({
+      directory: makeStoreDir(),
+      onChange: (snapshot) => seen.push(snapshot.activeSessionId),
+    });
+    const a = store.create(localSource("/repos/a"));
+    const b = store.create(localSource("/repos/b"));
+    store.setActive(a.id);
+    store.delete(a.id);
+    expect(seen).toEqual([a.id, b.id, a.id, null]);
+  });
+
   it("creates an active session from an imported review, carrying its comments and layers", () => {
     const dir = makeStoreDir();
     const store = createSessionStore({ directory: dir });

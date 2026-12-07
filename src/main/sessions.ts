@@ -33,6 +33,9 @@ export type SessionStoreOptions = {
   /** Overrides electron-store's userData default; tests point it at a temp dir. */
   directory?: string;
   writeDebounceMs?: number;
+  /** Told the sessions after every change, so main's own surfaces can follow the active one —
+   * the File menu enables Open Pull Request on GitHub only while it names a pull request. */
+  onChange?: (snapshot: SessionSnapshot) => void;
 };
 
 /** What an open knows about a review that the artifact could not say — see `createFromReview`. */
@@ -271,8 +274,10 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
     unref: true,
   });
 
+  // Every change goes through here, which is what makes it the one place to announce one.
   function schedulePersist(): void {
     writeDebouncer.notify();
+    options.onChange?.({ sessions: state.sessions, activeSessionId: state.activeSessionId });
   }
 
   // A newly opened project/review is what the user is looking at — insertion

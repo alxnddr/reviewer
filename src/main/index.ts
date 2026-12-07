@@ -8,7 +8,7 @@ import { createGitRunner } from "./git/runner";
 import { createGitHubClient } from "./github/client";
 import { netTransport } from "./github/net-transport";
 import { registerIpcHandlers } from "./ipc";
-import { installApplicationMenu } from "./menu";
+import { installApplicationMenu, syncPullRequestMenuItem } from "./menu";
 import { pullRequestDeps } from "./pull-request/handlers";
 import { reviewOpenFromArgv } from "./review/guard";
 import { importReviewSessionFromArg, type ReviewOpenDeps } from "./review/handlers";
@@ -36,7 +36,7 @@ installCrashHandlers(crashLogPath());
 
 if (app.requestSingleInstanceLock()) {
   const gitRunner = createGitRunner();
-  const sessionStore = createSessionStore();
+  const sessionStore = createSessionStore({ onChange: syncPullRequestMenuItem });
   // Beside the sessions store, in userData, for the same reason it is: this is the app's own
   // record of its reader, not the CLI's output — `~/.rvw/reviews` belongs to `rvw emit`, and
   // the app writing progress into it would make two programs owners of one directory.
@@ -153,6 +153,7 @@ if (app.requestSingleInstanceLock()) {
 
     applyPersistedTheme();
     installApplicationMenu();
+    syncPullRequestMenuItem(sessionStore.list());
     // GitHub's API goes through Chromium's network stack (`net.request`, through
     // `main/github/net-transport.ts`), not Node's `fetch`, so it honours the system proxy and
     // trust store — `main/github/client.ts` says why that matters, and `net-transport.ts` why it

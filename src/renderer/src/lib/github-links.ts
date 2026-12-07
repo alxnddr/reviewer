@@ -1,14 +1,18 @@
 import type { CommitSelection, CommitSha } from "../../../shared/git";
 import type { GitHubDiffCheck, GitHubFailure } from "../../../shared/github-ipc";
-import type { PullRequest } from "../../../shared/pull-request";
-import { pullRequestUrl } from "../../../shared/pull-request";
+import type { GitHubReference } from "../../../shared/markdown-autolinks";
+import type { GitHubPullRequest, GitHubRepo, PullRequest } from "../../../shared/pull-request";
+import { GITHUB_HOST, pullRequestUrl } from "../../../shared/pull-request";
 import type { ReviewDiff, ReviewSide } from "../../../shared/review";
 import { filesByAnchorPath, type PatchFile } from "../../../shared/diff/patch";
 import { githubUncheckedReason } from "./github-failure-message";
 import type { ReviewDrift } from "./review-drift";
 
-// Where a comment lands on its pull request, and which diff on this machine may speak for the
-// reviewed commit when its text and its link are built. (How the text's references are written
+// Every github.com address the window builds — the pull request's Files view, a file or a
+// comment's lines in it, and what a reference in the review's prose points at — and which diff on
+// this machine may speak for the reviewed commit when a comment's text and its link are built.
+// No component spells a GitHub URL itself; it asks here (or `shared/pull-request.ts`'s
+// `pullRequestUrl`, the pull request's own page). (How the text's references are written
 // is `shared/postable-comment.ts`'s, so main's poster (`main/github/posting.ts`) builds the identical body.)
 // Everything here is pure string building over values the caller already has; the one async
 // step — hashing a path, which the browser only offers as a promise — is `sha256Hex`, kept
@@ -115,16 +119,53 @@ export function githubFilesPageUrl(pr: PullRequest): string {
   }
 }
 
+/** A span of lines on one side of a file's diff — what a comment covers. */
+export type DiffLines = { side: ReviewSide; startLine: number; endLine: number };
+
 /** A comment's lines in the pull request's Files view. `pathDigest` is the lowercase hex
  * SHA-256 of the path `githubDiffPath` chose. */
-export function githubFilesUrl(
-  pr: PullRequest,
-  pathDigest: string,
-  lines: { side: ReviewSide; startLine: number; endLine: number },
-): string {
+export function githubFilesUrl(pr: PullRequest, pathDigest: string, lines: DiffLines): string {
   switch (pr.host) {
     case "github.com":
       return `${githubFilesPageUrl(pr)}#diff-${pathDigest}${diffLineFragment(lines.side, lines.startLine, lines.endLine)}`;
+  }
+}
+
+/** One file in the pull request's Files view, with no line: the fragment is the file's own
+ * container (`diff-<sha>`), the one part of the anchor the header says was seen on the page. */
+export function githubFileUrl(pr: PullRequest, pathDigest: string): string {
+  switch (pr.host) {
+    case "github.com":
+      return `${githubFilesPageUrl(pr)}#diff-${pathDigest}`;
+  }
+}
+
+/** A repository on github.com, as `https://github.com/<owner>/<repo>`. Every part was validated
+ * as one URL-safe segment by the schema it came through. */
+function githubRepoUrl(repo: GitHubRepo): string {
+  return `https://${GITHUB_HOST}/${repo.owner}/${repo.repo}`;
+}
+
+/** Where a reference in the review's prose points (`shared/markdown-autolinks.ts`). A bare `#n`
+ * is in the pull request's own repository, and goes to `/issues/<n>`, which GitHub redirects to
+ * the pull request when the number is one — the one address that is right for both. A commit is
+ * looked up in the pull request's repository too: a sha the reader's agent quoted is almost
+ * always on the branch under review or its base. */
+export function githubReferenceUrl(pr: PullRequest, reference: GitHubReference): string {
+  switch (pr.host) {
+    case "github.com":
+      return githubReferenceOnGitHub(pr, reference);
+  }
+}
+
+function githubReferenceOnGitHub(pr: GitHubPullRequest, reference: GitHubReference): string {
+  switch (reference.kind) {
+    case "issue":
+      return `${githubRepoUrl(reference.repo ?? pr)}/issues/${reference.number}`;
+    case "commit":
+      return `${githubRepoUrl(pr)}/commit/${reference.sha}`;
+    case "user":
+      return `https://${GITHUB_HOST}/${reference.login}`;
   }
 }
 

@@ -109,6 +109,10 @@ export const IpcEvent = {
   // repository" is the renderer's own state, and the renderer answers by naming the session
   // on `editor:open` — main never takes a directory off the wire.
   menuOpenRepoInEditor: "menu:open-repo-in-editor",
+  // File ▸ Open Pull Request on GitHub. Payload-free: the renderer opens the active review's
+  // pull request through `window.open`, the https-only door every link takes, so main never
+  // takes a URL off the wire for it.
+  menuOpenPullRequestOnGitHub: "menu:open-pull-request-on-github",
   // Export commands: like the open commands they carry no data — the
   // renderer owns the serialize→save flow the same way it owns the open flow.
   menuExportReviewJson: "menu:export-review-json",
@@ -310,6 +314,8 @@ export type ReviewerBridge = {
   onToggleSidebarCommand: (listener: () => void) => () => void;
   /** Subscribes to the File ▸ Open Repository in Editor command; returns unsubscribe. */
   onOpenRepoInEditorCommand: (listener: () => void) => () => void;
+  /** Subscribes to the File ▸ Open Pull Request on GitHub command; returns unsubscribe. */
+  onOpenPullRequestOnGitHubCommand: (listener: () => void) => () => void;
   /** Subscribes to the File → Export Review (.reviewer.json) command; unsubscribe. */
   onExportReviewJsonCommand: (listener: () => void) => () => void;
   /** Subscribes to the File → Export Review as Markdown command; unsubscribe. */

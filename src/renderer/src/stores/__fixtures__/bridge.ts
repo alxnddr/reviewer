@@ -158,6 +158,7 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     onOpenSettingsCommand: vi.fn().mockReturnValue(() => {}),
     onToggleSidebarCommand: vi.fn().mockReturnValue(() => {}),
     onOpenRepoInEditorCommand: vi.fn().mockReturnValue(() => {}),
+    onOpenPullRequestOnGitHubCommand: vi.fn().mockReturnValue(() => {}),
     onExportReviewJsonCommand: vi.fn().mockReturnValue(() => {}),
     onExportReviewMarkdownCommand: vi.fn().mockReturnValue(() => {}),
     onCopyCommentPromptCommand: vi.fn().mockReturnValue(() => {}),
