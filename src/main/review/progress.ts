@@ -51,6 +51,20 @@ export function progressFileName(artifactPath: string): string {
   return `${createHash("sha256").update(artifactPath).digest("hex").slice(0, 32)}.json`;
 }
 
+/** What the recents list reads off one record: the read tally, and how many comments the posting
+ * record holds as pending drafts on GitHub — reader state the artifact cannot know, read in the
+ * one pass that already opens every record. */
+export type ProgressListing = { tally: ReviewProgressSummary; pendingDrafts: number };
+
+/** How many posted comments are still drafts in the reader's pending review — visible to nobody
+ * but them until they submit it on GitHub. Zero for no record, or a record this build cannot
+ * read: a row cannot vouch for drafts it cannot see, and "0" draws nothing. */
+export function pendingDraftCount(record: GitHubPostRecord | null): number {
+  return record === null
+    ? 0
+    : Object.values(record.comments).filter((entry) => entry.state === "pending").length;
+}
+
 export type ProgressStore = {
   /** An artifact's recorded progress, or `NO_PROGRESS` for one that has none — which is
    * every artifact until its reader marks a first file. */
@@ -59,9 +73,9 @@ export type ProgressStore = {
    * logged and swallowed, exactly like the session store's, because a reader mid-review must
    * never see an error about bookkeeping. */
   write: (artifactPath: string, progress: ReadProgress) => Promise<void>;
-  /** Ratios for a list of artifacts, for the picker rows. Absent from the map means no
-   * record; the caller renders nothing rather than an empty ring. */
-  summaries: (artifactPaths: readonly string[]) => Promise<Map<string, ReviewProgressSummary>>;
+  /** Ratios and pending drafts for a list of artifacts, for the picker rows. Absent from the map
+   * means no record; the caller renders nothing rather than an empty ring. */
+  summaries: (artifactPaths: readonly string[]) => Promise<Map<string, ProgressListing>>;
   /** What was posted from this review to its pull request (Layer C): `record` null for none yet,
    * or `ok: false` for a record on disk this build cannot read — the whole file, or just its
    * `github` value. Unlike the read marks, "unreadable" is not folded into "nothing": a poster
@@ -313,12 +327,17 @@ export function createProgressStore(dir: string): ProgressStore {
 
     summaries: async (artifactPaths) => {
       const entries = await Promise.all(
-        artifactPaths.map(
-          async (path): Promise<[string, ReviewProgressSummary]> => [
+        artifactPaths.map(async (path): Promise<[string, ProgressListing]> => {
+          // One read for both halves: the marks and the posting record share the file.
+          const record = await readFileRecord(progressFileName(path));
+          return [
             path,
-            progressSummary(await readRecord(path)),
-          ],
-        ),
+            {
+              tally: progressSummary(record ?? NO_PROGRESS),
+              pendingDrafts: pendingDraftCount(record?.github ?? null),
+            },
+          ];
+        }),
       );
       return new Map(entries);
     },

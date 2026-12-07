@@ -48,6 +48,10 @@ if (app.requestSingleInstanceLock()) {
     store: sessionStore,
     progress: progressStore,
     relocations: storeRelocations(),
+    // Review Pull Request…'s worktrees live beside the progress records, in userData, for the
+    // same reason: `~/.rvw` is the CLI's (`main/pull-request/worktrees.ts` has the layout). The
+    // open path reads it too, to know the pull request of a review written in one.
+    worktreesDir: join(app.getPath("userData"), "worktrees"),
   };
 
   // Restored reviews are re-decided against what this machine has now — frozen last night, live
@@ -149,9 +153,6 @@ if (app.requestSingleInstanceLock()) {
 
     applyPersistedTheme();
     installApplicationMenu();
-    // Review Pull Request…'s worktrees live beside the progress records, in userData, for the
-    // same reason: `~/.rvw` is the CLI's (`main/pull-request/worktrees.ts` has the layout).
-    //
     // GitHub's API goes through Chromium's network stack (`net.request`, through
     // `main/github/net-transport.ts`), not Node's `fetch`, so it honours the system proxy and
     // trust store — `main/github/client.ts` says why that matters, and `net-transport.ts` why it
@@ -159,7 +160,7 @@ if (app.requestSingleInstanceLock()) {
     registerIpcHandlers(
       reviewDeps,
       sessionsRepinned,
-      pullRequestDeps(reviewDeps, join(app.getPath("userData"), "worktrees")),
+      pullRequestDeps(reviewDeps),
       createGitHubClient({
         transport: netTransport((options) => net.request(options)),
         userAgent: `Reviewer/${app.getVersion()}`,

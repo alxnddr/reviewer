@@ -590,15 +590,25 @@ export type ReviewOrigin = z.infer<typeof ReviewOrigin>;
 
 /** The origin an imported review pins onto its session — the fields the round-trip
  * export needs that the `reviewDiff` render pin cannot retain (a frozen pin drops
- * the refs; a cleared pin drops everything). */
-export function reviewOriginFor(review: ImportedReview): ReviewOrigin {
+ * the refs; a cleared pin drops everything).
+ *
+ * `worktreePullRequest` is the pull request main read off the review's repository path when that
+ * path is one of Review Pull Request…'s worktrees (`main/pull-request/worktrees.ts`), or null. The
+ * artifact's own `pr` wins over it: the agent named what it reviewed. Otherwise the worktree's is
+ * as good as authored, because the app made that directory for exactly one pull request — so the
+ * session names and links it, and an export writes it down, though nothing rewrites the artifact
+ * on disk. Passed in rather than looked up here, which keeps this function pure. */
+export function reviewOriginFor(
+  review: ImportedReview,
+  worktreePullRequest: PullRequest | null,
+): ReviewOrigin {
   return {
     repo: review.repo,
     base: review.base,
     head: review.head,
     patch: review.patch,
     reviewedHead: review.reviewedHead,
-    pr: review.pr,
+    pr: review.pr ?? worktreePullRequest,
   };
 }
 

@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { GitFailure, ReviewRef } from "./git";
+import { PullRequest } from "./pull-request";
 import { ReviewVerdict } from "./review";
 import { ReviewProgressSummary } from "./review-progress";
 import { SessionId } from "./session";
@@ -175,6 +176,16 @@ export const RecentReviewSummary = z.object({
    * is the question they are choosing on. Read off the same `overview` the title comes
    * from, so a row costs no extra parse. */
   verdict: ReviewVerdict.nullable(),
+  /** The pull request the review is of: the artifact's own `pr`, else the one its repository is
+   * a Review Pull Request… worktree of (`main/pull-request/worktrees.ts`) — the same reading an
+   * open makes, so the row names the pull request the tab it opens will name. Null for a review
+   * of anything else. */
+  pr: PullRequest.nullable().default(null),
+  /** How many of the review's comments sit as drafts in the reader's pending review on GitHub,
+   * from the posting record in the app's own progress file — 0 when there is none. The one fact
+   * on a row that is a debt rather than a description: drafts are invisible to the author until
+   * the reader submits them on GitHub. */
+  pending: z.number().int().nonnegative().default(0),
 });
 export type RecentReviewSummary = z.infer<typeof RecentReviewSummary>;
 

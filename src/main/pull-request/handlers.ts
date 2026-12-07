@@ -46,9 +46,11 @@ import { listPullRequestWorktrees, repositoryOf, worktreeLocation } from "./work
 // dialog shows it still running when reopened (`stores/pull-request.ts`), with Cancel there.
 
 /** The dependencies the flow runs on, built from the app's own stores. `worktreesRoot` is the
- * directory `worktrees.ts` lays worktrees out in; created on first use and resolved, because git
- * reports every worktree path with symlinks resolved and the flow compares against those. */
-export function pullRequestDeps(reviewDeps: ReviewOpenDeps, worktreesDir: string): PullRequestDeps {
+ * directory `worktrees.ts` lays worktrees out in (`reviewDeps.worktreesDir`); created on first use
+ * and resolved, because git reports every worktree path with symlinks resolved and the flow
+ * compares against those. */
+export function pullRequestDeps(reviewDeps: ReviewOpenDeps): PullRequestDeps {
+  const worktreesDir = reviewDeps.worktreesDir;
   let root: Promise<string> | null = null;
   return {
     runner: reviewDeps.runner,
@@ -56,7 +58,7 @@ export function pullRequestDeps(reviewDeps: ReviewOpenDeps, worktreesDir: string
     // repositories of reviews `rvw emit` has written. The recents read is the one the picker
     // already does on every opening, so a locate costs no more than opening that list.
     knownRepoPaths: async () => {
-      const recent = await listRecentReviews(reviewDeps.progress);
+      const recent = await listRecentReviews(reviewDeps);
       return [
         ...reviewDeps.store.list().sessions.map((session) => session.source.repo.path),
         ...reviewDeps.relocations.locals(),

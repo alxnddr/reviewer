@@ -15,6 +15,7 @@ import type {
 import { repinSession, type Session } from "../../shared/session";
 import type { GitRunner } from "../git/runner";
 import { registerIpcHandler } from "../ipc-registry";
+import { worktreePullRequest } from "../pull-request/worktrees";
 import type { SessionStore } from "../sessions";
 import { importReviewFromPath, type ReviewOpenRequest } from "./guard";
 import type { ProgressStore } from "./progress";
@@ -38,6 +39,9 @@ export type ReviewOpenDeps = {
   store: SessionStore;
   progress: ProgressStore;
   relocations: RepoRelocations;
+  /** Where Review Pull Request… makes its worktrees (`pull-request/worktrees.ts`), unresolved:
+   * a review written in one of them is of that worktree's pull request, named or not. */
+  worktreesDir: string;
 };
 
 /** Identity `importReview` stamps onto each comment: main supplies the real UUID
@@ -114,6 +118,10 @@ async function importSession(
       progress: await deps.progress.read(result.path),
       repo: pin.repo,
       reviewDiff: pin.reviewDiff,
+      // Asked only when the artifact names none: an authored `pr` is the agent's word and wins.
+      // Asked of the path the artifact names, which is where `rvw emit` ran.
+      worktreePullRequest:
+        review.pr === null ? await worktreePullRequest(deps.worktreesDir, review.repo.path) : null,
     }),
   };
 }
@@ -257,7 +265,7 @@ export function registerReviewIpcHandlers(deps: ReviewOpenDeps): void {
 
   registerIpcHandler(IpcChannel.reviewLocateRepo, (request) => locateReviewRepo(deps, request));
 
-  registerIpcHandler(IpcChannel.reviewsRecent, () => listRecentReviews(deps.progress));
+  registerIpcHandler(IpcChannel.reviewsRecent, () => listRecentReviews(deps));
 }
 
 /** CLI / `open-file` delivery: guard + create the session in main, returning it

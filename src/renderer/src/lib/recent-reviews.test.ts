@@ -28,6 +28,8 @@ function review(overrides: Partial<RecentReview> = {}): RecentReview {
       layers: 2,
       portable: false,
       verdict: null,
+      pr: null,
+      pending: 0,
     },
     progress: null,
     ...overrides,

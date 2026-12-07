@@ -157,7 +157,7 @@ function spyStore(initial: readonly Session[] = []): {
       overview: review.overview,
       reviewDiff: opened.reviewDiff,
       reviewSubrange: null,
-      reviewOrigin: reviewOriginFor(review),
+      reviewOrigin: reviewOriginFor(review, opened.worktreePullRequest),
       reviewPath: opened.path,
       ...opened.progress,
     };
@@ -218,6 +218,7 @@ function depsFor(store: SessionStore, overrides: Partial<ReviewOpenDeps> = {}): 
     store,
     progress: emptyProgress(),
     relocations: memoryRelocations(),
+    worktreesDir: join(root, "worktrees"),
     ...overrides,
   };
 }
@@ -423,6 +424,49 @@ describe("a review that carries its own diff", () => {
     await openReviewFromPath(depsFor(store), open(path));
 
     expect(createFromReview.mock.calls[0]?.[1].reviewDiff).toEqual({ kind: "frozenPatch", patch });
+  });
+});
+
+describe("a review written in a Review Pull Request… worktree", () => {
+  const WORKTREE_PR = { host: "github.com", owner: "acme", repo: "widget", number: 12 } as const;
+  const NAMED_PR = { host: "github.com", owner: "acme", repo: "widget", number: 99 } as const;
+  /** The real worktrees directory, and a link to it standing in for a configured path that goes
+   * through a symlink — git records the real one, so the two must still be matched. */
+  let worktrees: string;
+  let linked: string;
+  let checkout: string;
+
+  beforeAll(() => {
+    worktrees = join(root, "pr-worktrees");
+    checkout = join(worktrees, "acme", "widget-12");
+    mkdirSync(join(worktrees, "acme"), { recursive: true });
+    git(root, "clone", "-q", repo, checkout);
+    linked = join(root, "pr-worktrees-link");
+    symlinkSync(worktrees, linked);
+  });
+
+  async function originOf(artifact: string, worktreesDir: string): Promise<unknown> {
+    const { store, createFromReview } = spyStore();
+    const path = writeReview("pr.reviewer.json", artifact);
+    await openReviewFromPath(depsFor(store, { worktreesDir }), open(path));
+    return createFromReview.mock.results[0]?.value.reviewOrigin.pr;
+  }
+
+  it("knows the worktree's pull request when the artifact names none", async () => {
+    expect(await originOf(artifactFor(checkout), worktrees)).toEqual(WORKTREE_PR);
+  });
+
+  it("matches through a worktrees directory reached by a symlink", async () => {
+    expect(await originOf(artifactFor(checkout), linked)).toEqual(WORKTREE_PR);
+  });
+
+  it("keeps the pull request the artifact names over the worktree's", async () => {
+    expect(await originOf(artifactFor(checkout, { pr: NAMED_PR }), worktrees)).toEqual(NAMED_PR);
+  });
+
+  it("infers nothing for a checkout outside the worktrees directory, or with no directory yet", async () => {
+    expect(await originOf(artifactFor(repo), worktrees)).toBeNull();
+    expect(await originOf(artifactFor(checkout), join(root, "never-made"))).toBeNull();
   });
 });
 
@@ -779,6 +823,7 @@ describe("repinReviewSessions", () => {
       progress: NO_PROGRESS,
       repo: { path: repo, name: basename(repo) },
       reviewDiff: { kind: "frozenPatch", patch },
+      worktreePullRequest: null,
     });
 
     await repinReviewSessions({ runner, store, relocations: memoryRelocations() });
@@ -795,6 +840,7 @@ describe("repinReviewSessions", () => {
       progress: NO_PROGRESS,
       repo: { path: BOX_REPO, name: "app" },
       reviewDiff: { kind: "frozenPatch", patch },
+      worktreePullRequest: null,
     });
 
     await repinReviewSessions({
@@ -816,6 +862,7 @@ describe("repinReviewSessions", () => {
       progress: NO_PROGRESS,
       repo: { path: repo, name: basename(repo) },
       reviewDiff: { kind: "refs", base, head: MISSING_SHA },
+      worktreePullRequest: null,
     });
     store.update({
       ...created,
@@ -836,6 +883,7 @@ describe("repinReviewSessions", () => {
       progress: NO_PROGRESS,
       repo: { path: BOX_REPO, name: "app" },
       reviewDiff: { kind: "refs", base, head },
+      worktreePullRequest: null,
     });
 
     await repinReviewSessions({ runner, store, relocations: memoryRelocations() });

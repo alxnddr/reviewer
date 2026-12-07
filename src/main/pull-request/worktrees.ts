@@ -106,6 +106,24 @@ export async function pathExists(path: string): Promise<boolean> {
   }
 }
 
+/** The pull request a review's repository path is one of this app's worktrees of, or null when
+ * it is not one. This is how a review an agent wrote in a Review Pull Request… worktree knows its
+ * pull request without `rvw emit --pr`: the path was made by `worktreeLocation` for exactly one
+ * pull request, so reading it back is as good as the agent naming it.
+ *
+ * `dir` is the worktrees directory as configured, unresolved. Both sides are compared with their
+ * symlinks resolved, because git (and so `rvw emit`) records a checkout's real path while the
+ * configured directory may go through a link. A directory that does not exist yet holds no
+ * worktree, so it answers null without creating anything; a path that does not resolve (a review
+ * read on another machine) is compared as written. */
+export async function worktreePullRequest(dir: string, path: string): Promise<PullRequest | null> {
+  const root = await realPath(dir);
+  if (root === null) {
+    return null;
+  }
+  return pullRequestOfWorktree(root, (await realPath(path)) ?? path);
+}
+
 /** `path` with every symlink resolved, or null when it does not resolve. */
 export async function realPath(path: string): Promise<string | null> {
   try {

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitHubPostRecord } from "../../shared/github-posting";
 import { NO_PROGRESS, type ReadProgress } from "../../shared/review-progress";
-import { createProgressStore, progressFileName } from "./progress";
+import { createProgressStore, pendingDraftCount, progressFileName } from "./progress";
 
 // The artifact-scoped progress store, against real directories — which is where all of its
 // interesting behaviour lives. The store's whole promise is that a record it cannot
@@ -196,10 +196,10 @@ describe("createProgressStore", () => {
     const summaries = await store.summaries([REVIEW, OTHER]);
     // `read` is counted from the marks rather than stored beside them, so the ratio and the
     // marks can never disagree; only the denominator is remembered.
-    expect(summaries.get(REVIEW)).toEqual({ read: 2, total: 7 });
+    expect(summaries.get(REVIEW)).toEqual({ tally: { read: 2, total: 7 }, pendingDrafts: 0 });
     // A review with no record still gets an entry — an empty one, which the caller reads as
     // "not started" and renders as nothing.
-    expect(summaries.get(OTHER)).toEqual({ read: 0, total: 0 });
+    expect(summaries.get(OTHER)).toEqual({ tally: { read: 0, total: 0 }, pendingDrafts: 0 });
   });
 
   it("prunes records whose review is gone, and keeps the ones whose review is not", async () => {
@@ -331,6 +331,27 @@ describe("the posted record (Layer C)", () => {
       },
     },
   };
+
+  it("counts the drafts still pending on GitHub for the recents row, not the submitted ones", async () => {
+    const store = createProgressStore(makeDir());
+    const entry = POSTED.comments["9d534093"];
+    if (entry === undefined) {
+      throw new Error("the fixture names one comment");
+    }
+    const mixed: GitHubPostRecord = {
+      ...POSTED,
+      comments: {
+        "00000001": entry,
+        "00000002": entry,
+        "00000003": { ...entry, state: "submitted" },
+      },
+    };
+    expect(pendingDraftCount(mixed)).toBe(2);
+    expect(pendingDraftCount(null)).toBe(0);
+
+    await store.writePosted(REVIEW, mixed);
+    expect((await store.summaries([REVIEW])).get(REVIEW)?.pendingDrafts).toBe(2);
+  });
 
   it("keeps the marks when the poster writes, and the posted record when the session mirrors", async () => {
     const dir = makeDir();

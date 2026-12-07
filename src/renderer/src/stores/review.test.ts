@@ -3323,7 +3323,7 @@ describe("exit gate", () => {
         diff: { phase: "loaded", loadId: 1, files: [] },
         comments: review.comments,
         layers: review.layers,
-        reviewOrigin: reviewOriginFor(review),
+        reviewOrigin: reviewOriginFor(review, null),
       },
     );
     store.setState({
@@ -3418,7 +3418,7 @@ describe("exit gate", () => {
         storedSession(ID_A, "/repo", {
           comments: review.comments,
           layers: review.layers,
-          reviewOrigin: reviewOriginFor(review),
+          reviewOrigin: reviewOriginFor(review, null),
           reviewDiff: { kind: "refs", base: "main", head: SHA_A },
         }),
       ],
@@ -3461,7 +3461,7 @@ describe("exit gate", () => {
         storedSession(ID_A, "/repo", {
           comments: review.comments,
           layers: review.layers,
-          reviewOrigin: reviewOriginFor(review),
+          reviewOrigin: reviewOriginFor(review, null),
           reviewDiff: { kind: "frozenPatch", patch: FROZEN_PATCH },
         }),
       ],

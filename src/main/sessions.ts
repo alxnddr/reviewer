@@ -13,6 +13,7 @@ import {
   reviewOriginFor,
   type ImportedReview,
 } from "../shared/review";
+import type { PullRequest } from "../shared/pull-request";
 import { NO_PROGRESS, ReadProgress } from "../shared/review-progress";
 import {
   Session,
@@ -34,6 +35,17 @@ export type SessionStoreOptions = {
   writeDebounceMs?: number;
 };
 
+/** What an open knows about a review that the artifact could not say — see `createFromReview`. */
+export type OpenedReview = {
+  path: string;
+  progress: ReadProgress;
+  repo: RepoInfo;
+  reviewDiff: ReviewDiff;
+  /** The pull request the artifact's repository is a Review Pull Request… worktree of, or null
+   * when it is not one (or the artifact names its own, which wins and is not looked for). */
+  worktreePullRequest: PullRequest | null;
+};
+
 export type SessionStore = {
   list: () => SessionSnapshot;
   create: (source: SessionSource) => Session;
@@ -44,11 +56,9 @@ export type SessionStore = {
    * session's identity for both tab dedupe and progress; whatever progress was already
    * recorded against that path, so a review whose tab was closed reopens where it stopped; and
    * where the review sits on this machine — the repo the session reads and the diff it pins,
-   * which the open path decided from what is here (`pinReview`), not from the artifact's shape. */
-  createFromReview: (
-    review: ImportedReview,
-    opened: { path: string; progress: ReadProgress; repo: RepoInfo; reviewDiff: ReviewDiff },
-  ) => Session;
+   * which the open path decided from what is here (`pinReview`), not from the artifact's shape;
+   * and the pull request its checkout was made for, when the agent did not name one. */
+  createFromReview: (review: ImportedReview, opened: OpenedReview) => Session;
   /** The live session opened from `path`, if there is one. The dedupe lookup: one tab per
    * artifact, so two tabs can never fight over one review's progress record. */
   findByReviewPath: (path: string) => Session | null;
@@ -291,7 +301,7 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
             layers: review.layers,
             overview: review.overview,
             reviewDiff: opened.reviewDiff,
-            reviewOrigin: reviewOriginFor(review),
+            reviewOrigin: reviewOriginFor(review, opened.worktreePullRequest),
             reviewPath: opened.path,
             progress: opened.progress,
           },

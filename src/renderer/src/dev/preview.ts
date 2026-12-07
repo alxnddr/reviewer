@@ -424,6 +424,8 @@ function fixtureRecents(): RecentReview[] {
         // Most rows carry one and some do not, which is the mix the list has to read well
         // in: a chip column that is only sometimes filled is the thing to look at.
         verdict,
+        pr: null,
+        pending: 0,
       },
       progress,
     }),
@@ -457,6 +459,8 @@ function seedRecents(reviews: RecentReview[], extra = 0): void {
         layers: 1,
         portable: false,
         verdict: null,
+        pr: null,
+        pending: 0,
       },
       progress: null,
     })),

@@ -671,7 +671,19 @@ describe("the pull request a review is of", () => {
     expect(result.review.pr).toEqual(PR);
     // The origin is what the session keeps of the artifact, and the card's GitHub link and
     // the export both read the pull request from there.
-    expect(reviewOriginFor(result.review).pr).toEqual(PR);
+    expect(reviewOriginFor(result.review, null).pr).toEqual(PR);
+  });
+
+  it("takes the worktree's pull request only when the artifact names none", () => {
+    const WORKTREE_PR = { host: "github.com", owner: "acme", repo: "widgets", number: 7 } as const;
+    const named = importReview(JSON.stringify(validArtifact({ pr: PR })), fixedStamp());
+    const unnamed = importReview(JSON.stringify(validArtifact()), fixedStamp());
+    if (!named.ok || !unnamed.ok) {
+      throw new Error("the fixture artifacts must import");
+    }
+    expect(reviewOriginFor(named.review, WORKTREE_PR).pr).toEqual(PR);
+    expect(reviewOriginFor(unnamed.review, WORKTREE_PR).pr).toEqual(WORKTREE_PR);
+    expect(reviewOriginFor(unnamed.review, null).pr).toBeNull();
   });
 
   it("models an artifact that names none as null, never undefined", () => {

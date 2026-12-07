@@ -117,6 +117,7 @@ describe("createSessionStore", () => {
       progress: NO_PROGRESS,
       repo: { path: "/work/app", name: "app" },
       reviewDiff: { kind: "refs", base: "main", head: "a".repeat(40) },
+      worktreePullRequest: null,
     });
     store.flush();
 
@@ -155,6 +156,7 @@ describe("createSessionStore", () => {
       progress: NO_PROGRESS,
       repo: review.repo,
       reviewDiff: { kind: "frozenPatch", patch: "diff --git a/src/a.ts b/src/a.ts\n" },
+      worktreePullRequest: null,
     });
     store.flush();
 
