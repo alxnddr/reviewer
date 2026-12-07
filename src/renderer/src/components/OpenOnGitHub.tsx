@@ -97,6 +97,33 @@ export function OpenPullRequestIconButton(): ReactElement | null {
   );
 }
 
+/** One named pull request as an icon, for a surface that lists pull requests rather than
+ * reading one — the Review Pull Request… dialog's heading and rows. The row's own click keeps
+ * doing what it did; this sits beside it, never inside it, since a button in a button is no
+ * button at all to a screen reader. */
+export function OpenNamedPullRequestButton({
+  pr,
+  className,
+}: {
+  pr: PullRequest;
+  className?: string;
+}): ReactElement {
+  const hint = openPullRequestHint(pr);
+  return (
+    <TooltipHint content={hint} side="top" align="end">
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={hint}
+        className={className ?? "shrink-0 text-text-muted"}
+        onClick={() => openPullRequestOnGitHub(pr)}
+      >
+        <ExternalLink />
+      </Button>
+    </TooltipHint>
+  );
+}
+
 const FILE_HINT = "Open this file in the pull request on GitHub";
 
 /** On a file's header band, beside the editor's control: the file in the pull request's Files

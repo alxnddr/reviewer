@@ -1,6 +1,14 @@
 import { useEffect, useState, type FormEvent, type ReactElement, type ReactNode } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { Check, Copy, FolderGit2, GitPullRequest, LoaderCircle, RefreshCw } from "lucide-react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  FolderGit2,
+  GitPullRequest,
+  LoaderCircle,
+  RefreshCw,
+} from "lucide-react";
 import type {
   GitHubFailure,
   GitHubInboxItem,
@@ -17,9 +25,11 @@ import { githubLogin } from "../../../shared/settings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { OpenNamedPullRequestButton } from "@/components/OpenOnGitHub";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { githubUncheckedReason, inboxFailureMessage } from "@/lib/github-failure-message";
+import { openPullRequestOnGitHub } from "@/lib/open-on-github";
 import {
   pullRequestFailureMessage,
   pullRequestInputMessage,
@@ -62,6 +72,11 @@ import { useSettingsStore } from "@/stores/settings";
 //
 // Sections read the store (`stores/pull-request.ts`), the rail's rule (`ReviewRail.tsx`): each
 // is mounted once and names its own state; a worktree row is drawn per item and takes props.
+//
+// **Every pull request named here opens on GitHub** — the checkout's heading, an inbox row, a
+// worktree row, the worktree just made — through an icon beside the name. Beside, never instead:
+// an inbox row's click still looks the pull request up, and the icon is its own button next to
+// the row's, not one nested in it.
 
 export function PullRequestDialog(): ReactElement {
   const open = usePullRequestStore((state) => state.open);
@@ -180,7 +195,10 @@ function CheckoutSection(): ReactElement | null {
 
   return (
     <section className="flex flex-col gap-2">
-      <SectionTitle>Checkout of {pullRequestLabel(target)}</SectionTitle>
+      <div className="flex items-center gap-1">
+        <SectionTitle>Checkout of {pullRequestLabel(target)}</SectionTitle>
+        <OpenNamedPullRequestButton pr={target} />
+      </div>
       {info.phase === "loaded" && <PullRequestSummary info={info.info} />}
       {checkout.kind === "none" && busy === "locating" && (
         <p className="text-sm text-text-muted">Looking among the repositories Reviewer knows…</p>
@@ -342,6 +360,10 @@ function PrepareSection(): ReactElement | null {
             <Button variant="outline" size="sm" onClick={() => copy(prepared.prompt)}>
               {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
               {copied ? "Copied" : "Copy prompt"}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => openPullRequestOnGitHub(target)}>
+              <ExternalLink aria-hidden="true" />
+              Open on GitHub
             </Button>
             {onClipboard && (
               <span className="text-xs text-text-muted">
@@ -557,7 +579,8 @@ function InboxSection(): ReactElement {
 }
 
 /** One pull request waiting on the reader: where it is, what it is called, who opened it and
- * when it last moved. The whole row is the button. */
+ * when it last moved. The row is the button that looks it up; the icon after it opens it on
+ * GitHub. */
 function InboxRow({
   item,
   now,
@@ -570,12 +593,12 @@ function InboxRow({
   onPick: () => void;
 }): ReactElement {
   return (
-    <li>
+    <li className="flex items-center gap-1">
       <button
         type="button"
         disabled={disabled}
         onClick={onPick}
-        className="flex w-full items-baseline gap-3 rounded-md px-2 py-1.5 text-left hover:bg-foreground/5 focus-visible:bg-foreground/5 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
+        className="flex min-w-0 flex-1 items-baseline gap-3 rounded-md px-2 py-1.5 text-left hover:bg-foreground/5 focus-visible:bg-foreground/5 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-foreground">{item.title}</span>
@@ -592,6 +615,7 @@ function InboxRow({
           {shortAge(item.updatedAt, now)}
         </span>
       </button>
+      <OpenNamedPullRequestButton pr={item.pullRequest} />
     </li>
   );
 }
@@ -693,6 +717,7 @@ function WorktreeRow({
           </p>
           {state !== null && <p className="text-xs text-text-faint">{state}</p>}
         </div>
+        <OpenNamedPullRequestButton pr={row.pullRequest} />
         {removable && !confirming && (
           <Button
             variant="ghost"
