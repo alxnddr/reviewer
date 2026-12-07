@@ -6,7 +6,8 @@ import type { GitHubTransport } from "./client";
 // API version 2026-03-10 (2026-10-03: `GET /search/issues` and `GET /repos/<o>/<r>/pulls/<n>`,
 // both unauthenticated), keeping every field `rest.ts` reads and a few it does not, so the
 // lenient raw schemas are exercised against extra keys as well. The rate-limit headers are the
-// ones those answers carried.
+// ones those answers carried. The GraphQL answers of the last section are the exception: built
+// from GitHub's published schema, not from a live answer (that section says so).
 
 export const SHA_HEAD = "7044a8a032e85b6ab611033b2ac8af7ce85805b2";
 export const SHA_OTHER = "1".repeat(40);
@@ -175,4 +176,189 @@ export function fakeTransport(
     return await respond(new URL(url), init);
   });
   return { transport, calls };
+}
+
+// --- what is happening on a pull request (`activity.ts`) -------------------------------------
+//
+// Built from GitHub's published GraphQL schema (`schema.docs.graphql`, 2026-12-07) — its field
+// names, enums and nullability — and NOT cut from a live answer: none was available when these
+// were written. Every field `PULL_REQUEST_ACTIVITY` asks is present, with the aliases it asks
+// them under (`kind` for `__typename`).
+
+/** The head commit's sha in the activity fixtures. */
+export const SHA_ACTIVITY_HEAD = "4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345";
+/** An earlier commit of the same pull request. */
+export const SHA_ACTIVITY_EARLIER = "9a8b7c6d5e4f30211f2e3d4c5b6a798812345678";
+
+/** A check run, as a `StatusCheckRollupContext` node. */
+export function checkRunNode(
+  name: string,
+  status: string,
+  conclusion: string | null,
+  id = 1,
+): Record<string, unknown> {
+  return {
+    kind: "CheckRun",
+    name,
+    status,
+    conclusion,
+    url: `https://github.com/acme/widget/runs/${id}`,
+  };
+}
+
+/** A commit status, as a `StatusCheckRollupContext` node. */
+export function statusContextNode(context: string, state: string): Record<string, unknown> {
+  return { kind: "StatusContext", context, state };
+}
+
+/** One review thread: a single line on the new side, written at the earlier commit, unresolved. */
+export function threadNode(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    isResolved: false,
+    isOutdated: false,
+    path: "src/queue.ts",
+    diffSide: "RIGHT",
+    line: 42,
+    startLine: null,
+    originalLine: 40,
+    originalStartLine: null,
+    comments: {
+      nodes: [
+        {
+          url: "https://github.com/acme/widget/pull/482#discussion_r1001",
+          author: { kind: "User", login: "lee" },
+          originalCommit: { oid: SHA_ACTIVITY_EARLIER },
+        },
+      ],
+    },
+    ...overrides,
+  };
+}
+
+/** A review, as a `PullRequestReview` node. */
+export function reviewNode(
+  login: string | null,
+  state: string,
+  kind = "User",
+): Record<string, unknown> {
+  return {
+    state,
+    submittedAt: "2026-12-06T10:15:00Z",
+    author: login === null ? null : { kind, login },
+  };
+}
+
+/** `repository.pullRequest` of `PULL_REQUEST_ACTIVITY` for acme/widget#482, every part present:
+ * two checks of three passing and one failing, lee approved, kim asked for changes and
+ * coderabbitai commented, sam and the platform team still asked, two threads, one issue here and
+ * one in another repository. `overrides` replaces whole parts. */
+export function activityPullRequest(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    headRefOid: SHA_ACTIVITY_HEAD,
+    commits: {
+      nodes: [
+        {
+          commit: {
+            oid: SHA_ACTIVITY_HEAD,
+            statusCheckRollup: {
+              state: "FAILURE",
+              contexts: {
+                totalCount: 4,
+                checkRunCountsByState: [
+                  { state: "SUCCESS", count: 2 },
+                  { state: "FAILURE", count: 1 },
+                ],
+                statusContextCountsByState: [{ state: "SUCCESS", count: 1 }],
+                nodes: [
+                  checkRunNode("build", "COMPLETED", "SUCCESS", 1),
+                  checkRunNode("lint", "COMPLETED", "SUCCESS", 2),
+                  checkRunNode("e2e (linux)", "COMPLETED", "FAILURE", 3),
+                  statusContextNode("ci/deploy-preview", "SUCCESS"),
+                ],
+              },
+            },
+          },
+        },
+      ],
+    },
+    latestOpinionatedReviews: {
+      nodes: [reviewNode("lee", "APPROVED"), reviewNode("kim", "CHANGES_REQUESTED")],
+    },
+    latestReviews: {
+      nodes: [
+        // lee approved, then commented: the approval still stands on GitHub's page.
+        reviewNode("lee", "COMMENTED"),
+        reviewNode("kim", "CHANGES_REQUESTED"),
+        reviewNode("coderabbitai", "COMMENTED", "Bot"),
+      ],
+    },
+    reviewRequests: {
+      nodes: [
+        { requestedReviewer: { kind: "User", login: "sam" } },
+        { requestedReviewer: { kind: "Team", name: "platform" } },
+      ],
+    },
+    reviewThreads: {
+      totalCount: 2,
+      nodes: [
+        threadNode(),
+        threadNode({
+          isResolved: true,
+          path: "src/api.ts",
+          line: 10,
+          startLine: 8,
+          originalLine: 10,
+          originalStartLine: 8,
+          comments: {
+            nodes: [
+              {
+                url: "https://github.com/acme/widget/pull/482#discussion_r1002",
+                author: { kind: "Bot", login: "coderabbitai" },
+                originalCommit: { oid: SHA_ACTIVITY_HEAD },
+              },
+            ],
+          },
+        }),
+      ],
+    },
+    closingIssuesReferences: {
+      nodes: [
+        {
+          number: 470,
+          title: "Uploads fail on a flaky network",
+          url: "https://github.com/acme/widget/issues/470",
+          repository: { nameWithOwner: "acme/widget" },
+        },
+        {
+          number: 12,
+          title: "Write the retry guide",
+          url: "https://github.com/acme/handbook/issues/12",
+          repository: { nameWithOwner: "acme/handbook" },
+        },
+      ],
+    },
+    ...overrides,
+  };
+}
+
+/** A GraphQL answer: `data` and, when given, `errors` with a `type` and a `path` each, and the
+ * `message` GitHub puts beside them (which nothing reads). */
+export function graphqlAnswer(
+  data: unknown,
+  errors: readonly { type: string; path: readonly (string | number)[] }[] = [],
+): string {
+  return JSON.stringify({
+    data,
+    ...(errors.length === 0
+      ? {}
+      : {
+          errors: errors.map((error) => ({
+            ...error,
+            message: "Resource not accessible by personal access token",
+            locations: [{ line: 1, column: 1 }],
+          })),
+        }),
+  });
 }

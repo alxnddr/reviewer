@@ -1,22 +1,25 @@
 import * as z from "zod";
 import { BranchName, CommitSha } from "./git";
-import { GitHubOwner, GitHubPullRequest, PullRequest } from "./pull-request";
+import { GitHubOwner, GitHubPullRequest, GitHubRepo, PullRequest } from "./pull-request";
 import { ReviewSide } from "./review";
 
 // The wire contracts for what main asks GitHub's API on the reader's behalf (`main/github/`):
 // the pull requests waiting on the reader's review (`next-features.md`, B5), one pull request's
 // title, state, author and branches (B3's prefill, and the open review's identity block), how its
-// head now relates to the commit a review read (the overview's "moved" line), and whether
-// GitHub's own diff of a pull request carries each comment's lines (B4). Each is asked as
-// whoever `main/github/connection.ts` picks — a token the reader pasted for the pull request's
-// owner, the reader's own `gh`, or nobody — which decides whether a private repository answers
-// and which limit applies; nothing here changes shape for it except `rateLimited.scope`.
+// head now relates to the commit a review read (the overview's "moved" line), whether GitHub's
+// own diff of a pull request carries each comment's lines (B4), and what is happening on a pull
+// request — checks, reviewers, threads, the issues it closes — for the overview of a review of
+// it. Each is asked as whoever `main/github/connection.ts` picks — a token the reader pasted for
+// the pull request's owner, the reader's own `gh`, or nobody — which decides whether a private
+// repository answers and which limit applies; nothing here changes shape for it except
+// `rateLimited.scope`, and the activity, which is not asked of nobody.
 //
 // **The renderer never talks to GitHub.** It names a login or a pull request, main builds the
 // URL against an allowlist of exactly `https://api.github.com`, and what crosses back is the
-// parsed answer or a code. No response here carries a header, a GitHub error text or a URL
-// GitHub chose — which is also what keeps a credential out of every one of them once there is
-// one (`main/github/client.ts` states the rule).
+// parsed answer or a code. No response here carries a header or a GitHub error text, and the one
+// kind of URL GitHub chose that crosses is a page on github.com itself (`GitHubWebUrl`, the
+// activity's links) — which is also what keeps a credential out of every one of them once there
+// is one (`main/github/client.ts` states the rule).
 
 /** Why a question to GitHub got no usable answer. Codes, with the sentences composed in the
  * renderer (`lib/github-failure-message.ts`, closed by `assertNever`), so Layer C's posting
@@ -260,3 +263,173 @@ export type GitHubDiffCheck = z.infer<typeof GitHubDiffCheck>;
 
 export const GitHubDiffCheckResponse = GitHubResultOf(GitHubDiffCheck);
 export type GitHubDiffCheckResponse = GitHubResult<GitHubDiffCheck>;
+
+// --- what is happening on a pull request ----------------------------------------------------
+
+/** Who the overview tells "is CI red, who reviewed, what is still open" for: one GraphQL query
+ * (`main/github/activity.ts`), so only with a sign-in — GitHub's GraphQL refuses anonymous
+ * calls. The request is `GitHubPullRequestRequest`'s.
+ *
+ * **Each part stands alone.** GitHub can withhold one part and answer the rest: a fine-grained
+ * token without access to checks gets the reviewers and threads and no checks. So every part is
+ * nullable on its own — null is "GitHub did not say", which the window draws as nothing — and
+ * main maps a part that does not parse to null rather than failing the answer.
+ *
+ * **Bounded, and links only to github.com.** Every list has a cap (the query's own, below), every
+ * string a bound, and every URL is `https://github.com/…` (`GitHubWebUrl`), checked in main
+ * before it crosses: a check run's page, a thread's first comment, an issue. A check's page on
+ * another site (a CI provider's) is dropped, and the window links the pull request's checks page
+ * instead. */
+
+/** The caps the query asks with (`main/github/graphql-documents.ts`'s `PULL_REQUEST_ACTIVITY`). */
+export const ACTIVITY_CHECKS_MAX = 100;
+export const ACTIVITY_REVIEWS_MAX = 100;
+export const ACTIVITY_REQUESTED_MAX = 50;
+export const ACTIVITY_THREADS_MAX = 100;
+export const ACTIVITY_CLOSES_MAX = 10;
+
+/** The longest path a thread may name: past any path git would write. */
+export const THREAD_PATH_MAX = 4096;
+const URL_MAX = 2048;
+
+/** Whether `text` is a page on github.com itself: https, that host, the default port, no
+ * userinfo. What a link the window draws from GitHub's answer may point at. */
+export function isGitHubWebUrl(text: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return false;
+  }
+  return (
+    url.protocol === "https:" &&
+    url.hostname === "github.com" &&
+    url.port === "" &&
+    url.username === "" &&
+    url.password === ""
+  );
+}
+
+export const GitHubWebUrl = z.string().max(URL_MAX).refine(isGitHubWebUrl);
+
+/** How one check or status stands: done and fine, done and failed (cancelled and timed out
+ * included, as GitHub's own rollup counts them), not done yet, or done and neither (skipped,
+ * neutral, stale). */
+export const CheckOutcome = z.enum(["passing", "failing", "running", "skipped"]);
+export type CheckOutcome = z.infer<typeof CheckOutcome>;
+
+/** One check run or commit status. `url` is the check run's page on github.com; a commit status
+ * has none there. */
+export const GitHubCheck = z.object({
+  name: DisplayName,
+  outcome: CheckOutcome,
+  url: GitHubWebUrl.nullable(),
+});
+export type GitHubCheck = z.infer<typeof GitHubCheck>;
+
+/** How many checks stand each way: GitHub's own counts over every check, not only the ones
+ * named in `checks`. */
+export const GitHubCheckCounts = z.object({
+  passing: z.int().nonnegative(),
+  failing: z.int().nonnegative(),
+  running: z.int().nonnegative(),
+  skipped: z.int().nonnegative(),
+});
+export type GitHubCheckCounts = z.infer<typeof GitHubCheckCounts>;
+
+/** The checks on the commit GitHub has as the pull request's head. `state` is GitHub's rollup —
+ * `none` when the commit has no checks at all — and `checks` names the first
+ * `ACTIVITY_CHECKS_MAX` of them. */
+export const GitHubChecks = z.object({
+  state: z.enum(["passing", "failing", "running", "none"]),
+  counts: GitHubCheckCounts,
+  checks: z.array(GitHubCheck).max(ACTIVITY_CHECKS_MAX),
+});
+export type GitHubChecks = z.infer<typeof GitHubChecks>;
+
+/** A reviewer's standing review: their last approval or request for changes, else their last
+ * review of any kind. `login` is null for an account GitHub has since deleted; `bot` is an app
+ * (`coderabbitai`), whose login GraphQL spells without `[bot]`. `at` is when it was submitted. */
+export const GitHubReview = z.object({
+  login: DisplayName.nullable(),
+  bot: z.boolean(),
+  state: z.enum(["approved", "changesRequested", "commented"]),
+  at: z.iso.datetime({ offset: true }).nullable(),
+});
+export type GitHubReview = z.infer<typeof GitHubReview>;
+
+/** Someone whose review is still asked for: a person or an app by login, or a team by name. */
+export const GitHubRequestedReviewer = z.object({
+  kind: z.enum(["user", "bot", "team"]),
+  name: DisplayName,
+});
+export type GitHubRequestedReviewer = z.infer<typeof GitHubRequestedReviewer>;
+
+/** A thread's lines, first to last, on its side of the diff. */
+export const ThreadLines = z.object({ start: z.int().positive(), end: z.int().positive() });
+export type ThreadLines = z.infer<typeof ThreadLines>;
+
+/** Where a thread was written: the commit its first comment was made on, and its lines there. */
+export const ThreadOrigin = z.object({ commit: CommitSha, lines: ThreadLines });
+export type ThreadOrigin = z.infer<typeof ThreadOrigin>;
+
+/** One review thread on the pull request's diff.
+ *
+ * - `lines` are numbered against the head GitHub has now (`GitHubPullRequestActivity.head`), and
+ *   null for a thread on a whole file or one whose lines GitHub can no longer place (outdated).
+ * - `original` is where its first comment was written, null when GitHub did not say.
+ * - `author` is the first comment's, null for a deleted account; `url` that comment's page. */
+export const GitHubReviewThread = z.object({
+  path: z.string().min(1).max(THREAD_PATH_MAX),
+  side: z.enum(["LEFT", "RIGHT"]),
+  resolved: z.boolean(),
+  outdated: z.boolean(),
+  lines: ThreadLines.nullable(),
+  original: ThreadOrigin.nullable(),
+  author: DisplayName.nullable(),
+  bot: z.boolean(),
+  url: GitHubWebUrl.nullable(),
+});
+export type GitHubReviewThread = z.infer<typeof GitHubReviewThread>;
+
+/** An issue the pull request will close when it merges. `repository` is set only when the issue
+ * is in another repository than the pull request's. */
+export const GitHubClosingIssue = z.object({
+  number: z.int().positive(),
+  title: z.string().max(TITLE_MAX),
+  url: GitHubWebUrl,
+  repository: GitHubRepo.nullable(),
+});
+export type GitHubClosingIssue = z.infer<typeof GitHubClosingIssue>;
+
+/** What is happening on a pull request (see the section's header). `head` is the commit GitHub
+ * has as its head now, which the checks are for and the threads' `lines` are numbered against;
+ * `threadCount` is GitHub's count of every thread, of which `threads` holds the first
+ * `ACTIVITY_THREADS_MAX`. */
+export const GitHubPullRequestActivity = z.object({
+  head: CommitSha.nullable(),
+  checks: GitHubChecks.nullable(),
+  reviews: z.array(GitHubReview).max(ACTIVITY_REVIEWS_MAX).nullable(),
+  requested: z.array(GitHubRequestedReviewer).max(ACTIVITY_REQUESTED_MAX).nullable(),
+  threads: z.array(GitHubReviewThread).max(ACTIVITY_THREADS_MAX).nullable(),
+  threadCount: z.int().nonnegative().nullable(),
+  closes: z.array(GitHubClosingIssue).max(ACTIVITY_CLOSES_MAX).nullable(),
+});
+export type GitHubPullRequestActivity = z.infer<typeof GitHubPullRequestActivity>;
+
+/** Why there is no activity: every `GitHubFailure`, plus `noToken` — main holds no credential
+ * that covers the pull request's owner, so it did not ask (GitHub's GraphQL answers nobody
+ * anonymously). The same code, and the same meaning, as posting's (`github-posting.ts`). */
+export const GitHubActivityFailure = z.discriminatedUnion("code", [
+  ...GitHubFailure.options,
+  z.object({ code: z.literal("noToken") }),
+]);
+export type GitHubActivityFailure = z.infer<typeof GitHubActivityFailure>;
+
+export const GitHubPullRequestActivityResponse = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), value: GitHubPullRequestActivity }),
+  z.object({ ok: z.literal(false), failure: GitHubActivityFailure }),
+]);
+export type GitHubPullRequestActivityResponse =
+  | { ok: true; value: GitHubPullRequestActivity }
+  | { ok: false; failure: GitHubActivityFailure };

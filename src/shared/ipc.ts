@@ -79,6 +79,9 @@ export const IpcChannel = {
   githubPostComments: "github:post-comments",
   githubPosted: "github:posted",
   githubDeletePendingComment: "github:delete-pending-comment",
+  // What is happening on a pull request: checks, reviewers, threads, the issues it closes. Asked
+  // only with a sign-in (`shared/github-ipc.ts`, the activity section).
+  githubPullRequestActivity: "github:pull-request-activity",
   sessionsList: "sessions:list",
   sessionsCreate: "sessions:create",
   sessionsUpdate: "sessions:update",
@@ -291,6 +294,9 @@ export type ReviewerBridge = {
   deleteGitHubPendingComment: (
     request: IpcRequest<"github:delete-pending-comment">,
   ) => Promise<IpcResponse<"github:delete-pending-comment">>;
+  getGitHubPullRequestActivity: (
+    request: IpcRequest<"github:pull-request-activity">,
+  ) => Promise<IpcResponse<"github:pull-request-activity">>;
   listSessions: () => Promise<IpcResponse<"sessions:list">>;
   createSession: (
     request: IpcRequest<"sessions:create">,

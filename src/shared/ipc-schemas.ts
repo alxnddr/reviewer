@@ -21,6 +21,7 @@ import {
   GitHubDiffCheckResponse,
   GitHubInboxRequest,
   GitHubInboxResponse,
+  GitHubPullRequestActivityResponse,
   GitHubPullRequestRequest,
   GitHubPullRequestResponse,
 } from "./github-ipc";
@@ -145,6 +146,10 @@ export const IPC_SCHEMAS = {
   "github:delete-pending-comment": {
     request: GitHubDeletePendingRequest,
     response: GitHubDeletePendingResponse,
+  },
+  "github:pull-request-activity": {
+    request: GitHubPullRequestRequest,
+    response: GitHubPullRequestActivityResponse,
   },
   // Session channels answer plainly, not in the GitResult envelope: no git runs
   // here and the store's salvage-on-load semantics mean reads always succeed.

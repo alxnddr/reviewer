@@ -105,6 +105,87 @@ const POSTED_REVIEWS = `query PostedReviews($ids: [ID!]!) {
   }
 }`;
 
+/** What is happening on a pull request, for the overview of a review of it (`activity.ts`): the
+ * checks on the commit GitHub has as its head, each reviewer's latest review, who is still asked,
+ * the review threads, and the issues it will close. A query: it reads and changes nothing.
+ *
+ * Validated against GitHub's published schema (`schema.docs.graphql` from docs.github.com, read
+ * 2026-12-07, with graphql-js 16.15.0), not against a live answer. The caps are `activity.ts`'s,
+ * written here as literals because a document is one constant string:
+ *
+ *   - `contexts(first: 100)`: a hundred checks and statuses by name; the counts by state beside
+ *     them are GitHub's own over all of them, so a longer list still counts right.
+ *   - Reviews twice, fifty each: `latestOpinionatedReviews` holds a reviewer's last approval or
+ *     request for changes, which a later plain comment from them does not undo on GitHub's page,
+ *     and `latestReviews` holds everyone's last review, comments included. Merged per login.
+ *   - `reviewThreads(first: 100)` with `totalCount`, so a longer list is known to be cut.
+ *   - A thread's first comment carries the commit it was written on (`originalCommit`), which is
+ *     what its `original*` lines are numbered against. */
+const PULL_REQUEST_ACTIVITY = `query PullRequestActivity($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      headRefOid
+      commits(last: 1) {
+        nodes {
+          commit {
+            oid
+            statusCheckRollup {
+              state
+              contexts(first: 100) {
+                totalCount
+                checkRunCountsByState { state count }
+                statusContextCountsByState { state count }
+                nodes {
+                  kind: __typename
+                  ... on CheckRun { name status conclusion url }
+                  ... on StatusContext { context state }
+                }
+              }
+            }
+          }
+        }
+      }
+      latestOpinionatedReviews(first: 50) {
+        nodes { state submittedAt author { kind: __typename login } }
+      }
+      latestReviews(first: 50) {
+        nodes { state submittedAt author { kind: __typename login } }
+      }
+      reviewRequests(first: 50) {
+        nodes {
+          requestedReviewer {
+            kind: __typename
+            ... on User { login }
+            ... on Bot { login }
+            ... on Mannequin { login }
+            ... on Team { name }
+            ... on EnterpriseTeam { name }
+          }
+        }
+      }
+      reviewThreads(first: 100) {
+        totalCount
+        nodes {
+          isResolved
+          isOutdated
+          path
+          diffSide
+          line
+          startLine
+          originalLine
+          originalStartLine
+          comments(first: 1) {
+            nodes { url author { kind: __typename login } originalCommit { oid } }
+          }
+        }
+      }
+      closingIssuesReferences(first: 10) {
+        nodes { number title url repository { nameWithOwner } }
+      }
+    }
+  }
+}`;
+
 export const GRAPHQL = {
   PENDING_REVIEW,
   START_PENDING_REVIEW,
@@ -112,6 +193,7 @@ export const GRAPHQL = {
   COMMENT_STATE,
   DELETE_PENDING_COMMENT,
   POSTED_REVIEWS,
+  PULL_REQUEST_ACTIVITY,
 } as const;
 
 /** A document the app may send: one of the constants above, and no other string. */

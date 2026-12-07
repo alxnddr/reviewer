@@ -35,13 +35,16 @@ import { GRAPHQL } from "./graphql-documents";
 //      or threads would ride on a review that could be submitted with them, an event submits it).
 //      The thread names `pullRequestReviewId` — the pending review — and never `pullRequestId`,
 //      which GitHub takes as "comment on the pull request now" and can publish the comment alone.
-//      Queries read `repository`, `node` and `nodes` only.
+//      Queries read `repository`, `node` and `nodes` only, and every document that is not one of
+//      the three mutations is a query named in `READ_ONLY_DOCUMENTS` — the activity read
+//      (`activity.ts`) among them — none of which holds the word `mutation`.
 //   4. **Proof each rule bites**, on planted samples below — including the five a review planted in
 //      a scratch copy and an earlier version of this test let through (A–E), and the seven ways
 //      round the second version a later review found (F–L): a concatenated or templated document
 //      cast to the document type, `globalThis.fetch` signed with the token, an aliased `net` or
 //      `https`, a document in a `.json` or `.mjs` file, and a bracket in a string hiding an input
-//      key. Two rules close most of them at once: nothing outside `client.ts` and
+//      key — and (M), the activity read turned into a mutation or asking past `repository`. Two
+//      rules close most of them at once: nothing outside `client.ts` and
 //      `credentials.ts` reads a token's `bearer` — every write needs it — and nothing under
 //      `src/main/github/` asserts a value to `GraphqlDocument`, `never` or `any`.
 //   5. **The reader's `gh`.** A `gh` signed in with `repo` scope can do anything the reader can,
@@ -383,6 +386,16 @@ const ALLOWED_INPUTS: Readonly<Record<string, readonly string[]>> = {
   deletePullRequestReviewComment: ["id"],
 };
 const ALLOWED_QUERY_FIELDS = new Set(["repository", "node", "nodes"]);
+
+/** The documents that only read, by name: each a query of `repository`, `node` or `nodes`, and
+ * none of them holding the word `mutation`. A new document is one of these or one of the three
+ * mutations, and "holds every other document to a query" makes it say which. */
+const READ_ONLY_DOCUMENTS: readonly (keyof typeof GRAPHQL)[] = [
+  "PENDING_REVIEW",
+  "COMMENT_STATE",
+  "POSTED_REVIEWS",
+  "PULL_REQUEST_ACTIVITY",
+];
 
 /** Why a document is not one of the allowed shapes, or nothing. */
 function documentViolations(document: string): string[] {
@@ -943,5 +956,34 @@ describe("never submit: the source", () => {
     }
     // The file says "event" nowhere at all — not even the enum's name.
     expect(readFileSync(DOCUMENTS_FILE, "utf8")).not.toMatch(/event/iu);
+  });
+
+  it("holds every other document to a query, the activity read among them", () => {
+    const queries = Object.entries(GRAPHQL)
+      .filter(([, document]) => topLevelFields(document).operation !== "mutation")
+      .map(([name]) => name);
+    expect(queries.toSorted()).toEqual(READ_ONLY_DOCUMENTS.toSorted());
+    for (const name of READ_ONLY_DOCUMENTS) {
+      const document = GRAPHQL[name];
+      expect(topLevelFields(document).operation, name).toBe("query");
+      expect(document, name).not.toMatch(/\bmutation\b/iu);
+      expect(documentViolations(document), name).toEqual([]);
+    }
+  });
+
+  it("(M) refuses the activity read turned into a mutation, or asking past the repository", () => {
+    expect(
+      documentViolations(
+        GRAPHQL.PULL_REQUEST_ACTIVITY.replace("query PullRequestActivity", "mutation X"),
+      ),
+    ).toEqual(["mutation:repository"]);
+    expect(
+      documentViolations(
+        GRAPHQL.PULL_REQUEST_ACTIVITY.replace(
+          "repository(owner: $owner, name: $repo) {",
+          "viewer { login } repository(owner: $owner, name: $repo) {",
+        ),
+      ),
+    ).toEqual(["query:viewer"]);
   });
 });

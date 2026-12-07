@@ -135,6 +135,9 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     deleteGitHubPendingComment: vi
       .fn()
       .mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
+    getGitHubPullRequestActivity: vi
+      .fn()
+      .mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
     listSessions: vi.fn().mockResolvedValue({ sessions: [], activeSessionId: null }),
     createSession: vi.fn().mockImplementation((request: { source: Session["source"] }) =>
       Promise.resolve({

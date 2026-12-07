@@ -14,9 +14,10 @@ import { exposingSwitches } from "./exposure";
 import type { Gh } from "./gh/gh";
 import { createPoster } from "./posting";
 import { createPullRequestReader, getComparison, listReviewRequests, wireInfo } from "./rest";
+import { answerActivity, createActivityReader } from "./activity";
 
 // The GitHub rows of the IPC table. Everything that decides anything is in `client.ts`,
-// `rest.ts`, `diff-check.ts`, `credentials.ts` and `posting.ts`, which run without
+// `rest.ts`, `diff-check.ts`, `credentials.ts`, `posting.ts` and `activity.ts`, which run without
 // Electron; this file only binds them to their channels and to Electron — the registry has
 // already checked the sender and parsed the request, and parses the answer on the way out.
 //
@@ -154,5 +155,12 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
   );
   registerIpcHandler(IpcChannel.githubDeletePendingComment, (request) =>
     settled(IpcChannel.githubDeletePendingComment, () => poster.remove(request)),
+  );
+  // Only with a credential: with none, `noToken` and no request (`activity.ts`).
+  const readActivity = createActivityReader(client);
+  registerIpcHandler(IpcChannel.githubPullRequestActivity, (request) =>
+    settled(IpcChannel.githubPullRequestActivity, () =>
+      answerActivity(request, connection.authFor, readActivity),
+    ),
   );
 }
