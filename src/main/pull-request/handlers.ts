@@ -39,7 +39,7 @@ import { listPullRequestWorktrees, repositoryOf, worktreeLocation } from "./work
 //
 // **Cancel** stops the fetch or clone in flight (there is only ever the one the dialog started):
 // the runner sends git's process group SIGTERM, which git cleans up after, and SIGKILL only if
-// it has not gone after a grace (`git/runner.ts`'s `KILL_GRACE_MS`); the operation answers
+// it has not gone after a grace (`process-group.ts`'s `KILL_GRACE_MS`); the operation answers
 // `cancelled`. A checkout (`worktree add`, the move's `switch`) is never cancelled — it is let
 // finish, because a worktree stopped halfway is a truncated tree an agent could be sent to
 // review. Closing the dialog is *not* a cancel: a fetch the reader asked for runs on, and the
