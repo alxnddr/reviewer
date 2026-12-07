@@ -5,6 +5,7 @@ import {
   isPullRequestRepo,
   parseGitHubRemote,
   pullRequestCloneUrl,
+  sshAliasOf,
   placedWorktreeRef,
   pullRequestRef,
   type PullRequest,
@@ -37,6 +38,7 @@ import {
   updateRef,
 } from "../git/ops";
 import type { GitRunner } from "../git/runner";
+import type { SshHosts } from "../../shared/node/ssh-host";
 import type { CheckoutMemory } from "./checkouts";
 import {
   isInside,
@@ -89,7 +91,9 @@ import {
 // pull request's repository, in any spelling (`parseGitHubRemote`: https, ssh, scp-like,
 // with or without `.git`), compared case-insensitively. Every remote, not just `origin`: in a
 // fork workflow the pull request's repository is `upstream`, and `pull/<n>/head` exists only
-// there.
+// there. An ssh remote whose host is an alias (`git@github.com-work:o/r.git`, a second account's
+// key) is matched by asking ssh where the alias goes (`sshHosts`, `shared/node/ssh-host.ts`) —
+// only for those remotes, and once per alias for the life of the app.
 //
 // **The remote is re-matched on every request**, not trusted from the locate that suggested it:
 // the renderer hands back a path and a remote name, and both are untrusted until git says the
@@ -105,7 +109,13 @@ export type PullRequestDeps = {
   /** Where worktrees go: created if missing, and with symlinks resolved, because git reports
    * every worktree path resolved and the flow compares against those. */
   worktreesRoot: () => Promise<string>;
+  /** The host ssh connects to for each alias asked about (`sshAliasOf`), lowercased; an alias
+   * ssh could not answer for is left out. */
+  sshHosts: (aliases: readonly string[]) => Promise<SshHosts>;
 };
+
+/** What matching a checkout's remotes needs: git, and ssh's answer for an aliased host. */
+type MatchDeps = Pick<PullRequestDeps, "runner" | "sshHosts">;
 
 /** A git failure as this flow reports it: a cancel is its own outcome, not a git error. */
 function fromGit(failure: GitFailure): PullRequestFailure {
@@ -132,18 +142,20 @@ type MatchedCheckout = { repo: RepoInfo; remotes: RemoteName[] };
 /** The remotes of an already-resolved repository that name the pull request's repository, best
  * first — or `noMatchingRemote` when none does. */
 async function matchIn(
-  runner: GitRunner,
+  deps: MatchDeps,
   repo: RepoInfo,
   pr: PullRequest,
 ): Promise<PullRequestResult<MatchedCheckout>> {
-  const remotes = await listRemotes(runner, repo.path);
+  const remotes = await listRemotes(deps.runner, repo.path);
   if (!remotes.ok) {
     return gitFailed(remotes.failure);
   }
+  const urls = remotes.value.flatMap((remote) => remote.urls);
+  const hosts = await deps.sshHosts(urls.flatMap((url) => sshAliasOf(url) ?? []));
   const names = remotes.value
     .filter((remote) =>
       remote.urls.some((url) => {
-        const parsed = parseGitHubRemote(url);
+        const parsed = parseGitHubRemote(url, hosts);
         return parsed.ok && isPullRequestRepo(pr, parsed.repo);
       }),
     )
@@ -158,12 +170,12 @@ async function matchIn(
  * (`repositoryOf` — the main working tree, or a bare repository's own directory, so locate and
  * adopt answer alike for both layouts), then matched (`matchIn`). */
 async function checkoutAt(
-  runner: GitRunner,
+  deps: MatchDeps,
   pr: PullRequest,
   path: string,
 ): Promise<PullRequestResult<MatchedCheckout>> {
-  const repo = await repositoryOf(runner, path);
-  return repo.ok ? matchIn(runner, repo.value, pr) : gitFailed(repo.failure);
+  const repo = await repositoryOf(deps.runner, path);
+  return repo.ok ? matchIn(deps, repo.value, pr) : gitFailed(repo.failure);
 }
 
 /** The base the dialog prefills: the remote's HEAD branch when the checkout recorded one, else
@@ -232,7 +244,7 @@ export async function locateCheckout(
 ): Promise<PullRequestLocateResponse> {
   const remembered = deps.checkouts.get(pr);
   if (remembered !== null) {
-    const checkout = await checkoutAt(deps.runner, pr, remembered);
+    const checkout = await checkoutAt(deps, pr, remembered);
     if (checkout.ok) {
       return found(deps.runner, checkout.value);
     }
@@ -248,7 +260,7 @@ export async function locateCheckout(
       continue;
     }
     tried.add(repo.value.path);
-    const matched = await matchIn(deps.runner, repo.value, pr);
+    const matched = await matchIn(deps, repo.value, pr);
     if (matched.ok) {
       return found(deps.runner, matched.value);
     }
@@ -265,7 +277,7 @@ export async function adoptCheckout(
   pr: PullRequest,
   picked: string,
 ): Promise<PullRequestLocateResponse> {
-  const checkout = await checkoutAt(deps.runner, pr, picked);
+  const checkout = await checkoutAt(deps, pr, picked);
   if (!checkout.ok) {
     return checkout;
   }
@@ -452,7 +464,7 @@ export async function preparePullRequest(
   signal?: AbortSignal,
 ): Promise<PullRequestResult<PreparedPullRequest>> {
   const { pullRequest: pr, base } = request;
-  const checkout = await checkoutAt(deps.runner, pr, request.checkout.repoPath);
+  const checkout = await checkoutAt(deps, pr, request.checkout.repoPath);
   if (!checkout.ok) {
     return checkout;
   }

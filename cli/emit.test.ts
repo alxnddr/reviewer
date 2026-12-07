@@ -912,6 +912,19 @@ describe("rvw emit --pr", () => {
     expect(existsSync(out)).toBe(false);
   });
 
+  it("asks ssh about an aliased ssh origin, and refuses it when ssh does not map it to github.com", async () => {
+    // `.invalid` is reserved, so no reader's ssh configuration maps it anywhere: ssh -G answers
+    // with the alias itself (or cannot run at all), and either way it is not GitHub.
+    const target = repoWithOrigin("git@rvw-alias.invalid:acme/widgets.git");
+    const result = await runCli(emitPr(target, "42", POSTED, "--json"));
+    expect(result.code).toBe(2);
+    const envelope = JSON.parse(result.stdout);
+    expect(envelope).toMatchObject({ ok: false, error: { code: "badPullRequest" } });
+    expect(envelope.error.message).toContain(
+      "origin is git@rvw-alias.invalid:acme/widgets.git, not a github.com repository",
+    );
+  });
+
   it("exits 2 when origin is on github.com but names no owner/repo", async () => {
     const target = repoWithOrigin("https://github.com/acme");
     const result = await runCli(emitPr(target, "42", POSTED, "--json"));

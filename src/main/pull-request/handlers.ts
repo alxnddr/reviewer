@@ -4,6 +4,7 @@ import { IpcChannel } from "../../shared/ipc";
 import { pullRequestLabel, type PullRequest } from "../../shared/pull-request";
 import type { PullRequestLocateResponse, PullRequestResult } from "../../shared/pull-request-ipc";
 import { registerIpcHandler } from "../ipc-registry";
+import { createSshHostResolver, runSsh } from "../../shared/node/ssh-host";
 import { listRecentReviews } from "../review/recent";
 import type { ReviewOpenDeps } from "../review/handlers";
 import { storeCheckouts } from "./checkouts";
@@ -70,6 +71,8 @@ export function pullRequestDeps(reviewDeps: ReviewOpenDeps): PullRequestDeps {
     openRepoPaths: () =>
       reviewDeps.store.list().sessions.map((session) => session.source.repo.path),
     checkouts: storeCheckouts(),
+    // ssh is run with main's own environment, as git runs it for a fetch from the same remote.
+    sshHosts: createSshHostResolver(runSsh(process.env)),
     worktreesRoot: () => {
       root ??= mkdir(worktreesDir, { recursive: true }).then(() => realpath(worktreesDir));
       // A failed creation is not cached: the next call tries again rather than failing forever.

@@ -145,6 +145,8 @@ function depsWith(overrides: Partial<PullRequestDeps> = {}): PullRequestDeps {
     openRepoPaths: () => [],
     checkouts: memoryCheckouts(),
     worktreesRoot: () => Promise.resolve(worktrees),
+    // No ssh alias resolves unless a test says so: the suite never runs the machine's ssh.
+    sshHosts: () => Promise.resolve(new Map()),
     ...overrides,
   };
 }
@@ -308,6 +310,37 @@ describe("locateCheckout", () => {
       await locateCheckout(depsWith({ knownRepoPaths: () => Promise.resolve([forky]) }), PR_7),
     );
     expect(located).toMatchObject({ kind: "found", checkout: { remote: "upstream" } });
+  });
+
+  it("matches an ssh host alias through what ssh says it connects to, and asks about nothing else", async () => {
+    const aliased = join(root, "aliased");
+    mkdirSync(aliased);
+    git(aliased, "init", "-q", "-b", "main");
+    git(aliased, "remote", "add", "origin", "git@github.com-work:acme/widget.git");
+    git(aliased, "remote", "add", "mirror", "https://github.com/other/thing.git");
+    const asked: string[][] = [];
+    const known = { knownRepoPaths: () => Promise.resolve([aliased]) };
+
+    const viaSsh = depsWith({
+      ...known,
+      sshHosts: (aliases) => {
+        asked.push([...aliases]);
+        return Promise.resolve(new Map([["github.com-work", "github.com"]]));
+      },
+    });
+    expect(expectOk(await locateCheckout(viaSsh, PR_7))).toMatchObject({
+      kind: "found",
+      checkout: { repo: { path: aliased }, remote: "origin" },
+    });
+    expect(asked).toEqual([["github.com-work"]]);
+
+    // ssh could not answer, or answered another machine: the alias is not GitHub.
+    expect(expectOk(await locateCheckout(depsWith(known), PR_7))).toEqual({ kind: "notFound" });
+    const elsewhere = depsWith({
+      ...known,
+      sshHosts: () => Promise.resolve(new Map([["github.com-work", "gitlab.com"]])),
+    });
+    expect(expectOk(await locateCheckout(elsewhere, PR_7))).toEqual({ kind: "notFound" });
   });
 
   it("answers notFound when no known repository matches", async () => {

@@ -13,7 +13,10 @@ import * as z from "zod";
 // (`lib/pull-request-input.ts`) and matches `owner/repo` against the remotes of checkouts it
 // already knows (`main/pull-request/flow.ts`) — the same remote parse `rvw emit --pr <n>` uses
 // to find owner and repo from `origin`. One parser, so
-// the dialog and the flag cannot disagree about whether a URL names a pull request.
+// the dialog and the flag cannot disagree about whether a URL names a pull request. A remote
+// whose host is an ssh alias is the one thing this module cannot read alone: ssh's
+// configuration says where it goes, so the caller asks ssh (`shared/node/ssh-host.ts`) and
+// passes the answer in, and this stays pure.
 //
 // **Shaped for a second host, built for one.** `PullRequest` is a discriminated union on
 // `host` with a single arm, and every function below that *produces* host-specific text is a
@@ -287,29 +290,72 @@ function githubPullRequest(
     : { ok: false, reason: "unparseable" };
 }
 
+/** The schemes git hands to ssh: `ssh://`, and the two spellings of it git still accepts. The
+ * scp-like `[user@]host:path` form is ssh too, and has no scheme at all. */
+const SSH_SCHEMES = new Set(["ssh", "git+ssh", "ssh+git"]);
+
+/** A remote URL cut into what the parse needs: the host as written, lowercased; the path; and
+ * whether git reaches it through ssh, whose own configuration may rename the host. */
+type RemoteParts = { host: string; path: string; ssh: boolean };
+
+function remoteParts(remote: string): RemoteParts | null {
+  const value = remote.trim();
+  const url = URL_FORM.exec(value)?.groups;
+  if (url !== undefined) {
+    return {
+      host: (url["host"] ?? "").toLowerCase(),
+      path: url["path"] ?? "",
+      ssh: SSH_SCHEMES.has((url["scheme"] ?? "").toLowerCase()),
+    };
+  }
+  // A `scheme://` the URL form refused (`file:///srv/x.git`, no host) is not scp-like either.
+  const scp = value.includes("://") ? undefined : SCP_FORM.exec(value)?.groups;
+  return scp === undefined
+    ? null
+    : { host: (scp["host"] ?? "").toLowerCase(), path: scp["path"] ?? "", ssh: true };
+}
+
+/** The host an ssh remote names, as written and lowercased, when it is not one of GitHub's own
+ * spellings — the one case where ssh's configuration, not the URL, says which machine git talks
+ * to. `git@github.com-work:o/r.git` is the common shape: a `Host github.com-work` block in
+ * `~/.ssh/config` with `HostName github.com` and a second key, so one machine can push as two
+ * accounts. git never expands that alias (it is ssh's, not git's `insteadOf`), so the URL alone
+ * cannot say it is GitHub; `shared/node/ssh-host.ts` asks ssh, and its answer comes back into
+ * `parseGitHubRemote` as `hosts`. Null for a remote that is not ssh, or that already names
+ * GitHub, so nothing is resolved that does not need to be. */
+export function sshAliasOf(remote: string): string | null {
+  const parts = remoteParts(remote);
+  return parts !== null && parts.ssh && !GITHUB_REMOTE_HOSTS.has(parts.host) ? parts.host : null;
+}
+
 /** `owner/repo` from a git remote URL, in every spelling git accepts for github.com:
  *
  * - `https://github.com/o/r`, `https://github.com/o/r.git`, with or without userinfo, a port,
  *   or a trailing slash;
  * - `git@github.com:o/r.git` (scp-like), with or without `.git` and a trailing slash;
- * - `ssh://git@github.com/o/r`, `ssh://git@ssh.github.com:443/o/r.git`, `git://github.com/o/r`.
+ * - `ssh://git@github.com/o/r`, `ssh://git@ssh.github.com:443/o/r.git`, `git://github.com/o/r`;
+ * - an ssh remote whose host is an alias ssh maps to github.com (`sshAliasOf`), when `hosts`
+ *   — written host to the host ssh would connect to, as `shared/node/ssh-host.ts` read it —
+ *   says so. Only an ssh remote is looked up: an https URL's host is the host.
  *
  * A remote on any other host — GitLab, a company server, a local path — is `notGitHub`; a
  * github.com remote whose path is not exactly `owner/repo` is `unparseable`. The URL git
  * reports is used as given: `git remote get-url` has already applied any `insteadOf`
  * rewriting, so a shorthand like `gh:o/r` arrives here as the URL it stands for. */
-export function parseGitHubRemote(remote: string): GitHubRemoteResult {
-  const value = remote.trim();
-  const form = URL_FORM.exec(value)?.groups ?? SCP_FORM.exec(value)?.groups;
-  if (form === undefined) {
+export function parseGitHubRemote(
+  remote: string,
+  hosts: ReadonlyMap<string, string> = new Map(),
+): GitHubRemoteResult {
+  const parts = remoteParts(remote);
+  if (parts === null) {
     return { ok: false, reason: "notGitHub" };
   }
-  const host = (form["host"] ?? "").toLowerCase();
-  if (!GITHUB_REMOTE_HOSTS.has(host)) {
+  const host = parts.ssh ? (hosts.get(parts.host) ?? parts.host) : parts.host;
+  if (!GITHUB_REMOTE_HOSTS.has(host.toLowerCase())) {
     return { ok: false, reason: "notGitHub" };
   }
   // Leading and trailing slashes off, then one `.git` off the repo (`withoutGitSuffix`).
-  const segments = (form["path"] ?? "").replaceAll(/^\/+|\/+$/gu, "").split("/");
+  const segments = parts.path.replaceAll(/^\/+|\/+$/gu, "").split("/");
   if (segments.length !== 2) {
     return { ok: false, reason: "unparseable" };
   }
