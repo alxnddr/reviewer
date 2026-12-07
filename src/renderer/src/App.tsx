@@ -22,8 +22,12 @@ import { SidebarNav } from "@/components/SidebarNav";
 import { StartScreen } from "@/components/StartScreen";
 import { editorRequestFor } from "@/lib/editor-target";
 import { nextRegion, visibleRegions } from "@/lib/focus-regions";
+import { shouldRefreshOnFocus } from "@/lib/focus-refresh";
+import { readerFor } from "@/lib/github-connection";
 import { shortcutBlocked } from "@/lib/shortcut-guard";
 import { useEditorStore } from "@/stores/editor";
+import { useGitHubStore } from "@/stores/github";
+import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { usePullRequestStore } from "@/stores/pull-request";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
@@ -303,6 +307,29 @@ function useOpenPullRequestOnGitHubCommand(): void {
   );
 }
 
+/** GitHub's facts about the active review's pull request, asked again when the window comes back
+ * to the front — signed in, past `FOCUS_REFRESH_MS`, and for that one pull request only
+ * (`lib/focus-refresh.ts` holds the rules). Everything is read at the focus rather than subscribed
+ * to, so a tab switch or a new answer does not re-bind the listener. A new head is what moves the
+ * overview's "moved" line, which asks its compare for the new pair itself. */
+function useFocusRefresh(): void {
+  useEffect(() => {
+    const onFocus = (): void => {
+      const pr = selectActiveSlice(useReviewStore.getState())?.reviewOrigin?.pr ?? null;
+      if (pr === null) {
+        return;
+      }
+      const facts = usePullRequestFactsStore.getState();
+      const reader = readerFor(useGitHubStore.getState().status, pr.owner);
+      if (shouldRefreshOnFocus(facts.facts[factsKey(pr)]?.info ?? null, reader, Date.now())) {
+        void facts.refresh(pr);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+}
+
 export function App(): ReactElement {
   const activeSessionId = useReviewStore((state) => state.activeSessionId);
   // The start screen is the shell's content either because there is no review to show, or
@@ -343,6 +370,7 @@ export function App(): ReactElement {
   useSettingsCommand();
   useReviewPullRequestCommand();
   useSidebarCommand();
+  useFocusRefresh();
   useOpenRepoInEditorCommand();
   useOpenPullRequestOnGitHubCommand();
 
