@@ -77,9 +77,9 @@ describe("the pull request facts store", () => {
     const store = createPullRequestFactsStore(() => clock);
     await store.getState().load(PR);
     clock = AT + 1000;
-    const refreshing = store.getState().refresh(PR);
+    const refreshing = store.getState().refresh(PR, null);
     // A second refresh while the first is out asks nothing more.
-    await store.getState().refresh(PR);
+    await store.getState().refresh(PR, null);
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(2);
     const loaded = { phase: "loaded", value: pullRequestInfo(), fetchedAt: AT };
     expect(store.getState().facts[factsKey(PR)]?.info).toEqual(loaded);
@@ -149,10 +149,10 @@ describe("the pull request facts store", () => {
       getGitHubPullRequestActivity: vi.fn().mockResolvedValue(ACTIVITY),
     });
     const store = createPullRequestFactsStore(() => AT);
-    await store.getState().refresh(PR);
+    await store.getState().refresh(PR, null);
     expect(bridge.getGitHubPullRequestActivity).not.toHaveBeenCalled();
     await store.getState().loadActivity(PR);
-    await store.getState().refresh(PR);
+    await store.getState().refresh(PR, null);
     expect(bridge.getGitHubPullRequestActivity).toHaveBeenCalledTimes(2);
     expect(bridge.getGitHubPullRequestActivity).toHaveBeenLastCalledWith({
       pullRequest: PR,
@@ -178,9 +178,9 @@ describe("the pull request facts store", () => {
     const store = createPullRequestFactsStore(() => clock);
     await store.getState().loadActivity(PR);
     clock = AT + 1000;
-    const refreshing = store.getState().refresh(PR);
+    const refreshing = store.getState().refresh(PR, null);
     // A second refresh while the first is out asks nothing more of either part.
-    await store.getState().refresh(PR);
+    await store.getState().refresh(PR, null);
     expect(bridge.getGitHubPullRequestActivity).toHaveBeenCalledTimes(2);
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(1);
     const loaded = { phase: "loaded", value: pullRequestActivity(), fetchedAt: AT };
@@ -268,5 +268,62 @@ describe("the compares it keeps", () => {
     // Nothing failed now, so nothing is asked.
     await store.getState().refreshFailed();
     expect(bridge.compareGitHubCommits).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks the failed compare of the pair on screen again with a refresh, once at a time", async () => {
+    let answer: (response: typeof AHEAD) => void = () => {};
+    const bridge = stubBridge({
+      getGitHubPullRequest: vi
+        .fn()
+        .mockResolvedValue({ ok: true, value: pullRequestInfo({ head: HEAD }) }),
+      compareGitHubCommits: vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, failure: { code: "network" } })
+        .mockImplementationOnce(
+          () =>
+            new Promise<typeof AHEAD>((resolve) => {
+              answer = resolve;
+            }),
+        )
+        .mockResolvedValue(AHEAD),
+    });
+    const store = createPullRequestFactsStore(() => AT);
+    await store.getState().load(PR);
+    await store.getState().loadCompare(PR, REVIEWED, HEAD);
+    // Two refreshes at once ask the compare once between them.
+    const refreshing = Promise.all([
+      store.getState().refresh(PR, REVIEWED),
+      store.getState().refresh(PR, REVIEWED),
+    ]);
+    await vi.waitFor(() => expect(bridge.compareGitHubCommits).toHaveBeenCalledTimes(2));
+    answer(AHEAD);
+    await refreshing;
+    expect(bridge.compareGitHubCommits).toHaveBeenCalledTimes(2);
+    expect(bridge.compareGitHubCommits).toHaveBeenLastCalledWith({
+      pullRequest: PR,
+      base: REVIEWED,
+      head: HEAD,
+    });
+    expect(store.getState().compares[compareKey(PR, REVIEWED, HEAD)]).toEqual({
+      phase: "loaded",
+      value: AHEAD.value,
+      fetchedAt: AT,
+    });
+    // A loaded pair never changes, so a refresh does not ask it again.
+    await store.getState().refresh(PR, REVIEWED);
+    expect(bridge.compareGitHubCommits).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves a failed compare of a pair no longer on screen to a new credential", async () => {
+    const bridge = stubBridge({
+      getGitHubPullRequest: vi
+        .fn()
+        .mockResolvedValue({ ok: true, value: pullRequestInfo({ head: NEWER }) }),
+      compareGitHubCommits: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
+    });
+    const store = createPullRequestFactsStore(() => AT);
+    await store.getState().loadCompare(PR, REVIEWED, HEAD);
+    await store.getState().refresh(PR, REVIEWED);
+    expect(bridge.compareGitHubCommits).toHaveBeenCalledTimes(1);
   });
 });

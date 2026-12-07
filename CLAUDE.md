@@ -285,7 +285,9 @@ whose header is the map. The rules that keep it a tree rather than a mesh:
   it only while signed in, only for the active session's pull request, and only once its oldest
   loaded part is `FOCUS_REFRESH_MS` (five minutes) old. The activity is asked only while the
   connection can ask as someone, because GitHub's GraphQL answers nobody anonymously; a compare of
-  two fixed commits never changes, so a loaded pair is never asked again. None of the three reads
+  two fixed commits never changes, so a loaded pair is never asked again, but a failed one is no
+  answer: `refresh` asks again the failed compare of the pair on screen (the reviewed commit and
+  GitHub's head), after the info, and `refreshFailed` every failed pair. None of the three reads
   another store: what one needs from another (the prompt template, whom the inbox asks about,
   whether the activity may be asked) arrives as an argument.
 - `createReviewStore()` is a factory, not a bare `create()`, because an instance owns mutable

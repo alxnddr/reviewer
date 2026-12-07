@@ -40,7 +40,11 @@ import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request
 // **`refresh` asks again about one pull request past main's memo**: its info, and its activity
 // when that was asked before. Its one caller is the window coming back to the front while the
 // reader is signed in (`lib/focus-refresh.ts` decides when), so the checks and reviews, which move
-// faster than the title, are re-asked with it.
+// faster than the title, are re-asked with it. Once the info has answered it also asks again the
+// compare of the reviewed commit with GitHub's head, the pair the overview's callout is drawn
+// from, when that compare failed: a failure is no answer, and without this the callout says only
+// that the head moved until a new credential arrives. A failed compare of a head GitHub no longer
+// reports is not on screen, so it waits for `refreshFailed`.
 //
 // **The activity is asked only by a surface that can say it may be.** GitHub's GraphQL answers
 // nobody anonymously, so `loadActivity` is called only while the connection can ask (the caller
@@ -48,7 +52,8 @@ import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request
 // without a request should it still find nobody to ask as.
 //
 // **A compare is kept by pull request and pair of commits**: GitHub's compare of two fixed
-// commits never changes, so a loaded pair is never asked again, and a new head is a new pair. The
+// commits never changes, so a loaded pair is never asked again, and a new head is a new pair. A
+// failed pair is asked again, by `refreshFailed` and, for the pair on screen, by `refresh`. The
 // overview asks it only when the two heads differ (`lib/pull-request-moved.ts`).
 //
 // Nothing here decides what a surface draws: `lib/pull-request-facts.ts`,
@@ -97,8 +102,8 @@ type PullRequestFactsState = {
   /** Ask GitHub how `head` relates to `base` on `pr`, unless that pair was asked this launch. */
   loadCompare: (pr: PullRequest, base: CommitSha, head: CommitSha) => Promise<void>;
   /** Ask GitHub about `pr` now, whatever was asked before — and its activity, when that was
-   * asked before. */
-  refresh: (pr: PullRequest) => Promise<void>;
+   * asked before, and the compare of `reviewedHead` with GitHub's head, when that one failed. */
+  refresh: (pr: PullRequest, reviewedHead: CommitSha | null) => Promise<void>;
   /** Ask again for every part GitHub gave no answer for: info, activity and compares alike. */
   refreshFailed: () => Promise<void>;
 };
@@ -230,9 +235,17 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
           await askCompare(key);
         }
       },
-      refresh: async (pr) => {
+      refresh: async (pr, reviewedHead) => {
+        const againFailedCompare = (): Promise<void> => {
+          const info = entry(pr)?.info;
+          if (reviewedHead === null || info?.phase !== "loaded") {
+            return Promise.resolve();
+          }
+          const key = compareKey(pr, reviewedHead, info.value.head);
+          return get().compares[key]?.phase === "failed" ? askCompare(key) : Promise.resolve();
+        };
         await Promise.all([
-          askInfo(pr, true),
+          askInfo(pr, true).then(againFailedCompare),
           phase(pr, "activity") === "idle" ? null : askActivity(pr, true),
         ]);
       },

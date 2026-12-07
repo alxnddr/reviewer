@@ -97,7 +97,8 @@ export async function rereadGitHubSignIn(pr: PullRequest | null): Promise<void> 
   }
   followNewSignIn();
   if (pr !== null) {
-    void usePullRequestFactsStore.getState().refresh(pr);
+    // No reviewed commit: `followNewSignIn`'s `refreshFailed` has just asked every failed compare.
+    void usePullRequestFactsStore.getState().refresh(pr, null);
   }
 }
 

@@ -321,18 +321,19 @@ function useOpenPullRequestOnGitHubCommand(): void {
 function useFocusRefresh(): void {
   useEffect(() => {
     const onFocus = (): void => {
-      const pr = selectActiveSlice(useReviewStore.getState())?.reviewOrigin?.pr ?? null;
+      const origin = selectActiveSlice(useReviewStore.getState())?.reviewOrigin ?? null;
+      const pr = origin?.pr ?? null;
       const github = useGitHubStore.getState();
       if (github.status?.gh.kind === "ready") {
         void rereadGitHubSignIn(pr);
       }
-      if (pr === null) {
+      if (origin === null || pr === null) {
         return;
       }
       const store = usePullRequestFactsStore.getState();
       const reader = readerFor(github.status, pr.owner);
       if (shouldRefreshOnFocus(store.facts[factsKey(pr)] ?? null, reader, Date.now())) {
-        void store.refresh(pr);
+        void store.refresh(pr, origin.reviewedHead);
       }
     };
     window.addEventListener("focus", onFocus);
