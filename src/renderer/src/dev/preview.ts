@@ -1054,6 +1054,7 @@ function seedPostingScene(name: string): boolean {
     reviewPath: "/preview/widget-42.reviewer.json",
     githubCheck: scene.check,
     posting: scene.posting,
+    ...(scene.opensOn === "overview" ? { overview: fixtureOverview(), overviewOpen: true } : {}),
   });
   seedFacts(POSTING_PR, NOT_ASKED, sceneActivity(scene.activity));
   usePostSheetStore.setState({ openFor: scene.sheetOpen ? FIXTURE_SESSION_ID : null });

@@ -92,6 +92,11 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 // it is open) the rows are still listed so the reader can read and hold them back, the one
 // sentence that says why is drawn over them with its Settings link, and no row offers Post.
 //
+// **Two doors open it**, both for the review on screen: the rail foot's Post to GitHub…
+// (`GitHubPosting.tsx`), drawn while anything can be posted or is on GitHub, and the overview's
+// Review and post… (`ReviewAndPost`, at the end of the pull request block's pending line), drawn
+// only while a comment is ready.
+//
 // **What is not here**: a File menu item or a shortcut (the owner asked for fewer ways in), the
 // pull request's moved warning (the head-moved question already asks it, at the post), and
 // avatars of other commenters.
@@ -250,25 +255,33 @@ export function PostingStatus({
   );
 }
 
-/** The overview's way in: "Review and post…", drawn only while at least one comment is ready
- * and the window can post — the overview has the pull request in view, and this is the moment
- * to send the review's comments to it. Null otherwise. Exported for the overview's pull request
- * block to mount; nothing draws it yet, so the rail's foot is the one way in today. */
-export function ReviewAndPostButton(): ReactElement | null {
-  const view = usePostingView();
+/** Whether the overview offers its way into the sheet: while the window can post here and at
+ * least one comment is ready. Held back, pending and unpostable comments alone do not earn it:
+ * the pending line already says what is on GitHub, and the rail's foot is the way in to them. */
+export function reviewAndPostOffered(view: PostingView): boolean {
+  return view.canPostHere && view.sheet.readyCount > 0;
+}
+
+/** The overview's way in, at the end of the pull request block's pending line: how many are
+ * ready, and "Review and post…" — the overview has the pull request in view, and this is the
+ * moment to send the review's comments to it. The overview mounts it only while
+ * `reviewAndPostOffered`, so that the line is absent when it would be empty. */
+export function ReviewAndPost({ view }: { view: PostingView }): ReactElement {
   const open = usePostSheetStore((state) => state.open);
-  if (view === null || !view.canPostHere || view.sheet.readyCount === 0) {
-    return null;
-  }
   return (
-    <Button
-      variant="ghost"
-      size="xs"
-      className="text-foreground"
-      onClick={() => open(view.sessionId)}
-    >
-      Review and post…
-    </Button>
+    <>
+      <span className="select-text">
+        {countLabel(view.sheet.readyCount, "comment")} ready to post.
+      </span>
+      <Button
+        variant="ghost"
+        size="xs"
+        className="h-5 px-1.5 text-sm text-foreground"
+        onClick={() => open(view.sessionId)}
+      >
+        Review and post…
+      </Button>
+    </>
   );
 }
 

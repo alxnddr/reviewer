@@ -494,7 +494,7 @@ function PrepareSection(): ReactElement | null {
             </Button>
             {onClipboard && (
               <span className="text-xs text-text-muted">
-                Copied. Paste it into your agent. Change the prompt in{" "}
+                Paste it into your agent. Change the prompt in{" "}
                 <SettingsPlaceLink
                   section="pullRequests"
                   place={PROMPT_SETTINGS_PLACE}

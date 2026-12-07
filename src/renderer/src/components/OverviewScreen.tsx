@@ -23,6 +23,7 @@ import { ReadRing } from "@/components/ReadRing";
 import { OverviewLayerSection, layerSectionDomId } from "@/components/OverviewLayerSection";
 import { Markdown } from "@/components/Markdown";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
+import { ReviewAndPost, reviewAndPostOffered, usePostingView } from "@/components/PostSheet";
 import { MovedRowHeld, PullRequestMovedLine } from "@/components/PullRequestMovedLine";
 import { PullRequestActivity } from "@/components/PullRequestActivity";
 import { activityView, descriptionView, readerLogin } from "@/lib/pull-request-activity";
@@ -212,6 +213,9 @@ export function OverviewScreen(): ReactElement | null {
   const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
   // Whether GitHub's head moved past the reviewed commit, and what the line offers about it.
   const { moved, worktree, progress } = usePullRequestMoved(pr, reviewedHead, repoPath);
+  // The comments ready to post, for the pending line's way into the Post to GitHub sheet: the
+  // same view the rail's foot and the sheet read, so the three cannot count differently.
+  const postingView = usePostingView();
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const setLayerRead = useReviewStore((state) => state.setLayerRead);
   const openLayerFile = useReviewStore((state) => state.openLayerFile);
@@ -326,7 +330,11 @@ export function OverviewScreen(): ReactElement | null {
                   description={descriptionView(prFacts?.info ?? null, canAskActivity)}
                 />
               }
-              post={null}
+              post={
+                postingView !== null && reviewAndPostOffered(postingView) ? (
+                  <ReviewAndPost view={postingView} />
+                ) : null
+              }
             />
           )}
           {/* The title, and the author's verdict on the same line — the one thing on this

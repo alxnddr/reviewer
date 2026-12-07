@@ -37,6 +37,9 @@ export type PostingScene = {
   activity: GitHubPullRequestActivity | null;
   /** The Post to GitHub sheet is open over the diff. */
   sheetOpen: boolean;
+  /** Where the review opens: on the diff, or on its overview, whose pull request block ends with
+   * the pending line (drafts pending, comments ready, Review and post…). */
+  opensOn: "diff" | "overview";
 };
 
 const AS_GH: GitHubStatus = { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] };
@@ -180,6 +183,7 @@ function base(comments: Comment[], overrides: Partial<PostingScene> = {}): Posti
     check: outside(comments),
     activity: ACTIVITY,
     sheetOpen: true,
+    opensOn: "diff",
     ...overrides,
   };
 }
@@ -295,6 +299,14 @@ export function postingScene(name: string): PostingScene | undefined {
       return base(comments, { sheetOpen: false, status: NO_CONNECTION });
     case "comments-pr-foot":
       return base(comments, { ...mixed(comments), sheetOpen: false });
+    // The overview's pending line: comments ready and nothing on GitHub yet; drafts pending and
+    // comments ready together; and everything on GitHub, where only the drafts are said.
+    case "overview-post-ready":
+      return base(comments, { sheetOpen: false, opensOn: "overview" });
+    case "overview-post-pending-ready":
+      return base(comments, { ...mixed(comments), sheetOpen: false, opensOn: "overview" });
+    case "overview-post-all-pending":
+      return base(comments, { posting: allPosted, sheetOpen: false, opensOn: "overview" });
     default:
       return undefined;
   }

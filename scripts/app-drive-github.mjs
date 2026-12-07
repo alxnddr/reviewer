@@ -35,11 +35,15 @@ import {
 //   post-through-gh      a review of acme/widget#42 whose comments carry text for the author, gh
 //                        ready. The stand-in serves every read posting makes — the pull request,
 //                        GitHub's diff for the diff check, the pending-review lookup — and answers
-//                        the two mutations with canned ids and addresses. The owner's sentence,
-//                        acted out in the Post to GitHub sheet opened from the rail's foot: every
-//                        comment listed in its group, one held back, one posted from its row, the
-//                        rest posted with the primary button; the sheet opened again shows them
-//                        On GitHub; the held-back one included and posted. The stand-in's call log
+//                        the two mutations with canned ids and addresses. First the overview:
+//                        its pending line says 3 comments ready with Review and post…, which
+//                        opens this review's sheet. The owner's sentence, acted out in the Post
+//                        to GitHub sheet opened from the rail's foot: every comment listed in its
+//                        group, one held back, one posted from its row, the rest posted with the
+//                        primary button; the sheet opened again shows them On GitHub; the
+//                        held-back one included, then the overview's pending line read with two
+//                        drafts pending and one ready, a row each, and its Review and post… used
+//                        to post it; with nothing ready the line is the drafts alone. The stand-in's call log
 //                        holds exactly one thread per comment sent, none sent twice. Each Pending
 //                        mark on a card links to the address GitHub gave. Then the app is started
 //                        again on the same userData and the marks are still there, links and all:
@@ -378,6 +382,8 @@ function countPendingMarks(page, count) {
 /** The rail foot's one way into the sheet (`components/GitHubPosting.tsx`), with or without the
  * ready count its accessible name carries. */
 const SHEET_ENTRY = /^Post to GitHub…(, \d+ comments? ready)?$/u;
+/** The overview's way into the sheet, at the end of its pending line (`PostSheet.tsx`). */
+const REVIEW_AND_POST = "Review and post…";
 
 /** The sheet's group headings, in the order it draws them (`components/PostSheet.tsx`). */
 const SHEET_GROUPS = ["Ready", "Held back", "On GitHub", "Can't post"];
@@ -429,6 +435,26 @@ function sheetRow(page, location) {
     .getByRole("dialog")
     .locator("li")
     .filter({ has: page.getByRole("button", { name: location, exact: true }) });
+}
+
+/** The overview's pending line, one text per row ("2 drafts pending on GitHub, …  Finish on
+ * GitHub", "1 comment ready to post.  Review and post…"), or an empty list with neither. */
+function pendingRows(page) {
+  return page.evaluate(() => {
+    const section = document.querySelector('section[aria-label^="Pull request "]');
+    return [...(section?.querySelectorAll("p") ?? [])]
+      .map((row) => row.innerText.replaceAll(/\s+/gu, " ").trim())
+      .filter((text) => text.includes("pending on GitHub") || text.includes("ready to post"));
+  });
+}
+
+/** Waits until the overview's pending line reads exactly `expected`, row by row. */
+function pendingRowsRead(page, expected) {
+  const want = JSON.stringify(expected);
+  return until(async () => {
+    const rows = await pendingRows(page);
+    return JSON.stringify(rows) === want ? rows : null;
+  }, 20_000);
 }
 
 /** The `AddPendingThread` mutations the stand-in has recorded, as `path:line` each. */
@@ -1190,8 +1216,9 @@ const GH_STATES = [
 /** The app's smallest window (`main/window-state.ts`'s `MIN_WINDOW_SIZE`). */
 const MIN_WINDOW = { width: 800, height: 500 };
 
-/** The sentence Review Pull Request… draws once the prompt is on the clipboard. */
-const ON_CLIPBOARD = "Copied. Paste it into your agent.";
+/** The sentence Review Pull Request… draws once the prompt is on the clipboard. It does not say
+ * "Copied": the button beside it does, and the two said it twice. */
+const ON_CLIPBOARD = "Paste it into your agent.";
 
 /** Where Review Pull Request…'s result after a fetch sits in the dialog's scrolling body: the box
  * (the worktree made, Copy prompt, the clipboard sentence, Show prompt), whether all of it is
@@ -1230,6 +1257,31 @@ export const GITHUB_SCENARIOS = {
     argv: (fixtures) => [postingFixture(fixtures).artifact],
     run: async (run) => {
       await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
+      // The overview's way into the sheet: with nothing on GitHub yet, the pending line is the
+      // count ready and Review and post…, and the sheet it opens is this review's.
+      const readyAlone = await pendingRowsRead(run.page, [
+        "3 comments ready to post. Review and post…",
+      ]);
+      run.observe("overviewPendingLine", readyAlone ?? (await pendingRows(run.page)));
+      run.check(
+        "with nothing pending, the overview's pending line says 3 comments ready to post, with Review and post…",
+        readyAlone !== null,
+        readyAlone ?? (await pendingRows(run.page)),
+      );
+      await run.shot("overview-ready");
+      await run.page.getByRole("button", { name: REVIEW_AND_POST, exact: true }).click();
+      const fromOverview = await sheetShows(run.page, {
+        Ready: ["retry.ts:1-2", "retry.ts:6", "widget.ts:4"],
+        "Can't post": [`${LEFT_OUT}:3`],
+      });
+      run.observe("sheetFromOverview", fromOverview ?? (await sheetGroups(run.page)));
+      run.check(
+        "Review and post… opens this review's sheet, the three under Ready",
+        fromOverview !== null,
+        fromOverview ?? (await sheetGroups(run.page)),
+      );
+      await run.page.keyboard.press("Escape");
+      await until(async () => ((await sheetGroups(run.page)) === null ? true : null));
       await enterDiff(run);
       const posts = run.page.getByRole("button", { name: POST_LABEL });
       // The diff check lands, and the comment on the file GitHub's diff leaves out says so.
@@ -1430,6 +1482,34 @@ export const GITHUB_SCENARIOS = {
         included ?? (await sheetGroups(page)),
       );
       await run.shot("sheet-included");
+
+      // The same moment from the overview: two drafts pending and one ready, each with its own
+      // action on its own row, and Review and post… back into the same sheet.
+      await page.keyboard.press("Escape");
+      await until(async () => ((await sheetGroups(page)) === null ? true : null));
+      await page.keyboard.press("o");
+      const both = await pendingRowsRead(page, [
+        "2 drafts pending on GitHub, visible only to you. Finish on GitHub",
+        "1 comment ready to post. Review and post…",
+      ]);
+      run.observe("overviewPendingAndReady", both ?? (await pendingRows(page)));
+      run.check(
+        "with two pending and one ready, the overview's pending line has a row for each: the drafts with Finish on GitHub, the ready one with Review and post…",
+        both !== null,
+        both ?? (await pendingRows(page)),
+      );
+      await run.shot("overview-pending-and-ready");
+      await page.getByRole("button", { name: REVIEW_AND_POST, exact: true }).click();
+      const reopenedFromOverview = await sheetShows(page, {
+        Ready: [held],
+        "On GitHub": [fromRow, byButton],
+        "Can't post": [leftOut],
+      });
+      run.check(
+        `Review and post… opens the sheet again, ${held} under Ready`,
+        reopenedFromOverview !== null,
+        reopenedFromOverview ?? (await sheetGroups(page)),
+      );
       await primary.click();
       const allSent = await sheetShows(page, {
         "On GitHub": [fromRow, held, byButton],
@@ -1443,6 +1523,21 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("sheet-all-sent");
       await page.keyboard.press("Escape");
+      await until(async () => ((await sheetGroups(page)) === null ? true : null));
+      // Nothing left ready: the overview says only the drafts, and offers no way into the sheet.
+      const draftsAlone = await pendingRowsRead(page, [
+        "3 drafts pending on GitHub, visible only to you. Finish on GitHub",
+      ]);
+      const reviewAndPostLeft = await page
+        .getByRole("button", { name: REVIEW_AND_POST, exact: true })
+        .count();
+      run.observe("overviewWithNothingReady", draftsAlone ?? (await pendingRows(page)));
+      run.check(
+        "with nothing ready, the overview's pending line is the drafts alone, and Review and post… is gone",
+        draftsAlone !== null && reviewAndPostLeft === 0,
+        { rows: draftsAlone ?? (await pendingRows(page)), reviewAndPostLeft },
+      );
+      await enterDiff(run);
 
       const afterAll = await countPendingMarks(page, 3);
       run.observe("marksAfterAll", afterAll);
@@ -1603,6 +1698,13 @@ export const GITHUB_SCENARIOS = {
         "Fetch and make worktree succeeds and says the prompt is on the clipboard",
         made !== null,
         dialogText,
+      );
+      const copiedSaid = (made ?? dialogText).match(/\bCopied\b/gu)?.length ?? 0;
+      run.observe("copiedSaid", copiedSaid);
+      run.check(
+        "Copied is said once, by the button, and the sentence beside it does not repeat it",
+        made !== null && copiedSaid === 1,
+        copiedSaid,
       );
       await run.shot("prepared");
       const prepared = await resultInView(run.page);

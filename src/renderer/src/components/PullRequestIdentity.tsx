@@ -47,9 +47,12 @@ import { useCoarseNow } from "@/lib/use-coarse-now";
 //    open conversations for a reader who is signed in, then the author's description, folded. A
 //    slot too, drawn from what nothing above needs.
 // 5. The pending line, last: the drafts the reader left pending on GitHub, with `Finish on GitHub`
-//    (a link to the Files tab, where GitHub's own Submit is), and the `post` slot, where the
-//    control that posts this review's comments sits. Drafts are invisible to the author until
-//    they are submitted there, and forgetting to is the likeliest way posting fails someone.
+//    (a link to the Files tab, where GitHub's own Submit is), and the `post` slot: how many
+//    comments are ready to post and Review and post…, which opens the Post to GitHub sheet
+//    (`PostSheet.tsx`'s `ReviewAndPost`). Drawn while either has something to say, so it appears
+//    with comments ready and nothing pending yet, and not at all with neither. Drafts are
+//    invisible to the author until they are submitted there, and forgetting to is the likeliest
+//    way posting fails someone.
 //    Never a submit control: the app does not submit (`main/github/never-submit.test.ts`).
 //
 // Cut from the block, each for a reason: the issues the pull request closes, and the note on
@@ -142,10 +145,13 @@ export function PullRequestIdentity({
       <FactsRow facts={facts} now={now} />
       {moved}
       {activity}
+      {/* One row per errand, each sentence with its own action: run together on one line, the
+          drafts' Finish on GitHub sat between them and the ready count, and read as belonging
+          to either. */}
       {(pending.count > 0 || post !== null) && (
-        <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-text-muted">
+        <div className="mt-3 flex flex-col gap-1 pl-6 text-text-muted">
           {pending.count > 0 && (
-            <>
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="select-text">
                 {pendingDraftsSentence(pending.count, pending.checked)}
               </span>
@@ -164,10 +170,10 @@ export function PullRequestIdentity({
                   <ExternalLink aria-hidden="true" data-icon="inline-end" className="size-3.5" />
                 </Button>
               </TooltipHint>
-            </>
+            </p>
           )}
-          {post}
-        </p>
+          {post !== null && <p className="flex flex-wrap items-center gap-x-3 gap-y-1">{post}</p>}
+        </div>
       )}
     </section>
   );
