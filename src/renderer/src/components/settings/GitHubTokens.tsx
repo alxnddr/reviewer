@@ -183,8 +183,8 @@ export function GitHubTokens(): ReactElement {
           // every other link out of the app.
           onClick={() => window.open(NEW_TOKEN_URL, "_blank", "noopener")}
         >
-          <ExternalLink />
           Create a token on GitHub
+          <ExternalLink data-icon="inline-end" />
         </Button>
         <p>
           Pick the owner and only the repositories you review. Pull requests: Read and write is

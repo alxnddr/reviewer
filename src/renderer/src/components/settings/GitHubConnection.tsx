@@ -90,8 +90,8 @@ function ActionButton({ action }: { action: ConnectionAction }): ReactElement {
           // Through `window.open`, which main hands to `external-links.ts` (https only).
           onClick={() => window.open(GH_HOME_URL, "_blank", "noopener")}
         >
-          <ExternalLink />
           About gh
+          <ExternalLink data-icon="inline-end" />
         </Button>
       );
     case "useGh":
