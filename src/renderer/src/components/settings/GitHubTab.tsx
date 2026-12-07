@@ -31,7 +31,9 @@ export function GitHubTab({ entries, searching, row }: GitHubTabProps): ReactEle
   const tab = githubTab(entries, status, searching);
   return (
     <>
-      <GitHubConnection />
+      <GitHubConnection
+        ruled={tab.rows.length > 0 || tab.tokens !== "hidden" || tab.advanced !== "hidden"}
+      />
       {tab.rows.length > 0 && (
         <div className="mt-1 divide-y divide-border">{tab.rows.map(row)}</div>
       )}
