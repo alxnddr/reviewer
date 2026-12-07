@@ -50,6 +50,7 @@ const DOCUMENTS_FILE = join(__dirname, "graphql-documents.ts");
 const CLIENT_FILE = join(__dirname, "client.ts");
 const INDEX_FILE = join(ROOT, "src", "main", "index.ts");
 const CREDENTIALS_FILE = join(__dirname, "credentials.ts");
+const GH_CALL_FILE = join(__dirname, "gh", "call.ts");
 const GITHUB_DIR = __dirname;
 
 /** Node's and Electron's ways onto the network other than the client's transport. */
@@ -219,12 +220,16 @@ function requestShapesIn(text: string, file = "sample.ts"): string[] {
 /** The request-shape findings a file is allowed. */
 function allowedShapes(path: string): ReadonlySet<string> {
   if (path === CLIENT_FILE) {
-    // The one POST (`"POST"`), `ACCEPT.json` (the media table's key), and the one place the
+    // The one POST (`"POST"`), `GITHUB_ACCEPT.json` (the media table's key), and the one place the
     // token is read into a header.
     return new Set(["postMethod", "jsonBody", "bearerAccess"]);
   }
   if (path === CREDENTIALS_FILE) {
     return new Set(["bearerAccess"]);
+  }
+  if (path === GH_CALL_FILE) {
+    // `gh api --method POST`, the one POST through gh, of a body `client.ts` built.
+    return new Set(["postMethod"]);
   }
   if (path === DOCUMENTS_FILE) {
     return new Set(["graphqlMutation"]);

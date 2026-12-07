@@ -62,17 +62,29 @@ import type { GraphqlDocument } from "./graphql-documents";
 //   - **No cookies.** `credentials: "omit"`: Electron's network stack issues from the default
 //     session, whose cookies for github.com would otherwise ride along.
 //
-// **The transport is injected** (`GitHubTransport`), so this module is Electron-free and its
-// tests run against a fake with no network. In the app it is `netTransport` (`net-transport.ts`)
-// over Electron's `net.request`, not Node's global `fetch`: Electron's net module goes through
-// Chromium's network stack, which honours the system proxy settings (and PAC) and the macOS trust
-// store — what makes it work on a corporate network that proxies or inspects TLS, where Node's
-// fetch would see neither.
+// **The transports are injected** (`GitHubTransport`), so this module is Electron-free and its
+// tests run against a fake with no network. There are two, and the call's `auth` picks one
+// (`transportFor`, a closed switch):
 //
-// **Credentials, and the rule.** Every call names its `auth`: `anonymous`, or Layer C's `token`
-// (`credentials.ts` holds the tokens; this module only ever *sends* one). `authHeaders`,
-// `authScope` and `authKind` are closed switches, so a third kind of credential is a compile
-// error here until it says which header it sends and whose limit it counts against. The rule:
+//   - `transport`, for `anonymous` and `token`: in the app `netTransport` (`net-transport.ts`)
+//     over Electron's `net.request`, not Node's global `fetch`: Electron's net module goes
+//     through Chromium's network stack, which honours the system proxy settings (and PAC) and
+//     the macOS trust store — what makes it work on a corporate network that proxies or inspects
+//     TLS, where Node's fetch would see neither.
+//   - `gh`, for a call made as the reader's `gh` sign-in: `gh/transport.ts`, which runs `gh api`
+//     and hands its answer back as a `Response`. Everything above still holds on that path — the
+//     path check, the one POST, the timeout, the cap, the status mapping, the ETag cache, the
+//     rate-limit gate — because it is this module that holds them, and the transport only
+//     carries bytes. Two things differ, and are accepted: `gh` follows a redirect itself (it
+//     never adds its token on a hop to another host), so the same-origin rule above is gh's on
+//     that path; and Go's network stack reads proxy variables, not the macOS system proxy.
+//
+// **Credentials, and the rule.** Every call names its `auth`: `anonymous`, Layer C's `token`
+// (`credentials.ts` holds the tokens; this module only ever *sends* one), or `gh` — the reader's
+// own `gh` sign-in, which this app never holds at all: `gh` adds its own `Authorization`, and
+// the token stays in `gh`'s keychain item. `authHeaders`, `authScope`, `authKind` and
+// `transportFor` are closed switches, so another kind of credential is a compile error here
+// until it says which header it sends, whose limit it counts against and how it travels. The rule:
 // **a credential never appears in a failure, a log line, a cache key, or anything that crosses
 // IPC.** The token arm does not even carry the secret as a value — it carries a function that
 // returns it (`bearer`), closed over in `credentials.ts`, so a `JSON.stringify` or a
@@ -117,10 +129,13 @@ export type GitHubTransport = (url: string, init: RequestInit) => Promise<Respon
  *   for a token still being validated — and is what limits and kept answers are keyed by
  *   (`authScope`). `bearer` returns the secret at the moment the header is built and nowhere
  *   else; it is a function so that the secret is never a property of this object (see the
- *   header's rule). */
+ *   header's rule).
+ * - `gh`: the reader's `gh` sign-in, as `gh auth status` named it (`gh/gh.ts`). No secret at
+ *   all: the call goes through the gh transport and `gh` signs it. */
 export type GitHubAuth =
   | { kind: "anonymous" }
-  | { kind: "token"; scope: string; bearer: () => string };
+  | { kind: "token"; scope: string; bearer: () => string }
+  | { kind: "gh"; login: string };
 export const ANONYMOUS: GitHubAuth = { kind: "anonymous" };
 
 /** Which credential a call is made as, as a value fit to be a key.
@@ -131,7 +146,7 @@ export const ANONYMOUS: GitHubAuth = { kind: "anonymous" };
  * served to another is that two credentials never share a scope. A token is told apart by
  * *whose* it is (`token:<owner>`, `token:*`), never by the token string, because a map key is
  * still a place a secret would sit. */
-export type AuthScope = "anonymous" | `token:${string}`;
+export type AuthScope = "anonymous" | `token:${string}` | `gh:${string}`;
 
 /** The wire's `rateLimited.scope`: which *kind* of limit is spent, so the renderer can say whose
  * it is ("without a sign-in" is false for a token). */
@@ -143,6 +158,9 @@ function authHeaders(auth: GitHubAuth): Record<string, string> {
       return {};
     case "token":
       return { Authorization: `Bearer ${auth.bearer()}` };
+    case "gh":
+      // `gh` adds its own; the app has none to add.
+      return {};
   }
 }
 
@@ -154,15 +172,21 @@ export function authScope(auth: GitHubAuth): AuthScope {
       return "anonymous";
     case "token":
       return `token:${auth.scope}`;
+    case "gh":
+      // Case-folded, as GitHub's logins are: one account is one set of limits and answers.
+      return `gh:${auth.login.toLowerCase()}`;
   }
 }
 
-/** The kind of credential a call was made as, for the wire (`RateLimitScope`). */
+/** The kind of credential a call was made as, for the wire (`RateLimitScope`). A `gh` sign-in
+ * is `token` there: the wire's word means "signed in", whose limit is the account's own, which is
+ * what the renderer's sentence needs to tell apart from "without a sign-in". */
 export function authKind(auth: GitHubAuth): RateLimitScope {
   switch (auth.kind) {
     case "anonymous":
       return "anonymous";
     case "token":
+    case "gh":
       return "token";
   }
 }
@@ -176,7 +200,8 @@ export type RateLimitResource = "core" | "search" | "graphql";
  * (`application/vnd.github.diff`, the plain `git diff` text). */
 export type GitHubMedia = "json" | "diff";
 
-const ACCEPT: Record<GitHubMedia, string> = {
+/** The `Accept` each media is asked with — here, and as a `gh api -H` (`gh/call.ts`). */
+export const GITHUB_ACCEPT: Readonly<Record<GitHubMedia, string>> = {
   json: "application/vnd.github+json",
   diff: "application/vnd.github.diff",
 };
@@ -240,7 +265,12 @@ export type GitHubClient = {
 };
 
 export type GitHubClientOptions = {
+  /** The HTTP transport, for `anonymous` and `token` calls. */
   transport: GitHubTransport;
+  /** The gh transport, for `gh` calls (`gh/transport.ts`). Absent where nothing is ever asked as
+   * `gh` — a test of the token path — and a `gh` call to a client without one answers `network`,
+   * as any transport that cannot send does. The app always passes one. */
+  gh?: GitHubTransport;
   /** GitHub refuses a request without one; it names the app and its version. */
   userAgent: string;
   timeoutMs?: number;
@@ -480,7 +510,17 @@ function createEtagCache(): {
 }
 
 export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
-  const { transport, userAgent } = options;
+  const { userAgent } = options;
+  /** The transport a call travels by, or null when this client has none for its credential. */
+  const transportFor = (auth: GitHubAuth): GitHubTransport | null => {
+    switch (auth.kind) {
+      case "anonymous":
+      case "token":
+        return options.transport;
+      case "gh":
+        return options.gh ?? null;
+    }
+  };
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const now = options.now ?? Date.now;
   /** When each shut gate opens again, by `rateLimitKey`. */
@@ -496,7 +536,7 @@ export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
     cached: EtagEntry | undefined,
   ): RequestInit => {
     const headers: Record<string, string> = {
-      Accept: ACCEPT[call.media],
+      Accept: GITHUB_ACCEPT[call.media],
       "User-Agent": userAgent,
       "X-GitHub-Api-Version": GITHUB_API_VERSION,
       ...authHeaders(call.auth),
@@ -542,6 +582,10 @@ export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
       const store = !post && call.noStore !== true;
       const key = etagKey(call, url);
       const cached = store ? etags.get(key) : undefined;
+      const transport = transportFor(call.auth);
+      if (transport === null) {
+        return fail({ code: "network" });
+      }
       let response: Response;
       try {
         response = await transport(url.href, requestInit(call, signal, cached));
