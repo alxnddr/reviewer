@@ -42,6 +42,7 @@ import {
   quit,
   recorded,
   releaseClipboard,
+  restPointer,
   settle,
   signedInTable,
   survivors,
@@ -109,11 +110,13 @@ import {
 // `focus-refresh`, `sign-in-lost`, `gh-states`); its header says what each proves and what stands
 // in for GitHub there.
 //
-// **Every screenshot is of a still screen.** The shot waits until no finite animation or
-// transition runs and no closed dialog is still mounted (`app-drive-lib.mjs`'s `settle`): a dialog
-// fades and zooms in and out, and a shot taken during it showed two dialogs at once, or a tab and a
-// chevron in the state they were leaving. A shot the screen never settled for still saves, and
-// fails a check that says what was moving.
+// **Every screenshot is of a still screen.** The shot first moves the pointer to a spot with no
+// control or tooltip trigger under it and waits for every tooltip to close (`app-drive-lib.mjs`'s
+// `restPointer`): a shot once caught the tooltip of the button the pointer had last clicked. Then
+// it waits until no finite animation or transition runs and no closed dialog is still mounted
+// (`settle`): a dialog fades and zooms in and out, and a shot taken during it showed two dialogs
+// at once, or a tab and a chevron in the state they were leaving. A shot with a tooltip still open,
+// or the screen never settled for, still saves, and fails a check that says what was there.
 //
 // **The gh is a stand-in.** `src/main/github/gh-stand-in.mjs`, the tests' own, run in place behind
 // a launcher written here with a table of canned answers beside it — `gh-fixture.ts` cannot be
@@ -1069,8 +1072,14 @@ async function runScenario(name, scenario, fixtures, outDir) {
       check,
       shot: async (label) => {
         const file = `${name}-${label}.png`;
-        // Taken once nothing is moving (`settle`): a shot mid-fade showed two dialogs at once, and
-        // one mid-transition a tab or a chevron in the state it was leaving.
+        // Taken with the pointer at rest on nothing and no tooltip open (`restPointer`), then once
+        // nothing is moving (`settle`): a shot mid-fade showed two dialogs at once, one
+        // mid-transition a tab or a chevron in the state it was leaving, and one the tooltip of
+        // the button the pointer had last clicked.
+        const rested = await restPointer(current.page);
+        if (rested !== true) {
+          check(`no tooltip in the ${label} screenshot`, false, rested);
+        }
         const settled = await settle(current.page);
         if (settled !== true) {
           check(`the screen settled before the ${label} screenshot`, false, settled);

@@ -267,6 +267,46 @@ export function settledNow(page) {
   );
 }
 
+/** What answers a pointer resting on it: a tooltip's trigger, or a control with a hover state. */
+const POINTER_TARGETS =
+  '[data-slot="tooltip-trigger"], button, a, input, textarea, select, label, [role="button"], [role="tab"], [role="menuitem"], [role="option"]';
+
+/** Moves the pointer off everything that answers it, and waits until no tooltip is open. A shot
+ * is of the screen as the scenario left it, not of where the last click left the pointer: one
+ * shot caught the rail button's tooltip because the pointer was still resting on it. The spot is
+ * the first of a few points near the window's edges and centre with no `POINTER_TARGETS` under
+ * it. Answers true, or what kept the screen from it: no such spot, or a tooltip still open, by
+ * its text. */
+export async function restPointer(page) {
+  const spot = await page.evaluate((targets) => {
+    const inset = 4;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const candidates = [
+      [width / 2, height - inset],
+      [inset, height - inset],
+      [width - inset, height - inset],
+      [width / 2, height / 2],
+      [width - inset, height / 2],
+      [width / 2, inset],
+    ];
+    for (const [x, y] of candidates) {
+      const element = document.elementFromPoint(x, y);
+      if (element !== null && element.closest(targets) === null) {
+        return { x, y };
+      }
+    }
+    return null;
+  }, POINTER_TARGETS);
+  if (spot === null) {
+    return { noSpot: "every candidate point is over a control or a tooltip's trigger" };
+  }
+  await page.mouse.move(spot.x, spot.y);
+  const tooltips = page.locator('[data-slot="tooltip-content"]');
+  const closed = await until(async () => ((await tooltips.count()) === 0 ? true : null));
+  return closed === true ? true : { tooltipOpen: await tooltips.allInnerTexts() };
+}
+
 /** Waits for `settledNow`. Answers true, or what was still moving when the wait ran out. */
 export async function settle(page, timeoutMs = STEP_TIMEOUT_MS) {
   let last = null;
