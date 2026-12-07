@@ -8,6 +8,7 @@ import {
   type PostableOptions,
 } from "../../../shared/postable-comment";
 import type { PatchFile } from "../../../shared/diff/patch";
+import type { GitHubCommentUrl } from "../../../shared/github-posting";
 import { pullRequestLabel } from "../../../shared/pull-request";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -21,6 +22,7 @@ import {
   editedSincePosted,
   postable,
   postedStateOf,
+  postedUrlOf,
   canPost,
   unverifiedReason,
 } from "@/lib/github-posting";
@@ -40,6 +42,7 @@ import {
   sha256Hex,
 } from "@/lib/github-links";
 import { reviewDrift } from "@/lib/review-drift";
+import { openPostedCommentOnGitHub } from "@/lib/open-on-github";
 import { headShaOf } from "@/lib/session-projection";
 import { cn } from "@/lib/utils";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
@@ -110,7 +113,8 @@ import { useSettingsStore } from "@/stores/settings";
 // a token, Copy and Copy & open on GitHub are how the text gets there, by the reader's hand. Post
 // is not drawn for a comment GitHub's diff leaves out — the note above already says why — nor
 // once it is on GitHub, where the row says so instead: "Pending on GitHub", with
-// a way to take the draft back off, or "Submitted on GitHub", with nothing to offer. A pending
+// a way to take the draft back off, or "Submitted on GitHub", with nothing to offer. Either mark
+// is a link to the comment on GitHub when main recorded where GitHub put it (`PostedMark`). A pending
 // comment whose text was edited after it went says "Edited since posted" instead — GitHub still
 // has the old words — and its tooltip says how to send the new ones (remove, post again). Every
 // tooltip names the pull request it is about. A state not checked against GitHub just now says
@@ -410,6 +414,45 @@ function OpenOnGitHubButton({ comment }: { comment: Comment }): ReactElement | n
   );
 }
 
+/** Said last in a posted mark's tooltip when the mark is a link. */
+function opensSentence(url: GitHubCommentUrl | null): string {
+  return url === null ? "" : " Opens the comment on GitHub.";
+}
+
+/** A comment's state on GitHub, in words: a link to the comment itself when main recorded where
+ * GitHub put it, else plain text — a record written before addresses were kept has none, and a
+ * mark that looked like a link and went nowhere would be worse than one that is not. The link
+ * leaves through `window.open`, main's https-only door (`openPostedCommentOnGitHub`). */
+function PostedMark({
+  url,
+  className,
+  children,
+}: {
+  url: GitHubCommentUrl | null;
+  className: string;
+  children: ReactNode;
+}): ReactElement {
+  if (url === null) {
+    return (
+      <span tabIndex={0} className={cn("mr-1 cursor-default text-xs", className)}>
+        {children}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={cn(
+        "mr-1 rounded-sm text-xs underline decoration-current/40 underline-offset-2 outline-none hover:text-foreground hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring",
+        className,
+      )}
+      onClick={() => openPostedCommentOnGitHub(url)}
+    >
+      {children}
+    </button>
+  );
+}
+
 /** The posting controls for one card, or its state on GitHub — see the header. */
 function PostControls({ comment }: { comment: Comment }): ReactElement | null {
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
@@ -440,6 +483,10 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
     const slice = selectActiveSlice(state);
     return slice === null ? null : cardNote(slice.posting, comment.id);
   });
+  const url = useReviewStore((state) => {
+    const slice = selectActiveSlice(state);
+    return slice === null ? null : postedUrlOf(slice.posting, comment.id);
+  });
   const postComments = useReviewStore((state) => state.postComments);
   const removePendingComment = useReviewStore((state) => state.removePendingComment);
 
@@ -466,13 +513,13 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
     case "submitted":
       return (
         <TooltipHint
-          content={`It went out with a review you submitted on ${where}.${stale}`}
+          content={`It went out with a review you submitted on ${where}.${stale}${opensSentence(url)}`}
           side="top"
           align="end"
         >
-          <span tabIndex={0} className="mr-1 cursor-default text-xs text-text-faint">
+          <PostedMark url={url} className="text-text-faint">
             Submitted on GitHub
-          </span>
+          </PostedMark>
         </TooltipHint>
       );
     case "pending":
@@ -483,20 +530,14 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
             content={
               edited
                 ? `GitHub has the text from before your edit. Remove the draft and post again to send this text.${stale}`
-                : `A draft in your pending review on ${where}: only you can see it until you submit the review on GitHub.${stale}`
+                : `A draft in your pending review on ${where}: only you can see it until you submit the review on GitHub.${stale}${opensSentence(url)}`
             }
             side="top"
             align="end"
           >
-            <span
-              tabIndex={0}
-              className={cn(
-                "mr-1 cursor-default text-xs",
-                edited ? "text-warning" : "text-text-muted",
-              )}
-            >
+            <PostedMark url={url} className={edited ? "text-warning" : "text-text-muted"}>
               {edited ? "Edited since posted" : "Pending on GitHub"}
-            </span>
+            </PostedMark>
           </TooltipHint>
           {covered && (
             <TooltipHint content={`Remove the draft from ${where}`} side="top" align="end">

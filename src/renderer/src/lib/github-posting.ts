@@ -2,6 +2,7 @@ import type { CommitSha } from "../../../shared/git";
 import {
   POST_BATCH_MAX,
   postableDigest,
+  type GitHubCommentUrl,
   type GitHubPostedState,
   type GitHubPostFailure,
   type GitHubPostOutcome,
@@ -84,6 +85,12 @@ export function canPost(status: GitHubStatus | null, pr: PullRequest | null): bo
 /** Where one comment stands on GitHub, or null for not posted. */
 export function postedStateOf(posting: PostingState, commentId: string): PostedCommentState | null {
   return posting.posted?.comments[commentId]?.state ?? null;
+}
+
+/** Where a posted comment lives on GitHub, when main recorded it — what the card's Pending and
+ * Submitted marks link to. Null for a comment not posted, or posted before the address was kept. */
+export function postedUrlOf(posting: PostingState, commentId: string): GitHubCommentUrl | null {
+  return posting.posted?.comments[commentId]?.url ?? null;
 }
 
 /** Whether a comment's postable text has been edited since it went to GitHub — which still has

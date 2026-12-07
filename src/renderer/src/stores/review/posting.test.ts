@@ -77,7 +77,10 @@ describe("postComments", () => {
           ok: true,
           value: {
             outcomes: { [A.id]: { kind: "posted" } },
-            state: { comments: { [A.id]: { state: "pending", postable: null } }, unverified: null },
+            state: {
+              comments: { [A.id]: { state: "pending", postable: null, url: null } },
+              unverified: null,
+            },
             stoppedBy: null,
           },
         });
@@ -163,7 +166,10 @@ describe("removePendingComment", () => {
         .mockResolvedValue({ ok: false, failure: { code: "notPending" } }),
       getGitHubPosted: vi.fn().mockResolvedValue({
         ok: true,
-        value: { comments: { [A.id]: { state: "submitted", postable: null } }, unverified: null },
+        value: {
+          comments: { [A.id]: { state: "submitted", postable: null, url: null } },
+          unverified: null,
+        },
       }),
     });
     await store.getState().removePendingComment(A.id);
@@ -179,14 +185,17 @@ describe("refreshPosted", () => {
         .fn()
         .mockResolvedValueOnce({
           ok: true,
-          value: { comments: { [A.id]: { state: "pending", postable: null } }, unverified: null },
+          value: {
+            comments: { [A.id]: { state: "pending", postable: null, url: null } },
+            unverified: null,
+          },
         })
         .mockResolvedValueOnce({ ok: false, failure: { code: "recordUnreadable" } }),
     });
     await store.getState().refreshPosted(SESSION);
     await store.getState().refreshPosted(SESSION);
     expect(posting().posted).toEqual({
-      comments: { [A.id]: { state: "pending", postable: null } },
+      comments: { [A.id]: { state: "pending", postable: null, url: null } },
       unverified: { code: "recordUnreadable" },
     });
   });

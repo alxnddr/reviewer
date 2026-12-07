@@ -384,6 +384,47 @@ describe("the posted record (Layer C)", () => {
     expect(await store.read(REVIEW)).toEqual(NO_PROGRESS);
   });
 
+  it("reads an entry written before comment addresses were kept, and drops only a foreign address", async () => {
+    const dir = makeDir();
+    const url = "https://github.com/octocat/Hello-World/pull/1#discussion_r1";
+    const entry = {
+      reviewId: "PRR_1",
+      threadId: "PRRT_1",
+      commentId: "PRRC_1",
+      state: "pending",
+      postable: "0badc0de",
+    };
+    writeRaw(
+      dir,
+      REVIEW,
+      JSON.stringify({
+        version: 1,
+        path: REVIEW,
+        updated: "2026-10-03T00:00:00.000Z",
+        ...progress(),
+        github: {
+          ...POSTED,
+          comments: {
+            "00000001": entry,
+            "00000002": { ...entry, url },
+            "00000003": { ...entry, url: "https://example.com/phish" },
+          },
+        },
+      }),
+    );
+    expect(await createProgressStore(dir).readPosted(REVIEW)).toEqual({
+      ok: true,
+      record: {
+        ...POSTED,
+        comments: {
+          "00000001": entry,
+          "00000002": { ...entry, url },
+          "00000003": entry,
+        },
+      },
+    });
+  });
+
   it("a damaged posted record costs the marks nothing, reads as unreadable, and is never overwritten", async () => {
     const dir = makeDir();
     const damaged = { pullRequest: "not one", comments: 7 };

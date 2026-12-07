@@ -108,18 +108,44 @@ describe("addPendingThread", () => {
     expect(JSON.stringify(answer)).not.toContain("accessible");
   });
 
-  it("answers the thread and its comment", async () => {
+  it("answers the thread and its comment, with the comment's address on GitHub", async () => {
+    const url = "https://github.com/acme/widget/pull/42#discussion_r1910000001";
     const { client } = answering({
       data: {
         addPullRequestReviewThread: {
-          thread: { id: "PRRT_1", comments: { nodes: [{ id: "PRRC_1", state: "PENDING" }] } },
+          thread: { id: "PRRT_1", comments: { nodes: [{ id: "PRRC_1", state: "PENDING", url }] } },
         },
       },
     });
     expect(await addPendingThread(client, ANONYMOUS, input, NOW)).toEqual({
       ok: true,
-      value: { kind: "added", threadId: "PRRT_1", commentId: "PRRC_1", pending: true },
+      value: { kind: "added", threadId: "PRRT_1", commentId: "PRRC_1", pending: true, url },
     });
+  });
+
+  it("keeps no address that is not an https github.com one, and still answers the comment", async () => {
+    for (const url of [
+      "http://github.com/acme/widget/pull/42#discussion_r1",
+      "https://github.com.example/acme/widget/pull/42",
+      "https://someone@github.com/acme/widget/pull/42",
+      "javascript:alert(1)",
+      null,
+    ]) {
+      const { client } = answering({
+        data: {
+          addPullRequestReviewThread: {
+            thread: {
+              id: "PRRT_1",
+              comments: { nodes: [{ id: "PRRC_1", state: "PENDING", url }] },
+            },
+          },
+        },
+      });
+      expect(await addPendingThread(client, ANONYMOUS, input, NOW), String(url)).toEqual({
+        ok: true,
+        value: { kind: "added", threadId: "PRRT_1", commentId: "PRRC_1", pending: true, url: null },
+      });
+    }
   });
 
   it("says when the comment GitHub made is not a draft — the review was submitted meanwhile", async () => {
@@ -204,6 +230,7 @@ describe("findPendingReview's lines and sides", () => {
                         startLine: 38,
                         originalStartLine: 10,
                         body: "x",
+                        url: "https://github.com/acme/widget/pull/42#discussion_r1",
                       },
                       {
                         id: "C2",
@@ -238,8 +265,18 @@ describe("findPendingReview's lines and sides", () => {
         side: "LEFT",
         startSide: "LEFT",
         body: "x",
+        url: "https://github.com/acme/widget/pull/42#discussion_r1",
       },
-      { id: "C2", path: "a.ts", line: 3, startLine: null, side: null, startSide: null, body: "y" },
+      {
+        id: "C2",
+        path: "a.ts",
+        line: 3,
+        startLine: null,
+        side: null,
+        startSide: null,
+        body: "y",
+        url: null,
+      },
     ]);
   });
 });

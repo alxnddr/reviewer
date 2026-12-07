@@ -15,6 +15,7 @@ import {
   pendingCount,
   postable,
   postAllBatch,
+  postedUrlOf,
   postRequestComments,
   canPost,
   tokenCoverage,
@@ -97,7 +98,10 @@ describe("what may be posted", () => {
   it("leaves out a comment with no text for the author, one on GitHub, and one outside its diff", () => {
     const posted: PostingState = {
       ...NO_POSTING,
-      posted: { comments: { [A.id]: { state: "pending", postable: null } }, unverified: null },
+      posted: {
+        comments: { [A.id]: { state: "pending", postable: null, url: null } },
+        unverified: null,
+      },
     };
     expect(postable(A, NO_POSTING, null)).toBe(true);
     expect(postable(BARE, NO_POSTING, null)).toBe(false);
@@ -154,7 +158,10 @@ describe("afterPost", () => {
           [A.id]: { kind: "posted" },
           [B.id]: { kind: "failed", failure: { code: "lineNotInDiff" } },
         },
-        state: { comments: { [A.id]: { state: "pending", postable: null } }, unverified: null },
+        state: {
+          comments: { [A.id]: { state: "pending", postable: null, url: null } },
+          unverified: null,
+        },
         stoppedBy: null,
       },
     });
@@ -189,12 +196,34 @@ describe("describing a token", () => {
   });
 });
 
+describe("postedUrlOf", () => {
+  it("answers where GitHub put a posted comment, and nothing for one with no recorded address", () => {
+    const url = "https://github.com/Acme/widget/pull/7#discussion_r1";
+    const state: PostingState = {
+      ...NO_POSTING,
+      posted: {
+        comments: {
+          [A.id]: { state: "submitted", postable: null, url },
+          [B.id]: { state: "pending", postable: null, url: null },
+        },
+        unverified: null,
+      },
+    };
+    expect(postedUrlOf(state, A.id)).toBe(url);
+    expect(postedUrlOf(state, B.id)).toBeNull();
+    expect(postedUrlOf(state, "not-posted")).toBeNull();
+    expect(postedUrlOf(NO_POSTING, A.id)).toBeNull();
+  });
+});
+
 describe("the review's findings, in the renderer", () => {
   it("(C5) knows a postable edited since it went", () => {
     const state: PostingState = {
       ...NO_POSTING,
       posted: {
-        comments: { [A.id]: { state: "pending", postable: postableDigest("For the author.") } },
+        comments: {
+          [A.id]: { state: "pending", postable: postableDigest("For the author."), url: null },
+        },
         unverified: null,
       },
     };
@@ -205,7 +234,10 @@ describe("the review's findings, in the renderer", () => {
       editedSincePosted(
         {
           ...state,
-          posted: { comments: { [A.id]: { state: "pending", postable: null } }, unverified: null },
+          posted: {
+            comments: { [A.id]: { state: "pending", postable: null, url: null } },
+            unverified: null,
+          },
         },
         { ...A, postable: "Reworded." },
       ),
@@ -224,7 +256,7 @@ describe("the review's findings, in the renderer", () => {
       unverifiedReason({
         ...NO_POSTING,
         posted: {
-          comments: { [A.id]: { state: "pending", postable: null } },
+          comments: { [A.id]: { state: "pending", postable: null, url: null } },
           unverified: { code: "network" },
         },
       }),

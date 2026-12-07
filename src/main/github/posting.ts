@@ -5,6 +5,7 @@ import type { GitHubFailure } from "../../shared/github-ipc";
 import {
   POSTED_BODY_MAX,
   postableDigest,
+  type GitHubCommentUrl,
   type GitHubDeletePendingRequest,
   type GitHubDeletePendingResponse,
   type GitHubPostedResponse,
@@ -209,10 +210,16 @@ export function postedStateOf(
   for (const comment of comments) {
     const entry = record.comments[commentFingerprint(comment)];
     if (entry !== undefined) {
-      states[comment.id] = { state: entry.state, postable: entry.postable };
+      states[comment.id] = { state: entry.state, postable: entry.postable, url: entry.url ?? null };
     }
   }
   return { comments: states, unverified };
+}
+
+/** A record entry's `url` key: present only when GitHub gave an address (`commentUrl` already
+ * held it to github.com), because the record's schema has the key optional, not nullable. */
+function withUrl(url: GitHubCommentUrl | null): { url?: GitHubCommentUrl } {
+  return url === null ? {} : { url };
 }
 
 /** A failure whose request may have reached GitHub and been applied, its answer lost. */
@@ -499,6 +506,7 @@ export function createPoster(deps: PostingDeps): Poster {
             commentId: match.id,
             state: "pending",
             postable: item.digest,
+            ...withUrl(match.url),
           };
           outcomes[item.comment.id] = { kind: "alreadyPending" };
           continue;
@@ -577,6 +585,7 @@ export function createPoster(deps: PostingDeps): Poster {
           commentId: added.value.commentId,
           state: added.value.pending ? "pending" : "submitted",
           postable: item.digest,
+          ...withUrl(added.value.url),
         };
         // Written now, not at the end: a failure later in the batch must not lose this one.
         await deps.records.write(artifactPath, record);
@@ -604,6 +613,7 @@ export function createPoster(deps: PostingDeps): Poster {
             commentId: landed.id,
             state: "pending",
             postable: item.digest,
+            ...withUrl(landed.url),
           };
           await deps.records.write(artifactPath, record);
           outcomes[item.comment.id] = { kind: "posted" };

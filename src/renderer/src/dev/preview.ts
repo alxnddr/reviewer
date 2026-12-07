@@ -574,7 +574,10 @@ function seedPullRequestOverview(pr: PullRequest, pending: number, title?: strin
         comments: Object.fromEntries(
           comments
             .slice(0, pending)
-            .map((comment) => [comment.id, { state: "pending" as const, postable: null }]),
+            .map((comment) => [
+              comment.id,
+              { state: "pending" as const, postable: null, url: null },
+            ]),
         ),
         unverified: null,
       },
@@ -1081,10 +1084,22 @@ export function applyPreviewState(): void {
             comments: {
               ...(first === undefined
                 ? {}
-                : { [first.id]: { state: "pending" as const, postable: null } }),
+                : {
+                    [first.id]: {
+                      state: "pending" as const,
+                      postable: null,
+                      url: "https://github.com/acme/fixture/pull/42#discussion_r1910000001",
+                    },
+                  }),
               ...(third === undefined
                 ? {}
-                : { [third.id]: { state: "submitted" as const, postable: null } }),
+                : {
+                    [third.id]: {
+                      state: "submitted" as const,
+                      postable: null,
+                      url: "https://github.com/acme/fixture/pull/42#discussion_r1910000003",
+                    },
+                  }),
             },
             unverified: null,
           },

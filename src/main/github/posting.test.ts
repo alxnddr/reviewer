@@ -94,6 +94,11 @@ type PendingComment = {
 };
 
 /** GitHub, as far as these tests need it. */
+/** Where the fake GitHub says a comment it made lives. */
+function commentUrlOf(commentId: string): string {
+  return `https://github.com/octocat/Hello-World/pull/1#discussion_${commentId}`;
+}
+
 function fakeGitHub(
   options: {
     head?: string;
@@ -230,7 +235,9 @@ function fakeGitHub(
               addPullRequestReviewThread: {
                 thread: {
                   id: `PRRT_thread${state.counter}`,
-                  comments: { nodes: [{ id: commentId, state: commentState }] },
+                  comments: {
+                    nodes: [{ id: commentId, state: commentState, url: commentUrlOf(commentId) }],
+                  },
                 },
               },
             },
@@ -768,10 +775,17 @@ describe("re-reading what was posted", () => {
       exposedBy: () => [],
     });
     const before = h.github.fake.calls.length;
+    const recorded = h.records.get(ARTIFACT)?.comments[commentFingerprint(ON)];
     expect(await withoutToken.posted(SESSION_ID)).toEqual({
       ok: true,
       value: {
-        comments: { [ON.id]: { state: "pending", postable: postableDigest(ON.postable ?? "") } },
+        comments: {
+          [ON.id]: {
+            state: "pending",
+            postable: postableDigest(ON.postable ?? ""),
+            url: commentUrlOf(recorded?.commentId ?? ""),
+          },
+        },
         unverified: { code: "noToken" },
       },
     });
@@ -1082,6 +1096,18 @@ index 3333333..0000000
     expect(h.records.get(ARTIFACT)?.comments[commentFingerprint(ON)]?.postable).toBe(
       postableDigest(ON.postable ?? ""),
     );
+  });
+
+  it("records where GitHub put each comment it made, and answers it with the comment's state", async () => {
+    const h = harness();
+    const answer = await h.ask([ON]);
+    const recorded = h.records.get(ARTIFACT)?.comments[commentFingerprint(ON)];
+    expect(recorded?.url).toBe(commentUrlOf(recorded?.commentId ?? ""));
+    expect(answer.ok && answer.value.state.comments[ON.id]).toEqual({
+      state: "pending",
+      postable: postableDigest(ON.postable ?? ""),
+      url: commentUrlOf(recorded?.commentId ?? ""),
+    });
   });
 
   it("(C8) says what stopped a batch, on the answer and on each comment it did not reach", async () => {

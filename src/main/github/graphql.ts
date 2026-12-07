@@ -1,7 +1,7 @@
 import * as z from "zod";
 import type { CommitSha } from "../../shared/git";
 import type { GitHubFailure, GitHubResult } from "../../shared/github-ipc";
-import { GitHubNodeId } from "../../shared/github-posting";
+import { GitHubCommentUrl, GitHubNodeId } from "../../shared/github-posting";
 import type { PullRequest } from "../../shared/pull-request";
 import { authKind, type GitHubAuth, type GitHubClient } from "./client";
 import { GRAPHQL, type GraphqlDocument } from "./graphql-documents";
@@ -145,6 +145,14 @@ function required<T>(
 
 // --- the reader's pending review ---------------------------------------------------------
 
+/** A comment's address as GitHub answered it, kept only when it is an https github.com address
+ * (`GitHubCommentUrl`): the card opens it as a link. Anything else is no address, never a
+ * failure — the comment was still made. */
+export function commentUrl(raw: string | null | undefined): GitHubCommentUrl | null {
+  const parsed = GitHubCommentUrl.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
 /** A side of the diff, as GitHub names it. */
 export type DiffSide = "LEFT" | "RIGHT";
 
@@ -160,6 +168,8 @@ export type PendingComment = {
   side: DiffSide | null;
   startSide: DiffSide | null;
   body: string;
+  /** The comment's page on GitHub, or null when GitHub gave none that is a github.com address. */
+  url: GitHubCommentUrl | null;
 };
 
 export type PendingReview = {
@@ -188,6 +198,7 @@ const RawPendingComment = z.object({
   startLine: z.int().nullable(),
   originalStartLine: z.int().nullable(),
   body: z.string(),
+  url: z.string().nullish(),
 });
 
 const RawPending = z.object({
@@ -291,6 +302,7 @@ export async function findPendingReview(
                 side: sides.get(comment.id)?.side ?? null,
                 startSide: sides.get(comment.id)?.startSide ?? null,
                 body: comment.body,
+                url: commentUrl(comment.url),
               },
             ],
       ),
@@ -364,7 +376,11 @@ const RawThread = z.object({
         .object({
           id: GitHubNodeId,
           comments: z.object({
-            nodes: z.array(z.object({ id: GitHubNodeId, state: z.string().max(32) }).nullable()),
+            nodes: z.array(
+              z
+                .object({ id: GitHubNodeId, state: z.string().max(32), url: z.string().nullish() })
+                .nullable(),
+            ),
           }),
         })
         .nullable(),
@@ -376,7 +392,14 @@ const RawThread = z.object({
  * comment is not a draft, which means the review was submitted on GitHub in the meantime — or
  * GitHub's `thread: null`: the line is not in its diff. */
 export type AddedThread =
-  | { kind: "added"; threadId: string; commentId: string; pending: boolean }
+  | {
+      kind: "added";
+      threadId: string;
+      commentId: string;
+      pending: boolean;
+      /** The new comment's page on GitHub (`commentUrl`), or null. */
+      url: GitHubCommentUrl | null;
+    }
   | { kind: "notInDiff" };
 
 export async function addPendingThread(
@@ -414,6 +437,7 @@ export async function addPendingThread(
           threadId: payload.thread.id,
           commentId: comment.id,
           pending: comment.state === "PENDING",
+          url: commentUrl(comment.url),
         },
       };
 }

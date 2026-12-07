@@ -1,4 +1,5 @@
 import type { PatchFile } from "../../../shared/diff/patch";
+import type { GitHubCommentUrl } from "../../../shared/github-posting";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { Comment } from "../../../shared/review";
 import {
@@ -11,8 +12,9 @@ import {
 } from "./github-links";
 
 // Taking the reader to the pull request on github.com: the pull request itself (`G`, the File
-// menu, the overview's button, the rail's), and a file or a comment's lines in its Files view
-// (`⇧G`, a file header's control, a card's). No API and no credential: the reader's browser is
+// menu, the overview's button, the rail's), a file or a comment's lines in its Files view
+// (`⇧G`, a file header's control, a card's), and a comment the reader posted (the card's Pending
+// and Submitted marks). No API and no credential: the reader's browser is
 // already signed in, and a link is all it needs.
 //
 // Every one of these leaves through `window.open`, which main never lets create a window: it
@@ -60,6 +62,12 @@ export function gitHubTargetFor(view: GitHubTargetView): GitHubFileTarget | null
 /** Open a github.com address in the reader's browser, through main's door. */
 function openInBrowser(url: string): void {
   window.open(url, "_blank", "noopener");
+}
+
+/** Open a comment the reader posted, at its own place on GitHub. The address was held to https
+ * on github.com when main recorded it (`GitHubCommentUrl`), and goes through the same door. */
+export function openPostedCommentOnGitHub(url: GitHubCommentUrl): void {
+  openInBrowser(url);
 }
 
 export function openPullRequestOnGitHub(pr: PullRequest): void {

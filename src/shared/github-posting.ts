@@ -239,12 +239,29 @@ export type GitHubPostRequest = z.infer<typeof GitHubPostRequest>;
 export const PostedCommentState = z.enum(["pending", "submitted"]);
 export type PostedCommentState = z.infer<typeof PostedCommentState>;
 
-/** One comment on GitHub: where it stands, and a digest of the postable text that went (null for
+/** The web address GitHub gave a comment it created — `https://github.com/<o>/<r>/pull/<n>#discussion_r…`
+ * — held to https on github.com and nothing else before main keeps it, because the card opens it
+ * as a link: a record edited by hand, or an answer GitHub shaped oddly, must not become a link to
+ * anywhere else. Bounded as a guard against a pasted paragraph. */
+export const GitHubCommentUrl = z
+  .url({ protocol: /^https$/u, hostname: /^github\.com$/u })
+  .max(2048)
+  // `https://someone@github.com/…` is still github.com, but no comment's address carries a user,
+  // and a browser asks about one before it opens the page.
+  .refine((url) => {
+    const parsed = new URL(url);
+    return parsed.username === "" && parsed.password === "";
+  });
+export type GitHubCommentUrl = z.infer<typeof GitHubCommentUrl>;
+
+/** One comment on GitHub: where it stands, a digest of the postable text that went (null for
  * a record written without one), so the card can tell when the text on screen has been edited
- * since — GitHub still has the old words. */
+ * since — GitHub still has the old words — and the comment's own page on GitHub, null for a
+ * record written before the app kept it. */
 export const PostedComment = z.object({
   state: PostedCommentState,
   postable: PostableDigest.nullable(),
+  url: GitHubCommentUrl.nullable(),
 });
 export type PostedComment = z.infer<typeof PostedComment>;
 
@@ -324,8 +341,8 @@ export const GitHubNodeId = z
 
 /** One posted comment: the pending review it went into, the thread and comment GitHub made for
  * it (the thread is null for one found by its text after a lost answer — GitHub's comment does
- * not name its thread), whether that review is still pending or was submitted, and a digest of
- * the postable text that went. */
+ * not name its thread), whether that review is still pending or was submitted, a digest of the
+ * postable text that went, and the comment's address on GitHub when GitHub gave one. */
 export const GitHubPostedRecordEntry = z.object({
   reviewId: GitHubNodeId,
   threadId: GitHubNodeId.nullable(),
@@ -333,6 +350,10 @@ export const GitHubPostedRecordEntry = z.object({
   state: PostedCommentState,
   /** `postableDigest` of the postable text that went. */
   postable: PostableDigest,
+  /** Absent in a record written before the app kept it, and dropped — not the whole record — when
+   * a hand edit leaves it anything but a github.com address: the link is a convenience, the
+   * record is what stops a second copy. */
+  url: GitHubCommentUrl.optional().catch(undefined),
 });
 export type GitHubPostedRecordEntry = z.infer<typeof GitHubPostedRecordEntry>;
 

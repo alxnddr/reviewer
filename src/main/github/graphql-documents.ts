@@ -25,7 +25,8 @@
  * in it (C3 step 1). `reviews(states: [PENDING])` is filtered on `viewerDidAuthor` by the caller
  * as well: GitHub documents that a pending review is visible only to its author, but that this
  * list holds only the viewer's is inferred, not documented. A hundred comments is the most read
- * back; a pending review holding more is refused (`hasNextPage`), never guessed about.
+ * back; a pending review holding more is refused (`hasNextPage`), never guessed about. A comment
+ * found here by its text after a lost answer is recorded with its `url` too.
  *
  * Each comment's lines are read as `original*` too: `line`/`startLine` are numbered against the
  * pull request's head *now*, and the original ones against the commit the review was started at —
@@ -43,7 +44,7 @@ const PENDING_REVIEW = `query PendingReview($owner: String!, $repo: String!, $nu
           commit { oid }
           comments(first: 100) {
             pageInfo { hasNextPage }
-            nodes { id path line originalLine startLine originalStartLine body }
+            nodes { id path line originalLine startLine originalStartLine body url }
           }
         }
       }
@@ -65,10 +66,11 @@ const START_PENDING_REVIEW = `mutation StartPendingReview($pullRequestId: ID!, $
  * `pullRequestReviewId`, never to the pull request by `pullRequestId`, which GitHub can take as a
  * comment to publish on its own. GitHub answers `thread: null`, often with no error, when the line
  * is not in its diff. The new comment's `state` comes back so a review submitted on GitHub between
- * the lookup and this call is noticed (`SUBMITTED`) rather than recorded as a draft. */
+ * the lookup and this call is noticed (`SUBMITTED`) rather than recorded as a draft, and its `url`
+ * so the card can link to it. `url` is a field of the answer, not an input. */
 const ADD_PENDING_THREAD = `mutation AddPendingThread($reviewId: ID!, $path: String!, $line: Int!, $side: DiffSide!, $startLine: Int, $startSide: DiffSide, $body: String!) {
   addPullRequestReviewThread(input: { pullRequestReviewId: $reviewId, path: $path, line: $line, side: $side, startLine: $startLine, startSide: $startSide, body: $body, subjectType: LINE }) {
-    thread { id comments(first: 1) { nodes { id state } } }
+    thread { id comments(first: 1) { nodes { id state url } } }
   }
 }`;
 
