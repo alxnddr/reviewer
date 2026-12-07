@@ -603,6 +603,43 @@ function movedLine(run, predicate, timeoutMs) {
   }, timeoutMs);
 }
 
+/** The colours the moved callout draws its words in, buttons aside, and its own colour: every
+ * element in it that holds text of its own, by computed colour. The warning glyph is an svg and
+ * holds no text, so it is not among them. Null while no callout is drawn. */
+function calloutInk(page) {
+  return page.evaluate(() => {
+    const glyph = document.querySelector(
+      'section[aria-label^="Pull request "] svg.lucide-triangle-alert',
+    );
+    const callout = glyph?.closest("div") ?? null;
+    if (callout === null) {
+      return null;
+    }
+    const words = [...callout.querySelectorAll("*")].filter(
+      (element) =>
+        element.closest("button") === null &&
+        [...element.childNodes].some(
+          (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "",
+        ),
+    );
+    return {
+      callout: getComputedStyle(callout).color,
+      words: [...new Set(words.map((element) => getComputedStyle(element).color))],
+    };
+  });
+}
+
+/** Checks that every word of the moved callout is in its one colour, in the state `state`. */
+async function checkCalloutInk(run, state) {
+  const ink = await calloutInk(run.page);
+  run.observe(`calloutInk:${state}`, ink);
+  run.check(
+    `${state}: every word in the moved callout is the normal foreground; only the glyph is amber`,
+    ink !== null && ink.words.length === 1 && ink.words[0] === ink.callout,
+    ink,
+  );
+}
+
 // --- what is happening on the pull request ----------------------------------------------------
 
 const ACTIVITY_KEY = "POST graphql PullRequestActivity";
@@ -1869,6 +1906,7 @@ export const GITHUB_SCENARIOS = {
         moved?.includes("2 commits were pushed after this review.") === true,
         moved,
       );
+      await checkCalloutInk(run, "moved");
       await run.shot("moved");
       const fetchButton = run.page.getByRole("button", { name: "Fetch new commits" });
 
@@ -1899,6 +1937,7 @@ export const GITHUB_SCENARIOS = {
         ) === true && !refusal.includes(flow.worktree),
         refusal,
       );
+      await checkCalloutInk(run, "refused");
       await run.shot("refused");
 
       writeFileSync(file, clean);
@@ -1921,6 +1960,7 @@ export const GITHUB_SCENARIOS = {
       const movedTo = worktreeHead(flow.worktree);
       run.observe("worktreeHeadAfterFetch", movedTo);
       run.check("the worktree is now at the new head", movedTo === newHead, movedTo);
+      await checkCalloutInk(run, "fetched");
       await run.shot("fetched");
 
       const focused = await focusWindow(run);

@@ -26,8 +26,10 @@ import { useSettingsStore } from "@/stores/settings";
 // wrapping under the words rather than shrinking at the minimum window. After a fetch it says
 // plainly that the worktree has the new commits and the review is still of the old one, because
 // nothing else on the page has changed to show it; it says nothing about the old commit's place in
-// the history, which a force-push changes. A refused fetch replaces the words in the same box, its
-// problem in warning ink and the worktree's path only in its tooltip (`refetchFailureWords`).
+// the history, which a force-push changes. A refused fetch replaces the words in the same box, the
+// worktree's path only in its tooltip (`refetchFailureWords`). Every word in the box, in every
+// state, is the normal foreground, and the warning glyph alone carries the colour: a problem drawn
+// in amber beside a remedy in the normal colour read as two messages of different weight.
 
 /** The callout's frame: the held row (`MovedRowHeld`) wears it too, so it is the same height. */
 const CALLOUT_CLASS =
@@ -118,7 +120,7 @@ export function PullRequestMovedLine({
         ) : (
           <span className="select-text">
             <TooltipHint content={failure.path} side="bottom" align="start">
-              <span className="text-warning">{failure.problem}</span>
+              <span>{failure.problem}</span>
             </TooltipHint>
             {failure.remedy !== null && ` ${failure.remedy}`}
           </span>
