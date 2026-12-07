@@ -168,6 +168,34 @@ function longBody(): string {
     .slice(0, PULL_REQUEST_BODY_MAX);
 }
 
+/** A description written in GitHub's editor: a pasted screenshot's `<img>`, a template's
+ * comment, logs folded into nested `<details>`, a `<br>`, a `<script>` that must show nothing, and
+ * a tag inside a code span that must stay as written (`lib/description-html.ts`). */
+const HTML_BODY = [
+  "<!-- Describe the change. -->",
+  "Retries now back off, and the dialog says when the next attempt is.<br>Fixes #470.",
+  "",
+  '<img width="800" alt="The upload dialog with the retry countdown" src="https://github.com/user-attachments/assets/7d1c2b9e" />',
+  "",
+  "<details>",
+  "<summary>Logs from the failing run</summary>",
+  "",
+  "```",
+  "upload 3/5 failed: 503, next in 4s",
+  "```",
+  "",
+  "<details><summary>Earlier attempts</summary>",
+  "",
+  "Two runs failed the same way before the fix.",
+  "",
+  "</details>",
+  "</details>",
+  "",
+  "<script>alert('never shown')</script>",
+  "",
+  "The banner is drawn with `<img src=…>` in the old template, which this removes.",
+].join("\n");
+
 /** What the moved scenes (`preview.ts`'s `overview-pr-moved-*`) show under the moved line: the
  * checks passing on the newest commit and the reader still asked, so the moved line is read
  * beside the checks line that also names the newest commit. */
@@ -264,6 +292,13 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
     activity: everything(),
     reviewedHead: ACTIVITY_HEAD,
     body: longBody(),
+    descriptionOpen: true,
+  },
+  "overview-pr-activity-html": {
+    status: AS_GH,
+    activity: everything(),
+    reviewedHead: ACTIVITY_HEAD,
+    body: HTML_BODY,
     descriptionOpen: true,
   },
   "overview-pr-activity-withheld": {

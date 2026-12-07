@@ -1886,13 +1886,21 @@ export function applyPreviewState(): void {
       break;
     case "pr-dialog-inbox":
     case "pr-dialog-inbox-limited":
-    case "pr-dialog-no-username": {
+    case "pr-dialog-no-username":
+    case "pr-dialog-detecting": {
       // The dialog as it opens, before anything is pasted: the inbox under the address — its
-      // rows; a spent search limit over the last rows it had; or, with no username in
-      // Settings, the one-line pointer there. No bridge in the browser, so the store's own
-      // refresh stands down and the seeded state is what shows.
+      // rows; a spent search limit over the last rows it had; with no username in Settings and
+      // no gh, the one-line pointer there; or, with no username while main is still finding gh,
+      // the wait. No bridge in the browser, so the store's own refresh stands down and the
+      // seeded state is what shows.
       seedPullRequestDialog("not-found");
-      if (state !== "pr-dialog-no-username") {
+      useGitHubStore.setState({
+        status:
+          state === "pr-dialog-detecting"
+            ? null
+            : { tokens: [], gh: { kind: "missing" }, exposedBy: [] },
+      });
+      if (state !== "pr-dialog-no-username" && state !== "pr-dialog-detecting") {
         void useSettingsStore.getState().update({ githubUsername: "you" });
       }
       usePullRequestStore.setState({
@@ -1959,6 +1967,7 @@ export function applyPreviewState(): void {
     case "overview-pr-activity-no-reviewers":
     case "overview-pr-activity-threads":
     case "overview-pr-activity-description":
+    case "overview-pr-activity-html":
     case "overview-pr-activity-withheld":
     case "overview-pr-activity-anonymous":
     case "overview-pr-activity-loading":
