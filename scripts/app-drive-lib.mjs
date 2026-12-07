@@ -1,0 +1,680 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { _electron } from "playwright";
+
+// The parts of `app-drive.mjs` every scenario shares, whichever file holds it: git as the
+// fixtures run it, `rvw emit` from source, the stand-in gh and the audit of what it was asked,
+// launching and quitting the app with its recorders, the menu, and the clipboard kept for the
+// reader. `app-drive.mjs`'s header says what the driver promises; this file is how.
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+export const MAIN_ENTRY = join(ROOT, "out", "main", "index.js");
+const STAND_IN_SCRIPT = join(ROOT, "src", "main", "github", "gh-stand-in.mjs");
+/** The Electron binary the app runs on in development: what `require("electron")` answers. */
+const ELECTRON = createRequire(import.meta.url)("electron");
+
+/** Chromium's resolver refuses these names, so nothing is sent to them however it is asked. */
+const RESOLVER_RULES = [
+  "MAP github.com ~NOTFOUND",
+  "MAP *.github.com ~NOTFOUND",
+  "MAP *.githubusercontent.com ~NOTFOUND",
+].join(", ");
+/** Main's session cancels and records a request to these before it resolves anything. */
+const GITHUB_URL_PATTERNS = [
+  "*://github.com/*",
+  "*://*.github.com/*",
+  "*://*.githubusercontent.com/*",
+];
+
+export const STAND_IN_LOGIN = "octocat";
+const STAND_IN_VERSION = "2.106.1";
+export const PR = { host: "github.com", owner: "acme", repo: "widget", number: 42 };
+
+export const STEP_TIMEOUT_MS = 15_000;
+const QUIT_TIMEOUT_MS = 10_000;
+const POLL_MS = 100;
+
+/** git as the fixtures are built: none of the reader's config, a fixed identity, no hooks. */
+export const FIXTURE_GIT_ENV = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_SYSTEM: "/dev/null",
+  GIT_AUTHOR_NAME: "Fixture",
+  GIT_AUTHOR_EMAIL: "fixture@example.invalid",
+  GIT_COMMITTER_NAME: "Fixture",
+  GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+  // A `git status` the driver runs to compare the reader's checkout must not refresh its index.
+  GIT_OPTIONAL_LOCKS: "0",
+};
+
+export function git(cwd, ...args) {
+  return execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+    cwd,
+    env: FIXTURE_GIT_ENV,
+    encoding: "utf8",
+  }).trim();
+}
+
+/** A repository with `main` (one commit) and `feature` (one more), and both shas. */
+export function makeRepo(path) {
+  mkdirSync(path, { recursive: true });
+  git(path, "init", "-q", "-b", "main");
+  writeFileSync(
+    join(path, "widget.ts"),
+    [
+      "export async function loadWidget(id: string): Promise<Response> {",
+      "  return fetch(`/widgets/${id}`);",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  git(path, "add", ".");
+  git(path, "commit", "-q", "-m", "widget: load one");
+  const base = git(path, "rev-parse", "HEAD");
+  git(path, "checkout", "-q", "-b", "feature");
+  writeFileSync(
+    join(path, "widget.ts"),
+    [
+      'import { withRetry } from "./retry";',
+      "",
+      "export async function loadWidget(id: string): Promise<Response> {",
+      "  return withRetry(() => fetch(`/widgets/${id}`), 3);",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(path, "retry.ts"),
+    [
+      "export async function withRetry<T>(task: () => Promise<T>, tries: number): Promise<T> {",
+      "  for (let attempt = 1; ; attempt += 1) {",
+      "    try {",
+      "      return await task();",
+      "    } catch (error) {",
+      "      if (attempt >= tries) throw error;",
+      "    }",
+      "  }",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  git(path, "add", ".");
+  git(path, "commit", "-q", "-m", "widget: retry the fetch");
+  const head = git(path, "rev-parse", "HEAD");
+  return { path, base, head };
+}
+
+/** No comment carries a `postable`: one would send the app to GitHub for its diff check. */
+export const DRAFT = {
+  overview: {
+    title: "Retry the widget fetch",
+    body: "The fetch now goes through `withRetry`, three tries before it gives up.",
+  },
+  comments: [
+    {
+      file: "retry.ts",
+      side: "additions",
+      startLine: 6,
+      endLine: 6,
+      body: "Every error is retried, a 404 included; only a network failure is worth another try.",
+    },
+  ],
+  layers: [
+    {
+      label: "The retry",
+      summary: "The helper, then its one caller.",
+      ranges: [
+        { file: "retry.ts", side: "additions", startLine: 1, endLine: 9 },
+        { file: "widget.ts", side: "additions", startLine: 1, endLine: 4 },
+      ],
+    },
+  ],
+};
+
+/** `rvw emit` from source, into `rvwHome`'s reviews, opening nothing. Answers the artifact path. */
+export function emitReview(scratch, rvwHome, repo, draft, extra) {
+  const draftPath = join(
+    scratch,
+    `draft-${Date.now()}-${Math.random().toString(36).slice(2)}.json`,
+  );
+  writeFileSync(draftPath, JSON.stringify(draft));
+  const result = spawnSync(
+    "bun",
+    [
+      join(ROOT, "cli", "index.ts"),
+      "emit",
+      "--repo",
+      repo.path,
+      "--base",
+      repo.base,
+      "--head",
+      repo.head,
+      "--draft",
+      draftPath,
+      "--no-open",
+      "--json",
+      ...extra,
+    ],
+    { cwd: repo.path, env: { ...FIXTURE_GIT_ENV, RVW_HOME: rvwHome }, encoding: "utf8" },
+  );
+  if (result.status !== 0) {
+    throw new Error(`rvw emit exited ${result.status}: ${result.stderr}`);
+  }
+  const reviews = join(rvwHome, "reviews");
+  const written = JSON.parse(result.stdout);
+  const path = typeof written.out === "string" ? written.out : null;
+  if (path === null || !path.startsWith(reviews)) {
+    throw new Error(`rvw emit wrote somewhere unexpected: ${result.stdout}`);
+  }
+  return path;
+}
+
+export function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function until(read, timeoutMs = STEP_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await read();
+    if (value !== null && value !== undefined && value !== false) {
+      return value;
+    }
+    if (Date.now() > deadline) {
+      return null;
+    }
+    await new Promise((done) => {
+      setTimeout(done, POLL_MS);
+    });
+  }
+}
+
+// --- the stand-in gh -------------------------------------------------------------------------
+
+/** A gh for `ghPath`: the stand-in behind a launcher in `dir`, answering from `table`.
+ * `gh-fixture.ts` writes the same launcher, with one difference: this one also sets
+ * `GH_CONFIG_DIR`, because the app hands gh the one the reader's login shell exports, if any, and
+ * the stand-in keeps its table and its record of calls there — on this machine that would be the
+ * reader's real gh configuration directory. */
+export function makeStandIn(dir, table) {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "gh");
+  writeFileSync(
+    path,
+    `#!/bin/sh\nGH_CONFIG_DIR='${dir}' RVW_STAND_IN_HOME='${dir}' exec '${process.execPath}' '${STAND_IN_SCRIPT}' "$@"\n`,
+  );
+  chmodSync(path, 0o755);
+  const tablePath = join(dir, "rvw-stand-in.json");
+  writeFileSync(tablePath, JSON.stringify(table));
+  const records = () => {
+    const file = join(dir, "rvw-stand-in-calls.jsonl");
+    if (!existsSync(file)) {
+      return [];
+    }
+    return readFileSync(file, "utf8")
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => JSON.parse(line));
+  };
+  return {
+    path,
+    /** Answer from `next` from now on, every answer list starting again from its first. */
+    setTable: (next) => {
+      writeFileSync(tablePath, JSON.stringify(next));
+      writeFileSync(join(dir, "rvw-stand-in-used.json"), "{}");
+    },
+    /** argv, stdin and pid of every run, in order. The environment it recorded stays behind: it is
+     * the reader's login shell's, and nothing a scenario reports needs it. */
+    calls: () =>
+      records().map((record) =>
+        Array.isArray(record.argv)
+          ? { argv: record.argv, stdin: record.stdin ?? null, pid: record.pid }
+          : { hanging: record.hanging },
+      ),
+  };
+}
+
+/** A stand-in answer of JSON with GitHub's content type. */
+export function jsonAnswer(body) {
+  return {
+    status: 200,
+    headers: { "content-type": "application/json; charset=utf-8" },
+    body: JSON.stringify(body),
+  };
+}
+
+/** A GraphQL answer: `{ data }`, as GitHub sends it. */
+export function graphqlAnswer(data) {
+  return jsonAnswer({ data });
+}
+
+export function signedInTable(api) {
+  return {
+    version: STAND_IN_VERSION,
+    auth: {
+      hosts: {
+        "github.com": [
+          {
+            state: "success",
+            error: "",
+            active: true,
+            host: "github.com",
+            login: STAND_IN_LOGIN,
+            tokenSource: "keyring",
+            scopes: "gist, read:org, repo",
+            gitProtocol: "https",
+          },
+        ],
+      },
+    },
+    api,
+  };
+}
+
+/** `GET /repos/acme/widget/pulls/42`, trimmed to what main reads: open, by mira, from `feature`
+ * into `main`. */
+export function pullRequestJson({ head, baseSha, title = "Retry the widget fetch" }) {
+  return {
+    number: PR.number,
+    state: "open",
+    title,
+    user: { login: "mira" },
+    draft: false,
+    merged: false,
+    merged_at: null,
+    closed_at: null,
+    body: "",
+    additions: 12,
+    deletions: 1,
+    changed_files: 2,
+    head: { label: `${PR.owner}:feature`, ref: "feature", sha: head },
+    base: { label: `${PR.owner}:main`, ref: "main", sha: baseSha },
+  };
+}
+
+export const PR_ENDPOINT = `GET /repos/${PR.owner}/${PR.repo}/pulls/${PR.number}`;
+
+/** The stand-in key of GitHub's compare of two commits as JSON (`rest.ts`'s `getComparison`). */
+export function compareEndpoint(base, head) {
+  return `GET /repos/${PR.owner}/${PR.repo}/compare/${base}...${head}?per_page=1`;
+}
+
+/** The stand-in key of GitHub's diff of two commits (`rest.ts`'s `getComparisonDiff`). */
+export function compareDiffEndpoint(base, head) {
+  return `GET /repos/${PR.owner}/${PR.repo}/compare/${base}...${head}`;
+}
+
+/** The URL path and query `client.ts` builds for the inbox search, which the stand-in keys on. */
+export function inboxEndpoint(reviewer) {
+  const url = new URL("/search/issues", "https://api.github.com");
+  url.searchParams.set("q", `is:pr is:open archived:false review-requested:${reviewer}`);
+  url.searchParams.set("sort", "updated");
+  url.searchParams.set("order", "desc");
+  url.searchParams.set("per_page", "50");
+  return `${url.pathname}${url.search}`;
+}
+
+// --- what gh was asked -----------------------------------------------------------------------
+
+/** A constant's template literal in a source file, by name — the scripts cannot import
+ * TypeScript, so the fixed forms are read off the files that fix them. */
+function sourceConstant(file, pattern) {
+  const text = readFileSync(join(ROOT, file), "utf8");
+  const match = pattern.exec(text);
+  if (match?.[1] === undefined) {
+    throw new Error(`${file} no longer has ${pattern}`);
+  }
+  return match[1];
+}
+
+/** Every document `graphql-documents.ts` holds, as the strings the app sends. */
+function graphqlDocuments() {
+  const text = readFileSync(join(ROOT, "src", "main", "github", "graphql-documents.ts"), "utf8");
+  const documents = new Map();
+  for (const match of text.matchAll(/^const (\w+) = `([^`]*)`;$/gmu)) {
+    documents.set(match[2], match[1]);
+  }
+  return documents;
+}
+
+const MUTATION_DOCUMENTS = new Set([
+  "START_PENDING_REVIEW",
+  "ADD_PENDING_THREAD",
+  "DELETE_PENDING_COMMENT",
+]);
+
+/** Whether `value` holds an `event` key anywhere — the field a submit takes. */
+function hasEventKey(value) {
+  if (Array.isArray(value)) {
+    return value.some((item) => hasEventKey(item));
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.entries(value).some(([key, inner]) => key === "event" || hasEventKey(inner));
+  }
+  return false;
+}
+
+/** Each run of the stand-in held to the command lines `gh/call.ts`'s `ghArgv` can write, and each
+ * GraphQL body to the documents in `graphql-documents.ts`: what the run was, or why it is none of
+ * them. Read from the source, so a change there is a change here. */
+export function auditGhCalls(calls) {
+  const accept = {
+    json: sourceConstant("src/main/github/client.ts", /json: "([^"]+)"/u),
+    diff: sourceConstant("src/main/github/client.ts", /diff: "([^"]+)"/u),
+  };
+  const apiVersion = sourceConstant(
+    "src/main/github/client.ts",
+    /export const GITHUB_API_VERSION = "([^"]+)";/u,
+  );
+  const documents = graphqlDocuments();
+  const head = ["api", "--hostname", "github.com", "--method"];
+  return calls
+    .filter((call) => Array.isArray(call.argv))
+    .map(({ argv, stdin }) => {
+      const line = argv.join(" ");
+      if (line === "--version") {
+        return { kind: "version" };
+      }
+      if (line === "auth status --json hosts --hostname github.com --active") {
+        return { kind: "authStatus" };
+      }
+      if (argv.slice(0, 4).join(" ") !== head.join(" ")) {
+        return { kind: "refused", why: "not a fixed form", argv };
+      }
+      if (argv[4] === "POST") {
+        if (argv.slice(5).join(" ") !== "--include --input - graphql") {
+          return { kind: "refused", why: "a POST that is not the GraphQL form", argv };
+        }
+        let body;
+        try {
+          body = JSON.parse(stdin ?? "");
+        } catch {
+          return { kind: "refused", why: "no JSON body on stdin", argv };
+        }
+        const name = documents.get(body?.query);
+        const keys = Object.keys(body ?? {}).toSorted();
+        if (name === undefined || keys.join(",") !== "query,variables") {
+          return { kind: "refused", why: "a body that is not one of the documents", argv };
+        }
+        if (/submitPullRequestReview|\bevent\s*:/u.test(body.query) || hasEventKey(body)) {
+          return { kind: "refused", why: "a submit, or an event key", argv };
+        }
+        return {
+          kind: "graphql",
+          document: name,
+          mutation: MUTATION_DOCUMENTS.has(name),
+          variables: body.variables,
+        };
+      }
+      const media = Object.entries(accept).find(
+        ([, value]) => argv[6] === "-H" && argv[7] === `Accept: ${value}`,
+      )?.[0];
+      const fixed =
+        argv[4] === "GET" &&
+        argv[5] === "--include" &&
+        media !== undefined &&
+        argv[8] === "-H" &&
+        argv[9] === `X-GitHub-Api-Version: ${apiVersion}`;
+      let rest = argv.slice(10);
+      if (rest[0] === "-H" && rest[1]?.startsWith("If-None-Match: ")) {
+        rest = rest.slice(2);
+      }
+      if (media === "diff" && rest[0] === "--allow-escape-sequences") {
+        rest = rest.slice(1);
+      }
+      const path = rest[1];
+      if (
+        !fixed ||
+        rest.length !== 2 ||
+        rest[0] !== "--" ||
+        path === undefined ||
+        !/^\/(?!\/)[!-~]*$/u.test(path) ||
+        /[:{}#]/u.test(path)
+      ) {
+        return { kind: "refused", why: "a GET that is not the fixed form", argv };
+      }
+      return { kind: "get", media, path };
+    });
+}
+
+/** The audit's checks, the same in every scenario that ran gh. */
+export function checkGhCalls(check, audit) {
+  const refused = audit.filter((entry) => entry.kind === "refused");
+  check("every gh command line is one of the fixed forms", refused.length === 0, refused);
+  const graphql = audit.filter((entry) => entry.kind === "graphql");
+  if (graphql.length === 0) {
+    return;
+  }
+  const refusedPosts = refused.filter((entry) => entry.argv[4] === "POST");
+  check(
+    "every GraphQL body went on stdin with --input -, is a graphql-documents.ts constant, and holds no submit or event key",
+    refusedPosts.length === 0,
+    { documents: graphql.map((entry) => entry.document), refused: refusedPosts },
+  );
+}
+
+// --- the app ---------------------------------------------------------------------------------
+
+/** The environment the app starts with: this one, minus what would change how it runs, plus
+ * `extra`. */
+function appEnv(rvwHome, extra) {
+  const env = { ...process.env, RVW_HOME: rvwHome, ...extra };
+  for (const name of [
+    "ELECTRON_RENDERER_URL",
+    "ELECTRON_RUN_AS_NODE",
+    "NODE_OPTIONS",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+  ]) {
+    delete env[name];
+  }
+  return env;
+}
+
+/** Launch with the recorders installed. `settings` are written over the keys of `settings.json`
+ * (the one store main keeps at app level) and every other key a run before left there stays; a
+ * relaunch that changes nothing passes none. */
+export async function launch({ userData, rvwHome, settings, argv, env, log }) {
+  mkdirSync(userData, { recursive: true });
+  if (settings !== undefined) {
+    const file = join(userData, "settings.json");
+    const kept = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+    writeFileSync(file, JSON.stringify({ ...kept, onboarded: true, ...settings }));
+  }
+  const app = await _electron.launch({
+    executablePath: ELECTRON,
+    args: [ROOT, `--user-data-dir=${userData}`, `--host-resolver-rules=${RESOLVER_RULES}`, ...argv],
+    cwd: ROOT,
+    env: appEnv(rvwHome, env),
+    timeout: 30_000,
+  });
+  const child = app.process();
+  child.stdout?.on("data", (chunk) => log.push(String(chunk)));
+  child.stderr?.on("data", (chunk) => log.push(String(chunk)));
+
+  const where = await app.evaluate(({ app: electronApp }) => ({
+    userData: electronApp.getPath("userData"),
+    sessionData: electronApp.getPath("sessionData"),
+    appPath: electronApp.getAppPath(),
+    packaged: electronApp.isPackaged,
+  }));
+  const scratchUserData = realpathSync(userData);
+  if (
+    realpathSync(where.userData) !== scratchUserData ||
+    realpathSync(where.sessionData) !== scratchUserData
+  ) {
+    await quit(app);
+    throw new Error(`the app is not on the scratch userData: ${JSON.stringify(where)}`);
+  }
+
+  await app.evaluate(({ shell, session }, patterns) => {
+    const rig = { opened: [], blocked: [] };
+    globalThis.rig = rig;
+    shell.openExternal = (url) => {
+      rig.opened.push(url);
+      return Promise.resolve();
+    };
+    session.defaultSession.webRequest.onBeforeRequest({ urls: patterns }, (details, callback) => {
+      rig.blocked.push(details.url);
+      callback({ cancel: true });
+    });
+  }, GITHUB_URL_PATTERNS);
+
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(STEP_TIMEOUT_MS);
+  await page.waitForFunction(
+    () =>
+      window.reviewer !== undefined &&
+      (document.getElementById("root")?.childElementCount ?? 0) > 0,
+  );
+  return { app, page, where };
+}
+
+export function recorded(app) {
+  return app.evaluate(() => ({
+    opened: [...globalThis.rig.opened],
+    blocked: [...globalThis.rig.blocked],
+  }));
+}
+
+/** The URLs the app asked the OS to open after the first `since` of them. */
+export function openedAfter(app, since) {
+  return until(async () => {
+    const seen = await recorded(app);
+    return seen.opened.length > since ? seen.opened.slice(since) : null;
+  });
+}
+
+/** Quit, then make sure the process is gone: SIGKILL if it outlives the grace. */
+export async function quit(app) {
+  const child = app.process();
+  const exited = new Promise((done) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      done(true);
+      return;
+    }
+    child.once("exit", () => done(true));
+  });
+  await Promise.race([
+    app.close().catch(() => {}),
+    new Promise((done) => {
+      setTimeout(done, QUIT_TIMEOUT_MS);
+    }),
+  ]);
+  const clean = await Promise.race([
+    exited,
+    new Promise((done) => {
+      setTimeout(() => done(false), QUIT_TIMEOUT_MS);
+    }),
+  ]);
+  if (!clean && child.pid !== undefined && isAlive(child.pid)) {
+    child.kill("SIGKILL");
+    return { pid: child.pid, forced: true };
+  }
+  return { pid: child.pid ?? null, forced: false };
+}
+
+/** Click a menu item by its label path in main's application menu, as the reader would. */
+export function clickMenu(app, path) {
+  return app.evaluate(({ Menu }, labels) => {
+    let items = Menu.getApplicationMenu()?.items ?? [];
+    let item = null;
+    for (const label of labels) {
+      item = items.find((candidate) => candidate.label === label) ?? null;
+      items = item?.submenu?.items ?? [];
+    }
+    if (item === null || !item.enabled) {
+      return false;
+    }
+    item.click();
+    return true;
+  }, path);
+}
+
+/** A menu item by its id: its label and whether it is enabled, or null. */
+export function menuItem(app, id) {
+  return app.evaluate(({ Menu }, itemId) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById(itemId);
+    return item ? { label: item.label, enabled: item.enabled } : null;
+  }, id);
+}
+
+/** Bring the window to the front: `navigator.clipboard` writes only from a focused document, and
+ * a driven window is not always the one the system last focused. */
+export async function focusWindow(run) {
+  await run.app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window?.show();
+    window?.focus();
+  });
+  return until(() => run.page.evaluate(() => document.hasFocus()), 5000);
+}
+
+// --- the reader's clipboard -------------------------------------------------------------------
+
+/** What the clipboard holds, read in main: every format it names, and the contents of the ones
+ * Electron can write back. */
+export function snapshotClipboard(app) {
+  return app.evaluate(({ clipboard }) => {
+    const image = clipboard.readImage();
+    return {
+      formats: clipboard.availableFormats(),
+      text: clipboard.readText(),
+      html: clipboard.readHTML(),
+      rtf: clipboard.readRTF(),
+      bookmark: clipboard.readBookmark(),
+      image: image.isEmpty() ? null : image.toDataURL(),
+    };
+  });
+}
+
+/** Put `snapshot` back, then read it again: whether the text and the formats came back. */
+export async function restoreClipboard(app, snapshot) {
+  await app.evaluate(({ clipboard, nativeImage }, held) => {
+    const data = {};
+    if (held.text !== "") {
+      data.text = held.text;
+    }
+    if (held.html !== "") {
+      data.html = held.html;
+    }
+    if (held.rtf !== "") {
+      data.rtf = held.rtf;
+    }
+    if (held.bookmark.url !== "") {
+      data.bookmark = held.bookmark.title;
+    }
+    if (held.image !== null) {
+      data.image = nativeImage.createFromDataURL(held.image);
+    }
+    clipboard.clear();
+    if (Object.keys(data).length > 0) {
+      clipboard.write(data);
+    }
+  }, snapshot);
+  const after = await snapshotClipboard(app);
+  return {
+    textRestored: after.text === snapshot.text,
+    formatsBefore: snapshot.formats,
+    formatsAfter: after.formats,
+  };
+}
+
+export function clipboardText(app) {
+  return app.evaluate(({ clipboard }) => clipboard.readText());
+}
