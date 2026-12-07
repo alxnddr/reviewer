@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { homedir, tmpdir, userInfo } from "node:os";
 import * as z from "zod";
+import { GH_MIN_VERSION, type GhVersion } from "../../../shared/github-posting";
 import { GitHubOwner } from "../../../shared/pull-request";
 import { errnoCode } from "../../../shared/errors";
 import { KILL_GRACE_MS, killChild, terminateThenKill } from "../../process-group";
@@ -8,13 +9,11 @@ import type { GitHubTransport } from "../client";
 import {
   ghArgv,
   GH_AUTH_STATUS,
-  GH_MIN_VERSION,
   GH_VERSION,
   ghStdin,
   parseGhVersion,
   versionAtLeast,
   type GhCall,
-  type GhVersion,
 } from "./call";
 import { ghEnv } from "./env";
 import { findGh, resolveShellEnv, type ShellEnv } from "./shell-env";

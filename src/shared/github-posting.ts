@@ -90,6 +90,21 @@ export const GhStatus = z.discriminatedUnion("kind", [
 ]);
 export type GhStatus = z.infer<typeof GhStatus>;
 
+/** A gh release, as `gh --version` names it. */
+export type GhVersion = { major: number; minor: number; patch: number };
+
+/** The first gh whose `auth status --json hosts` exists: a machine-readable answer that never
+ * holds a token and always exits 0. Main reads an older one as `tooOld`
+ * (`main/github/gh/gh.ts`). Here rather than beside main's version checks because Settings ▸
+ * GitHub names it to a reader whose gh is too old: `tooOld` carries no version across IPC, so
+ * both sides read the one constant instead. */
+export const GH_MIN_VERSION: GhVersion = { major: 2, minor: 81, patch: 0 };
+
+/** `2.81.0`. */
+export function ghVersionLabel(version: GhVersion): string {
+  return `${version.major}.${version.minor}.${version.patch}`;
+}
+
 /** A file the reader picked in main's own open dialog as their `gh` (`main/github/gh/chosen-gh.ts`
  * says what it must be). Only main writes it — the window asks main to show the dialog and gets
  * this back to draw the Settings row from. */

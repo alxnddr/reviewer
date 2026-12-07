@@ -1,17 +1,19 @@
-import type {
-  GitHubPostFailure,
-  GitHubStatus,
-  GitHubTokenStatus,
+import {
+  GH_MIN_VERSION,
+  ghVersionLabel,
+  type GitHubPostFailure,
+  type GitHubStatus,
+  type GitHubTokenStatus,
 } from "../../../shared/github-posting";
 import type { PullRequest } from "../../../shared/pull-request";
-import { ghCommandFor } from "./gh-commands";
+import { ghCommandFor, ghDiagnosticFor } from "./gh-commands";
 import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
 import { canPost, tokenCovers } from "./github-posting";
 
 // How Reviewer reaches GitHub, said to the reader: the one sentence and the actions Settings ▸
 // GitHub draws for each state main reports (`GitHubStatus`), and the smaller questions other
 // surfaces ask of the same status — who a read of a pull request was asked as, whom the inbox
-// lists, what the username row says. Pure, so every state's words have a test and no surface
+// lists. Pure, so every state's words have a test and no surface
 // spells a state its own way.
 //
 // **One sentence, then what to do.** Each state says what Reviewer can see now and the one thing
@@ -22,7 +24,9 @@ import { canPost, tokenCovers } from "./github-posting";
 // line and a refused post's sentence name the same one. The only command the window ever shows is
 // one the reader types themselves — Reviewer never runs `gh auth login` for them: that flow opens
 // a browser and asks for scopes the reader should choose with their eyes open. No sentence names a
-// token prefix, a scope, a path or a version: the reader acts on none of them here.
+// token prefix, a scope or a path: the reader acts on none of them here. The one version named is
+// the one a gh that is too old must reach (`GH_MIN_VERSION`), because "too old" alone does not say
+// whether the gh the reader updated to is new enough.
 //
 // **The order main asks in** (`main/github/connection.ts`'s `authFor`): a token pasted for the
 // pull request's owner, then the reader's `gh`, then a classic token, then nobody. `readerFor`
@@ -87,17 +91,27 @@ function signedOutLine(gh: Extract<GitHubStatus["gh"], { kind: "signedOut" }>): 
     case "refreshExpired":
       return commandLine("gh's sign-in to github.com has stopped working.", command);
     case "timeout":
-      return commandLine(
-        "gh didn't answer in time when Reviewer asked whether it is signed in.",
-        command,
-      );
+      return noAnswerLine(command, ghDiagnosticFor(gh));
   }
+}
+
+/** The line for a sign-in check that got no answer in time. Asking again is the way out and
+ * comes first; the command that shows what gh says for itself is for when it keeps happening. */
+function noAnswerLine(command: string | null, diagnostic: string | null): ConnectionLine {
+  const said = "gh didn't answer in time when Reviewer asked whether it is signed in.";
+  if (command !== null || diagnostic === null) {
+    return commandLine(said, command);
+  }
+  return {
+    sentence: `${said} If it keeps happening, run ${diagnostic} in Terminal.`,
+    actions: [CHECK_AGAIN, { kind: "copyCommand", command: diagnostic }],
+  };
 }
 
 /** The line for a `gh` older than Reviewer needs. Its command is one way to update it among
  * several, so the sentence says "for example". */
 function tooOldLine(command: string | null): ConnectionLine {
-  const said = "This gh is too old for Reviewer.";
+  const said = `This gh is too old for Reviewer, which needs ${ghVersionLabel(GH_MIN_VERSION)} or newer.`;
   return command === null
     ? commandLine(`${said} Update it, then check again.`, null)
     : {
@@ -106,15 +120,22 @@ function tooOldLine(command: string | null): ConnectionLine {
       };
 }
 
-/** Settings ▸ GitHub's line for `status`. A run main refuses posting for says that first and
- * offers nothing, whatever else is true: no action here can change it, only a normal launch.
- * Main does not run gh on such a run either (`main/github/exposure.ts`), so the sentence names
- * gh beside posting: Check again or Use gh would change nothing. */
+/** A switch as the reader typed it: an environment variable by its name, a command-line switch
+ * with its two dashes. */
+function switchName(name: string): string {
+  return name.toUpperCase() === name ? name : `--${name}`;
+}
+
+/** Settings ▸ GitHub's line for `status`. A run main refuses posting for says that first, naming
+ * the switches, and offers nothing, whatever else is true: no action here can change it, only a
+ * normal launch. Main does not run gh on such a run either (`main/github/exposure.ts`), so the
+ * sentence names gh beside posting: Check again or Use gh would change nothing. */
 export function connectionLine(status: GitHubStatus): ConnectionLine {
   if (status.exposedBy.length > 0) {
+    const names = joinNames(status.exposedBy.map((name) => switchName(name)));
+    const lets = status.exposedBy.length === 1 ? "lets" : "let";
     return {
-      sentence:
-        "Reviewer was started with switches that let other programs read this window. gh and posting are off until you quit and open Reviewer normally.",
+      sentence: `Reviewer was started with ${names}, which ${lets} other programs read this window. gh, tokens and posting are off. Quit Reviewer and open it again from the Dock or Finder.`,
       actions: [],
     };
   }
@@ -207,11 +228,6 @@ export function inboxWho(status: GitHubStatus | null, typedLogin: string | null)
     return { kind: "ask", who: typedLogin };
   }
   return status === null ? { kind: "detecting" } : { kind: "nobody" };
-}
-
-/** Said under the GitHub username row while it is not the one the inbox uses. */
-export function githubUsernameNote(status: GitHubStatus | null): string | null {
-  return status?.gh.kind === "ready" ? "Not needed while connected through gh." : null;
 }
 
 /** Why a pull request review with comments for its author offers no Post: there is no way to post

@@ -15,6 +15,12 @@ import type { GhStatus } from "../../../shared/github-posting";
 // 403), where it renews the scopes and is how an organization's single sign-on gets authorized;
 // that is a refusal while Settings says gh is connected, never a state of its own. The app never
 // runs any of these for the reader.
+//
+// **A command that leaves a state, and one that only looks.** `ghCommandFor` is the way out of a
+// state. A sign-in check that got no answer in time has none: asking again is the way out, and
+// usually works. When it keeps happening the reader needs to see what gh says for itself, so that
+// state also names `gh auth status` (`ghDiagnosticFor`), which changes nothing. It is kept apart
+// from the way out because the refused post's sentence names only ways out, and this one is not.
 
 /** Signs gh in to github.com, again or for the first time. */
 export const GH_SIGN_IN = "gh auth login";
@@ -24,6 +30,10 @@ export const GH_REFRESH = "gh auth refresh";
 
 /** Updates a gh older than Reviewer needs, for a reader who installed it with Homebrew. */
 export const GH_UPGRADE = "brew upgrade gh";
+
+/** Shows what gh says of its own sign-in. Changes nothing. Without `--show-token`, gh prints the
+ * token masked. */
+export const GH_SHOW_STATUS = "gh auth status";
 
 /** The command the reader types to leave `gh`'s state, or null for a state no command changes:
  * gh connected, turned off or not installed (whose way out is a page, not a command), or not
@@ -48,6 +58,20 @@ function signedOutCommand(why: Extract<GhStatus, { kind: "signedOut" }>["why"]):
     case "refreshExpired":
       return GH_SIGN_IN;
     case "timeout":
+      return null;
+  }
+}
+
+/** The command that shows the reader what gh says when Reviewer could not find out: only a
+ * sign-in check that got no answer in time. Null for every other state. */
+export function ghDiagnosticFor(gh: GhStatus): string | null {
+  switch (gh.kind) {
+    case "signedOut":
+      return gh.why === "timeout" ? GH_SHOW_STATUS : null;
+    case "tooOld":
+    case "ready":
+    case "off":
+    case "missing":
       return null;
   }
 }

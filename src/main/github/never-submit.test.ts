@@ -5,15 +5,8 @@ import { dirname, extname, join, relative } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { assertNever } from "../../shared/assert";
-import {
-  GH_AUTH_STATUS,
-  GH_VERSION,
-  ghArgv,
-  ghCallFor,
-  ghStdin,
-  type GhCall,
-  type GhVersion,
-} from "./gh/call";
+import { GH_AUTH_STATUS, GH_VERSION, ghArgv, ghCallFor, ghStdin, type GhCall } from "./gh/call";
+import type { GhVersion } from "../../shared/github-posting";
 import { ANONYMOUS, createGitHubClient, tokenAuth } from "./client";
 import * as documentsModule from "./graphql-documents";
 import { GRAPHQL, isGraphqlDocument, type GraphqlDocument } from "./graphql-documents";

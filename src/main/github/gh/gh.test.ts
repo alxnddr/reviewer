@@ -14,7 +14,8 @@ import {
 import { addPendingThread } from "../graphql";
 import { GRAPHQL } from "../graphql-documents";
 import { ghStatusOf } from "../connection";
-import { GH_AUTH_STATUS, GH_VERSION, ghArgv, ghCallFor, type GhVersion } from "./call";
+import type { GhVersion } from "../../../shared/github-posting";
+import { GH_AUTH_STATUS, GH_VERSION, ghArgv, ghCallFor } from "./call";
 import { REVERIFY_MS, stateFromAuthStatus, type Gh, type GhDeps } from "./gh";
 
 // The real spawn path — `createGh` running a `gh` with argv, an environment, a process group and a

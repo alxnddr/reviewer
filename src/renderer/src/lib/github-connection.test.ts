@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { GitHubStatus, GitHubTokenStatus } from "../../../shared/github-posting";
+import {
+  GH_MIN_VERSION,
+  ghVersionLabel,
+  type GitHubStatus,
+  type GitHubTokenStatus,
+} from "../../../shared/github-posting";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 import { githubStatus } from "../stores/__fixtures__/github";
 import {
   blockedSaysMore,
   connectionLine,
-  githubUsernameNote,
   inboxReader,
   inboxWho,
   postingBlocked,
@@ -56,16 +60,20 @@ describe("connectionLine", () => {
     };
     expect(signedOut("error")).toEqual(stopped);
     expect(signedOut("refreshExpired")).toEqual(stopped);
+    // No answer in time: asking again first, and the command that shows what gh says for itself
+    // for when it keeps happening.
     expect(signedOut("timeout")).toEqual({
-      sentence: "gh didn't answer in time when Reviewer asked whether it is signed in.",
-      actions: [{ kind: "checkAgain" }],
+      sentence:
+        "gh didn't answer in time when Reviewer asked whether it is signed in. If it keeps happening, run gh auth status in Terminal.",
+      actions: [{ kind: "checkAgain" }, { kind: "copyCommand", command: "gh auth status" }],
     });
   });
 
-  it("asks for a newer gh", () => {
+  it("asks for a newer gh, naming the version main holds it to", () => {
+    expect(ghVersionLabel(GH_MIN_VERSION)).toBe("2.81.0");
     expect(connectionLine(githubStatus({ gh: { kind: "tooOld" } }))).toEqual({
       sentence:
-        "This gh is too old for Reviewer. Update it, for example with brew upgrade gh, then check again.",
+        "This gh is too old for Reviewer, which needs 2.81.0 or newer. Update it, for example with brew upgrade gh, then check again.",
       actions: [{ kind: "copyCommand", command: "brew upgrade gh" }, { kind: "checkAgain" }],
     });
   });
@@ -99,17 +107,23 @@ describe("connectionLine", () => {
     });
   });
 
-  it("says gh and posting are off on an exposed run, whatever else holds, and offers nothing", () => {
+  it("says gh and posting are off on an exposed run, naming the switches, and offers nothing", () => {
     expect(
       connectionLine(githubStatus({ gh: READY, tokens: [ACME], exposedBy: ["inspect"] })),
     ).toEqual({
       sentence:
-        "Reviewer was started with switches that let other programs read this window. gh and posting are off until you quit and open Reviewer normally.",
+        "Reviewer was started with --inspect, which lets other programs read this window. gh, tokens and posting are off. Quit Reviewer and open it again from the Dock or Finder.",
       actions: [],
     });
+    expect(
+      connectionLine(githubStatus({ exposedBy: ["remote-debugging-port", "SSLKEYLOGFILE"] }))
+        .sentence,
+    ).toBe(
+      "Reviewer was started with --remote-debugging-port and SSLKEYLOGFILE, which let other programs read this window. gh, tokens and posting are off. Quit Reviewer and open it again from the Dock or Finder.",
+    );
   });
 
-  it("never shows a token prefix, a path or a version", () => {
+  it("never shows a token prefix or a path, and a version only to a gh that is too old", () => {
     const states: GitHubStatus["gh"][] = [
       READY,
       { kind: "off" },
@@ -123,7 +137,10 @@ describe("connectionLine", () => {
     for (const gh of states) {
       for (const tokens of [[], [ACME], [CLASSIC]]) {
         const { sentence } = connectionLine(githubStatus({ gh, tokens }));
-        expect(sentence).not.toMatch(/github_pat_|ghp_|gho_|\/|\d+\.\d+/u);
+        expect(sentence).not.toMatch(/github_pat_|ghp_|gho_|\//u);
+        if (gh.kind !== "tooOld") {
+          expect(sentence).not.toMatch(/\d+\.\d+/u);
+        }
       }
     }
   });
@@ -165,16 +182,6 @@ describe("inboxWho", () => {
 
   it("is not known yet while main is still finding gh and no username is typed", () => {
     expect(inboxWho(null, null)).toEqual({ kind: "detecting" });
-  });
-});
-
-describe("githubUsernameNote", () => {
-  it("says the username is not needed only while gh is connected", () => {
-    expect(githubUsernameNote(githubStatus({ gh: READY }))).toBe(
-      "Not needed while connected through gh.",
-    );
-    expect(githubUsernameNote(githubStatus())).toBeNull();
-    expect(githubUsernameNote(null)).toBeNull();
   });
 });
 

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { GhStatus } from "../../../shared/github-posting";
 import { githubStatus } from "../stores/__fixtures__/github";
-import { GH_REFRESH, GH_SIGN_IN, GH_UPGRADE, ghCommandFor } from "./gh-commands";
+import {
+  GH_REFRESH,
+  GH_SHOW_STATUS,
+  GH_SIGN_IN,
+  GH_UPGRADE,
+  ghCommandFor,
+  ghDiagnosticFor,
+} from "./gh-commands";
 import { connectionLine } from "./github-connection";
 import { githubPostFailureMessage } from "./github-failure-message";
 
@@ -30,7 +37,7 @@ const EVERY_STATE: { [Kind in GhStatus["kind"]]: readonly GhStatus[] } = {
 };
 const STATES = Object.values(EVERY_STATE).flat();
 
-const COMMANDS = [GH_SIGN_IN, GH_REFRESH, GH_UPGRADE];
+const COMMANDS = [GH_SIGN_IN, GH_REFRESH, GH_UPGRADE, GH_SHOW_STATUS];
 
 /** The commands from `COMMANDS` that `text` names. */
 function commandsIn(text: string): string[] {
@@ -44,9 +51,11 @@ const REFUSED_SIGN_IN = githubPostFailureMessage(
 );
 
 describe("the command each gh state asks for", () => {
+  // A state names at most one command: its way out, or, when it has none, the one that shows
+  // what gh says for itself.
   it.each(STATES)("is the one Settings ▸ GitHub names and offers to copy, for %o", (gh) => {
     const line = connectionLine(githubStatus({ gh }));
-    const command = ghCommandFor(gh);
+    const command = ghCommandFor(gh) ?? ghDiagnosticFor(gh);
     const copied = line.actions.flatMap((action) =>
       action.kind === "copyCommand" ? [action.command] : [],
     );
@@ -71,5 +80,11 @@ describe("the command each gh state asks for", () => {
       null,
       GH_SIGN_IN,
     ]);
+  });
+
+  it("shows gh's own status only for a check that timed out", () => {
+    expect(STATES.map((gh) => ghDiagnosticFor(gh))).toEqual(
+      STATES.map((gh) => (gh.kind === "signedOut" && gh.why === "timeout" ? GH_SHOW_STATUS : null)),
+    );
   });
 });

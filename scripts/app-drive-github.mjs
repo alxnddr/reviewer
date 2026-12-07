@@ -1109,7 +1109,7 @@ const GH_STATES = [
   },
   {
     name: "too-old",
-    // One minor version under `gh/call.ts`'s `GH_MIN_VERSION`, 2.81.0.
+    // One minor version under `shared/github-posting.ts`'s `GH_MIN_VERSION`, 2.81.0.
     table: (signedIn) => ({ ...signedIn, version: "2.80.0" }),
     gh: { kind: "tooOld" },
     sentence:

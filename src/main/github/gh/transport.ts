@@ -1,5 +1,6 @@
 import type { GitHubTransport } from "../client";
-import { createIncludeParser, ghCallFor, type GhCall, type GhVersion } from "./call";
+import type { GhVersion } from "../../../shared/github-posting";
+import { createIncludeParser, ghCallFor, type GhCall } from "./call";
 import type { GhRun } from "./gh";
 
 // The gh transport: `client.ts`'s request, made by the reader's `gh` and handed back as a

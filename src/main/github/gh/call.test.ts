@@ -16,9 +16,9 @@ import {
   parseGhVersion,
   versionAtLeast,
   type GhCallResult,
-  type GhVersion,
   type IncludeRead,
 } from "./call";
+import type { GhVersion } from "../../../shared/github-posting";
 
 // What `client.ts` sends, turned into a gh call or refused, and gh's `--include` head read back.
 // The requests are the client's own — a capturing transport records exactly what it would hand

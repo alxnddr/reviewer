@@ -7,6 +7,7 @@ import {
   type GitHubMedia,
 } from "../client";
 import { isGraphqlDocument, type GraphqlDocument } from "../graphql-documents";
+import type { GhVersion } from "../../../shared/github-posting";
 
 // Every command line Reviewer can hand the reader's `gh`, and nothing else. Pure: no spawn, no
 // I/O. `gh.ts` spawns, `transport.ts` turns `client.ts`'s requests into calls, and this file is
@@ -58,13 +59,6 @@ import { isGraphqlDocument, type GraphqlDocument } from "../graphql-documents";
 // codes were written from gh's source and have run only against `gh-stand-in.mjs`, which answers
 // the way that source says gh would; the development machine has no gh, by its owner's choice.
 // The first run against a real gh is the check none of this has had.
-
-/** A gh release, as `gh --version` names it. */
-export type GhVersion = { major: number; minor: number; patch: number };
-
-/** The first gh whose `auth status --json hosts` exists: a machine-readable answer that never
- * holds a token and always exits 0. Older ones are `tooOld` (`gh.ts`). */
-export const GH_MIN_VERSION: GhVersion = { major: 2, minor: 81, patch: 0 };
 
 /** The first gh that refuses a diff with an escape byte on a pipe unless told to allow it — and
  * the first that knows `--allow-escape-sequences`. */
