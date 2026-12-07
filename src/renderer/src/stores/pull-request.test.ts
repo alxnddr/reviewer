@@ -4,6 +4,7 @@ import type { GitHubInboxResponse, GitHubPullRequestResponse } from "../../../sh
 import type { PullRequestLocateResponse } from "../../../shared/pull-request-ipc";
 import { readPullRequestInput } from "../lib/pull-request-input";
 import { SHA_A, stubBridge } from "./__fixtures__/bridge";
+import { pullRequestInfo } from "./__fixtures__/github";
 import {
   INBOX_FRESH_MS,
   initialBase,
@@ -73,7 +74,7 @@ describe("the base field", () => {
 
 describe("suggestedBase", () => {
   const local = { name: "main", from: "remoteHead" } as const;
-  const info = { title: "t", state: "open", draft: false, head: SHA_A } as const;
+  const info = pullRequestInfo();
 
   it("takes GitHub's base over the checkout's guess, and the guess without it", () => {
     expect(suggestedBase(local, { phase: "loaded", info: { ...info, base: "release" } })).toEqual({
@@ -265,7 +266,7 @@ describe("usePullRequestStore", () => {
   it("prefills GitHub's base whichever answer lands first, and asks about the pull request once", async () => {
     const github: GitHubPullRequestResponse = {
       ok: true,
-      value: { title: "Fix it", state: "open", draft: true, base: "release", head: SHA_A },
+      value: pullRequestInfo({ title: "Fix it", draft: true, base: "release" }),
     };
     let answerGitHub: (response: GitHubPullRequestResponse) => void = () => {};
     const bridge = stubBridge({
@@ -316,7 +317,7 @@ describe("usePullRequestStore", () => {
     usePullRequestStore.getState().setBase("develop");
     answerGitHub({
       ok: true,
-      value: { title: "t", state: "merged", draft: false, base: "release", head: SHA_A },
+      value: pullRequestInfo({ state: "merged", base: "release" }),
     });
     await vi.waitFor(() => expect(usePullRequestStore.getState().info.phase).toBe("loaded"));
     expect(usePullRequestStore.getState().base).toBe("develop");
@@ -359,7 +360,7 @@ describe("the inbox", () => {
     expect(bridge.listReviewRequests).toHaveBeenCalledWith({ login: "octocat" });
     expect(usePullRequestStore.getState().inbox).toMatchObject({
       phase: "loaded",
-      login: "octocat",
+      who: "octocat",
       rows: INBOX.value,
     });
     await refreshInbox("octocat");
@@ -389,7 +390,7 @@ describe("the inbox", () => {
     await usePullRequestStore.getState().refreshInbox("octocat", { force: true });
     expect(usePullRequestStore.getState().inbox).toEqual({
       phase: "failed",
-      login: "octocat",
+      who: "octocat",
       rows: INBOX.value,
       failure: { code: "rateLimited", resetAt: 1, scope: "anonymous" },
     });
@@ -412,7 +413,7 @@ describe("the inbox", () => {
     await usePullRequestStore.getState().refreshInbox("hubot");
     answer(INBOX);
     await first;
-    expect(usePullRequestStore.getState().inbox).toMatchObject({ phase: "loaded", login: "hubot" });
+    expect(usePullRequestStore.getState().inbox).toMatchObject({ phase: "loaded", who: "hubot" });
   });
 
   it("settles a rejected IPC call as a failure, never a list left loading", async () => {
@@ -421,7 +422,7 @@ describe("the inbox", () => {
     await usePullRequestStore.getState().refreshInbox("octocat");
     expect(usePullRequestStore.getState().inbox).toEqual({
       phase: "failed",
-      login: "octocat",
+      who: "octocat",
       rows: null,
       failure: { code: "unexpected" },
     });

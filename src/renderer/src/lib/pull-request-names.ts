@@ -1,5 +1,7 @@
+import type { GitHubPullRequestInfo } from "../../../shared/github-ipc";
 import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
 import { shortRef } from "./refs";
+import { shortAge } from "./relative-time";
 
 // How the window names the pull request a review is of, wherever it names it: the overview's
 // identity block, the rail's top bar, a tab, a recents row, a tooltip. Pure strings, so each
@@ -12,6 +14,11 @@ import { shortRef } from "./refs";
 // search and the one the CLI prints. Where room is short (a tab, the rail's bar) it is the
 // number alone, `#482`: the tab strip and the rail are inside one review, whose repository the
 // reader already knows.
+//
+// What GitHub says about the pull request (`GitHubPullRequestInfo`) is said in GitHub's own words:
+// `Open`, `Draft`, `Merged 3d ago`, `Closed 2h ago`; the branches as its page puts them, `into
+// main from ws-queue`, and a fork's head with its owner, `from sam:ws-queue`, because there the
+// branch name alone points at the wrong repository.
 
 /** `#482` — the number alone. */
 export function pullRequestNumber(pr: PullRequest): string {
@@ -26,11 +33,79 @@ export function pullRequestName(pr: PullRequest): string {
   }
 }
 
-/** The rail's top bar for a review: the reviewed range, led by the pull request's number when
- * there is one — `#482 · origin/main → 3f2a9c1`. */
-export function reviewRangeLabel(pr: PullRequest | null, base: string, head: string): string {
-  const range = `${shortRef(base)} → ${shortRef(head)}`;
-  return pr === null ? range : `${pullRequestNumber(pr)} · ${range}`;
+/** The reviewed range as the rail reads it: `origin/main → 3f2a9c1`. */
+export function reviewRange(base: string, head: string): string {
+  return `${shortRef(base)} → ${shortRef(head)}`;
+}
+
+/** The rail's top bar for a review: led by the pull request's number when there is one, then its
+ * branches once GitHub has named both — `#482 · ws-queue into main` — and the reviewed range until
+ * then, `#482 · origin/main → 3f2a9c1`. A review's range is two shas for a Review Pull Request…
+ * worktree; the branches are what the reader knows the pull request by. */
+export function reviewRangeLabel(
+  pr: PullRequest | null,
+  base: string,
+  head: string,
+  info: GitHubPullRequestInfo | null,
+): string {
+  if (pr === null) {
+    return reviewRange(base, head);
+  }
+  const headBranch = info === null ? null : headName(info);
+  return info === null || info.base === null || headBranch === null
+    ? `${pullRequestNumber(pr)} · ${reviewRange(base, head)}`
+    : `${pullRequestNumber(pr)} · ${headBranch} into ${info.base}`;
+}
+
+/** The head branch as GitHub's page names it: `ws-queue`, or `sam:ws-queue` from a fork. */
+function headName(info: GitHubPullRequestInfo): string | null {
+  if (info.headRef === null) {
+    return null;
+  }
+  return info.headOwner === null ? info.headRef : `${info.headOwner}:${info.headRef}`;
+}
+
+/** `Merged 3d ago`, or `Merged just now` inside the first minute. */
+function since(word: string, at: string | null, now: Date): string {
+  if (at === null) {
+    return word;
+  }
+  const age = shortAge(at, now);
+  if (age === "") {
+    return word;
+  }
+  return age === "now" ? `${word} just now` : `${word} ${age} ago`;
+}
+
+/** The pull request's state in GitHub's words. A closed or merged one says how long ago. */
+export function pullRequestStateWords(info: GitHubPullRequestInfo, now: Date): string {
+  switch (info.state) {
+    case "open":
+      return info.draft ? "Draft" : "Open";
+    case "closed":
+      return since("Closed", info.closedAt, now);
+    case "merged":
+      return since("Merged", info.mergedAt, now);
+  }
+}
+
+/** `into main from ws-queue`, `into main from sam:ws-queue` — or the half GitHub named, or null. */
+export function pullRequestBranches(info: GitHubPullRequestInfo): string | null {
+  const into = info.base === null ? null : `into ${info.base}`;
+  const head = headName(info);
+  const from = head === null ? null : `from ${head}`;
+  if (into === null || from === null) {
+    return into ?? from;
+  }
+  return `${into} ${from}`;
+}
+
+/** The identity block's second line: state, author, branches — `Open · sam · into main from
+ * ws-queue`. A part GitHub did not give is left out, never guessed. */
+export function pullRequestFactsLine(info: GitHubPullRequestInfo, now: Date): string {
+  return [pullRequestStateWords(info, now), info.author, pullRequestBranches(info)]
+    .filter((part): part is string => part !== null)
+    .join(" · ");
 }
 
 /** The tooltip on every control that opens the pull request itself. */

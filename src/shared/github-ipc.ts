@@ -5,10 +5,11 @@ import { ReviewSide } from "./review";
 
 // The wire contracts for what main asks GitHub's API on the reader's behalf (`main/github/`):
 // the pull requests waiting on the reader's review (`next-features.md`, B5), one pull request's
-// title, state and base (B3's prefill), and whether GitHub's own diff of a pull request carries
-// each comment's lines (B4). Each is asked anonymously unless the reader gave main a token for the
-// pull request's owner (Layer C, `shared/github-posting.ts`), which reaches private repositories
-// and a higher limit; nothing here changes shape for it except `rateLimited.scope`.
+// title, state, author and branches (B3's prefill, and the open review's identity block), and
+// whether GitHub's own diff of a pull request carries each comment's lines (B4). Each is asked as
+// whoever `main/github/connection.ts` picks — a token the reader pasted for the pull request's
+// owner, the reader's own `gh`, or nobody — which decides whether a private repository answers
+// and which limit applies; nothing here changes shape for it except `rateLimited.scope`.
 //
 // **The renderer never talks to GitHub.** It names a login or a pull request, main builds the
 // URL against an allowlist of exactly `https://api.github.com`, and what crosses back is the
@@ -78,10 +79,12 @@ export const TITLE_MAX = 1024;
 
 // --- B5: the inbox -------------------------------------------------------------------------
 
-/** The inbox's request: the login the reader typed into Settings. Validated again here — main
- * writes it into a search query, and the schema's charset (letters, digits, `-`, `_`) is what
- * makes it one token there that cannot add a qualifier of its own. */
-export const GitHubInboxRequest = z.object({ login: GitHubOwner });
+/** The inbox's request: the login the reader typed into Settings, when they typed one. Main asks
+ * as the reader through their `gh` when it is signed in and needs no login then
+ * (`main/github/connection.ts`'s `inboxAsk`); without `gh` it searches by this login. Validated
+ * again here — main writes it into a search query, and the schema's charset (letters, digits,
+ * `-`, `_`) is what makes it one token there that cannot add a qualifier of its own. */
+export const GitHubInboxRequest = z.object({ login: GitHubOwner.optional() });
 export type GitHubInboxRequest = z.infer<typeof GitHubInboxRequest>;
 
 /** One open pull request that requests the reader's review. `pullRequest` is read back out of
@@ -108,25 +111,72 @@ export const GitHubInbox = z.object({
 });
 export type GitHubInbox = z.infer<typeof GitHubInbox>;
 
-export const GitHubInboxResponse = GitHubResultOf(GitHubInbox);
-export type GitHubInboxResponse = GitHubResult<GitHubInbox>;
+/** Why the inbox has no list: every `GitHubFailure`, plus `noLogin` — `gh` is not signed in and
+ * no username is in Settings, so there is nobody whose review requests main could ask for. */
+export const GitHubInboxFailure = z.discriminatedUnion("code", [
+  ...GitHubFailure.options,
+  z.object({ code: z.literal("noLogin") }),
+]);
+export type GitHubInboxFailure = z.infer<typeof GitHubInboxFailure>;
+
+export const GitHubInboxResponse = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), value: GitHubInbox }),
+  z.object({ ok: z.literal(false), failure: GitHubInboxFailure }),
+]);
+export type GitHubInboxResponse =
+  | { ok: true; value: GitHubInbox }
+  | { ok: false; failure: GitHubInboxFailure };
 
 // --- B3's prefill: one pull request ---------------------------------------------------------
 
-export const GitHubPullRequestRequest = z.object({ pullRequest: PullRequest });
+export const GitHubPullRequestRequest = z.object({
+  pullRequest: PullRequest,
+  /** Ask GitHub now rather than take main's minute-long memo (`main/github/rest.ts`) — for a
+   * reader who just signed in, when the remembered answer is the one GitHub gave a stranger. */
+  fresh: z.boolean().optional(),
+});
 export type GitHubPullRequestRequest = z.infer<typeof GitHubPullRequestRequest>;
 
-/** A pull request as the API describes it, cut to what the app uses. `state` folds GitHub's
- * `state` and `merged` into the three a person tells apart; a closed or merged pull request is
- * still reviewable, and the dialog only says which it is. `base` is null when GitHub's branch
- * name is not one this app's git would accept as a branch (`BranchName`) — then the dialog keeps
- * the local guess rather than prefilling a name the fetch would refuse. */
+/** The most of a pull request's description that crosses: about four screens of prose. GitHub
+ * takes 65,536 characters; past this cap main cuts it, and the rest is on GitHub's own page. */
+export const PULL_REQUEST_BODY_MAX = 8192;
+
+/** A login or a branch name as the window shows it. Display strings, not `GitHubOwner` or
+ * `BranchName`: an app's login (`dependabot[bot]`) is outside the user charset, and a head
+ * branch is never handed to git, only read. Bounded so a hand-built answer cannot grow a line
+ * without limit. */
+export const DISPLAY_NAME_MAX = 256;
+const DisplayName = z.string().min(1).max(DISPLAY_NAME_MAX);
+
+/** A pull request as the API describes it, cut to what the app uses — one answer for the dialog's
+ * lookup and for the open review's identity block (`stores/pull-request-facts.ts`).
+ *
+ * - `state` folds GitHub's `state` and `merged` into the three a person tells apart; a closed or
+ *   merged pull request is still reviewable, and the window only says which it is.
+ * - `base` is null when GitHub's branch name is not one this app's git would accept as a branch
+ *   (`BranchName`) — then the dialog keeps the local guess rather than prefilling a name the
+ *   fetch would refuse. `headRef` is only shown, so it is any name GitHub gives, or null.
+ * - `headOwner` is the account the head branch lives under when that is not the base
+ *   repository's owner — a fork — and null otherwise, so `sam:ws-queue` is said only when it
+ *   tells the reader something.
+ * - `author` is null for an account GitHub has since deleted ("ghost").
+ * - `closedAt` / `mergedAt` are GitHub's times, null while it is open or not merged.
+ * - `body` is the description, cut at `PULL_REQUEST_BODY_MAX`; empty when there is none. */
 export const GitHubPullRequestInfo = z.object({
   title: z.string().max(TITLE_MAX),
   state: z.enum(["open", "closed", "merged"]),
   draft: z.boolean(),
   base: BranchName.nullable(),
   head: CommitSha,
+  author: DisplayName.nullable(),
+  headRef: DisplayName.nullable(),
+  headOwner: DisplayName.nullable(),
+  closedAt: z.iso.datetime({ offset: true }).nullable(),
+  mergedAt: z.iso.datetime({ offset: true }).nullable(),
+  additions: z.int().nonnegative(),
+  deletions: z.int().nonnegative(),
+  changedFiles: z.int().nonnegative(),
+  body: z.string().max(PULL_REQUEST_BODY_MAX),
 });
 export type GitHubPullRequestInfo = z.infer<typeof GitHubPullRequestInfo>;
 

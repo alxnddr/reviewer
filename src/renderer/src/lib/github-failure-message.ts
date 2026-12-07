@@ -1,5 +1,5 @@
 import { assertNever } from "../../../shared/assert";
-import type { GitHubFailure } from "../../../shared/github-ipc";
+import type { GitHubFailure, GitHubInboxFailure } from "../../../shared/github-ipc";
 import type { GitHubPostFailure, GitHubTokenRefusal } from "../../../shared/github-posting";
 
 // The sentences for what GitHub's API answered instead of a value, composed here from the codes
@@ -26,6 +26,20 @@ import type { GitHubPostFailure, GitHubTokenRefusal } from "../../../shared/gith
 // names both readings — and says nothing about a sign-in, since the ask may have used a token.
 
 type RateLimited = Extract<GitHubFailure, { code: "rateLimited" }>;
+
+/** Where the reader connects Reviewer to GitHub, as every sentence here names it. A surface that
+ * can open Settings draws this phrase as a link to the GitHub tab (`settingsLinkParts`), so the
+ * sentence and the link are one string and cannot drift apart. */
+export const GITHUB_SETTINGS_PLACE = "Settings ▸ GitHub";
+
+/** A sentence split around `GITHUB_SETTINGS_PLACE`, for a surface that draws the place as a link,
+ * or null when the sentence does not name it. */
+export function settingsLinkParts(text: string): { before: string; after: string } | null {
+  const at = text.indexOf(GITHUB_SETTINGS_PLACE);
+  return at === -1
+    ? null
+    : { before: text.slice(0, at), after: text.slice(at + GITHUB_SETTINGS_PLACE.length) };
+}
 
 /** Whose limit is spent, said so the reader knows what it is about: the limit for asking
  * without a sign-in, which GitHub counts per network address, or the reader's own token's. A
@@ -103,13 +117,31 @@ export function githubUncheckedReason(failure: GitHubFailure): string {
   }
 }
 
-/** The inbox's sentence: the one place a 422 has a known meaning — the search names a user GitHub
- * does not have — so it says that, naming the login from Settings; everything else is the general
- * sentence. */
-export function inboxFailureMessage(failure: GitHubFailure, login: string): string {
-  return failure.code === "unprocessable"
-    ? `GitHub has no user named ${login}. Check the GitHub username in Settings.`
-    : githubFailureMessage(failure);
+/** The inbox's sentence. Two codes mean something only here: a 422 is the search naming a user
+ * GitHub does not have — the login from Settings, `who` — and `noLogin` is main finding neither a
+ * signed-in `gh` nor a username to ask about. Everything else is the general sentence. */
+export function inboxFailureMessage(failure: GitHubInboxFailure, who: string): string {
+  switch (failure.code) {
+    case "noLogin":
+      return `Connect gh, or add your GitHub username, in ${GITHUB_SETTINGS_PLACE} to list the pull requests that request your review.`;
+    case "unprocessable":
+      return who === "@me"
+        ? githubFailureMessage(failure)
+        : `GitHub has no user named ${who}. Check the GitHub username in ${GITHUB_SETTINGS_PLACE}.`;
+    case "rateLimited":
+    case "notFound":
+    case "unauthorized":
+    case "forbidden":
+    case "tooLarge":
+    case "unavailable":
+    case "timeout":
+    case "network":
+    case "badResponse":
+    case "unexpected":
+      return githubFailureMessage(failure);
+    default:
+      return assertNever(failure);
+  }
 }
 
 /** Said for `debuggingEnabled` wherever it comes up. */
@@ -121,11 +153,11 @@ const DEBUGGING_SENTENCE =
 export function githubPostFailureMessage(failure: GitHubPostFailure): string {
   switch (failure.code) {
     case "noToken":
-      return "Reviewer has no GitHub token for this pull request's owner. Add one in Settings ▸ GitHub.";
+      return `Reviewer can't post to this pull request as you. Connect gh, or add a token for its owner, in ${GITHUB_SETTINGS_PLACE}.`;
     case "tokenExpired":
-      return "Your GitHub token has expired. Make a new one and paste it in Settings ▸ GitHub.";
+      return `Your GitHub token has expired. Make a new one and paste it in ${GITHUB_SETTINGS_PLACE}.`;
     case "unauthorized":
-      return "GitHub did not accept your token — it may have been revoked or expired. Paste a new one in Settings ▸ GitHub.";
+      return `GitHub did not accept your token — it may have been revoked or expired. Paste a new one in ${GITHUB_SETTINGS_PLACE}.`;
     case "forbidden":
       return "GitHub refused. Your token may not cover this repository with Pull requests: Read and write, or the organization has not approved it yet. For a public repository of an organization you don't belong to, use a classic token with only public_repo.";
     case "notFound":

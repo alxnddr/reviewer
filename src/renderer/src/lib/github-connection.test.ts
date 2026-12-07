@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+import type { GitHubStatus, GitHubTokenStatus } from "../../../shared/github-posting";
+import { githubPullRequestOf } from "../../../shared/pull-request";
+import { githubStatus } from "../stores/__fixtures__/github";
+import {
+  connectionLine,
+  githubUsernameNote,
+  inboxWho,
+  postingBlocked,
+  postingBlockedSentence,
+  readerFor,
+} from "./github-connection";
+
+// Settings ▸ GitHub's status line for every state main reports, and the smaller questions other
+// surfaces ask of the same status.
+
+const ACME: GitHubTokenStatus = {
+  kind: "fineGrained",
+  login: "sam",
+  owner: "acme",
+  expiresAt: null,
+};
+const NORTHWIND: GitHubTokenStatus = { ...ACME, owner: "northwind" };
+const CLASSIC: GitHubTokenStatus = { kind: "classic", login: "sam", owner: null, expiresAt: null };
+const READY: GitHubStatus["gh"] = { kind: "ready", login: "sam" };
+const PR = githubPullRequestOf({ owner: "Acme", repo: "widget" }, 482);
+
+describe("connectionLine", () => {
+  it("says gh is connected, and which owners a pasted token still answers for", () => {
+    expect(connectionLine(githubStatus({ gh: READY }))).toEqual({
+      sentence: "Connected through gh as sam.",
+      actions: [{ kind: "checkAgain" }],
+    });
+    expect(connectionLine(githubStatus({ gh: READY, tokens: [ACME, CLASSIC] })).sentence).toBe(
+      "Connected through gh as sam. Your token is used for acme.",
+    );
+    expect(connectionLine(githubStatus({ gh: READY, tokens: [ACME, NORTHWIND] })).sentence).toBe(
+      "Connected through gh as sam. Your tokens are used for acme and northwind.",
+    );
+  });
+
+  it("gives a signed-out gh the command that signs it in, by why it is signed out", () => {
+    const signedOut = (why: "none" | "error" | "timeout" | "refreshExpired") =>
+      connectionLine(githubStatus({ gh: { kind: "signedOut", why } }));
+    expect(signedOut("none")).toEqual({
+      sentence:
+        "gh is installed but not signed in to github.com. Run gh auth login in Terminal, then check again.",
+      actions: [{ kind: "copyCommand", command: "gh auth login" }, { kind: "checkAgain" }],
+    });
+    const stopped = {
+      sentence:
+        "gh's sign-in to github.com has stopped working. Run gh auth refresh in Terminal, then check again.",
+      actions: [{ kind: "copyCommand", command: "gh auth refresh" }, { kind: "checkAgain" }],
+    };
+    expect(signedOut("error")).toEqual(stopped);
+    expect(signedOut("refreshExpired")).toEqual(stopped);
+    expect(signedOut("timeout")).toEqual({
+      sentence: "gh didn't answer in time when Reviewer asked whether it is signed in.",
+      actions: [{ kind: "checkAgain" }],
+    });
+  });
+
+  it("asks for a newer gh", () => {
+    expect(connectionLine(githubStatus({ gh: { kind: "tooOld" } }))).toEqual({
+      sentence:
+        "This gh is too old for Reviewer. Update it, for example with brew upgrade gh, then check again.",
+      actions: [{ kind: "copyCommand", command: "brew upgrade gh" }, { kind: "checkAgain" }],
+    });
+  });
+
+  it("offers gh back when it was turned off, and says what reads in the meantime", () => {
+    expect(connectionLine(githubStatus({ gh: { kind: "off" } }))).toEqual({
+      sentence: "Not using gh. Reading public pull requests without a sign-in.",
+      actions: [{ kind: "useGh" }],
+    });
+    expect(connectionLine(githubStatus({ gh: { kind: "off" }, tokens: [ACME] })).sentence).toBe(
+      "Not using gh. Signed in with a token as sam, for acme.",
+    );
+  });
+
+  it("points at gh when it is missing, and at the token when one is held", () => {
+    expect(connectionLine(githubStatus())).toEqual({
+      sentence:
+        "Reading public pull requests without a sign-in. To see private ones and post drafts, install GitHub's gh and sign in, or add a token.",
+      actions: [{ kind: "aboutGh" }],
+    });
+    expect(connectionLine(githubStatus({ tokens: [ACME] }))).toEqual({
+      sentence: "Signed in with a token as sam, for acme.",
+      actions: [{ kind: "forgetToken", owner: "acme" }],
+    });
+    expect(connectionLine(githubStatus({ tokens: [CLASSIC] })).sentence).toBe(
+      "Signed in with a token as sam, for public repositories.",
+    );
+    expect(connectionLine(githubStatus({ tokens: [ACME, NORTHWIND, CLASSIC] }))).toEqual({
+      sentence: "Signed in with tokens for acme, northwind and public repositories.",
+      actions: [],
+    });
+  });
+
+  it("says posting is off on an exposed run, whatever else holds, and offers nothing", () => {
+    expect(
+      connectionLine(githubStatus({ gh: READY, tokens: [ACME], exposedBy: ["inspect"] })),
+    ).toEqual({
+      sentence:
+        "Reviewer was started with switches that let other programs read this window. Posting is off until you quit and open Reviewer normally.",
+      actions: [],
+    });
+  });
+
+  it("never shows a token prefix, a path or a version", () => {
+    const states: GitHubStatus["gh"][] = [
+      READY,
+      { kind: "off" },
+      { kind: "missing" },
+      { kind: "tooOld" },
+      { kind: "signedOut", why: "none" },
+      { kind: "signedOut", why: "error" },
+      { kind: "signedOut", why: "timeout" },
+      { kind: "signedOut", why: "refreshExpired" },
+    ];
+    for (const gh of states) {
+      for (const tokens of [[], [ACME], [CLASSIC]]) {
+        const { sentence } = connectionLine(githubStatus({ gh, tokens }));
+        expect(sentence).not.toMatch(/github_pat_|ghp_|gho_|\/|\d+\.\d+/u);
+      }
+    }
+  });
+});
+
+describe("readerFor", () => {
+  it("follows main's order: the owner's token, then gh, then a classic token, then nobody", () => {
+    expect(readerFor(null, "acme")).toEqual({ kind: "anonymous" });
+    expect(readerFor(githubStatus(), "acme")).toEqual({ kind: "anonymous" });
+    expect(readerFor(githubStatus({ gh: READY, tokens: [ACME] }), "ACME")).toEqual({
+      kind: "token",
+    });
+    expect(readerFor(githubStatus({ gh: READY, tokens: [CLASSIC] }), "acme")).toEqual({
+      kind: "gh",
+      login: "sam",
+    });
+    expect(readerFor(githubStatus({ tokens: [CLASSIC] }), "acme")).toEqual({ kind: "token" });
+  });
+});
+
+describe("inboxWho", () => {
+  it("is the reader through gh, else the typed username, else nobody", () => {
+    expect(inboxWho(githubStatus({ gh: READY }), "octocat")).toBe("@me");
+    expect(inboxWho(githubStatus(), "octocat")).toBe("octocat");
+    expect(inboxWho(null, "octocat")).toBe("octocat");
+    expect(inboxWho(githubStatus(), null)).toBeNull();
+  });
+});
+
+describe("githubUsernameNote", () => {
+  it("says the username is not needed only while gh is connected", () => {
+    expect(githubUsernameNote(githubStatus({ gh: READY }))).toBe(
+      "Not needed while connected through gh.",
+    );
+    expect(githubUsernameNote(githubStatus())).toBeNull();
+    expect(githubUsernameNote(null)).toBeNull();
+  });
+});
+
+describe("postingBlocked", () => {
+  it("names what stands between postable comments and Post, and nothing while Post is offered", () => {
+    expect(postingBlocked(githubStatus(), PR, true)).toBe("connect");
+    expect(postingBlocked(githubStatus({ gh: READY }), PR, true)).toBeNull();
+    expect(postingBlocked(githubStatus({ tokens: [ACME] }), PR, true)).toBeNull();
+    expect(postingBlocked(githubStatus({ gh: READY, exposedBy: ["inspect"] }), PR, true)).toBe(
+      "exposed",
+    );
+  });
+
+  it("says nothing before main has answered, for a review of no pull request, or with nothing to post", () => {
+    expect(postingBlocked(null, PR, true)).toBeNull();
+    expect(postingBlocked(githubStatus(), null, true)).toBeNull();
+    expect(postingBlocked(githubStatus(), PR, false)).toBeNull();
+  });
+});
+
+describe("postingBlockedSentence", () => {
+  it("names the place that changes it, so the line can link there", () => {
+    expect(postingBlockedSentence("connect")).toBe(
+      "To post these as drafts on the pull request, connect gh or add a token in Settings ▸ GitHub.",
+    );
+    expect(postingBlockedSentence("exposed")).toBe(
+      "Posting is off for this run of Reviewer. Settings ▸ GitHub says why.",
+    );
+  });
+});

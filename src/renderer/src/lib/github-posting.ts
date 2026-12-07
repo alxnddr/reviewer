@@ -19,7 +19,7 @@ import { outsideGitHubDiff, type GitHubCheckState } from "./github-links";
 
 // The decisions behind posting comments to a pull request (Layer C), as pure functions over the
 // session's posting state: which comments may be picked for the batch, what a post's answer does
-// to the state, and whether the reader holds a token that covers the pull request. The store
+// to the state, and whether the reader can post to the pull request at all (`canPost`). The store
 // (`stores/review/posting.ts`) calls these and the bridge; the cards and the rail draw what they
 // say. Main decides everything that matters again — this is what the screen offers, not what
 // GitHub gets.
@@ -60,15 +60,25 @@ export const NO_POSTING: PostingState = {
   stoppedPartway: false,
 };
 
-/** Whether the reader holds a token that covers `pr` — one for its owner (GitHub's names are
- * case-insensitive), or a classic `public_repo` one, which covers every owner. What decides
- * whether Post is drawn at all; main picks the same way (`credentials.ts`'s `authFor`). */
-export function tokenCovers(status: GitHubStatus | null, pr: PullRequest | null): boolean {
-  if (status === null || pr === null) {
+/** Whether the reader holds a token that covers `owner` — one for that owner (GitHub's names
+ * are case-insensitive), or a classic `public_repo` one, which covers every owner. */
+export function tokenCovers(status: GitHubStatus, owner: string): boolean {
+  const folded = owner.toLowerCase();
+  return status.tokens.some(
+    (token) => token.owner === null || token.owner.toLowerCase() === folded,
+  );
+}
+
+/** Whether the window offers to post to `pr` — Post, Post all, removing a draft: main holds a
+ * way to post as the reader there (a token that covers its owner, or the reader's signed-in `gh`;
+ * main picks among them in `main/github/connection.ts`'s `authFor`), and this run is not one main
+ * refuses posting for (`exposedBy`). The one question every posting control asks; main decides
+ * again when the click arrives. */
+export function canPost(status: GitHubStatus | null, pr: PullRequest | null): boolean {
+  if (status === null || pr === null || status.exposedBy.length > 0) {
     return false;
   }
-  const owner = pr.owner.toLowerCase();
-  return status.tokens.some((token) => token.owner === null || token.owner.toLowerCase() === owner);
+  return status.gh.kind === "ready" || tokenCovers(status, pr.owner);
 }
 
 /** Where one comment stands on GitHub, or null for not posted. */

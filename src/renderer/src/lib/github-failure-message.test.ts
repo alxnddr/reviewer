@@ -6,6 +6,7 @@ import {
   githubPostFailureMessage,
   githubUncheckedReason,
   inboxFailureMessage,
+  settingsLinkParts,
   tokenRefusalMessage,
 } from "./github-failure-message";
 
@@ -61,6 +62,29 @@ describe("inboxFailureMessage", () => {
     expect(inboxFailureMessage({ code: "network" }, "octo-cat")).toBe(
       githubFailureMessage({ code: "network" }),
     );
+  });
+
+  it("names nobody when the inbox was asked as the reader through gh", () => {
+    expect(inboxFailureMessage({ code: "unprocessable" }, "@me")).toBe(
+      githubFailureMessage({ code: "unprocessable" }),
+    );
+  });
+
+  it("says how to name someone when there was nobody to ask about", () => {
+    expect(inboxFailureMessage({ code: "noLogin" }, "@me")).toBe(
+      "Connect gh, or add your GitHub username, in Settings ▸ GitHub to list the pull requests that request your review.",
+    );
+  });
+});
+
+describe("settingsLinkParts", () => {
+  it("splits a sentence around the place a link opens, and leaves one that names none", () => {
+    expect(settingsLinkParts(githubPostFailureMessage({ code: "noToken" }))).toEqual({
+      before:
+        "Reviewer can't post to this pull request as you. Connect gh, or add a token for its owner, in ",
+      after: ".",
+    });
+    expect(settingsLinkParts("GitHub did not answer in time.")).toBeNull();
   });
 });
 

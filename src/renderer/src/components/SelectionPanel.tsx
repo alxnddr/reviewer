@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { OpenPullRequestIconButton } from "@/components/OpenOnGitHub";
-import { reviewRangeLabel } from "@/lib/pull-request-names";
+import { reviewRange, reviewRangeLabel } from "@/lib/pull-request-names";
+import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
 import { shortRef } from "@/lib/refs";
 import {
   brushBounds,
@@ -55,13 +56,15 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 // it now follow too (`ReviewRail.tsx` states it).
 
 /** The line the section bar carries: what the diff on screen *is*. Plain text — no
- * mono, no markup — so the bar can hand the same string to its truncation hint.
+ * mono, no markup — so the bar can hand the same string to its truncation hint; a pull
+ * request named by its branches hands the hint the reviewed range too, which the label no
+ * longer shows.
  *
  * It reads the brush, not the settled selection, wherever the brush is what drives the
  * diff: the band a reviewer is dragging is the thing they are choosing, and the count
  * has to move while they drag it or the bar is a readout of the past. `commitBrush`
  * commits on release, so once the drag is over the two say the same thing anyway. */
-function useSelectionLabel(): string {
+function useSelectionLabel(): SelectionLabel {
   const selection = useReviewStore((state) => selectActiveSlice(state)?.selection ?? null);
   const base = useReviewStore((state) => selectActiveSlice(state)?.base ?? null);
   const head = useReviewStore((state) => selectActiveSlice(state)?.head ?? null);
@@ -74,36 +77,53 @@ function useSelectionLabel(): string {
     const log = selectActiveSlice(state)?.log ?? null;
     return log !== null && log.phase === "loaded" ? log.entries : null;
   });
+  const facts = usePullRequestFacts(reviewOrigin?.pr ?? null);
+  const info = facts?.info.phase === "loaded" ? facts.info.value : null;
 
   // A review session names its fixed endpoints, never a repo picker's selection, with
   // a badge for as much of the review as the brush holds — a full brush is the whole
-  // review and says so by saying nothing. A review of a pull request leads with its number
-  // (`#482 · origin/main → 3f2a9c1`): the range alone is two shas for a Review Pull Request…
-  // checkout, and the number is the name the reader knows it by.
+  // review and says so by saying nothing. A review of a pull request leads with its number,
+  // then its branches once GitHub has named them (`#482 · ws-queue into main`) and the range
+  // before (`#482 · origin/main → 3f2a9c1`): the range alone is two shas for a Review Pull
+  // Request… checkout, and the number and branches are what the reader knows it by. The range
+  // the branches stand in for stays in the label's hint.
   if (reviewOrigin !== null) {
-    const range = reviewRangeLabel(reviewOrigin.pr, reviewOrigin.base, reviewOrigin.head);
+    const named = reviewRangeLabel(reviewOrigin.pr, reviewOrigin.base, reviewOrigin.head, info);
     const extent =
       entries !== null && brush !== null
         ? brushExtent(entries, brush)
         : reviewSubrange !== null && entries !== null
           ? reviewSubrangeExtent(entries, reviewSubrange)
           : null;
-    return extent === null || extent.selected === extent.total
-      ? range
-      : `${range} · ${extent.selected} of ${extent.total} commits`;
+    const label =
+      extent === null || extent.selected === extent.total
+        ? named
+        : `${named} · ${extent.selected} of ${extent.total} commits`;
+    const range = reviewRange(reviewOrigin.base, reviewOrigin.head);
+    return label.includes(range) ? plain(label) : { label, hint: `${label} (${range})` };
   }
   // A repo session reads its own picker the same way: the endpoints when the whole
   // comparison is on screen, the brushed range when it is narrower than that.
   if (entries !== null && brush !== null) {
     if (base !== null && head !== null) {
       const extent = brushExtent(entries, brush);
-      return extent.selected === extent.total
-        ? `${base} → ${head}`
-        : `${base} → ${head} · ${extent.selected} of ${extent.total} commits`;
+      return plain(
+        extent.selected === extent.total
+          ? `${base} → ${head}`
+          : `${base} → ${head} · ${extent.selected} of ${extent.total} commits`,
+      );
     }
-    return commitRangeLabel(entries, brush);
+    return plain(commitRangeLabel(entries, brush));
   }
-  return describeSelection(selection, entries);
+  return plain(describeSelection(selection, entries));
+}
+
+/** The bar's label, and what its hint says — the label again when it is cut off, or the label
+ * with the range it stands in for, always. */
+type SelectionLabel = { label: string; hint: string };
+
+function plain(label: string): SelectionLabel {
+  return { label, hint: label };
 }
 
 /** How much of the log a live brush covers, in the shape `reviewSubrangeExtent`
@@ -149,7 +169,7 @@ type SelectionRowProps = {
 
 /** The rail's top bar: what is loaded, and the disclosure that opens the picker. */
 export function SelectionRow({ expanded, onToggle, locked }: SelectionRowProps): ReactElement {
-  const label = useSelectionLabel();
+  const { label, hint } = useSelectionLabel();
 
   return (
     <RailSection
@@ -167,7 +187,7 @@ export function SelectionRow({ expanded, onToggle, locked }: SelectionRowProps):
     >
       {/* The hint hangs off the label, not the bar: the bar is a full-width hit target
           that never clips, so only the label knows whether anything was cut off. */}
-      <TooltipHint content={label} whenTruncated side="bottom" align="start">
+      <TooltipHint content={hint} whenTruncated={hint === label} side="bottom" align="start">
         <span className="min-w-0 truncate">{label}</span>
       </TooltipHint>
     </RailSection>

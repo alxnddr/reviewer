@@ -94,6 +94,16 @@ describe("inboxAsk", () => {
       expect(await connection.inboxAsk("someone")).toEqual({ kind: "login", login: "someone" });
     }
   });
+
+  it("asks about nobody without gh and without a username", async () => {
+    expect(await connectionWith({ kind: "missing" }).connection.inboxAsk(undefined)).toEqual({
+      kind: "nobody",
+    });
+    expect(await connectionWith(READY).connection.inboxAsk(undefined)).toEqual({
+      kind: "me",
+      auth: { kind: "gh", login: "octocat" },
+    });
+  });
 });
 
 describe("status", () => {

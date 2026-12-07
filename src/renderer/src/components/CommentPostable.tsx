@@ -21,7 +21,7 @@ import {
   editedSincePosted,
   postable,
   postedStateOf,
-  tokenCovers,
+  canPost,
   unverifiedReason,
 } from "@/lib/github-posting";
 import {
@@ -415,7 +415,7 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
   // A review opened before per-review records existed cannot post (`noRecord`); no Post for it.
   const recorded = useReviewStore((state) => selectActiveSlice(state)?.reviewPath != null);
-  const covered = useGitHubStore((state) => tokenCovers(state.status, pr));
+  const covered = useGitHubStore((state) => canPost(state.status, pr));
   const posted = useReviewStore((state) => {
     const slice = selectActiveSlice(state);
     return slice === null ? null : postedStateOf(slice.posting, comment.id);

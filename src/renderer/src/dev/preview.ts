@@ -23,7 +23,7 @@ import { useSettingsStore } from "../stores/settings";
 import { SETTINGS_DEFAULTS } from "../../../shared/settings";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
-import type { GitHubInbox } from "../../../shared/github-ipc";
+import type { GitHubInbox, GitHubPullRequestInfo } from "../../../shared/github-ipc";
 import { useRecentReviewsStore } from "../stores/recent-reviews";
 import { useGitHubStore } from "../stores/github";
 import { NO_POSTING } from "../lib/github-posting";
@@ -580,6 +580,28 @@ function seedPullRequestOverview(pr: PullRequest, pending: number, title?: strin
   });
 }
 
+/** GitHub's answer about a pull request (`github:pull-request`): open, by mira, from `ws-queue`
+ * into `main`, unless a scene says otherwise. */
+function previewInfo(overrides: Partial<GitHubPullRequestInfo> = {}): GitHubPullRequestInfo {
+  return {
+    title: "Retry flaky uploads with exponential backoff",
+    state: "open",
+    draft: false,
+    base: "main",
+    head: "4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345",
+    author: "mira",
+    headRef: "ws-queue",
+    headOwner: null,
+    closedAt: null,
+    mergedAt: null,
+    additions: 214,
+    deletions: 87,
+    changedFiles: 9,
+    body: "",
+    ...overrides,
+  };
+}
+
 /** The inbox's rows (B5): four pull requests waiting on the reader, one a draft, one opened by
  * an app, aged from minutes to weeks. */
 function fixtureInbox(): GitHubInbox {
@@ -690,13 +712,12 @@ function seedPullRequestDialog(kind: "prepared" | "not-found" | "failure" | "bus
         ? { phase: "failed", failure: { code: "notFound" } }
         : {
             phase: "loaded",
-            info: {
+            info: previewInfo({
               title: "Retry flaky uploads with exponential backoff",
-              state: "open",
               draft: kind === "busy",
               base: kind === "prepared" ? "release/2.4" : "main",
               head: "4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345",
-            },
+            }),
           },
     inbox: { phase: "idle" },
     busy: kind === "busy" ? "preparing" : null,
@@ -1585,7 +1606,7 @@ export function applyPreviewState(): void {
           state === "pr-dialog-inbox-limited"
             ? {
                 phase: "failed",
-                login: "you",
+                who: "you",
                 rows: fixtureInbox(),
                 failure: {
                   code: "rateLimited",
@@ -1593,7 +1614,7 @@ export function applyPreviewState(): void {
                   scope: "anonymous",
                 },
               }
-            : { phase: "loaded", login: "you", rows: fixtureInbox(), fetchedAt: Date.now() },
+            : { phase: "loaded", who: "you", rows: fixtureInbox(), fetchedAt: Date.now() },
       });
       break;
     }

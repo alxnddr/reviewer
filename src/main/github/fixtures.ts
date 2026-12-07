@@ -57,6 +57,10 @@ export function pullRequestBody(overrides: Record<string, unknown> = {}): string
     draft: false,
     merged: false,
     merged_at: null,
+    // The counts of `HELLO_WORLD_DIFF` below, which is this pull request's diff.
+    additions: 6,
+    deletions: 1,
+    changed_files: 1,
     head: {
       label: "unoju:patch-1",
       ref: "patch-1",

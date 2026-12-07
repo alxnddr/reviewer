@@ -14,10 +14,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { TooltipHint } from "@/components/ui/tooltip";
+import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { RailFoot } from "@/components/rail";
+import { postingBlocked, postingBlockedSentence } from "@/lib/github-connection";
 import { githubFilesPageUrl } from "@/lib/github-links";
 import { githubPostFailureMessage } from "@/lib/github-failure-message";
-import { pendingCount, postAllBatch, tokenCovers, unverifiedReason } from "@/lib/github-posting";
+import { canPost, pendingCount, postAllBatch, unverifiedReason } from "@/lib/github-posting";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 import { useGitHubStore } from "@/stores/github";
 
@@ -36,7 +38,9 @@ import { useGitHubStore } from "@/stores/github";
 // would claim the bottom of the pane the comment stepper already shares. So the foot, drawn under
 // the list whether the list is open or folded — the reader marks cards in the diff, often with
 // the list folded, and the count has to be where they will look for it — and only while there is
-// something to say: comments to post, a pending draft, a post on its way or a failure.
+// something to say: comments to post, a pending draft, a post on its way or a failure — or
+// comments to post and no way to post them, said in one quiet line that links to Settings ▸
+// GitHub, rather than a Post on every card that cannot work.
 //
 // **What the foot says.** The pull request by name (`owner/repo#n`) in its tooltips, so the
 // reader knows where the batch goes; a failure that stopped a post, or stopped it partway ("before
@@ -55,7 +59,8 @@ const EMPTY_COMMENTS: Comment[] = [];
 /** The foot under the Comments section — or nothing, when there is nothing to post or open. */
 export function PostAllFoot(): ReactElement | null {
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
-  const covered = useGitHubStore((state) => tokenCovers(state.status, pr));
+  const covered = useGitHubStore((state) => canPost(state.status, pr));
+  const status = useGitHubStore((state) => state.status);
   const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
   const posting = useReviewStore((state) => selectActiveSlice(state)?.posting ?? null);
   const check = useReviewStore((state) => selectActiveSlice(state)?.githubCheck ?? null);
@@ -74,8 +79,10 @@ export function PostAllFoot(): ReactElement | null {
   const pending = pendingCount(posting);
   const unverified = unverifiedReason(posting);
   const showPost = covered && batch.length > 0;
+  const blocked = postingBlocked(status, pr, batch.length > 0);
   if (
     !showPost &&
+    blocked === null &&
     pending === 0 &&
     !posting.busy &&
     posting.failure === null &&
@@ -94,7 +101,7 @@ export function PostAllFoot(): ReactElement | null {
         posting.failure !== null && (
           <span className="w-full text-warning">
             {posting.stoppedPartway ? "Stopped before the rest: " : ""}
-            {githubPostFailureMessage(posting.failure)}
+            <WithSettingsLink text={githubPostFailureMessage(posting.failure)} />
           </span>
         )
       )}
@@ -102,7 +109,15 @@ export function PostAllFoot(): ReactElement | null {
           just now — said here, quietly, so they are not read as fact. */}
       {!posting.busy && unverified !== null && (
         <span className="w-full text-text-faint">
-          Not checked against GitHub just now: {githubPostFailureMessage(unverified)}
+          Not checked against GitHub just now:{" "}
+          <WithSettingsLink text={githubPostFailureMessage(unverified)} />
+        </span>
+      )}
+      {/* Comments written for the author, and nothing that can post them: said once, here, with
+          the way to change it — not a disabled Post on every card. */}
+      {!posting.busy && blocked !== null && posting.failure === null && (
+        <span className="w-full text-text-faint">
+          <WithSettingsLink text={postingBlockedSentence(blocked)} />
         </span>
       )}
       {showPost && (

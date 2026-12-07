@@ -3,6 +3,8 @@ import { assertNever } from "../../../shared/assert";
 import type {
   GitHubFailure,
   GitHubInbox,
+  GitHubInboxFailure,
+  GitHubInboxResponse,
   GitHubPullRequestInfo,
   GitHubResult,
 } from "../../../shared/github-ipc";
@@ -34,7 +36,7 @@ import { expandPrompt } from "../lib/pull-request-prompt";
 // What leaves the dialog is the prompt, and it is built here (`expandPrompt`) from the
 // template the caller passes — the settings store's — so this store reads no other store and
 // its tests need none. The clipboard write is the component's, like every copy in the app
-// (`lib/copy-feedback.ts`). The inbox's login arrives the same way, as an argument.
+// (`lib/copy-feedback.ts`). Whom the inbox asks about arrives the same way, as an argument.
 //
 // **GitHub's answers ride beside git's, never in front of them** (`next-features.md`, B3 step 2
 // and B5). Looking a pull request up also asks GitHub for its title, state and base (`info`) —
@@ -42,10 +44,12 @@ import { expandPrompt } from "../lib/pull-request-prompt";
 // guess, so it outranks the checkout's (`suggestedBase`) — and the dialog shows the title and
 // state. Without it (a private repository, a spent limit, no network) the flow is B3's exactly:
 // the local guess stands and a quiet line says why GitHub did not answer. The inbox (`inbox`) is
-// fetched on demand only: when the dialog opens with a username set, unless the same login's list
-// is under a minute old (`INBOX_FRESH_MS`), and on Refresh — never on a timer, because the
-// inbox's search is always unauthenticated (`main/github/handlers.ts` says why) and allows ten
-// requests a minute per network.
+// fetched on demand only: when the dialog opens with someone to ask about — the reader through
+// their `gh`, or a username in Settings — unless the same list is under a minute old
+// (`INBOX_FRESH_MS`), and on Refresh — never on a timer: without `gh` the search is
+// unauthenticated (`main/github/handlers.ts` says why) and allows ten requests a minute per
+// network. Who to ask about arrives as an argument (`InboxWho`), decided by the dialog from what
+// main said about `gh` and the username setting, so this store reads neither store.
 
 /** Where the dialog stands on the checkout for `target`. */
 export type CheckoutState =
@@ -66,13 +70,18 @@ export type PullRequestInfoState =
   | { phase: "loaded"; info: GitHubPullRequestInfo }
   | { phase: "failed"; failure: GitHubFailure };
 
-/** The inbox for one login. The last list stays on screen (`rows`) while a refresh is in flight
+/** Whose review requests the inbox lists: `@me` — the reader, asked through their `gh`, which
+ * main uses when it is signed in — or the username typed into Settings, asked without a sign-in.
+ * `@me` is GitHub's own spelling, and no login can hold an `@`, so the two never collide. */
+export type InboxWho = string;
+
+/** The inbox for one `who`. The last list stays on screen (`rows`) while a refresh is in flight
  * and under a failed one, so Refresh never blanks what the reader was looking at. */
 export type InboxState =
   | { phase: "idle" }
-  | { phase: "loading"; login: string; rows: GitHubInbox | null }
-  | { phase: "loaded"; login: string; rows: GitHubInbox; fetchedAt: number }
-  | { phase: "failed"; login: string; rows: GitHubInbox | null; failure: GitHubFailure };
+  | { phase: "loading"; who: InboxWho; rows: GitHubInbox | null }
+  | { phase: "loaded"; who: InboxWho; rows: GitHubInbox; fetchedAt: number }
+  | { phase: "failed"; who: InboxWho; rows: GitHubInbox | null; failure: GitHubInboxFailure };
 
 /** How long a fetched inbox counts as fresh enough that reopening the dialog does not ask again.
  * A reader toggling the dialog is not asking for news; Refresh always asks. */
@@ -127,9 +136,9 @@ type PullRequestState = {
   askRemove: (path: string) => void;
   cancelRemove: () => void;
   removeWorktree: (path: string) => Promise<void>;
-  /** The open pull requests requesting `login`'s review. Skipped while one is in flight for the
-   * same login, and — unless `force` — while the last one is fresh (`INBOX_FRESH_MS`). */
-  refreshInbox: (login: string, options?: { force?: boolean }) => Promise<void>;
+  /** The open pull requests requesting `who`'s review. Skipped while one is in flight for the
+   * same `who`, and — unless `force` — while the last one is fresh (`INBOX_FRESH_MS`). */
+  refreshInbox: (who: InboxWho, options?: { force?: boolean }) => Promise<void>;
 };
 
 /** The base the field starts from once a checkout is found. The one place a suggestion becomes
@@ -153,7 +162,9 @@ export function suggestedBase(
 /** A GitHub channel's answer, or — when the IPC call itself rejects (main threw past its guard,
  * or its answer did not parse) — the typed failure that stands for it, so the inbox and the pull
  * request's summary settle instead of staying "loading" for the rest of the session. */
-async function guarded<T>(ask: () => Promise<GitHubResult<T>>): Promise<GitHubResult<T>> {
+async function guarded<Answer extends GitHubResult<unknown> | GitHubInboxResponse>(
+  ask: () => Promise<Answer>,
+): Promise<Answer | { ok: false; failure: { code: "unexpected" } }> {
   try {
     return await ask();
   } catch (error) {
@@ -162,10 +173,10 @@ async function guarded<T>(ask: () => Promise<GitHubResult<T>>): Promise<GitHubRe
   }
 }
 
-/** The last list an inbox state holds for `login`, if any — what stays on screen while it is
- * asked again. A list for another login is not this one's. */
-function rowsFor(inbox: InboxState, login: string): GitHubInbox | null {
-  return inbox.phase === "idle" || inbox.login !== login ? null : inbox.rows;
+/** The last list an inbox state holds for `who`, if any — what stays on screen while it is
+ * asked again. A list for someone else is not this one's. */
+function rowsFor(inbox: InboxState, who: InboxWho): GitHubInbox | null {
+  return inbox.phase === "idle" || inbox.who !== who ? null : inbox.rows;
 }
 
 /** The base as a branch name, or null while the field holds something git would refuse — by
@@ -398,32 +409,35 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
       await get().refreshWorktrees();
     },
 
-    refreshInbox: async (login, options) => {
+    refreshInbox: async (who, options) => {
       const bridge = window.reviewer;
       const { inbox } = get();
-      if (!bridge || (inbox.phase === "loading" && inbox.login === login)) {
+      if (!bridge || (inbox.phase === "loading" && inbox.who === who)) {
         return;
       }
       if (
         options?.force !== true &&
         inbox.phase === "loaded" &&
-        inbox.login === login &&
+        inbox.who === who &&
         Date.now() - inbox.fetchedAt < INBOX_FRESH_MS
       ) {
         return;
       }
-      const rows = rowsFor(inbox, login);
-      set({ inbox: { phase: "loading", login, rows } });
-      const response = await guarded(() => bridge.listReviewRequests({ login }));
-      // The username changed while this was out: the newer ask owns the slot.
+      const rows = rowsFor(inbox, who);
+      set({ inbox: { phase: "loading", who, rows } });
+      // `@me` names nobody on the wire: main asks as whoever its `gh` is signed in as.
+      const response = await guarded(() =>
+        bridge.listReviewRequests(who === "@me" ? {} : { login: who }),
+      );
+      // The username or the connection changed while this was out: the newer ask owns the slot.
       const now = get().inbox;
-      if (now.phase !== "loading" || now.login !== login) {
+      if (now.phase !== "loading" || now.who !== who) {
         return;
       }
       set({
         inbox: response.ok
-          ? { phase: "loaded", login, rows: response.value, fetchedAt: Date.now() }
-          : { phase: "failed", login, rows, failure: response.failure },
+          ? { phase: "loaded", who, rows: response.value, fetchedAt: Date.now() }
+          : { phase: "failed", who, rows, failure: response.failure },
       });
     },
   };

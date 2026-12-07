@@ -1,0 +1,198 @@
+import type { GitHubStatus, GitHubTokenStatus } from "../../../shared/github-posting";
+import type { PullRequest } from "../../../shared/pull-request";
+import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
+import { canPost, tokenCovers } from "./github-posting";
+
+// How Reviewer reaches GitHub, said to the reader: the one sentence and the actions Settings ▸
+// GitHub draws for each state main reports (`GitHubStatus`), and the smaller questions other
+// surfaces ask of the same status — who a read of a pull request was asked as, whom the inbox
+// lists, what the username row says. Pure, so every state's words have a test and no surface
+// spells a state its own way.
+//
+// **One sentence, then what to do.** Each state says what Reviewer can see now and the one thing
+// that changes it. The only command the window ever shows is one the reader types themselves —
+// Reviewer never runs `gh auth login` for them: that flow opens a browser and asks for scopes the
+// reader should choose with their eyes open. No sentence names a token prefix, a scope, a path or
+// a version: the reader acts on none of them here.
+//
+// **The order main asks in** (`main/github/connection.ts`'s `authFor`): a token pasted for the
+// pull request's owner, then the reader's `gh`, then a classic token, then nobody. `readerFor`
+// mirrors it, so a sentence about a withheld answer names whoever actually asked.
+
+/** What a connection line offers. Copy puts `command` on the clipboard and nothing else. */
+export type ConnectionAction =
+  | { kind: "checkAgain" }
+  | { kind: "copyCommand"; command: string }
+  | { kind: "aboutGh" }
+  | { kind: "useGh" }
+  | { kind: "forgetToken"; owner: string | null };
+
+/** Settings ▸ GitHub's status line: a sentence, and its actions in the order they are drawn. */
+export type ConnectionLine = { sentence: string; actions: readonly ConnectionAction[] };
+
+/** Where `About gh` goes: GitHub's own page for it, which says how to install it. */
+export const GH_HOME_URL = "https://cli.github.com";
+
+/** `acme`, `acme and northwind`, `acme, northwind and public repositories`. */
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) {
+    return names[0] ?? "";
+  }
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+}
+
+/** What one token reaches, as a sentence names it. */
+function tokenReach(token: Pick<GitHubTokenStatus, "owner">): string {
+  return token.owner ?? "public repositories";
+}
+
+/** The sentence for reading through pasted tokens alone. */
+function tokensSentence(tokens: readonly GitHubTokenStatus[]): string {
+  const [only] = tokens;
+  if (tokens.length === 1 && only !== undefined) {
+    return `Signed in with a token as ${only.login}, for ${tokenReach(only)}.`;
+  }
+  return `Signed in with tokens for ${joinNames(tokens.map((token) => tokenReach(token)))}.`;
+}
+
+const CHECK_AGAIN: ConnectionAction = { kind: "checkAgain" };
+
+/** The line for a `gh` that is installed and not signed in to github.com, by why. */
+function signedOutLine(
+  why: Extract<GitHubStatus["gh"], { kind: "signedOut" }>["why"],
+): ConnectionLine {
+  switch (why) {
+    case "none":
+      return {
+        sentence:
+          "gh is installed but not signed in to github.com. Run gh auth login in Terminal, then check again.",
+        actions: [{ kind: "copyCommand", command: "gh auth login" }, CHECK_AGAIN],
+      };
+    case "error":
+    case "refreshExpired":
+      return {
+        sentence:
+          "gh's sign-in to github.com has stopped working. Run gh auth refresh in Terminal, then check again.",
+        actions: [{ kind: "copyCommand", command: "gh auth refresh" }, CHECK_AGAIN],
+      };
+    case "timeout":
+      return {
+        sentence: "gh didn't answer in time when Reviewer asked whether it is signed in.",
+        actions: [CHECK_AGAIN],
+      };
+  }
+}
+
+/** Settings ▸ GitHub's line for `status`. A run main refuses posting for says that first and
+ * offers nothing, whatever else is true: no action here can change it, only a normal launch. */
+export function connectionLine(status: GitHubStatus): ConnectionLine {
+  if (status.exposedBy.length > 0) {
+    return {
+      sentence:
+        "Reviewer was started with switches that let other programs read this window. Posting is off until you quit and open Reviewer normally.",
+      actions: [],
+    };
+  }
+  const { gh, tokens } = status;
+  switch (gh.kind) {
+    case "ready": {
+      // gh answers for every owner a pasted token does not: a classic token is never asked then.
+      const owners = tokens.flatMap((token) => (token.owner === null ? [] : [token.owner]));
+      const used =
+        owners.length === 0
+          ? ""
+          : ` Your ${owners.length === 1 ? "token is" : "tokens are"} used for ${joinNames(owners)}.`;
+      return { sentence: `Connected through gh as ${gh.login}.${used}`, actions: [CHECK_AGAIN] };
+    }
+    case "signedOut":
+      return signedOutLine(gh.why);
+    case "tooOld":
+      return {
+        sentence:
+          "This gh is too old for Reviewer. Update it, for example with brew upgrade gh, then check again.",
+        actions: [{ kind: "copyCommand", command: "brew upgrade gh" }, CHECK_AGAIN],
+      };
+    case "off":
+      return {
+        sentence: `Not using gh. ${
+          tokens.length === 0
+            ? "Reading public pull requests without a sign-in."
+            : tokensSentence(tokens)
+        }`,
+        actions: [{ kind: "useGh" }],
+      };
+    case "missing": {
+      const [only] = tokens;
+      if (only === undefined) {
+        return {
+          sentence:
+            "Reading public pull requests without a sign-in. To see private ones and post drafts, install GitHub's gh and sign in, or add a token.",
+          actions: [{ kind: "aboutGh" }],
+        };
+      }
+      return {
+        sentence: tokensSentence(tokens),
+        actions: tokens.length === 1 ? [{ kind: "forgetToken", owner: only.owner }] : [],
+      };
+    }
+  }
+}
+
+/** Who a read about `owner`'s repository is asked as, in main's order. */
+export type GitHubReader =
+  | { kind: "token" }
+  | { kind: "gh"; login: string }
+  | { kind: "anonymous" };
+
+export function readerFor(status: GitHubStatus | null, owner: string): GitHubReader {
+  if (status === null) {
+    return { kind: "anonymous" };
+  }
+  const folded = owner.toLowerCase();
+  if (status.tokens.some((token) => token.owner?.toLowerCase() === folded)) {
+    return { kind: "token" };
+  }
+  if (status.gh.kind === "ready") {
+    return { kind: "gh", login: status.gh.login };
+  }
+  return tokenCovers(status, owner) ? { kind: "token" } : { kind: "anonymous" };
+}
+
+/** Whom the inbox lists: `@me` while the reader's `gh` is signed in (main asks as them), else the
+ * username typed into Settings, else nobody — and then the inbox is a line saying how to name
+ * someone, never an empty list that would claim nothing is waiting. */
+export function inboxWho(status: GitHubStatus | null, typedLogin: string | null): string | null {
+  return status?.gh.kind === "ready" ? "@me" : typedLogin;
+}
+
+/** Said under the GitHub username row while it is not the one the inbox uses. */
+export function githubUsernameNote(status: GitHubStatus | null): string | null {
+  return status?.gh.kind === "ready" ? "Not needed while connected through gh." : null;
+}
+
+/** Why a pull request review with comments for its author offers no Post: there is no way to post
+ * as the reader (`connect`), or this run is one main refuses posting for (`exposed`). Null while
+ * Post is offered, while main has not said yet, or when there is nothing to post. */
+export function postingBlocked(
+  status: GitHubStatus | null,
+  pr: PullRequest | null,
+  anythingToPost: boolean,
+): "connect" | "exposed" | null {
+  if (status === null || pr === null || !anythingToPost) {
+    return null;
+  }
+  if (status.exposedBy.length > 0) {
+    return "exposed";
+  }
+  return canPost(status, pr) ? null : "connect";
+}
+
+/** The one quiet line under the Comments section that says why Post is missing. */
+export function postingBlockedSentence(blocked: "connect" | "exposed"): string {
+  switch (blocked) {
+    case "connect":
+      return `To post these as drafts on the pull request, connect gh or add a token in ${GITHUB_SETTINGS_PLACE}.`;
+    case "exposed":
+      return `Posting is off for this run of Reviewer. ${GITHUB_SETTINGS_PLACE} says why.`;
+  }
+}

@@ -15,7 +15,8 @@ import type { Gh, GhState } from "./gh/gh";
 //
 // **The inbox** (`inboxAsk`) asks as the reader when gh is ready: `review-requested:@me`, signed
 // in, so it lists private repositories too, and needs no username typed into Settings. Without gh
-// it is the anonymous search by the login in Settings, public repositories only, as before. The
+// it is the anonymous search by the login in Settings, public repositories only, as before; with
+// neither there is nobody to ask about, and the inbox answers `noLogin` without a request. The
 // pasted tokens stay out of it: a fine-grained token covers one owner and would quietly narrow
 // the inbox to it (`handlers.ts`).
 //
@@ -23,15 +24,18 @@ import type { Gh, GhState } from "./gh/gh";
 // none (`gh/transport.ts`), and when the two settings that decide it change — read here at each
 // ask, so turning `useGh` off in Settings takes effect on the next call without a restart.
 
-/** The inbox's question: the signed-in reader's requests, asked with their sign-in, or the
- * login's, asked anonymously. */
-export type InboxAsk = { kind: "me"; auth: GitHubAuth } | { kind: "login"; login: string };
+/** The inbox's question: the signed-in reader's requests, asked with their sign-in; the login's,
+ * asked anonymously; or nobody's — no `gh` and no username in Settings. */
+export type InboxAsk =
+  | { kind: "me"; auth: GitHubAuth }
+  | { kind: "login"; login: string }
+  | { kind: "nobody" };
 
 export type GitHubConnection = {
   /** The credential a call about `owner`'s repository is made with, or null for none. */
   authFor: (owner: string) => Promise<GitHubAuth | null>;
-  /** Whom the inbox asks about, and as whom. `login` is the username in Settings. */
-  inboxAsk: (login: string) => Promise<InboxAsk>;
+  /** Whom the inbox asks about, and as whom. `login` is the username in Settings, if any. */
+  inboxAsk: (login: string | undefined) => Promise<InboxAsk>;
   /** What `github:status` answers. */
   status: () => Promise<GitHubStatus>;
   /** Detect gh from scratch (`github:check-gh`), then answer the status. */
@@ -86,7 +90,10 @@ export function createGitHubConnection(deps: ConnectionDeps): GitHubConnection {
       deps.vault.ownerAuth(owner) ?? (await ghAuth()) ?? deps.vault.classicAuth(),
     inboxAsk: async (login) => {
       const auth = await ghAuth();
-      return auth === null ? { kind: "login", login } : { kind: "me", auth };
+      if (auth !== null) {
+        return { kind: "me", auth };
+      }
+      return login === undefined ? { kind: "nobody" } : { kind: "login", login };
     },
     status: async () => statusWith(await ghState()),
     recheck: async () => {

@@ -17,7 +17,7 @@ export function SettingsButton(): ReactElement {
         size="icon"
         className="app-region-no-drag"
         aria-label="Settings"
-        onClick={openDialog}
+        onClick={() => openDialog()}
       >
         <SettingsIcon />
       </Button>

@@ -21,23 +21,34 @@ import type {
   PullRequestWorktree,
   WorktreeChange,
 } from "../../../shared/pull-request-ipc";
+import type { RecentReview } from "../../../shared/review-ipc";
 import { githubLogin } from "../../../shared/settings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { OpenNamedPullRequestButton } from "@/components/OpenOnGitHub";
+import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useCopyFeedback } from "@/lib/copy-feedback";
-import { githubUncheckedReason, inboxFailureMessage } from "@/lib/github-failure-message";
+import { inboxWho } from "@/lib/github-connection";
+import {
+  GITHUB_SETTINGS_PLACE,
+  githubUncheckedReason,
+  inboxFailureMessage,
+} from "@/lib/github-failure-message";
 import { openPullRequestOnGitHub } from "@/lib/open-on-github";
 import {
   pullRequestFailureMessage,
   pullRequestInputMessage,
 } from "@/lib/pull-request-failure-message";
 import { readPullRequestInput } from "@/lib/pull-request-input";
+import { pullRequestFactsLine } from "@/lib/pull-request-names";
+import { reviewedHere } from "@/lib/recent-reviews";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
 import { useCoarseNow } from "@/lib/use-coarse-now";
+import { useGitHubStore } from "@/stores/github";
 import { suggestedBase, usePullRequestStore, validBase } from "@/stores/pull-request";
+import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
 
@@ -62,11 +73,12 @@ import { useSettingsStore } from "@/stores/settings";
 // row picked from the inbox takes the paste's own path (`setInput`, then `locate`), so the two
 // cannot diverge.
 //
-// **GitHub as a refinement.** The inbox and the pull request's title, state and base come from
-// GitHub's API (`main/github/`). The inbox is always asked without a sign-in — public repositories
-// only, which it says in one quiet line. The pull request's own lookup uses the reader's token for
-// its owner when main holds one (Layer C), so a private repository's title and base can come
-// back too; without one it is anonymous, as before. Nothing in the flow waits on either — a
+// **GitHub as a refinement.** The inbox and the pull request's title, state, author and branches
+// come from GitHub's API (`main/github/`). The inbox is asked as the reader through their `gh`
+// when it is signed in, and otherwise without a sign-in — public repositories only, which it then
+// says in one quiet line. The pull request's own lookup uses whatever main has for its owner — a
+// token the reader pasted, or their `gh` — so a private repository's title and base can come back
+// too; without either it is anonymous, as before. Nothing in the flow waits on either — a
 // private repository's pull request is pasted and fetched with the reader's own git credentials
 // exactly as before, with the base guessed locally and a line saying why GitHub did not answer.
 //
@@ -270,6 +282,9 @@ function PrepareSection(): ReactElement | null {
   const info = usePullRequestStore((state) => state.info);
   const template = useSettingsStore((state) => state.resolved.pullRequestPrompt);
   const refreshPullRequestHeads = useReviewStore((state) => state.refreshPullRequestHeads);
+  const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
+  const close = usePullRequestStore((state) => state.close);
+  const recents = useRecentReviewsStore((state) => state.reviews);
   const { copied, confirm } = useCopyFeedback();
   // Whether the automatic copy landed, so the line under the prompt says so only when it did.
   const [onClipboard, setOnClipboard] = useState(false);
@@ -278,6 +293,9 @@ function PrepareSection(): ReactElement | null {
     return null;
   }
   const validated = validBase(base);
+  // A review of this pull request is already among the recents: opening it is beside fetching
+  // again, never instead of it — the pull request may have moved since.
+  const reviewed = reviewedHere(recents, target);
 
   const copy = (text: string): void => {
     navigator.clipboard.writeText(text).then(
@@ -330,6 +348,23 @@ function PrepareSection(): ReactElement | null {
             {busy === "preparing" ? "Fetching…" : "Fetch and make worktree"}
           </Button>
           {busy === "preparing" && <CancelButton />}
+          {reviewed !== null && busy !== "preparing" && (
+            <TooltipHint
+              content={`Open the review of it from ${absoluteTime(reviewed.modified)}`}
+              side="top"
+            >
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  close();
+                  void openReviewByPath(reviewed.path);
+                }}
+              >
+                Open the review
+              </Button>
+            </TooltipHint>
+          )}
         </div>
         <p className="text-xs text-text-faint">
           {baseNote(
@@ -404,27 +439,16 @@ function baseNote(
   }
 }
 
-/** GitHub's word for a pull request's state, the way its own page labels it. A closed or merged
- * pull request is still reviewable; this only says which it is. */
-function stateLabel(info: GitHubPullRequestInfo): string {
-  switch (info.state) {
-    case "open":
-      return info.draft ? "Draft" : "Open";
-    case "closed":
-      return "Closed";
-    case "merged":
-      return "Merged";
-  }
-}
-
-/** The pull request's title and state, as GitHub has them — so the reader sees they pasted the
- * one they meant before anything is fetched. */
+/** The pull request's title, and under it what GitHub says of it — state, author, branches — so
+ * the reader sees they pasted the one they meant before anything is fetched. The facts line is
+ * the overview's identity block's (`pullRequestFactsLine`), so the two say it alike. */
 function PullRequestSummary({ info }: { info: GitHubPullRequestInfo }): ReactElement {
+  const now = useCoarseNow();
   return (
-    <p className="flex items-baseline gap-2 text-sm text-foreground">
-      <span className="min-w-0 break-words">{info.title}</span>
-      <span className="shrink-0 text-xs text-text-muted">{stateLabel(info)}</span>
-    </p>
+    <div className="flex flex-col gap-0.5">
+      <p className="text-sm break-words text-foreground">{info.title}</p>
+      <p className="text-xs break-words text-text-muted">{pullRequestFactsLine(info, now)}</p>
+    </div>
   );
 }
 
@@ -479,40 +503,56 @@ function FailureLine({ failure }: { failure: PullRequestFailure }): ReactElement
 }
 
 /** The open pull requests on GitHub that request the reader's review (B5), each a row that fills
- * the address and looks it up the way a paste does. Asked when the dialog opens with a username
- * set (unless the list is under a minute old) and on Refresh; never on a timer. Without a
- * username it is one line pointing at Settings, not an empty list — an empty list would claim
- * nothing is waiting. */
+ * the address and looks it up the way a paste does. Asked as the reader through their `gh` when
+ * it is signed in — private repositories included — else by the username in Settings, without a
+ * sign-in; asked when the dialog opens (unless the list is under a minute old) and on Refresh,
+ * never on a timer. With neither it is one line pointing at Settings, not an empty list — an
+ * empty list would claim nothing is waiting.
+ *
+ * A row the reader already has a review of says so (`Reviewed here · 2d`), from the recents list
+ * re-read as the dialog opens; picking it offers Open the review beside the fetch. */
 function InboxSection(): ReactElement {
-  const login = useSettingsStore((state) => githubLogin(state.resolved));
+  const typed = useSettingsStore((state) => githubLogin(state.resolved));
+  const status = useGitHubStore((state) => state.status);
   const inbox = usePullRequestStore((state) => state.inbox);
   const refreshInbox = usePullRequestStore((state) => state.refreshInbox);
   const busy = usePullRequestStore((state) => state.busy);
   const setInput = usePullRequestStore((state) => state.setInput);
   const locate = usePullRequestStore((state) => state.locate);
+  const close = usePullRequestStore((state) => state.close);
+  const recents = useRecentReviewsStore((state) => state.reviews);
+  const refreshRecents = useRecentReviewsStore((state) => state.refresh);
   const now = useCoarseNow();
+  const who = inboxWho(status, typed);
 
-  // Once per opening (the dialog's content mounts with it), and again if the username changes
-  // while it is up; the store skips a list that is fresh.
+  // Once per opening (the dialog's content mounts with it), and again when whom it asks about
+  // changes while it is up — a username typed, `gh` signed in; the store skips a fresh list.
   useEffect(() => {
-    if (login !== null) {
-      void refreshInbox(login);
+    if (who !== null) {
+      void refreshInbox(who);
     }
-  }, [login, refreshInbox]);
+  }, [who, refreshInbox]);
+  // What the reader has reviewed here, for the rows' marks: a disk read, once per opening.
+  useEffect(() => {
+    void refreshRecents();
+  }, [refreshRecents]);
 
-  if (login === null) {
+  if (who === null) {
     return (
       <section className="flex flex-col gap-2">
         <SectionTitle>Waiting on your review</SectionTitle>
         <p className="text-sm text-text-muted">
-          Add your GitHub username in Settings ▸ GitHub (⌘,) to list the pull requests that request
-          your review.
+          <WithSettingsLink
+            text={inboxFailureMessage({ code: "noLogin" }, "@me")}
+            onBeforeOpen={close}
+          />
         </p>
       </section>
     );
   }
 
-  const current = inbox.phase === "idle" || inbox.login !== login ? null : inbox;
+  const asMe = who === "@me";
+  const current = inbox.phase === "idle" || inbox.who !== who ? null : inbox;
   const rows = current?.rows ?? null;
   const loading = current === null || current.phase === "loading";
   const pick = (pr: PullRequest): void => {
@@ -524,14 +564,21 @@ function InboxSection(): ReactElement {
     <section className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <SectionTitle>Waiting on your review</SectionTitle>
-        <TooltipHint content={`Ask GitHub again for ${login}'s review requests`} side="top">
+        <TooltipHint
+          content={
+            asMe
+              ? "Ask GitHub again for your review requests"
+              : `Ask GitHub again for ${who}'s review requests`
+          }
+          side="top"
+        >
           <Button
             variant="ghost"
             size="icon-xs"
             className="ml-auto text-text-muted"
             aria-label="Refresh the review requests"
             disabled={loading}
-            onClick={() => void refreshInbox(login, { force: true })}
+            onClick={() => void refreshInbox(who, { force: true })}
           >
             <RefreshCw className={loading ? "animate-spin" : undefined} />
           </Button>
@@ -539,18 +586,23 @@ function InboxSection(): ReactElement {
       </div>
       {current?.phase === "failed" && (
         // Quiet rather than an alert: the list is an extra, and pasting still works.
-        <p className="text-sm text-text-muted">{inboxFailureMessage(current.failure, login)}</p>
+        <p className="text-sm text-text-muted">
+          <WithSettingsLink text={inboxFailureMessage(current.failure, who)} onBeforeOpen={close} />
+        </p>
       )}
       {rows === null ? (
         loading && <p className="text-sm text-text-muted">Asking GitHub…</p>
       ) : rows.items.length === 0 ? (
-        <p className="text-sm text-text-muted">Nothing is waiting on {login}&apos;s review.</p>
+        <p className="text-sm text-text-muted">
+          {asMe ? "Nothing is waiting on your review." : `Nothing is waiting on ${who}'s review.`}
+        </p>
       ) : (
         <ul className="-mx-2 flex flex-col">
           {rows.items.map((item) => (
             <InboxRow
               key={pullRequestLabel(item.pullRequest)}
               item={item}
+              reviewed={reviewedHere(recents, item.pullRequest)}
               now={now}
               disabled={busy !== null}
               onPick={() => pick(item.pullRequest)}
@@ -570,24 +622,33 @@ function InboxSection(): ReactElement {
           GitHub&apos;s search ran out of time, so this list may be missing some.
         </p>
       )}
-      <p className="text-xs text-text-faint">
-        Public repositories only: GitHub is asked without a sign-in, so it leaves out private ones.
-        Paste those above.
-      </p>
+      {/* Asked as the reader, the list is everything; asked by a username, it is what GitHub
+          shows a stranger. A pasted token does not change that: main keeps tokens out of the
+          inbox (`main/github/handlers.ts` says why), so only gh is offered here. */}
+      {!asMe && (
+        <p className="text-xs text-text-faint">
+          <WithSettingsLink
+            text={`Public repositories only. Connect gh in ${GITHUB_SETTINGS_PLACE} to see private ones.`}
+            onBeforeOpen={close}
+          />
+        </p>
+      )}
     </section>
   );
 }
 
 /** One pull request waiting on the reader: where it is, what it is called, who opened it and
- * when it last moved. The row is the button that looks it up; the icon after it opens it on
- * GitHub. */
+ * when it last moved — and, faintly, when the reader last reviewed it here. The row is the button
+ * that looks it up; the icon after it opens it on GitHub. */
 function InboxRow({
   item,
+  reviewed,
   now,
   disabled,
   onPick,
 }: {
   item: GitHubInboxItem;
+  reviewed: RecentReview | null;
   now: Date;
   disabled: boolean;
   onPick: () => void;
@@ -598,7 +659,7 @@ function InboxRow({
         type="button"
         disabled={disabled}
         onClick={onPick}
-        className="flex min-w-0 flex-1 items-baseline gap-3 rounded-md px-2 py-1.5 text-left hover:bg-foreground/5 focus-visible:bg-foreground/5 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
+        className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-1.5 text-left hover:bg-foreground/5 focus-visible:bg-foreground/5 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-foreground">{item.title}</span>
@@ -608,11 +669,13 @@ function InboxRow({
             {item.draft && " · draft"}
           </span>
         </span>
-        <span
-          className="shrink-0 text-xs text-text-faint tabular-nums"
-          title={absoluteTime(item.updatedAt)}
-        >
-          {shortAge(item.updatedAt, now)}
+        <span className="flex shrink-0 flex-col items-end text-xs text-text-faint tabular-nums">
+          <span title={absoluteTime(item.updatedAt)}>{shortAge(item.updatedAt, now)}</span>
+          {reviewed !== null && (
+            <span title={absoluteTime(reviewed.modified)}>
+              Reviewed here · {shortAge(reviewed.modified, now)}
+            </span>
+          )}
         </span>
       </button>
       <OpenNamedPullRequestButton pr={item.pullRequest} />

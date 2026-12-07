@@ -16,7 +16,7 @@ import {
   postable,
   postAllBatch,
   postRequestComments,
-  tokenCovers,
+  canPost,
   tokenCoverage,
   tokenExpiryLabel,
   tokenFormOffered,
@@ -57,16 +57,39 @@ function status(tokens: GitHubStatus["tokens"]): GitHubStatus {
   return { tokens, gh: { kind: "missing" }, exposedBy: [] };
 }
 
-describe("tokenCovers", () => {
+describe("canPost", () => {
+  const fine = { kind: "fineGrained" as const, login: "me", owner: "acme", expiresAt: null };
+  const classic = { kind: "classic" as const, login: "me", owner: null, expiresAt: null };
+
   it("is the owner's token, case aside, or a classic one", () => {
-    const fine = { kind: "fineGrained" as const, login: "me", owner: "acme", expiresAt: null };
-    const classic = { kind: "classic" as const, login: "me", owner: null, expiresAt: null };
-    expect(tokenCovers(null, PR)).toBe(false);
-    expect(tokenCovers(status([]), PR)).toBe(false);
-    expect(tokenCovers(status([fine]), PR)).toBe(true);
-    expect(tokenCovers(status([{ ...fine, owner: "other" }]), PR)).toBe(false);
-    expect(tokenCovers(status([classic]), PR)).toBe(true);
-    expect(tokenCovers(status([classic]), null)).toBe(false);
+    expect(canPost(null, PR)).toBe(false);
+    expect(canPost(status([]), PR)).toBe(false);
+    expect(canPost(status([fine]), PR)).toBe(true);
+    expect(canPost(status([{ ...fine, owner: "other" }]), PR)).toBe(false);
+    expect(canPost(status([classic]), PR)).toBe(true);
+    expect(canPost(status([classic]), null)).toBe(false);
+  });
+
+  it("is a signed-in gh for any owner, and nothing else gh can be", () => {
+    const withGh = (gh: GitHubStatus["gh"]): GitHubStatus => ({ ...status([]), gh });
+    expect(canPost(withGh({ kind: "ready", login: "me" }), PR)).toBe(true);
+    for (const gh of [
+      { kind: "off" },
+      { kind: "missing" },
+      { kind: "tooOld" },
+      { kind: "signedOut", why: "none" },
+    ] satisfies GitHubStatus["gh"][]) {
+      expect(canPost(withGh(gh), PR)).toBe(false);
+    }
+  });
+
+  it("is never, on a run main refuses posting for", () => {
+    const exposed: GitHubStatus = {
+      tokens: [fine],
+      gh: { kind: "ready", login: "me" },
+      exposedBy: ["remote-debugging-port"],
+    };
+    expect(canPost(exposed, PR)).toBe(false);
   });
 });
 

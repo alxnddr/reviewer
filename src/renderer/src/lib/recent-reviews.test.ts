@@ -9,6 +9,7 @@ import {
   recentSearchText,
   recentSubject,
   recentTitle,
+  reviewedHere,
   showsRange,
   stepIndex,
 } from "./recent-reviews";
@@ -259,5 +260,29 @@ describe("stepIndex", () => {
   it("has no cursor for an empty list", () => {
     expect(stepIndex(0, 1, 0)).toBe(-1);
     expect(stepIndex(-1, -1, 0)).toBe(-1);
+  });
+});
+
+describe("reviewedHere", () => {
+  const of = (pr: PullRequest | null, path: string): RecentReview => {
+    const base = review({ path });
+    return base.summary === null ? base : { ...base, summary: { ...base.summary, pr } };
+  };
+
+  it("is the newest review of the pull request, its owner's case aside", () => {
+    const newest = of({ ...PR, owner: "Acme" }, "/r/newest.reviewer.json");
+    const reviews = [
+      of(null, "/r/branch.reviewer.json"),
+      of({ ...PR, number: 481 }, "/r/other.reviewer.json"),
+      newest,
+      of(PR, "/r/older.reviewer.json"),
+    ];
+    expect(reviewedHere(reviews, PR)).toBe(newest);
+  });
+
+  it("is nothing for a pull request no review names, or an unreadable row", () => {
+    expect(
+      reviewedHere([of(null, "/r/a.reviewer.json"), review({ summary: null })], PR),
+    ).toBeNull();
   });
 });

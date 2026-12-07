@@ -1,6 +1,6 @@
 import { app, clipboard } from "electron";
 import { IpcChannel } from "../../shared/ipc";
-import type { GitHubResult } from "../../shared/github-ipc";
+import type { GitHubInboxResponse, GitHubResult } from "../../shared/github-ipc";
 import type { GitHubPostAnswer } from "../../shared/github-posting";
 import { resolveSettings, type Settings } from "../../shared/settings";
 import type { Session } from "../../shared/session";
@@ -22,7 +22,8 @@ import { createPullRequestReader, listReviewRequests, wireInfo } from "./rest";
 //
 // **Who each call is made as is `connection.ts`'s to say**, and nothing here reads the vault or
 // gh for itself. The inbox asks as the reader through their `gh` when it is signed in, and is
-// otherwise anonymous even with a pasted token: a token makes `@me` resolve, but the reader's
+// otherwise anonymous even with a pasted token — or not asked at all, with no username either
+// (`noLogin`): a token makes `@me` resolve, but the reader's
 // login is already in Settings, and a fine-grained token covers one owner — searching with it
 // would quietly narrow the inbox to that owner's repositories (fine-grained tokens see only what
 // they were granted) for no gain the username does not already give. B4's diff check and B3's
@@ -32,7 +33,9 @@ import { createPullRequestReader, listReviewRequests, wireInfo } from "./rest";
 /** An unexpected throw — a bug, not an answer GitHub gave — as a typed failure, so no rejected
  * promise crosses the bridge. The log line names the channel and the error, and nothing a
  * request carried: the rule `client.ts` sets for credentials holds here too. */
-async function settled<Answer extends GitHubResult<unknown> | GitHubPostAnswer<unknown>>(
+async function settled<
+  Answer extends GitHubResult<unknown> | GitHubPostAnswer<unknown> | GitHubInboxResponse,
+>(
   channel: string,
   task: () => Promise<Answer>,
 ): Promise<Answer | { ok: false; failure: { code: "unexpected" } }> {
@@ -101,13 +104,18 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
           return listReviewRequests(client, "@me", ask.auth);
         case "login":
           return listReviewRequests(client, ask.login);
+        case "nobody":
+          return { ok: false, failure: { code: "noLogin" } } as const;
       }
     }),
   );
-  registerIpcHandler(IpcChannel.githubPullRequest, ({ pullRequest }) =>
+  registerIpcHandler(IpcChannel.githubPullRequest, ({ pullRequest, fresh }) =>
     settled(IpcChannel.githubPullRequest, async () => {
       const auth = await connection.authFor(pullRequest.owner);
-      const read = await readPullRequest(pullRequest, auth === null ? {} : { auth });
+      const read = await readPullRequest(pullRequest, {
+        ...(auth === null ? {} : { auth }),
+        ...(fresh === true ? { fresh } : {}),
+      });
       return read.ok ? { ok: true, value: wireInfo(read.value) } : read;
     }),
   );

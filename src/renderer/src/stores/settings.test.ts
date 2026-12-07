@@ -127,4 +127,17 @@ describe("the dialog", () => {
     store.getState().toggleDialog();
     expect(store.getState().dialogOpen).toBe(false);
   });
+
+  it("opens on the tab a link names, and on the first tab otherwise", () => {
+    const { store } = makeStore();
+    store.getState().openDialog("github");
+    expect(store.getState()).toMatchObject({ dialogOpen: true, dialogSection: "github" });
+    store.getState().closeDialog();
+    store.getState().openDialog();
+    expect(store.getState()).toMatchObject({ dialogOpen: true, dialogSection: "appearance" });
+    store.getState().closeDialog();
+    store.getState().setDialogSection("diff");
+    store.getState().toggleDialog();
+    expect(store.getState().dialogSection).toBe("appearance");
+  });
 });

@@ -1,11 +1,18 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import type { GitHubSetTokenResponse, GitHubStatus } from "../../../shared/github-posting";
 
-// The reader's GitHub tokens, as the renderer knows them: described, never held. Main keeps every
-// token in memory (`main/github/credentials.ts`) and answers with kind, login, owner and expiry;
-// this store keeps that description for the two places that read it — Settings ▸ GitHub, which
-// lists the tokens and offers to forget one, and the comment cards, which draw Post only when a
-// token covers the review's pull request (`lib/github-posting.ts`'s `tokenCovers`).
+// How Reviewer reaches GitHub, as the renderer knows it (`GitHubStatus`): the tokens main holds,
+// described, never held; the reader's `gh`, as main last found it; and whether this run is one
+// main refuses tokens and posting for. Main keeps every token in memory
+// (`main/github/credentials.ts`) and answers with kind, login, owner and expiry; this store keeps
+// that description for the places that read it — Settings ▸ GitHub, which says how Reviewer is
+// connected and lists the tokens, the comment cards and the Comments foot, which draw Post only
+// when the reader can post to the review's pull request (`lib/github-posting.ts`'s `canPost`),
+// and the surfaces that explain an answer GitHub withheld (`lib/github-connection.ts`).
+//
+// **gh is detected, not polled.** Main finds the reader's `gh` once, on the first ask, and again
+// only when asked to (`checkGh`, Settings' Check again) — detection asks the reader's login shell
+// and can take seconds, so the status is null until then and Settings draws a placeholder.
 //
 // **The token passes through, never stays.** `setToken` hands the pasted text straight to the
 // bridge and keeps nothing; what it keeps is main's answer, which has no field for a token. The
@@ -19,6 +26,12 @@ type GitHubState = {
   status: GitHubStatus | null;
   /** Ask main again — at launch, and whenever Settings opens. */
   load: () => Promise<void>;
+  /** True while main is finding the reader's `gh` again (`checkGh`). */
+  checking: boolean;
+  /** Have main find the reader's `gh` from scratch, then keep its answer. Answers whether `gh`
+   * went from not ready to ready, which is when what GitHub hid from a stranger is worth asking
+   * again. */
+  checkGh: () => Promise<boolean>;
   /** Hand a pasted token to main to check and keep. Answers main's answer, which describes the
    * token or says why not; the status is re-read either way. */
   setToken: (token: string, owner: string | undefined) => Promise<GitHubSetTokenResponse>;
@@ -41,6 +54,26 @@ export function createGitHubStore(): GitHubStore {
         set({ status: await bridge.getGitHubStatus() });
       } catch (error) {
         console.error("Reading the GitHub token status failed:", error);
+      }
+    },
+
+    checking: false,
+
+    checkGh: async () => {
+      const bridge = window.reviewer;
+      if (!bridge || get().checking) {
+        return false;
+      }
+      const wasReady = get().status?.gh.kind === "ready";
+      set({ checking: true });
+      try {
+        const status = await bridge.checkGitHubGh();
+        set({ status, checking: false });
+        return !wasReady && status.gh.kind === "ready";
+      } catch (error) {
+        console.error("Finding gh again failed:", error);
+        set({ checking: false });
+        return false;
       }
     },
 
