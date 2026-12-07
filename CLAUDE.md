@@ -178,7 +178,10 @@ TypeScript AST: no submit mutation, `event` key or event value anywhere in non-t
 onto the network (no `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource` by any spelling, and
 the global object named only by `network-globals.ts`, `index.ts`'s first import, which deletes
 those four before anything else in main runs); outside `graphql-documents.ts` no string containing `mutation`; each mutation's
-input keys whitelisted. Both senders also check the document at runtime (`isGraphqlDocument`),
+input keys whitelisted. The documents are pinned in the test by name and by a SHA-256 of the
+text sent, held to plain GraphQL (no `#` comment, no string, no fragment, one operation) and
+read token by token, so a mutation's fields and input keys come from its structure; each is
+one literal with no escape. Both senders also check the document at runtime (`isGraphqlDocument`),
 because a value typed `any` satisfies any type. Its fourth rule keeps the types and the scan from
 being walked round: under `src/main/github/` no type assertion or type predicate but the three it
 names; nowhere a value asserted to `GraphqlDocument`, `GhCall`, `never` or `any`; every import
@@ -225,7 +228,9 @@ review found its way round among them, and the ones the compiler refuses are typ
 and must fail to compile. What is held by construction: the documents `client.ts` can POST, the
 `GhCall`s, git's subcommands and `-c` sets, and each spawn's program. By allow-list, each as narrow
 as its reasons: the modules main loads, the files that spawn and their argv, who imports the
-restricted modules and `tokenAuth`. By no reading of the source: an author who edits the test too;
+restricted modules and `tokenAuth`. By a digest: each document's text, so what remains there is
+an author who edits a document and its pin together. By no reading of the source: an author who
+edits the test too;
 what `gh` and git do with what they are handed (gh signs whatever it is asked; git runs what a
 repository's configuration or a file on disk tells it, narrowed only by the runtime pins); a
 member read by a computed key off an alias of a global or off an Electron object (a `WebContents`'

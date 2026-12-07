@@ -8,6 +8,12 @@
 // file, and the test fails the build if it ever is. `graphql.ts` accepts only these constants as
 // a document (`GraphqlDocument`), so a query written inline anywhere else is a type error.
 //
+// The test also pins each document by name and by a SHA-256 of its text, so adding one or
+// changing a byte means editing the pin there, after reading the document as GitHub will. Each
+// is one literal with no `${}` and no escape, so the text here is the text that is sent, and
+// plain GraphQL: no `#` comment, no string, no fragment definition, no directive, no variable
+// default. The test reads each one token by token and refuses what it cannot read.
+//
 // Field names are checked against GitHub's published schema (`@octokit/graphql-schema` 15.26.1):
 // `AddPullRequestReviewInput`, `AddPullRequestReviewThreadInput`,
 // `DeletePullRequestReviewCommentInput`, `PullRequestReview.comments`/`commit`/`viewerDidAuthor`,

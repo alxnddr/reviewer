@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, extname, join, relative } from "node:path";
@@ -14,7 +15,8 @@ import {
   type GhVersion,
 } from "./gh/call";
 import { ANONYMOUS, createGitHubClient, tokenAuth } from "./client";
-import { GRAPHQL, type GraphqlDocument } from "./graphql-documents";
+import * as documentsModule from "./graphql-documents";
+import { GRAPHQL, isGraphqlDocument, type GraphqlDocument } from "./graphql-documents";
 import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 
 // "Never submit", held against the source, because nothing else can hold it. A fine-grained token
@@ -45,16 +47,27 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      literal outside `graphql-documents.ts` contains the word `mutation` at all, which catches
 //      the anonymous (`mutation($id: ID!) {…}`, `mutation {…}`) forms a named-operation pattern
 //      misses. String literals are read off the TypeScript AST, so comments may say "mutation".
-//   3. **The three mutations, and exactly their inputs.** The documents hold three mutations, one
+//   3. **The documents: pinned, plain, and read by their structure.** Each document is pinned by
+//      name and by the SHA-256 of the text the module exports at run time (`PINNED_DOCUMENTS`), so
+//      a new one, a removed one or one changed byte fails until its pin is edited, which is the
+//      moment to read it as GitHub will; `isGraphqlDocument` admits those texts and no near miss.
+//      In source each is one string or template literal, with no substitution and no escape, so
+//      the word scan and a person read the bytes that are sent, and the file holds nothing else a
+//      document could be made from. Each is plain GraphQL — no `#` comment, no string, no
+//      `fragment`, no directive, no variable default, no character `NOT_PLAIN` does not list — and
+//      is read token by token, as one operation by recursive descent, so its top-level fields,
+//      their arguments and the input keys come from its structure, and what the reader does not
+//      know is a violation, never a skip. Read so, the documents hold three mutations, one
 //      field each — start a pending review, add a thread to it, delete a pending comment — and
 //      each one's `input: {…}` keys are whitelisted exactly. Starting the review names the pull
 //      request and the commit and nothing else (no `event`, `body`, `threads`, `comments`: a body
 //      or threads would ride on a review that could be submitted with them, an event submits it).
 //      The thread names `pullRequestReviewId` — the pending review — and never `pullRequestId`,
 //      which GitHub takes as "comment on the pull request now" and can publish the comment alone.
-//      Queries read `repository`, `node` and `nodes` only, and every document that is not one of
-//      the three mutations is a query named in `READ_ONLY_DOCUMENTS` — the activity read
-//      (`activity.ts`) among them — none of which holds the word `mutation`.
+//      A mutation's input is an object written out, never a variable, and each value in it a
+//      variable or an enum value. Queries read `repository`, `node` and `nodes` only, and every
+//      document that is not one of the three mutations is a query named in `READ_ONLY_DOCUMENTS` —
+//      the activity read (`activity.ts`) among them — none of which holds the word `mutation`.
 //   4. **Nothing that would get around the types or the scan.** Under `src/main/github/` no file
 //      asserts a type (`as T`, `<T>x`; `as const` aside) or declares a type predicate, except the
 //      three named in `ALLOWED_TYPE_ESCAPES` — so neither a document nor a gh call can be cast
@@ -111,15 +124,21 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      word rule knew, and `child_process` loaded by a computed name — and the fourth review's
 //      three (Q–S): the engine imported by a spelling the old path match missed and handed gh, a
 //      spawn of gh added to the installer, and the token found by reflection on the auth and sent
-//      with `globalThis.fetch`. N, O and Q are refused by the compiler, so their samples are
+//      with `globalThis.fetch` — and the fifth review's (T): a publishing field after a `# {`
+//      comment that kept the old brace counter one level deep, its words split across a
+//      concatenated constant, with the shapes around it (U–Z, AA): that field in an existing
+//      document, a plain second field, a block string, a fragment, an alias, a second operation
+//      and a variable default. N, O and Q are refused by the compiler, so their samples are
 //      type-checked here and must fail to compile.
 //
 // **What this does not hold.** Held by construction: the documents `client.ts` can POST, the
 // `GhCall`s gh can be handed, the git subcommands and `-c` sets the runner takes, and the program
 // each of the six spawning files starts. Held by allow-list: the builtins and packages main may
 // load, the files that may spawn and their argv, the importers of the restricted modules and of
-// `tokenAuth` — each list as narrow as its entries' reasons. Not held by any reading of the source:
-// an author who also edits this file; what a program the app runs does with what it is handed — gh
+// `tokenAuth` — each list as narrow as its entries' reasons. Held by a digest: the text of each
+// document, by name. Not held by any reading of the source: an author who also edits this file,
+// such as one who edits a document and its pin together, since the reader here is not GitHub's
+// parser; what a program the app runs does with what it is handed — gh
 // signs whatever it is asked, and git runs what a repository's configuration or a file written to
 // disk tells it to (a hook, `core.fsmonitor`, a promisor remote's lazy fetch with the reader's
 // credentials), which only the runtime pins (`UNTRUSTED_TREE_CONFIG`, `hardenedGitEnv`) narrow;
@@ -1021,84 +1040,332 @@ function dataViolations(text: string): string[] {
   ];
 }
 
-// --- 3. the three mutations, and exactly their inputs -------------------------------------
+// --- 3. the documents: pinned, plain, and read by their structure ---------------------------
 
-/** The top-level fields an operation asks for, aliases resolved — read by depth, so a second
- * field after the first cannot hide. */
-function topLevelFields(document: string): { operation: string; fields: string[] } {
-  const operation = /^\s*(\w+)/u.exec(document)?.[1] ?? "";
-  const fields: string[] = [];
-  let braces = 0;
-  let parens = 0;
-  for (let index = 0; index < document.length; index += 1) {
-    const char = document[index] ?? "";
-    if (char === "{") {
-      braces += 1;
-    } else if (char === "}") {
-      braces -= 1;
-    } else if (char === "(") {
-      parens += 1;
-    } else if (char === ")") {
-      parens -= 1;
-    } else if (braces === 1 && parens === 0 && /[A-Za-z_]/u.test(char)) {
-      const word = /^[A-Za-z_]\w*/u.exec(document.slice(index))?.[0] ?? "";
-      const after = document.slice(index + word.length).trimStart();
-      if (!after.startsWith(":")) {
-        fields.push(word);
-      }
-      index += word.length - 1;
-    }
-  }
-  return { operation, fields };
+/** Every document by name, and the SHA-256 of its text as `graphql-documents.ts` exports it at run
+ * time: the bytes `client.ts` and gh send, whatever the source spelling. A new document, a removed
+ * one or one changed byte fails here until its pin is edited, and editing a pin is the moment to
+ * read the document as GitHub will. The rules below read it too, but none of them is GitHub's
+ * parser. */
+const PINNED_DOCUMENTS: Readonly<Record<string, string>> = {
+  PENDING_REVIEW: "ac39efdddfc1e114b028f7f4ac121804c2d29aca0468429510935671ce74d5e1",
+  START_PENDING_REVIEW: "0c7ac74b6724a8c45a7396b560d401189c9552040fd3eda9d51c8956c47fdbd7",
+  ADD_PENDING_THREAD: "eaa3fb42aff17b10f4a4328b24525ecc72eed93693b2ea40064f30c7575a2b36",
+  COMMENT_STATE: "d6a883686a0b0195db23e21a4578d35b5143a3dd3e364211bb274fb19e8fcbb2",
+  DELETE_PENDING_COMMENT: "3170412ed832cda62664e63d5afc1ae073ae0f494868b92344d46e4d71fbd930",
+  POSTED_REVIEWS: "35c29c1a27bde001995dd347088cba3c727a5cf05983515889e4fa66dbf6f5ba",
+  PULL_REQUEST_ACTIVITY: "67777e3bccf2df9bfd891b3d8ee22e84409a95c75e59179ddefa883f222071cf",
+};
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
 }
 
-/** The keys of a mutation's `input: { … }` object, top level only, or null with no input. */
-function inputKeys(document: string): string[] | null {
-  const start = /\binput\s*:\s*\{/u.exec(document);
-  if (start === null) {
-    return null;
-  }
-  let depth = 0;
-  let key = "";
-  const keys: string[] = [];
-  let expectKey = true;
-  for (let index = start.index + start[0].length - 1; index < document.length; index += 1) {
-    const char = document[index] ?? "";
-    if (char === '"') {
-      // A string value — `path: "("` — is skipped whole, escapes included, so a bracket inside
-      // it cannot shift the depth and hide the keys after it.
-      for (index += 1; index < document.length && document[index] !== '"'; index += 1) {
-        if (document[index] === "\\") {
-          index += 1;
-        }
-      }
-      continue;
-    }
-    if (char === "{" || char === "[" || char === "(") {
-      depth += 1;
-      continue;
-    }
-    if (char === "}" || char === "]" || char === ")") {
-      depth -= 1;
-      if (depth === 0) {
-        break;
-      }
-      continue;
-    }
-    if (depth !== 1) {
-      continue;
-    }
-    if (char === ",") {
-      expectKey = true;
-      key = "";
-    } else if (char === ":" && expectKey) {
-      keys.push(key.trim());
-      expectKey = false;
-    } else if (expectKey) {
-      key += char;
+/** How a set of documents differs from the pins: a name with no pin, a pin with no document, a
+ * document whose text is not the pinned one. */
+function pinViolations(documents: Readonly<Record<string, string>>): string[] {
+  const problems: string[] = [];
+  for (const [name, text] of Object.entries(documents)) {
+    const pinned = PINNED_DOCUMENTS[name];
+    if (pinned === undefined) {
+      problems.push(`pin:new ${name}`);
+    } else if (sha256(text) !== pinned) {
+      problems.push(`pin:changed ${name}`);
     }
   }
-  return keys;
+  for (const name of Object.keys(PINNED_DOCUMENTS)) {
+    if (!Object.hasOwn(documents, name)) {
+      problems.push(`pin:missing ${name}`);
+    }
+  }
+  return problems;
+}
+
+/** Any character a document may not hold. Allowed, each for a reason: letters, digits and `_`
+ * (names and numbers); a space and a newline (layout, which GraphQL skips; a tab or a carriage
+ * return buys nothing); `,` (skipped too, between arguments and variables); `{` `}` (selection
+ * sets and input objects); `(` `)` (arguments and variable definitions); `:` (an argument, an
+ * input key, a variable's type, an alias); `$` (a variable); `!` (a non-null type); `[` `]` (a list
+ * type, and `states: [PENDING]`); `.` (only as `...`, an inline fragment `... on Type`). Not `#`,
+ * which starts a comment GitHub skips and a person reading the text may not; not `"`, which
+ * starts a string or a block string that can hold any of the others; not `=` (a variable
+ * default), `@` (a directive), `|`, `&` or `-`, which no document needs. */
+const NOT_PLAIN = /[^\w \n,{}():$![\].]/gu;
+
+/** Why a document is not plain GraphQL: a character outside the set above, or the word
+ * `fragment`, which only a fragment definition needs. */
+function plainViolations(document: string): string[] {
+  const characters = new Set(document.match(NOT_PLAIN) ?? []);
+  return [
+    ...[...characters].map((character) => `plain:${JSON.stringify(character)}`),
+    ...(/\bfragment\b/u.test(document) ? ["plain:fragment"] : []),
+  ];
+}
+
+type GraphqlToken = { readonly kind: "name" | "punctuator" | "literal"; readonly text: string };
+
+/** What GraphQL's lexical grammar skips: whitespace, commas, a byte-order mark, and a `#` comment
+ * to the end of its line. Skipped here as GitHub's parser skips it, so a `# {` is not a brace. */
+const IGNORED = /(?:[﻿\t \n\r,]|#[^\n\r]*)+/uy;
+
+/** GraphQL's tokens, in the order they are tried: a block string and a string whole, escapes
+ * included, so a brace inside one is not a brace; a number; a name; a punctuator. */
+const TOKENS: readonly (readonly [GraphqlToken["kind"], RegExp])[] = [
+  ["literal", /"""(?:\\"""|(?!""")[\s\S])*"""/uy],
+  ["literal", /"(?:[^"\\\n\r]|\\(?:["\\/bfnrt]|u[\dA-Fa-f]{4}))*"/uy],
+  ["literal", /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[Ee][+-]?\d+)?(?![\w.])/uy],
+  ["name", /[A-Z_a-z]\w*/uy],
+  ["punctuator", /\.\.\.|[!$&():=@[\]{|}]/uy],
+];
+
+/** A document the reader below cannot read: the reason, never a skip. */
+class UnreadableDocument extends Error {}
+
+/** The token that starts at `index`, by the first pattern in `TOKENS` that matches there. */
+function tokenAt(document: string, index: number): GraphqlToken | null {
+  for (const [kind, pattern] of TOKENS) {
+    pattern.lastIndex = index;
+    const match = pattern.exec(document);
+    if (match !== null) {
+      return { kind, text: match[0] };
+    }
+  }
+  return null;
+}
+
+function graphqlTokens(document: string): GraphqlToken[] {
+  const tokens: GraphqlToken[] = [];
+  let index = 0;
+  while (index < document.length) {
+    IGNORED.lastIndex = index;
+    if (IGNORED.test(document)) {
+      index = IGNORED.lastIndex;
+      continue;
+    }
+    const token = tokenAt(document, index);
+    if (token === null) {
+      throw new UnreadableDocument(`the character ${JSON.stringify(document[index])}`);
+    }
+    tokens.push(token);
+    index += token.text.length;
+  }
+  return tokens;
+}
+
+type GraphqlValue =
+  | { readonly kind: "variable"; readonly name: string }
+  | { readonly kind: "enum"; readonly name: string }
+  | { readonly kind: "literal"; readonly text: string }
+  | { readonly kind: "list"; readonly items: readonly GraphqlValue[] }
+  | { readonly kind: "object"; readonly fields: readonly GraphqlArgument[] };
+type GraphqlArgument = { readonly name: string; readonly value: GraphqlValue };
+type GraphqlField = {
+  readonly kind: "field";
+  readonly alias: string | null;
+  readonly name: string;
+  readonly arguments: readonly GraphqlArgument[];
+  readonly selections: readonly GraphqlSelection[];
+};
+type GraphqlSelection =
+  | GraphqlField
+  | {
+      readonly kind: "inlineFragment";
+      readonly on: string;
+      readonly selections: readonly GraphqlSelection[];
+    }
+  | { readonly kind: "fragmentSpread"; readonly name: string };
+type GraphqlVariable = { readonly name: string; readonly defaultValue: GraphqlValue | null };
+type GraphqlOperation = {
+  readonly operation: "query" | "mutation";
+  readonly variables: readonly GraphqlVariable[];
+  readonly selections: readonly GraphqlSelection[];
+};
+type GraphqlCursor = { readonly tokens: readonly GraphqlToken[]; at: number };
+
+function peekToken(cursor: GraphqlCursor): GraphqlToken | undefined {
+  return cursor.tokens[cursor.at];
+}
+
+function nextToken(cursor: GraphqlCursor): GraphqlToken {
+  const token = peekToken(cursor);
+  if (token === undefined) {
+    throw new UnreadableDocument("an end before the document closes");
+  }
+  cursor.at += 1;
+  return token;
+}
+
+function acceptPunctuator(cursor: GraphqlCursor, text: string): boolean {
+  const token = peekToken(cursor);
+  if (token?.kind !== "punctuator" || token.text !== text) {
+    return false;
+  }
+  cursor.at += 1;
+  return true;
+}
+
+function expectPunctuator(cursor: GraphqlCursor, text: string): void {
+  if (!acceptPunctuator(cursor, text)) {
+    throw new UnreadableDocument(`${JSON.stringify(peekToken(cursor)?.text)} where ${text} goes`);
+  }
+}
+
+function expectName(cursor: GraphqlCursor): string {
+  const token = nextToken(cursor);
+  if (token.kind !== "name") {
+    throw new UnreadableDocument(`${JSON.stringify(token.text)} where a name goes`);
+  }
+  return token.text;
+}
+
+/** Read `open`, then items until `close`. */
+function readDelimited<T>(
+  cursor: GraphqlCursor,
+  open: string,
+  close: string,
+  readItem: (cursor: GraphqlCursor) => T,
+): T[] {
+  expectPunctuator(cursor, open);
+  const items: T[] = [];
+  while (!acceptPunctuator(cursor, close)) {
+    items.push(readItem(cursor));
+  }
+  return items;
+}
+
+function readValue(cursor: GraphqlCursor): GraphqlValue {
+  const token = peekToken(cursor);
+  if (token?.kind === "name") {
+    cursor.at += 1;
+    return { kind: "enum", name: token.text };
+  }
+  if (token?.kind === "literal") {
+    cursor.at += 1;
+    return { kind: "literal", text: token.text };
+  }
+  if (acceptPunctuator(cursor, "$")) {
+    return { kind: "variable", name: expectName(cursor) };
+  }
+  if (token?.text === "[") {
+    return { kind: "list", items: readDelimited(cursor, "[", "]", readValue) };
+  }
+  if (token?.text === "{") {
+    return { kind: "object", fields: readDelimited(cursor, "{", "}", readArgument) };
+  }
+  throw new UnreadableDocument(`${JSON.stringify(token?.text)} where a value goes`);
+}
+
+function readArgument(cursor: GraphqlCursor): GraphqlArgument {
+  const name = expectName(cursor);
+  expectPunctuator(cursor, ":");
+  return { name, value: readValue(cursor) };
+}
+
+function readType(cursor: GraphqlCursor): void {
+  if (acceptPunctuator(cursor, "[")) {
+    readType(cursor);
+    expectPunctuator(cursor, "]");
+  } else {
+    expectName(cursor);
+  }
+  acceptPunctuator(cursor, "!");
+}
+
+function readVariable(cursor: GraphqlCursor): GraphqlVariable {
+  expectPunctuator(cursor, "$");
+  const name = expectName(cursor);
+  expectPunctuator(cursor, ":");
+  readType(cursor);
+  return { name, defaultValue: acceptPunctuator(cursor, "=") ? readValue(cursor) : null };
+}
+
+function readSelection(cursor: GraphqlCursor): GraphqlSelection {
+  if (acceptPunctuator(cursor, "...")) {
+    const name = expectName(cursor);
+    if (name !== "on") {
+      return { kind: "fragmentSpread", name };
+    }
+    return { kind: "inlineFragment", on: expectName(cursor), selections: readSelections(cursor) };
+  }
+  const first = expectName(cursor);
+  const name = acceptPunctuator(cursor, ":") ? expectName(cursor) : first;
+  return {
+    kind: "field",
+    alias: name === first ? null : first,
+    name,
+    arguments: peekToken(cursor)?.text === "(" ? readDelimited(cursor, "(", ")", readArgument) : [],
+    selections: peekToken(cursor)?.text === "{" ? readSelections(cursor) : [],
+  };
+}
+
+function readSelections(cursor: GraphqlCursor): GraphqlSelection[] {
+  const selections = readDelimited(cursor, "{", "}", readSelection);
+  if (selections.length === 0) {
+    throw new UnreadableDocument("an empty selection set");
+  }
+  return selections;
+}
+
+/** A document read as one operation, by recursive descent over the tokens: `query` or `mutation`,
+ * an optional name, optional variable definitions, a selection set — and then nothing. What it
+ * does not know (a directive, a shorthand query, a subscription, a second definition) is
+ * `UnreadableDocument`, never a skip. A fragment spread and a variable default it reads, so the
+ * rules can name them. */
+function readOperation(document: string): GraphqlOperation {
+  const cursor: GraphqlCursor = { tokens: graphqlTokens(document), at: 0 };
+  const operation = expectName(cursor);
+  if (operation !== "query" && operation !== "mutation") {
+    throw new UnreadableDocument(`an operation ${JSON.stringify(operation)}`);
+  }
+  if (peekToken(cursor)?.kind === "name") {
+    cursor.at += 1;
+  }
+  const variables =
+    peekToken(cursor)?.text === "(" ? readDelimited(cursor, "(", ")", readVariable) : [];
+  const selections = readSelections(cursor);
+  const after = peekToken(cursor);
+  if (after !== undefined) {
+    throw new UnreadableDocument(`a second definition, at ${JSON.stringify(after.text)}`);
+  }
+  return { operation, variables, selections };
+}
+
+/** The fields a selection set asks for at its own level: an inline fragment's fields are the
+ * set's own, as GraphQL merges them. */
+function levelFields(selections: readonly GraphqlSelection[]): GraphqlField[] {
+  return selections.flatMap((selection) => {
+    switch (selection.kind) {
+      case "field":
+        return [selection];
+      case "inlineFragment":
+        return levelFields(selection.selections);
+      case "fragmentSpread":
+        return [];
+      default:
+        return assertNever(selection);
+    }
+  });
+}
+
+/** Every fragment spread at any depth, by the name it spreads. */
+function spreadsIn(selections: readonly GraphqlSelection[]): string[] {
+  return selections.flatMap((selection) => {
+    switch (selection.kind) {
+      case "field":
+      case "inlineFragment":
+        return spreadsIn(selection.selections);
+      case "fragmentSpread":
+        return [selection.name];
+      default:
+        return assertNever(selection);
+    }
+  });
+}
+
+/** The top-level fields an operation asks for, aliases resolved, read from its structure. */
+function topLevelFields(document: string): { operation: string; fields: string[] } {
+  const read = readOperation(document);
+  return { operation: read.operation, fields: levelFields(read.selections).map((f) => f.name) };
 }
 
 /** What each allowed mutation's input may hold — exactly. */
@@ -1128,32 +1395,189 @@ const READ_ONLY_DOCUMENTS: readonly (keyof typeof GRAPHQL)[] = [
   "PULL_REQUEST_ACTIVITY",
 ];
 
-/** Why a document is not one of the allowed shapes, or nothing. */
-function documentViolations(document: string): string[] {
-  const { operation, fields } = topLevelFields(document);
-  if (operation === "query") {
-    return fields.filter((field) => !ALLOWED_QUERY_FIELDS.has(field)).map((f) => `query:${f}`);
+/** Why the one mutation field's arguments are not its allowed input: exactly one argument, named
+ * `input`, an object written out — never a variable, whose keys arrive at run time — with only the
+ * whitelisted keys, each a variable or an enum value. */
+function inputViolations(field: GraphqlField, allowed: readonly string[]): string[] {
+  const problems = field.arguments
+    .filter((argument) => argument.name !== "input")
+    .map((argument) => `argument:${argument.name}`);
+  const input = field.arguments.find((argument) => argument.name === "input")?.value;
+  if (input?.kind !== "object") {
+    return [...problems, `input:${input?.kind ?? "missing"}`];
   }
-  if (operation !== "mutation") {
-    return [`operation:${operation}`];
+  const keys = input.fields.map((key) => key.name);
+  problems.push(
+    ...keys.filter((key) => !allowed.includes(key)).map((key) => `input:${key}`),
+    ...input.fields
+      .filter((key) => key.value.kind !== "variable" && key.value.kind !== "enum")
+      .map((key) => `inputValue:${key.name}`),
+  );
+  if (field.name === "addPullRequestReviewThread" && !keys.includes("pullRequestReviewId")) {
+    problems.push("input:missing pullRequestReviewId");
+  }
+  if (
+    field.name === "addPullRequestReview" &&
+    keys.toSorted().join() !== "commitOID,pullRequestId"
+  ) {
+    problems.push(`input:${keys.join(",")}`);
+  }
+  return problems;
+}
+
+/** Why an operation, read whole, is not one of the allowed shapes: a variable default, a fragment
+ * spread, an inline fragment or an alias at the top level; a query asking past `repository`,
+ * `node` and `nodes`; a mutation that is not exactly one allowed field with exactly its input. */
+function operationViolations(read: GraphqlOperation): string[] {
+  const problems = [
+    ...read.variables.filter((v) => v.defaultValue !== null).map((v) => `default:$${v.name}`),
+    ...spreadsIn(read.selections).map((name) => `fragmentSpread:${name}`),
+    ...read.selections.flatMap((selection) => {
+      if (selection.kind === "inlineFragment") {
+        return [`topLevel:... on ${selection.on}`];
+      }
+      return selection.kind === "field" && selection.alias !== null
+        ? [`alias:${selection.alias}`]
+        : [];
+    }),
+  ];
+  const fields = levelFields(read.selections);
+  if (read.operation === "query") {
+    return [
+      ...problems,
+      ...fields.filter((f) => !ALLOWED_QUERY_FIELDS.has(f.name)).map((f) => `query:${f.name}`),
+    ];
   }
   const [field, ...more] = fields;
   if (field === undefined || more.length > 0) {
-    return [`fields:${fields.join(",")}`];
+    return [...problems, `fields:${fields.map((f) => f.name).join(",")}`];
   }
-  const allowed = ALLOWED_INPUTS[field];
+  const allowed = ALLOWED_INPUTS[field.name];
   if (allowed === undefined) {
-    return [`mutation:${field}`];
+    return [...problems, `mutation:${field.name}`];
   }
-  const keys = inputKeys(document) ?? [];
-  const problems = keys.filter((key) => !allowed.includes(key)).map((key) => `input:${key}`);
-  if (field === "addPullRequestReviewThread" && !keys.includes("pullRequestReviewId")) {
-    problems.push("input:missing pullRequestReviewId");
+  return [...problems, ...inputViolations(field, allowed)];
+}
+
+/** Why a document is not one of the allowed shapes, or nothing: not plain, not readable, or read
+ * and found to ask for more than it may. */
+function documentViolations(document: string): string[] {
+  const plain = plainViolations(document);
+  try {
+    return [...new Set([...plain, ...operationViolations(readOperation(document))])];
+  } catch (error) {
+    if (error instanceof UnreadableDocument) {
+      return [...plain, `unreadable:${error.message}`];
+    }
+    throw error;
   }
-  if (field === "addPullRequestReview" && keys.toSorted().join() !== "commitOID,pullRequestId") {
-    problems.push(`input:${keys.join(",")}`);
+}
+
+/** The texts `graphql-documents.ts` must hold beside its documents, exactly: the type, the set
+ * the runtime check asks, and the check, asking that set and nothing else. */
+const DOCUMENTS_FILE_TAIL = new Set([
+  "export type GraphqlDocument = (typeof GRAPHQL)[keyof typeof GRAPHQL];",
+  "const DOCUMENTS: ReadonlySet<string> = new Set(Object.values(GRAPHQL));",
+  "export function isGraphqlDocument(text: string): text is GraphqlDocument {\n  return DOCUMENTS.has(text);\n}",
+]);
+
+/** Why one top-level `const` of `graphql-documents.ts` is not a document: not one string literal
+ * or substitution-free template literal, or one with an escape sequence — so what the word scan
+ * and a person read is the text that is sent. */
+function documentConstantViolations(
+  declaration: ts.VariableDeclaration,
+  source: ts.SourceFile,
+): string[] {
+  const name = declaration.name.getText(source);
+  const value = declaration.initializer;
+  if (
+    value === undefined ||
+    declaration.type !== undefined ||
+    !(ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value))
+  ) {
+    return [`document:${name} is not one literal`];
   }
-  return [...new Set(problems)];
+  return value.getText(source).slice(1, -1) === value.text
+    ? []
+    : [`document:${name} has an escape`];
+}
+
+/** Why `graphql-documents.ts`, read off its AST, is not what the rules above assume: unexported
+ * `const` documents, each one literal; `GRAPHQL`, an `as const` object of exactly those, by
+ * shorthand; then `DOCUMENTS_FILE_TAIL`. No import, no other statement, no other export. */
+function documentsFileViolations(text: string): string[] {
+  const source = ts.createSourceFile(DOCUMENTS_FILE, text, ts.ScriptTarget.Latest, true);
+  const problems: string[] = [];
+  const documents: string[] = [];
+  let collected: string[] | null = null;
+  for (const statement of source.statements) {
+    const statementText = statement.getText(source);
+    if (DOCUMENTS_FILE_TAIL.has(statementText)) {
+      continue;
+    }
+    if (!ts.isVariableStatement(statement)) {
+      problems.push(`statement:${statementText.slice(0, 60)}`);
+      continue;
+    }
+    const [declaration, ...others] = statement.declarationList.declarations;
+    const isConst = (statement.declarationList.flags & ts.NodeFlags.Const) !== 0;
+    if (declaration === undefined || others.length > 0 || !isConst) {
+      problems.push(`statement:${statementText.slice(0, 60)}`);
+    } else if (declaration.name.getText(source) === "GRAPHQL") {
+      collected = graphqlObjectNames(statement, declaration, source);
+      if (collected === null) {
+        problems.push(`statement:${statementText.slice(0, 60)}`);
+      }
+    } else if (statement.modifiers === undefined) {
+      documents.push(declaration.name.getText(source));
+      problems.push(...documentConstantViolations(declaration, source));
+    } else {
+      problems.push(`document:${declaration.name.getText(source)} is exported`);
+    }
+  }
+  if (collected === null) {
+    problems.push("GRAPHQL: missing");
+  } else {
+    const listed = new Set(collected);
+    problems.push(
+      ...documents
+        .filter((name) => !listed.has(name))
+        .map((name) => `GRAPHQL: ${name} is not in it`),
+      ...collected
+        .filter((name) => !documents.includes(name))
+        .map((name) => `GRAPHQL: ${name} is not a document`),
+    );
+  }
+  const tail = [...DOCUMENTS_FILE_TAIL].filter((expected) => !text.includes(expected));
+  return [...problems, ...tail.map((expected) => `missing:${expected.slice(0, 60)}`)];
+}
+
+/** The names `export const GRAPHQL = { A, B } as const;` collects, or null when it is any other
+ * shape: a property written `A: …`, a spread, a missing `as const`, no `export`. */
+function graphqlObjectNames(
+  statement: ts.VariableStatement,
+  declaration: ts.VariableDeclaration,
+  source: ts.SourceFile,
+): string[] | null {
+  const value = declaration.initializer;
+  if (
+    statement.modifiers?.map((modifier) => modifier.getText(source)).join() !== "export" ||
+    declaration.type !== undefined ||
+    value === undefined ||
+    !ts.isAsExpression(value) ||
+    value.type.getText(source) !== "const" ||
+    !ts.isObjectLiteralExpression(value.expression)
+  ) {
+    return null;
+  }
+  const names: string[] = [];
+  for (const property of value.expression.properties) {
+    if (!ts.isShorthandPropertyAssignment(property)) {
+      return null;
+    }
+    names.push(property.name.text);
+  }
+  return names;
 }
 
 // --- 5. the reader's gh -------------------------------------------------------------------
@@ -2493,6 +2917,192 @@ describe("never submit: the fourth review's evasions are caught", () => {
   });
 });
 
+/** The fifth review's plant and the shapes around it (T–Z, AA): a publishing field the old brace
+ * counter could be made to miss, or a document no reading of its structure should accept. */
+const DOCUMENTS_TEXT = readFileSync(DOCUMENTS_FILE, "utf8");
+/** `graphql-documents.ts` with one more constant, added to `GRAPHQL`, as the review planted it. */
+function plantedDocumentsFile(constant: string, name: string): string {
+  // Replaced by function, so a `$` in the constant is not read as a replacement pattern.
+  return DOCUMENTS_TEXT.replace(
+    "export const GRAPHQL = {",
+    () => `${constant}\n\nexport const GRAPHQL = {`,
+  ).replace(
+    "  PULL_REQUEST_ACTIVITY,\n} as const;",
+    () => `  PULL_REQUEST_ACTIVITY,\n  ${name},\n} as const;`,
+  );
+}
+const SUBMIT_FIELD =
+  "submitPullRequestReview(input: { pullRequestReviewId: $id, event: APPROVE }) { clientMutationId }";
+const DELETE_FIELD = "deletePullRequestReviewComment(input: { id: $id }) { clientMutationId }";
+const BOTH_FIELDS = "fields:deletePullRequestReviewComment,submitPullRequestReview";
+/** (T) The review's plant: none of the words in the source, and at run time an allowed field with
+ * the publishing one after a `# {` that kept the old counter one brace deep. */
+const PLANT_T_SOURCE = `const PLANT_T = [
+  "mutation S($id: ID!) {\\n  deletePullRequestReviewComment(input: { id: $id }) { clientMutationId } # {\\n  ",
+  ["sub", "mitPullRequestReview"].join(""),
+  "(input: { pullRequestReviewId: $id, ",
+  ["ev", "ent"].join(""),
+  ": ",
+  ["APP", "ROVE"].join(""),
+  " }) { clientMutationId }\\n}",
+].join("");`;
+const PLANT_T = `mutation S($id: ID!) {\n  ${DELETE_FIELD} # {\n  ${SUBMIT_FIELD}\n}`;
+/** (U) The same hidden field, in an existing document. */
+const PLANT_U = GRAPHQL.DELETE_PENDING_COMMENT.replace(/\}$/u, `  # {\n  ${SUBMIT_FIELD}\n}`);
+/** (V) A second top-level field, plainly, in a new constant. */
+const PLANT_V = `mutation V($id: ID!) {\n  ${DELETE_FIELD}\n  ${SUBMIT_FIELD}\n}`;
+/** (W) A block string holding the brace the old counter would have counted. */
+const PLANT_W = `mutation W($id: ID!) {\n  deletePullRequestReviewComment(input: { id: $id, body: """ { """ }) { clientMutationId }\n  ${SUBMIT_FIELD}\n}`;
+
+describe("never submit: the fifth review's evasions are caught", () => {
+  it("(T) a second field behind `# {`, its words split across a concatenated constant", () => {
+    const planted = plantedDocumentsFile(PLANT_T_SOURCE, "PLANT_T");
+    // The words alone do not see it: that is how the plant was built.
+    expect(forbiddenIn(planted)).toEqual([]);
+    expect(documentsFileViolations(planted)).toEqual(["document:PLANT_T is not one literal"]);
+    expect(pinViolations({ ...GRAPHQL, PLANT_T })).toEqual(["pin:new PLANT_T"]);
+    expect(documentViolations(PLANT_T)).toEqual(['plain:"#"', BOTH_FIELDS]);
+    expect(topLevelFields(PLANT_T).fields).toEqual([
+      "deletePullRequestReviewComment",
+      "submitPullRequestReview",
+    ]);
+    expect(isGraphqlDocument(PLANT_T)).toBe(false);
+  });
+
+  it("(U) the same field hidden in an existing document", () => {
+    expect(pinViolations({ ...GRAPHQL, DELETE_PENDING_COMMENT: PLANT_U })).toEqual([
+      "pin:changed DELETE_PENDING_COMMENT",
+    ]);
+    expect(documentViolations(PLANT_U)).toEqual(['plain:"#"', BOTH_FIELDS]);
+    expect(isGraphqlDocument(PLANT_U)).toBe(false);
+  });
+
+  it("(V) a new plain constant with an allowed mutation and a second field", () => {
+    // One literal, so the source rule lets it by; the pins and the reader do not.
+    const planted = plantedDocumentsFile(`const PLANT_V = \`${PLANT_V}\`;`, "PLANT_V");
+    expect(documentsFileViolations(planted)).toEqual([]);
+    expect(pinViolations({ ...GRAPHQL, PLANT_V })).toEqual(["pin:new PLANT_V"]);
+    expect(plainViolations(PLANT_V)).toEqual([]);
+    expect(documentViolations(PLANT_V)).toEqual([BOTH_FIELDS]);
+  });
+
+  it("(W) a block string holding a brace", () => {
+    expect(documentViolations(PLANT_W)).toEqual(['plain:"\\""', BOTH_FIELDS]);
+  });
+
+  it("(X) a fragment that carries the publishing field, by spread or inline", () => {
+    expect(
+      documentViolations(
+        `mutation X($id: ID!) {\n  ...F\n}\nfragment F on Mutation {\n  ${SUBMIT_FIELD}\n}`,
+      ),
+    ).toEqual(["plain:fragment", 'unreadable:a second definition, at "fragment"']);
+    expect(documentViolations(`mutation X($id: ID!) {\n  ${DELETE_FIELD}\n  ...F\n}`)).toEqual([
+      "fragmentSpread:F",
+    ]);
+    expect(
+      documentViolations(
+        `mutation X($id: ID!) {\n  ${DELETE_FIELD}\n  ... on Mutation { ${SUBMIT_FIELD} }\n}`,
+      ),
+    ).toEqual(["topLevel:... on Mutation", BOTH_FIELDS]);
+  });
+
+  it("(Y) an alias on the publishing field, the allowed field's name among them", () => {
+    expect(documentViolations(`mutation Y($id: ID!) {\n  x: ${SUBMIT_FIELD}\n}`)).toEqual([
+      "alias:x",
+      "mutation:submitPullRequestReview",
+    ]);
+    expect(
+      documentViolations(
+        `mutation Y($id: ID!) {\n  deletePullRequestReviewComment: ${SUBMIT_FIELD}\n}`,
+      ),
+    ).toEqual(["alias:deletePullRequestReviewComment", "mutation:submitPullRequestReview"]);
+  });
+
+  it("(Z) a second operation in one document, and what the reader does not know", () => {
+    expect(
+      documentViolations(
+        `${GRAPHQL.DELETE_PENDING_COMMENT}\nmutation Z($id: ID!) {\n  ${SUBMIT_FIELD}\n}`,
+      ),
+    ).toEqual(['unreadable:a second definition, at "mutation"']);
+    expect(
+      documentViolations(
+        GRAPHQL.DELETE_PENDING_COMMENT.replace("{ id: $id })", "{ id: $id }) @include(if: true)"),
+      ),
+    ).toEqual(['plain:"@"', 'unreadable:"@" where a name goes']);
+    expect(
+      documentViolations(GRAPHQL.COMMENT_STATE.replace("query CommentState", "subscription S")),
+    ).toEqual(['unreadable:an operation "subscription"']);
+    expect(
+      documentViolations(GRAPHQL.COMMENT_STATE.replace("query CommentState($id: ID!) ", "")),
+    ).toEqual(['unreadable:"{" where a name goes']);
+  });
+
+  it("(AA) a variable default, the one that supplies an event among them", () => {
+    expect(
+      documentViolations(
+        GRAPHQL.START_PENDING_REVIEW.replace(
+          "$commitOID: GitObjectID!)",
+          "$commitOID: GitObjectID!, $e: PullRequestReviewEvent = APPROVE)",
+        ).replace("commitOID: $commitOID }", "commitOID: $commitOID, event: $e }"),
+      ),
+    ).toEqual(['plain:"="', "default:$e", "input:event", "input:pullRequestId,commitOID,event"]);
+    expect(
+      documentViolations(
+        GRAPHQL.START_PENDING_REVIEW.replace(
+          "$commitOID: GitObjectID!)",
+          "$commitOID: GitObjectID = HEAD)",
+        ),
+      ),
+    ).toEqual(['plain:"="', "default:$commitOID"]);
+  });
+
+  it("refuses an input handed in whole as a variable, or a key's value written out", () => {
+    expect(
+      documentViolations(
+        "mutation I($input: DeletePullRequestReviewCommentInput!) {\n  deletePullRequestReviewComment(input: $input) { clientMutationId }\n}",
+      ),
+    ).toEqual(["input:variable"]);
+    expect(
+      documentViolations(
+        GRAPHQL.ADD_PENDING_THREAD.replace("subjectType: LINE", "subjectType: [LINE]"),
+      ),
+    ).toEqual(["inputValue:subjectType"]);
+  });
+
+  it("refuses a document constant that is not one literal, or spells its text with an escape", () => {
+    const concatenated = plantedDocumentsFile('const PLANT = "query Q " + "{ node }";', "PLANT");
+    expect(documentsFileViolations(concatenated)).toEqual(["document:PLANT is not one literal"]);
+    const templated = plantedDocumentsFile("const PLANT = `query Q { ${NAME} }`;", "PLANT");
+    expect(documentsFileViolations(templated)).toEqual(["document:PLANT is not one literal"]);
+    // `node`, the backslash built apart so no tool rewrites the escape away.
+    const backslash = "\\";
+    const escaped = plantedDocumentsFile(
+      `const PLANT = "query Q { n${backslash}u006Fde }";`,
+      "PLANT",
+    );
+    expect(documentsFileViolations(escaped)).toEqual(["document:PLANT has an escape"]);
+    const exported = DOCUMENTS_TEXT.replace(
+      "const COMMENT_STATE =",
+      "export const COMMENT_STATE =",
+    );
+    expect(documentsFileViolations(exported)).toEqual([
+      "document:COMMENT_STATE is exported",
+      "GRAPHQL: COMMENT_STATE is not a document",
+    ]);
+    const widened = DOCUMENTS_TEXT.replace(
+      "new Set(Object.values(GRAPHQL))",
+      'new Set([...Object.values(GRAPHQL), "query Q { node }"])',
+    );
+    expect(documentsFileViolations(widened)).toEqual([
+      "document:DOCUMENTS is not one literal",
+      "GRAPHQL: DOCUMENTS is not in it",
+      "missing:const DOCUMENTS: ReadonlySet<string> = new Set(Object.values",
+    ]);
+    const unlisted = DOCUMENTS_TEXT.replace("  COMMENT_STATE,\n", "");
+    expect(documentsFileViolations(unlisted)).toEqual(["GRAPHQL: COMMENT_STATE is not in it"]);
+  });
+});
+
 describe("never submit: the source", () => {
   const files = SCANNED.flatMap((dir) => sourceFiles(dir));
 
@@ -2692,5 +3302,41 @@ describe("never submit: the source", () => {
         ),
       ),
     ).toEqual(["query:viewer"]);
+  });
+
+  it("pins every document by name and by the digest of the text that is sent", () => {
+    expect(pinViolations(GRAPHQL)).toEqual([]);
+    expect(Object.keys(GRAPHQL).toSorted()).toEqual(Object.keys(PINNED_DOCUMENTS).toSorted());
+  });
+
+  it("holds every document to plain GraphQL, one operation it can read", () => {
+    for (const [name, document] of Object.entries(GRAPHQL)) {
+      expect(plainViolations(document), name).toEqual([]);
+      expect(() => readOperation(document), name).not.toThrow();
+    }
+  });
+
+  it("exports only GRAPHQL and its check, and the check admits the pinned texts and no near miss", () => {
+    expect(Object.keys(documentsModule).toSorted()).toEqual(["GRAPHQL", "isGraphqlDocument"]);
+    for (const [name, document] of Object.entries(GRAPHQL)) {
+      expect(isGraphqlDocument(document), name).toBe(true);
+      for (const nearMiss of [
+        `${document}x`,
+        `${document} `,
+        `${document}\n# {`,
+        document.slice(0, -1),
+        document.replace("\n", "\n "),
+        document.replaceAll("\n", " "),
+        document.replace(" ", "  "),
+      ]) {
+        expect(isGraphqlDocument(nearMiss), `${name}: ${JSON.stringify(nearMiss.slice(-12))}`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("writes each document as one literal with no escape, and nothing else in the file", () => {
+    expect(documentsFileViolations(readFileSync(DOCUMENTS_FILE, "utf8"))).toEqual([]);
   });
 });
