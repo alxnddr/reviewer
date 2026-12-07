@@ -35,11 +35,12 @@ import {
 } from "@/lib/pull-request-activity";
 import { cn } from "@/lib/utils";
 
-// What is happening on the pull request, under the identity block (`PullRequestIdentity.tsx`) on
-// the overview of a review of it: a line each for the checks, the reviewers, the open
-// conversations — with a note when one sits where this review comments — and the issues it
-// closes, then the author's own description, folded. Every sentence comes from
-// `lib/pull-request-activity.ts`; this file lays them out.
+// What is happening on the pull request, the last lines of the identity block
+// (`PullRequestIdentity.tsx`) on the overview of a review of it: a line each for the checks, the
+// reviewers, the open conversations — with a note when one sits where this review comments — and
+// the issues it closes, then the author's own description, folded. Every sentence comes from
+// `lib/pull-request-activity.ts`; this file draws the lines, and the block's one wrapper spaces
+// them, so they are returned bare rather than in a box of their own.
 //
 // The order is the notes' reading order: is CI red (the agent's "ready" may be premature, or the
 // failure is the finding), has anyone already approved or objected, is a finding already being
@@ -179,11 +180,11 @@ export function PullRequestActivity({
       return null;
     case "waiting":
       return (
-        <div aria-hidden="true" className="flex flex-col gap-1">
+        <>
           {Array.from({ length: WAITING_ROWS }, (_, index) => (
-            <div key={index} className="h-4" />
+            <div key={index} aria-hidden="true" className="h-4" />
           ))}
-        </div>
+        </>
       );
     case "shown":
       return (
@@ -224,7 +225,7 @@ function ActivityLines({
   );
   const closes = closingIssues(activity.closes ?? []);
   return (
-    <div className="flex flex-col gap-1">
+    <>
       {activity.checks !== null && (
         <ChecksRow
           checks={activity.checks}
@@ -273,7 +274,7 @@ function ActivityLines({
         </Row>
       )}
       {description !== null && <DescriptionFold pr={pr} {...description} />}
-    </div>
+    </>
   );
 }
 

@@ -26,7 +26,9 @@ import { useCoarseNow } from "@/lib/use-coarse-now";
 // or links the pull request. It does not replace the agent's title either: that title says
 // what the change does, while the pull request's name is how the reader recognises it.
 //
-// Four lines, three of them conditional:
+// One block, and the one wrapper that spaces its lines: whatever sits under the pull request's
+// name is a line of this section, so the gaps between them cannot drift apart. In order, every
+// line but the first conditional:
 //
 // 1. The pull request's name and `Open on GitHub`. Always, from the artifact alone, so it
 //    reads the same offline, for a private repository, and before GitHub has said anything.
@@ -45,6 +47,11 @@ import { useCoarseNow } from "@/lib/use-coarse-now";
 //    GitHub's Submit button. Drafts are invisible to the author until they are submitted there,
 //    and forgetting to is the likeliest way this feature fails someone. Never a submit control:
 //    the app does not submit (`main/github/never-submit.test.ts`).
+// 5. What is happening on the pull request — checks, reviewers, conversations, the issues it
+//    closes — and the author's description, folded (`PullRequestActivity`), for a reader who is
+//    signed in. A slot too, drawn from what nothing above needs: the review's comments and the
+//    fold's state. Last, because the lines above say what this pull request is and where the
+//    reader stands on it, and these say what others are doing on it.
 //
 // No avatar, and no remote image of any kind: the app draws none, and one here would be a
 // fetch on every open.
@@ -63,6 +70,8 @@ type PullRequestIdentityProps = {
   pending: PendingDrafts;
   /** The moved line, or null when the pull request's head is the commit the review read. */
   moved: ReactNode;
+  /** The activity lines and the description fold, or null when there are none to draw. */
+  activity: ReactNode;
 };
 
 export function PullRequestIdentity({
@@ -70,6 +79,7 @@ export function PullRequestIdentity({
   facts,
   pending,
   moved,
+  activity,
 }: PullRequestIdentityProps): ReactElement {
   // Here rather than in the overview: the minute tick that keeps "Merged 3d ago" true repaints
   // this block, not the document.
@@ -78,7 +88,7 @@ export function PullRequestIdentity({
   const title = facts.kind === "loaded" ? facts.info.title : null;
   const heading = title === null ? name : `${name} · ${title}`;
   return (
-    <section aria-label={`Pull request ${name}`} className="flex flex-col gap-1">
+    <section aria-label={`Pull request ${name}`} className="mb-6 flex flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2 text-sm text-foreground">
         <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
         <TooltipHint content={heading} whenTruncated side="bottom" align="start">
@@ -139,6 +149,7 @@ export function PullRequestIdentity({
           </TooltipHint>
         </p>
       )}
+      {activity}
     </section>
   );
 }
