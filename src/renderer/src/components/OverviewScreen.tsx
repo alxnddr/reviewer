@@ -23,6 +23,10 @@ import { ReadRing } from "@/components/ReadRing";
 import { OverviewLayerSection, layerSectionDomId } from "@/components/OverviewLayerSection";
 import { Markdown } from "@/components/Markdown";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
+import { readerFor } from "@/lib/github-connection";
+import { identityFacts } from "@/lib/pull-request-facts";
+import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
+import { useGitHubStore } from "@/stores/github";
 import { VerdictChip } from "@/components/VerdictChip";
 import { cn } from "@/lib/utils";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
@@ -196,6 +200,9 @@ export function OverviewScreen(): ReactElement | null {
     const posting = selectActiveSlice(state)?.posting;
     return posting === undefined || unverifiedReason(posting) === null;
   });
+  // What GitHub says of that pull request, and who it was asked as — for the block's second line.
+  const prFacts = usePullRequestFacts(pr);
+  const githubStatus = useGitHubStore((state) => state.status);
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const setLayerRead = useReviewStore((state) => state.setLayerRead);
   const openLayerFile = useReviewStore((state) => state.openLayerFile);
@@ -277,7 +284,7 @@ export function OverviewScreen(): ReactElement | null {
           {pr !== null && (
             <PullRequestIdentity
               pr={pr}
-              facts={null}
+              facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus, pr.owner), pr)}
               pending={{ count: pendingDrafts, checked: pendingChecked }}
             />
           )}

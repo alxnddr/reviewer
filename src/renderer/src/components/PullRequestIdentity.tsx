@@ -1,15 +1,19 @@
 import type { ReactElement } from "react";
 import { ExternalLink, GitPullRequest } from "lucide-react";
 import type { PullRequest } from "../../../shared/pull-request";
+import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { Button } from "@/components/ui/button";
 import { ShortcutHint } from "@/components/ui/kbd";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { openFilesPageOnGitHub, openPullRequestOnGitHub } from "@/lib/open-on-github";
+import type { IdentityFacts } from "@/lib/pull-request-facts";
 import {
   openPullRequestHint,
   pendingDraftsSentence,
+  pullRequestFactsLine,
   pullRequestName,
 } from "@/lib/pull-request-names";
+import { useCoarseNow } from "@/lib/use-coarse-now";
 
 // Which pull request this review is of, and the way to it: the first thing in the overview's
 // reading column, above the agent's title, for a review that names one. "Is this the PR my
@@ -26,9 +30,13 @@ import {
 //
 // 1. The pull request's name and `Open on GitHub`. Always, from the artifact alone, so it
 //    reads the same offline, for a private repository, and before GitHub has said anything.
-// 2. `facts`, what GitHub says about it (title, state, author, branches) once something asks
-//    GitHub for them. Absent until then, with no skeleton and no "Loading…", the way the
-//    overview's stat row is simply absent until there is one.
+//    Once GitHub has answered, its own title follows the name: the agent's title below says what
+//    the change does, GitHub's is the one the reader recognises it by, and both stay.
+// 2. What GitHub says about it — `Open · sam · into main from ws-queue` — once it has
+//    (`lib/pull-request-facts.ts` decides the states). Absent until then, with no skeleton and no
+//    "Loading…", the way the overview's stat row is simply absent until there is one. When GitHub
+//    would not show a private pull request, this line says to whom, and what would let it see;
+//    when it could not be asked at all, the line stays absent and the link's tooltip says why.
 // 3. The drafts the reader left pending on GitHub, only while there are some, with the way to
 //    GitHub's Submit button. Drafts are invisible to the author until they are submitted there,
 //    and forgetting to is the likeliest way this feature fails someone. Never a submit control:
@@ -46,9 +54,8 @@ export type PendingDrafts = {
 
 type PullRequestIdentityProps = {
   pr: PullRequest;
-  /** Line two: what GitHub says about the pull request, drawn by whoever asked GitHub. Null
-   * while nothing has, which is every review today. */
-  facts: ReactElement | null;
+  /** What GitHub said about the pull request, as the block draws it. */
+  facts: IdentityFacts;
   pending: PendingDrafts;
 };
 
@@ -57,23 +64,37 @@ export function PullRequestIdentity({
   facts,
   pending,
 }: PullRequestIdentityProps): ReactElement {
+  // Here rather than in the overview: the minute tick that keeps "Merged 3d ago" true repaints
+  // this block, not the document.
+  const now = useCoarseNow();
   const name = pullRequestName(pr);
+  const title = facts.kind === "loaded" ? facts.info.title : null;
+  const heading = title === null ? name : `${name} · ${title}`;
   return (
     <section aria-label={`Pull request ${name}`} className="mb-6 flex flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2 text-sm text-foreground">
         <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
-        <TooltipHint content={name} whenTruncated side="bottom" align="start">
-          <span className="min-w-0 truncate select-text">{name}</span>
+        <TooltipHint content={heading} whenTruncated side="bottom" align="start">
+          <span className="min-w-0 truncate select-text">
+            {name}
+            {title !== null && <span className="text-text-muted"> · </span>}
+            {title}
+          </span>
         </TooltipHint>
         <TooltipHint
-          content={<ShortcutHint id="pr.openOnGitHub" label={openPullRequestHint(pr)} />}
+          content={
+            <span className="flex flex-col gap-1">
+              <ShortcutHint id="pr.openOnGitHub" label={openPullRequestHint(pr)} />
+              {facts.kind === "unchecked" && <span>{facts.hint}</span>}
+            </span>
+          }
           side="bottom"
           align="start"
         >
           <Button
             variant="ghost"
             size="xs"
-            className="text-text-muted"
+            className="shrink-0 text-text-muted"
             onClick={() => openPullRequestOnGitHub(pr)}
           >
             <ExternalLink />
@@ -81,7 +102,16 @@ export function PullRequestIdentity({
           </Button>
         </TooltipHint>
       </div>
-      {facts}
+      {facts.kind === "loaded" && (
+        <p className="pl-6 text-xs break-words text-text-muted select-text">
+          {pullRequestFactsLine(facts.info, now)}
+        </p>
+      )}
+      {facts.kind === "hidden" && (
+        <p className="pl-6 text-xs leading-snug text-text-faint">
+          <WithSettingsLink text={facts.sentence} />
+        </p>
+      )}
       {pending.count > 0 && (
         <p className="flex flex-wrap items-center gap-x-1.5 pl-6 text-xs text-text-muted">
           {pendingDraftsSentence(pending.count, pending.checked)}
