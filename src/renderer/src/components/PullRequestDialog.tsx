@@ -470,11 +470,16 @@ function PrepareSection(): ReactElement | null {
           className="flex flex-col gap-2 rounded-lg border border-border p-3"
         >
           <TooltipHint content={prepared.result.worktree} side="top" align="start">
-            <p className="flex min-w-0 items-center gap-2 text-sm text-foreground">
-              <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
-              <span className="min-w-0 truncate">
+            {/* The sentence may wrap ("already up to date" is long); the path inside it may not,
+                and the sha is never cut. */}
+            <p className="flex min-w-0 items-start gap-2 text-sm text-foreground">
+              <GitPullRequest
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0 text-text-muted"
+              />
+              <span className="min-w-0">
                 {worktreeSentence(prepared.result.change)}{" "}
-                <span className="text-text-muted">
+                <span className="whitespace-nowrap text-text-muted">
                   {shortPath(prepared.result.worktree, PATH_MAX)}
                 </span>
                 , at <span className="font-mono text-[13px]">{shortSha(prepared.result.head)}</span>

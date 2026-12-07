@@ -1150,8 +1150,13 @@ function resultInView(page) {
     const shown = body.getBoundingClientRect();
     const drawn = row.getBoundingClientRect();
     const inView = drawn.top >= shown.top && drawn.bottom <= shown.bottom;
+    // A line cut short by its box (an ellipsis over the sha) is not in view either.
+    const clipped = [...row.querySelectorAll("p")].some(
+      (line) => line.scrollWidth > line.clientWidth + 1,
+    );
     return {
-      inView,
+      inView: inView && !clipped,
+      clipped,
       text: row.innerText.split("\n").filter((line) => line.trim() !== ""),
       row: { top: Math.round(drawn.top), bottom: Math.round(drawn.bottom) },
       body: { top: Math.round(shown.top), bottom: Math.round(shown.bottom) },
