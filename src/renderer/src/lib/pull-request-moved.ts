@@ -140,6 +140,34 @@ function movedWords(
   }
 }
 
+/** How far the moved line is from being decided, for what the page holds in its place:
+ * `unknown` while GitHub's facts are on their way — the line may or may not come, and the facts
+ * line under the name arrives in the same moment; `awaited` once they say the head is not the
+ * reviewed commit and the compare that words the line is on its way — the line is coming, so its
+ * row is held; `settled` when there is nothing left to wait for (no reviewed commit recorded, the
+ * facts failed, the head is the reviewed commit, or the compare answered). The overview's branch
+ * line waits for `settled` too, so it never shows and then gives way to the moved line. */
+export type MovedProgress = "unknown" | "awaited" | "settled";
+
+export function movedProgress({
+  reviewedHead,
+  info,
+  compare,
+}: Omit<PullRequestMovedInput, "worktree">): MovedProgress {
+  if (reviewedHead === null || info?.phase === "failed") {
+    return "settled";
+  }
+  if (info === null || info.phase !== "loaded") {
+    return "unknown";
+  }
+  if (info.value.head === reviewedHead) {
+    return "settled";
+  }
+  return compare === null || compare.phase === "idle" || compare.phase === "loading"
+    ? "awaited"
+    : "settled";
+}
+
 /** Why Fetch new commits is offered but cannot run now, as its tooltip says it, or null when it
  * can: one fetch runs at a time, for any pull request, and none while Review Pull Request… runs
  * an operation of its own. `about` is this line's pull request (`refetchKey`); its own fetch

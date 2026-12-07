@@ -30,7 +30,7 @@ import {
   overlappingThreads,
   overlapShown,
   reviewersLine,
-  WAITING_ROWS,
+  waitingRows,
   type ActivityView,
 } from "@/lib/pull-request-activity";
 import { cn } from "@/lib/utils";
@@ -50,8 +50,9 @@ import { cn } from "@/lib/utils";
 //
 // **Quiet.** Each line is drawn only when GitHub said something for it; a withheld part, a
 // failure, a reader with no sign-in: nothing, and no prompt to sign in. While the answer is on its
-// way the two lines that are always drawn hold their rows open, empty, so the agent's title does
-// not move under the reader when it lands (`WAITING_ROWS`).
+// way the two lines that are always drawn hold their rows open, empty, with the description fold
+// under them — drawn when the pull request's account has come, its row held when not — so the
+// agent's title does not move under the reader when it lands (`waitingRows`).
 //
 // **Links, not actions.** Every link opens a page on github.com in the reader's browser — an
 // ordinary `<a href>`, which main hands to the OS through the https-only door
@@ -181,9 +182,10 @@ export function PullRequestActivity({
     case "waiting":
       return (
         <>
-          {Array.from({ length: WAITING_ROWS }, (_, index) => (
+          {Array.from({ length: waitingRows(description !== null) }, (_, index) => (
             <div key={index} aria-hidden="true" className="h-4" />
           ))}
+          {description !== null && <DescriptionFold pr={pr} {...description} />}
         </>
       );
     case "shown":

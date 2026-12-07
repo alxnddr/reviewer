@@ -68,8 +68,15 @@ export function activityView(
 }
 
 /** The rows `waiting` holds open: the checks line and the reviews line, the two drawn whenever
- * GitHub answers. The others appear only when they have something to say. */
-export const WAITING_ROWS = 2;
+ * GitHub answers, and — while GitHub's account of the pull request, which carries its
+ * description, is itself still on its way — the description fold's, which most pull requests
+ * have. Once the description is known, the fold is drawn as it is rather than held for: it comes
+ * from that account, not from the activity. The conversations, the overlap note and the issues
+ * appear only when they have something to say, and cannot be known before the answer, so a
+ * pull request with them still moves the title by those lines. */
+export function waitingRows(descriptionKnown: boolean): number {
+  return descriptionKnown ? 2 : 3;
+}
 
 /** The reader's own login as GitHub knows it when main asks about `owner`'s repository, in
  * main's order (`lib/github-connection.ts`'s `readerFor`): the token pasted for that owner, the

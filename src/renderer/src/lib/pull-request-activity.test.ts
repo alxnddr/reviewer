@@ -21,6 +21,7 @@ import {
   overlapShown,
   readerLogin,
   reviewersLine,
+  waitingRows,
 } from "./pull-request-activity";
 
 // What the overview says about what is happening on a pull request, line by line: each sentence
@@ -436,5 +437,12 @@ describe("the description", () => {
   it("names whose description it is when GitHub said", () => {
     expect(descriptionLabel("sam")).toBe("Description from sam");
     expect(descriptionLabel(null)).toBe("Description");
+  });
+});
+
+describe("waitingRows", () => {
+  it("holds the checks and reviews rows, and the description's until the description is known", () => {
+    expect(waitingRows(false)).toBe(3);
+    expect(waitingRows(true)).toBe(2);
   });
 });

@@ -211,7 +211,7 @@ export function OverviewScreen(): ReactElement | null {
   const prFacts = usePullRequestFacts(pr, canAskActivity);
   const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
   // Whether GitHub's head moved past the reviewed commit, and what the line offers about it.
-  const { moved, worktree } = usePullRequestMoved(pr, reviewedHead, repoPath);
+  const { moved, worktree, progress } = usePullRequestMoved(pr, reviewedHead, repoPath);
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const setLayerRead = useReviewStore((state) => state.setLayerRead);
   const openLayerFile = useReviewStore((state) => state.openLayerFile);
@@ -232,8 +232,12 @@ export function OverviewScreen(): ReactElement | null {
   }
   const loaded = files !== null;
   // The branch line says less than the moved line once that shows — GitHub's head is the pull
-  // request's own, and the moved line counts from it — so the page says it once.
-  const drift = moved === null ? reviewDrift({ reviewedHead, reviewDiff, log }) : null;
+  // request's own, and the moved line counts from it — so the page says it once. It waits until
+  // the moved line is decided (`movedProgress`), so it never shows and then gives way to it.
+  const drift =
+    moved === null && progress === "settled"
+      ? reviewDrift({ reviewedHead, reviewDiff, log })
+      : null;
   const firstLayerId = layers[0]?.id ?? null;
   const resumeLayerId = model.resumeLayerId;
 
@@ -298,8 +302,7 @@ export function OverviewScreen(): ReactElement | null {
               facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus, pr.owner), pr)}
               pending={{ count: pendingDrafts, checked: pendingChecked }}
               moved={
-                moved !== null &&
-                reviewedHead !== null && (
+                moved !== null && reviewedHead !== null ? (
                   <PullRequestMovedLine
                     pr={pr}
                     moved={moved}
@@ -307,6 +310,10 @@ export function OverviewScreen(): ReactElement | null {
                     reviewedHead={reviewedHead}
                     base={prFacts?.info.phase === "loaded" ? prFacts.info.value.base : null}
                   />
+                ) : (
+                  // GitHub says the head moved and the compare that words it is on its way: the
+                  // line's row is held, so the title does not drop a line when it lands.
+                  progress === "awaited" && <div aria-hidden="true" className="h-5" />
                 )
               }
               activity={

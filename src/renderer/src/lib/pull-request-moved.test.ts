@@ -7,6 +7,7 @@ import { pullRequestInfo } from "../stores/__fixtures__/github";
 import type { Loadable } from "../stores/pull-request-facts";
 import {
   fetchWaitsFor,
+  movedProgress,
   pullRequestMoved,
   reReviewPrompt,
   sessionWorktree,
@@ -270,5 +271,37 @@ describe("fetchWaitsFor", () => {
       ),
     ).toBeNull();
     expect(fetchWaitsFor(null, ABOUT, false)).toBeNull();
+  });
+});
+
+describe("movedProgress", () => {
+  const progress = (overrides: Partial<PullRequestMovedInput>): string => {
+    const { worktree: _, ...rest } = input(overrides);
+    return movedProgress(rest);
+  };
+
+  it("is unknown while GitHub's facts are on their way", () => {
+    expect(progress({ info: null })).toBe("unknown");
+    expect(progress({ info: { phase: "loading" } })).toBe("unknown");
+  });
+
+  it("is awaited once the head is known to differ and the compare is on its way", () => {
+    expect(progress({ compare: null })).toBe("awaited");
+    expect(progress({ compare: { phase: "loading" } })).toBe("awaited");
+  });
+
+  it("is settled once the compare answers, or with nothing to wait for", () => {
+    expect(progress({})).toBe("settled");
+    expect(progress({ compare: { phase: "failed", failure: { code: "notFound" } } })).toBe(
+      "settled",
+    );
+    expect(progress({ reviewedHead: null, info: null })).toBe("settled");
+    expect(progress({ info: { phase: "failed", failure: { code: "network" } } })).toBe("settled");
+    expect(
+      progress({
+        info: { phase: "loaded", value: pullRequestInfo({ head: REVIEWED }), fetchedAt: 0 },
+        compare: null,
+      }),
+    ).toBe("settled");
   });
 });

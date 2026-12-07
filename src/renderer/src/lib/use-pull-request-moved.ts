@@ -4,7 +4,13 @@ import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import { usePullRequestStore } from "../stores/pull-request";
 import { compareKey, factsKey, usePullRequestFactsStore } from "../stores/pull-request-facts";
-import { pullRequestMoved, sessionWorktree, type PullRequestMoved } from "./pull-request-moved";
+import {
+  movedProgress,
+  pullRequestMoved,
+  sessionWorktree,
+  type MovedProgress,
+  type PullRequestMoved,
+} from "./pull-request-moved";
 
 /** The overview's "the pull request moved" line for the open review, asking what it needs the
  * first time it is needed and only then: GitHub's compare of the reviewed commit with the head,
@@ -15,7 +21,11 @@ export function usePullRequestMoved(
   pr: PullRequest | null,
   reviewedHead: CommitSha | null,
   repoPath: string | null,
-): { moved: PullRequestMoved | null; worktree: PullRequestWorktree | null } {
+): {
+  moved: PullRequestMoved | null;
+  worktree: PullRequestWorktree | null;
+  progress: MovedProgress;
+} {
   const info = usePullRequestFactsStore((state) =>
     pr === null ? null : (state.facts[factsKey(pr)]?.info ?? null),
   );
@@ -42,12 +52,16 @@ export function usePullRequestMoved(
   }, [asks, listed, refreshWorktrees]);
 
   if (pr === null || repoPath === null) {
-    return { moved: null, worktree: null };
+    return { moved: null, worktree: null, progress: "settled" };
   }
   const worktree = sessionWorktree(
     worktrees.phase === "idle" ? null : worktrees.rows,
     repoPath,
     pr,
   );
-  return { moved: pullRequestMoved({ reviewedHead, info, compare, worktree }), worktree };
+  return {
+    moved: pullRequestMoved({ reviewedHead, info, compare, worktree }),
+    worktree,
+    progress: movedProgress({ reviewedHead, info, compare }),
+  };
 }
