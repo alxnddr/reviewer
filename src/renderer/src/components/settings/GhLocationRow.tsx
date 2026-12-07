@@ -49,9 +49,9 @@ export function GhLocationRow({
 
   const choose = (): void => {
     setBusy(true);
-    void chooseGitHubGh().then((answer) => {
+    void chooseGitHubGh().then((refusal) => {
       setBusy(false);
-      setRefused(answer);
+      setRefused(refusal);
     });
   };
   const reset = (): void => {
