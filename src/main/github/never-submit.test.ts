@@ -38,8 +38,10 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      again at runtime (`isGraphqlDocument`), because a value typed `any` satisfies any type — to
 //      a hard-coded `/graphql`. A `GitHubCall` has no body. So outside `client.ts`, no file may
 //      build a request shape (`method: "POST"`, a `"POST"` string, a `json:` property), reach the
-//      network another way (`fetch(…)`, `net.request` / `net.fetch` — `index.ts` may hand
-//      `net.request` to the transport, nothing else may), or hold a GraphQL operation: no string
+//      network another way (`net.request` / `net.fetch` — `index.ts` may hand `net.request` to the
+//      transport, nothing else may; `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` by any
+//      spelling, nor the global object read at all, which `network-globals.ts` alone names, to
+//      delete those four before anything else in main runs), or hold a GraphQL operation: no string
 //      literal outside `graphql-documents.ts` contains the word `mutation` at all, which catches
 //      the anonymous (`mutation($id: ID!) {…}`, `mutation {…}`) forms a named-operation pattern
 //      misses. String literals are read off the TypeScript AST, so comments may say "mutation".
@@ -58,12 +60,17 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      three named in `ALLOWED_TYPE_ESCAPES` — so neither a document nor a gh call can be cast
 //      into being there, through `unknown`, `typeof`, `Parameters<…>` or anything else — and
 //      nowhere scanned is a value asserted to `GraphqlDocument`, `GhCall`, `never` or `any`.
-//      Nowhere scanned loads code it does not name: every `import()` and `require()` takes a
-//      string literal (else `child_process`, `https` or `net` could be reached by a computed
-//      name no rule reads), and `createRequire`, `process.binding`, `process.getBuiltinModule`,
-//      `process.dlopen`, `eval`, `new Function`, and the `module`, `vm`, `worker_threads` and
-//      `cluster` modules and Electron's `utilityProcess` are not used at all. No file writes to
-//      `process.env`, which every git and ssh main spawns inherits.
+//      Nowhere scanned loads code it does not name: every `import`, `export … from`, `import()`
+//      and `require()` takes a string literal, resolved by TypeScript under `tsconfig.node.json`'s
+//      options (a specifier that resolves to nothing fails), and its module must be a file in the
+//      repository, a builtin on `ALLOWED_BUILTINS` or a package on `ALLOWED_PACKAGES`, each with
+//      its reason — `http`, `https`, `net`, `tls`, `dgram`, `dns`, `module`, `vm`,
+//      `worker_threads`, `cluster`, `inspector` are on neither. `createRequire`, `process.binding`,
+//      `process.getBuiltinModule`, `process.dlopen`, `eval`, `new Function`, any `.constructor`
+//      and Electron's `utilityProcess` are not used at all. No file writes to `process.env`, which
+//      every git and ssh main spawns inherits. git runs only the subcommands in `GIT_SUBCOMMANDS`
+//      (`git/runner.ts`, by type and again at run time), each with its reason here, and `-c`
+//      only as `DIFF_CONFIG` or `UNTRUSTED_TREE_CONFIG`.
 //   5. **The reader's `gh`.** The claim on that path is about command lines: the app can hand gh
 //      the four argv shapes `gh/call.ts`'s `ghArgv` writes — `--version`, one `auth status --json
 //      hosts`, a `GET` of an API path after `--`, and one `POST` to `graphql` whose body comes in
@@ -76,12 +83,15 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      literal per call kind; `gh/gh.ts`'s one `spawn` passes `[...ghArgv(call)]` and nothing
 //      else; `gh/gh.ts` and `gh/shell-env.ts` are imported for more than their types only by the
 //      files named in `RESTRICTED_MODULES`, so no other file can make a gh of its own choosing;
-//      `child_process` is imported (for more than its types, however it is reached) only by the
-//      files that spawn a fixed binary — git's engine (`git/process-runner.ts`, which only
-//      `git/runner.ts` may import, and which runs `git`), the CLI installer, ssh's two runners
-//      (`/usr/bin/ssh -G -- <host>`, a host and no argv taken), and gh's two (`gh/gh.ts` runs gh,
-//      `gh/shell-env.ts` the reader's login shell with a constant script); and gh's own flags
-//      appear as string literals only in `gh/call.ts`. And anywhere under `src/`, nothing names
+//      `child_process` is imported, for more than its types, only by the six files in
+//      `SPAWN_SHAPES`, as a named import of a call that takes a program and an argv, and each
+//      spawn there is held to its program and its argv exactly: `git/runner.ts` starts `git` with
+//      the invocation it admitted (git's engine, `git/process-runner.ts`, takes a launcher and
+//      no program, and only `runner.ts` may import it), `cli-install.ts` its four install
+//      programs and `osascript`, ssh's two runners `/usr/bin/ssh -G -- <host>`, `gh/gh.ts` the
+//      detected gh with `[...ghArgv(call)]`, `gh/shell-env.ts` the login shell with its constant
+//      script; and gh's own flags, long and short (`-f`, `-F`, `-X`, `-p`, `-q`, `-t`), appear as
+//      string literals only in `gh/call.ts`. And anywhere under `src/`, nothing names
 //      what would read or hand over gh's token: no `gh auth token` (`"auth", "token"`), no
 //      `--show-token` or `--with-token`, no `hosts.yml` or `oauth_token`, no token variable
 //      (`GH_TOKEN`, `GITHUB_TOKEN`, the Enterprise two) as a string or a name, and none of the
@@ -92,16 +102,24 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      the second version a later review found (F–L), the activity read turned into a mutation
 //      (M), and the three ways round the gh rules a third review found (N–P): a `gh.run` handed a
 //      body of its own beside an approved call, the git runner pointed at gh with short flags no
-//      word rule knew, and `child_process` loaded by a computed name. N and O are refused by the
-//      compiler, so their samples are type-checked here and must fail to compile.
+//      word rule knew, and `child_process` loaded by a computed name — and the fourth review's
+//      three (Q–S): the engine imported by a spelling the old path match missed and handed gh, a
+//      spawn of gh added to the installer, and the token found by reflection on the auth and sent
+//      with `globalThis.fetch`. N, O and Q are refused by the compiler, so their samples are
+//      type-checked here and must fail to compile.
 //
-// **What this does not hold.** It holds what the app's source names, not what a program the app
-// runs does: a source that writes a script or a git configuration to disk and then has git run
-// it (an alias, a hook, `core.sshCommand`) is outside a scan of string literals, and so is gh
-// itself, which signs whatever it is asked. Layer 4's `gitRunsAProgram` names the git spellings
-// of "run this program" so the plain ones fail, and layer 5's argv claim covers gh — but a
-// determined author can still build a string these rules do not read, and the defence there is
-// that every such file sits beside this test in review.
+// **What this does not hold.** Held by construction: the documents `client.ts` can POST, the
+// `GhCall`s gh can be handed, the git subcommands and `-c` sets the runner takes, and the program
+// each of the six spawning files starts. Held by allow-list: the builtins and packages main may
+// load, the files that may spawn and their argv, the importers of the restricted modules and of
+// `tokenAuth` — each list as narrow as its entries' reasons. Not held by any reading of the source:
+// an author who also edits this file; what a program the app runs does with what it is handed — gh
+// signs whatever it is asked, and git runs what a repository's configuration or a file written to
+// disk tells it to (a hook, `core.fsmonitor`, a promisor remote's lazy fetch with the reader's
+// credentials), which only the runtime pins (`UNTRUSTED_TREE_CONFIG`, `hardenedGitEnv`) narrow;
+// what Electron's `net`, which `index.ts` must hand the client, does in another file's hands, which
+// only the import rules keep out of them; and a string built at run time and handed to an allowed
+// program in an allowed argv slot — the shapes fix where a value goes, not every value.
 
 /** Real paths throughout, so a file named by a resolved import and a file found on disk are one
  * key. */

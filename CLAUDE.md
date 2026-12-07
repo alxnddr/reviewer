@@ -175,16 +175,27 @@ a query named in the test's `READ_ONLY_DOCUMENTS` — `PENDING_REVIEW`, `COMMENT
 `main/github/never-submit.test.ts` holds this against the source, reading string literals off the
 TypeScript AST: no submit mutation, `event` key or event value anywhere in non-test files under
 `src/main/`, `src/preload/` or `src/shared/`; outside `client.ts` no request body and no other way
-onto the network; outside `graphql-documents.ts` no string containing `mutation`; each mutation's
+onto the network (no `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource` by any spelling, and
+the global object named only by `network-globals.ts`, `index.ts`'s first import, which deletes
+those four before anything else in main runs); outside `graphql-documents.ts` no string containing `mutation`; each mutation's
 input keys whitelisted. Both senders also check the document at runtime (`isGraphqlDocument`),
 because a value typed `any` satisfies any type. Its fourth rule keeps the types and the scan from
 being walked round: under `src/main/github/` no type assertion or type predicate but the three it
-names; nowhere a value asserted to `GraphqlDocument`, `GhCall`, `never` or `any`; every `import()`
-and `require()` takes a string literal, and `createRequire`, `process.binding`,
-`getBuiltinModule`, `dlopen`, `eval`, `new Function`, `vm`, `worker_threads`, `cluster` and
-`utilityProcess` are not used; no write to `process.env`; and none of git's spellings of "run this
-program" (an alias, `core.sshCommand`, `--upload-pack`, `ext::`, a credential helper,
-`GIT_CONFIG_PARAMETERS` and kin), nor a `-c` outside `git/ops.ts` and `shared/node/git-diff.ts`.
+names; nowhere a value asserted to `GraphqlDocument`, `GhCall`, `never` or `any`; every import
+of any form takes a string literal, resolved by TypeScript's own module resolution (one that
+resolves to nothing fails), to a repository file, a builtin on `ALLOWED_BUILTINS` or a package on
+`ALLOWED_PACKAGES`, each with its reason (no `http`, `https`, `net`, `tls`, `dns`, `module`, `vm`,
+`worker_threads`, `cluster`, `inspector`); `createRequire`, `process.binding`,
+`getBuiltinModule`, `dlopen`, `eval`, `new Function`, `.constructor` and `utilityProcess` are not
+used; no write to `process.env`; git runs only a subcommand from `git/runner.ts`'s
+`GIT_SUBCOMMANDS` (by type and at run time, each with its reason in the test) and `-c` only as
+`DIFF_CONFIG` or `UNTRUSTED_TREE_CONFIG`; and none of git's spellings of "run this program" (an
+alias, `core.sshCommand`, `--upload-pack`, `--exec-path`, `ext::`, a credential helper,
+`GIT_CONFIG_PARAMETERS` and kin), nor a `-c` outside `shared/node/git-diff.ts` and `git/runner.ts`.
+A pasted token's auth carries an opaque handle, no function and no secret: only `client.ts` turns
+it into the token, through a `WeakMap` it does not export, and only `credentials.ts` may import
+`tokenAuth`, which makes one; `credentials.test.ts` walks every value the vault and the connection
+hand out, by reflection, serialization, cloning and inspection, and finds no token.
 Its fifth rule holds the `gh` path, where the claim is about command lines: the app can hand `gh`
 the four argv shapes `gh/call.ts`'s `ghArgv` writes for a `GhCall` — `--version`, one `auth status
 --json hosts`, a `GET` of an `ApiPath` after `--`, and one `POST` to `graphql` whose body comes in
@@ -195,30 +206,41 @@ what gh reads; and the runner is not on the `Gh` object — only `Gh.transport` 
 `client.ts` sends. The test holds the rest: `ghArgv` compared to a literal per kind; `gh/gh.ts`'s
 one spawn passes `[...ghArgv(call)]`; the modules that could run another program are imported, for
 more than their types, only where its `RESTRICTED_MODULES` says (`git/process-runner.ts`, the
-engine that takes a binary, only by `git/runner.ts`, which runs `git` and takes no binary;
-`createGh` only by the test fixture, and `index.ts` only `createReaderGh`; `gh/shell-env.ts` only
-by `gh/gh.ts`); `child_process` is imported, for more than its types, only by the six files that
-spawn a fixed binary (`git/process-runner.ts`, `cli-install.ts`, `pull-request/ssh.ts`,
-`shared/node/ssh-host.ts`, `gh/gh.ts`, `gh/shell-env.ts`); `gh`'s flags are string literals only
-in `gh/call.ts`; and nothing under
+engine, which takes a launcher and no program, only by `git/runner.ts`, which hands it the one
+spawn of `git`; `createGh` only by the test fixture, and `index.ts` only `createReaderGh`;
+`gh/shell-env.ts` only by `gh/gh.ts`); `child_process` is imported, for more than its types, only
+by the six files in its `SPAWN_SHAPES` (`git/runner.ts`, `cli-install.ts`, `pull-request/ssh.ts`,
+`shared/node/ssh-host.ts`, `gh/gh.ts`, `gh/shell-env.ts`), and each spawn there is held to its
+program and its argv exactly; `gh`'s flags, long and short, are string literals only in
+`gh/call.ts`; and nothing under
 `src/` names `gh auth token`, `--show-token`, `--with-token`, `hosts.yml`, `oauth_token`, a token
 variable (`GH_TOKEN`, `GITHUB_TOKEN` and the two Enterprise ones), or a `gh api` flag that has gh
 build a body or a request of its own (`--field`, `--raw-field`, `--paginate`, `--slurp`, `--jq`,
 `--template`, `--cache`, `--preview`). Each rule has a planted sample it must refuse, the ones a
 review found its way round among them, and the ones the compiler refuses are type-checked there
-and must fail to compile. That holds what the app's source can ask, not what `gh` or git does with
-it: a source that wrote a script or a git configuration to disk and had git run it is outside a
-scan of string literals, and that residue is stated in the test's header.
-`cli/no-github-credentials.test.ts` holds the other side, so nothing an agent can make `rvw` do
-talks to GitHub: nothing under `cli/`, nor anything in the shipped `dist/rvw.js`, names
-`api.github.com` or reads `GITHUB_TOKEN` / `GH_TOKEN`; every process `rvw` can start is named,
-read off the TypeScript AST of every module in its import graph from `cli/index.ts`, and is `git`,
-`/usr/bin/ssh` or `/usr/bin/open` (a literal program, an argv, no shell, no `exec`, no options it
-cannot read); and the bundle names no `gh auth token`, `hosts.yml`, `"gh"` or path ending `/gh`,
-`gh <subcommand>` command line, `graphql`, or module under `src/main/`, and mentions
-`child_process` no more often than the graph imports it. What it does not hold is the arguments:
-`git` and ssh can be told to run another program, which only a `gh` the bundle names would give
-away. Never add a fourth mutation, or a fifth `GhCall` kind, without reading
+and must fail to compile. What is held by construction: the documents `client.ts` can POST, the
+`GhCall`s, git's subcommands and `-c` sets, and each spawn's program. By allow-list, each as narrow
+as its reasons: the modules main loads, the files that spawn and their argv, who imports the
+restricted modules and `tokenAuth`. By no reading of the source: an author who edits the test too;
+what `gh` and git do with what they are handed (gh signs whatever it is asked; git runs what a
+repository's configuration or a file on disk tells it, narrowed only by the runtime pins); and a
+value built at run time and passed in an allowed argv slot.
+`cli/no-github-credentials.test.ts` holds the other side, so `rvw` has no network surface and
+nothing an agent can make it do talks to GitHub. Over its import graph from `cli/index.ts`,
+resolved by TypeScript: no network global by any spelling, no read of `navigator`, `Bun`, `Deno`,
+`globalThis`, `global`, or an undeclared `window`/`self`, nothing that runs a string or loads by a
+value, and builtins and packages from two lists with reasons (no `http`, `https`, `net`, `tls`,
+`dns`, `module`, `vm`, `worker_threads`); every spawn is its module's one shape — `git` only in
+`cli/git.ts`'s helper, which admits a subcommand from `CLI_GIT_SUBCOMMANDS` (local reads; no
+`credential`, no `config` but `--get branch.<name>.merge`) by type and at run time, `ssh -G` and
+`open`; no string names `credential`, `askpass` or a git spelling of "run this program", and `-c`,
+`-u`, `--exec-path`, `--config-env` appear only in `DIFF_CONFIG`. Over the shipped `dist/rvw.js`:
+the modules it loads at run time and the free globals it reads are exactly two counted lists,
+read with the binder, which minification cannot rename; and it names no `api.github.com`, token
+variable, `gh` command line, `graphql` or `src/main/` module. What it does not hold: a list's
+entries are trusted for their reasons; git and ssh run what the repository or the reader's
+configuration tells them (a hook, `core.fsmonitor`, a promisor remote, `Match exec`); and the
+environment `rvw` inherits is the agent's. Never add a fourth mutation, or a fifth `GhCall` kind, without reading
 `never-submit.test.ts`'s header, nor a spawn to `rvw` without reading this one's.
 
 ## The renderer
@@ -393,9 +415,10 @@ Other renderer-wide rules:
 - `main/ipc-registry.ts` is the only place an IPC payload is trusted: the sender frame is checked
   first, then the request is parsed, then the response is parsed. A registration site passes no
   schema — the pair is looked up by channel — so it cannot pass the wrong one.
-- git is spawned directly: `git/runner.ts` runs `git` and nothing else (the engine,
-  `git/process-runner.ts`, takes a binary, and only the runner may import it), argv-only (never a
-  shell), with an explicit output
+- git is spawned directly: `git/runner.ts` runs `git` and nothing else, and only the subcommands
+  in its `GIT_SUBCOMMANDS`, with `-c` only as `DIFF_CONFIG` or `UNTRUSTED_TREE_CONFIG` (the engine,
+  `git/process-runner.ts`, takes a launcher and no program, and only the runner may import it),
+  argv-only (never a shell), with an explicit output
   cap that fails as a typed `outputOverflow`, a timeout, and child tracking so quit can kill
   in-flight processes. An operation that reaches a remote runs `detached`, so a timeout, a Cancel
   (its `AbortSignal`) or quit signals git's whole process group and the ssh or `git-remote-https`
@@ -405,7 +428,7 @@ Other renderer-wide rules:
   signal: a worktree stopped halfway is a truncated tree an agent could be sent to review. It is
   Electron-free so the whole git layer tests under plain node. `git/ops.ts` is the domain layer
   above it, `git/parse.ts` the NUL-record parsing.
-- `shared/node/git-diff.ts` holds `DIFF_CONFIG`/`DIFF_ARGS`/`hardenedGitEnv` so the app and the CLI
+- `shared/node/git-diff.ts` holds `DIFF_CONFIG`/`DIFF_ARGS`/`hardenedGitEnv` (and `committedDiff`/`rangeDiff`, the two diffs as a `GitInvocation`) so the app and the CLI
   produce byte-identical patches. Drift there breaks anchor placement against an embedded patch.
 - `main/pull-request/` is Review Pull Request…, and **the reader's checkout is not touched**
   (`flow.ts`'s header says what each step writes; `flow.test.ts` proves it). A checkout is found by
@@ -457,8 +480,9 @@ Other renderer-wide rules:
   pasted tokens stay out of it, because a fine-grained one would narrow it to one owner. A pasted
   token lives in `credentials.ts`'s closure, in main's memory, until quit: **memory-only by design
   until the app is signed**, since an unsigned app's Keychain item is readable by anything that
-  gets JavaScript to run as Reviewer. It leaves that closure only as a `bearer` function the client
-  calls; IPC answers describe a token, never carry one. `posting.ts` posts pending comments —
+  gets JavaScript to run as Reviewer. It leaves that closure only behind an opaque handle that
+  `client.ts` alone turns back into the token, when it writes the header; IPC answers describe a
+  token, never carry one. `posting.ts` posts pending comments —
   every read first, then the writes — and `exposure.ts` refuses tokens, and posting whatever the
   credential, for a packaged run started with a debugging, logging or proxy switch; `gh` is not run
   there at all, reads included (its status reads `off`), because a door into the window drives
