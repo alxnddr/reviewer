@@ -260,7 +260,14 @@ export function postingScene(name: string): PostingScene | undefined {
         status: SIGN_IN_LOST,
         posting: {
           ...NO_POSTING,
-          failure: { code: "unauthorized" },
+          // One card's Post, refused.
+          stopped: {
+            failure: { code: "unauthorized" },
+            asked: 1,
+            posted: 0,
+            failed: 1,
+            unreached: 0,
+          },
           askedAs: { kind: "gh", login: "sam" },
           outcomes:
             first === undefined

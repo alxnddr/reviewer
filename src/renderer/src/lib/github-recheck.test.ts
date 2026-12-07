@@ -61,7 +61,13 @@ describe("Check again, after a post GitHub refused gh's sign-in for", () => {
             reviewOrigin: ORIGIN,
             posting: {
               ...NO_POSTING,
-              failure: { code: "unauthorized" },
+              stopped: {
+                failure: { code: "unauthorized" },
+                asked: 1,
+                posted: 0,
+                failed: 1,
+                unreached: 0,
+              },
               askedAs: { kind: "gh", login: "octocat" },
               outcomes: { [COMMENT]: { kind: "failed", failure: { code: "unauthorized" } } },
             },
@@ -71,7 +77,7 @@ describe("Check again, after a post GitHub refused gh's sign-in for", () => {
     });
     await recheckGitHubConnection();
     const posting = useReviewStore.getState().sessions[SESSION]?.posting;
-    expect(posting?.failure).toBeNull();
+    expect(posting?.stopped).toBeNull();
     expect(posting?.outcomes).toEqual({});
   });
 });

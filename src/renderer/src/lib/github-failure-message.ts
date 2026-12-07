@@ -3,6 +3,7 @@ import type { GitHubFailure, GitHubInboxFailure } from "../../../shared/github-i
 import type { GitHubPostFailure, GitHubTokenRefusal } from "../../../shared/github-posting";
 import { GH_REFRESH, GH_SIGN_IN } from "./gh-commands";
 import type { GitHubReader } from "./github-connection";
+import type { PostStop } from "./github-posting";
 
 // The sentences for what GitHub's API answered instead of a value, composed here from the codes
 // main sends (`shared/github-ipc.ts`) — the rule every failure in the app follows
@@ -261,24 +262,42 @@ function ghSignInLost(what: string): string {
   return `${what} Run ${GH_SIGN_IN} in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`;
 }
 
-/** The line that says why the last post stopped (`PostingState.failure`), on the rail's foot and
- * over the sheet. A batch that stopped partway (`stoppedPartway`: some posted, some never tried)
- * says so before the reason. One that posted nothing, whether it stopped before the first write
- * or at it, says what a failure before the batch says, because for the reader they are the same:
- * nothing went. For a sign-in gh lost that is said outright, since the sign-in's own sentence
- * leaves it open and a reader who clicked Post wants it first. */
-export function postStoppedMessage(
-  failure: GitHubPostFailure,
-  reader: GitHubReader,
-  stoppedPartway: boolean,
-): string {
-  if (stoppedPartway) {
-    return `Stopped before the rest: ${githubPostFailureMessage(failure, reader)}`;
+/** The line that says why the last post stopped (`PostingState.stopped`), on the rail's foot and
+ * over the sheet, worded from how far it got, because a reader who clicked Post wants first to
+ * know what went:
+ *
+ * - Nothing went, whether it stopped before the first write or at it: the reason alone, as a
+ *   failure before the post began says it. For a sign-in gh lost the outcome is said outright,
+ *   since the sign-in's own sentence leaves it open: "nothing was posted" for a batch, "the
+ *   comment was not posted" for one comment's Post, where there was no batch to speak of.
+ * - Some went: how many of how many, then what became of the others, then the reason. "The
+ *   other one" rather than "the last one", because a comment GitHub's diff refused earlier in the
+ *   batch is one of the others too; and those the post never tried are named as never tried, which
+ *   is what their cards say.
+ * - Every comment went (an answer lost, then found on GitHub): the reason alone.
+ *
+ * Every count is the post's own (`PostStop`), so the line cannot say less went than the cards and
+ * the sheet's On GitHub group show. */
+export function postStoppedMessage(stop: PostStop, reader: GitHubReader): string {
+  const reason = githubPostFailureMessage(stop.failure, reader);
+  if (stop.posted === 0) {
+    if (stop.failure.code === "unauthorized" && reader.kind === "gh") {
+      const outcome = stop.asked === 1 ? "the comment was not posted" : "nothing was posted";
+      return ghSignInLost(`gh's sign-in stopped working, so ${outcome}.`);
+    }
+    return reason;
   }
-  if (failure.code === "unauthorized" && reader.kind === "gh") {
-    return ghSignInLost("gh's sign-in stopped working, so nothing was posted.");
+  const others = stop.failed + stop.unreached;
+  if (others === 0) {
+    return reason;
   }
-  return githubPostFailureMessage(failure, reader);
+  const went = `Posted ${stop.posted} of ${stop.posted + others} comments`;
+  if (stop.unreached === 0) {
+    const rest = others === 1 ? "The other one was not." : `The other ${others} were not.`;
+    return `${went}. ${rest} ${reason}`;
+  }
+  const untried = stop.unreached === 1 ? "1 was" : `${stop.unreached} were`;
+  return `${went}, then stopped, so ${untried} never tried. ${reason}`;
 }
 
 /** Why a pasted token was not accepted. Names the kind or the scopes it found, never the token. */

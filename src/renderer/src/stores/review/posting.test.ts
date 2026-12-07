@@ -138,7 +138,7 @@ describe("postComments", () => {
       postGitHubComments: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
     });
     await store.getState().postComments([A.id], AS_GH);
-    expect(posting().failure).toEqual({ code: "noToken" });
+    expect(posting().stopped?.failure).toEqual({ code: "noToken" });
     expect(posting().outcomes[A.id]).toEqual({ kind: "failed", failure: { code: "noToken" } });
   });
 
@@ -152,7 +152,7 @@ describe("postComments", () => {
     expect(posting().askedAs).toEqual(AS_GH);
     await store.getState().confirmHeadMoved();
     expect(post).toHaveBeenCalledTimes(2);
-    expect(posting().failure).toEqual({ code: "unauthorized" });
+    expect(posting().stopped?.failure).toEqual({ code: "unauthorized" });
     expect(posting().askedAs).toEqual(AS_GH);
   });
 
@@ -160,7 +160,7 @@ describe("postComments", () => {
     stubBridge({ postGitHubComments: vi.fn().mockRejectedValue(new Error("boom")) });
     vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(store.getState().postComments([A.id], AS_GH)).resolves.toBeUndefined();
-    expect(posting().failure).toEqual({ code: "unexpected" });
+    expect(posting().stopped?.failure).toEqual({ code: "unexpected" });
     expect(posting().busy).toBe(false);
   });
 });
@@ -252,7 +252,7 @@ describe("dropCredentialFailures", () => {
   it("forgets a refused sign-in, on the rail and the card, once gh can post again", async () => {
     await refusedSignIn();
     store.getState().dropCredentialFailures(READY);
-    expect(posting().failure).toBeNull();
+    expect(posting().stopped).toBeNull();
     expect(posting().outcomes).toEqual({});
   });
 
@@ -269,7 +269,7 @@ describe("dropCredentialFailures", () => {
     });
     await store.getState().postComments([A.id], AS_GH);
     store.getState().dropCredentialFailures(READY);
-    expect(posting().failure).toEqual({ code: "network" });
+    expect(posting().stopped?.failure).toEqual({ code: "network" });
     expect(posting().outcomes[A.id]).toEqual({ kind: "failed", failure: { code: "network" } });
   });
 });

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   postableDigest,
   type GitHubPostFailure,
+  type GitHubPostOutcome,
   type GitHubStatus,
 } from "../../../shared/github-posting";
 import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
@@ -425,7 +426,7 @@ describe("afterPost", () => {
     expect(pendingCount(next)).toBe(1);
     expect(cardNote(next, B.id)).toEqual({ kind: "failed", failure: { code: "lineNotInDiff" } });
     expect(cardNote(next, A.id)).toBeNull();
-    expect(next.failure).toBeNull();
+    expect(next.stopped).toBeNull();
   });
 
   it("holds a moved head as the question, and changes nothing else", () => {
@@ -481,8 +482,7 @@ describe("failures about the credential", () => {
   it("leave the rail and the cards once a new credential can post, and nothing else does", () => {
     const refused: PostingState = {
       ...NO_POSTING,
-      failure: { code: "unauthorized" },
-      stoppedPartway: true,
+      stopped: { failure: { code: "unauthorized" }, asked: 4, posted: 1, failed: 2, unreached: 1 },
       askedAs: { kind: "gh", login: "octocat" },
       outcomes: {
         [A.id]: { kind: "posted" },
@@ -493,8 +493,7 @@ describe("failures about the credential", () => {
     };
     expect(withoutCredentialFailures(refused)).toEqual({
       ...refused,
-      failure: null,
-      stoppedPartway: false,
+      stopped: null,
       outcomes: {
         [A.id]: { kind: "posted" },
         [BARE.id]: { kind: "failed", failure: { code: "network" } },
@@ -505,7 +504,7 @@ describe("failures about the credential", () => {
   it("leave a failure that is not about the credential exactly as it was", () => {
     const unreachable: PostingState = {
       ...NO_POSTING,
-      failure: { code: "network" },
+      stopped: { failure: { code: "network" }, asked: 1, posted: 0, failed: 1, unreached: 0 },
       outcomes: { [A.id]: { kind: "failed", failure: { code: "network" } } },
     };
     expect(withoutCredentialFailures(unreachable)).toBe(unreachable);
@@ -614,22 +613,38 @@ describe("the review's findings, in the renderer", () => {
 
   const RATE_LIMITED = { code: "rateLimited", resetAt: 0, scope: "token" } as const;
 
-  it("(C8) keeps what stopped a batch at its first write, says nothing went, and notes the cards it did not reach", () => {
-    const next = afterPost({ ...NO_POSTING, busy: true }, [A.id, B.id], {
+  /** A post of `ids` whose answer is `outcomes`, stopped by `failure`. */
+  function stoppedPost(
+    ids: readonly string[],
+    outcomes: Record<string, GitHubPostOutcome>,
+    failure: GitHubPostFailure = RATE_LIMITED,
+  ): PostingState {
+    return afterPost({ ...NO_POSTING, busy: true }, ids, {
       ok: true,
-      value: {
-        outcomes: {
-          [A.id]: { kind: "failed", failure: RATE_LIMITED },
-          [B.id]: { kind: "skipped", because: RATE_LIMITED },
-        },
-        state: { comments: {}, unverified: null },
-        stoppedBy: RATE_LIMITED,
-      },
+      value: { outcomes, state: { comments: {}, unverified: null }, stoppedBy: failure },
     });
-    expect(next.failure).toEqual(RATE_LIMITED);
-    expect(next.stoppedPartway).toBe(false);
+  }
+
+  const C = comment("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+  const D = comment("ffffffff-ffff-4fff-8fff-ffffffffffff");
+  const SIGN_IN_LOST: GitHubPostFailure = { code: "unauthorized" };
+  const GH_READER = { kind: "gh", login: "octocat" } as const;
+  const SIGN_IN_WAY_OUT = "Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.";
+
+  it("(C8) keeps what stopped a batch at its first write, says nothing went, and notes the cards it did not reach", () => {
+    const next = stoppedPost([A.id, B.id], {
+      [A.id]: { kind: "failed", failure: RATE_LIMITED },
+      [B.id]: { kind: "skipped", because: RATE_LIMITED },
+    });
+    expect(next.stopped).toEqual({
+      failure: RATE_LIMITED,
+      asked: 2,
+      posted: 0,
+      failed: 1,
+      unreached: 1,
+    });
     // Nothing went, so the rail says what a post refused before it began says.
-    expect(postStoppedMessage(RATE_LIMITED, TOKEN, next.stoppedPartway)).toBe(
+    expect(next.stopped && postStoppedMessage(next.stopped, TOKEN)).toBe(
       githubPostFailureMessage(RATE_LIMITED, TOKEN),
     );
     expect(cardNote(next, B.id)).toEqual({ kind: "skipped", because: RATE_LIMITED });
@@ -638,45 +653,94 @@ describe("the review's findings, in the renderer", () => {
     );
   });
 
-  it("(C8) says a batch that posted some and never reached the rest stopped before the rest", () => {
-    const C = comment("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
-    const next = afterPost({ ...NO_POSTING, busy: true }, [A.id, B.id, C.id], {
-      ok: true,
-      value: {
-        outcomes: {
-          [A.id]: { kind: "posted" },
-          [B.id]: { kind: "failed", failure: RATE_LIMITED },
-          [C.id]: { kind: "skipped", because: RATE_LIMITED },
-        },
-        state: {
-          comments: { [A.id]: { state: "pending", postable: null, url: null } },
-          unverified: null,
-        },
-        stoppedBy: RATE_LIMITED,
+  it("(C8) says nothing was posted when gh's sign-in stopped a batch at its first write", () => {
+    const next = stoppedPost(
+      [A.id, B.id, C.id],
+      {
+        [A.id]: { kind: "failed", failure: SIGN_IN_LOST },
+        [B.id]: { kind: "skipped", because: SIGN_IN_LOST },
+        [C.id]: { kind: "skipped", because: SIGN_IN_LOST },
       },
-    });
-    expect(next.stoppedPartway).toBe(true);
-    expect(postStoppedMessage(RATE_LIMITED, TOKEN, next.stoppedPartway)).toBe(
-      `Stopped before the rest: ${githubPostFailureMessage(RATE_LIMITED, TOKEN)}`,
+      SIGN_IN_LOST,
+    );
+    expect(next.stopped && postStoppedMessage(next.stopped, GH_READER)).toBe(
+      `gh's sign-in stopped working, so nothing was posted. ${SIGN_IN_WAY_OUT}`,
     );
   });
 
-  it("(C8) does not say the rest when the batch stopped at its last comment", () => {
-    const next = afterPost({ ...NO_POSTING, busy: true }, [A.id, B.id], {
-      ok: true,
-      value: {
-        outcomes: {
-          [A.id]: { kind: "posted" },
-          [B.id]: { kind: "failed", failure: RATE_LIMITED },
-        },
-        state: {
-          comments: { [A.id]: { state: "pending", postable: null, url: null } },
-          unverified: null,
-        },
-        stoppedBy: RATE_LIMITED,
+  it("(C8) says how many went and that the other was not when gh's sign-in stopped a batch at its last write", () => {
+    const next = stoppedPost(
+      [A.id, B.id, C.id],
+      {
+        [A.id]: { kind: "posted" },
+        [B.id]: { kind: "posted" },
+        [C.id]: { kind: "failed", failure: SIGN_IN_LOST },
       },
+      SIGN_IN_LOST,
+    );
+    expect(next.stopped).toEqual({
+      failure: SIGN_IN_LOST,
+      asked: 3,
+      posted: 2,
+      failed: 1,
+      unreached: 0,
     });
-    expect(next.stoppedPartway).toBe(false);
+    expect(next.stopped && postStoppedMessage(next.stopped, GH_READER)).toBe(
+      `Posted 2 of 3 comments. The other one was not. gh's sign-in stopped working. ${SIGN_IN_WAY_OUT}`,
+    );
+  });
+
+  it("(C8) says how many went and how many were never tried when a batch stopped partway", () => {
+    const next = stoppedPost([A.id, B.id, C.id, D.id], {
+      [A.id]: { kind: "posted" },
+      [B.id]: { kind: "failed", failure: RATE_LIMITED },
+      [C.id]: { kind: "skipped", because: RATE_LIMITED },
+      [D.id]: { kind: "skipped", because: RATE_LIMITED },
+    });
+    expect(next.stopped && postStoppedMessage(next.stopped, TOKEN)).toBe(
+      `Posted 1 of 4 comments, then stopped, so 2 were never tried. ${githubPostFailureMessage(RATE_LIMITED, TOKEN)}`,
+    );
+    // The cards it did not reach say so, in the words the line uses.
+    expect(cardNoteText(cardNote(next, C.id), false, TOKEN)?.hint).toBe(
+      `The batch stopped before this comment. ${githubPostFailureMessage(RATE_LIMITED, TOKEN)}`,
+    );
+  });
+
+  it("(C8) says the comment was not posted when gh's sign-in refused one card's Post", () => {
+    const refusedBeforeWriting = afterPost({ ...NO_POSTING, busy: true }, [A.id], {
+      ok: false,
+      failure: SIGN_IN_LOST,
+    });
+    const refusedAtTheWrite = stoppedPost(
+      [A.id],
+      { [A.id]: { kind: "failed", failure: SIGN_IN_LOST } },
+      SIGN_IN_LOST,
+    );
+    for (const next of [refusedBeforeWriting, refusedAtTheWrite]) {
+      expect(next.stopped && postStoppedMessage(next.stopped, GH_READER)).toBe(
+        `gh's sign-in stopped working, so the comment was not posted. ${SIGN_IN_WAY_OUT}`,
+      );
+    }
+  });
+
+  it("(C8) counts only the comments the post was asked about", () => {
+    const next = stoppedPost([B.id], {
+      [B.id]: { kind: "failed", failure: RATE_LIMITED },
+    });
+    // An outcome kept from an earlier post is not this post's.
+    const withEarlier = afterPost(
+      { ...NO_POSTING, outcomes: { [A.id]: { kind: "posted" } } },
+      [B.id],
+      {
+        ok: true,
+        value: {
+          outcomes: { [B.id]: { kind: "failed", failure: RATE_LIMITED } },
+          state: { comments: {}, unverified: null },
+          stoppedBy: RATE_LIMITED,
+        },
+      },
+    );
+    expect(withEarlier.stopped).toEqual(next.stopped);
   });
 
   it("hands a card's selector the stored outcome itself, so React sees a stable snapshot", () => {

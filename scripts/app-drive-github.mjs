@@ -53,6 +53,13 @@ import {
 //                        again on the same userData and the marks are still there, links and all:
 //                        the record persisted. One comment's file is left out of GitHub's diff,
 //                        and the sheet lists it under Can't post.
+//   post-stopped-last    post-through-gh's review, its three ready comments posted as one batch
+//                        from the sheet, and gh's sign-in refused on the third write: the line
+//                        over the sheet and on the rail's foot says two of three were posted and
+//                        the other was not, the sheet's groups agree, and nothing on screen says
+//                        nothing was posted.
+//   post-stopped-partway the same batch refused on its second write: the line says one of three
+//                        was posted and one never tried, and the sheet agrees.
 //   review-pull-request  File ▸ Review Pull Request… from the address to the prompt: the dialog
 //                        names the pull request and shows what GitHub says of it, finds the
 //                        reader's checkout among the reviews the app knows and draws its path on
@@ -105,7 +112,7 @@ import {
 //                        signed out the way a revoked token leaves gh — every API call answers
 //                        401 Bad credentials and exits 1, and `auth status` reports the sign-in
 //                        as an error — and Post clicked on one card. The foot says gh's sign-in
-//                        stopped working and nothing was posted, in one sentence, and then, with no focus change and
+//                        stopped working and the comment was not posted, in one sentence, and then, with no focus change and
 //                        Settings never opened, Post is gone from every card and Post to GitHub…
 //                        from the rail: main read the sign-in again after the 401 and told the
 //                        window (`IpcEvent.githubConnectionChanged`). Settings ▸
@@ -299,6 +306,18 @@ function pendingLookup(repo, first) {
   };
 }
 
+/** GitHub's answer to one thread write, posting `made` (one of `THREADS`). */
+function threadAnswer(made) {
+  return graphqlAnswer({
+    addPullRequestReviewThread: {
+      thread: {
+        id: made.thread,
+        comments: { nodes: [{ id: made.comment, state: "PENDING", url: made.url }] },
+      },
+    },
+  });
+}
+
 function postingTable({ repo, diff }) {
   const [first] = THREADS;
   return signedInTable({
@@ -313,16 +332,7 @@ function postingTable({ repo, diff }) {
     "POST graphql StartPendingReview": [
       graphqlAnswer({ addPullRequestReview: { pullRequestReview: { id: PENDING_REVIEW_NODE } } }),
     ],
-    "POST graphql AddPendingThread": THREADS.map((made) =>
-      graphqlAnswer({
-        addPullRequestReviewThread: {
-          thread: {
-            id: made.thread,
-            comments: { nodes: [{ id: made.comment, state: "PENDING", url: made.url }] },
-          },
-        },
-      }),
-    ),
+    "POST graphql AddPendingThread": THREADS.map((made) => threadAnswer(made)),
     "POST graphql PostedReviews": [
       graphqlAnswer({
         nodes: [
@@ -1210,10 +1220,79 @@ function signInLostTable(posting) {
   };
 }
 
+// --- post-stopped-last and post-stopped-partway -----------------------------------------------
+
+/** A scenario that posts post-through-gh's three ready comments as one batch from the sheet,
+ * with the thread writes answered by `answers` in order (one `BAD_CREDENTIALS` among them, after
+ * which main stops), and holds the line the sheet and the rail's foot draw to `line`: it names
+ * what was posted, and never says nothing was. The sheet's groups must agree with it (`posted`
+ * under On GitHub, the rest under Ready with Not posted), and the stand-in must have been asked
+ * for exactly `answers.length` threads. */
+function batchStopped({ answers, posted, line }) {
+  return {
+    standIn: (fixtures) => {
+      const table = postingTable(postingFixture(fixtures));
+      return { ...table, api: { ...table.api, "POST graphql AddPendingThread": answers } };
+    },
+    settings: (standIn) => ({ ghPath: standIn.path }),
+    argv: (fixtures) => [postingFixture(fixtures).artifact],
+    run: async (run) => {
+      const { page } = run;
+      await page.locator('section[aria-label^="Pull request "]').first().waitFor();
+      await overviewEntry(page).click();
+      const primary = page.getByRole("dialog").getByRole("button", { name: "Post 3 as drafts" });
+      await primary.waitFor({ timeout: 20_000 });
+      await primary.click();
+      const drawn = await until(
+        async () => ((await drawnCount(page, line)) > 0 ? true : null),
+        20_000,
+      );
+      const groups = await sheetGroups(page);
+      const sheetText = await page.getByRole("dialog").innerText();
+      run.observe("sheetAfterBatch", { groups, sheetText });
+      run.check(`over the sheet, the stopped batch says: ${line}`, drawn === true, sheetText);
+      const notPosted = await drawnCount(page, NOT_POSTED);
+      const left = 3 - posted;
+      run.check(
+        `the sheet agrees: ${posted} under On GitHub, ${left} under Ready, each saying Not posted`,
+        groups?.["On GitHub"]?.length === posted &&
+          groups?.Ready?.length === left &&
+          notPosted === left,
+        { groups, notPosted },
+      );
+      run.check(
+        "the sheet never says nothing was posted",
+        !sheetText.includes("nothing was posted"),
+        sheetText,
+      );
+      const threads = threadsAsked(run.standIn);
+      run.observe("threadsAsked", threads);
+      run.check(
+        `the stand-in was asked for ${answers.length} threads and no more`,
+        threads.length === answers.length,
+        threads,
+      );
+      await run.shot("sheet");
+      await page.keyboard.press("Escape");
+      await until(async () => ((await sheetGroups(page)) === null ? true : null));
+      const foot = await drawnCount(page, line);
+      const anywhere = await page.evaluate(() => document.body.innerText);
+      run.observe("footLine", foot);
+      run.check(
+        "the rail's foot says the same line once, and nothing on screen says nothing was posted",
+        foot === 1 && !anywhere.includes("nothing was posted"),
+        { foot, nothingWasPosted: anywhere.includes("nothing was posted") },
+      );
+      await run.shot("rail");
+    },
+  };
+}
+
 /** The sentences under test, as `lib/github-failure-message.ts`, `lib/github-connection.ts` and
  * Settings ▸ GitHub draw them. */
-const REFUSED_POST =
-  "gh's sign-in stopped working, so nothing was posted. Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.";
+const SIGN_IN_WAY_OUT = "Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.";
+/** One card's Post, refused. */
+const REFUSED_POST = `gh's sign-in stopped working, so the comment was not posted. ${SIGN_IN_WAY_OUT}`;
 const NO_WAY_TO_POST = "To post these to the pull request, connect gh in Settings ▸ GitHub.";
 const STOPPED_WORKING =
   "gh's sign-in to github.com has stopped working. Run gh auth login in Terminal, then check again.";
@@ -1732,6 +1811,18 @@ export const GITHUB_SCENARIOS = {
       }
     },
   },
+
+  "post-stopped-last": batchStopped({
+    answers: [threadAnswer(THREADS[0]), threadAnswer(THREADS[1]), BAD_CREDENTIALS],
+    posted: 2,
+    line: `Posted 2 of 3 comments. The other one was not. gh's sign-in stopped working. ${SIGN_IN_WAY_OUT}`,
+  }),
+
+  "post-stopped-partway": batchStopped({
+    answers: [threadAnswer(THREADS[0]), BAD_CREDENTIALS],
+    posted: 1,
+    line: `Posted 1 of 3 comments, then stopped, so 1 was never tried. gh's sign-in stopped working. ${SIGN_IN_WAY_OUT}`,
+  }),
 
   "review-pull-request": {
     clipboard: true,
@@ -2507,7 +2598,7 @@ export const GITHUB_SCENARIOS = {
       );
       run.observe("refusedSentenceShown", refused === true ? REFUSED_POST : null);
       run.check(
-        "the refused post says gh's sign-in stopped working, so nothing was posted, and to Check again",
+        "the refused post says gh's sign-in stopped working, so the comment was not posted, and to Check again",
         refused === true,
         refused,
       );

@@ -100,7 +100,7 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
     setPosting(set, get, sessionId, (current) => ({
       ...current,
       busy: true,
-      failure: null,
+      stopped: null,
       askedAs,
     }));
     let response: GitHubPostResponse;
@@ -146,7 +146,7 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
       return;
     }
     const { id } = target;
-    setPosting(set, get, id, (current) => ({ ...current, busy: true, failure: null, askedAs }));
+    setPosting(set, get, id, (current) => ({ ...current, busy: true, stopped: null, askedAs }));
     let response: Awaited<ReturnType<typeof bridge.deleteGitHubPendingComment>>;
     try {
       response = await bridge.deleteGitHubPendingComment({ sessionId: id, commentId });

@@ -58,14 +58,8 @@ export type PostingState = {
   /** Waiting on the reader: the pull request moved past the reviewed commit, and posting pins
    * these comments to the reviewed one anyway. */
   headMoved: { head: CommitSha; ids: readonly string[] } | null;
-  /** The last failure that stopped a post — before any comment was tried, or partway through
-   * (`stoppedBy`), when the comments it did not reach say `skipped`. */
-  failure: GitHubPostFailure | null;
-  /** Whether `failure` stopped a batch partway: some of it posted and some it never reached.
-   * False when it stopped at the first comment it wrote, which posted nothing and so reads the way
-   * a failure before the batch began does, and when it stopped at the last, which left nothing
-   * behind it (the cards say what went). */
-  stoppedPartway: boolean;
+  /** The last post that stopped, and how far it got, until the next post or removal. */
+  stopped: PostStop | null;
   /** Who the last post or removal was asked as, by the status the window held when it asked —
    * what `failure` and the cards' notes are worded for. Not the reader now: a post refused
    * because gh's sign-in is gone changes the status a moment later
@@ -79,9 +73,26 @@ export const NO_POSTING: PostingState = {
   outcomes: {},
   busy: false,
   headMoved: null,
-  failure: null,
-  stoppedPartway: false,
+  stopped: null,
   askedAs: null,
+};
+
+/** A post that stopped: what stopped it, and how far it got, counted off the post's own outcomes
+ * (`afterPost`). The line on the rail's foot and over the sheet words it (`postStoppedMessage`),
+ * and the counts are what keep that line true beside the cards and the sheet's On GitHub group: a
+ * flag for "stopped partway" once read a batch that failed on its last write, after two had gone,
+ * as one that posted nothing. A post refused before any comment was tried counts every comment it
+ * was asked to post as `failed`, as their cards do. */
+export type PostStop = {
+  failure: GitHubPostFailure;
+  /** How many comments the post was asked to post: one for a card's or a row's Post. */
+  asked: number;
+  /** How many it put on GitHub before it stopped. */
+  posted: number;
+  /** How many it tried and did not put there, the one it stopped at among them. */
+  failed: number;
+  /** How many it never tried, because it stopped before them (their cards say `skipped`). */
+  unreached: number;
 };
 
 /** Whether the reader holds a token that covers `owner` — one for that owner (GitHub's names
@@ -390,9 +401,11 @@ export function postRequestComments(
  *
  * - every comment's outcome recorded for its card, and the posted states replaced by main's;
  * - `headMoved` held for the reader to answer, nothing else changed;
- * - any other failure that stopped the post, kept for the rail and noted on each card asked;
- * - a batch that stopped keeps what stopped it for the rail, and the comments it did not reach
- *   carry `skipped` for their cards; it stopped partway only when some of it posted first. */
+ * - any other failure that stopped the post before a comment was tried, kept for the rail with
+ *   nothing posted, and noted on each card asked;
+ * - a post that stopped partway keeps what stopped it and how many of its comments went, failed
+ *   and were never reached, for the rail; the ones it did not reach carry `skipped` for their
+ *   cards. */
 export function afterPost(
   posting: PostingState,
   ids: readonly string[],
@@ -401,7 +414,7 @@ export function afterPost(
   const settled = { ...posting, busy: false };
   if (!response.ok) {
     if (response.failure.code === "headMoved") {
-      return { ...settled, headMoved: { head: response.failure.head, ids }, failure: null };
+      return { ...settled, headMoved: { head: response.failure.head, ids }, stopped: null };
     }
     const outcomes = { ...posting.outcomes };
     for (const id of ids) {
@@ -410,22 +423,41 @@ export function afterPost(
     return {
       ...settled,
       outcomes,
-      failure: response.failure,
-      stoppedPartway: false,
+      stopped: {
+        failure: response.failure,
+        asked: ids.length,
+        posted: 0,
+        failed: ids.length,
+        unreached: 0,
+      },
       headMoved: null,
     };
   }
-  const batch = Object.values(response.value.outcomes);
+  const { outcomes, state, stoppedBy } = response.value;
   return {
     ...settled,
-    posted: response.value.state,
-    outcomes: { ...posting.outcomes, ...response.value.outcomes },
-    failure: response.value.stoppedBy,
-    stoppedPartway:
-      response.value.stoppedBy !== null &&
-      batch.some((outcome) => outcome.kind === "posted") &&
-      batch.some((outcome) => outcome.kind === "skipped"),
+    posted: state,
+    outcomes: { ...posting.outcomes, ...outcomes },
+    stopped: stoppedBy === null ? null : postStop(stoppedBy, ids, outcomes),
     headMoved: null,
+  };
+}
+
+/** How far a post that `failure` stopped got, by what main says became of each comment asked. */
+function postStop(
+  failure: GitHubPostFailure,
+  ids: readonly string[],
+  outcomes: Readonly<Record<string, GitHubPostOutcome>>,
+): PostStop {
+  const kinds = ids.map((id) => outcomes[id]?.kind);
+  const count = (kind: GitHubPostOutcome["kind"]): number =>
+    kinds.filter((seen) => seen === kind).length;
+  return {
+    failure,
+    asked: ids.length,
+    posted: count("posted"),
+    failed: count("failed"),
+    unreached: count("skipped"),
   };
 }
 
@@ -489,7 +521,7 @@ function credentialOutcome(outcome: GitHubPostOutcome): boolean {
  * card's "Not posted" — for a connection that can post to the pull request again. The same object
  * when there was none, so the store's no-op guard holds. */
 export function withoutCredentialFailures(posting: PostingState): PostingState {
-  const failureGone = posting.failure !== null && credentialFailure(posting.failure);
+  const failureGone = posting.stopped !== null && credentialFailure(posting.stopped.failure);
   const kept = Object.entries(posting.outcomes).filter(
     ([, outcome]) => !credentialOutcome(outcome),
   );
@@ -499,7 +531,7 @@ export function withoutCredentialFailures(posting: PostingState): PostingState {
   return {
     ...posting,
     outcomes: Object.fromEntries(kept),
-    ...(failureGone ? { failure: null, stoppedPartway: false } : {}),
+    ...(failureGone ? { stopped: null } : {}),
   };
 }
 

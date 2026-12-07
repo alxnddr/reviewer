@@ -182,7 +182,9 @@ function blockedReason(view: PostingView): string | null {
   const anythingToPost = sheet.readyCount > 0;
   const blocked = postingBlocked(status, pr, anythingToPost);
   if (blocked !== null) {
-    return blockedSaysMore(blocked, posting.failure) ? postingBlockedSentence(blocked) : null;
+    return blockedSaysMore(blocked, posting.stopped?.failure ?? null)
+      ? postingBlockedSentence(blocked)
+      : null;
   }
   if (anythingToPost && !view.canPostHere && canPost(status, pr)) {
     // Covered, but the review has no record to post through.
@@ -196,7 +198,7 @@ function blockedReason(view: PostingView): string | null {
 export function postingStatusShown(view: PostingView): boolean {
   return (
     view.posting.busy ||
-    view.posting.failure !== null ||
+    view.posting.stopped !== null ||
     unverifiedReason(view.posting) !== null ||
     blockedReason(view) !== null
   );
@@ -230,12 +232,9 @@ export function PostingStatus({
       {posting.busy ? (
         <span className={lineClassName}>Posting to {pullRequestLabel(pr)}…</span>
       ) : (
-        posting.failure !== null && (
+        posting.stopped !== null && (
           <span className={cn(lineClassName, "text-warning")}>
-            <WithSettingsLink
-              text={postStoppedMessage(posting.failure, asked, posting.stoppedPartway)}
-              {...link}
-            />
+            <WithSettingsLink text={postStoppedMessage(posting.stopped, asked)} {...link} />
           </span>
         )
       )}
@@ -655,7 +654,7 @@ function failureLine(
     return null;
   }
   return {
-    inline: row.lastFailure.kind === "failed" && view.posting.failure === null,
+    inline: row.lastFailure.kind === "failed" && view.posting.stopped === null,
     text: said.hint,
   };
 }

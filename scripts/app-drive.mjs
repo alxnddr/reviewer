@@ -105,10 +105,10 @@ import {
 //               Settings ▸ GitHub link in the inbox's sentence opening Settings on the GitHub tab.
 //
 // The scenarios that post, fetch and make worktrees, and those of the activity lines under a pull
-// request's name, are `app-drive-github.mjs`'s (`post-through-gh`, `review-pull-request`,
-// `fetch-new-commits`, `pr-activity`, `pr-activity-anonymous`, `pr-activity-withheld`,
-// `focus-refresh`, `sign-in-lost`, `gh-states`); its header says what each proves and what stands
-// in for GitHub there.
+// request's name, are `app-drive-github.mjs`'s (`post-through-gh`, `post-stopped-last`,
+// `post-stopped-partway`, `review-pull-request`, `fetch-new-commits`, `pr-activity`,
+// `pr-activity-anonymous`, `pr-activity-withheld`, `focus-refresh`, `sign-in-lost`, `gh-states`);
+// its header says what each proves and what stands in for GitHub there.
 //
 // **Every screenshot is of a still screen.** The shot first moves the pointer to a spot with no
 // control or tooltip trigger under it and waits for every tooltip to close (`app-drive-lib.mjs`'s

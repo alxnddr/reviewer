@@ -48,9 +48,9 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 // the same.
 //
 // **What the foot says** is `PostingStatus`, the lines the sheet draws over its list too: a post
-// on its way, the failure that stopped one ("before the rest" when partway), the states not
-// checked against GitHub just now, and why there is no Post. After a refused sign-in that is one
-// sentence, not two (`blockedSaysMore`).
+// on its way, the failure that stopped one and how many went before it (`postStoppedMessage`),
+// the states not checked against GitHub just now, and why there is no Post. After a refused
+// sign-in that is one sentence, not two (`blockedSaysMore`).
 //
 // **The head-moved question is a dialog**, not a line in the foot: Post on a card can raise it
 // with the rail put away (⌘B), and it is the one moment the app asks before posting. A post from
