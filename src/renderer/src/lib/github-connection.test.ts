@@ -78,22 +78,22 @@ describe("connectionLine", () => {
     );
   });
 
-  it("points at gh when it is missing, and at the token when one is held", () => {
+  it("points at gh when it is missing, and at the token when one is held, with Check again", () => {
     expect(connectionLine(githubStatus())).toEqual({
       sentence:
         "Reading public pull requests without a sign-in. To see private ones and post drafts, install GitHub's gh and sign in, or add a token.",
-      actions: [{ kind: "aboutGh" }],
+      actions: [{ kind: "aboutGh" }, { kind: "checkAgain" }],
     });
     expect(connectionLine(githubStatus({ tokens: [ACME] }))).toEqual({
       sentence: "Signed in with a token as sam, for acme.",
-      actions: [{ kind: "forgetToken", owner: "acme" }],
+      actions: [{ kind: "forgetToken", owner: "acme" }, { kind: "checkAgain" }],
     });
     expect(connectionLine(githubStatus({ tokens: [CLASSIC] })).sentence).toBe(
       "Signed in with a token as sam, for public repositories.",
     );
     expect(connectionLine(githubStatus({ tokens: [ACME, NORTHWIND, CLASSIC] }))).toEqual({
       sentence: "Signed in with tokens for acme, northwind and public repositories.",
-      actions: [],
+      actions: [{ kind: "checkAgain" }],
     });
   });
 

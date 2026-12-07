@@ -7,6 +7,7 @@ import { GitHubConnection, GitHubTokenDisclosure } from "@/components/settings/G
 import { SettingRow } from "@/components/settings/SettingRow";
 import { listMonospaceFonts } from "@/lib/local-fonts";
 import { githubUsernameNote } from "@/lib/github-connection";
+import { ghSettingChanged, recheckGitHubConnection } from "@/lib/github-recheck";
 import {
   filterSettings,
   SETTING_ENTRIES,
@@ -16,6 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useGitHubStore } from "@/stores/github";
 import { useSettingsStore } from "@/stores/settings";
+import type { SettingsPatch } from "../../../shared/settings";
 
 // The app's settings, in one sheet: a search box, the sections as tabs down the left, and the
 // chosen section's rows on the right. One section at a time, not one long page — a tab is a
@@ -36,8 +38,10 @@ import { useSettingsStore } from "@/stores/settings";
 // carries two blocks that are not rows (`settings/GitHubConnection.tsx`): how Reviewer reaches
 // GitHub, over the rows, and the tokens, under them behind "Use a token instead" — a token is not
 // a setting and never touches the settings store. Main's GitHub status is re-asked on each
-// opening. The tab is the store's (`dialogSection`), so a "Settings ▸ GitHub" link elsewhere in
-// the window opens the dialog on it. The store is read directly (`useSettingsStore`), the way a rail section reads the review store: this
+// opening, and asked again — `gh` found from scratch — when a row changes whether `gh` is used,
+// so the connection sentence, Post and the inbox follow the toggle at once rather than at the
+// next opening (`lib/github-recheck.ts`). The tab is the store's (`dialogSection`), so a
+// "Settings ▸ GitHub" link elsewhere in the window opens the dialog on it. The store is read directly (`useSettingsStore`), the way a rail section reads the review store: this
 // dialog is mounted once and names its own state, and the rows take props.
 
 export function SettingsDialog(): ReactElement {
@@ -57,6 +61,15 @@ export function SettingsDialog(): ReactElement {
   const usernameNote = useGitHubStore((state) => githubUsernameNote(state.status));
   const sections = useMemo(() => settingSections(filterSettings(SETTING_ENTRIES, query)), [query]);
   const current = sections.find((section) => section.id === active) ?? sections[0] ?? null;
+
+  const change = (patch: SettingsPatch): void => {
+    const before = useSettingsStore.getState().resolved;
+    void update(patch).then(() => {
+      if (ghSettingChanged(before, useSettingsStore.getState().resolved)) {
+        void recheckGitHubConnection();
+      }
+    });
+  };
 
   // A closed dialog forgets its search: reopening to the last filter would hide rows the reader
   // has no way of knowing were filtered. The tab is the store's, set by whoever opens the dialog
@@ -180,7 +193,7 @@ export function SettingsDialog(): ReactElement {
                       stored={stored ?? {}}
                       fonts={fonts}
                       note={entry.key === "githubUsername" ? usernameNote : null}
-                      onChange={(patch) => void update(patch)}
+                      onChange={change}
                     />
                   ))}
                 </div>

@@ -4,10 +4,9 @@ import { Button } from "@/components/ui/button";
 import { GitHubTokens } from "@/components/settings/GitHubTokens";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { connectionLine, GH_HOME_URL, type ConnectionAction } from "@/lib/github-connection";
+import { recheckGitHubConnection } from "@/lib/github-recheck";
 import { cn } from "@/lib/utils";
 import { useGitHubStore } from "@/stores/github";
-import { usePullRequestFactsStore } from "@/stores/pull-request-facts";
-import { useReviewStore } from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
 
 // Settings ▸ GitHub's first block: how Reviewer reaches GitHub right now, in one sentence, and the
@@ -22,9 +21,10 @@ import { useSettingsStore } from "@/stores/settings";
 // while it waits — a placeholder sentence and an empty action row in the same boxes — so nothing
 // under it moves when the answer lands.
 //
-// **A new sign-in is acted on at once.** When Check again finds `gh` newly signed in, the open
-// reviews of pull requests ask GitHub again, and so does every pull request GitHub hid from a
-// stranger — the same thing adding a token does (`GitHubTokens`).
+// **A new sign-in is acted on at once.** Check again, and Use gh, go through
+// `lib/github-recheck.ts`: when `gh` is newly signed in, the open reviews of pull requests ask
+// GitHub again, and so does every pull request GitHub hid from a stranger — the same thing adding
+// a token does (`GitHubTokens`).
 
 /** Sized for the longest sentence at the sheet's narrowest, so a status arriving or changing does
  * not move the rows below. */
@@ -88,14 +88,8 @@ function ActionButton({ action }: { action: ConnectionAction }): ReactElement {
 
 function CheckAgainButton(): ReactElement {
   const checking = useGitHubStore((state) => state.checking);
-  const checkGh = useGitHubStore((state) => state.checkGh);
   const check = (): void => {
-    void checkGh().then((signedIn) => {
-      if (signedIn) {
-        void usePullRequestFactsStore.getState().refreshFailed();
-        void useReviewStore.getState().recheckWithToken(null);
-      }
-    });
+    void recheckGitHubConnection();
   };
   return (
     <Button
@@ -130,15 +124,14 @@ function CopyCommandButton({ command }: { command: string }): ReactElement {
 }
 
 /** Turns `useGh` back on — its default, so the stored choice is removed rather than written —
- * then asks main, which finds `gh` again under the changed setting. */
+ * then has main find `gh` again under the changed setting. */
 function UseGhButton(): ReactElement {
   const update = useSettingsStore((state) => state.update);
-  const load = useGitHubStore((state) => state.load);
   return (
     <Button
       variant="outline"
       size="sm"
-      onClick={() => void update({ useGh: undefined }).then(() => load())}
+      onClick={() => void update({ useGh: undefined }).then(() => recheckGitHubConnection())}
     >
       Use gh
     </Button>

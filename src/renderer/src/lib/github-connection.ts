@@ -10,7 +10,9 @@ import { canPost, tokenCovers } from "./github-posting";
 // spells a state its own way.
 //
 // **One sentence, then what to do.** Each state says what Reviewer can see now and the one thing
-// that changes it. The only command the window ever shows is one the reader types themselves —
+// that changes it. A state whose way out is outside the app — install `gh`, sign it in, update it
+// — also offers a quiet Check again after its primary action, so the reader who did it gets
+// Reviewer to notice with one click instead of a relaunch: main keeps what it found until asked. The only command the window ever shows is one the reader types themselves —
 // Reviewer never runs `gh auth login` for them: that flow opens a browser and asks for scopes the
 // reader should choose with their eyes open. No sentence names a token prefix, a scope, a path or
 // a version: the reader acts on none of them here.
@@ -127,12 +129,15 @@ export function connectionLine(status: GitHubStatus): ConnectionLine {
         return {
           sentence:
             "Reading public pull requests without a sign-in. To see private ones and post drafts, install GitHub's gh and sign in, or add a token.",
-          actions: [{ kind: "aboutGh" }],
+          actions: [{ kind: "aboutGh" }, CHECK_AGAIN],
         };
       }
       return {
         sentence: tokensSentence(tokens),
-        actions: tokens.length === 1 ? [{ kind: "forgetToken", owner: only.owner }] : [],
+        actions:
+          tokens.length === 1
+            ? [{ kind: "forgetToken", owner: only.owner }, CHECK_AGAIN]
+            : [CHECK_AGAIN],
       };
     }
   }
