@@ -90,7 +90,7 @@ export function tokenCovers(status: GitHubStatus, owner: string): boolean {
   );
 }
 
-/** Whether the window offers to post to `pr` — Post, Post all, removing a draft: main holds a
+/** Whether the window offers to post to `pr` — Post, the sheet's batch, removing a draft: main holds a
  * way to post as the reader there (a token that covers its owner, or the reader's signed-in `gh`;
  * main picks among them in `main/github/connection.ts`'s `authFor`), and this run is not one main
  * refuses posting for (`exposedBy`). The one question every posting control asks; main decides

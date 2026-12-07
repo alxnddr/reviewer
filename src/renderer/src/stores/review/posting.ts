@@ -15,8 +15,8 @@ import { setSlice, withSlice, type Getter, type Setter } from "./slice";
 import type { ReviewState } from "./state";
 
 // Comments leaving for the pull request as pending review comments (Layer C): the post (one
-// card's, or Post all's batch), the "it moved — post anyway?" question, removing a draft, and the posted
-// states main reports. Every decision is `lib/github-posting.ts`'s; this is the bridge calls
+// card's, one row's of the Post to GitHub sheet, or the sheet's batch), the "it moved, post
+// anyway?" question, removing a draft, and the posted states main reports. Every decision is `lib/github-posting.ts`'s; this is the bridge calls
 // and the staleness guards around them. Main does the posting itself and builds every body from
 // the session it holds (`main/github/posting.ts`).
 //

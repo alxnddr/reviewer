@@ -253,8 +253,8 @@ export function postableDigest(postable: string): string {
   return fnv1a(postable).toString(16).padStart(8, "0");
 }
 
-/** The most comments one request posts — and so the most one Post all sends
- * (`lib/github-posting.ts`'s `postAllBatch`). A review's worth; a bound on what main parses. */
+/** The most comments one request posts — and so the most the Post to GitHub sheet's button sends
+ * at once (`lib/github-posting.ts`'s `postAllBatch`). A review's worth; a bound on what main parses. */
 export const POST_BATCH_MAX = 100;
 
 /** GitHub's limit on a comment's text: its API refuses a longer body ("Body is too long (maximum

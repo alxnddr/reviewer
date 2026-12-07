@@ -1233,7 +1233,7 @@ export function applyPreviewState(): void {
       // Layer C on the same review, with a token for its owner held in main: one comment
       // pending on GitHub (with Remove), one whose last post failed (the quiet "Not posted" note,
       // beside its Post), and one that went out with a submitted review. The rail's foot carries
-      // Post all (1) and Open on GitHub. `-head-moved` adds the one
+      // Post to GitHub… with its ready count. `-head-moved` adds the one
       // question posting asks: the pull request moved past the reviewed commit.
       const files = parsePatch(MULTI_STATUS_PATCH, `preview:${state}`);
       const reviewedHead = "2".repeat(40);

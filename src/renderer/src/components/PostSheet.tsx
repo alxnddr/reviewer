@@ -252,7 +252,8 @@ export function PostingStatus({
 
 /** The overview's way in: "Review and post…", drawn only while at least one comment is ready
  * and the window can post — the overview has the pull request in view, and this is the moment
- * to send the review's comments to it. Null otherwise. */
+ * to send the review's comments to it. Null otherwise. Exported for the overview's pull request
+ * block to mount; nothing draws it yet, so the rail's foot is the one way in today. */
 export function ReviewAndPostButton(): ReactElement | null {
   const view = usePostingView();
   const open = usePostSheetStore((state) => state.open);

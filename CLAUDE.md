@@ -377,8 +377,22 @@ Other renderer-wide rules:
   teaches it). `components/CommentPostable.tsx` draws it beside `CommentBody`, never inside it, and
   the app never offers to write one — no "write postable" action, nothing seeded from `body` — only
   to refine an existing one, where saving it empty removes it. Every way it leaves the app (Copy,
-  Copy & open on GitHub, main's poster) goes through the one function `shared/postable-comment.ts`,
-  so what is copied and what is posted cannot differ.
+  Copy & open on GitHub, main's poster) and the Post to GitHub sheet's rows go through the one
+  function `shared/postable-comment.ts`, so what is read, copied and posted cannot differ. A card
+  offers Copy and Copy & open on GitHub only while it offers no Post (`byHandOffered`), so a
+  connected reader sees one way out, not three.
+- **Posting is one sheet, and the reader's mark is its one selection.** `components/PostSheet.tsx`
+  (Post to GitHub…, opened from the rail's foot; `ReviewAndPostButton` is the overview's door, not
+  yet mounted there) lists every
+  comment with text for the author, grouped Ready, Held back, On GitHub, Can't post, all decided
+  by `lib/github-posting.ts`'s `postSheet`; the button's batch is its Ready group
+  (`postAllBatch`), so the count shown and the comments sent cannot disagree. Hold back writes the
+  `skipped` mark and Include clears it, through the same `setCommentResolution` the card uses: no
+  checkbox, no second selection kept beside the marks (that header holds the argument). The sheet
+  offers drafts and their removal and never a submit, approve or request-changes control or a
+  review body; its footer's "Finish on GitHub" is a link to the Files tab. Its posts are the card's
+  store actions, so main's head-moved answer raises the one `HeadMovedDialog`, over the sheet.
+  Whether it is open is per window (`stores/post-sheet.ts`), not per session, and not persisted.
 - **Keyboard.** `lib/shortcuts.ts` is the vocabulary — the sheet, the tooltips and the recents
   footer all derive from it, and advertising an unregistered key is a type error. It is deliberately
   *not* a dispatch table: handlers stay in the short switch beside the state they act on, guarded by
@@ -703,8 +717,9 @@ first impression.
   token, then none. Reviewer never runs the reader's agent either; it prepares a worktree and
   copies a prompt.
 - **No prompt before posting, Touch ID or otherwise.** Posting is a click in the window — Post on
-  a card, or Post all, which skips comments marked skipped or disagree — and it only ever makes
-  pending drafts the reader submits on GitHub. `rvw` cannot post, and a run that another program
+  a card or on a row of the Post to GitHub sheet, or the sheet's Post N, which sends its Ready
+  group, every comment not marked skipped or disagree, after the reader has read each one — and it
+  only ever makes pending drafts the reader submits on GitHub. `rvw` cannot post, and a run that another program
   could drive is refused by `exposure.ts`. A Touch ID check was built and removed: it guarded a
   click the reader had just made, and turning it off needed Touch ID too, which cost a settings
   refusal and two failure states for no protection drafts lacked.
