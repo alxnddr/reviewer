@@ -51,8 +51,8 @@ describe("connectionLine", () => {
     });
     const stopped = {
       sentence:
-        "gh's sign-in to github.com has stopped working. Run gh auth refresh in Terminal, then check again.",
-      actions: [{ kind: "copyCommand", command: "gh auth refresh" }, { kind: "checkAgain" }],
+        "gh's sign-in to github.com has stopped working. Run gh auth login in Terminal, then check again.",
+      actions: [{ kind: "copyCommand", command: "gh auth login" }, { kind: "checkAgain" }],
     };
     expect(signedOut("error")).toEqual(stopped);
     expect(signedOut("refreshExpired")).toEqual(stopped);

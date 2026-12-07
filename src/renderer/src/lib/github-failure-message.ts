@@ -1,6 +1,7 @@
 import { assertNever } from "../../../shared/assert";
 import type { GitHubFailure, GitHubInboxFailure } from "../../../shared/github-ipc";
 import type { GitHubPostFailure, GitHubTokenRefusal } from "../../../shared/github-posting";
+import { GH_REFRESH, GH_SIGN_IN } from "./gh-commands";
 import type { GitHubReader } from "./github-connection";
 
 // The sentences for what GitHub's API answered instead of a value, composed here from the codes
@@ -25,10 +26,11 @@ import type { GitHubReader } from "./github-connection";
 // **Said for whoever asked.** Every function that can name a credential takes the `GitHubReader`
 // the call was made as (`lib/github-connection.ts`'s `readerFor`, which mirrors main's order), so
 // a 401 or a 403 through the reader's `gh` is not described as a token problem with a token's
-// fix. Through `gh` the sentence names gh's sign-in and the command that renews it — `gh auth
-// login` for a sign-in GitHub no longer accepts, `gh auth refresh` for a refusal, which is also
-// how an organization's single sign-on gets authorized — and says SSO may be why without claiming
-// it is. Through a pasted token, or nobody, the words are the token's, as they were. The command
+// fix. Through `gh` the sentence names gh's sign-in and the command that renews it, from
+// `lib/gh-commands.ts` — `GH_SIGN_IN` for a sign-in GitHub no longer accepts, the same command
+// Settings ▸ GitHub then gives for the state main finds gh in, and `GH_REFRESH` for a refusal,
+// which is also how an organization's single sign-on gets authorized — and says SSO may be why
+// without claiming it is. Through a pasted token, or nobody, the words are the token's, as they were. The command
 // is one the reader types; the app never runs it.
 //
 // **Nothing here says a pull request does not exist.** An unauthenticated call sees a private
@@ -85,11 +87,11 @@ export function githubFailureMessage(failure: GitHubFailure, reader: GitHubReade
       return "GitHub showed Reviewer nothing at that address — it may be private, renamed or deleted.";
     case "unauthorized":
       return reader.kind === "gh"
-        ? `GitHub did not accept gh's sign-in. Run gh auth login in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`
+        ? `GitHub did not accept gh's sign-in. Run ${GH_SIGN_IN} in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`
         : "GitHub refused the request as unauthorized.";
     case "forbidden":
       return reader.kind === "gh"
-        ? `GitHub refused the request made through gh. Run gh auth refresh in Terminal. ${GH_SSO_SENTENCE}`
+        ? `GitHub refused the request made through gh. Run ${GH_REFRESH} in Terminal. ${GH_SSO_SENTENCE}`
         : "GitHub refused the request.";
     case "unprocessable":
       return "GitHub could not run that request as asked.";
@@ -119,11 +121,11 @@ export function githubUncheckedReason(failure: GitHubFailure, reader: GitHubRead
       return "GitHub did not show it to Reviewer — it may be private, renamed or deleted";
     case "unauthorized":
       return reader.kind === "gh"
-        ? "GitHub did not accept gh's sign-in; gh auth login in Terminal signs it in again"
+        ? `GitHub did not accept gh's sign-in; ${GH_SIGN_IN} in Terminal signs it in again`
         : "GitHub refused the request";
     case "forbidden":
       return reader.kind === "gh"
-        ? "GitHub refused the request made through gh; gh auth refresh in Terminal renews its sign-in, and an organization may require it authorized for single sign-on"
+        ? `GitHub refused the request made through gh; ${GH_REFRESH} in Terminal renews its sign-in, and an organization may require it authorized for single sign-on`
         : "GitHub refused the request";
     case "unprocessable":
     case "badResponse":
@@ -195,11 +197,11 @@ export function githubPostFailureMessage(failure: GitHubPostFailure, reader: Git
       return `Your GitHub token has expired. Make a new one and paste it in ${GITHUB_SETTINGS_PLACE}.`;
     case "unauthorized":
       return reader.kind === "gh"
-        ? `GitHub did not accept gh's sign-in; it may have been revoked or expired. Run gh auth login in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`
+        ? `GitHub did not accept gh's sign-in; it may have been revoked or expired. Run ${GH_SIGN_IN} in Terminal, then Check again in ${GITHUB_SETTINGS_PLACE}.`
         : `GitHub did not accept your token — it may have been revoked or expired. Paste a new one in ${GITHUB_SETTINGS_PLACE}.`;
     case "forbidden":
       return reader.kind === "gh"
-        ? `GitHub refused the request made through gh. Run gh auth refresh in Terminal, then post again. ${GH_SSO_SENTENCE}`
+        ? `GitHub refused the request made through gh. Run ${GH_REFRESH} in Terminal, then post again. ${GH_SSO_SENTENCE}`
         : "GitHub refused. Your token may not cover this repository with Pull requests: Read and write, or the organization has not approved it yet. For a public repository of an organization you don't belong to, use a classic token with only public_repo.";
     case "notFound":
       return reader.kind === "gh"

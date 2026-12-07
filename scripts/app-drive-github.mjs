@@ -1027,7 +1027,7 @@ const REFUSED_POST =
 const NO_WAY_TO_POST =
   "To post these as drafts on the pull request, connect gh or add a token in Settings ▸ GitHub.";
 const STOPPED_WORKING =
-  "gh's sign-in to github.com has stopped working. Run gh auth refresh in Terminal, then check again.";
+  "gh's sign-in to github.com has stopped working. Run gh auth login in Terminal, then check again.";
 const CONNECTED = `Connected through gh as ${STAND_IN_LOGIN}.`;
 
 /** How many elements draw exactly `text` — the innermost, as `postedMarks` reads a mark. */

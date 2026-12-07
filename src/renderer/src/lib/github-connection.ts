@@ -4,6 +4,7 @@ import type {
   GitHubTokenStatus,
 } from "../../../shared/github-posting";
 import type { PullRequest } from "../../../shared/pull-request";
+import { ghCommandFor } from "./gh-commands";
 import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
 import { canPost, tokenCovers } from "./github-posting";
 
@@ -16,10 +17,12 @@ import { canPost, tokenCovers } from "./github-posting";
 // **One sentence, then what to do.** Each state says what Reviewer can see now and the one thing
 // that changes it. A state whose way out is outside the app — install `gh`, sign it in, update it
 // — also offers a quiet Check again after its primary action, so the reader who did it gets
-// Reviewer to notice with one click instead of a relaunch: main keeps what it found until asked. The only command the window ever shows is one the reader types themselves —
-// Reviewer never runs `gh auth login` for them: that flow opens a browser and asks for scopes the
-// reader should choose with their eyes open. No sentence names a token prefix, a scope, a path or
-// a version: the reader acts on none of them here.
+// Reviewer to notice with one click instead of a relaunch: main keeps what it found until asked.
+// Which command a state asks for is `lib/gh-commands.ts`'s, the one place that decides it, so this
+// line and a refused post's sentence name the same one. The only command the window ever shows is
+// one the reader types themselves — Reviewer never runs `gh auth login` for them: that flow opens
+// a browser and asks for scopes the reader should choose with their eyes open. No sentence names a
+// token prefix, a scope, a path or a version: the reader acts on none of them here.
 //
 // **The order main asks in** (`main/github/connection.ts`'s `authFor`): a token pasted for the
 // pull request's owner, then the reader's `gh`, then a classic token, then nobody. `readerFor`
@@ -63,30 +66,44 @@ function tokensSentence(tokens: readonly GitHubTokenStatus[]): string {
 
 const CHECK_AGAIN: ConnectionAction = { kind: "checkAgain" };
 
-/** The line for a `gh` that is installed and not signed in to github.com, by why. */
-function signedOutLine(
-  why: Extract<GitHubStatus["gh"], { kind: "signedOut" }>["why"],
-): ConnectionLine {
-  switch (why) {
-    case "none":
-      return {
-        sentence:
-          "gh is installed but not signed in to github.com. Run gh auth login in Terminal, then check again.",
-        actions: [{ kind: "copyCommand", command: "gh auth login" }, CHECK_AGAIN],
+/** A line for a state whose way out is `command` typed in Terminal (`lib/gh-commands.ts`), or
+ * asking again when no command changes it. */
+function commandLine(said: string, command: string | null): ConnectionLine {
+  return command === null
+    ? { sentence: said, actions: [CHECK_AGAIN] }
+    : {
+        sentence: `${said} Run ${command} in Terminal, then check again.`,
+        actions: [{ kind: "copyCommand", command }, CHECK_AGAIN],
       };
+}
+
+/** The line for a `gh` that is installed and not signed in to github.com, by why. */
+function signedOutLine(gh: Extract<GitHubStatus["gh"], { kind: "signedOut" }>): ConnectionLine {
+  const command = ghCommandFor(gh);
+  switch (gh.why) {
+    case "none":
+      return commandLine("gh is installed but not signed in to github.com.", command);
     case "error":
     case "refreshExpired":
-      return {
-        sentence:
-          "gh's sign-in to github.com has stopped working. Run gh auth refresh in Terminal, then check again.",
-        actions: [{ kind: "copyCommand", command: "gh auth refresh" }, CHECK_AGAIN],
-      };
+      return commandLine("gh's sign-in to github.com has stopped working.", command);
     case "timeout":
-      return {
-        sentence: "gh didn't answer in time when Reviewer asked whether it is signed in.",
-        actions: [CHECK_AGAIN],
-      };
+      return commandLine(
+        "gh didn't answer in time when Reviewer asked whether it is signed in.",
+        command,
+      );
   }
+}
+
+/** The line for a `gh` older than Reviewer needs. Its command is one way to update it among
+ * several, so the sentence says "for example". */
+function tooOldLine(command: string | null): ConnectionLine {
+  const said = "This gh is too old for Reviewer.";
+  return command === null
+    ? commandLine(`${said} Update it, then check again.`, null)
+    : {
+        sentence: `${said} Update it, for example with ${command}, then check again.`,
+        actions: [{ kind: "copyCommand", command }, CHECK_AGAIN],
+      };
 }
 
 /** Settings ▸ GitHub's line for `status`. A run main refuses posting for says that first and
@@ -113,13 +130,9 @@ export function connectionLine(status: GitHubStatus): ConnectionLine {
       return { sentence: `Connected through gh as ${gh.login}.${used}`, actions: [CHECK_AGAIN] };
     }
     case "signedOut":
-      return signedOutLine(gh.why);
+      return signedOutLine(gh);
     case "tooOld":
-      return {
-        sentence:
-          "This gh is too old for Reviewer. Update it, for example with brew upgrade gh, then check again.",
-        actions: [{ kind: "copyCommand", command: "brew upgrade gh" }, CHECK_AGAIN],
-      };
+      return tooOldLine(ghCommandFor(gh));
     case "off":
       return {
         sentence: `Not using gh. ${
