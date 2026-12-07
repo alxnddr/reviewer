@@ -29,12 +29,13 @@ const MACOS_OPEN = "/usr/bin/open";
  * build, or the launcher binary itself being unavailable. */
 export type LaunchResult = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
-/** The OS command that asks the installed Reviewer to open `absolutePath`, or `null` on a
- * platform Reviewer does not ship for. Pure, so the platform routing and the exact argument
- * vector are tested without an installed app and without spawning. */
-export type LaunchCommand = { readonly file: string; readonly args: readonly string[] };
-
-/** Reviewer ships for macOS today (`electron-builder.yml` builds only `mac`), so darwin is
+/** The arguments `/usr/bin/open` gets to ask the installed Reviewer to open `absolutePath`, or
+ * `null` on a platform Reviewer does not ship for. Pure, so the platform routing and the exact
+ * argument vector are tested without an installed app and without spawning. The binary itself is
+ * not part of the answer: `launchReviewer` names `MACOS_OPEN` at its one spawn, because
+ * `cli/no-github-credentials.test.ts` holds every command `rvw` can spawn to a literal it reads.
+ *
+ * Reviewer ships for macOS today (`electron-builder.yml` builds only `mac`), so darwin is
  * the one platform with an app to launch; every other platform returns `null` and the
  * caller reports how to open the file by hand. On darwin:
  *
@@ -54,17 +55,14 @@ export type LaunchCommand = { readonly file: string; readonly args: readonly str
  * token for the reason `REVIEW_REPO_SWITCH` gives — naming where the artifact's repository is
  * checked out on this machine. The launcher only carries it; the app validates it exactly like the
  * path the artifact names. */
-export function launchCommandFor(
+export function openArgsFor(
   platform: NodeJS.Platform,
   absolutePath: string,
   repo: string | null = null,
-): LaunchCommand | null {
+): readonly string[] | null {
   if (platform === "darwin") {
     const repoArgs = repo === null ? [] : [`${REVIEW_REPO_SWITCH}=${repo}`];
-    return {
-      file: MACOS_OPEN,
-      args: ["-n", "-b", APP_BUNDLE_ID, "--args", absolutePath, ...repoArgs],
-    };
+    return ["-n", "-b", APP_BUNDLE_ID, "--args", absolutePath, ...repoArgs];
   }
   return null;
 }
@@ -80,8 +78,8 @@ export function launchReviewer(
   absolutePath: string,
   repo: string | null = null,
 ): LaunchResult {
-  const command = launchCommandFor(platform, absolutePath, repo);
-  if (command === null) {
+  const args = openArgsFor(platform, absolutePath, repo);
+  if (args === null) {
     return {
       ok: false,
       message: `rvw open launches the macOS ${APP_PRODUCT_NAME} app; on ${platform} open ${absolutePath} from ${APP_PRODUCT_NAME}'s File → Open, or drag it onto the window`,
@@ -90,7 +88,7 @@ export function launchReviewer(
 
   let result;
   try {
-    result = spawnSync(command.file, [...command.args], { encoding: "utf8" });
+    result = spawnSync(MACOS_OPEN, [...args], { encoding: "utf8" });
   } catch (error) {
     return { ok: false, message: `could not launch ${APP_PRODUCT_NAME}: ${errorMessage(error)}` };
   }

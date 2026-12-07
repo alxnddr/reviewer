@@ -188,11 +188,17 @@ fixed binary (`git/runner.ts`, `cli-install.ts`, `shared/node/ssh-host.ts`, `gh/
 variable (`GH_TOKEN`, `GITHUB_TOKEN` and the two Enterprise ones), or a `gh api` flag that has gh
 build a body or a request of its own (`--field`, `--raw-field`, `--paginate`, `--slurp`, `--jq`,
 `--template`, `--cache`, `--preview`). That holds what the app's source can ask, not what `gh`
-does with a request. `cli/no-github-credentials.test.ts` holds the other side: nothing under
-`cli/`, nor anything in the shipped `dist/rvw.js`, names `api.github.com` or reads `GITHUB_TOKEN` /
-`GH_TOKEN` (and the bundle names no `gh auth token` or `hosts.yml`), so nothing an agent can make
-`rvw` do talks to GitHub. Never add a fourth mutation, or a fifth `GhCall` kind, without reading
-that test's header.
+does with a request. `cli/no-github-credentials.test.ts` holds the other side, so nothing an agent
+can make `rvw` do talks to GitHub: nothing under `cli/`, nor anything in the shipped `dist/rvw.js`,
+names `api.github.com` or reads `GITHUB_TOKEN` / `GH_TOKEN`; every process `rvw` can start is
+named, read off the TypeScript AST of every module in its import graph from `cli/index.ts`, and is
+`git`, `/usr/bin/ssh` or `/usr/bin/open` (a literal program, an argv, no shell, no `exec`, no
+options it cannot read); and the bundle names no `gh auth token`, `hosts.yml`, `"gh"` or path
+ending `/gh`, `gh <subcommand>` command line, `graphql`, or module under `src/main/`, and mentions
+`child_process` no more often than the graph imports it. What it does not hold is the arguments:
+`git` and ssh can be told to run another program, which only a `gh` the bundle names would give
+away. Never add a fourth mutation, or a fifth `GhCall` kind, without reading `never-submit.test.ts`'s
+header, nor a spawn to `rvw` without reading this one's.
 
 ## The renderer
 
@@ -489,7 +495,8 @@ there is no jsdom or testing-library. That is a deliberate constraint, and the a
   source**: `dom-ids.test.ts`, `DiffView.test.ts`, `index.css.test.ts`, `themes.test.ts`,
   `main/github/never-submit.test.ts` (on the TypeScript AST, the `gh` command lines included),
   `cli/no-github-credentials.test.ts`
-  (on `cli/` and on the built `dist/rvw.js`). Each of those files opens with why it exists in that
+  (on `cli/`, on the AST of every module `rvw` imports, and on the built `dist/rvw.js`). Each of
+  those files opens with why it exists in that
   form.
 - Genuinely DOM-only code (`shortcut-guard.ts`, `focus-regions.ts`'s `visibleRegions`) is left
   untested rather than tested against a stub, and says so.
