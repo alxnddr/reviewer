@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { refetchFailureMessage } from "@/lib/pull-request-failure-message";
-import { reReviewPrompt, type PullRequestMoved } from "@/lib/pull-request-moved";
+import { fetchWaitsFor, reReviewPrompt, type PullRequestMoved } from "@/lib/pull-request-moved";
 import { shortSha } from "@/lib/refs";
+import { cn } from "@/lib/utils";
 import { refetchKey, usePullRequestStore } from "@/stores/pull-request";
 import { useReviewStore } from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
@@ -48,7 +49,9 @@ export function PullRequestMovedLine({
   const refetch = usePullRequestStore((state) =>
     state.refetch?.about === about ? state.refetch : null,
   );
-  const dialogBusy = usePullRequestStore((state) => state.busy !== null);
+  const waitsFor = usePullRequestStore((state) =>
+    fetchWaitsFor(state.refetch, about, state.busy !== null),
+  );
   const fetchNewCommits = usePullRequestStore((state) => state.fetchNewCommits);
   const refreshPullRequestHeads = useReviewStore((state) => state.refreshPullRequestHeads);
   const template = useSettingsStore((state) => state.resolved.pullRequestReReviewPrompt);
@@ -91,16 +94,31 @@ export function PullRequestMovedLine({
         </span>
         {moved.fetch !== null && (
           <TooltipHint
-            content="Fetches the pull request into its worktree, and moves the worktree to the new commits if it holds no work of yours."
+            content={
+              waitsFor ??
+              "Fetches the pull request into its worktree, and moves the worktree to the new commits if it holds no work of yours."
+            }
             side="bottom"
             align="start"
           >
             <Button
               variant="ghost"
               size="xs"
-              className="h-5 px-1 text-xs text-foreground"
-              disabled={fetching || dialogBusy}
-              onClick={() => fetch(moved.fetch)}
+              // `aria-disabled` while it waits, not `disabled`: a disabled button takes no pointer
+              // events, and the tooltip that says what it waits for would never open
+              // (`OpenInEditorButton` has the same reason).
+              className={cn(
+                "h-5 px-1 text-xs text-foreground",
+                waitsFor !== null &&
+                  "cursor-default opacity-50 hover:bg-transparent hover:text-foreground",
+              )}
+              disabled={fetching}
+              aria-disabled={waitsFor !== null}
+              onClick={() => {
+                if (waitsFor === null) {
+                  fetch(moved.fetch);
+                }
+              }}
             >
               {fetching ? <LoaderCircle className="animate-spin" /> : <Download />}
               {fetching ? "Fetching…" : "Fetch new commits"}

@@ -3,6 +3,7 @@ import type { GitHubComparison, GitHubPullRequestInfo } from "../../../shared/gi
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import { PullRequestBase, type PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import type { Loadable } from "../stores/pull-request-facts";
+import type { RefetchState } from "../stores/pull-request";
 import { countLabel } from "../../../shared/plural";
 import { expandPrompt } from "./pull-request-prompt";
 import { shortSha } from "./refs";
@@ -137,6 +138,21 @@ function movedWords(
       // Two shas GitHub calls the same commit: nothing moved that a reader could act on.
       return null;
   }
+}
+
+/** Why Fetch new commits is offered but cannot run now, as its tooltip says it, or null when it
+ * can: one fetch runs at a time, for any pull request, and none while Review Pull Request… runs
+ * an operation of its own. `about` is this line's pull request (`refetchKey`); its own fetch
+ * running is the button's spinner, not a reason. */
+export function fetchWaitsFor(
+  refetch: RefetchState,
+  about: string,
+  dialogBusy: boolean,
+): string | null {
+  if (refetch?.phase === "fetching" && refetch.about !== about) {
+    return "Waits for the fetch of another pull request to finish.";
+  }
+  return dialogBusy ? "Waits for Review Pull Request… to finish what it is doing." : null;
 }
 
 /** The worktree Review Pull Request… made for `pr` that the session reads — the same directory,

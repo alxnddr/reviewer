@@ -87,11 +87,16 @@ export type InboxState =
   | { phase: "loaded"; who: InboxWho; rows: GitHubInbox; fetchedAt: number }
   | { phase: "failed"; who: InboxWho; rows: GitHubInbox | null; failure: GitHubInboxFailure };
 
-/** Why the overview's Fetch new commits did not fetch: the flow's own failure, or no checkout
- * main remembers for the pull request — the fetch never shows a picker from the overview, since
- * the worktree being read was made from a checkout main kept, and one it lost is the dialog's
- * to find again. */
-export type RefetchFailure = { code: "flow"; failure: PullRequestFailure } | { code: "noCheckout" };
+/** Why the overview's Fetch new commits did not fetch: the flow's own failure, no checkout main
+ * remembers for the pull request — the fetch never shows a picker from the overview, since the
+ * worktree being read was made from a checkout main kept, and one it lost is the dialog's to find
+ * again — or `unexpected`, an IPC call that rejected instead of answering (main threw past its
+ * guard, or its answer did not parse), so the line settles rather than saying "Fetching…" for the
+ * rest of the launch and refusing every later fetch. */
+export type RefetchFailure =
+  | { code: "flow"; failure: PullRequestFailure }
+  | { code: "noCheckout" }
+  | { code: "unexpected" };
 
 /** The overview's Fetch new commits, for the pull request it names (`refetchKey`): running, or
  * what stopped it. Null when nothing ran, or the last one fetched. */
@@ -138,7 +143,10 @@ type PullRequestState = {
   /** Fetch a pull request's new commits into the worktree the flow made for it — the overview's
    * "the pull request moved" line. The same two steps as the dialog's, locate then prepare, under
    * all of the flow's rules: the worktree moves to the new head only if it holds no work. Answers
-   * whether the fetch ran to the end. Never while the dialog runs an operation of its own. */
+   * whether the fetch ran to the end. Never while the dialog runs an operation of its own, and
+   * one at a time: the line disables Fetch with the reason while another runs
+   * (`lib/pull-request-moved.ts`'s `fetchWaitsFor`) rather than queueing a second, because a
+   * queued fetch would run on a worktree the reader may have changed in the meantime, unasked. */
   fetchNewCommits: (pr: PullRequest, base: PullRequestBase) => Promise<boolean>;
   worktrees: { phase: "idle" | "loading" | "loaded"; rows: PullRequestWorktree[] };
   /** The worktree a Remove is running on, so its row alone shows it. */
@@ -414,27 +422,32 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
         return false;
       };
       set({ refetch: { phase: "fetching", about } });
-      const located = await bridge.locatePullRequestCheckout({ pullRequest: pr });
-      if (!located.ok) {
-        return fail({ code: "flow", failure: located.failure });
+      try {
+        const located = await bridge.locatePullRequestCheckout({ pullRequest: pr });
+        if (!located.ok) {
+          return fail({ code: "flow", failure: located.failure });
+        }
+        if (located.value.kind !== "found") {
+          return fail({ code: "noCheckout" });
+        }
+        const { checkout } = located.value;
+        const response = await bridge.preparePullRequest({
+          pullRequest: pr,
+          checkout: { repoPath: checkout.repo.path, remote: checkout.remote },
+          base,
+        });
+        // The list is what says the worktree now stands on the new head, and a failure after the
+        // fetch (a worktree holding work, left alone) still moved what its row shows.
+        await get().refreshWorktrees();
+        if (!response.ok) {
+          return fail({ code: "flow", failure: response.failure });
+        }
+        set({ refetch: null });
+        return true;
+      } catch (error) {
+        console.error("Fetching the pull request's new commits failed unexpectedly:", error);
+        return fail({ code: "unexpected" });
       }
-      if (located.value.kind !== "found") {
-        return fail({ code: "noCheckout" });
-      }
-      const { checkout } = located.value;
-      const response = await bridge.preparePullRequest({
-        pullRequest: pr,
-        checkout: { repoPath: checkout.repo.path, remote: checkout.remote },
-        base,
-      });
-      // The list is what says the worktree now stands on the new head, and a failure after the
-      // fetch (a worktree holding work, left alone) still moved what its row shows.
-      await get().refreshWorktrees();
-      if (!response.ok) {
-        return fail({ code: "flow", failure: response.failure });
-      }
-      set({ refetch: null });
-      return true;
     },
 
     refreshWorktrees: async () => {

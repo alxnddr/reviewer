@@ -6,6 +6,7 @@ import { SETTINGS_DEFAULTS } from "../../../shared/settings";
 import { pullRequestInfo } from "../stores/__fixtures__/github";
 import type { Loadable } from "../stores/pull-request-facts";
 import {
+  fetchWaitsFor,
   pullRequestMoved,
   reReviewPrompt,
   sessionWorktree,
@@ -239,5 +240,35 @@ describe("reReviewPrompt", () => {
     expect(reReviewPrompt("{base} {head}", PR, worktree(), "main", REVIEWED, HEAD)).toBe(
       `main ${HEAD}`,
     );
+  });
+});
+
+describe("fetchWaitsFor", () => {
+  const ABOUT = "https://github.com/acme/widget/pull/42";
+
+  it("says Fetch waits while another pull request's fetch runs, or the dialog is busy", () => {
+    const other = { phase: "fetching", about: "https://github.com/acme/widget/pull/7" } as const;
+    expect(fetchWaitsFor(other, ABOUT, false)).toBe(
+      "Waits for the fetch of another pull request to finish.",
+    );
+    expect(fetchWaitsFor(null, ABOUT, true)).toBe(
+      "Waits for Review Pull Request… to finish what it is doing.",
+    );
+  });
+
+  it("has no reason for its own fetch running, a failed one, or nothing running", () => {
+    expect(fetchWaitsFor({ phase: "fetching", about: ABOUT }, ABOUT, false)).toBeNull();
+    expect(
+      fetchWaitsFor(
+        {
+          phase: "failed",
+          about: "https://github.com/acme/widget/pull/7",
+          failure: { code: "noCheckout" },
+        },
+        ABOUT,
+        false,
+      ),
+    ).toBeNull();
+    expect(fetchWaitsFor(null, ABOUT, false)).toBeNull();
   });
 });

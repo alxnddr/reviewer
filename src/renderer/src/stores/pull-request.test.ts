@@ -389,6 +389,26 @@ describe("the overview's Fetch new commits", () => {
     expect(bridge.pickPullRequestCheckout).not.toHaveBeenCalled();
   });
 
+  it("settles as unexpected when an IPC call rejects, so the next fetch can run", async () => {
+    stubBridge({
+      locatePullRequestCheckout: vi.fn().mockRejectedValue(new Error("answer did not parse")),
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toBe(false);
+    expect(usePullRequestStore.getState().refetch).toEqual({
+      phase: "failed",
+      about: refetchKey(PR),
+      failure: { code: "unexpected" },
+    });
+
+    const bridge = stubBridge({
+      locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND),
+      preparePullRequest: vi.fn().mockResolvedValue(PREPARED),
+    });
+    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toBe(true);
+    expect(bridge.preparePullRequest).toHaveBeenCalledTimes(1);
+  });
+
   it("stands down while the dialog runs an operation of its own", async () => {
     const bridge = stubBridge({ locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND) });
     usePullRequestStore.setState({ busy: "preparing" });

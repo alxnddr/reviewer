@@ -98,6 +98,8 @@ export function refetchFailureMessage(failure: RefetchFailure): string {
       return pullRequestFailureMessage(failure.failure);
     case "noCheckout":
       return "Reviewer no longer knows which checkout this pull request was fetched into. Fetch it again from File ▸ Review Pull Request….";
+    case "unexpected":
+      return "Fetching failed unexpectedly. Try again; if it keeps failing, quit and reopen Reviewer.";
     default:
       return assertNever(failure);
   }
