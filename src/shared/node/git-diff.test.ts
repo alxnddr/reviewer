@@ -4,9 +4,10 @@ import {
   DIFF_CONFIG,
   GIT_ENV_PINS,
   GIT_ENV_STRIP,
-  committedDiffArgs,
+  committedDiff,
+  gitArgv,
   hardenedGitEnv,
-  rangeDiffArgs,
+  rangeDiff,
   rangeSpec,
 } from "./git-diff";
 
@@ -23,10 +24,11 @@ describe("rangeSpec", () => {
   });
 });
 
-describe("committedDiffArgs", () => {
+describe("committedDiff", () => {
   it("wraps the revs in the pinned config and flags, terminated by `--`", () => {
-    expect(committedDiffArgs(["main...feature"])).toEqual([
+    expect(gitArgv(committedDiff(["main...feature"]))).toEqual([
       ...DIFF_CONFIG,
+      "diff",
       ...DIFF_ARGS,
       "main...feature",
       "--",
@@ -34,15 +36,31 @@ describe("committedDiffArgs", () => {
   });
 
   it("ends with `--` so a rev that looks like a path can never be read as one", () => {
-    expect(committedDiffArgs(["main...feature"]).at(-1)).toBe("--");
+    expect(gitArgv(committedDiff(["main...feature"])).at(-1)).toBe("--");
+  });
+
+  it("is the exact command line the two runners spawned before the subcommand was split out", () => {
+    expect(gitArgv(committedDiff(["a...b"]))).toEqual([
+      "-c",
+      "core.quotepath=false",
+      "-c",
+      "diff.noprefix=false",
+      "-c",
+      "diff.mnemonicPrefix=false",
+      "diff",
+      "--no-color",
+      "--no-ext-diff",
+      "--find-renames",
+      "--patch",
+      "a...b",
+      "--",
+    ]);
   });
 });
 
-describe("rangeDiffArgs", () => {
-  it("is the committed-diff vector over the three-dot range — one builder, both runners", () => {
-    expect(rangeDiffArgs("main", "feature")).toEqual(
-      committedDiffArgs([rangeSpec("main", "feature")]),
-    );
+describe("rangeDiff", () => {
+  it("is the committed diff over the three-dot range — one builder, both runners", () => {
+    expect(rangeDiff("main", "feature")).toEqual(committedDiff([rangeSpec("main", "feature")]));
   });
 });
 

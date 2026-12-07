@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { DIFF_CONFIG, gitArgv, type GitInvocation } from "../../shared/node/git-diff";
 import { createProcessRunner } from "./process-runner";
 
 // Spawn wrapper for the system git binary: argument arrays only (never a shell),
@@ -7,16 +9,21 @@ import { createProcessRunner } from "./process-runner";
 // signalling a detached child's whole group — is `process-group.ts`'s, shared with
 // the reader's `gh` (`github/gh/gh.ts`).
 //
-// **It runs git and nothing else.** The engine (`process-runner.ts`) takes the binary as an
-// argument so its tests can drive it with `/bin/sh` and `/bin/sleep`; this file is the only
-// product file allowed to import it (`never-submit.test.ts` holds that), and it passes `git`.
-// The runner's arguments are free, so a runner that could be pointed at another program — as
-// `createGitRunner({ gitBinary })` once could — would run that program with any flags at all,
-// the reader's `gh` among them.
+// **It runs git and nothing else, and only the git commands named here.** The engine
+// (`process-runner.ts`) has no program at all: it is handed a launcher, and this file's is the
+// one `spawn` of `GIT_BINARY` in it, so no caller of the runner can name another program — its
+// tests hand the engine a launcher of their own (`/bin/sh`, `/bin/sleep`), which product code
+// could only build by importing `child_process`, and `never-submit.test.ts` holds every file that
+// does to the spawns it makes. A request names its subcommand from `GIT_SUBCOMMANDS` and its `-c`
+// options from the two presets below, by type and again here at runtime (a value typed `any` —
+// a `JSON.parse` — satisfies any type), because git's arguments are otherwise free: a runner
+// that could be asked for `credential fill` would print the reader's stored GitHub credential —
+// `gh`'s own token, after `gh auth setup-git` — and one that took any `-c` could be told to run
+// a program (`alias.x=!…`, `core.sshCommand`).
 
-export type GitRunRequest = {
+/** How one git run goes, whatever it asks git for. */
+export type GitRunOptions = {
   cwd: string;
-  args: readonly string[];
   /** Exit codes that still mean success — `git diff --no-index` exits 1 on differences. */
   okExitCodes?: readonly number[];
   maxOutputBytes?: number;
@@ -42,6 +49,50 @@ export type GitRunRequest = {
    * (a checkout: `addDetachedWorktree` in `ops.ts`). */
   signal?: AbortSignal;
 };
+
+/** The git subcommands main runs: the reads behind the picker, the log and the diff, and Review
+ * Pull Request…'s fetch, clone, refs and worktrees. A new one is a compile error at its call
+ * until it is added here, and a test failure until `never-submit.test.ts`'s copy names it with
+ * its reason. */
+export const GIT_SUBCOMMANDS = [
+  "branch",
+  "clone",
+  "config",
+  "diff",
+  "fetch",
+  "for-each-ref",
+  "hash-object",
+  "log",
+  "ls-files",
+  "merge-base",
+  "remote",
+  "rev-list",
+  "rev-parse",
+  "show",
+  "status",
+  "switch",
+  "symbolic-ref",
+  "update-ref",
+  "worktree",
+] as const;
+export type GitSubcommand = (typeof GIT_SUBCOMMANDS)[number];
+
+/** The `-c` pins every Review Pull Request… operation runs under — see the section header of
+ * `ops.ts`'s "Remotes, fetches and worktrees". */
+export const UNTRUSTED_TREE_CONFIG = [
+  "-c",
+  "core.hooksPath=/dev/null",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "submodule.recurse=false",
+] as const;
+
+/** The only `-c` sets a git run may carry: the diff's byte-stable wire format, and the untrusted
+ * tree's pins. */
+export type GitConfigPreset = typeof DIFF_CONFIG | typeof UNTRUSTED_TREE_CONFIG;
+
+export type GitRunRequest = GitRunOptions & GitInvocation<GitSubcommand, GitConfigPreset>;
 
 export type GitRunFailure =
   | { code: "gitMissing" }
@@ -75,6 +126,33 @@ export { DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_TIMEOUT_MS } from "./process-runner";
 /** The binary every git run spawns, found on the PATH of the environment it runs with. */
 const GIT_BINARY = "git";
 
+/** Whether a request is one main may hand git, checked on the value rather than its type. */
+function admitted(request: GitRunRequest): boolean {
+  const subcommands: readonly string[] = GIT_SUBCOMMANDS;
+  return (
+    subcommands.includes(request.subcommand) &&
+    (request.config === undefined ||
+      request.config === DIFF_CONFIG ||
+      request.config === UNTRUSTED_TREE_CONFIG)
+  );
+}
+
 export function createGitRunner(defaults: GitRunnerDefaults = {}): GitRunner {
-  return createProcessRunner(GIT_BINARY, defaults);
+  const engine = createProcessRunner(
+    (args, { cwd, env, detached }) =>
+      spawn(GIT_BINARY, [...args], { cwd, env, detached, stdio: ["ignore", "pipe", "pipe"] }),
+    defaults,
+  );
+  return {
+    run: (request) => {
+      if (!admitted(request)) {
+        // Unreachable through the types: like `assertNever`, a refusal here is a bug to see,
+        // not a failure to show the reader.
+        return Promise.reject(new Error(`git ${request.subcommand} is not a command main runs`));
+      }
+      return engine.run(request, gitArgv(request));
+    },
+    terminateAll: engine.terminateAll,
+    maxOutputBytes: engine.maxOutputBytes,
+  };
 }

@@ -21,10 +21,10 @@ import {
   type RepoPath,
   type ReviewRef,
 } from "../../shared/git";
-import type { GitRunFailure, GitRunner } from "./runner";
+import { UNTRUSTED_TREE_CONFIG, type GitRunFailure, type GitRunner } from "./runner";
 import { redactUrlCredentials } from "../../shared/pull-request";
 import { parseBranchList, parseCommitLog } from "./parse";
-import { DIFF_ARGS, DIFF_CONFIG, committedDiffArgs, rangeSpec } from "../../shared/node/git-diff";
+import { DIFF_ARGS, DIFF_CONFIG, committedDiff, rangeSpec } from "../../shared/node/git-diff";
 
 // Domain operations behind the git IPC channels. Every ref reaching this module has
 // already passed the zod boundary. The byte-stable diff wire-format
@@ -78,7 +78,11 @@ function mapRunFailure(runFailure: GitRunFailure, repoPath: string): GitFailure 
 }
 
 export async function validateRepo(runner: GitRunner, path: string): Promise<GitResult<RepoInfo>> {
-  const result = await runner.run({ cwd: path, args: ["rev-parse", "--show-toplevel"] });
+  const result = await runner.run({
+    cwd: path,
+    subcommand: "rev-parse",
+    args: ["--show-toplevel"],
+  });
   if (!result.ok) return failure(mapRunFailure(result.failure, path));
   const toplevel = result.stdout.trim();
   try {
@@ -104,7 +108,8 @@ export async function resolveRefs(
   for (const ref of new Set(refs)) {
     const result = await runner.run({
       cwd: repoPath,
-      args: ["rev-parse", "--quiet", "--verify", `${ref}^{commit}`],
+      subcommand: "rev-parse",
+      args: ["--quiet", "--verify", `${ref}^{commit}`],
       okExitCodes: [0, 1],
     });
     if (!result.ok) return failure(mapRunFailure(result.failure, repoPath));
@@ -121,7 +126,8 @@ export async function listBranches(
 ): Promise<GitResult<BranchList>> {
   const refsResult = await runner.run({
     cwd: repoPath,
-    args: ["for-each-ref", "refs/heads", "--format=%(refname:short)"],
+    subcommand: "for-each-ref",
+    args: ["refs/heads", "--format=%(refname:short)"],
   });
   if (!refsResult.ok) return failure(mapRunFailure(refsResult.failure, repoPath));
   let branches: BranchName[];
@@ -132,7 +138,11 @@ export async function listBranches(
     return failure({ code: "unexpected" });
   }
 
-  const currentResult = await runner.run({ cwd: repoPath, args: ["branch", "--show-current"] });
+  const currentResult = await runner.run({
+    cwd: repoPath,
+    subcommand: "branch",
+    args: ["--show-current"],
+  });
   if (!currentResult.ok) return failure(mapRunFailure(currentResult.failure, repoPath));
   const currentName = currentResult.stdout.trim();
   let currentBranch: BranchName | null;
@@ -163,7 +173,8 @@ async function detectDefaultBranch(
 ): Promise<BranchName | null> {
   const originHead = await runner.run({
     cwd: repoPath,
-    args: ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    subcommand: "symbolic-ref",
+    args: ["--quiet", "refs/remotes/origin/HEAD"],
   });
   if (originHead.ok) {
     const name = originHead.stdout.trim().replace(/^refs\/remotes\/origin\//u, "");
@@ -188,7 +199,11 @@ export async function getCommitLog(
   // checked-out branch precisely so that list keeps its working-tree row.
   let isDirty = false;
   if (range === null) {
-    const statusResult = await runner.run({ cwd: repoPath, args: ["status", "--porcelain", "-z"] });
+    const statusResult = await runner.run({
+      cwd: repoPath,
+      subcommand: "status",
+      args: ["--porcelain", "-z"],
+    });
     if (!statusResult.ok) return failure(mapRunFailure(statusResult.failure, repoPath));
     isDirty = statusResult.stdout.length > 0;
   }
@@ -196,17 +211,17 @@ export async function getCommitLog(
   // base/head already passed the ref deny-list; the two-dot `base..head` is one
   // argument, so no flag or rev-expression can smuggle past the spawn boundary — and a
   // lone `head` is the same guarded ref, so it cannot become a flag either.
-  const logArgs = ["log", "-z", `--max-count=${LOG_MAX_COUNT}`, LOG_FORMAT];
+  const logArgs = ["-z", `--max-count=${LOG_MAX_COUNT}`, LOG_FORMAT];
   if (range !== null) {
     // A base narrows the walk to what `head` adds over it; without one, `head`'s own
     // history is the list — a branch the reviewer wants to read rather than compare.
     logArgs.push(range.base === null ? range.head : `${range.base}..${range.head}`);
   }
-  // The same trailing separator every diff carries (`committedDiffArgs`): it tells git the
+  // The same trailing separator every diff carries (`committedDiff`): it tells git the
   // walk names revisions and nothing else, so a repo holding a file named like the branch
   // lists that branch's history instead of failing with "ambiguous argument".
   logArgs.push("--");
-  const logResult = await runner.run({ cwd: repoPath, args: logArgs });
+  const logResult = await runner.run({ cwd: repoPath, subcommand: "log", args: logArgs });
 
   let commits: LogEntry[];
   if (logResult.ok) {
@@ -265,7 +280,8 @@ export async function getDiff(
     case "uncommitted": {
       const headResult = await runner.run({
         cwd: repoPath,
-        args: ["rev-parse", "--quiet", "--verify", "HEAD"],
+        subcommand: "rev-parse",
+        args: ["--quiet", "--verify", "HEAD"],
         okExitCodes: [0, 1],
       });
       if (!headResult.ok) return failure(mapRunFailure(headResult.failure, repoPath));
@@ -323,7 +339,8 @@ export async function getFileContents(
   }
   const result = await runner.run({
     cwd: repoPath,
-    args: ["show", `${revForShowSource(source)}:${path}`],
+    subcommand: "show",
+    args: [`${revForShowSource(source)}:${path}`],
   });
   if (result.ok) return { ok: true, value: { kind: "present", text: result.stdout } };
   if (result.failure.code === "exited" && isPathAbsentAtRef(result.failure.stderr)) {
@@ -361,7 +378,8 @@ async function verifyAncestry(
 ): Promise<GitResult<void>> {
   const result = await runner.run({
     cwd: repoPath,
-    args: ["merge-base", "--is-ancestor", ancestor, descendant],
+    subcommand: "merge-base",
+    args: ["--is-ancestor", ancestor, descendant],
   });
   if (result.ok) return { ok: true, value: undefined };
   // Exit 1 is merge-base's defined "not an ancestor" answer, not an error.
@@ -380,7 +398,8 @@ async function resolveRangeBase(
 ): Promise<GitResult<string>> {
   const parentResult = await runner.run({
     cwd: repoPath,
-    args: ["rev-parse", "--quiet", "--verify", `${first}^`],
+    subcommand: "rev-parse",
+    args: ["--quiet", "--verify", `${first}^`],
     okExitCodes: [0, 1],
   });
   if (!parentResult.ok) return failure(mapRunFailure(parentResult.failure, repoPath));
@@ -391,7 +410,8 @@ async function resolveRangeBase(
   // the commit itself resolves before falling back to the empty tree.
   const commitResult = await runner.run({
     cwd: repoPath,
-    args: ["rev-parse", "--quiet", "--verify", `${first}^{commit}`],
+    subcommand: "rev-parse",
+    args: ["--quiet", "--verify", `${first}^{commit}`],
     okExitCodes: [0, 1],
   });
   if (!commitResult.ok) return failure(mapRunFailure(commitResult.failure, repoPath));
@@ -399,7 +419,8 @@ async function resolveRangeBase(
 
   const emptyTree = await runner.run({
     cwd: repoPath,
-    args: ["hash-object", "-t", "tree", "/dev/null"],
+    subcommand: "hash-object",
+    args: ["-t", "tree", "/dev/null"],
   });
   if (!emptyTree.ok) return failure(mapRunFailure(emptyTree.failure, repoPath));
   return { ok: true, value: emptyTree.stdout.trim() };
@@ -413,7 +434,7 @@ async function diffCommitted(
 ): Promise<GitResult<Patch>> {
   const result = await runner.run({
     cwd: repoPath,
-    args: committedDiffArgs(revs),
+    ...committedDiff(revs),
   });
   if (!result.ok) return failure(mapRunFailure(result.failure, repoPath));
   return { ok: true, value: { patch: result.stdout } };
@@ -432,7 +453,8 @@ async function diffWorkingTree(
 
   const untracked = await runner.run({
     cwd: repoPath,
-    args: ["ls-files", "--others", "--exclude-standard", "-z"],
+    subcommand: "ls-files",
+    args: ["--others", "--exclude-standard", "-z"],
   });
   if (!untracked.ok) return failure(mapRunFailure(untracked.failure, repoPath));
   const untrackedPaths = untracked.stdout.split("\0").filter((path) => path.length > 0);
@@ -444,7 +466,9 @@ async function diffWorkingTree(
     // file produces no output and is invisible in the patch — a known limit.
     const fileDiff = await runner.run({
       cwd: repoPath,
-      args: [...DIFF_CONFIG, ...DIFF_ARGS, "--no-index", "--", "/dev/null", path],
+      config: DIFF_CONFIG,
+      subcommand: "diff",
+      args: [...DIFF_ARGS, "--no-index", "--", "/dev/null", path],
       okExitCodes: [0, 1],
     });
     if (!fileDiff.ok) return failure(mapRunFailure(fileDiff.failure, repoPath));
@@ -502,17 +526,8 @@ async function diffWorkingTree(
 // fsmonitor (the picker's `status`) only meets a pull request's tree if the reader opens the
 // worktree as a plain repository — the same exposure their own agent's `git status` in that
 // worktree has, and not one the app can remove for it. `DIFF_CONFIG` is not touched: its bytes
-// are the patch's, shared with the CLI's capture.
-
-/** The `-c` pins every Review Pull Request… operation runs under — see the section header. */
-const UNTRUSTED_TREE_CONFIG = [
-  "-c",
-  "core.hooksPath=/dev/null",
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "submodule.recurse=false",
-] as const;
+// are the patch's, shared with the CLI's capture. The pins themselves are `runner.ts`'s, which
+// admits no other `-c` set.
 
 /** How long an operation that reaches a remote may take. Far past the runner's 30s default,
  * which is sized for local reads: the first fetch of a pull request on a large repository moves
@@ -629,12 +644,13 @@ export async function listRemotes(
 ): Promise<GitResult<GitRemote[]>> {
   const configured = await runner.run({
     cwd: repoPath,
-    args: ["config", "-z", "--get-regexp", String.raw`^remote\..+\.url$`],
+    subcommand: "config",
+    args: ["-z", "--get-regexp", String.raw`^remote\..+\.url$`],
     // 1 is `--get-regexp`'s "no such key": a checkout with no remotes, not a failure.
     okExitCodes: [0, 1],
   });
   if (!configured.ok) return failure(mapRunFailure(configured.failure, repoPath));
-  const effective = await runner.run({ cwd: repoPath, args: ["remote", "-v"] });
+  const effective = await runner.run({ cwd: repoPath, subcommand: "remote", args: ["-v"] });
   if (!effective.ok) return failure(mapRunFailure(effective.failure, repoPath));
 
   const urls = new Map<string, Set<string>>();
@@ -678,7 +694,8 @@ export async function remoteDefaultBranch(
 ): Promise<GitResult<BranchName | null>> {
   const result = await runner.run({
     cwd: repoPath,
-    args: ["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`],
+    subcommand: "symbolic-ref",
+    args: ["--quiet", `refs/remotes/${remote}/HEAD`],
     // `--quiet` makes "not a symbolic ref" exit 1 with nothing printed: git's answer, not a failure.
     okExitCodes: [0, 1],
   });
@@ -717,9 +734,9 @@ export async function fetchRefspecs(
 ): Promise<GitResult<void>> {
   const result = await runner.run({
     cwd: repoPath,
+    config: UNTRUSTED_TREE_CONFIG,
+    subcommand: "fetch",
     args: [
-      ...UNTRUSTED_TREE_CONFIG,
-      "fetch",
       "--quiet",
       "--no-tags",
       "--no-write-fetch-head",
@@ -750,7 +767,9 @@ export async function clonePartial(
 ): Promise<GitResult<RepoInfo>> {
   const result = await runner.run({
     cwd: parentDir,
-    args: [...UNTRUSTED_TREE_CONFIG, "clone", "--quiet", "--filter=blob:none", "--", url, name],
+    config: UNTRUSTED_TREE_CONFIG,
+    subcommand: "clone",
+    args: ["--quiet", "--filter=blob:none", "--", url, name],
     timeoutMs: CLONE_TIMEOUT_MS,
     detached: true,
     ...(signal === undefined ? {} : { signal }),
@@ -769,7 +788,8 @@ export async function resolveCommit(
 ): Promise<GitResult<CommitSha | null>> {
   const result = await runner.run({
     cwd: repoPath,
-    args: ["rev-parse", "--quiet", "--verify", `${ref}^{commit}`],
+    subcommand: "rev-parse",
+    args: ["--quiet", "--verify", `${ref}^{commit}`],
     okExitCodes: [0, 1],
   });
   if (!result.ok) return failure(mapRunFailure(result.failure, repoPath));
@@ -802,7 +822,8 @@ export async function listWorktrees(
 ): Promise<GitResult<WorktreeEntry[]>> {
   const result = await runner.run({
     cwd: repoPath,
-    args: ["worktree", "list", "--porcelain", "-z"],
+    subcommand: "worktree",
+    args: ["list", "--porcelain", "-z"],
   });
   if (!result.ok) return failure(mapRunFailure(result.failure, repoPath));
   const entries: WorktreeEntry[] = [];
@@ -842,7 +863,7 @@ export async function updateRef(
   ref: string,
   sha: CommitSha,
 ): Promise<GitResult<void>> {
-  const result = await runner.run({ cwd: repoPath, args: ["update-ref", ref, sha] });
+  const result = await runner.run({ cwd: repoPath, subcommand: "update-ref", args: [ref, sha] });
   return result.ok
     ? { ok: true, value: undefined }
     : failure(mapRunFailure(result.failure, repoPath));
@@ -854,7 +875,7 @@ export async function deleteRef(
   repoPath: string,
   ref: string,
 ): Promise<GitResult<void>> {
-  const result = await runner.run({ cwd: repoPath, args: ["update-ref", "-d", ref] });
+  const result = await runner.run({ cwd: repoPath, subcommand: "update-ref", args: ["-d", ref] });
   return result.ok
     ? { ok: true, value: undefined }
     : failure(mapRunFailure(result.failure, repoPath));
@@ -872,7 +893,9 @@ export async function hasUncommittedChanges(
   // otherwise hide exactly the files an agent leaves behind, and call the tree clean.
   const result = await runner.run({
     cwd: worktreePath,
-    args: [...UNTRUSTED_TREE_CONFIG, "status", "--porcelain", "-z", "--untracked-files=normal"],
+    config: UNTRUSTED_TREE_CONFIG,
+    subcommand: "status",
+    args: ["--porcelain", "-z", "--untracked-files=normal"],
   });
   if (!result.ok) return failure(mapRunFailure(result.failure, worktreePath));
   return { ok: true, value: result.stdout.length > 0 };
@@ -891,16 +914,8 @@ export async function hasUnreachableCommits(
 ): Promise<GitResult<boolean>> {
   const result = await runner.run({
     cwd: worktreePath,
-    args: [
-      "rev-list",
-      "-1",
-      "HEAD",
-      "--not",
-      "--branches",
-      "--tags",
-      "--remotes",
-      `--glob=${safeRefsGlob}`,
-    ],
+    subcommand: "rev-list",
+    args: ["-1", "HEAD", "--not", "--branches", "--tags", "--remotes", `--glob=${safeRefsGlob}`],
   });
   if (!result.ok) return failure(mapRunFailure(result.failure, worktreePath));
   return { ok: true, value: result.stdout.trim().length > 0 };
@@ -920,7 +935,9 @@ export async function addDetachedWorktree(
 ): Promise<GitResult<void>> {
   const result = await runner.run({
     cwd: repoPath,
-    args: [...UNTRUSTED_TREE_CONFIG, "worktree", "add", "--quiet", "--detach", path, ref],
+    config: UNTRUSTED_TREE_CONFIG,
+    subcommand: "worktree",
+    args: ["add", "--quiet", "--detach", path, ref],
     timeoutMs: REMOTE_TIMEOUT_MS,
     detached: true,
   });
@@ -943,7 +960,9 @@ export async function switchDetached(
   // neither the old head nor the new one.
   const result = await runner.run({
     cwd: worktreePath,
-    args: [...UNTRUSTED_TREE_CONFIG, "switch", "--quiet", "--detach", ref],
+    config: UNTRUSTED_TREE_CONFIG,
+    subcommand: "switch",
+    args: ["--quiet", "--detach", ref],
     timeoutMs: REMOTE_TIMEOUT_MS,
     detached: true,
   });
@@ -964,7 +983,9 @@ export async function removeWorktree(
 ): Promise<GitResult<"removed" | "dirty">> {
   const result = await runner.run({
     cwd: repoPath,
-    args: [...UNTRUSTED_TREE_CONFIG, "worktree", "remove", path],
+    config: UNTRUSTED_TREE_CONFIG,
+    subcommand: "worktree",
+    args: ["remove", path],
   });
   if (result.ok) return { ok: true, value: "removed" };
   if (

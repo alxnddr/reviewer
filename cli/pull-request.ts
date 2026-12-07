@@ -89,7 +89,7 @@ function completeFromOrigin(
   // In a fork workflow `origin` is the fork, not the repository the pull request is on, which is
   // why every refusal here names the two spellings that need no remote at all.
   const fullForm = `pass the pull request's URL or owner/repo#${number}`;
-  const remote = git(env, repoPath, ["remote", "get-url", "origin"]);
+  const remote = git(env, repoPath, { subcommand: "remote", args: ["get-url", "origin"] });
   if (!remote.ok) {
     // No `origin` at all is the common case here; git's own sentence says which it was.
     return badPullRequest(

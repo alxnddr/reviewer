@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { MAX_PATCH_BYTES, hardenedGitEnv, rangeDiffArgs } from "../src/shared/node/git-diff";
+import {
+  DIFF_CONFIG,
+  MAX_PATCH_BYTES,
+  gitArgv,
+  hardenedGitEnv,
+  rangeDiff,
+  type GitInvocation,
+} from "../src/shared/node/git-diff";
 import { ReviewRef } from "../src/shared/git";
 import type { ReviewArtifact } from "../src/shared/review";
 
@@ -26,6 +33,51 @@ export type PatchCapture = { ok: true; patch: string } | { ok: false; message: s
  * stream, which is the one failure an agent cannot act on. */
 const TIMEOUT_MS = 30_000;
 
+/** The git subcommands `rvw` runs, all of them reads of the local repository: resolving a range
+ * and its refs (`rev-parse`, `symbolic-ref`, `merge-base`), the branch's upstream (`config`, held
+ * to one key below), `--pr`'s origin URL (`remote`), and the patch (`diff`). None reaches a remote
+ * or a credential helper, so no git `rvw` starts talks to GitHub or hands one of its
+ * credentials back: `credential fill` would print the reader's stored GitHub password or token —
+ * `gh`'s own, after `gh auth setup-git`. A new one is a compile error at its call until it is
+ * added here, and a failure in `no-github-credentials.test.ts` until it is named there with its
+ * reason. */
+export const CLI_GIT_SUBCOMMANDS = [
+  "config",
+  "diff",
+  "merge-base",
+  "remote",
+  "rev-parse",
+  "symbolic-ref",
+] as const;
+export type CliGitSubcommand = (typeof CLI_GIT_SUBCOMMANDS)[number];
+
+/** The one key `rvw` reads with `git config`: a branch's merge ref. `config` takes any key, and
+ * `credential.<url>.username` or a helper's name is a key too. */
+const UPSTREAM_MERGE_KEY = /^branch\.[^\s]+\.merge$/u;
+
+/** One git command `rvw` may run: any of its subcommands but `config`, whose arguments are held
+ * to `--get branch.<name>.merge` (`UPSTREAM_MERGE_KEY` again at runtime). */
+export type CliGitInvocation =
+  | GitInvocation<Exclude<CliGitSubcommand, "config">, typeof DIFF_CONFIG>
+  | { readonly subcommand: "config"; readonly args: readonly ["--get", `branch.${string}.merge`] };
+
+/** Whether an invocation is one `rvw` may run, checked on the value rather than its type: a value
+ * typed `any` satisfies any type. */
+function admitted(invocation: CliGitInvocation): boolean {
+  const subcommands: readonly string[] = CLI_GIT_SUBCOMMANDS;
+  if (!subcommands.includes(invocation.subcommand)) {
+    return false;
+  }
+  if (invocation.subcommand === "config") {
+    const [get, key, ...more] = invocation.args;
+    return get === "--get" && UPSTREAM_MERGE_KEY.test(key) && more.length === 0;
+  }
+  return invocation.config === undefined || invocation.config === DIFF_CONFIG;
+}
+
+/** The binary every git `rvw` runs, found on the PATH of the environment it was handed. */
+const GIT_BINARY = "git";
+
 /** Run git in the target repo and return stdout, or a typed failure. The environment is the
  * caller's (`context.env` — the CLI reads no global here, so a suite proves the spawn posture
  * against an env it chose) and is hardened by `hardenedGitEnv` (src/shared/node/git-diff.ts)
@@ -33,8 +85,16 @@ const TIMEOUT_MS = 30_000;
  * styles (this one's sync `spawnSync`, the app's async/streaming one) cannot drift on the part
  * that must not: prompts, optional locks, locale, and the `GIT_*` repo overrides that would
  * redirect the diff to a different repo than `--repo`. */
-export function git(env: NodeJS.ProcessEnv, repo: string, args: readonly string[]): GitCapture {
-  const result = spawnSync("git", ["-C", repo, ...args], {
+export function git(
+  env: NodeJS.ProcessEnv,
+  repo: string,
+  invocation: CliGitInvocation,
+): GitCapture {
+  const args = gitArgv(invocation);
+  if (!admitted(invocation)) {
+    return { ok: false, message: `git ${invocation.subcommand} is not a command rvw runs` };
+  }
+  const result = spawnSync(GIT_BINARY, ["-C", repo, ...args], {
     encoding: "utf8",
     env: hardenedGitEnv(env),
     maxBuffer: MAX_PATCH_BYTES,
@@ -92,7 +152,7 @@ export function capturePatch(
   if (!ReviewRef.safeParse(head).success) {
     return { ok: false, message: `head ${head} is not a valid ref (a branch name or full sha)` };
   }
-  const captured = git(env, repo, rangeDiffArgs(base, head));
+  const captured = git(env, repo, rangeDiff(base, head));
   return captured.ok ? { ok: true, patch: captured.stdout } : captured;
 }
 

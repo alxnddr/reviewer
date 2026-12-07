@@ -51,18 +51,32 @@ function shimScript(cliPath: string): string {
   ].join("\n");
 }
 
-/** One step of an install, as argv rather than as a command string. Absolute binaries because
- * the elevated path below runs these as root and should not be asking a PATH which one it
- * means. Non-empty by construction, so the spawn below always has a program to run. */
-type Command = readonly [string, ...string[]];
+/** The programs an install step may run, by absolute path because the elevated path below runs
+ * them as root and should not be asking a PATH which one it means. A step names one by its key,
+ * so this file can start these four and `OSASCRIPT` and nothing else — a key that is not here
+ * (a value typed `any`) looks up nothing, and `execFile` refuses to start nothing.
+ * `never-submit.test.ts` reads this table and holds both spawns below to it. */
+const INSTALL_PROGRAMS = {
+  mkdir: "/bin/mkdir",
+  cp: "/bin/cp",
+  chmod: "/bin/chmod",
+  rm: "/bin/rm",
+} as const;
+
+/** AppleScript's runner, for the one admin prompt. */
+const OSASCRIPT = "/usr/bin/osascript";
+
+/** One step of an install, as argv rather than as a command string: a program from
+ * `INSTALL_PROGRAMS`, then its arguments. */
+type Command = readonly [keyof typeof INSTALL_PROGRAMS, ...string[]];
 
 /** Each step in turn as the current user, with no shell anywhere: nothing here is a string a
  * shell has to take apart again, so a path is one argument whatever is in it. Stops at the
  * first failure, as the `&&` chain this replaced did. */
 async function runPlain(commands: readonly Command[]): Promise<boolean> {
-  for (const [bin, ...argv] of commands) {
+  for (const [program, ...argv] of commands) {
     const ok = await new Promise<boolean>((resolve) => {
-      execFile(bin, argv, (error) => resolve(error === null));
+      execFile(INSTALL_PROGRAMS[program], argv, (error) => resolve(error === null));
     });
     if (!ok) {
       return false;
@@ -79,12 +93,14 @@ async function runPlain(commands: readonly Command[]): Promise<boolean> {
  * properly rather than wrapped in `'…'` and hoped for: this runs as root. */
 function runElevated(commands: readonly Command[]): Promise<boolean> {
   const script = commands
-    .map((command) => command.map((word) => quote(word)).join(" "))
+    .map(([program, ...argv]) =>
+      [INSTALL_PROGRAMS[program], ...argv].map((word) => quote(word)).join(" "),
+    )
     .join(" && ");
   const escaped = script.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
   return new Promise((resolve) => {
     execFile(
-      "/usr/bin/osascript",
+      OSASCRIPT,
       ["-e", `do shell script "${escaped}" with administrator privileges`],
       (error) => resolve(error === null),
     );
@@ -163,9 +179,9 @@ export async function installCli(): Promise<CliInstallResult> {
     const staged = join(mkdtempSync(join(tmpdir(), "rvw-install-")), "rvw");
     writeFileSync(staged, shimScript(cli), { mode: 0o755 });
     await runPrivileged([
-      ["/bin/mkdir", "-p", INSTALL_DIR],
-      ["/bin/cp", "-f", staged, LINK_PATH],
-      ["/bin/chmod", "755", LINK_PATH],
+      ["mkdir", "-p", INSTALL_DIR],
+      ["cp", "-f", staged, LINK_PATH],
+      ["chmod", "755", LINK_PATH],
     ]);
     // Then take over every launcher that would have answered first. Installing has to mean
     // "`rvw` now runs this app", full stop — writing one file and leaving a stale shim from
@@ -178,8 +194,8 @@ export async function installCli(): Promise<CliInstallResult> {
     // mattering — and a second run finds nothing left to do.
     for (const rival of shadowingPaths()) {
       await runPrivileged([
-        ["/bin/cp", "-f", staged, rival],
-        ["/bin/chmod", "755", rival],
+        ["cp", "-f", staged, rival],
+        ["chmod", "755", rival],
       ]);
     }
   } catch {
@@ -231,7 +247,7 @@ export async function uninstallCliCommand(): Promise<void> {
     return;
   }
 
-  const removed = await runPrivileged([["/bin/rm", "-f", LINK_PATH]]);
+  const removed = await runPrivileged([["rm", "-f", LINK_PATH]]);
   await show(
     removed
       ? { type: "info", message: "rvw removed", detail: `Deleted ${LINK_PATH}.` }

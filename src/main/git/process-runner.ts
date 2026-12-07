@@ -1,22 +1,33 @@
-import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
+import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { statSync } from "node:fs";
 import type { Readable } from "node:stream";
 import { MAX_PATCH_BYTES, hardenedGitEnv } from "../../shared/node/git-diff";
 import { errnoCode } from "../../shared/errors";
 import { KILL_GRACE_MS, killChild, terminateThenKill } from "../process-group";
-import type {
-  GitRunFailure,
-  GitRunner,
-  GitRunnerDefaults,
-  GitRunRequest,
-  GitRunResult,
-} from "./runner";
+import type { GitRunFailure, GitRunnerDefaults, GitRunOptions, GitRunResult } from "./runner";
 
-// The git runner's engine (`runner.ts` says what it promises), with the binary as an argument.
-// That argument is the only reason this is its own file: the runner's tests drive the engine with
-// `/bin/sh` and `/bin/sleep` to prove the timeout, the grace and the group kill, and product code
-// must not be able to do the same with any other program — so `runner.ts`, which passes `git`, is
-// the only non-test file `never-submit.test.ts` lets import this one.
+// The git runner's engine (`runner.ts` says what it promises), with no program of its own: it is
+// handed a `Launch`, which starts the child. That is the only reason this is its own file. The
+// runner's tests drive the engine with `/bin/sh` and `/bin/sleep` to prove the timeout, the grace
+// and the group kill, and they do it by handing in a launcher that spawns those — a seam product
+// code cannot use, because a launcher is a call to `child_process`, and `never-submit.test.ts`
+// holds every file that imports it to the exact spawns it makes (`runner.ts`'s is `git`). There
+// is nothing here for a file to point at gh: this module spawns nothing, so it imports
+// `child_process` for its types alone.
+
+/** Starts one child with the argv and the options the engine chose; the program is the
+ * launcher's own. stdin is closed and stdout and stderr are piped. */
+export type Launch = (
+  args: readonly string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv; detached: boolean },
+) => ChildProcessByStdio<null, Readable, Readable>;
+
+/** What the engine gives back: the runner's surface, with the argv apart from the options. */
+export type ProcessRunner = {
+  run: (options: GitRunOptions, args: readonly string[]) => Promise<GitRunResult>;
+  terminateAll: () => void;
+  maxOutputBytes: number;
+};
 
 /** The shared review-patch ceiling: the typed overflow failure tells the user to narrow the
  * selection instead of silently truncating. Re-exported by `runner.ts` so a runner's callers name
@@ -37,13 +48,16 @@ function isDirectory(path: string): boolean {
   }
 }
 
-export function createProcessRunner(binary: string, defaults: GitRunnerDefaults = {}): GitRunner {
+export function createProcessRunner(
+  launch: Launch,
+  defaults: GitRunnerDefaults = {},
+): ProcessRunner {
   const defaultMaxOutputBytes = defaults.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
   const killGraceMs = defaults.killGraceMs ?? KILL_GRACE_MS;
   /** Every in-flight child, with whether it leads its own process group (`detached`). */
   const children = new Map<ChildProcess, boolean>();
 
-  function run(request: GitRunRequest): Promise<GitRunResult> {
+  function run(request: GitRunOptions, args: readonly string[]): Promise<GitRunResult> {
     const maxOutputBytes = request.maxOutputBytes ?? defaultMaxOutputBytes;
     const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const okExitCodes = request.okExitCodes ?? [0];
@@ -70,12 +84,7 @@ export function createProcessRunner(binary: string, defaults: GitRunnerDefaults 
       // The stdio triple above: no stdin, piped stdout/stderr.
       let child: ChildProcessByStdio<null, Readable, Readable>;
       try {
-        child = spawn(binary, request.args, {
-          cwd: request.cwd,
-          stdio: ["ignore", "pipe", "pipe"],
-          env,
-          detached: request.detached === true,
-        });
+        child = launch(args, { cwd: request.cwd, env, detached: request.detached === true });
       } catch (error) {
         // The directory gate above covers the known synchronous throw; this keeps
         // the "resolves, never rejects" contract if the cwd changes underneath it.

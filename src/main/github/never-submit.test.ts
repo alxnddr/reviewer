@@ -1,7 +1,9 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { isBuiltin } from "node:module";
+import { dirname, extname, join, relative } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { assertNever } from "../../shared/assert";
 import {
   GH_AUTH_STATUS,
   GH_VERSION,
@@ -13,6 +15,7 @@ import {
 } from "./gh/call";
 import { ANONYMOUS, createGitHubClient } from "./client";
 import { GRAPHQL, type GraphqlDocument } from "./graphql-documents";
+import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 
 // "Never submit", held against the source, because nothing else can hold it. A fine-grained token
 // with Pull requests: Read and write can also submit, approve, request changes and publish single
@@ -100,16 +103,18 @@ import { GRAPHQL, type GraphqlDocument } from "./graphql-documents";
 // determined author can still build a string these rules do not read, and the defence there is
 // that every such file sits beside this test in review.
 
-const ROOT = join(__dirname, "..", "..", "..");
+/** Real paths throughout, so a file named by a resolved import and a file found on disk are one
+ * key. */
+const ROOT = realpathSync.native(join(__dirname, "..", "..", ".."));
 const SCANNED = ["src/main", "src/preload", "src/shared"].map((dir) => join(ROOT, dir));
-const DOCUMENTS_FILE = join(__dirname, "graphql-documents.ts");
-const CLIENT_FILE = join(__dirname, "client.ts");
+const GITHUB_DIR = join(ROOT, "src", "main", "github");
+const DOCUMENTS_FILE = join(GITHUB_DIR, "graphql-documents.ts");
+const CLIENT_FILE = join(GITHUB_DIR, "client.ts");
 const INDEX_FILE = join(ROOT, "src", "main", "index.ts");
-const CREDENTIALS_FILE = join(__dirname, "credentials.ts");
-const GH_CALL_FILE = join(__dirname, "gh", "call.ts");
-const GH_FILE = join(__dirname, "gh", "gh.ts");
+const CREDENTIALS_FILE = join(GITHUB_DIR, "credentials.ts");
+const GH_CALL_FILE = join(GITHUB_DIR, "gh", "call.ts");
+const GH_FILE = join(GITHUB_DIR, "gh", "gh.ts");
 const SRC = join(ROOT, "src");
-const GITHUB_DIR = __dirname;
 const V2_106: GhVersion = { major: 2, minor: 106, patch: 1 };
 
 /** Node's and Electron's ways onto the network other than the client's transport. */
@@ -120,6 +125,31 @@ const NETWORK_MODULES = new Set(
   ]),
 );
 
+/** The globals that reach the network by themselves. Main never uses one — its one way out is
+ * `net.request`, handed to the client's transport — and `network-globals.ts` deletes them before
+ * anything else runs; this holds the source to the same. */
+const NETWORK_GLOBALS = new Set(["fetch", "XMLHttpRequest", "WebSocket", "EventSource"]);
+/** The global object, in Node's two spellings and the browser's two. */
+const GLOBAL_OBJECTS = new Set(["globalThis", "global"]);
+const BROWSER_GLOBAL_OBJECTS = new Set(["window", "self"]);
+
+/** Whether an identifier is the name in `x.name`, `{ name: … }` or a declaration, not a read of
+ * a variable so named. */
+function isPropertyName(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  return (
+    ((ts.isPropertyAccessExpression(parent) ||
+      ts.isPropertyAssignment(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isMethodSignature(parent) ||
+      ts.isEnumMember(parent)) &&
+      parent.name === node) ||
+    ts.isQualifiedName(parent)
+  );
+}
+
 /** Type assertions that would let any string pass as a `GraphqlDocument`, anywhere scanned. */
 const LAUNDERING_TYPES = new Set(["GraphqlDocument", "never", "any"]);
 
@@ -129,7 +159,7 @@ const LAUNDERING_TYPES = new Set(["GraphqlDocument", "never", "any"]);
 const ALLOWED_TYPE_ESCAPES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [GH_CALL_FILE, new Set(["as GhCall"])],
   [DOCUMENTS_FILE, new Set(["text is GraphqlDocument"])],
-  [join(__dirname, "net-transport.ts"), new Set(["as IncomingMessage & Pausable"])],
+  [join(GITHUB_DIR, "net-transport.ts"), new Set(["as IncomingMessage & Pausable"])],
 ]);
 
 /** Modules that load code by a name the source does not spell, or run code outside the
@@ -152,11 +182,12 @@ const LOADER_PROPERTIES = new Set([
  * program, a credential helper, the transport commands and `ext::` URLs, and the variables that
  * carry config into git. As a piece of any string, anywhere scanned. */
 const GIT_PROGRAM_TEXT =
-  /alias\.|sshcommand|GIT_SSH|GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY|--upload-pack|--receive-pack|--config-env|ext::|credential\.helper|diff\.external|GIT_EXTERNAL_DIFF|core\.pager|GIT_PAGER|core\.editor|GIT_EDITOR|gpg\.program|uploadpack\.|core\.askpass|GIT_ASKPASS/iu;
+  /alias\.|sshcommand|GIT_SSH|GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY|--upload-pack|--receive-pack|--config-env|--exec-path|GIT_EXEC_PATH|ext::|credential\.helper|diff\.external|GIT_EXTERNAL_DIFF|core\.pager|GIT_PAGER|core\.editor|GIT_EDITOR|gpg\.program|uploadpack\.|core\.askpass|GIT_ASKPASS/iu;
 /** The files that may hand git a `-c` at all: the diff's fixed configuration and the untrusted
- * tree's. */
+ * tree's, which the runner admits by identity and no other. `-u` is `clone`'s `--upload-pack`,
+ * and no file spells it. */
 const GIT_CONFIG_FILES = new Set(
-  ["src/shared/node/git-diff.ts", "src/main/git/ops.ts"].map((path) => join(ROOT, path)),
+  ["src/shared/node/git-diff.ts", "src/main/git/runner.ts"].map((path) => join(ROOT, path)),
 );
 
 /** Every `.ts`/`.tsx` under `dir`, tests excluded. */
@@ -171,6 +202,253 @@ function sourceFiles(dir: string): string[] {
     }
   }
   return found;
+}
+
+// --- 0. what a file imports, resolved the way the compiler resolves it ----------------------
+
+/** The node project's compiler options: what decides which file a specifier names. Every rule
+ * below that reasons about an import goes through `resolveSpecifier`, so a spelling the compiler
+ * or the bundler accepts — `./x.js` for `./x.ts`, a directory's `index`, a path in another case on
+ * a case-insensitive disk — names the same file it would, and one that names no file is itself a
+ * violation rather than an import no rule recognises. */
+const COMPILER_OPTIONS: ts.CompilerOptions =
+  ts.getParsedCommandLineOfConfigFile(join(ROOT, "tsconfig.node.json"), undefined, {
+    ...ts.sys,
+    onUnRecoverableConfigFileDiagnostic: () => {},
+  })?.options ?? {};
+const RESOLUTION_CACHE = ts.createModuleResolutionCache(ROOT, (name) => name, COMPILER_OPTIONS);
+
+/** The one query a relative specifier may carry: electron-vite's `?asset`, which makes a file's
+ * path, never code — and only of a file that is not code. */
+const ASSET_QUERY = "?asset";
+const CODE_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"]);
+
+type ModuleTarget =
+  | { readonly kind: "builtin"; readonly name: string }
+  | { readonly kind: "file"; readonly path: string }
+  | { readonly kind: "package"; readonly name: string }
+  | { readonly kind: "asset" }
+  | { readonly kind: "unresolved" };
+
+/** The package a bare specifier is of: `zod`, `@pierre/diffs`. */
+function packageNameOf(specifier: string): string {
+  const parts = specifier.split("/");
+  return (specifier.startsWith("@") ? parts.slice(0, 2) : parts.slice(0, 1)).join("/");
+}
+
+/** What `specifier`, imported from `file`, names. A file's path is its real path — the case and
+ * the links the disk has — so two spellings of one module are one key. */
+function resolveSpecifier(specifier: string, file: string): ModuleTarget {
+  if (isBuiltin(specifier)) {
+    return { kind: "builtin", name: specifier.replace(/^node:/u, "") };
+  }
+  const relativeOrAbsolute = /^[./]/u.test(specifier);
+  if (relativeOrAbsolute && specifier.endsWith(ASSET_QUERY)) {
+    const asset = join(dirname(file), specifier.slice(0, -ASSET_QUERY.length));
+    return existsSync(asset) && !CODE_EXTENSIONS.has(extname(asset))
+      ? { kind: "asset" }
+      : { kind: "unresolved" };
+  }
+  const resolved = ts.resolveModuleName(
+    specifier,
+    file,
+    COMPILER_OPTIONS,
+    ts.sys,
+    RESOLUTION_CACHE,
+  ).resolvedModule;
+  if (resolved !== undefined && resolved.isExternalLibraryImport !== true) {
+    return { kind: "file", path: realpathSync.native(resolved.resolvedFileName) };
+  }
+  return relativeOrAbsolute
+    ? { kind: "unresolved" }
+    : { kind: "package", name: packageNameOf(specifier) };
+}
+
+/** One way a file reaches a module by a name it spells: what it takes (`*` for a namespace, a
+ * re-export of everything, a dynamic import or a `require`), and whether only types are taken.
+ * `how` says which form, because the spawning files may reach `child_process` by one only. */
+type ModuleReference = {
+  readonly specifier: string;
+  readonly names: readonly string[];
+  readonly typeOnly: boolean;
+  readonly how: "import" | "export" | "importEquals" | "call";
+};
+
+/** Every module a source names: `import`, `export … from`, `import x = require()`, `import()`,
+ * `require()` and `x.require()` with a string. A computed name is `computedLoader`'s. */
+function moduleReferencesIn(source: ts.SourceFile): ModuleReference[] {
+  const found: ModuleReference[] = [];
+  const literalOf = (node: ts.Node | undefined): string | null =>
+    node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+      ? node.text
+      : null;
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      const names: string[] = [];
+      if (clause?.name !== undefined) {
+        names.push("default");
+      }
+      const bindings = clause?.namedBindings;
+      if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
+        names.push("*");
+      } else if (bindings !== undefined) {
+        names.push(
+          ...bindings.elements
+            .filter((element) => !element.isTypeOnly)
+            .map((element) => (element.propertyName ?? element.name).text),
+        );
+      }
+      const typeOnly =
+        clause !== undefined &&
+        (clause.isTypeOnly ||
+          (names.length === 0 &&
+            bindings !== undefined &&
+            ts.isNamedImports(bindings) &&
+            bindings.elements.length > 0));
+      found.push({ specifier: node.moduleSpecifier.text, names, typeOnly, how: "import" });
+    } else if (
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      const clause = node.exportClause;
+      const names =
+        clause !== undefined && ts.isNamedExports(clause)
+          ? clause.elements
+              .filter((element) => !element.isTypeOnly)
+              .map((element) => (element.propertyName ?? element.name).text)
+          : ["*"];
+      const typeOnly = node.isTypeOnly || names.length === 0;
+      found.push({ specifier: node.moduleSpecifier.text, names, typeOnly, how: "export" });
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference)
+    ) {
+      const specifier = literalOf(node.moduleReference.expression);
+      if (specifier !== null) {
+        found.push({ specifier, names: ["*"], typeOnly: node.isTypeOnly, how: "importEquals" });
+      }
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require") ||
+        (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "require"))
+    ) {
+      const specifier = literalOf(node.arguments[0]);
+      if (specifier !== null) {
+        found.push({ specifier, names: ["*"], typeOnly: false, how: "call" });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/** The node builtins non-test code under `src/main`, `src/preload` and `src/shared` may take
+ * values from — an allow-list, so a new one is a decision someone writes down here. Not on it:
+ * the network (`http`, `https`, `http2`, `net`, `tls`, `dgram`, `dns`), and the modules that load
+ * or run code by a name the source does not spell (`module`, `vm`, `worker_threads`, `cluster`,
+ * `inspector`, `repl`). */
+const ALLOWED_BUILTINS: ReadonlyMap<string, string> = new Map([
+  ["fs", "the stores, progress, the crash log, the CLI installer's staging"],
+  ["fs/promises", "reading files at a ref and the worktrees' bookkeeping"],
+  ["path", "every path main builds"],
+  ["os", "the home and temp directories, and the reader's login shell (`userInfo`)"],
+  ["crypto", "`randomUUID` for ids, `createHash` for digests"],
+  ["url", "`fileURLToPath` / `pathToFileURL`: file paths, never a request"],
+  ["util", "`inspect`, for the crash log's text of a thrown value"],
+  ["child_process", "spawning — and only in the files `SPAWN_SHAPES` names, held to its shapes"],
+]);
+
+/** The packages non-test code here may take values from, each with what it is for. */
+const ALLOWED_PACKAGES: ReadonlyMap<string, string> = new Map([
+  ["electron", "the app itself; `net` only in `index.ts` (`electronNet`), by name only"],
+  ["zod", "every boundary's schema"],
+  ["electron-store", "the two stores on disk"],
+  ["@electron-toolkit/utils", "the dev-tools shortcut optimizer in `index.ts`"],
+  ["@pierre/diffs", "the diff surface's parse types and helpers shared with the renderer"],
+  ["unified", "markdown, parsed once for the overview and the PR description"],
+  ["remark-parse", "markdown, as above"],
+  ["remark-gfm", "markdown, as above"],
+  ["unist-util-visit", "markdown, as above"],
+  ["mdast-util-to-string", "markdown, as above"],
+]);
+
+/** Files under `src/main` that only tests import (`RESTRICTED_MODULES` gives them no product
+ * importer), which may take `vitest` for its mocks. */
+const TEST_SUPPORT_FILES: ReadonlySet<string> = new Set(
+  ["src/main/github/fixtures.ts", "src/main/github/gh-fixture.ts"].map((path) => join(ROOT, path)),
+);
+
+/** Node's ways onto the network, by module. */
+const NETWORK_BUILTINS = new Set(["http", "https", "http2", "net", "tls", "dgram", "dns"]);
+/** Modules that load code by a name the source does not spell, or run code outside the
+ * process's module graph. */
+const LOADER_BUILTINS = new Set(["module", "vm", "worker_threads", "cluster", "inspector", "repl"]);
+
+/** What a file's imports do, each resolved:
+ *
+ *   - `unresolvedImport`: a relative specifier that names no file (or an `?asset` of code).
+ *   - `childProcess`: `child_process` for more than its types, however it is reached.
+ *   - `networkModule`: a builtin of `NETWORK_BUILTINS`, or `undici`, whatever is taken.
+ *   - `loader`: a builtin of `LOADER_BUILTINS`, whatever is taken.
+ *   - `electronNet`: Electron's `net`; `electronWhole`: Electron taken whole (a namespace, a
+ *     default, `require`), which would reach `net` by a property no rule reads.
+ *   - `builtinImport` / `packageImport`: values from a builtin or a package off the allow-lists. */
+function importShapesIn(text: string, file = join(ROOT, "sample.ts")): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const found = new Set<string>();
+  for (const reference of moduleReferencesIn(source)) {
+    const target = resolveSpecifier(reference.specifier, file);
+    const runtime = !reference.typeOnly;
+    switch (target.kind) {
+      case "unresolved":
+        found.add("unresolvedImport");
+        break;
+      case "builtin":
+        if (target.name === "child_process" && runtime) {
+          found.add("childProcess");
+        }
+        if (NETWORK_BUILTINS.has(target.name)) {
+          found.add("networkModule");
+        }
+        if (LOADER_BUILTINS.has(target.name)) {
+          found.add("loader");
+        }
+        if (runtime && !ALLOWED_BUILTINS.has(target.name)) {
+          found.add("builtinImport");
+        }
+        break;
+      case "package":
+        if (target.name === "undici") {
+          found.add("networkModule");
+        }
+        if (target.name === "electron" && runtime) {
+          if (reference.names.includes("net")) {
+            found.add("electronNet");
+          }
+          if (reference.names.some((name) => name === "*" || name === "default")) {
+            found.add("electronWhole");
+          }
+        }
+        if (
+          runtime &&
+          !ALLOWED_PACKAGES.has(target.name) &&
+          !(TEST_SUPPORT_FILES.has(file) && target.name === "vitest")
+        ) {
+          found.add("packageImport");
+        }
+        break;
+      case "file":
+      case "asset":
+        break;
+      default:
+        return assertNever(target);
+    }
+  }
+  return [...found].toSorted();
 }
 
 // --- 1. the words -------------------------------------------------------------------------
@@ -290,7 +568,9 @@ function requestShapesIn(text: string, file = "sample.ts"): string[] {
     // A string, or a name — `{ GIT_CONFIG_PARAMETERS: … }` is an env entry spelled as a key.
     if (
       (piece !== null &&
-        (GIT_PROGRAM_TEXT.test(piece) || (piece.trim() === "-c" && !GIT_CONFIG_FILES.has(file)))) ||
+        (GIT_PROGRAM_TEXT.test(piece) ||
+          piece.trim() === "-u" ||
+          (piece.trim() === "-c" && !GIT_CONFIG_FILES.has(file)))) ||
       (ts.isIdentifier(node) && GIT_PROGRAM_TEXT.test(node.text))
     ) {
       found.add("gitRunsAProgram");
@@ -384,9 +664,62 @@ function requestShapesIn(text: string, file = "sample.ts"): string[] {
     ) {
       found.add("fetchCall");
     }
+    // The network by a global, by any spelling a reflection could use: the name itself, as an
+    // identifier, a property (`x.fetch`, `x["fetch"]`), a key or a binding.
+    if (
+      (ts.isIdentifier(node) && NETWORK_GLOBALS.has(node.text)) ||
+      (ts.isElementAccessExpression(node) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
+        NETWORK_GLOBALS.has(node.argumentExpression.text))
+    ) {
+      found.add("networkGlobal");
+    }
+    // The global object, which holds every global by a computed name: `globalThis` and `global`
+    // wherever they are read, and `window` and `self` in a file that declares no name of its own
+    // so spelled (main's `window: BrowserWindow` parameters are not the global).
+    if (
+      ts.isIdentifier(node) &&
+      !isPropertyName(node) &&
+      !(ts.isModuleDeclaration(node.parent) && node.parent.name === node) &&
+      (GLOBAL_OBJECTS.has(node.text) ||
+        (BROWSER_GLOBAL_OBJECTS.has(node.text) && !declaredNames.has(node.text)))
+    ) {
+      found.add("globalObject");
+    }
+    // A function's `constructor` is `Function` (or its async twin), which runs a string.
+    if (
+      (ts.isPropertyAccessExpression(node) && node.name.text === "constructor") ||
+      (ts.isElementAccessExpression(node) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
+        node.argumentExpression.text === "constructor")
+    ) {
+      found.add("loader");
+    }
     ts.forEachChild(node, visit);
   };
+  const declaredNames = new Set<string>();
+  const collectDeclared = (node: ts.Node): void => {
+    if (
+      (ts.isVariableDeclaration(node) ||
+        ts.isParameter(node) ||
+        ts.isBindingElement(node) ||
+        ts.isFunctionDeclaration(node) ||
+        ts.isImportSpecifier(node) ||
+        ts.isImportClause(node)) &&
+      node.name !== undefined &&
+      ts.isIdentifier(node.name)
+    ) {
+      declaredNames.add(node.name.text);
+    }
+    ts.forEachChild(node, collectDeclared);
+  };
+  collectDeclared(source);
   visit(source);
+  for (const shape of importShapesIn(text, file)) {
+    if (["networkModule", "electronNet", "electronWhole", "loader"].includes(shape)) {
+      found.add(shape);
+    }
+  }
   return [...found].toSorted();
 }
 
@@ -578,19 +911,235 @@ function documentViolations(document: string): string[] {
 
 const CHILD_PROCESS = new Set(["child_process", "node:child_process"]);
 
-/** The files that may import `child_process` for more than its types: each spawns one fixed
- * binary (git, the installer's `/bin/ln`-and-friends, `/usr/bin/ssh` twice — the app's and the
- * CLI's — gh, the login shell). */
-const SPAWNING_FILES = new Set(
-  [
-    "src/main/git/process-runner.ts",
-    "src/main/cli-install.ts",
-    "src/main/github/gh/gh.ts",
-    "src/main/github/gh/shell-env.ts",
-    "src/main/pull-request/ssh.ts",
-    "src/shared/node/ssh-host.ts",
-  ].map((path) => join(ROOT, path)),
+/** Every file that may import `child_process` for more than its types, and the exact spawns each
+ * makes: the program — a string, a module `const` holding one, or a key into a module `const`
+ * table of them, read off the AST and compared by value — and the argv, as written. Two programs
+ * are the reader's own and cannot be constants, so they are held by the expression instead: the
+ * `gh` a detection found (`target.path`), whose argv is `ghArgv(call)` and nothing else, and the
+ * reader's login shell (`options.shell`), whose argv is one constant script. A new spawn, a new
+ * program, or a spawning file not named here fails `spawnShapesIn`. */
+const SPAWN_SHAPES: ReadonlyMap<string, readonly SpawnShape[]> = new Map(
+  (
+    [
+      // git's runner: the engine has no program of its own (`process-runner.ts`).
+      ["src/main/git/runner.ts", [{ program: "git", argv: "[...args]" }]],
+      // The CLI installer's four steps, as the reader and once as root through AppleScript.
+      [
+        "src/main/cli-install.ts",
+        [
+          ...["/bin/mkdir", "/bin/cp", "/bin/chmod", "/bin/rm"].map((program) => ({
+            program,
+            argv: "argv",
+          })),
+          {
+            program: "/usr/bin/osascript",
+            argv: '["-e", `do shell script "${escaped}" with administrator privileges`]',
+          },
+        ],
+      ],
+      ["src/main/github/gh/gh.ts", [{ program: "target.path", argv: "[...ghArgv(call)]" }]],
+      [
+        "src/main/github/gh/shell-env.ts",
+        [{ program: "options.shell", argv: '["-ilc", SHELL_SCRIPT]' }],
+      ],
+      // `ssh -G -- <host>`, the app's and the CLI's.
+      ["src/main/pull-request/ssh.ts", [{ program: "/usr/bin/ssh", argv: "[...argv]" }]],
+      ["src/shared/node/ssh-host.ts", [{ program: "/usr/bin/ssh", argv: "[...argv]" }]],
+    ] as const
+  ).map(([file, shapes]) => [join(ROOT, file), shapes]),
 );
+type SpawnShape = { readonly program: string; readonly argv: string };
+
+const SPAWNING_FILES: ReadonlySet<string> = new Set(SPAWN_SHAPES.keys());
+
+/** The `child_process` calls that take a program and an argv, so both can be read. */
+const ARGV_SPAWNS = new Set(["spawn", "spawnSync", "execFile", "execFileSync"]);
+
+/** The value of a module-level `const` declared exactly once in the file, initializer unwrapped of
+ * `as const`, or null for anything else — a parameter, a `let`, an import, a shadowing local. */
+function moduleConstant(source: ts.SourceFile, name: string): ts.Expression | null {
+  const declarations: ts.Node[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      (ts.isVariableDeclaration(node) ||
+        ts.isParameter(node) ||
+        ts.isBindingElement(node) ||
+        ts.isFunctionDeclaration(node) ||
+        ts.isImportSpecifier(node) ||
+        ts.isImportClause(node) ||
+        ts.isNamespaceImport(node)) &&
+      node.name !== undefined &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === name
+    ) {
+      declarations.push(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  const [only] = declarations;
+  if (
+    declarations.length !== 1 ||
+    only === undefined ||
+    !ts.isVariableDeclaration(only) ||
+    !ts.isVariableDeclarationList(only.parent) ||
+    (only.parent.flags & ts.NodeFlags.Const) === 0 ||
+    !ts.isVariableStatement(only.parent.parent) ||
+    only.parent.parent.parent !== source ||
+    only.initializer === undefined
+  ) {
+    return null;
+  }
+  return ts.isAsExpression(only.initializer) ? only.initializer.expression : only.initializer;
+}
+
+/** The value of a module constant `name` is imported as, read from the file it resolves to —
+ * `ssh.ts` names `SSH_BINARY` from `ssh-host.ts` — or null when it is not a named import of
+ * one. */
+function importedConstant(source: ts.SourceFile, name: string): ts.Expression | null {
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+      continue;
+    }
+    const bindings = statement.importClause?.namedBindings;
+    const element =
+      bindings !== undefined && ts.isNamedImports(bindings)
+        ? bindings.elements.find((candidate) => candidate.name.text === name)
+        : undefined;
+    const target = resolveSpecifier(statement.moduleSpecifier.text, source.fileName);
+    if (element === undefined || target.kind !== "file") {
+      continue;
+    }
+    const exporting = ts.createSourceFile(
+      target.path,
+      readFileSync(target.path, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    return moduleConstant(exporting, (element.propertyName ?? element.name).text);
+  }
+  return null;
+}
+
+/** The programs a spawn's first argument can be, or null when it is not a string, a module
+ * constant holding one, or a key into a module-constant table of strings. */
+function programsOf(source: ts.SourceFile, argument: ts.Expression | undefined): string[] | null {
+  if (argument === undefined) {
+    return null;
+  }
+  if (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) {
+    return [argument.text];
+  }
+  if (ts.isIdentifier(argument)) {
+    const value = moduleConstant(source, argument.text) ?? importedConstant(source, argument.text);
+    return value !== null &&
+      (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value))
+      ? [value.text]
+      : null;
+  }
+  if (ts.isElementAccessExpression(argument) && ts.isIdentifier(argument.expression)) {
+    const table = moduleConstant(source, argument.expression.text);
+    if (table === null || !ts.isObjectLiteralExpression(table)) {
+      return null;
+    }
+    const values = table.properties.map((property) =>
+      ts.isPropertyAssignment(property) && ts.isStringLiteral(property.initializer)
+        ? property.initializer.text
+        : null,
+    );
+    return values.every((value) => value !== null) ? values : null;
+  }
+  return null;
+}
+
+/** What a spawn's options hold that this test cannot read, or that runs a shell. */
+function spawnOptionsProblems(options: ts.Expression): string[] {
+  if (!ts.isObjectLiteralExpression(options)) {
+    return ["options it cannot read"];
+  }
+  return options.properties.flatMap((property) => {
+    if (
+      ts.isSpreadAssignment(property) ||
+      (property.name !== undefined && ts.isComputedPropertyName(property.name))
+    ) {
+      return ["options it cannot read"];
+    }
+    return property.name?.getText().replaceAll(/["'`]/gu, "") === "shell" ? ["a shell option"] : [];
+  });
+}
+
+/** Every way `file` starts a program that is not one of its `SPAWN_SHAPES`, or that this test
+ * cannot read: `child_process` reached other than by a static named import, a binding other than
+ * the four argv spawns, a spawn passed around as a value, a program or argv not on the file's
+ * list, and options it cannot read or that name a shell. A file with no entry has no shapes. */
+function spawnShapesIn(text: string, file: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const shapes = SPAWN_SHAPES.get(file) ?? [];
+  const problems: string[] = [];
+  const spawnNames = new Set<string>();
+  for (const reference of moduleReferencesIn(source)) {
+    const target = resolveSpecifier(reference.specifier, file);
+    if (target.kind !== "builtin" || target.name !== "child_process" || reference.typeOnly) {
+      continue;
+    }
+    if (reference.how !== "import" || reference.names.some((name) => !ARGV_SPAWNS.has(name))) {
+      problems.push(`child_process taken as ${reference.how} of ${reference.names.join(", ")}`);
+    }
+  }
+  for (const statement of source.statements) {
+    const bindings =
+      ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)
+        ? statement.importClause?.namedBindings
+        : undefined;
+    if (
+      bindings !== undefined &&
+      ts.isNamedImports(bindings) &&
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      isBuiltin(statement.moduleSpecifier.text) &&
+      statement.moduleSpecifier.text.replace(/^node:/u, "") === "child_process"
+    ) {
+      for (const element of bindings.elements) {
+        if (!element.isTypeOnly && ARGV_SPAWNS.has((element.propertyName ?? element.name).text)) {
+          spawnNames.add(element.name.text);
+        }
+      }
+    }
+  }
+  const visit = (node: ts.Node): void => {
+    if (ts.isTypeQueryNode(node)) {
+      // `ReturnType<typeof spawn>`: a type, which spawns nothing.
+      return;
+    }
+    if (ts.isIdentifier(node) && spawnNames.has(node.text)) {
+      const parent = node.parent;
+      const call = ts.isCallExpression(parent) && parent.expression === node ? parent : null;
+      if (ts.isImportSpecifier(parent)) {
+        // The binding itself.
+      } else if (call === null) {
+        problems.push(`a spawn passed as a value: ${node.text}`);
+      } else {
+        const [first, second, third] = call.arguments;
+        const programs = programsOf(source, first) ?? [first?.getText(source) ?? ""];
+        const argv = second?.getText(source) ?? "";
+        for (const program of programs) {
+          if (!shapes.some((shape) => shape.program === program && shape.argv === argv)) {
+            problems.push(`spawns ${program} with ${argv}`);
+          }
+        }
+        if (third !== undefined && !ts.isArrowFunction(third) && !ts.isFunctionExpression(third)) {
+          problems.push(...spawnOptionsProblems(third));
+        }
+        if (call.arguments.length > 3) {
+          problems.push("arguments it cannot read");
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return problems;
+}
 
 /** Modules whose runtime exports could run another program, and the only non-test files that may
  * import them for more than their types — with the names each may take (`*` for any). The git
@@ -600,7 +1149,15 @@ const SPAWNING_FILES = new Set(
  * fixture, which can make a gh of any file, is for tests alone. */
 const RESTRICTED_MODULES: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>> = new Map(
   [
-    ["src/main/git/process-runner.ts", [["src/main/git/runner.ts", ["*"]]]],
+    [
+      "src/main/git/process-runner.ts",
+      [
+        [
+          "src/main/git/runner.ts",
+          ["createProcessRunner", "DEFAULT_MAX_OUTPUT_BYTES", "DEFAULT_TIMEOUT_MS"],
+        ],
+      ],
+    ],
     [
       "src/main/github/gh/gh.ts",
       [
@@ -610,6 +1167,7 @@ const RESTRICTED_MODULES: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<st
     ],
     ["src/main/github/gh/shell-env.ts", [["src/main/github/gh/gh.ts", ["*"]]]],
     ["src/main/github/gh-fixture.ts", []],
+    ["src/main/github/fixtures.ts", []],
   ].map(([module, importers]) => [
     join(ROOT, module as string),
     new Map(
@@ -621,76 +1179,24 @@ const RESTRICTED_MODULES: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<st
   ]),
 );
 
-/** Each module `file` takes runtime values from, with the names it takes (`*` for a namespace,
- * a re-export of everything, or a dynamic import) — relative specifiers resolved, `.ts` added. */
+/** Each file `file` takes runtime values from, with the names it takes (`*` for a namespace, a
+ * re-export of everything, or a dynamic import; nothing for `import "./x"`, which runs it) — every
+ * specifier resolved by `resolveSpecifier`, so `./x.js`, `./x.ts`, `./x/` and `./X` are the file
+ * the compiler and the bundler would load, or `unresolvedImport`. */
 function runtimeImportsOf(text: string, file: string): Map<string, Set<string>> {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const found = new Map<string, Set<string>>();
-  const take = (specifier: string, names: readonly string[]): void => {
-    if (!specifier.startsWith(".")) {
-      return;
+  for (const reference of moduleReferencesIn(source)) {
+    const target = resolveSpecifier(reference.specifier, file);
+    if (reference.typeOnly || target.kind !== "file") {
+      continue;
     }
-    const resolved = join(dirname(file), specifier).replace(/(?:\.ts)?$/u, ".ts");
-    const into = found.get(resolved) ?? new Set<string>();
-    for (const name of names) {
+    const into = found.get(target.path) ?? new Set<string>();
+    for (const name of reference.names) {
       into.add(name);
     }
-    found.set(resolved, into);
-  };
-  const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-      const clause = node.importClause;
-      if (clause !== undefined && !clause.isTypeOnly) {
-        const names: string[] = [];
-        if (clause.name !== undefined) {
-          names.push("default");
-        }
-        const bindings = clause.namedBindings;
-        if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
-          names.push("*");
-        } else if (bindings !== undefined) {
-          names.push(
-            ...bindings.elements
-              .filter((element) => !element.isTypeOnly)
-              .map((element) => (element.propertyName ?? element.name).text),
-          );
-        }
-        if (names.length > 0) {
-          take(node.moduleSpecifier.text, names);
-        }
-      } else if (clause === undefined) {
-        // `import "./x"` runs the module, and takes nothing.
-        take(node.moduleSpecifier.text, []);
-      }
-    }
-    if (
-      ts.isExportDeclaration(node) &&
-      !node.isTypeOnly &&
-      node.moduleSpecifier !== undefined &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
-      const clause = node.exportClause;
-      take(
-        node.moduleSpecifier.text,
-        clause !== undefined && ts.isNamedExports(clause)
-          ? clause.elements
-              .filter((element) => !element.isTypeOnly)
-              .map((element) => (element.propertyName ?? element.name).text)
-          : ["*"],
-      );
-    }
-    if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        node.expression.getText(source) === "require") &&
-      node.arguments[0] !== undefined &&
-      ts.isStringLiteral(node.arguments[0])
-    ) {
-      take(node.arguments[0].text, ["*"]);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+    found.set(target.path, into);
+  }
   return found;
 }
 
@@ -748,6 +1254,20 @@ const GH_FORBIDDEN_FLAGS = new Set([
   "--cache",
   "--preview",
 ]);
+
+/** `gh api`'s one-letter flags that build a request of gh's own — `-f`/`-F` a field (a GraphQL
+ * body, whole, on the command line), `-X` the method, `-p` a preview, `-q` and `-t` an answer —
+ * as gh's parser takes them: alone, or with the value run on (`-fquery=…`). The second line
+ * behind the first: no code path hands gh an argv `ghArgv` did not write (`SPAWN_SHAPES`). */
+const GH_SHORT_FLAG = /^-[fFXpqt]/u;
+
+/** The files that hand a one-letter flag of that set to a program held not to be gh: the
+ * installer (`cp -f`, `mkdir -p`, `rm -f`) and git's operations (`hash-object -t`). The renderer
+ * and the tools are outside `SCANNED` and spawn nothing, so a class name like `-translate-x` there
+ * is not a flag to anyone. */
+const GH_SHORT_FLAG_FILES = new Set(
+  ["src/main/cli-install.ts", "src/main/git/ops.ts"].map((path) => join(ROOT, path)),
+);
 
 /** The variables that carry a token into gh, as a string or a name. */
 const GH_TOKEN_NAMES = new Set([
@@ -807,6 +1327,9 @@ function ghShapesIn(text: string, file = "sample.ts"): string[] {
     if (literal !== null && GH_WORDS.has(literal.trim())) {
       found.add("ghWord");
     }
+    if (piece !== null && GH_SHORT_FLAG.test(piece.trim())) {
+      found.add("ghShortFlag");
+    }
     if (
       piece !== null &&
       (GH_FORBIDDEN_FLAGS.has(piece.trim()) ||
@@ -830,6 +1353,9 @@ function ghShapesIn(text: string, file = "sample.ts"): string[] {
     ts.forEachChild(node, visit);
   };
   visit(source);
+  if (importShapesIn(text, file).includes("childProcess")) {
+    found.add("childProcess");
+  }
   return [...found].toSorted();
 }
 
@@ -838,6 +1364,9 @@ function allowedGhShapes(path: string): ReadonlySet<string> {
   return new Set([
     ...(SPAWNING_FILES.has(path) ? ["childProcess"] : []),
     ...(path === GH_CALL_FILE ? ["ghWord"] : []),
+    ...(GH_SHORT_FLAG_FILES.has(path) || !SCANNED.some((dir) => path.startsWith(`${dir}/`))
+      ? ["ghShortFlag"]
+      : []),
   ]);
 }
 
@@ -931,7 +1460,7 @@ describe("never submit: the second review's evasions are caught", () => {
     );
     expect(requestShapesIn("const x = y as string;", "/elsewhere.ts")).toEqual([]);
     expect(requestShapesIn("const k = ['a', 'b'] as const;", IN_GITHUB)).toEqual([]);
-    expect(requestShapesIn("await net.fetch(url)")).toEqual(["netRequest"]);
+    expect(requestShapesIn("await net.fetch(url)")).toEqual(["netRequest", "networkGlobal"]);
   });
 });
 
@@ -1032,7 +1561,10 @@ describe("never submit: the rules bite", () => {
   });
 
   it("refuses the network reached around the client", () => {
-    expect(requestShapesIn("await fetch('https://api.github.com/x')")).toEqual(["fetchCall"]);
+    expect(requestShapesIn("await fetch('https://api.github.com/x')")).toEqual([
+      "fetchCall",
+      "networkGlobal",
+    ]);
     expect(requestShapesIn("net.request({ url })")).toEqual(["netRequest"]);
   });
 });
@@ -1392,6 +1924,182 @@ describe("never submit: the third review's evasions are caught", () => {
   });
 });
 
+// --- the fourth review's ways round (Q, R) ----------------------------------------------------
+
+const RUNNER_FILE = join(ROOT, "src/main/git/runner.ts");
+const CLI_INSTALL_FILE = join(ROOT, "src/main/cli-install.ts");
+const ENGINE_FILE = join(ROOT, "src/main/git/process-runner.ts");
+
+/** (Q) The review's plant: the engine reached by a `.js` specifier the old regex did not strip,
+ * pointed at gh, with a whole GraphQL body on the command line behind `-f`. */
+const plantQ = (specifier: string): string => `import { createProcessRunner } from "${specifier}";
+export function plantQ(gh: string, query: string): unknown {
+  return createProcessRunner(gh).run({ cwd: "/" }, ["api", "graphql", "-f", \`query=\${query}\`]);
+}`;
+/** (Q) A second program through the engine: a launcher of the plant's own. */
+const PLANT_Q_LAUNCHER = `import { spawn } from "node:child_process";
+import { createProcessRunner } from "../git/process-runner";
+export const viaGh = (gh: string) =>
+  createProcessRunner((args, { cwd, env, detached }) =>
+    spawn(gh, [...args], { cwd, env, detached, stdio: ["ignore", "pipe", "pipe"] }),
+  );`;
+/** (R) The review's plant: a spawning file that spawns a program of its choosing. */
+const PLANT_R = `
+export function plantR(query: string, gh: string): void {
+  execFile(gh, ["api", "graphql", "-f", \`query=\${query}\`], () => {});
+}`;
+
+describe("never submit: the fourth review's evasions are caught", () => {
+  const at = (name: string): string => join(GITHUB_DIR, `${name}.ts`);
+
+  it("(Q) resolves every spelling of the engine to the engine, or refuses it", () => {
+    for (const specifier of [
+      "../git/process-runner.js",
+      "../git/process-runner.ts",
+      "../git/process-runner",
+      "../git/Process-Runner.js",
+      "../../main/git/../git/process-runner.js",
+    ]) {
+      expect(restrictedImportsIn(plantQ(specifier), at("plant-q")), specifier).toEqual([
+        "src/main/git/process-runner.ts: createProcessRunner",
+      ]);
+    }
+    // A spelling that names no file is refused as that, whatever a bundler might make of it.
+    for (const specifier of ["../git/process-runner/", "../git/process-runner.mjs", "../git"]) {
+      expect(importShapesIn(plantQ(specifier), at("plant-q")), specifier).toEqual([
+        "unresolvedImport",
+      ]);
+    }
+    // …and the restricted modules' other files, by the same spellings.
+    expect(restrictedImportsIn('import { createGh } from "./gh/gh.js";', at("plant-q"))).toEqual([
+      "src/main/github/gh/gh.ts: createGh",
+    ]);
+    expect(restrictedImportsIn('export * from "./gh-fixture.js";', at("plant-q"))).toEqual([
+      "src/main/github/gh-fixture.ts: *",
+    ]);
+  });
+
+  it(
+    "(Q) does not compile: the engine takes a launcher, not a program",
+    { timeout: 120_000 },
+    () => {
+      const errors = compileErrorsOf({
+        [at("plant-q")]: plantQ("../git/process-runner.js"),
+        [at("plant-control")]: CONTROL,
+      });
+      expect(errors[at("plant-control")]).toEqual([]);
+      expect(errors[at("plant-q")]?.join("\n")).toMatch(
+        /Argument of type 'string' is not assignable to parameter of type 'Launch'/u,
+      );
+    },
+  );
+
+  it("(Q) refuses a second program through the engine, wherever the launcher is written", () => {
+    expect(ghShapesIn(PLANT_Q_LAUNCHER, at("plant-q"))).toContain("childProcess");
+    expect(restrictedImportsIn(PLANT_Q_LAUNCHER, at("plant-q"))).toEqual([
+      "src/main/git/process-runner.ts: createProcessRunner",
+    ]);
+    // In the runner itself, the one file that may: a second spawn is not one of its shapes.
+    const runner = readFileSync(RUNNER_FILE, "utf8");
+    expect(spawnShapesIn(runner, RUNNER_FILE)).toEqual([]);
+    expect(
+      spawnShapesIn(
+        `${runner}\nexport const viaGh = (ghPath: string) =>\n  createProcessRunner((args, { cwd, env, detached }) =>\n    spawn(ghPath, [...args], { cwd, env, detached, stdio: ["ignore", "pipe", "pipe"] }),\n  );`,
+        RUNNER_FILE,
+      ),
+    ).toEqual(["spawns ghPath with [...args]"]);
+    // …or the runner's own program under another argv.
+    expect(spawnShapesIn(runner.replace("[...args]", '["api", ...args]'), RUNNER_FILE)).toEqual([
+      'spawns git with ["api", ...args]',
+    ]);
+  });
+
+  it("(Q) refuses gh's one-letter request flags outside the files that hand them to another program", () => {
+    for (const planted of [
+      'const argv = ["api", "graphql", "-f", query];',
+      'const argv = ["api", "-X", "POST", "graphql"];',
+      'const argv = ["api", "-Fquery=@file"];',
+      "const argv = [`-f${'query'}=x`];",
+      'const argv = ["api", "-q", ".x", "-t", "{{.}}", "-p", "corsair"];',
+    ]) {
+      expect(ghShapesIn(planted, at("plant-q")), planted).toContain("ghShortFlag");
+      expect(allowedGhShapes(at("plant-q")).has("ghShortFlag")).toBe(false);
+    }
+    expect(ghShapesIn('const argv = ["-z", "-c", "-ilc", "--quiet"];')).toEqual([]);
+  });
+
+  it("(R) refuses a spawn in an allowed file of a program that is not on its list", () => {
+    const installer = readFileSync(CLI_INSTALL_FILE, "utf8");
+    expect(spawnShapesIn(installer, CLI_INSTALL_FILE)).toEqual([]);
+    expect(spawnShapesIn(`${installer}${PLANT_R}`, CLI_INSTALL_FILE)).toEqual([
+      'spawns gh with ["api", "graphql", "-f", `query=${query}`]',
+    ]);
+    // A listed program with another argv, a program by a string, a table the test cannot read.
+    expect(
+      spawnShapesIn(
+        `${installer}\nexecFile(OSASCRIPT, ["-e", "do shell script \\"gh api\\""], () => {});`,
+        CLI_INSTALL_FILE,
+      ),
+    ).toEqual(['spawns /usr/bin/osascript with ["-e", "do shell script \\"gh api\\""]']);
+    expect(
+      spawnShapesIn(
+        installer.replace('rm: "/bin/rm",', 'rm: "/bin/rm",\n  gh: "/opt/homebrew/bin/gh",'),
+        CLI_INSTALL_FILE,
+      ),
+    ).toEqual(["spawns /opt/homebrew/bin/gh with argv"]);
+    // Ways to hold child_process that leave the call unreadable.
+    for (const [planted, problem] of [
+      [
+        'import * as cp from "node:child_process";\ncp.spawn("gh", ["api"]);',
+        "child_process taken as import of *",
+      ],
+      [
+        'import { exec } from "child_process";\nexec("gh api user");',
+        "child_process taken as import of exec",
+      ],
+      ['const cp = await import("node:child_process");', "child_process taken as call of *"],
+      ['export { spawn } from "node:child_process";', "child_process taken as export of spawn"],
+      [
+        'import { execFile } from "node:child_process";\nconst run = execFile;',
+        "a spawn passed as a value: execFile",
+      ],
+      [
+        'import { execFile } from "node:child_process";\nexecFile("/bin/rm", argv, { ...options });',
+        "options it cannot read",
+      ],
+      [
+        'import { execFile } from "node:child_process";\nexecFile("/bin/rm", argv, { shell: true });',
+        "a shell option",
+      ],
+    ] as const) {
+      expect(spawnShapesIn(planted, CLI_INSTALL_FILE), planted).toContain(problem);
+    }
+  });
+
+  it("(R) holds gh's spawn to ghArgv(call) and the shell's to its one script", () => {
+    const gh = readFileSync(GH_FILE, "utf8");
+    expect(spawnShapesIn(gh, GH_FILE)).toEqual([]);
+    expect(spawnShapesIn(gh.replace("[...ghArgv(call)]", '["api", "-f", body]'), GH_FILE)).toEqual([
+      'spawns target.path with ["api", "-f", body]',
+    ]);
+    const shellFile = join(GITHUB_DIR, "gh", "shell-env.ts");
+    const shell = readFileSync(shellFile, "utf8");
+    expect(spawnShapesIn(shell, shellFile)).toEqual([]);
+    expect(
+      spawnShapesIn(shell.replace("spawn(options.shell,", "spawn(options.gh,"), shellFile),
+    ).toEqual(['spawns options.gh with ["-ilc", SHELL_SCRIPT]']);
+  });
+
+  it("(R) knows no spawning file it has no shapes for", () => {
+    expect(
+      spawnShapesIn(
+        'import { spawnSync } from "node:child_process";\nspawnSync("git", ["status"]);',
+        ENGINE_FILE,
+      ),
+    ).toEqual(['spawns git with ["status"]']);
+  });
+});
+
 describe("never submit: the source", () => {
   const files = SCANNED.flatMap((dir) => sourceFiles(dir));
 
@@ -1455,6 +2163,90 @@ describe("never submit: the source", () => {
 
   it("spawns gh with ghArgv(call) and nothing else", () => {
     expect(ghSpawnArguments(readFileSync(GH_FILE, "utf8"))).toEqual(["[...ghArgv(call)]"]);
+  });
+
+  it("imports only what resolves, from builtins and packages on the lists, everywhere scanned", () => {
+    const offenders = files.flatMap((path) => {
+      const allowed = new Set([
+        ...(SPAWNING_FILES.has(path) ? ["childProcess"] : []),
+        ...(path === INDEX_FILE ? ["electronNet"] : []),
+      ]);
+      const shapes = importShapesIn(readFileSync(path, "utf8"), path).filter(
+        (shape) => !allowed.has(shape),
+      );
+      return shapes.length === 0 ? [] : [`${relative(ROOT, path)}: ${shapes.join(", ")}`];
+    });
+    expect(offenders).toEqual([]);
+    // Every entry on the two lists is in use, so neither keeps a door nobody needs.
+    const used = { builtins: new Set<string>(), packages: new Set<string>() };
+    for (const path of files) {
+      const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest);
+      for (const reference of moduleReferencesIn(source)) {
+        const target = resolveSpecifier(reference.specifier, path);
+        if (!reference.typeOnly && target.kind === "builtin") used.builtins.add(target.name);
+        if (!reference.typeOnly && target.kind === "package" && !TEST_SUPPORT_FILES.has(path)) {
+          used.packages.add(target.name);
+        }
+      }
+    }
+    expect([...used.builtins].toSorted()).toEqual([...ALLOWED_BUILTINS.keys()].toSorted());
+    expect([...used.packages].toSorted()).toEqual([...ALLOWED_PACKAGES.keys()].toSorted());
+  });
+
+  it("starts, in each file that may import child_process, only that file's spawns", () => {
+    for (const file of SPAWNING_FILES) {
+      expect(spawnShapesIn(readFileSync(file, "utf8"), file), relative(ROOT, file)).toEqual([]);
+    }
+    // The engine is not among them: it spawns nothing.
+    expect(ghShapesIn(readFileSync(ENGINE_FILE, "utf8"), ENGINE_FILE)).not.toContain(
+      "childProcess",
+    );
+  });
+
+  it("runs git only for the subcommands main needs, each with its reason", () => {
+    // Every one reads the local repository or writes only what is the app's (`ops.ts`'s
+    // "Remotes, fetches and worktrees"); `fetch` and `clone` reach a remote with the reader's own
+    // credentials, which git hands to the remote and never to the app. Not here, and so a type
+    // error and a runtime refusal: `credential` and its helpers (the reader's stored GitHub
+    // token on stdout), `push`, `config` other than the reads below, anything that runs a hook
+    // of the tree's or a program of the caller's.
+    const reasons: Readonly<Record<GitSubcommand, string>> = {
+      branch: "the current branch, for the picker",
+      clone: "Review Pull Request…'s partial clone, under UNTRUSTED_TREE_CONFIG",
+      config: "the remotes' URLs, by `--get-regexp ^remote\\..+\\.url$`",
+      diff: "the patch, in DIFF_CONFIG's wire format",
+      fetch: "the pull request's head and base, into the app's own refs",
+      "for-each-ref": "the branch list",
+      "hash-object": "the empty tree's name, for a root commit's diff",
+      log: "the commit list",
+      "ls-files": "the untracked files a working-tree diff adds",
+      "merge-base": "ancestry checks",
+      remote: "`remote -v`, the effective URLs",
+      "rev-list": "whether a worktree holds commits nothing else does",
+      "rev-parse": "resolving refs and the toplevel",
+      show: "a file at a ref",
+      status: "the working tree's changes",
+      switch: "moving the app's own worktree to a new head",
+      "symbolic-ref": "the default branch",
+      "update-ref": "the app's own refs under refs/rvw/",
+      worktree: "adding, listing and removing the app's own worktrees",
+    };
+    expect([...GIT_SUBCOMMANDS].toSorted()).toEqual(Object.keys(reasons).toSorted());
+    // `config` is read one way only: no other `config` call in main.
+    const ops = readFileSync(join(ROOT, "src/main/git/ops.ts"), "utf8");
+    expect(ops.match(/subcommand: "config"/gu)?.length).toBe(1);
+    expect(ops).toContain(
+      'subcommand: "config",\n    args: ["-z", "--get-regexp", String.raw`^remote\\..+\\.url$`],',
+    );
+  });
+
+  it("casts nothing into a git command", () => {
+    const offenders = files.filter((path) =>
+      /\bas\s+(?:unknown\s+as\s+)?(?:GitSubcommand|GitConfigPreset|GitRunRequest|GitInvocation)\b/u.test(
+        readFileSync(path, "utf8"),
+      ),
+    );
+    expect(offenders.map((path) => relative(ROOT, path))).toEqual([]);
   });
 
   it("keeps GraphQL and events out of every .js, .mjs, .cjs and .json under src/main and src/shared", () => {
