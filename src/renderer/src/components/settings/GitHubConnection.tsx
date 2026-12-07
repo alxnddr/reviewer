@@ -17,18 +17,16 @@ import { useSettingsStore } from "@/stores/settings";
 // once it is, since then a token is the exception (another account's organisation, SSO).
 //
 // **Detection takes seconds.** Main asks the reader's login shell where `gh` is, once, on the
-// first GitHub need, so the status can be null when the sheet opens. The block keeps its height
-// while it waits — a placeholder sentence and an empty action row in the same boxes — so nothing
-// under it moves when the answer lands.
+// first GitHub need, so the status can be null when the sheet opens. While it waits the block
+// draws a one-line placeholder sentence and keeps the action row's height empty, so the common
+// answer — connected, one line and Check again — lands without moving the rows under it. A longer
+// sentence moves them by the lines it wraps to, once; reserving those lines for every state drew
+// an empty line between "Connected through gh" and its button.
 //
 // **A new sign-in is acted on at once.** Check again, and Use gh, go through
 // `lib/github-recheck.ts`: when `gh` is newly signed in, the open reviews of pull requests ask
 // GitHub again, and so does every pull request GitHub hid from a stranger — the same thing adding
 // a token does (`GitHubTokens`).
-
-/** Sized for the longest sentence at the sheet's narrowest, so a status arriving or changing does
- * not move the rows below. */
-const SENTENCE_BOX = "min-h-[2.75rem]";
 
 export function GitHubConnection(): ReactElement {
   const status = useGitHubStore((state) => state.status);
@@ -45,7 +43,6 @@ export function GitHubConnection(): ReactElement {
         role="status"
         className={cn(
           "max-w-prose text-sm leading-snug",
-          SENTENCE_BOX,
           line === null ? "text-text-faint" : "text-foreground",
         )}
       >

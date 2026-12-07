@@ -11,10 +11,11 @@ import { useGitHubStore } from "@/stores/github";
 // taking props, as `GitHubConnection` does: the dialog draws it once and it names main's state,
 // not the settings store's.
 //
-// **What it shows** is the file's name and its folder's name — `gh in bin` — with the full path
-// on hover only: a path is not something the reader acts on here, and a long one would push the
-// button out of the row. Choose… and Reset go through `lib/github-recheck.ts`, so a choice that
-// signs gh in as someone new is acted on the way Check again's is.
+// **What it shows** is the end of the path, the folder and the file — "Runs …/bin/gh", the tail
+// in the code font, so it reads as a path and not as words — with the whole path on hover only: a
+// path is not something the reader acts on here, and a long one would push the button out of the
+// row. Choose… and Reset go through `lib/github-recheck.ts`, so a choice that signs gh in as
+// someone new is acted on the way Check again's is.
 
 /** What the row says under its sentence when main refused the file. */
 function refusalSentence(refused: GhChoiceRefusal): string {
@@ -28,12 +29,10 @@ function refusalSentence(refused: GhChoiceRefusal): string {
   }
 }
 
-/** `gh in bin` for `/opt/homebrew/bin/gh`. */
-function shortName(path: string): string {
+/** `…/bin/gh` for `/opt/homebrew/bin/gh`, and `/gh` for `/gh`. */
+function pathTail(path: string): string {
   const parts = path.split("/").filter((part) => part !== "");
-  const name = parts.at(-1) ?? path;
-  const folder = parts.at(-2);
-  return folder === undefined ? name : `${name} in ${folder}`;
+  return parts.length <= 2 ? `/${parts.join("/")}` : `…/${parts.slice(-2).join("/")}`;
 }
 
 export function GhLocationRow({
@@ -93,7 +92,13 @@ export function GhLocationRow({
           className="max-w-40 truncate text-sm text-text-muted"
           title={chosen ?? undefined}
         >
-          {chosen === null ? "Found for you" : shortName(chosen)}
+          {chosen === null ? (
+            "Found for you"
+          ) : (
+            <>
+              Runs <code className="font-mono">{pathTail(chosen)}</code>
+            </>
+          )}
         </span>
         <Button variant="outline" size="sm" disabled={busy} onClick={choose}>
           Choose…
