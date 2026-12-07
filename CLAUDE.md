@@ -194,8 +194,12 @@ alias, `core.sshCommand`, `--upload-pack`, `--exec-path`, `ext::`, a credential 
 `GIT_CONFIG_PARAMETERS` and kin), nor a `-c` outside `shared/node/git-diff.ts` and `git/runner.ts`.
 A pasted token's auth carries an opaque handle, no function and no secret: only `client.ts` turns
 it into the token, through a `WeakMap` it does not export, and only `credentials.ts` may import
-`tokenAuth`, which makes one; `credentials.test.ts` walks every value the vault and the connection
-hand out, by reflection, serialization, cloning and inspection, and finds no token.
+`tokenAuth`, which makes one, and only `index.ts` builds a client or the transport over `net`;
+nothing in main writes a member of a global or an import, reaches `Reflect`, `Proxy`, a prototype
+or a descriptor, or imports an Electron value off `ELECTRON_EXPORTS` (no `session`, `protocol`,
+`netLog`) or reaches `webRequest`, a proxy, a certificate handler or a `WebContents`' `session`;
+`credentials.test.ts` walks every value the vault and the connection hand out, by reflection,
+serialization, cloning and inspection, and finds no token.
 Its fifth rule holds the `gh` path, where the claim is about command lines: the app can hand `gh`
 the four argv shapes `gh/call.ts`'s `ghArgv` writes for a `GhCall` — `--version`, one `auth status
 --json hosts`, a `GET` of an `ApiPath` after `--`, and one `POST` to `graphql` whose body comes in
@@ -223,8 +227,10 @@ and must fail to compile. What is held by construction: the documents `client.ts
 as its reasons: the modules main loads, the files that spawn and their argv, who imports the
 restricted modules and `tokenAuth`. By no reading of the source: an author who edits the test too;
 what `gh` and git do with what they are handed (gh signs whatever it is asked; git runs what a
-repository's configuration or a file on disk tells it, narrowed only by the runtime pins); and a
-value built at run time and passed in an allowed argv slot.
+repository's configuration or a file on disk tells it, narrowed only by the runtime pins); a
+member read by a computed key off an alias of a global or off an Electron object (a `WebContents`'
+session, whose `webRequest` sees what `net` sends); and a value built at run time and passed in an
+allowed argv slot.
 `cli/no-github-credentials.test.ts` holds the other side, so `rvw` has no network surface and
 nothing an agent can make it do talks to GitHub. Over its import graph from `cli/index.ts`,
 resolved by TypeScript: no network global by any spelling, no read of `navigator`, `Bun`, `Deno`,

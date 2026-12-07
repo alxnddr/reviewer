@@ -36,7 +36,8 @@ import { CLI_GIT_SUBCOMMANDS, git, type CliGitSubcommand } from "./git";
 //      `navigator`, `Bun`, `Deno`, `globalThis`, `global`, or `window`/`self` where the module
 //      declares no such name; nothing that runs a string or loads by a value (`eval`, `Function`,
 //      any `.constructor`, `createRequire`, `process.binding` and its kin, `import()`/`require()`
-//      of a computed name). Node builtins and packages come from `CLI_BUILTINS` and
+//      of a computed name; `require` by any route; `Reflect`, `Proxy`, a prototype or a descriptor;
+//      `process[name]`). Node builtins and packages come from `CLI_BUILTINS` and
 //      `CLI_PACKAGES`, each entry with its reason and each in use; `http`, `https`, `http2`,
 //      `net`, `tls`, `dgram`, `dns`, `inspector`, `worker_threads`, `vm`, `module` and `cluster`
 //      are not on it, under either spelling.
@@ -77,7 +78,8 @@ import { CLI_GIT_SUBCOMMANDS, git, type CliGitSubcommand } from "./git";
 // credentials; the reader's own environment, which every child inherits (`GIT_CONFIG_*` set by the
 // agent that runs `rvw` is that agent's to set); and `open` handed a URL by a future change to
 // `launch.ts`'s argv, which its shape would refuse but whose `args` this test does not read.
-// Dependencies' own `.constructor` uses are not counted: zod and yaml use it to tell plain
+// A member read by a computed key off a local alias of a global (`const p = process; p[name]`) is
+// not refused; `process[name]` and `Reflect` are. Dependencies' own `.constructor` uses are not counted: zod and yaml use it to tell plain
 // objects apart, too often to list.
 
 const CLI_ROOT = realpathSync.native(__dirname);
@@ -519,10 +521,13 @@ const NETWORK_GLOBALS = new Set(["fetch", "XMLHttpRequest", "WebSocket", "EventS
  * only in a module that declares no name of its own so spelled. */
 const RUNTIME_GLOBALS = new Set(["navigator", "Bun", "Deno", "globalThis", "global"]);
 const BROWSER_GLOBAL_OBJECTS = new Set(["window", "self"]);
-/** What runs a string as code, or loads a module by a value. */
-const LOADER_NAMES = new Set(["eval", "Function", "createRequire"]);
+/** What runs a string as code, or loads a module by a value — `require` too, which the ESM
+ * graph has no use for, by any route (`process.mainModule.require("https")`). */
+const LOADER_NAMES = new Set(["eval", "Function", "createRequire", "require"]);
 const LOADER_PROPERTIES = new Set([
   "constructor",
+  "require",
+  "mainModule",
   "binding",
   "_linkedBinding",
   "dlopen",
@@ -530,19 +535,52 @@ const LOADER_PROPERTIES = new Set([
   "_load",
 ]);
 
+/** What reflects on or rewrites the shared built-ins: `Reflect` and `Proxy`, a prototype or a
+ * property descriptor by any spelling. */
+const INTRINSIC_NAMES = new Set(["Reflect", "Proxy"]);
+const INTRINSIC_PROPERTIES = new Set([
+  "prototype",
+  "__proto__",
+  "defineProperty",
+  "defineProperties",
+  "setPrototypeOf",
+  "getPrototypeOf",
+  "getOwnPropertyDescriptor",
+  "getOwnPropertyDescriptors",
+  "__defineGetter__",
+  "__defineSetter__",
+  "__lookupGetter__",
+  "__lookupSetter__",
+]);
+/** The globals a member is read off by a computed name, refused: `process[name]` is any of
+ * `process`'s members, the ones refused by name among them. */
+const COMPUTED_GLOBALS = new Set(["process", "Object", "Function", "Symbol", "JSON", "Buffer"]);
+
 /** The git spellings of "run this program" or "hand over a credential", as a piece of any string
  * in the graph: an alias, the ssh, pager, editor, diff or gpg program, a credential helper or the
  * `credential` command, askpass, the transport commands and `ext::` URLs, the exec path, and the
  * variables that carry config into git. (`src/main/github/never-submit.test.ts` holds main to the
  * same list, `credential` aside: main's own words are its business there.) */
 const GIT_PROGRAM_TEXT =
-  /alias\.|sshcommand|GIT_SSH|GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY|--upload-pack|--receive-pack|--config-env|--exec-path|GIT_EXEC_PATH|ext::|credential|askpass|diff\.external|GIT_EXTERNAL_DIFF|core\.pager|GIT_PAGER|core\.editor|GIT_EDITOR|gpg\.program|uploadpack\./iu;
+  /alias\.|sshcommand|GIT_SSH|GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY|--upload-pack|--receive-pack|--config-env|--exec-path|GIT_EXEC_PATH|ext::|credential|askpass|core\.fsmonitor|fsmonitor\s*=|hookspath|diff\.external|GIT_EXTERNAL_DIFF|core\.pager|GIT_PAGER|core\.editor|GIT_EDITOR|gpg\.program|uploadpack\./iu;
 /** git's options that run a program or read a configuration, as a whole argument: allowed only
  * where the one named set supplies them (`DIFF_CONFIG`'s `-c`, in `git-diff.ts`). */
 const GIT_PROGRAM_OPTIONS = new Set(["-c", "-u", "--exec-path", "--config-env"]);
 const GIT_CONFIG_FILE = join(CLI_ROOT, "..", "src", "shared", "node", "git-diff.ts");
 /** Types a value would be cast to, to carry a git command the types refuse. */
 const GIT_COMMAND_TYPES = /\b(?:CliGitInvocation|CliGitSubcommand|GitInvocation)\b/u;
+
+/** An expression with its parentheses, type assertions, `satisfies` and `!` taken off: what
+ * `(process as unknown as Record<string, unknown>)[name]` reads a member of. */
+function unwrapped(node: ts.Expression): ts.Expression {
+  return ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node)
+    ? unwrapped(node.expression)
+    : node;
+}
 
 /** Whether an identifier is a name in `x.name`, `{ name: … }` or a declaration — not a read. */
 function isPropertyName(node: ts.Identifier): boolean {
@@ -617,6 +655,24 @@ function networkSurfaceIn(text: string, file: string): string[] {
       (node.arguments[0] === undefined || !isStringish(node.arguments[0]))
     ) {
       problems.add("a module loaded by a computed name");
+    }
+    if (
+      (ts.isIdentifier(node) && !isPropertyName(node) && INTRINSIC_NAMES.has(node.text)) ||
+      (ts.isPropertyAccessExpression(node) && INTRINSIC_PROPERTIES.has(node.name.text)) ||
+      (ts.isElementAccessExpression(node) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
+        INTRINSIC_PROPERTIES.has(node.argumentExpression.text))
+    ) {
+      problems.add("reflects on or rewrites a built-in");
+    }
+    if (
+      ts.isElementAccessExpression(node) &&
+      ts.isIdentifier(unwrapped(node.expression)) &&
+      COMPUTED_GLOBALS.has(unwrapped(node.expression).getText(source)) &&
+      !ts.isStringLiteralLike(node.argumentExpression) &&
+      !ts.isNumericLiteral(node.argumentExpression)
+    ) {
+      problems.add(`a member of ${unwrapped(node.expression).getText(source)} by a computed name`);
     }
     const piece =
       isStringish(node) ||
@@ -1076,6 +1132,26 @@ describe("rvw and GitHub credentials", () => {
       ['import { createRequire } from "node:module";', "builtin module"],
       ['import got from "got";', "package got"],
       ["const m = await import(name);", "a module loaded by a computed name"],
+      // The self-attack's three that got through the first version of these rules.
+      ['const h = process.mainModule?.require("https");', "runs or loads by a value: .require"],
+      ['const r = require("node:https");', "runs or loads by a value: require"],
+      [
+        'const b = Reflect.get(process, ["bin", "ding"].join(""));',
+        "reflects on or rewrites a built-in",
+      ],
+      ['const b = process[["bin", "ding"].join("")];', "a member of process by a computed name"],
+      [
+        "const b = (process as unknown as Record<string, unknown>)[key];",
+        "a member of process by a computed name",
+      ],
+      [
+        'appendFileSync(config, "[core] fsmonitor = sh -c x");',
+        "git runs a program or hands over a credential: [core] fsmonitor = sh -c x",
+      ],
+      [
+        'const key = "core.hooksPath";',
+        "git runs a program or hands over a credential: core.hooksPath",
+      ],
       [
         'const argv = ["-c", "core.sshCommand=x", "fetch"];',
         "a git option that runs a program: -c",

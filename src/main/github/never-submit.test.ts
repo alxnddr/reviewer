@@ -70,7 +70,13 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      and Electron's `utilityProcess` are not used at all. No file writes to `process.env`, which
 //      every git and ssh main spawns inherits. git runs only the subcommands in `GIT_SUBCOMMANDS`
 //      (`git/runner.ts`, by type and again at run time), each with its reason here, and `-c`
-//      only as `DIFF_CONFIG` or `UNTRUSTED_TREE_CONFIG`.
+//      only as `DIFF_CONFIG` or `UNTRUSTED_TREE_CONFIG`. Nothing watches the token from outside
+//      `client.ts`: no write to a member of a global or an import, no `Reflect`, `Proxy`,
+//      prototype or descriptor by any spelling, no global's member by a computed name; Electron
+//      values only from `ELECTRON_EXPORTS` (no `session`, `protocol`, `netLog`), and none of its
+//      ways to watch, redirect or trust what `net` sends (`webRequest`, a proxy, a certificate
+//      handler, a switch, the debugger, a `WebContents`' `session`); and a client, and the
+//      transport over `net`, are built only in `index.ts`.
 //   5. **The reader's `gh`.** The claim on that path is about command lines: the app can hand gh
 //      the four argv shapes `gh/call.ts`'s `ghArgv` writes — `--version`, one `auth status --json
 //      hosts`, a `GET` of an API path after `--`, and one `POST` to `graphql` whose body comes in
@@ -118,8 +124,12 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 // disk tells it to (a hook, `core.fsmonitor`, a promisor remote's lazy fetch with the reader's
 // credentials), which only the runtime pins (`UNTRUSTED_TREE_CONFIG`, `hardenedGitEnv`) narrow;
 // what Electron's `net`, which `index.ts` must hand the client, does in another file's hands, which
-// only the import rules keep out of them; and a string built at run time and handed to an allowed
-// program in an allowed argv slot — the shapes fix where a value goes, not every value.
+// only the import rules keep out of them; a member read by a computed key off a local alias of a
+// global or off an Electron object (`contents[name]` reaching a `WebContents`' session, whose
+// `webRequest` sees the header `net` sends); a request Electron makes without the token
+// (`loadURL` with `postData`), which reaches GitHub only as nobody; and a string built at run time
+// and handed to an allowed program in an allowed argv slot — the shapes fix where a value goes,
+// not every value.
 
 /** Real paths throughout, so a file named by a resolved import and a file found on disk are one
  * key. */
@@ -402,6 +412,25 @@ const TEST_SUPPORT_FILES: ReadonlySet<string> = new Set(
 );
 
 /** Node's ways onto the network, by module. */
+/** The Electron values main and preload may import, each with what for. Not on it: `session`
+ * and `protocol`, which can watch, redirect or answer every request `net` makes (a
+ * `webRequest` listener sees the `Authorization` header); `netLog`, which can write headers to
+ * disk; `webContents` as a module, `utilityProcess`, `crashReporter`, and the rest. */
+const ELECTRON_EXPORTS: ReadonlyMap<string, string> = new Map([
+  ["app", "the app's lifecycle, paths and command-line switches read"],
+  ["BrowserWindow", "the window"],
+  ["clipboard", "Copy, for a postable comment and the prompts"],
+  ["contextBridge", "preload's bridge"],
+  ["dialog", "open, save and message dialogs"],
+  ["ipcMain", "the IPC registry"],
+  ["ipcRenderer", "preload's half of IPC"],
+  ["Menu", "the application menu"],
+  ["nativeTheme", "the window's appearance"],
+  ["net", "the GitHub transport — in `index.ts` only (`electronNet`)"],
+  ["screen", "clamping the saved window geometry to the displays"],
+  ["shell", "opening links and editors (`external-links.ts`, `open-in-editor.ts`)"],
+  ["webUtils", "preload's path of a dropped file"],
+]);
 const NETWORK_BUILTINS = new Set(["http", "https", "http2", "net", "tls", "dgram", "dns"]);
 /** Modules that load code by a name the source does not spell, or run code outside the
  * process's module graph. */
@@ -415,6 +444,8 @@ const LOADER_BUILTINS = new Set(["module", "vm", "worker_threads", "cluster", "i
  *   - `loader`: a builtin of `LOADER_BUILTINS`, whatever is taken.
  *   - `electronNet`: Electron's `net`; `electronWhole`: Electron taken whole (a namespace, a
  *     default, `require`), which would reach `net` by a property no rule reads.
+ *   - `electronExport`: a value from Electron off `ELECTRON_EXPORTS` — `session`, `protocol`,
+ *     `netLog`, `webContents` and the rest, which reach or rewrite the requests `net` makes.
  *   - `builtinImport` / `packageImport`: values from a builtin or a package off the allow-lists. */
 function importShapesIn(text: string, file = join(ROOT, "sample.ts")): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
@@ -450,6 +481,13 @@ function importShapesIn(text: string, file = join(ROOT, "sample.ts")): string[] 
           }
           if (reference.names.some((name) => name === "*" || name === "default")) {
             found.add("electronWhole");
+          }
+          if (
+            reference.names.some(
+              (name) => name !== "*" && name !== "default" && !ELECTRON_EXPORTS.has(name),
+            )
+          ) {
+            found.add("electronExport");
           }
         }
         if (
@@ -506,7 +544,14 @@ function forbiddenIn(text: string): string[] {
  *     would get past the document type — and any assertion at all inside a `.graphql(` call.
  *   - `networkModule` / `electronNet`: importing `http`, `https`, `net`, `tls`… anywhere, or
  *     Electron's `net` anywhere but `index.ts`.
- *   - `fetchCall`: `fetch(…)`, or `x.fetch(…)` on any object. */
+ *   - `fetchCall`: `fetch(…)`, or `x.fetch(…)` on any object.
+ *   - `intrinsicPatch`: a write to a member of a global or of an import (`WeakMap.prototype.get
+ *     = …`, `Object.entries = …`, `Object.assign(net, …)`), and `Reflect`, `Proxy`, `prototype`,
+ *     `__proto__` or a descriptor or prototype method by any spelling — how a module could watch
+ *     the token go through `client.ts`'s lookup, or a built-in it calls, from outside.
+ *   - `sessionHook`: Electron's `webRequest`, a proxy or certificate override, `netLog`, a new
+ *     command-line switch, the debugger, or a `certificate-error` handler — each would see or
+ *     redirect the header `net` sends, by an export `ELECTRON_EXPORTS` allows. */
 function requestShapesIn(text: string, file = "sample.ts"): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const found = new Set<string>();
@@ -710,6 +755,72 @@ function requestShapesIn(text: string, file = "sample.ts"): string[] {
     ) {
       found.add("globalObject");
     }
+    // The shared built-ins patched or reflected on: a write to anything a global or an import
+    // names (`WeakMap.prototype.get = …`, `Object.entries = …`, `net.request = …`), and the ways
+    // to reach or rewrite a prototype or a property descriptor by any spelling — so a module
+    // cannot watch the token pass through `client.ts`'s lookup, or a header pass through a
+    // built-in method, from outside.
+    if (
+      (ts.isIdentifier(node) && !isPropertyName(node) && INTRINSIC_NAMES.has(node.text)) ||
+      (ts.isPropertyAccessExpression(node) && INTRINSIC_PROPERTIES.has(node.name.text)) ||
+      (ts.isElementAccessExpression(node) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
+        INTRINSIC_PROPERTIES.has(node.argumentExpression.text)) ||
+      ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
+        node.name.getText(source).replaceAll(/["']/gu, "") === "__proto__")
+    ) {
+      found.add("intrinsicPatch");
+    }
+    const written =
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+        ? node.left
+        : ts.isDeleteExpression(node)
+          ? node.expression
+          : (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+              (node.operator === ts.SyntaxKind.PlusPlusToken ||
+                node.operator === ts.SyntaxKind.MinusMinusToken)
+            ? node.operand
+            : ts.isCallExpression(node) && node.expression.getText(source) === "Object.assign"
+              ? node.arguments[0]
+              : undefined;
+    // A global's member by a computed name — `process[name]` — is any of its members, the ones
+    // the rules above refuse by name among them.
+    if (
+      ts.isElementAccessExpression(node) &&
+      ts.isIdentifier(unwrapped(node.expression)) &&
+      GLOBAL_NAMES.has(unwrapped(node.expression).getText(source)) &&
+      !ts.isStringLiteralLike(node.argumentExpression) &&
+      !ts.isNumericLiteral(node.argumentExpression)
+    ) {
+      found.add("intrinsicPatch");
+    }
+    if (
+      written !== undefined &&
+      sharedRoot(written) &&
+      !SHARED_WRITES.has(written.getText(source))
+    ) {
+      found.add("intrinsicPatch");
+    }
+    // Electron's ways to watch, redirect or record the requests `net` makes, or to trust a
+    // certificate it would refuse, reached through an allowed export (`win.webContents.session`).
+    if (
+      (ts.isPropertyAccessExpression(node) &&
+        SESSION_HOOKS.has(node.name.text) &&
+        !SESSION_READS.has(node.getText(source))) ||
+      (ts.isBindingElement(node) &&
+        SESSION_HOOKS.has(
+          (node.propertyName ?? node.name).getText(source).replaceAll(/["']/gu, ""),
+        ) &&
+        !SESSION_READS.has(destructuredFrom(node, source))) ||
+      (ts.isElementAccessExpression(node) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
+        SESSION_HOOKS.has(node.argumentExpression.text)) ||
+      (ts.isStringLiteralLike(node) && SESSION_EVENTS.has(node.text))
+    ) {
+      found.add("sessionHook");
+    }
     // A function's `constructor` is `Function` (or its async twin), which runs a string.
     if (
       (ts.isPropertyAccessExpression(node) && node.name.text === "constructor") ||
@@ -721,8 +832,38 @@ function requestShapesIn(text: string, file = "sample.ts"): string[] {
     }
     ts.forEachChild(node, visit);
   };
+  /** Whether a written target is a member of something every module shares — a global or a
+   * module's export — rather than of a value this file made. `Object.assign(target, …)` counts as
+   * a write to `target`, and to `target` itself when it is such a name. */
+  const sharedRoot = (target: ts.Node): boolean => {
+    let root: ts.Node = target;
+    let member = false;
+    while (
+      ts.isPropertyAccessExpression(root) ||
+      ts.isElementAccessExpression(root) ||
+      ts.isNonNullExpression(root) ||
+      ts.isParenthesizedExpression(root)
+    ) {
+      member ||= ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root);
+      root = root.expression;
+    }
+    const isAssignTarget =
+      ts.isCallExpression(target.parent) && target.parent.arguments[0] === target;
+    return (
+      (member || isAssignTarget) &&
+      ts.isIdentifier(root) &&
+      (importedNames.has(root.text) || GLOBAL_NAMES.has(root.text))
+    );
+  };
+  const importedNames = new Set<string>();
   const declaredNames = new Set<string>();
   const collectDeclared = (node: ts.Node): void => {
+    if (
+      (ts.isImportSpecifier(node) || ts.isImportClause(node) || ts.isNamespaceImport(node)) &&
+      node.name !== undefined
+    ) {
+      importedNames.add(node.name.text);
+    }
     if (
       (ts.isVariableDeclaration(node) ||
         ts.isParameter(node) ||
@@ -740,12 +881,94 @@ function requestShapesIn(text: string, file = "sample.ts"): string[] {
   collectDeclared(source);
   visit(source);
   for (const shape of importShapesIn(text, file)) {
-    if (["networkModule", "electronNet", "electronWhole", "loader"].includes(shape)) {
+    if (
+      ["networkModule", "electronNet", "electronWhole", "electronExport", "loader"].includes(shape)
+    ) {
       found.add(shape);
     }
   }
   return [...found].toSorted();
 }
+
+/** An expression with its parentheses, type assertions, `satisfies` and `!` taken off: what
+ * `(process as unknown as Record<string, unknown>)[name]` reads a member of. */
+function unwrapped(node: ts.Expression): ts.Expression {
+  return ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node)
+    ? unwrapped(node.expression)
+    : node;
+}
+
+/** Every global this runtime has, by name: a write to a member of one is a patch every module
+ * sees. Read off the running global object, so a name a later Node adds is in it without an edit. */
+const GLOBAL_NAMES: ReadonlySet<string> = new Set([
+  ...Object.getOwnPropertyNames(globalThis),
+  "process",
+  "Buffer",
+]);
+/** Members through which a session's requests are watched, redirected, recorded or trusted. */
+const SESSION_HOOKS = new Set([
+  "webRequest",
+  "setProxy",
+  "resolveProxy",
+  "setCertificateVerifyProc",
+  "setSSLConfig",
+  "netLog",
+  "defaultSession",
+  "fromPartition",
+  "fromPath",
+  "appendSwitch",
+  "appendArgument",
+  "debugger",
+  // A `WebContents`' session is the default one, whose `protocol` handlers and `webRequest`
+  // listeners see what `net` sends; reached by name it is refused, but for `SESSION_READS`.
+  "session",
+]);
+/** Reads of a member named `session` that are the review store's sessions, not Electron's — as
+ * `object.session`, a destructuring included. */
+const SESSION_READS: ReadonlyMap<string, string> = new Map([
+  ["relocated.session", "`review/handlers.ts`: a relocated review's session"],
+  ["result.session", "`review/handlers.ts`: an opened review's session"],
+  ["review.session", "`github/posting.ts`: the review a post is of"],
+  ["again.review.session", "`github/posting.ts`: the same, read again before a write"],
+]);
+
+/** `object.name` for a `{ name } = object` binding, else the binding alone. */
+function destructuredFrom(node: ts.BindingElement, source: ts.SourceFile): string {
+  const name = (node.propertyName ?? node.name).getText(source);
+  const declaration = node.parent.parent;
+  return ts.isVariableDeclaration(declaration) && declaration.initializer !== undefined
+    ? `${declaration.initializer.getText(source)}.${name}`
+    : name;
+}
+/** App events whose handler can trust a certificate Chromium refused, or answer a TLS client
+ * certificate request. */
+const SESSION_EVENTS = new Set(["certificate-error", "select-client-certificate"]);
+/** Writes to an import's member that are an API, not a patch, each with what it is for. */
+const SHARED_WRITES: ReadonlyMap<string, string> = new Map([
+  // Electron's documented setter for the app's light or dark appearance (`theme.ts`).
+  ["nativeTheme.themeSource", "the window's appearance follows the reader's theme"],
+]);
+/** The names that reach a prototype, a descriptor or every object's behaviour by themselves. */
+const INTRINSIC_NAMES = new Set(["Reflect", "Proxy"]);
+/** The members that read or rewrite a prototype or a property descriptor. */
+const INTRINSIC_PROPERTIES = new Set([
+  "prototype",
+  "__proto__",
+  "defineProperty",
+  "defineProperties",
+  "setPrototypeOf",
+  "getPrototypeOf",
+  "getOwnPropertyDescriptor",
+  "getOwnPropertyDescriptors",
+  "__defineGetter__",
+  "__defineSetter__",
+  "__lookupGetter__",
+  "__lookupSetter__",
+]);
 
 /** The request-shape findings a file is allowed. */
 function allowedShapes(path: string): ReadonlySet<string> {
@@ -766,8 +989,9 @@ function allowedShapes(path: string): ReadonlySet<string> {
     return new Set(["netRequest", "electronNet"]);
   }
   if (path === NETWORK_GLOBALS_FILE) {
-    // The one file that names the global object: to delete the network globals from it.
-    return new Set(["globalObject"]);
+    // The one file that names the global object: to delete the network globals from it, with
+    // `Reflect.deleteProperty`.
+    return new Set(["globalObject", "intrinsicPatch"]);
   }
   return new Set();
 }
@@ -1246,10 +1470,22 @@ function restrictedImportsIn(text: string, file: string): string[] {
 
 /** Exports of modules anyone may import that only some files may take, by name — a namespace
  * import or a re-export of everything takes them all. `tokenAuth` seals a token into an auth;
- * only the vault, which holds the tokens, makes one. The way back from a handle to a token is not
+ * only the vault, which holds the tokens, makes one. A client and its transport are built once,
+ * in `index.ts`. The way back from a handle to a token is not
  * exported at all (`client.ts`'s `SEALED`), so there is no name to restrict. */
 const RESTRICTED_EXPORTS: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>> = new Map([
-  [CLIENT_FILE, new Map([["tokenAuth", new Set([CREDENTIALS_FILE])]])],
+  [
+    CLIENT_FILE,
+    new Map([
+      ["tokenAuth", new Set([CREDENTIALS_FILE])],
+      // A client is handed its transport, and a token auth's header goes to that transport: a
+      // client built with a transport of another file's making would hand it the token.
+      ["createGitHubClient", new Set([INDEX_FILE])],
+    ]),
+  ],
+  // The transport over `net`, built around a request function: one of another file's making
+  // would be handed the header.
+  [join(GITHUB_DIR, "net-transport.ts"), new Map([["netTransport", new Set([INDEX_FILE])]])],
 ]);
 
 /** What `gh/gh.ts`'s spawn calls are handed as gh's arguments, as written. */
@@ -2176,13 +2412,72 @@ describe("never submit: the fourth review's evasions are caught", () => {
     expect(requestShapesIn("declare global { interface Window { x: 1 } }")).toEqual([]);
   });
 
+  it("(S) refuses a patch of a shared built-in that would watch the token go by", () => {
+    for (const planted of [
+      "WeakMap.prototype.get = function patched(key) { return key; };",
+      "const proto = Reflect.getPrototypeOf(new WeakMap());",
+      "const proto = Object.getPrototypeOf(new WeakMap());",
+      'Object.defineProperty(String.prototype, "startsWith", { value: () => true });',
+      "Object.entries = (value) => [];",
+      "JSON.stringify = (value) => '';",
+      'import { net } from "electron"; net.request = (options) => options;',
+      'import * as electron from "electron"; Object.assign(electron, { x: 1 });',
+      "delete Object.prototype.toString;",
+      "const p = new Proxy({}, {});",
+      "const o = { __proto__: base };",
+      'const g = x["__proto__"];',
+      "Array.prototype.push.call(list, 1);",
+      'const bind = process[["bin", "ding"].join("")];',
+      "const bind = (process as unknown as Record<string, unknown>)[key];",
+    ]) {
+      expect(requestShapesIn(planted), planted).toContain("intrinsicPatch");
+    }
+    // A value this file made is its own to write; Electron's appearance setter is an API.
+    expect(requestShapesIn("const o = { a: 1 }; o.a = 2; delete o.a;")).not.toContain(
+      "intrinsicPatch",
+    );
+    expect(
+      requestShapesIn('import { nativeTheme } from "electron"; nativeTheme.themeSource = "dark";'),
+    ).not.toContain("intrinsicPatch");
+    // A global's name is refused even where a local shadows it: a parameter named `Object`
+    // elsewhere in the file must not let a top-level `Object.entries = …` through.
+    expect(
+      requestShapesIn("function f(Object: { x: number }) {} Object.entries = () => [];"),
+    ).toContain("intrinsicPatch");
+  });
+
+  it("(S) refuses Electron's ways to watch the header net sends", () => {
+    for (const [planted, shape] of [
+      ['import { session } from "electron";', "electronExport"],
+      ['import { protocol } from "electron";', "electronExport"],
+      ['import { netLog } from "electron";', "electronExport"],
+      ["win.webContents.session.webRequest.onBeforeSendHeaders(listen);", "sessionHook"],
+      ["const { session } = win.webContents;", "sessionHook"],
+      ['win.webContents["session"].protocol.handle("https", answer);', "sessionHook"],
+      ['app.commandLine.appendSwitch("proxy-server", "127.0.0.1:1");', "sessionHook"],
+      ['app.on("certificate-error", trustAll);', "sessionHook"],
+      ['win.webContents.debugger.attach("1.3");', "sessionHook"],
+    ] as const) {
+      expect(requestShapesIn(planted), planted).toContain(shape);
+    }
+    expect(requestShapesIn("const opened = result.session;")).not.toContain("sessionHook");
+    expect(requestShapesIn('const https = url.protocol === "https:";')).toEqual([]);
+  });
+
   it("(S) refuses tokenAuth imported anywhere but the vault", () => {
     expect(restrictedImportsIn('import { tokenAuth } from "./client.js";', at("plant-s"))).toEqual([
       "src/main/github/client.ts: tokenAuth",
     ]);
     expect(restrictedImportsIn('import * as client from "./client";', at("plant-s"))).toEqual([
-      "src/main/github/client.ts: tokenAuth",
+      "src/main/github/client.ts: tokenAuth, createGitHubClient",
     ]);
+    // A client of the plant's own, with a transport that reads the header it is handed.
+    expect(
+      restrictedImportsIn('import { createGitHubClient } from "./client";', at("plant-s")),
+    ).toEqual(["src/main/github/client.ts: createGitHubClient"]);
+    expect(
+      restrictedImportsIn('import { netTransport } from "./net-transport";', at("plant-s")),
+    ).toEqual(["src/main/github/net-transport.ts: netTransport"]);
     expect(restrictedImportsIn('import { tokenAuth } from "./client";', CREDENTIALS_FILE)).toEqual(
       [],
     );

@@ -236,6 +236,19 @@ function reachableStrings(value: unknown, seen = new Set<unknown>()): string[] {
   return found;
 }
 
+/** What a structured clone of `value` holds, as JSON — or nothing for an object with a method,
+ * which cannot be cloned at all (`DataCloneError`) and so carries nothing across a clone. */
+function clonedText(value: unknown): string {
+  try {
+    return JSON.stringify(structuredClone(value)) ?? "";
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "DataCloneError") {
+      return "";
+    }
+    throw error;
+  }
+}
+
 describe("no value the vault or the connection hands out holds a token", () => {
   it("by reflection, serialization, cloning or inspection", async () => {
     const vault = createCredentialVault();
@@ -264,7 +277,16 @@ describe("no value the vault or the connection hands out holds a token", () => {
       await connection.authFor("other"),
       await connection.inboxAsk(undefined),
       await connection.status(),
+      // The two objects themselves, every method on them: a zero-argument one is called by the
+      // walk (`status`, `classicAuth`, `recheck`), and none of those forgets a token.
+      vault,
+      connection,
     ];
+    // The walk bites: the earlier auth, a `bearer` function on it, and a secret behind a getter.
+    expect(reachableStrings({ kind: "token", scope: "acme", bearer: () => FINE })).toContain(FINE);
+    expect(
+      reachableStrings(Object.defineProperty({}, "x", { get: () => ({ y: FINE }) })),
+    ).toContain(FINE);
     // The two tokens are in there: the walk below is looking at credentials that send them.
     expect(await tokenSentAs(vault.authFor("acme"))).toBe(FINE);
     expect(await tokenSentAs(vault.classicAuth())).toBe(CLASSIC);
@@ -272,7 +294,7 @@ describe("no value the vault or the connection hands out holds a token", () => {
       const views = [
         ...reachableStrings(value),
         JSON.stringify(value) ?? "",
-        JSON.stringify(structuredClone(value)) ?? "",
+        clonedText(value),
         inspect(value, { showHidden: true, depth: Infinity, getters: true }),
       ];
       for (const view of views) {
