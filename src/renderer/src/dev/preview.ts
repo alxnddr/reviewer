@@ -42,6 +42,14 @@ import { NO_POSTING } from "../lib/github-posting";
 import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores/review";
 import { setDescriptionOpen } from "../lib/description-fold";
 import {
+  POSTING_HEAD,
+  POSTING_LINES,
+  POSTING_PATHS,
+  POSTING_PR,
+  postingScene,
+} from "./preview-posting";
+import { usePostSheetStore } from "../stores/post-sheet";
+import {
   ACTIVITY_REVIEWED_EARLIER,
   ACTIVITY_SCENES,
   movedSceneActivity,
@@ -1015,6 +1023,38 @@ function seedPullRequestComments(status: GitHubStatus): void {
     },
     reviewPath: "/preview/fixture.reviewer.json",
   });
+}
+
+/** A posting scene (`preview-posting.ts`): a review of `POSTING_PR` opened from its file, with
+ * what GitHub answered, where its comments stand, the reader's marks, and the sheet open or not. */
+function seedPostingScene(name: string): boolean {
+  const scene = postingScene(name);
+  if (scene === undefined) {
+    return false;
+  }
+  const files = parsePatch(buildPathsPatch(POSTING_PATHS, POSTING_LINES), `preview:${name}`);
+  useGitHubStore.setState({ status: scene.status });
+  seedSession({
+    diff: { phase: "loaded", loadId: 1, files },
+    selectedFilePath: files[0]?.path ?? null,
+    comments: scene.comments,
+    resolvedComments: scene.resolutions,
+    reviewDiff: { kind: "refs", base: "main", head: "feature/retry" },
+    reviewOrigin: {
+      repo: { path: "/preview/widget-42", name: "widget-42" },
+      base: "main",
+      head: "feature/retry",
+      patch: null,
+      reviewedHead: POSTING_HEAD,
+      pr: POSTING_PR,
+    },
+    reviewPath: "/preview/widget-42.reviewer.json",
+    githubCheck: scene.check,
+    posting: scene.posting,
+  });
+  seedFacts(POSTING_PR, NOT_ASKED, sceneActivity(scene.activity));
+  usePostSheetStore.setState({ openFor: scene.sheetOpen ? FIXTURE_SESSION_ID : null });
+  return true;
 }
 
 /** Dev-only: `?state=<name>` seeds the store with a fixture so every diff-area state
@@ -2048,6 +2088,8 @@ export function applyPreviewState(): void {
       break;
     }
     default:
-      console.error(`Unknown preview state: ${state}`);
+      if (!seedPostingScene(state)) {
+        console.error(`Unknown preview state: ${state}`);
+      }
   }
 }

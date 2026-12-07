@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
 // The reader's own mark on a finding — addressed, skipped, disagree — drawn once for the
 // card and the rail, exactly as `CommentMeta.tsx` is drawn once for both.
@@ -61,15 +62,22 @@ function markGlyph(resolution: CommentResolution): ReactElement {
  * `skipped` and `disagree` are the pair this exists for. Skipped leaves the comment's claim
  * standing — it may be right, the code just did not change for it (already fixed, out of
  * scope, not worth it). Disagree answers the claim itself. `CommentMark.test.ts` holds the
- * three apart. No full stop: the menu draws it as a caption, the hint adds its own. */
-export function markMeaning(resolution: CommentResolution): string {
+ * three apart. No full stop: the menu draws it as a caption, the hint adds its own.
+ *
+ * **On a review of a pull request, the two also hold a comment back** from the Post to GitHub
+ * sheet's batch (`lib/github-posting.ts`: the mark is the one selection), so there the caption
+ * says that too. Added to the meaning rather than replacing it: the words are still the fix
+ * prompt's, and a reader marking a finding needs to know both what they are recording and what
+ * it does to posting. `addressed` holds nothing back, and says nothing more. */
+export function markMeaning(resolution: CommentResolution, onPullRequest: boolean): string {
+  const held = onPullRequest ? ". Not posted with the rest" : "";
   switch (resolution) {
     case "addressed":
       return "The code was changed to answer it";
     case "skipped":
-      return "It may be right, but nothing was changed";
+      return `It may be right, but nothing was changed${held}`;
     case "disagree":
-      return "It is wrong about the code";
+      return `It is wrong about the code${held}`;
   }
 }
 
@@ -108,16 +116,19 @@ export function CommentMarkGlyph({ resolution }: { resolution: CommentResolution
  * row has only a glyph, so this is the one place a marked comment says both. Null on an
  * unmarked comment, so the hint gains no empty line — `commentMetaLabel`'s contract beside
  * it. */
-export function commentMarkLabel(resolution: CommentResolution | null): string | null {
+export function commentMarkLabel(
+  resolution: CommentResolution | null,
+  onPullRequest: boolean,
+): string | null {
   switch (resolution) {
     case null:
       return null;
     case "addressed":
-      return `You marked this addressed. ${markMeaning(resolution)}.`;
+      return `You marked this addressed. ${markMeaning(resolution, onPullRequest)}.`;
     case "skipped":
-      return `You marked this skipped. ${markMeaning(resolution)}.`;
+      return `You marked this skipped. ${markMeaning(resolution, onPullRequest)}.`;
     case "disagree":
-      return `You disagreed with this. ${markMeaning(resolution)}.`;
+      return `You disagreed with this. ${markMeaning(resolution, onPullRequest)}.`;
   }
 }
 
@@ -142,6 +153,11 @@ export function CommentMarkMenu({
   resolution: CommentResolution | null;
   onSetResolution: (resolution: CommentResolution | null) => void;
 }): ReactElement {
+  // Read from the store, not handed in: the card lives in a CodeView portal whose props are
+  // frozen at the slot's last version (`CommentPostable`'s header has the same answer).
+  const onPullRequest = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.pr != null,
+  );
   return (
     <DropdownMenu>
       <TooltipHint content="Mark this comment" side="top" align="center">
@@ -189,7 +205,7 @@ export function CommentMarkMenu({
               <span className="mt-0.5 [&_svg]:size-4">{markGlyph(word)}</span>
               <span className="flex flex-col">
                 <span className="capitalize">{word}</span>
-                <span className="text-xs text-text-muted">{markMeaning(word)}</span>
+                <span className="text-xs text-text-muted">{markMeaning(word, onPullRequest)}</span>
               </span>
             </DropdownMenuRadioItem>
           ))}

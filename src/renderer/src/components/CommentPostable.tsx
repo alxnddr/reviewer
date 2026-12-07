@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode } from "react";
+import { useMemo, type ReactElement, type ReactNode } from "react";
 import { Check, Copy, ExternalLink, MessageSquareShare, Pencil, Send, Trash2 } from "lucide-react";
 import type { Comment } from "../../../shared/review";
 import {
@@ -8,6 +8,7 @@ import {
   type PostableOptions,
 } from "../../../shared/postable-comment";
 import type { PatchFile } from "../../../shared/diff/patch";
+import type { GitHubReviewThread } from "../../../shared/github-ipc";
 import type { GitHubCommentUrl } from "../../../shared/github-posting";
 import { pullRequestLabel } from "../../../shared/pull-request";
 import { Button } from "@/components/ui/button";
@@ -16,9 +17,13 @@ import { CommentEditor } from "@/components/CommentEditor";
 import { Markdown } from "@/components/Markdown";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { githubPostFailureMessage } from "@/lib/github-failure-message";
+import { overlappingThreads, readerLogin } from "@/lib/pull-request-activity";
+import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import {
+  byHandOffered,
   cardNote,
   cardNoteText,
+  conversationNote,
   editedSincePosted,
   postable,
   postedStateOf,
@@ -107,11 +112,16 @@ import { useSettingsStore } from "@/stores/settings";
 // GitHub was asked about and answered at the reviewed commit (`outsideGitHubDiff`); otherwise the
 // block reads as it always did.
 //
-// **Posting it as a pending comment (Layer C)** sits in the same row, and only where it can
-// happen: a review that names its pull request, and a token in Settings that covers the pull
-// request's owner. One control, Post, labelled in words because it is the one action here that
-// reaches another person; the rail's Post all (`GitHubPosting.tsx`) is the other way out. Without
-// a token, Copy and Copy & open on GitHub are how the text gets there, by the reader's hand. Post
+// **Two ways out, never both on one card.** Posting it as a pending comment (Layer C) sits in the
+// same row, and only where it can happen: a review that names its pull request, and a connection
+// that can post there (the reader's gh, or a token that covers the owner). One control, Post,
+// labelled in words because it is the one action here that reaches another person; the Post to
+// GitHub sheet (`PostSheet.tsx`) is the other way out. While Post is offered, or once the comment
+// is on GitHub, Copy and Copy & open on GitHub are not drawn (`byHandOffered`): with a
+// connection, Post is how the text gets there, the card's toolbar already has a Copy (the prompt
+// for the agent), and two copies and two ways to GitHub on one card read as four actions where
+// the reader had two decisions. Without a connection they are the route, by the reader's hand,
+// and they stay for a comment GitHub's diff leaves out, which GitHub takes only by hand. Post
 // is not drawn for a comment GitHub's diff leaves out — the note above already says why — nor
 // once it is on GitHub, where the row says so instead: "Pending on GitHub", with
 // a way to take the draft back off, or "Submitted on GitHub", with nothing to offer. Either mark
@@ -125,6 +135,12 @@ import { useSettingsStore } from "@/stores/settings";
 // B4 note when it is there. Post is not drawn for a review opened before per-review records
 // existed (no `reviewPath`), which could not post. Every one of these reads the store, for the
 // reason below.
+//
+// **Someone else is already talking about these lines** (`CardConversation`): one faint line
+// under the header, "lee has an open conversation here", linking to the thread, while the comment
+// is not on GitHub yet — the moment the reader decides whether to post it. It reads the activity
+// the overview loaded (`stores/pull-request-facts.ts`) and never asks for it, so a card that
+// arrives before the overview was read says nothing rather than starting a request per card.
 //
 // **What the PR buttons know, they read from the store, not from props.** This block renders
 // inside a CodeView portal that re-renders only when its slot's `version` changes, so a value
@@ -181,13 +197,10 @@ export function CommentPostable({
     <PostableFrame editing={false}>
       <div className={HEADER_CLASS}>
         <PostableLabel />
-        {/* A row rather than one button: Copy is the first way this text leaves the app, and
-            a review that knows its pull request adds the one that opens it there beside it. */}
         <span className="ml-auto flex items-center gap-0.5">
           <OutsideGitHubDiffNote commentId={comment.id} />
           <PostControls comment={comment} />
-          <CopyPostableButton comment={comment} />
-          <OpenOnGitHubButton comment={comment} />
+          <ByHandButtons comment={comment} />
           <TooltipHint content="Edit for the author" side="top" align="end">
             <Button
               variant="ghost"
@@ -201,6 +214,7 @@ export function CommentPostable({
           </TooltipHint>
         </span>
       </div>
+      <CardConversation comment={comment} />
       <Markdown
         text={comment.postable}
         // A step down from the finding, like the evidence, but at full ink: this is text the
@@ -257,8 +271,12 @@ function PostableLabel(): ReactElement {
  * when the loaded diff cannot vouch for being it (`reviewedFilesFor`: a narrowed review, or a
  * branch that moved past `reviewedHead`), never simply what is on screen. Read at the click
  * rather than rendered, so a change in Settings or a re-derived diff applies to the next copy
- * without repainting a card. */
-function postableNow(): { options: PostableOptions; reviewedFiles: readonly PatchFile[] | null } {
+ * without repainting a card. The Post to GitHub sheet reads it too, to show each comment as it
+ * would be posted. */
+export function postableNow(): {
+  options: PostableOptions;
+  reviewedFiles: readonly PatchFile[] | null;
+} {
   const slice = selectActiveSlice(useReviewStore.getState());
   const origin = slice?.reviewOrigin ?? null;
   const reviewedHead = origin?.reviewedHead ?? null;
@@ -296,6 +314,95 @@ function OutsideGitHubDiffNote({ commentId }: { commentId: string }): ReactEleme
         {OUTSIDE_GITHUB_DIFF_NOTE}
       </span>
     </TooltipHint>
+  );
+}
+
+/** Copy, and Copy & open on GitHub: the text leaving by the reader's own hand — or nothing while
+ * the window posts it instead (`byHandOffered`, the header's "Two ways out"). */
+function ByHandButtons({ comment }: { comment: Comment }): ReactElement | null {
+  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const recorded = useReviewStore((state) => selectActiveSlice(state)?.reviewPath != null);
+  const covered = useGitHubStore((state) => canPost(state.status, pr));
+  const offered = useReviewStore((state) => {
+    const slice = selectActiveSlice(state);
+    return (
+      slice === null ||
+      byHandOffered(comment, slice.posting, slice.githubCheck, covered && recorded)
+    );
+  });
+  if (!offered) {
+    return null;
+  }
+  return (
+    <>
+      <CopyPostableButton comment={comment} />
+      <OpenOnGitHubButton comment={comment} />
+    </>
+  );
+}
+
+const NO_THREADS: readonly GitHubReviewThread[] = [];
+
+/** "lee has an open conversation here", under the header, while the comment is not on GitHub
+ * yet and someone else's open thread covers its lines — so the reader does not post what is
+ * already being discussed. Read from the activity the overview already loaded; a card never asks
+ * GitHub for it. */
+function CardConversation({ comment }: { comment: Comment }): ReactElement | null {
+  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const reviewedHead = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
+  );
+  const posted = useReviewStore((state) => {
+    const slice = selectActiveSlice(state);
+    return slice !== null && postedStateOf(slice.posting, comment.id) !== null;
+  });
+  const activity = usePullRequestFactsStore((state) =>
+    pr === null ? null : (state.facts[factsKey(pr)]?.activity ?? null),
+  );
+  const status = useGitHubStore((state) => state.status);
+  const note = useMemo(() => {
+    if (pr === null || posted || activity?.phase !== "loaded") {
+      return null;
+    }
+    return conversationNote(
+      overlappingThreads({
+        threads: activity.value.threads ?? NO_THREADS,
+        comments: [comment],
+        head: activity.value.head,
+        reviewedHead,
+        me: readerLogin(status, pr.owner),
+      }),
+    );
+  }, [activity, comment, posted, pr, reviewedHead, status]);
+  if (note === null) {
+    return null;
+  }
+  return <ConversationLine note={note} className="-mt-1.5 px-4 pb-1.5" />;
+}
+
+/** "lee has an open conversation here", linked to the thread on GitHub when it has an address.
+ * Shared with the Post to GitHub sheet's rows. */
+export function ConversationLine({
+  note,
+  className,
+}: {
+  note: { text: string; url: string | null };
+  className?: string;
+}): ReactElement {
+  return (
+    <p className={cn("text-xs leading-snug text-text-faint", className)}>
+      {note.url === null ? (
+        note.text
+      ) : (
+        <a
+          href={note.url}
+          className="inline-flex items-center gap-1 underline decoration-text-faint underline-offset-2 hover:text-foreground hover:decoration-foreground"
+        >
+          {note.text}
+          <ExternalLink aria-hidden="true" className="size-3" />
+        </a>
+      )}
+    </p>
   );
 }
 
@@ -406,7 +513,7 @@ function OpenOnGitHubButton({ comment }: { comment: Comment }): ReactElement | n
   };
 
   return (
-    <TooltipHint content={copied ? "Copied — opening GitHub" : hint} side="top" align="end">
+    <TooltipHint content={copied ? "Copied. Opening GitHub" : hint} side="top" align="end">
       <Button
         variant="ghost"
         size="icon-xs"

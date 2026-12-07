@@ -12,6 +12,7 @@ import {
 import { ReviewDropZone } from "@/components/ReviewDropZone";
 import { OverviewScreen } from "@/components/OverviewScreen";
 import { HeadMovedDialog } from "@/components/GitHubPosting";
+import { PostSheet } from "@/components/PostSheet";
 import { openActiveOnGitHub } from "@/components/OpenOnGitHub";
 import { PullRequestDialog } from "@/components/PullRequestDialog";
 import { RecentReviews } from "@/components/RecentReviews";
@@ -458,9 +459,12 @@ export function App(): ReactElement {
       {/* App-level too: a pull request is reviewed from wherever the reader is, the start
           screen included — which it reaches only through the menu (⇧⌘P), never a button. */}
       <PullRequestDialog />
+      {/* Every comment for the author, to read, hold back and post (`PostSheet.tsx`). Up here
+          because the rail's foot and the overview both open it, and the rail can be put away. */}
+      <PostSheet />
       {/* The one question posting asks (the pull request moved past the reviewed commit). Up
-          here rather than beside the rail's Post all: Post on a card raises it too, with
-          the rail put away. */}
+          here rather than in the sheet: Post on a card raises it too, with the rail put away.
+          After the sheet, so a post from the sheet raises it over the sheet. */}
       <HeadMovedDialog />
       <ReviewDropZone>
         <AppShell

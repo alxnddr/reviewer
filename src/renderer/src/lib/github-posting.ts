@@ -18,6 +18,7 @@ import type { Comment } from "../../../shared/review";
 import type { GitHubReader } from "./github-connection";
 import { githubPostFailureMessage } from "./github-failure-message";
 import { outsideGitHubDiff, type GitHubCheckState } from "./github-links";
+import { overlappingThreads, type OverlapInput, type OverlapThread } from "./pull-request-activity";
 
 // The decisions behind posting comments to a pull request (Layer C), as pure functions over the
 // session's posting state: which comments may be picked for the batch, what a post's answer does
@@ -26,13 +27,24 @@ import { outsideGitHubDiff, type GitHubCheckState } from "./github-links";
 // say. Main decides everything that matters again — this is what the screen offers, not what
 // GitHub gets.
 //
-// **Two ways to post, both a click in the window:** Post on one card, or Post all in the rail.
-// Post all sends every comment that can go, less the ones the reader marked `skipped` or
-// `disagree` (`postAllBatch`): a mark is how the reader says "not this one", so there is no
-// second, posting-only selection to keep in step with it. Every post is a pending draft the
-// reader submits on GitHub; nothing here can submit (`main/github/never-submit.test.ts`). A
-// comment that cannot go is not offered at all: one with no text for the author, one already
-// pending or submitted, and one GitHub's own diff leaves out (B4's answer, when GitHub gave one).
+// **Two ways to post, both a click in the window:** Post on one comment (its card, or its row in
+// the Post to GitHub sheet), or the sheet's primary button for the rest. The sheet
+// (`components/PostSheet.tsx`) draws `postSheet`'s rows, and the rest is its Ready group
+// (`postAllBatch`): every comment that can go, less the ones the reader marked `skipped` or
+// `disagree`. Every post is a pending draft the reader submits on GitHub; nothing here can
+// submit (`main/github/never-submit.test.ts`), and the sheet offers no submit, approve or
+// review-body control. A comment that cannot go is not offered at all: one with no text for the
+// author, one already pending or submitted, and one GitHub's own diff leaves out (B4's answer
+// when GitHub gave one, or GitHub's refusal of its lines when it was posted).
+//
+// **One selection, and it is the mark.** The sheet's Hold back writes `skipped` through the same
+// store action the card's mark menu uses (`setCommentResolution`), and Include clears the mark,
+// `skipped` or `disagree`. The sheet keeps no selection and draws no checkbox: a second,
+// posting-only selection would have to be kept in step with the marks on the cards and the tally
+// in the rail, and the first time it was not, the reader would post a comment they had marked.
+// So the sheet's rows, the cards' marks, the rail's count and what the primary button sends are
+// all read off the same three things — the comments, the marks and `PostingState` — by
+// `postSheet`, and `postAllBatch` is its Ready group, not a second rule beside it.
 
 /** One session's posting state. Derived, never persisted — the record of what was posted is
  * main's (`GitHubPostRecord`), re-asked when the session derives. */
@@ -123,8 +135,23 @@ export function unverifiedReason(posting: PostingState): GitHubPostFailure | nul
   return posted.unverified;
 }
 
+/** Whether GitHub's diff leaves the comment's lines out: B4's check said so, or GitHub refused
+ * them when the comment was posted (`lineNotInDiff`). Both are about the reviewed commit, which
+ * does not change, so posting it again would only be refused again. */
+function notInGitHubDiff(
+  comment: Comment,
+  posting: PostingState,
+  check: GitHubCheckState | null,
+): boolean {
+  const outcome = posting.outcomes[comment.id];
+  return (
+    outsideGitHubDiff(check, comment.id) ||
+    (outcome?.kind === "failed" && outcome.failure.code === "lineNotInDiff")
+  );
+}
+
 /** Whether a comment may be picked, or posted on its own: it has text for the author, it is not
- * already on GitHub, and GitHub's diff — when GitHub said — carries its lines. */
+ * already on GitHub, and GitHub's diff carries its lines as far as GitHub has said. */
 export function postable(
   comment: Comment,
   posting: PostingState,
@@ -133,27 +160,201 @@ export function postable(
   return (
     hasPostable(comment) &&
     postedStateOf(posting, comment.id) === null &&
-    !outsideGitHubDiff(check, comment.id)
+    !notInGitHubDiff(comment, posting, check)
   );
 }
 
-/** What Post all sends: every comment that may go (`postable`) and that the reader has not
- * marked `skipped` or `disagree`, in the review's own order, up to what one post takes
- * (`POST_BATCH_MAX`) — a longer review takes a second click, which the count on the button
- * shows. `addressed` does not hold a comment back: on someone else's pull request it is the
- * author who addresses it, and the reader marking it so is agreeing with it. */
-export function postAllBatch(
-  comments: readonly Comment[],
+// --- the Post to GitHub sheet ----------------------------------------------------------------
+
+/** What a row of the sheet offers, in the order it draws them. */
+export type PostSheetAction = "holdBack" | "post" | "include" | "removeDraft";
+
+/** One comment with text for the author, as the sheet lists it, by group:
+ *
+ * - `ready`: it may go and is not marked to stay. `lastFailure` is what stopped its last post,
+ *   when one did; Post tries again.
+ * - `heldBack`: it may go, but the reader marked it `skipped` or `disagree`.
+ * - `onGitHub`: pending or submitted. `edited` when its text changed after it went.
+ * - `cannotPost`: GitHub's diff leaves its lines out (`notInGitHubDiff`), the one reason a
+ *   comment with text cannot go that the reader cannot change from here.
+ *
+ * `conversations` are other people's open threads on the same lines (`overlappingThreads`), so the
+ * reader does not post what is already being discussed. */
+export type PostSheetRow =
+  | {
+      group: "ready";
+      comment: Comment;
+      lastFailure: CardNote | null;
+      conversations: readonly OverlapThread[];
+      actions: readonly PostSheetAction[];
+    }
+  | {
+      group: "heldBack";
+      comment: Comment;
+      mark: HoldingMark;
+      conversations: readonly OverlapThread[];
+      actions: readonly PostSheetAction[];
+    }
+  | {
+      group: "onGitHub";
+      comment: Comment;
+      state: PostedCommentState;
+      url: GitHubCommentUrl | null;
+      edited: boolean;
+      actions: readonly PostSheetAction[];
+    }
+  | { group: "cannotPost"; comment: Comment; actions: readonly PostSheetAction[] };
+
+export type PostSheetGroup = PostSheetRow["group"];
+
+/** The marks that keep a comment out of the rest. `addressed` does not: on someone else's pull
+ * request it is the author who addresses it, and the reader marking it so is agreeing with it. */
+export type HoldingMark = "skipped" | "disagree";
+
+/** What the threads on GitHub are compared against: everything `overlappingThreads` reads but
+ * the comments, or null when the activity was not read — the sheet and the cards never ask for
+ * it themselves. */
+export type ConversationsOnGitHub = Omit<OverlapInput, "comments">;
+
+export type PostSheetInput = {
+  comments: readonly Comment[];
+  posting: PostingState;
+  check: GitHubCheckState | null;
+  resolutions: CommentResolutions;
+  conversations: ConversationsOnGitHub | null;
+  /** Whether the window may post here at all: `canPost`, and a review that has a record to post
+   * through (`reviewPath`). Without it no row offers Post or Remove draft. */
+  canPostHere: boolean;
+};
+
+/** The sheet: every comment with text for the author, in the review's own order. */
+export type PostSheet = {
+  rows: readonly PostSheetRow[];
+  /** What the primary button sends (`postAllBatch`). */
+  batch: readonly Comment[];
+  /** How many are in the Ready group, which is more than `batch` past `POST_BATCH_MAX`. */
+  readyCount: number;
+  /** Drafts pending on GitHub (`pendingCount`). */
+  pending: number;
+};
+
+function conversationsAt(
+  comment: Comment,
+  conversations: ConversationsOnGitHub | null,
+): readonly OverlapThread[] {
+  return conversations === null
+    ? []
+    : overlappingThreads({ ...conversations, comments: [comment] });
+}
+
+function sheetRow(comment: Comment, input: PostSheetInput): PostSheetRow {
+  const { posting, canPostHere } = input;
+  const state = postedStateOf(posting, comment.id);
+  if (state !== null) {
+    return {
+      group: "onGitHub",
+      comment,
+      state,
+      url: postedUrlOf(posting, comment.id),
+      edited: editedSincePosted(posting, comment),
+      actions: state === "pending" && canPostHere ? ["removeDraft"] : [],
+    };
+  }
+  if (notInGitHubDiff(comment, posting, input.check)) {
+    return { group: "cannotPost", comment, actions: [] };
+  }
+  const conversations = conversationsAt(comment, input.conversations);
+  const mark = resolutionOf(input.resolutions, comment);
+  if (mark === "skipped" || mark === "disagree") {
+    return { group: "heldBack", comment, mark, conversations, actions: ["include"] };
+  }
+  return {
+    group: "ready",
+    comment,
+    lastFailure: cardNote(posting, comment.id),
+    conversations,
+    actions: canPostHere ? ["holdBack", "post"] : ["holdBack"],
+  };
+}
+
+/** The Post to GitHub sheet's rows and its primary button's batch, from the comments, the marks
+ * and the posting state — the one reading of them every posting surface draws. */
+export function postSheet(input: PostSheetInput): PostSheet {
+  const rows = input.comments.flatMap((comment) =>
+    hasPostable(comment) ? [sheetRow(comment, input)] : [],
+  );
+  const batch = postAllBatch(rows);
+  return {
+    rows,
+    batch,
+    readyCount: rows.filter((row) => row.group === "ready").length,
+    pending: pendingCount(input.posting),
+  };
+}
+
+/** The rows of one group, in the review's order. */
+export function rowsIn<Group extends PostSheetGroup>(
+  rows: readonly PostSheetRow[],
+  group: Group,
+): Extract<PostSheetRow, { group: Group }>[] {
+  return rows.filter((row): row is Extract<PostSheetRow, { group: Group }> => row.group === group);
+}
+
+/** What the primary button sends: the Ready group, in the review's own order, up to what one
+ * post takes (`POST_BATCH_MAX`) — a longer review takes a second click, which the button's label
+ * shows (`postBatchLabel`). */
+export function postAllBatch(rows: readonly PostSheetRow[]): Comment[] {
+  return rowsIn(rows, "ready")
+    .map((row) => row.comment)
+    .slice(0, POST_BATCH_MAX);
+}
+
+/** The primary button's words: how many go, and that they go as drafts. */
+export function postBatchLabel(batch: number, ready: number): string {
+  if (batch < ready) {
+    return `Post ${batch} of ${ready}`;
+  }
+  return batch === 1 ? "Post 1 as a draft" : `Post ${batch} as drafts`;
+}
+
+/** The one faint line a row or a card says about other people's open threads on its lines, and
+ * the first thread's address for its link — or null when there are none. */
+export type ConversationNote = { text: string; url: string | null };
+
+export function conversationNote(threads: readonly OverlapThread[]): ConversationNote | null {
+  const [first] = threads;
+  if (first === undefined) {
+    return null;
+  }
+  const authors = [...new Set(threads.map((thread) => thread.author))];
+  const [only] = authors;
+  if (authors.length === 1 && only !== undefined) {
+    const one = threads.length === 1;
+    const what = one ? "an open conversation" : "open conversations";
+    return {
+      text: only === "you" ? `You have ${what} here` : `${only} has ${what} here`,
+      url: first.url,
+    };
+  }
+  const named = authors.map((author) => (author === "you" ? "You" : author));
+  const joined = `${named.slice(0, -1).join(", ")} and ${named.at(-1) ?? ""}`;
+  return { text: `${joined} have open conversations here`, url: first.url };
+}
+
+/** Whether a card offers its by-hand route out — Copy, and Copy & open on GitHub — or leaves the
+ * text to Post: by hand while the window cannot post here, and for a comment GitHub's diff
+ * leaves out, which GitHub would refuse as a line comment; not while Post is offered, or once
+ * the comment is on GitHub. */
+export function byHandOffered(
+  comment: Comment,
   posting: PostingState,
   check: GitHubCheckState | null,
-  resolutions: CommentResolutions,
-): Comment[] {
-  return comments
-    .filter((comment) => {
-      const mark = resolutionOf(resolutions, comment);
-      return mark !== "skipped" && mark !== "disagree" && postable(comment, posting, check);
-    })
-    .slice(0, POST_BATCH_MAX);
+  canPostHere: boolean,
+): boolean {
+  if (!canPostHere) {
+    return true;
+  }
+  return postedStateOf(posting, comment.id) === null && notInGitHubDiff(comment, posting, check);
 }
 
 /** What the post request says about each comment: its id and a digest of the text the reader
@@ -279,7 +480,7 @@ export function withoutCredentialFailures(posting: PostingState): PostingState {
   };
 }
 
-/** How many comments are pending on GitHub — what "Open on GitHub" is there for. */
+/** How many comments are pending on GitHub — what the sheet's Finish on GitHub is there for. */
 export function pendingCount(posting: PostingState): number {
   return Object.values(posting.posted?.comments ?? {}).filter(
     (posted) => posted.state === "pending",

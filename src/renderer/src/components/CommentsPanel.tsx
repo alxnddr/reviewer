@@ -8,7 +8,7 @@ import type { PatchFile } from "../../../shared/diff/patch";
 import type { FitToContentRefs } from "@/lib/fit-panel";
 import { orderedComments, type CommentNavEntry } from "@/lib/diff/comment-navigation";
 import { CopyAllCommentsPromptButton } from "@/components/CopyPromptButton";
-import { PostAllFoot } from "@/components/GitHubPosting";
+import { PostingFoot } from "@/components/GitHubPosting";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { commentLocation } from "@/lib/comment-location";
@@ -157,6 +157,10 @@ export function CommentsPanel({
     (state) => selectActiveSlice(state)?.resolvedComments ?? NO_RESOLUTIONS,
   );
   const focusComment = useReviewStore((state) => state.focusComment);
+  // Whether a mark also holds a comment back from posting, which its row's hint says.
+  const onPullRequest = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.pr != null,
+  );
   const entries = useMemo(
     () => orderedComments(files, comments, frozen),
     [files, comments, frozen],
@@ -200,6 +204,7 @@ export function CommentsPanel({
                 entry={entry}
                 active={entry.comment.id === activeCommentId}
                 resolution={resolutionOf(resolutions, entry.comment)}
+                onPullRequest={onPullRequest}
                 onFocus={focusComment}
               />
             </li>
@@ -270,9 +275,9 @@ export function CommentsPanel({
           </div>
         </div>
       )}
-      {/* Post all, to the pull request — under the list, open or folded (`GitHubPosting.tsx`
+      {/* Posting to the pull request — under the list, open or folded (`GitHubPosting.tsx`
           says why here). Draws nothing until there is something to post. */}
-      <PostAllFoot />
+      <PostingFoot />
     </div>
   );
 }
@@ -327,6 +332,9 @@ type CommentRowProps = {
    * so the memo below stays a value compare — a row handed the whole map would re-render on
    * every mark made anywhere in the review. */
   resolution: CommentResolution | null;
+  /** The review names a pull request, where skipped and disagree also hold a comment back from
+   * posting (`markMeaning`). */
+  onPullRequest: boolean;
   /** Takes the id rather than closing over it, so the panel can hand every row the
    * one store action and the memo below holds. */
   onFocus: (commentId: string) => void;
@@ -348,11 +356,12 @@ const CommentRow = memo(function CommentRow({
   entry,
   active,
   resolution,
+  onPullRequest,
   onFocus,
 }: CommentRowProps): ReactElement {
   const { comment, status } = entry;
   const meta = commentMetaLabel(comment);
-  const markLabel = commentMarkLabel(resolution);
+  const markLabel = commentMarkLabel(resolution, onPullRequest);
   // The placed line — where the comment actually renders on the current diff, which
   // is what a reader jumping there will see in the gutter, not the authored line it
   // may have drifted from. A stranded comment never placed, so it keeps its own.

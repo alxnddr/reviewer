@@ -10,28 +10,40 @@ import { commentMarkLabel, markMeaning } from "@/components/CommentMark";
 
 describe("markMeaning", () => {
   it("explains every word, and no two of them the same way", () => {
-    const meanings = CommentResolution.options.map(markMeaning);
-    expect(meanings.every((meaning) => meaning.trim().length > 0)).toBe(true);
-    expect(new Set(meanings).size).toBe(CommentResolution.options.length);
+    for (const onPullRequest of [false, true]) {
+      const meanings = CommentResolution.options.map((word) => markMeaning(word, onPullRequest));
+      expect(meanings.every((meaning) => meaning.trim().length > 0)).toBe(true);
+      expect(new Set(meanings).size).toBe(CommentResolution.options.length);
+    }
   });
 
   it("is a caption, not a sentence: the hint supplies the full stop", () => {
     for (const word of CommentResolution.options) {
-      expect(markMeaning(word)).not.toMatch(/[.!?]$/u);
+      expect(markMeaning(word, false)).not.toMatch(/[.!?]$/u);
+      expect(markMeaning(word, true)).not.toMatch(/[.!?]$/u);
     }
+  });
+
+  it("on a pull request, adds that skipped and disagree hold a comment back from posting, and keeps the meaning", () => {
+    for (const word of ["skipped", "disagree"] as const) {
+      expect(markMeaning(word, true)).toBe(`${markMeaning(word, false)}. Not posted with the rest`);
+    }
+    expect(markMeaning("addressed", true)).toBe(markMeaning("addressed", false));
   });
 });
 
 describe("commentMarkLabel", () => {
   it("says nothing about an unmarked comment", () => {
-    expect(commentMarkLabel(null)).toBeNull();
+    expect(commentMarkLabel(null, false)).toBeNull();
   });
 
   it("carries the menu's meaning for the word, in the first person", () => {
-    for (const word of CommentResolution.options) {
-      const label = commentMarkLabel(word);
-      expect(label).toMatch(/^You /u);
-      expect(label).toContain(`${markMeaning(word)}.`);
+    for (const onPullRequest of [false, true]) {
+      for (const word of CommentResolution.options) {
+        const label = commentMarkLabel(word, onPullRequest);
+        expect(label).toMatch(/^You /u);
+        expect(label).toContain(`${markMeaning(word, onPullRequest)}.`);
+      }
     }
   });
 });

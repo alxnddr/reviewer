@@ -8,7 +8,7 @@ import {
 import type { PullRequest } from "../../../shared/pull-request";
 import { ghCommandFor, ghDiagnosticFor } from "./gh-commands";
 import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
-import { canPost, tokenCovers } from "./github-posting";
+import { canPost, credentialFailure, tokenCovers } from "./github-posting";
 
 // How Reviewer reaches GitHub, said to the reader: the one sentence and the actions Settings ▸
 // GitHub draws for each state main reports (`GitHubStatus`), and the smaller questions other
@@ -248,16 +248,18 @@ export function postingBlocked(
 }
 
 /** Whether the line saying why Post is missing adds anything beside `failure`, the last post's:
- * not when the failure's own sentence already says it (`noToken` says to connect gh or add a
- * token, `debuggingEnabled` that this run cannot post). A post refused because gh's sign-in is
- * gone says what GitHub answered; the line says why Post has gone since. */
+ * not when the failure is about the credential (`credentialFailure`), whose sentence already
+ * says what to do about the connection. The ones that take Post away (no token, an expired one,
+ * a sign-in GitHub refused, after which main finds gh signed out) each end in "… in Settings ▸
+ * GitHub", and a second sentence pointing at the same place under it said one thing twice, in
+ * two inks. `debuggingEnabled` already says this run cannot post. */
 export function blockedSaysMore(
   blocked: "connect" | "exposed",
   failure: GitHubPostFailure | null,
 ): boolean {
   switch (blocked) {
     case "connect":
-      return failure?.code !== "noToken";
+      return failure === null || !credentialFailure(failure);
     case "exposed":
       return failure?.code !== "debuggingEnabled";
   }
@@ -267,7 +269,7 @@ export function blockedSaysMore(
 export function postingBlockedSentence(blocked: "connect" | "exposed"): string {
   switch (blocked) {
     case "connect":
-      return `To post these as drafts on the pull request, connect gh or add a token in ${GITHUB_SETTINGS_PLACE}.`;
+      return `To post these to the pull request, connect gh in ${GITHUB_SETTINGS_PLACE}.`;
     case "exposed":
       return `Posting is off for this run of Reviewer. ${GITHUB_SETTINGS_PLACE} says why.`;
   }

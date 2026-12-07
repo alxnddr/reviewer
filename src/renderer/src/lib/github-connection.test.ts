@@ -205,7 +205,7 @@ describe("postingBlocked", () => {
 describe("postingBlockedSentence", () => {
   it("names the place that changes it, so the line can link there", () => {
     expect(postingBlockedSentence("connect")).toBe(
-      "To post these as drafts on the pull request, connect gh or add a token in Settings ▸ GitHub.",
+      "To post these to the pull request, connect gh in Settings ▸ GitHub.",
     );
     expect(postingBlockedSentence("exposed")).toBe(
       "Posting is off for this run of Reviewer. Settings ▸ GitHub says why.",
@@ -214,9 +214,13 @@ describe("postingBlockedSentence", () => {
 });
 
 describe("blockedSaysMore", () => {
-  it("says why Post went under a failure that does not say it, and not twice under one that does", () => {
+  it("says why Post went under a failure that does not say it, and not twice under one about the credential", () => {
     expect(blockedSaysMore("connect", null)).toBe(true);
-    expect(blockedSaysMore("connect", { code: "unauthorized" })).toBe(true);
+    expect(blockedSaysMore("connect", { code: "network" })).toBe(true);
+    // gh's sign-in refused, a token gone or expired: the failure's sentence already sends the
+    // reader to Settings ▸ GitHub, so the foot says one sentence, not two.
+    expect(blockedSaysMore("connect", { code: "unauthorized" })).toBe(false);
+    expect(blockedSaysMore("connect", { code: "tokenExpired" })).toBe(false);
     expect(blockedSaysMore("connect", { code: "noToken" })).toBe(false);
     expect(blockedSaysMore("exposed", { code: "unauthorized" })).toBe(true);
     expect(blockedSaysMore("exposed", { code: "debuggingEnabled" })).toBe(false);
