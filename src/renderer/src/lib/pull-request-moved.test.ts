@@ -175,6 +175,17 @@ describe("pullRequestMoved", () => {
     }
   });
 
+  it("says it, not them, of the one commit pushed after a review with no fetch to offer", () => {
+    expect(
+      pullRequestMoved(
+        input({
+          worktree: null,
+          compare: compared({ status: "ahead", aheadBy: 1, behindBy: 0 }),
+        }),
+      )?.sentence,
+    ).toBe("1 commit was pushed after this review. It does not cover it.");
+  });
+
   it("offers no fetch to a session that does not read the pull request's worktree", () => {
     expect(pullRequestMoved(input({ worktree: null }))).toEqual({
       sentence: "3 commits were pushed after this review. It does not cover them.",

@@ -99,8 +99,8 @@ export function pullRequestMoved({
     // With no fetch to offer, the count alone leaves the reader to work out what it means for
     // the review on screen, so the sentence says it.
     sentence:
-      words.pushed && fetch === null && !fetched
-        ? `${words.sentence} It does not cover them.`
+      words.pushed !== null && fetch === null && !fetched
+        ? `${words.sentence} It does not cover ${words.pushed === 1 ? "it" : "them"}.`
         : words.sentence,
     fetched,
     fetch,
@@ -110,8 +110,9 @@ export function pullRequestMoved({
 }
 
 /** The line's sentence; whether GitHub's head is older than the reviewed commit, when the line
- * offers nothing; and whether commits were pushed on top of it, which the review does not cover. */
-type MovedWords = { sentence: string; older: boolean; pushed: boolean };
+ * offers nothing; and how many commits were pushed on top of it, which the review does not cover
+ * (null when none were: a force-push, an older head, an unreadable compare). */
+type MovedWords = { sentence: string; older: boolean; pushed: number | null };
 
 /** The words, or null while the compare that words them is still to come. */
 function movedWords(
@@ -125,7 +126,7 @@ function movedWords(
     return {
       sentence: `GitHub has the pull request at ${shortSha(head)}, not at the commit this review read.`,
       older: false,
-      pushed: false,
+      pushed: null,
     };
   }
   const { status, aheadBy } = compare.value;
@@ -134,19 +135,19 @@ function movedWords(
       return {
         sentence: `${countLabel(aheadBy, "commit")} ${aheadBy === 1 ? "was" : "were"} pushed after this review.`,
         older: false,
-        pushed: true,
+        pushed: aheadBy,
       };
     case "diverged":
       return {
         sentence: "The pull request was force-pushed after this review.",
         older: false,
-        pushed: false,
+        pushed: null,
       };
     case "behind":
       return {
         sentence: `GitHub has the pull request at ${shortSha(head)}, an older commit than this review read.`,
         older: true,
-        pushed: false,
+        pushed: null,
       };
     case "identical":
       // Two shas GitHub calls the same commit: nothing moved that a reader could act on.
