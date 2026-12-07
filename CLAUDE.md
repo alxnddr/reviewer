@@ -573,7 +573,9 @@ there is no jsdom or testing-library. That is a deliberate constraint, and the a
   source**: `dom-ids.test.ts`, `DiffView.test.ts`, `index.css.test.ts`, `themes.test.ts`,
   `main/github/never-submit.test.ts` (on the TypeScript AST, the `gh` command lines included),
   `cli/no-github-credentials.test.ts`
-  (on `cli/`, on the AST of every module `rvw` imports, and on the built `dist/rvw.js`). Each of
+  (on `cli/`, on the AST of every module `rvw` imports, and on the built `dist/rvw.js`),
+  `main/window-security.test.ts` (the renderer's CSP in `src/renderer/index.html`, and the one
+  window's `webPreferences`). Each of
   those files opens with why it exists in that
   form.
 - Genuinely DOM-only code (`shortcut-guard.ts`, `focus-regions.ts`'s `visibleRegions`) is left
