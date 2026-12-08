@@ -156,6 +156,30 @@ describe("createProgressStore", () => {
     expect((await store.summaries([linked])).get(linked)?.tally).toEqual({ read: 2, total: 5 });
   });
 
+  it("lands writes in the order they were asked, however long each takes to name its record", async () => {
+    // Naming a record is a realpath. Here the first write's is held back until the second's has
+    // answered: a write that joined its record's queue when its realpath finished would let the
+    // older marks land over the newer ones.
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let asked = 0;
+    const store = createProgressStore(makeDir(), async (path) => {
+      asked += 1;
+      if (asked === 1) {
+        await held;
+      }
+      return path;
+    });
+    const older = store.write(REVIEW, progress({ readTotal: 1 }));
+    const newer = store.write(REVIEW, progress({ readTotal: 2 }));
+    await Promise.resolve();
+    release();
+    await Promise.all([older, newer]);
+    expect((await store.read(REVIEW)).readTotal).toBe(2);
+  });
+
   it("answers no progress for a review nobody has read", async () => {
     const store = createProgressStore(makeDir());
     expect(await store.read(REVIEW)).toEqual(NO_PROGRESS);

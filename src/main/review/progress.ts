@@ -105,7 +105,12 @@ export type ProgressStore = {
   prune: (liveArtifacts: readonly string[]) => Promise<void>;
 };
 
-export function createProgressStore(dir: string): ProgressStore {
+/** A store over `dir`. `identify` is `reviewIdentity`, injected so a test can hold one realpath
+ * back and prove the writes still land in the order they were asked (`named`). */
+export function createProgressStore(
+  dir: string,
+  identify: (artifactPath: string) => Promise<string> = reviewIdentity,
+): ProgressStore {
   // What was last written per file, so a session write-back that did not move the marks —
   // a scroll, a file selection, a brush — does not rewrite the record. The session store
   // debounces at 500ms and every mutation goes through it, so without this a reader
@@ -249,8 +254,27 @@ export function createProgressStore(dir: string): ProgressStore {
 
   /** The record's filename and the identity written into it, for a path as a caller holds it. */
   async function recordOf(artifactPath: string): Promise<{ name: string; identity: string }> {
-    const identity = await reviewIdentity(artifactPath);
+    const identity = await identify(artifactPath);
     return { name: progressFileName(identity), identity };
+  }
+
+  /** The tail of the naming chain (`named`). */
+  let naming: Promise<unknown> = Promise.resolve();
+
+  /** `task` with the record `artifactPath` names, run in the order the writes were asked for.
+   * A write joins its record's queue (`serially`) only once the record is named, which is a
+   * realpath and so asynchronous; named side by side, two writes of one review would join in the
+   * order their realpaths happened to finish, and an older set of marks could land over a newer
+   * one. So naming is one chain for the whole store: each write is named after every write asked
+   * before it, and joins the queue in the same order. */
+  function named<T>(
+    artifactPath: string,
+    task: (record: { name: string; identity: string }) => Promise<T>,
+  ): Promise<T> {
+    const record = naming.then(() => recordOf(artifactPath));
+    // One write's failure is its own: the next is named all the same.
+    naming = record.catch(() => {});
+    return record.then(task);
   }
 
   async function readRecord(artifactPath: string): Promise<ReadProgress> {
@@ -265,35 +289,35 @@ export function createProgressStore(dir: string): ProgressStore {
   return {
     read: readRecord,
 
-    write: async (artifactPath, progress) => {
-      const { name, identity } = await recordOf(artifactPath);
-      // The staleness check is over the *marks*, not the serialized record — `updated` moves
-      // on every call and would defeat it.
-      const fingerprint = JSON.stringify(progress);
-      if (lastWritten.get(name) === fingerprint) {
-        return;
-      }
-      await serially(name, async () => {
-        // What main posted rides through: the renderer's write-back knows nothing of it. Carried
-        // as it was on disk, unparsed, so a value this build cannot read is not dropped by a
-        // write about something else. (A record unreadable as a whole is overwritten with the
-        // reader's real progress, as before — this file's stated rule.)
-        const existing = await readFileState(name);
-        const github = existing.kind === "record" ? existing.rawGithub : undefined;
-        const landed = await writeRecord(name, {
-          version: 1,
-          path: identity,
-          updated: new Date().toISOString(),
-          ...progress,
-          ...(github === undefined ? {} : { github }),
-        });
-        // Recorded only when it landed, so the next write-back retries rather than assuming
-        // this one did.
-        if (landed) {
-          lastWritten.set(name, fingerprint);
+    write: (artifactPath, progress) =>
+      named(artifactPath, async ({ name, identity }) => {
+        // The staleness check is over the *marks*, not the serialized record — `updated` moves
+        // on every call and would defeat it.
+        const fingerprint = JSON.stringify(progress);
+        if (lastWritten.get(name) === fingerprint) {
+          return;
         }
-      });
-    },
+        await serially(name, async () => {
+          // What main posted rides through: the renderer's write-back knows nothing of it. Carried
+          // as it was on disk, unparsed, so a value this build cannot read is not dropped by a
+          // write about something else. (A record unreadable as a whole is overwritten with the
+          // reader's real progress, as before — this file's stated rule.)
+          const existing = await readFileState(name);
+          const github = existing.kind === "record" ? existing.rawGithub : undefined;
+          const landed = await writeRecord(name, {
+            version: 1,
+            path: identity,
+            updated: new Date().toISOString(),
+            ...progress,
+            ...(github === undefined ? {} : { github }),
+          });
+          // Recorded only when it landed, so the next write-back retries rather than assuming
+          // this one did.
+          if (landed) {
+            lastWritten.set(name, fingerprint);
+          }
+        });
+      }),
 
     readPosted: async (artifactPath) => {
       const state = await readFileState((await recordOf(artifactPath)).name);
@@ -309,36 +333,36 @@ export function createProgressStore(dir: string): ProgressStore {
       }
     },
 
-    writePosted: async (artifactPath, posted) => {
-      const { name, identity } = await recordOf(artifactPath);
-      return serially(name, async () => {
-        const existing = await readFileState(name);
-        if (
-          existing.kind === "unreadable" ||
-          (existing.kind === "record" && !existing.githubReadable)
-        ) {
-          console.error("A review's progress record could not be read, so it was not replaced.");
-          return false;
-        }
-        const marks: ReadProgress =
-          existing.kind === "missing"
-            ? NO_PROGRESS
-            : {
-                readFiles: existing.record.readFiles,
-                collapsedFiles: existing.record.collapsedFiles,
-                foldsSeeded: existing.record.foldsSeeded,
-                readTotal: existing.record.readTotal,
-                resolvedComments: existing.record.resolvedComments,
-              };
-        return writeRecord(name, {
-          version: 1,
-          path: identity,
-          updated: new Date().toISOString(),
-          ...marks,
-          ...(posted === null ? {} : { github: posted }),
-        });
-      });
-    },
+    writePosted: (artifactPath, posted) =>
+      named(artifactPath, ({ name, identity }) =>
+        serially(name, async () => {
+          const existing = await readFileState(name);
+          if (
+            existing.kind === "unreadable" ||
+            (existing.kind === "record" && !existing.githubReadable)
+          ) {
+            console.error("A review's progress record could not be read, so it was not replaced.");
+            return false;
+          }
+          const marks: ReadProgress =
+            existing.kind === "missing"
+              ? NO_PROGRESS
+              : {
+                  readFiles: existing.record.readFiles,
+                  collapsedFiles: existing.record.collapsedFiles,
+                  foldsSeeded: existing.record.foldsSeeded,
+                  readTotal: existing.record.readTotal,
+                  resolvedComments: existing.record.resolvedComments,
+                };
+          return writeRecord(name, {
+            version: 1,
+            path: identity,
+            updated: new Date().toISOString(),
+            ...marks,
+            ...(posted === null ? {} : { github: posted }),
+          });
+        }),
+      ),
 
     summaries: async (artifactPaths) => {
       const entries = await Promise.all(

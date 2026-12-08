@@ -283,7 +283,8 @@ whose header is the map. The rules that keep it a tree rather than a mesh:
   it persists. Each part is a `Loadable` under the rules its header states: asked once per launch,
   by the surface that draws it, never on a timer or a tab switch; one ask at a time per part; a
   loaded answer stays on screen while it is asked again and through a failure; `refreshFailed`
-  asks again for every part GitHub withheld, once a new credential arrives; for gh that is any
+  asks again for every part GitHub withheld, once a new credential arrives, and once more any part
+  that was out at that moment and then failed; for gh that is any
   ask that finds it signed in as someone new — Check again, Use gh, a gh chosen or reset, a
   `gh auth switch` found on focus, main's `github:connection-changed` — and every one goes through `lib/github-recheck.ts`, the one
   module that re-asks the connection and follows up, so no surface hand-rolls it. `refresh` asks one
