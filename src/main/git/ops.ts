@@ -23,6 +23,7 @@ import {
 } from "../../shared/git";
 import { UNTRUSTED_TREE_CONFIG, type GitRunFailure, type GitRunner } from "./runner";
 import { redactUrlCredentials } from "../../shared/pull-request";
+import { withoutUnshowable } from "../../shared/unshowable";
 import { parseBranchList, parseCommitLog } from "./parse";
 import { DIFF_ARGS, DIFF_CONFIG, committedDiff, rangeSpec } from "../../shared/node/git-diff";
 
@@ -543,20 +544,13 @@ const CLONE_TIMEOUT_MS = 30 * 60 * 1000;
  * host's own explanation, short enough to sit in a dialog. */
 const REMOTE_DETAIL_MAX = 300;
 
-/** What is stripped from a remote's line before it is shown: C0 and C1 control characters
- * (a terminal escape a remote sends must not reach a dialog as text), and the bidirectional
- * overrides and isolates, which can make a line read as something other than what it says. */
-// oxlint-disable-next-line no-control-regex -- stripping control characters is the point
-const UNSHOWABLE = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F؜‎‏‪-‮⁦-⁩]/gu;
-
 /** The one line of a failed remote operation's stderr worth showing a reader: the remote's own
  * explanation (`remote: …`) when it gave one, else git's last `fatal:`/`error:` line, else the
  * last line at all — unshowable characters stripped, URL credentials redacted (with the same
  * over-redacting rule the CLI prints with, `redactUrlCredentials`), capped. Exported for its
  * tests; the only caller is the mapping below. */
 export function remoteFailureDetail(stderr: string): string {
-  const lines = stderr
-    .replaceAll(UNSHOWABLE, "")
+  const lines = withoutUnshowable(stderr)
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
