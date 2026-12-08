@@ -172,7 +172,7 @@ literal union of the constants in `graphql-documents.ts`, which no other string 
 hard-coded `/graphql`. Those constants hold three mutations, none of which publishes: start a
 pending review (no `event`), add a thread to it, delete a pending comment. Every other document is
 a query named in the test's `READ_ONLY_DOCUMENTS` — `PENDING_REVIEW`, `COMMENT_STATE`,
-`POSTED_REVIEWS`, `PULL_REQUEST_ACTIVITY`, `REVIEW_QUEUE` — reading only `repository`, `node`,
+`POSTED_REVIEWS`, `PULL_REQUEST_ACTIVITY`, `REVIEW_QUEUE`, `PULL_REQUEST_CONVERSATION` — reading only `repository`, `node`,
 `nodes` and `search`. `search` was admitted last, for the review queue (`queue.ts`): a read of the
 same pull requests the others reach, in one request where the other three roots needed a REST
 search and then one read per row; no mutation rule moved, and `viewer` is still refused (test

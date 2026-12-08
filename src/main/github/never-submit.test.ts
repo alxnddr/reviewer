@@ -1054,6 +1054,7 @@ const PINNED_DOCUMENTS: Readonly<Record<string, string>> = {
   POSTED_REVIEWS: "35c29c1a27bde001995dd347088cba3c727a5cf05983515889e4fa66dbf6f5ba",
   PULL_REQUEST_ACTIVITY: "67777e3bccf2df9bfd891b3d8ee22e84409a95c75e59179ddefa883f222071cf",
   REVIEW_QUEUE: "02a58af9aa189849858b8448c9b548fa0fc8e891f52dad9c4e34221f0de9e1ef",
+  PULL_REQUEST_CONVERSATION: "32a0443fbc52cd85a45a1f2d730f3933e580371255381d8de57cb308cf914bba",
 };
 
 function sha256(text: string): string {
@@ -1402,6 +1403,7 @@ const READ_ONLY_DOCUMENTS: readonly (keyof typeof GRAPHQL)[] = [
   "POSTED_REVIEWS",
   "PULL_REQUEST_ACTIVITY",
   "REVIEW_QUEUE",
+  "PULL_REQUEST_CONVERSATION",
 ];
 
 /** Why the one mutation field's arguments are not its allowed input: exactly one argument, named

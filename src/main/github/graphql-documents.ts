@@ -234,6 +234,71 @@ const REVIEW_QUEUE = `query ReviewQueue($q: String!, $first: Int!) {
   }
 }`;
 
+/** The conversation on a pull request, for the history file an agent reads before a re-review
+ * (`conversation.ts`, `main/pull-request/history.ts`): the review threads with every comment's
+ * author, time and text, and the reviews with their state, commit and text. A query.
+ *
+ *   - `reviewThreads(first: 100)`, oldest first, with `totalCount` so a longer list is known to
+ *     be cut: the threads the reader's earlier reviews opened are among the oldest, and they are
+ *     what a re-review checks.
+ *   - `comments(first: 30)` per thread, in order, with `totalCount`: the finding and the replies
+ *     to it. A thread longer than that is said to be cut, never guessed about.
+ *   - `reviews(last: 50)`, the newest fifty, with `totalCount`: a bot that reviews every push fills
+ *     a long list, and the newest reviews hold where each reviewer stands now. A pending one is
+ *     in the list for its author and is dropped by the reader: the author never saw it.
+ *   - `viewerDidAuthor` on a comment and a review, so the file can say which are the reader's —
+ *     whoever the credential that asked belongs to — without the app naming a login.
+ *   - `kind: __typename` on every author, so a bot is told apart; a deleted account is a null
+ *     author.
+ *
+ * The caps are `conversation.ts`'s, written here as literals because a document is one constant
+ * string. Validated against GitHub's published schema (`schema.docs.graphql` from docs.github.com,
+ * read 2026-12-08): `PullRequest.reviews` and `reviewThreads`, `PullRequestReview.body`,
+ * `commit`, `submittedAt`, `viewerDidAuthor`, `PullRequestReviewThread.isResolved`, `isOutdated`,
+ * `line`, `originalLine`, `PullRequestReviewComment.originalCommit`, `createdAt`, `url`. Not
+ * against a live answer. */
+const PULL_REQUEST_CONVERSATION = `query PullRequestConversation($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      title
+      headRefOid
+      author { kind: __typename login }
+      reviews(last: 50) {
+        totalCount
+        nodes {
+          state
+          submittedAt
+          body
+          viewerDidAuthor
+          author { kind: __typename login }
+          commit { oid }
+        }
+      }
+      reviewThreads(first: 100) {
+        totalCount
+        nodes {
+          isResolved
+          isOutdated
+          path
+          line
+          originalLine
+          comments(first: 30) {
+            totalCount
+            nodes {
+              url
+              body
+              createdAt
+              viewerDidAuthor
+              author { kind: __typename login }
+              originalCommit { oid }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+
 export const GRAPHQL = {
   PENDING_REVIEW,
   START_PENDING_REVIEW,
@@ -243,6 +308,7 @@ export const GRAPHQL = {
   POSTED_REVIEWS,
   PULL_REQUEST_ACTIVITY,
   REVIEW_QUEUE,
+  PULL_REQUEST_CONVERSATION,
 } as const;
 
 /** A document the app may send: one of the constants above, and no other string. */
