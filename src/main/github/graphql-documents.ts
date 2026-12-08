@@ -192,6 +192,47 @@ const PULL_REQUEST_ACTIVITY = `query PullRequestActivity($owner: String!, $repo:
   }
 }`;
 
+/** The reader's review queue (`queue.ts`): the open pull requests a search finds, each with where
+ * the reader's own review of it stands. A query, and the one document rooted at `search` — a read
+ * that answers the same `PullRequest` nodes `repository` reaches, admitted for that reason by
+ * `never-submit.test.ts`'s `ALLOWED_QUERY_FIELDS`. One request for every row; the other way, a
+ * REST search and then this document's fields read per pull request, was one `gh` for the list
+ * and one more per row on every refresh of the start screen.
+ *
+ *   - `kind: __typename` on each node, so a result that is not a pull request (the search is
+ *     asked for pull requests only, and this is the check that it got them) is told apart from
+ *     one that is, rather than read as a pull request with every field missing.
+ *   - `viewerLatestReview` is the reader's latest review of the pull request, a pending one
+ *     included, and its `commit` the commit it was made on; `viewerLatestReviewRequest` is
+ *     non-null while a request for the reader's review is open.
+ *   - The page size is a variable (`queue.ts`'s `QUEUE_PAGE_SIZE`), one page, no cursor.
+ *
+ * Validated against GitHub's published schema (`schema.docs.graphql` from docs.github.com, read
+ * 2026-12-08): `Query.search`, `SearchType.ISSUE`, `SearchResultItemConnection.issueCount`,
+ * `PullRequest.viewerLatestReview` and `viewerLatestReviewRequest`, `PullRequestReview.commit`.
+ * Not against a live answer. */
+const REVIEW_QUEUE = `query ReviewQueue($q: String!, $first: Int!) {
+  search(query: $q, type: ISSUE, first: $first) {
+    issueCount
+    nodes {
+      kind: __typename
+      ... on PullRequest {
+        number
+        title
+        url
+        isDraft
+        updatedAt
+        headRefOid
+        baseRefName
+        author { login }
+        repository { nameWithOwner }
+        viewerLatestReview { state submittedAt commit { oid } }
+        viewerLatestReviewRequest { id }
+      }
+    }
+  }
+}`;
+
 export const GRAPHQL = {
   PENDING_REVIEW,
   START_PENDING_REVIEW,
@@ -200,6 +241,7 @@ export const GRAPHQL = {
   DELETE_PENDING_COMMENT,
   POSTED_REVIEWS,
   PULL_REQUEST_ACTIVITY,
+  REVIEW_QUEUE,
 } as const;
 
 /** A document the app may send: one of the constants above, and no other string. */

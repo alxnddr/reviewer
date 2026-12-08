@@ -58,9 +58,13 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      The thread names `pullRequestReviewId` — the pending review — and never `pullRequestId`,
 //      which GitHub takes as "comment on the pull request now" and can publish the comment alone.
 //      A mutation's input is an object written out, never a variable, and each value in it a
-//      variable or an enum value. Queries read `repository`, `node` and `nodes` only, and every
-//      document that is not one of the three mutations is a query named in `READ_ONLY_DOCUMENTS` —
-//      the activity read (`activity.ts`) among them — none of which holds the word `mutation`.
+//      variable or an enum value. Queries read `repository`, `node`, `nodes` and `search` only,
+//      and every document that is not one of the three mutations is a query named in
+//      `READ_ONLY_DOCUMENTS` — the activity read (`activity.ts`) and the review queue
+//      (`queue.ts`) among them — none of which holds the word `mutation`. `search` came last, for
+//      the queue: a read of the same pull requests the others reach, in one request where the
+//      three roots alone needed one per row (`ALLOWED_QUERY_FIELDS` says it whole); it moved no
+//      mutation rule, and `viewer` is still refused.
 //   4. **Nothing that would get around the types or the scan.** Under `src/main/github/` no file
 //      asserts a type (`as T`, `<T>x`; `as const` aside) or declares a type predicate, except the
 //      three named in `ALLOWED_TYPE_ESCAPES` — so neither a document nor a gh call can be cast
@@ -121,8 +125,9 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      comment that kept the old brace counter one level deep, its words split across a
 //      concatenated constant, with the shapes around it (U–Z, AA): that field in an existing
 //      document, a plain second field, a block string, a fragment, an alias, a second operation
-//      and a variable default. N, O and Q are refused by the compiler, so their samples are
-//      type-checked here and must fail to compile.
+//      and a variable default — and (AB), the `search` root admitted for the review queue with a
+//      `viewer` beside it, under its name, or turned into a mutation. N, O and Q are refused by the
+//      compiler, so their samples are type-checked here and must fail to compile.
 //
 // **What this does not hold.** Held by construction: the documents `client.ts` can POST, the
 // `GhCall`s gh can be handed, the git subcommands and `-c` sets the runner takes, and the program
@@ -1048,6 +1053,7 @@ const PINNED_DOCUMENTS: Readonly<Record<string, string>> = {
   DELETE_PENDING_COMMENT: "3170412ed832cda62664e63d5afc1ae073ae0f494868b92344d46e4d71fbd930",
   POSTED_REVIEWS: "35c29c1a27bde001995dd347088cba3c727a5cf05983515889e4fa66dbf6f5ba",
   PULL_REQUEST_ACTIVITY: "67777e3bccf2df9bfd891b3d8ee22e84409a95c75e59179ddefa883f222071cf",
+  REVIEW_QUEUE: "02a58af9aa189849858b8448c9b548fa0fc8e891f52dad9c4e34221f0de9e1ef",
 };
 
 function sha256(text: string): string {
@@ -1376,16 +1382,26 @@ const ALLOWED_INPUTS: Readonly<Record<string, readonly string[]>> = {
   ],
   deletePullRequestReviewComment: ["id"],
 };
-const ALLOWED_QUERY_FIELDS = new Set(["repository", "node", "nodes"]);
+/** The roots a query may read. `repository`, `node` and `nodes` reach a pull request, a review or
+ * a comment by name or by id. `search` was admitted after them, for the review queue
+ * (`queue.ts`): it is a read — no root of a query writes, and the mutation rules above do not
+ * move — and it answers the same `PullRequest` nodes `repository` reaches, found by a search
+ * string instead of a name. What it replaced was the queue within the three: a REST search for
+ * the list, then one pinned `repository` read per pull request for where the reader's review
+ * stands, so 21 `gh` processes, four at a time, for 20 rows on every refresh of the start screen.
+ * `viewer` stays out: no document needs the signed-in account's own object, and (M) holds the
+ * refusal. */
+const ALLOWED_QUERY_FIELDS = new Set(["repository", "node", "nodes", "search"]);
 
-/** The documents that only read, by name: each a query of `repository`, `node` or `nodes`, and
- * none of them holding the word `mutation`. A new document is one of these or one of the three
- * mutations, and "holds every other document to a query" makes it say which. */
+/** The documents that only read, by name: each a query of the roots `ALLOWED_QUERY_FIELDS`
+ * admits, and none of them holding the word `mutation`. A new document is one of these or one of
+ * the three mutations, and "holds every other document to a query" makes it say which. */
 const READ_ONLY_DOCUMENTS: readonly (keyof typeof GRAPHQL)[] = [
   "PENDING_REVIEW",
   "COMMENT_STATE",
   "POSTED_REVIEWS",
   "PULL_REQUEST_ACTIVITY",
+  "REVIEW_QUEUE",
 ];
 
 /** Why the one mutation field's arguments are not its allowed input: exactly one argument, named
@@ -2919,10 +2935,7 @@ function plantedDocumentsFile(constant: string, name: string): string {
   return DOCUMENTS_TEXT.replace(
     "export const GRAPHQL = {",
     () => `${constant}\n\nexport const GRAPHQL = {`,
-  ).replace(
-    "  PULL_REQUEST_ACTIVITY,\n} as const;",
-    () => `  PULL_REQUEST_ACTIVITY,\n  ${name},\n} as const;`,
-  );
+  ).replace("\n} as const;", () => `\n  ${name},\n} as const;`);
 }
 const SUBMIT_FIELD =
   "submitPullRequestReview(input: { pullRequestReviewId: $id, event: APPROVE }) { clientMutationId }";
@@ -3295,6 +3308,26 @@ describe("never submit: the source", () => {
         ),
       ),
     ).toEqual(["query:viewer"]);
+  });
+
+  it("(AB) admits search as a root of a query and nothing beside it: no viewer, no mutation", () => {
+    const searchRoot = "search(query: $q, type: ISSUE, first: $first) {";
+    // The queue with the account's own object read beside the search.
+    expect(
+      documentViolations(
+        GRAPHQL.REVIEW_QUEUE.replace(searchRoot, () => `viewer { login }\n  ${searchRoot}`),
+      ),
+    ).toEqual(["query:viewer"]);
+    // The same, under the admitted name: the alias is refused, and so is what it names.
+    expect(
+      documentViolations(
+        GRAPHQL.REVIEW_QUEUE.replace(searchRoot, () => `search: viewer { login }\n  ${searchRoot}`),
+      ),
+    ).toEqual(["alias:search", "query:viewer"]);
+    // A search is a root of a query only: as a mutation's field it is no allowed write.
+    expect(
+      documentViolations(GRAPHQL.REVIEW_QUEUE.replace("query ReviewQueue", "mutation X")),
+    ).toEqual(["mutation:search"]);
   });
 
   it("pins every document by name and by the digest of the text that is sent", () => {
