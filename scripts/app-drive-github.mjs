@@ -18,6 +18,9 @@ import {
   inboxEndpoint,
   jsonAnswer,
   makeRepo,
+  queueAnswer,
+  queueNode,
+  QUEUE_KEY,
   openedAfter,
   pullRequestJson,
   recorded,
@@ -146,6 +149,17 @@ import {
 //                        and a gh whose `auth status` never answers, each followed by Check again
 //                        in Settings ▸ GitHub: the status main answers, the sentence Settings
 //                        draws, a screenshot, and no Post on a card or in the rail.
+//   review-queue         the start screen with gh ready, over a reviews directory of its own:
+//                        two reviews `rvw emit` wrote of acme/widget#42 at two commits and one
+//                        review of no pull request, and a stand-in whose queue holds #42 (at the
+//                        newer commit), a pull request asked of the reader and one they approved
+//                        at its head. The three bands and their rows; the two reviews under #42
+//                        (the older behind "1 earlier review") and in no other section; the
+//                        unrelated one under Other reviews; one `ReviewQueue` search for the first
+//                        paint and one more for Refresh; Review Pull Request… drawing no inbox; a
+//                        click on the newer review opening it. Then a relaunch with the stand-in
+//                        signed in nowhere: the page is Recent reviews again, with every review in
+//                        it, and the stand-in is asked no search.
 //
 // **git's GitHub.** A bare repository holds `refs/pull/42/head` the way GitHub's does
 // (`flow.test.ts` plays it the same way). The reader's checkout has origin
@@ -1718,6 +1732,75 @@ const GH_STATES = [
   },
 ];
 
+// --- review-queue ----------------------------------------------------------------------------
+
+/** The overview titles of the three reviews the queue's reviews directory holds. */
+const QUEUE_TITLES = {
+  older: "Queue: the first read of the retry",
+  newer: "Queue: the second read of the retry",
+  unrelated: "Queue: a review of no pull request",
+};
+
+/** The queue's pull requests other than #42, which takes its head from the fixture. */
+const QUEUE_ROWS = [
+  { number: 42, title: "Retry the widget fetch" },
+  { number: 77, title: "Cache the widget list", requested: true },
+  { number: 90, title: "Rename the widget loader", requested: false, approved: true },
+];
+
+/** Two reviews of acme/widget#42 at two commits (the second one commit past the first, which
+ * adds a file and leaves every anchor where it was) and one of no pull request, in a reviews
+ * directory of their own: the shared one holds reviews of #42 other scenarios rely on. */
+function queueFixture(fixtures) {
+  const built = fixtures.shared.get("queue");
+  if (built !== undefined) {
+    return built;
+  }
+  const scratch = join(fixtures.scratch, "queue");
+  const rvwHome = join(scratch, "rvw-home");
+  const repo = makeRepo(join(scratch, "widget"));
+  const titled = (title) => ({ ...DRAFT, overview: { ...DRAFT.overview, title } });
+  const pr = ["--pr", `${PR.owner}/${PR.repo}#${PR.number}`];
+  emitReview(scratch, rvwHome, repo, titled(QUEUE_TITLES.unrelated), []);
+  emitReview(scratch, rvwHome, repo, titled(QUEUE_TITLES.older), pr);
+  writeFileSync(join(repo.path, "NOTES.md"), "Retries are capped at three.\n");
+  git(repo.path, "add", ".");
+  git(repo.path, "commit", "-q", "-m", "notes: the retry cap");
+  const head = git(repo.path, "rev-parse", "HEAD");
+  emitReview(scratch, rvwHome, { ...repo, head }, titled(QUEUE_TITLES.newer), pr);
+  const fixture = { rvwHome, head };
+  fixtures.shared.set("queue", fixture);
+  return fixture;
+}
+
+/** gh signed in, its queue holding #42 at the newer review's commit (in progress), #77 asked of
+ * the reader (needs review) and #90 approved at its head (waiting). */
+function queueTable(fixture) {
+  const other = "c".repeat(40);
+  return signedInTable({
+    [QUEUE_KEY]: [
+      queueAnswer(
+        QUEUE_ROWS.map((row) =>
+          queueNode({
+            number: row.number,
+            title: row.title,
+            head: row.number === 42 ? fixture.head : other,
+            requested: row.requested ?? false,
+            mine: row.approved === true ? { state: "APPROVED", commit: other } : null,
+          }),
+        ),
+      ),
+    ],
+  });
+}
+
+/** How many times the stand-in was asked for the queue. */
+function queueSearches(standIn) {
+  return auditGhCalls(standIn.calls()).filter(
+    (entry) => entry.kind === "graphql" && entry.document === "REVIEW_QUEUE",
+  ).length;
+}
+
 /** The app's smallest window (`main/window-state.ts`'s `MIN_WINDOW_SIZE`). */
 const MIN_WINDOW = { width: 800, height: 500 };
 
@@ -3053,6 +3136,138 @@ export const GITHUB_SCENARIOS = {
         leftAfter,
       );
       await run.shot("signed-in-again");
+    },
+  },
+
+  "review-queue": {
+    standIn: (fixtures) => queueTable(queueFixture(fixtures)),
+    settings: (standIn) => ({ ghPath: standIn.path }),
+    rvwHome: (fixtures) => queueFixture(fixtures).rvwHome,
+    run: async (run) => {
+      const fixture = queueFixture(run.fixtures);
+      const { page } = run;
+      const queue = page.locator('section[aria-labelledby="review-queue-heading"]');
+      const others = page.locator('section[aria-labelledby="other-reviews-heading"]');
+      const bands = await until(async () => {
+        const drawn = await queue.locator("h3").allInnerTexts();
+        return drawn.length === 3 ? drawn : null;
+      });
+      run.observe("bands", bands ?? (await queue.locator("h3").allInnerTexts()));
+      run.check(
+        "the queue draws its three bands in order",
+        JSON.stringify(bands) ===
+          JSON.stringify(["Needs your review", "Your review in progress", "Waiting on the author"]),
+        bands,
+      );
+      const queueText = await queue.innerText();
+      run.observe(
+        "queueLines",
+        queueText.split("\n").filter((line) => line.trim() !== ""),
+      );
+      run.check(
+        "each pull request of the queue is a row, with Review on the one asked of the reader",
+        QUEUE_ROWS.every((row) => queueText.includes(row.title)) &&
+          (await queue.getByRole("button", { name: "Review", exact: true }).count()) === 1,
+        queueText,
+      );
+      await run.shot("queue");
+      run.check(
+        "one ReviewQueue search drew the first paint",
+        queueSearches(run.standIn) === 1,
+        queueSearches(run.standIn),
+      );
+
+      // The two reviews of #42 under it, the older folded, and neither in Other reviews.
+      const newer = queue.getByRole("button", { name: new RegExp(QUEUE_TITLES.newer, "u") });
+      const older = queue.getByRole("button", { name: new RegExp(QUEUE_TITLES.older, "u") });
+      const foldedBefore = { newer: await newer.count(), older: await older.count() };
+      await queue.getByRole("button", { name: "1 earlier review" }).click();
+      const unfolded = await until(async () => ((await older.count()) === 1 ? 1 : null));
+      const othersText = await others.innerText();
+      run.observe("reviewsUnderPullRequest", { foldedBefore, unfolded, othersText });
+      run.check(
+        "both reviews of #42 sit under it, the older behind 1 earlier review",
+        foldedBefore.newer === 1 && foldedBefore.older === 0 && unfolded === 1,
+        { foldedBefore, unfolded },
+      );
+      run.check(
+        "Other reviews lists the unrelated review and neither review of #42",
+        othersText.includes(QUEUE_TITLES.unrelated) &&
+          !othersText.includes(QUEUE_TITLES.newer) &&
+          !othersText.includes(QUEUE_TITLES.older),
+        othersText,
+      );
+      await run.shot("reviews-under-pull-request");
+
+      await queue.getByRole("button", { name: "Refresh" }).click();
+      const refreshed = await until(() => (queueSearches(run.standIn) === 2 ? 2 : null));
+      // Settled: a second ask that came late would show up here.
+      await queue.getByRole("button", { name: "Refresh" }).waitFor();
+      run.check(
+        "Refresh asked GitHub once more, and only once",
+        refreshed === 2 && queueSearches(run.standIn) === 2,
+        queueSearches(run.standIn),
+      );
+
+      await clickMenu(run.app, ["File", "Review Pull Request…"]);
+      const dialog = page.getByRole("dialog");
+      await dialog.waitFor();
+      const dialogText = await dialog.innerText();
+      run.observe(
+        "dialogText",
+        dialogText.split("\n").filter((line) => line.trim() !== ""),
+      );
+      run.check(
+        "with gh ready, Review Pull Request… draws no inbox",
+        !dialogText.includes("Waiting on your review"),
+        dialogText,
+      );
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+
+      await newer.click();
+      const opened = await until(async () => {
+        const overview = page.locator('section[aria-label^="Pull request "]');
+        return (await overview.count()) > 0 &&
+          (await page.locator("body").innerText()).includes(QUEUE_TITLES.newer)
+          ? true
+          : null;
+      });
+      run.check("a click on the newer review of #42 opens it", opened === true, opened);
+      await run.shot("opened");
+      const beforeRelaunch = queueSearches(run.standIn);
+      // Back to the start screen first: the relaunch restores the tabs that were open.
+      await clickMenu(run.app, ["File", "Close Tab"]);
+      await page.getByText("No review to read?").first().waitFor();
+
+      // gh signed in nowhere: today's page, and no search asked.
+      run.standIn.setTable({ ...queueTable(fixture), auth: { hosts: {} } });
+      await run.relaunch({ settings: { ghPath: run.standIn.path } });
+      const plain = run.page;
+      await plain.getByText("No review to read?").first().waitFor();
+      const heading = await until(async () =>
+        (await plain.getByRole("heading", { name: "Recent reviews" }).count()) === 1 ? true : null,
+      );
+      const listed = await until(async () => {
+        const text = await plain.locator("body").innerText();
+        return Object.values(QUEUE_TITLES).every((title) => text.includes(title)) ? text : null;
+      });
+      const drawnQueue = await plain
+        .locator('section[aria-labelledby="review-queue-heading"]')
+        .count();
+      run.observe("signedOut", { heading, drawnQueue, listed: listed !== null });
+      run.check(
+        "with gh signed out, the page is Recent reviews with every review and no queue",
+        heading === true && listed !== null && drawnQueue === 0,
+        { heading, drawnQueue },
+      );
+      run.check(
+        "with gh signed out, the stand-in is asked no search",
+        // The stand-in's record runs across launches, so nothing new since the relaunch.
+        queueSearches(run.standIn) === beforeRelaunch,
+        { before: beforeRelaunch, after: queueSearches(run.standIn) },
+      );
+      await run.shot("signed-out");
     },
   },
 

@@ -31,6 +31,8 @@ import {
   git,
   holdClipboard,
   inboxEndpoint,
+  queueAnswer,
+  QUEUE_KEY,
   jsonAnswer,
   keepHolding,
   launch,
@@ -73,8 +75,8 @@ import {
 //               answers (`gh: missing`).
 //   gh-ready    `ghPath` names a stand-in gh signed in as `octocat`: the status reads ready with
 //               that login, the connection sentence names it, the tab draws no username row and
-//               folds the token block and Advanced, and Review Pull Request…'s inbox
-//               lists the rows gh served, one of them in a private repository.
+//               folds the token block and Advanced, and Review Pull Request… draws no inbox:
+//               with gh ready the start screen's queue is the reader's list (`review-queue`).
 //   pr-session  a review emitted by the real CLI with `--pr acme/widget#42`, opened the way
 //               `rvw open` opens one (on the app's argv): the overview, its callout saying the
 //               pull request's head moved two commits past the reviewed one, which the review
@@ -109,7 +111,7 @@ import {
 // `diff-restore-long`, `post-stopped-last`, `post-stopped-partway`, `post-stopped-submitted`,
 // `post-stopped-already-pending`, `review-pull-request`,
 // `fetch-new-commits`, `pr-activity`, `pr-activity-anonymous`, `pr-activity-withheld`,
-// `focus-refresh`, `sign-in-lost`, `gh-states`); its header says what each proves and what
+// `focus-refresh`, `sign-in-lost`, `gh-states`, `review-queue`); its header says what each proves and what
 // stands in for GitHub there. The two `diff-restore` ones are there because the short one needs
 // post-through-gh's review.
 //
@@ -593,10 +595,11 @@ const SCENARIOS = {
             body: inboxBody(),
           },
         ],
+        [QUEUE_KEY]: [queueAnswer([])],
       }),
-    // No GitHub username in Settings: with gh ready the dialog asks for the reader's own review
-    // requests (`@me`), and the stand-in answers only that search, so a listed inbox is the
-    // README's "no username to type".
+    // No GitHub username in Settings. The stand-in still answers the inbox's `@me` search, so a
+    // dialog that asked it would list the rows and fail the check: with gh ready the start
+    // screen's queue (here empty) is the reader's list, and the dialog draws no inbox.
     settings: (standIn) => ({ ghPath: standIn.path }),
     run: async (run) => {
       const status = await bridgeStatus(run.page);
@@ -648,26 +651,22 @@ const SCENARIOS = {
       );
       const dialog = run.page.getByRole("dialog");
       await dialog.waitFor();
-      const privateRow = INBOX_ROWS[1];
-      const privateLabel = `${privateRow.owner}/${privateRow.repo}#${privateRow.number}`;
-      const listed = await until(async () => {
-        const rows = await dialog.locator("li").allInnerTexts();
-        return rows.some((row) => row.includes(privateLabel)) ? rows : null;
-      });
-      const rows = listed ?? (await dialog.locator("li").allInnerTexts());
-      run.observe(
-        "inboxRows",
-        rows.map((row) => row.split("\n").map((line) => line.trim())),
-      );
+      // With gh ready the start screen's queue is the reader's list, so the dialog draws no
+      // inbox (`PullRequestDialog.tsx`), and asks GitHub for none.
+      const dialogText = await dialog.innerText();
       run.observe(
         "dialogText",
-        (await dialog.innerText()).split("\n").filter((line) => line !== ""),
+        dialogText.split("\n").filter((line) => line !== ""),
       );
       run.check(
-        `with no username typed, the inbox lists the private ${privateLabel}`,
-        listed !== null,
-        rows,
+        "with gh ready, Review Pull Request… draws no inbox",
+        !dialogText.includes("Waiting on your review"),
+        dialogText,
       );
+      const inboxAsked = run.standIn
+        .calls()
+        .filter((call) => call.argv?.join(" ").includes("/search/issues") === true).length;
+      run.check("with gh ready, the inbox's search is never asked", inboxAsked === 0, inboxAsked);
       await run.shot("review-pull-request");
     },
   },
@@ -1028,7 +1027,7 @@ async function runScenario(name, scenario, fixtures, outDir) {
     const open = async ({ settings, argv }) => {
       const launched = await launch({
         userData,
-        rvwHome: fixtures.rvwHome,
+        rvwHome: scenario.rvwHome?.(fixtures) ?? fixtures.rvwHome,
         settings,
         argv,
         env,
