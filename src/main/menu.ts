@@ -120,9 +120,10 @@ export function installApplicationMenu(): void {
           accelerator: "CmdOrCtrl+Shift+R",
           click: () => requestMenuCommand(IpcEvent.menuOpenRecentReviews),
         },
-        // The third way to a review, and the only door to this one: a pull request someone
-        // else wrote. Here and in the `?` sheet, and deliberately not on the start screen,
-        // which names two things and stays at two (`StartScreen.tsx`). ⇧⌘P beside ⇧⌘O and ⇧⌘R
+        // The third way to a review: a pull request someone else wrote, pasted. Here and in the
+        // `?` sheet; the start screen's queue (drawn while gh is ready) reaches the same dialog
+        // from a row that cannot be fetched straight away, never empty (`StartScreen.tsx`,
+        // `PullRequestDialog.tsx`). ⇧⌘P beside ⇧⌘O and ⇧⌘R
         // — P for pull request, and free: no stock role, no other item and no window handler
         // binds it. The ellipsis because it asks for something (the pull request) before it
         // does anything. Through `requestMenuCommand`, so with no window open it makes one.

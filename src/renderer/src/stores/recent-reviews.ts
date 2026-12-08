@@ -12,8 +12,8 @@ import { filterRecents, stepIndex } from "../lib/recent-reviews";
 // window is running — that is the entire loop the app is built around — so a list held from
 // the last time the panel was open is wrong precisely when the reader is looking for the
 // review they just asked for. Every open re-reads, and `refresh` is deliberately not gated on
-// the panel being open: the start screen reads the same list to decide whether to offer the
-// way in at all, and a count it cannot get is a door it cannot show.
+// the panel being open: the start screen lists the same reviews, and joins them to its queue of
+// pull requests, re-reading on entry, on the queue's Refresh and on focus.
 //
 // The cursor lives here rather than in the component because two things move it: the arrow
 // keys, and the query changing under it. Keeping both in one place is what makes "typing

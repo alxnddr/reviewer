@@ -29,13 +29,14 @@ export function StartRule(): ReactElement {
   return <div aria-hidden="true" className="mx-2.5 border-t border-foreground/8" />;
 }
 
-/** A section name — "Ask your agent for a review", "Recent reviews".
+/** A section name: "Ask your agent for a review", "Recent reviews", and while gh is ready "Pull
+ * requests" and "Other reviews".
  *
- * The screen has exactly two things on it and it used to say so in a sentence, which is the
- * wrong grammar for a landing surface: a line of prose across the top reads as something to be
- * read, sits at the same weight as everything under it, and leaves the two halves of the page
- * looking like one undivided column. Two headings in one register do the naming and the
- * dividing at once, and cost a word each.
+ * The screen once said what was on it in a sentence, which is the wrong grammar for a landing
+ * surface: a line of prose across the top reads as something to be read, sits at the same weight
+ * as everything under it, and leaves the halves of the page looking like one undivided column.
+ * Headings in one register do the naming and the dividing at once, and cost a word each. `id`
+ * is for a section that names itself by its heading (`aria-labelledby`).
  *
  * 16px at 500 — one clear step above the 14px rows it names, and one step below the tour doc's
  * 18px chapter headings. Both bounds matter: at the rows' own size it read as another row, and at

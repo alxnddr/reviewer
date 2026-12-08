@@ -504,8 +504,8 @@ function fixturePullRequestRecents(): RecentReview[] {
 }
 
 /** Puts the recents store where a real one lands after a read, so the start screen's list is
- * populated in the browser. `extra` pads the count past what the screen shows, which is what
- * makes the "search all N" door and the "most recent of N" footnote appear. */
+ * populated in the browser. `extra` pads the list with older reviews, so it scrolls and its
+ * oldest date bands are drawn. */
 function seedRecents(reviews: RecentReview[], extra = 0): void {
   const padded = [
     ...reviews,

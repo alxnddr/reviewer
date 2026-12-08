@@ -467,11 +467,12 @@ export function App(): ReactElement {
           the start screen as much as over a diff. */}
       <SettingsDialog />
       {/* Same placement, same reason: the searchable list of past reviews has to be reachable
-          from inside a review, where there is no page listing them — the start screen lists
-          the recent ones itself and opens this for the rest. */}
+          from inside a review, where there is no page listing them. The start screen lists them
+          all itself and never opens this. */}
       <RecentReviews />
-      {/* App-level too: a pull request is reviewed from wherever the reader is, the start
-          screen included — which it reaches only through the menu (⇧⌘P), never a button. */}
+      {/* App-level too: a pull request is reviewed from wherever the reader is. The menu (⇧⌘P)
+          opens it empty; a queue row on the start screen opens it on its pull request when the
+          row's own Review cannot go straight through. */}
       <PullRequestDialog />
       {/* Every comment for the author, to read, hold back and post (`PostSheet.tsx`). Up here
           because the rail's foot and the overview both open it, and the rail can be put away. */}

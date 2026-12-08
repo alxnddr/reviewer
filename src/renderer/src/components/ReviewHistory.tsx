@@ -43,6 +43,23 @@ import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
 //
 // Everything main answered with is listed (it caps its own read at RECENT_MAX and reports what
 // it left off) — there is a scrollbar, so there is no reason to show eight and hide the rest.
+//
+// **While gh is ready the scroller opens on the reader's pull requests** (`ReviewQueue.tsx`),
+// banded by what the reader owes each one rather than by date, because the question there is
+// "what is mine to do" and a date answers it no better than a column of ages does. A review of a
+// pull request in the queue is drawn under that pull request and left out of the list below,
+// which is then "Other reviews", still banded by date: a review appears once on the screen
+// (`claimedReviews`). Two things the design weighed:
+//
+//   - The search field moves out of the list's heading into the fixed bar alone, above both
+//     sections, and a query hides the queue (it stays mounted, so a row's fetch and outcome
+//     survive) and lists every match flat by date, claimed or not. A query is "find that
+//     review", and splitting its matches across two sections would hide half of them.
+//   - ↓ from the field lands on the first row drawn, whichever section that is, by
+//     `data-start-row`; the scroller stays one F6 region, so the two sections are one place to
+//     the keyboard as they are to the eye.
+//
+// Without gh this file draws exactly what it drew before the queue, to the pixel.
 
 export function ReviewHistory(): ReactElement {
   const phase = useRecentReviewsStore((state) => state.phase);

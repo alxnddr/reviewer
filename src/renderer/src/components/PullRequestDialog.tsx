@@ -79,8 +79,16 @@ import { useSettingsStore } from "@/stores/settings";
 // and copies a prompt that tells the agent where to review and how to hand the findings back.
 // The agent is the reader's to run: Reviewer prepares the checkout and hands over words.
 //
-// **The menu is the only door.** The start screen names two things and stays at two
-// (`StartScreen.tsx`); this lives in File, in the `?` sheet, and nowhere else.
+// **Two ways in, one dialog.** It lives in File and the `?` sheet, and the start screen's queue
+// opens it on a pull request when a row's Review cannot go straight through (no base from
+// GitHub, no checkout known): the row then hands over its address (`setInput`, `locate`), the
+// paste's own path. The screen draws no button that opens it empty (`StartScreen.tsx`).
+//
+// **The inbox is for a reader without gh.** While gh is ready the start screen draws the
+// reader's queue, GitHub's answer as them, banded and joined with the reviews here, so a second
+// list of the same pull requests here would only disagree with it; `InboxSection` draws nothing
+// then. A reader who gave Settings only a username has no queue (a public search cannot say
+// which pull requests are theirs to act on), and the inbox below is still their list.
 //
 // **The slab, not the glass lens** (`ui/dialog.tsx`): this asks questions — which pull request,
 // which base — and is dismissed once answered. Sized like Settings rather than the default
@@ -88,15 +96,14 @@ import { useSettingsStore } from "@/stores/settings";
 //
 // **One column of sections, in the order the work goes:** the address, then the checkout it
 // resolved to and the base to compare against, then the prepared worktree and its prompt, then
-// the inbox of pull requests waiting on the reader (B5), then every worktree made so far with
+// the inbox of pull requests waiting on the reader (B5, without gh only), then every worktree made so far with
 // the way to remove each. Pasting stays the first thing and the list it fills sits under it: a
 // row picked from the inbox takes the paste's own path (`setInput`, then `locate`), so the two
 // cannot diverge.
 //
 // **GitHub as a refinement.** The inbox and the pull request's title, state, author and branches
-// come from GitHub's API (`main/github/`). The inbox is asked as the reader through their `gh`
-// when it is signed in, and otherwise without a sign-in — public repositories only, which it then
-// says in one quiet line. The pull request's own lookup uses whatever main has for its owner — a
+// come from GitHub's API (`main/github/`). The inbox is asked without a sign-in, by the username
+// in Settings: public repositories only, which it then says in one quiet line. The pull request's own lookup uses whatever main has for its owner — a
 // token the reader pasted, or their `gh` — so a private repository's title and base can come back
 // too; without either it is anonymous, as before. Nothing in the flow waits on either — a
 // private repository's pull request is pasted and fetched with the reader's own git credentials

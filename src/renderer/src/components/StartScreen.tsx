@@ -31,12 +31,24 @@ import { useReviewQueueStore } from "@/stores/review-queue";
 // that moves. It is also the order of the two errands: asking for a review is the only thing
 // that works on a fresh install, and coming back to one is the errand every day after that.
 //
-// The screen has two things on it and it names them — "Ask your agent for a review", "Recent
-// reviews", one heading each, in one register (see StartChrome). That is what divides the page:
-// a line of prose across the top was read as body text, sat at the same weight as everything
-// under it, and left the two halves looking like one undivided column. The hairlines that
-// remain are held to the reading column for the same reason — a full-bleed rule across a window
-// this wide is louder than the boundary it marks.
+// The screen names what is on it, one heading each, in one register (see StartChrome): "Ask
+// your agent for a review", then "Recent reviews", or, while gh is ready, "Pull requests" and
+// "Other reviews". That is what divides the page: a line of prose across the top was read as body
+// text, sat at the same weight as everything under it, and left the halves looking like one
+// undivided column. The hairlines that remain are held to the reading column for the same reason:
+// a full-bleed rule across a window this wide is louder than the boundary it marks.
+//
+// **The queue is the second errand made visible, not a third.** This screen once named exactly
+// two things and held at two, and Review Pull Request…, someone else's pull request, was kept to
+// the menu because it was a different errand from coming back to a review. Asking a reader to
+// open a dialog to learn what waits on them turned out to be the wrong side of that line: the
+// pull requests they review *are* where their reviews come from and go back to, and a review of
+// one is drawn under it (`ReviewQueue.tsx`, `ReviewHistory.tsx`). So the list's top, while gh is
+// ready, is GitHub's answer joined with the reviews here. The rejected alternatives: a third
+// heading beside the list (two lists of the same reviews, which disagree about where one lives),
+// and a button that opens the dialog (one more step to the thing the reader came to see). Without
+// gh the page is what it was to the pixel, because a username-only search cannot say which
+// pull requests are the reader's to act on, and the dialog's inbox still serves that reader.
 //
 // One faint line sits at the foot, and the test it passed is the one that removed what used to
 // be there. A pair of quiet doors once sat here — open a review file, read the guide again — and
@@ -53,10 +65,10 @@ import { useReviewQueueStore } from "@/stores/review-queue";
 // second door than the one sentence that says the room is there. It is the only entry to a
 // plain session drawn in the window (the others are File ▸ Open Repository… and the `?` sheet).
 //
-// It is deliberately not a third heading, a button or a row. Reading a plain diff is a different
-// purpose from reading a review, so it stays out of the sight path — heading, prompt, heading,
-// list — in the rail's own foot-line register (xs, faint), pinned under the scroller so it is
-// findable without scrolling and never moves. The screen still names two things.
+// It is deliberately not a heading, a button or a row. Reading a plain diff is a different
+// purpose from reading a review, so it stays out of the sight path (the headings, the prompt, the
+// list) in the rail's own foot-line register (xs, faint), pinned under the scroller so it is
+// findable without scrolling and never moves.
 //
 // While the guide is up it owns the whole surface, and none of this shows behind it.
 
