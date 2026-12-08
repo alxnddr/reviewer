@@ -40,6 +40,10 @@ export function StartRule(): ReactElement {
  * 16px at 500 — one clear step above the 14px rows it names, and one step below the tour doc's
  * 18px chapter headings. Both bounds matter: at the rows' own size it read as another row, and at
  * the doc's size it would be the loudest thing on a screen whose content is the list. */
-export function StartHeading({ children }: { children: ReactNode }): ReactElement {
-  return <h2 className="text-base leading-6 font-medium text-foreground">{children}</h2>;
+export function StartHeading({ children, id }: { children: ReactNode; id?: string }): ReactElement {
+  return (
+    <h2 id={id} className="text-base leading-6 font-medium text-foreground">
+      {children}
+    </h2>
+  );
 }

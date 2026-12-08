@@ -10,7 +10,6 @@ import { githubStatus } from "../stores/__fixtures__/github";
 import {
   blockedSaysMore,
   connectionLine,
-  inboxReader,
   inboxWho,
   postingBlocked,
   postingBlockedSentence,
@@ -209,20 +208,9 @@ describe("readerFor", () => {
   });
 });
 
-describe("inboxReader", () => {
-  it("is gh while it is signed in, and nobody otherwise, whatever tokens are held", () => {
-    expect(inboxReader(githubStatus({ gh: READY, tokens: [ACME] }))).toEqual({
-      kind: "gh",
-      login: "sam",
-    });
-    expect(inboxReader(githubStatus({ tokens: [ACME, CLASSIC] }))).toEqual({ kind: "anonymous" });
-    expect(inboxReader(null)).toEqual({ kind: "anonymous" });
-  });
-});
-
 describe("inboxWho", () => {
-  it("is the reader through gh, else the typed username, else nobody", () => {
-    expect(inboxWho(githubStatus({ gh: READY }), "octocat")).toEqual({ kind: "ask", who: "@me" });
+  it("is the start screen's queue while gh is signed in, else the typed username, else nobody", () => {
+    expect(inboxWho(githubStatus({ gh: READY }), "octocat")).toEqual({ kind: "queue" });
     expect(inboxWho(githubStatus(), "octocat")).toEqual({ kind: "ask", who: "octocat" });
     expect(inboxWho(null, "octocat")).toEqual({ kind: "ask", who: "octocat" });
     expect(inboxWho(githubStatus(), null)).toEqual({ kind: "nobody" });

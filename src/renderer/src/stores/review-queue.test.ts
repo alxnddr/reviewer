@@ -153,6 +153,17 @@ describe("the review queue store", () => {
     expect(store.getState().entry).toBeNull();
   });
 
+  it("keeps what a row's action came to until it is pressed again, and forgets it for a new sign-in", () => {
+    const store = createReviewQueueStore(() => AT);
+    const copied = { kind: "prompt", prompt: "review it", onClipboard: true } as const;
+    store.getState().setOutcome("a", copied);
+    store.getState().setOutcome("b", { kind: "failed", failure: { code: "noCheckout" } });
+    store.getState().setOutcome("b", null);
+    expect(store.getState().outcomes).toEqual({ a: copied });
+    store.getState().forget();
+    expect(store.getState().outcomes).toEqual({});
+  });
+
   it("is a no-op with no bridge", async () => {
     vi.stubGlobal("window", {});
     const store = createReviewQueueStore(() => AT);

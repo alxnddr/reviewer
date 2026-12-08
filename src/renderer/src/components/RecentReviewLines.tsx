@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { FileWarning, Layers, MessageSquare, PackageCheck } from "lucide-react";
-import type { RecentReview } from "../../../shared/review-ipc";
+import type { RecentReview, RecentReviewSummary } from "../../../shared/review-ipc";
 import { ReadRing } from "@/components/ReadRing";
 import { VerdictChip } from "@/components/VerdictChip";
 import { pendingDraftsBadge, pullRequestNumber } from "@/lib/pull-request-names";
@@ -11,11 +11,16 @@ import { cn } from "@/lib/utils";
 // One review, two lines: what the change is, then which change it is. Line one is read, line
 // two is checked — the same division the commit rows in the rail make.
 //
-// It lives on its own because two surfaces list reviews and they must not drift: the recents
-// picker (⇧⌘R), where rows are options in a virtualized listbox, and the start screen's
-// history, where each row is a button in a flow-laid document. Those differ in every way a
-// row *container* can differ — height, positioning, role, what the keyboard does — and not at
-// all in what a row says. So the container stays with each list and the content is here.
+// It lives on its own because three places list reviews and they must not drift: the recents
+// picker (⇧⌘R), where rows are options in a virtualized listbox, the start screen's history,
+// where each row is a button in a flow-laid document, and the start screen's queue, where a
+// pull request's reviews sit under it. Those differ in every way a row *container* can differ
+// (height, positioning, role, what the keyboard does) and not at all in what a row says. So the
+// container stays with each list and the content is here.
+//
+// Under its pull request a review's subject is the one thing that changes (`subject`): the row
+// above already names the pull request, so line two names how much of it the review read instead,
+// in words, and names nothing for a review of the whole of it.
 
 /** The badges a row carries after its range, all of them conditional and none of them
  * decoration: a count the reader is choosing between reviews by, or a fact that predicts what
@@ -29,14 +34,16 @@ function Meta({ icon, children }: { icon: ReactElement; children: number }): Rea
   );
 }
 
-export function RecentReviewLines({
-  review,
-  now,
-}: {
+type RecentReviewLinesProps = {
   review: RecentReview;
   /** Coarse clock, passed in rather than read, so a list of rows re-ages in one tick. */
   now: Date;
-}): ReactElement {
+  /** What line two says the review is of, in place of its repository or pull request: given for
+   * a review drawn under its pull request, null there to say nothing. Absent everywhere else. */
+  subject?: string | null;
+};
+
+export function RecentReviewLines({ review, now, subject }: RecentReviewLinesProps): ReactElement {
   const summary = review.summary;
   return (
     <>
@@ -67,20 +74,10 @@ export function RecentReviewLines({
                 thing on a line the eye already sweeps left to right, and it is the fact a
                 reader choosing between four waiting reviews is choosing on. */}
             {summary.verdict !== null && <VerdictChip verdict={summary.verdict} />}
-            {/* A repository name keeps its width and lets the range after it truncate. A pull
-                request has no range after it, so its repository is what gives way to the
-                badges, and the number after it never does: it is the part that tells two rows
-                of one repository apart. */}
-            {summary.pr === null ? (
-              <span className="shrink-0 font-medium text-text-muted">{summary.repoName}</span>
+            {subject === undefined ? (
+              <Subject summary={summary} />
             ) : (
-              <span
-                className="flex min-w-0 font-medium text-text-muted"
-                title={recentSubject(summary)}
-              >
-                <span className="min-w-0 truncate">{`${summary.pr.owner}/${summary.pr.repo}`}</span>
-                <span className="shrink-0">&nbsp;{pullRequestNumber(summary.pr)}</span>
-              </span>
+              subject !== null && <span className="min-w-0 truncate">{subject}</span>
             )}
             {/* Absent when the line above already *is* the range — an untitled review would
                 otherwise print its endpoints twice, once as its name and once as its
@@ -137,6 +134,21 @@ export function RecentReviewLines({
         )}
       </span>
     </>
+  );
+}
+
+/** What line two says a listed review is of. A repository name keeps its width and lets the range
+ * after it truncate. A pull request has no range after it, so its repository is what gives way to
+ * the badges, and the number after it never does: it is the part that tells two rows of one
+ * repository apart. */
+function Subject({ summary }: { summary: RecentReviewSummary }): ReactElement {
+  return summary.pr === null ? (
+    <span className="shrink-0 font-medium text-text-muted">{summary.repoName}</span>
+  ) : (
+    <span className="flex min-w-0 font-medium text-text-muted" title={recentSubject(summary)}>
+      <span className="min-w-0 truncate">{`${summary.pr.owner}/${summary.pr.repo}`}</span>
+      <span className="shrink-0">&nbsp;{pullRequestNumber(summary.pr)}</span>
+    </span>
   );
 }
 

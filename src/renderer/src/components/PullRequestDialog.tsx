@@ -38,7 +38,7 @@ import { OpenNamedPullRequestButton } from "@/components/OpenOnGitHub";
 import { SettingsPlaceLink, WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useCopyFeedback } from "@/lib/copy-feedback";
-import { inboxReader, inboxWho, readerFor, type GitHubReader } from "@/lib/github-connection";
+import { inboxWho, readerFor, type GitHubReader } from "@/lib/github-connection";
 import {
   GITHUB_SETTINGS_PLACE,
   githubUncheckedReason,
@@ -661,16 +661,16 @@ function FailureLine({ failure }: { failure: PullRequestFailure }): ReactElement
   );
 }
 
-/** The open pull requests on GitHub that request the reader's review (B5), each a row that fills
- * the address and looks it up the way a paste does. Asked as the reader through their `gh` when
- * it is signed in — private repositories included — else by the username in Settings, without a
- * sign-in; asked when the dialog opens (unless the list is under a minute old) and on Refresh,
- * never on a timer. With neither it is one line pointing at Settings, not an empty list — an
- * empty list would claim nothing is waiting.
+/** The open public pull requests on GitHub that request the review of the username in Settings
+ * (B5), each a row that fills the address and looks it up the way a paste does. Not drawn while
+ * the reader's `gh` is signed in: the start screen's queue is that list then (the header says
+ * why). Asked without a sign-in when the dialog opens (unless the list is under a minute old) and
+ * on Refresh, never on a timer. With no username it is one line pointing at Settings, not an empty
+ * list, which would claim nothing is waiting.
  *
  * A row the reader already has a review of says so (`Reviewed here · 2d`), from the recents list
  * re-read as the dialog opens; picking it offers Open existing review beside the fetch. */
-function InboxSection(): ReactElement {
+function InboxSection(): ReactElement | null {
   const typed = useSettingsStore((state) => githubLogin(state.resolved));
   const status = useGitHubStore((state) => state.status);
   const inbox = usePullRequestStore((state) => state.inbox);
@@ -693,11 +693,16 @@ function InboxSection(): ReactElement {
       void refreshInbox(who);
     }
   }, [who, refreshInbox]);
-  // What the reader has reviewed here, for the rows' marks: a disk read, once per opening.
+  // What the reader has reviewed here, for the rows' marks and the prepare section's Open existing
+  // review: a disk read, once per opening, inbox or not.
   useEffect(() => {
     void refreshRecents();
   }, [refreshRecents]);
 
+  // The start screen's queue is this list, with more in it: the section asks nothing.
+  if (ask.kind === "queue") {
+    return null;
+  }
   if (who === null) {
     return (
       <section className="flex flex-col gap-2">
@@ -709,7 +714,7 @@ function InboxSection(): ReactElement {
             "Asking GitHub…"
           ) : (
             <WithSettingsLink
-              text={inboxFailureMessage({ code: "noLogin" }, "@me", inboxReader(status), exposed)}
+              text={inboxFailureMessage({ code: "noLogin" }, "", exposed)}
               onBeforeOpen={close}
             />
           )}
@@ -718,7 +723,6 @@ function InboxSection(): ReactElement {
     );
   }
 
-  const asMe = who === "@me";
   const current = inbox.phase === "idle" || inbox.who !== who ? null : inbox;
   const rows = current?.rows ?? null;
   const loading = current === null || current.phase === "loading";
@@ -731,14 +735,7 @@ function InboxSection(): ReactElement {
     <section className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <SectionTitle>Waiting on your review</SectionTitle>
-        <TooltipHint
-          content={
-            asMe
-              ? "Ask GitHub again for your review requests"
-              : `Ask GitHub again for ${who}'s review requests`
-          }
-          side="top"
-        >
+        <TooltipHint content={`Ask GitHub again for ${who}'s review requests`} side="top">
           <Button
             variant="ghost"
             size="icon-xs"
@@ -755,7 +752,7 @@ function InboxSection(): ReactElement {
         // Quiet rather than an alert: the list is an extra, and pasting still works.
         <p className="text-sm text-text-muted">
           <WithSettingsLink
-            text={inboxFailureMessage(current.failure, who, inboxReader(status), exposed)}
+            text={inboxFailureMessage(current.failure, who, exposed)}
             onBeforeOpen={close}
           />
         </p>
@@ -763,9 +760,7 @@ function InboxSection(): ReactElement {
       {rows === null ? (
         loading && <p className="text-sm text-text-muted">Asking GitHub…</p>
       ) : rows.items.length === 0 ? (
-        <p className="text-sm text-text-muted">
-          {asMe ? "Nothing is waiting on your review." : `Nothing is waiting on ${who}'s review.`}
-        </p>
+        <p className="text-sm text-text-muted">{`Nothing is waiting on ${who}'s review.`}</p>
       ) : (
         <ul className="-mx-2 flex flex-col">
           {rows.items.map((item) => (
@@ -792,17 +787,15 @@ function InboxSection(): ReactElement {
           GitHub&apos;s search ran out of time, so this list may be missing some.
         </p>
       )}
-      {/* Asked as the reader, the list is everything; asked by a username, it is what GitHub
-          shows a stranger. A pasted token does not change that: main keeps tokens out of the
-          inbox (`main/github/handlers.ts` says why), so only gh is offered here. */}
-      {!asMe && (
-        <p className="text-xs text-text-faint">
-          <WithSettingsLink
-            text={`Public repositories only. Connect gh in ${GITHUB_SETTINGS_PLACE} to see private ones.`}
-            onBeforeOpen={close}
-          />
-        </p>
-      )}
+      {/* Asked by a username, the list is what GitHub shows a stranger. A pasted token does not
+          change that: main keeps tokens out of the inbox (`main/github/handlers.ts` says why), so
+          only gh is offered here, whose queue is on the start screen. */}
+      <p className="text-xs text-text-faint">
+        <WithSettingsLink
+          text={`Public repositories only. Connect gh in ${GITHUB_SETTINGS_PLACE} to see private ones.`}
+          onBeforeOpen={close}
+        />
+      </p>
     </section>
   );
 }

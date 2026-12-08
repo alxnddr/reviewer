@@ -55,12 +55,12 @@ import { promptFor } from "../lib/pull-request-prompt";
 // guess, so it outranks the checkout's (`suggestedBase`) — and the dialog shows the title and
 // state. Without it (a private repository, a spent limit, no network) the flow is B3's exactly:
 // the local guess stands and a quiet line says why GitHub did not answer. The inbox (`inbox`) is
-// fetched on demand only: when the dialog opens with someone to ask about — the reader through
-// their `gh`, or a username in Settings — unless the same list is under a minute old
-// (`INBOX_FRESH_MS`), and on Refresh — never on a timer: without `gh` the search is
-// unauthenticated (`main/github/handlers.ts` says why) and allows ten requests a minute per
-// network. Who to ask about arrives as an argument (`InboxWho`), decided by the dialog from what
-// main said about `gh` and the username setting, so this store reads neither store.
+// for a reader without a signed-in `gh` who gave a username in Settings (with `gh` the start
+// screen's queue is that list), and is fetched on demand only: when the dialog opens, unless the
+// same list is under a minute old (`INBOX_FRESH_MS`), and on Refresh, never on a timer: the
+// search is unauthenticated (`main/github/handlers.ts` says why) and allows ten requests a minute
+// per network. Who to ask about arrives as an argument (`InboxWho`), decided by the dialog from
+// what main said about `gh` and the username setting, so this store reads neither store.
 
 /** Where the dialog stands on the checkout for `target`. */
 export type CheckoutState =
@@ -81,9 +81,9 @@ export type PullRequestInfoState =
   | { phase: "loaded"; info: GitHubPullRequestInfo }
   | { phase: "failed"; failure: GitHubFailure };
 
-/** Whose review requests the inbox lists: `@me` — the reader, asked through their `gh`, which
- * main uses when it is signed in — or the username typed into Settings, asked without a sign-in.
- * `@me` is GitHub's own spelling, and no login can hold an `@`, so the two never collide. */
+/** Whose review requests the inbox lists: the username typed into Settings, asked without a
+ * sign-in. A reader whose `gh` is signed in has the start screen's queue instead, and the inbox is
+ * not drawn for them (`components/PullRequestDialog.tsx`). */
 export type InboxWho = string;
 
 /** The inbox for one `who`. The last list stays on screen (`rows`) while a refresh is in flight
@@ -564,10 +564,7 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
       }
       const rows = rowsFor(inbox, who);
       set({ inbox: { phase: "loading", who, rows } });
-      // `@me` names nobody on the wire: main asks as whoever its `gh` is signed in as.
-      const response = await guarded(() =>
-        bridge.listReviewRequests(who === "@me" ? {} : { login: who }),
-      );
+      const response = await guarded(() => bridge.listReviewRequests({ login: who }));
       // The username or the connection changed while this was out: the newer ask owns the slot.
       const now = get().inbox;
       if (now.phase !== "loading" || now.who !== who) {

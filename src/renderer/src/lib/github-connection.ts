@@ -244,26 +244,23 @@ export function readerFor(status: GitHubStatus | null, owner: string): GitHubRea
   return tokenCovers(status, owner) ? { kind: "token" } : { kind: "anonymous" };
 }
 
-/** Who the inbox is asked as: the reader's `gh` while it is signed in, else nobody — main keeps
- * pasted tokens out of the inbox (`main/github/connection.ts`'s `inboxAsk`), so a token never
- * asked it whatever is held. */
-export function inboxReader(status: GitHubStatus | null): GitHubReader {
-  return status?.gh.kind === "ready"
-    ? { kind: "gh", login: status.gh.login }
-    : { kind: "anonymous" };
-}
+/** Whom Review Pull Request…'s inbox lists (`inboxWho`): nobody, because the reader's `gh` is
+ * signed in and the start screen's queue is that list (`queue`, and the inbox is not drawn); the
+ * username typed into Settings, asked without a sign-in; nobody to ask about, and then the inbox is
+ * a line saying how to name someone, never an empty list that would claim nothing is waiting; or
+ * not known yet, while main is still finding the reader's `gh` with no username typed to fall back
+ * on, when telling the reader to connect `gh` would be false for one whose `gh` is signed in. */
+export type InboxAsk =
+  | { kind: "queue" }
+  | { kind: "ask"; who: string }
+  | { kind: "nobody" }
+  | { kind: "detecting" };
 
-/** Whom the inbox lists (`inboxWho`): someone to ask about; nobody, and then the inbox is a line
- * saying how to name someone, never an empty list that would claim nothing is waiting; or not
- * known yet, while main is still finding the reader's `gh` with no username typed to fall back on
- * — when telling the reader to connect `gh` would be false for one whose `gh` is signed in. */
-export type InboxAsk = { kind: "ask"; who: string } | { kind: "nobody" } | { kind: "detecting" };
-
-/** `@me` while the reader's `gh` is signed in (main asks as them), else the username typed into
- * Settings, else nobody once main has said how it reaches GitHub. */
+/** The queue while the reader's `gh` is signed in, else the username typed into Settings, else
+ * nobody once main has said how it reaches GitHub. */
 export function inboxWho(status: GitHubStatus | null, typedLogin: string | null): InboxAsk {
   if (status?.gh.kind === "ready") {
-    return { kind: "ask", who: "@me" };
+    return { kind: "queue" };
   }
   if (typedLogin !== null) {
     return { kind: "ask", who: typedLogin };

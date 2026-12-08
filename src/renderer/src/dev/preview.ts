@@ -28,7 +28,10 @@ import type {
   GitHubComparison,
   GitHubInbox,
   GitHubPullRequestInfo,
+  GitHubQueue,
+  GitHubQueueItem,
 } from "../../../shared/github-ipc";
+import { useReviewQueueStore, type QueueEntry } from "../stores/review-queue";
 import { useRecentReviewsStore } from "../stores/recent-reviews";
 import { useGitHubStore } from "../stores/github";
 import {
@@ -1064,6 +1067,200 @@ function seedPostingScene(name: string): boolean {
   return true;
 }
 
+/** The review queue's scenes: the reader signed in to gh as `sam`, on the start screen. */
+const QUEUE_LOGIN = "sam";
+
+/** A commit of the queue scenes, by a character: `commitOf("1")` is forty of them. */
+function commitOf(letter: string): CommitSha {
+  return letter.repeat(40);
+}
+
+/** A review made here of `pr`, `hoursAgo` old, that read `base..reviewedHead`. */
+function queueReview(
+  pr: PullRequest,
+  hoursAgo: number,
+  title: string,
+  base: string,
+  reviewedHead: CommitSha | null,
+  extra: Partial<NonNullable<RecentReview["summary"]>> = {},
+  progress: RecentReview["progress"] = null,
+): RecentReview {
+  return {
+    path: `/Users/demo/.rvw/reviews/${pr.repo}-${pr.number}-${hoursAgo}.reviewer.json`,
+    modified: new Date(Date.now() - hoursAgo * HOUR_MS).toISOString(),
+    summary: {
+      repoPath: `/Users/demo/Library/Application Support/Reviewer/worktrees/${pr.owner}/${pr.repo}-${pr.number}`,
+      repoName: `${pr.repo}-${pr.number}`,
+      base,
+      head: reviewedHead ?? "feature",
+      title,
+      comments: 0,
+      layers: 2,
+      portable: false,
+      verdict: null,
+      pr,
+      pending: 0,
+      reviewedHead,
+      ...extra,
+    },
+    progress,
+  };
+}
+
+/** The queue's pull requests: one in each standing, one with three revisions, one whose title,
+ * owner and repository are as long as a reader meets, and one written before `reviewedHead`. */
+const QUEUE_PRS = {
+  asked: { ...PREVIEW_PR, number: 501 },
+  moved: { host: "github.com", owner: "acme", repo: "api", number: 91 },
+  long: LONG_PREVIEW_PR,
+  revisions: { ...PREVIEW_PR, number: 490 },
+  approved: { ...PREVIEW_PR, number: 486 },
+  older: { ...PREVIEW_PR, repo: "gadget", number: 97 },
+} as const satisfies Record<string, PullRequest>;
+
+function queueItem(
+  pr: PullRequest,
+  hoursAgo: number,
+  title: string,
+  head: CommitSha,
+  extra: Partial<GitHubQueueItem> = {},
+): GitHubQueueItem {
+  return {
+    pullRequest: pr,
+    title,
+    author: "sam",
+    draft: false,
+    updatedAt: new Date(Date.now() - hoursAgo * HOUR_MS).toISOString(),
+    base: "main",
+    head,
+    requested: false,
+    mine: null,
+    ...extra,
+  };
+}
+
+/** GitHub's answer for the queue scenes, newest activity first, and more found than sent. */
+function fixtureQueue(): GitHubQueue {
+  const at = (hoursAgo: number): string => new Date(Date.now() - hoursAgo * HOUR_MS).toISOString();
+  return {
+    items: [
+      queueItem(QUEUE_PRS.asked, 2, "Use websockets for the queue", commitOf("1"), {
+        requested: true,
+      }),
+      queueItem(QUEUE_PRS.revisions, 5, "Cache the token lookup", commitOf("4"), { author: "kim" }),
+      queueItem(
+        QUEUE_PRS.long,
+        8,
+        "Move the ingest pipeline's retry policy out of the orchestrator and into each stage's own configuration",
+        commitOf("7"),
+        {
+          author: "a-very-long-github-login-name",
+          requested: true,
+          mine: { state: "commented", at: at(30), commit: commitOf("7") },
+        },
+      ),
+      queueItem(QUEUE_PRS.moved, 26, "Retry uploads with backoff", commitOf("9"), {
+        author: "lee",
+        mine: { state: "changesRequested", at: at(72), commit: commitOf("8") },
+      }),
+      queueItem(QUEUE_PRS.approved, 50, "Sketch the offline mode", commitOf("5"), {
+        draft: true,
+        mine: { state: "approved", at: at(60), commit: commitOf("5") },
+      }),
+      queueItem(QUEUE_PRS.older, 300, "Validate settings on read", commitOf("6"), {
+        author: "kim",
+      }),
+    ],
+    total: 57,
+  };
+}
+
+/** The reviews on disk for the queue scenes: the queued pull requests' reviews (three revisions of
+ * one), and the everyday recents under them, newest first as main lists them. */
+function fixtureQueueRecents(): RecentReview[] {
+  const reviews = [
+    queueReview(
+      QUEUE_PRS.revisions,
+      4,
+      "Cache lookup: sound, one nit left",
+      commitOf("3"),
+      commitOf("4"),
+      {
+        comments: 2,
+        verdict: "ready",
+      },
+      { read: 3, total: 7 },
+    ),
+    queueReview(
+      QUEUE_PRS.revisions,
+      30,
+      "Cache lookup: the eviction race is fixed",
+      commitOf("2"),
+      commitOf("3"),
+      {
+        comments: 1,
+        verdict: "caution",
+      },
+    ),
+    queueReview(
+      QUEUE_PRS.revisions,
+      75,
+      "Cache the token lookup: two races",
+      "main",
+      commitOf("2"),
+      {
+        comments: 4,
+        verdict: "blocked",
+        pending: 0,
+      },
+      { read: 9, total: 9 },
+    ),
+    queueReview(
+      QUEUE_PRS.moved,
+      70,
+      "Retry uploads: two findings on the backoff cap",
+      "main",
+      commitOf("8"),
+      {
+        comments: 4,
+        verdict: "caution",
+        pending: 2,
+      },
+    ),
+    queueReview(QUEUE_PRS.approved, 58, "Offline mode sketch reads well", "main", commitOf("5"), {
+      comments: 1,
+      verdict: "ready",
+    }),
+    queueReview(QUEUE_PRS.older, 310, "Validate settings on read", "main", null, { comments: 3 }),
+    ...fixtureRecents(),
+  ];
+  return reviews.toSorted(
+    (a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime(),
+  );
+}
+
+/** The start screen with gh signed in, the recents seeded, and the queue as `queue` says. */
+function seedQueueScene(queue: QueueEntry["queue"] | null): void {
+  useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
+  useOnboardingStore.setState({
+    open: false,
+    cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
+  });
+  useGitHubStore.setState({
+    status: { tokens: [], gh: { kind: "ready", login: QUEUE_LOGIN }, exposedBy: [] },
+  });
+  seedRecents(fixtureQueueRecents(), 14);
+  useReviewQueueStore.setState({
+    entry: queue === null ? null : { login: QUEUE_LOGIN, queue },
+    outcomes: {},
+  });
+}
+
+/** A loaded queue, asked a moment ago. */
+function loadedQueue(value: GitHubQueue = fixtureQueue()): QueueEntry["queue"] {
+  return { phase: "loaded", value, fetchedAt: Date.now() };
+}
+
 /** Dev-only: `?state=<name>` seeds the store with a fixture so every diff-area state
  * is reachable by URL for the visual gates (shoot/checks run in a plain browser,
  * where no bridge and no repository exist). Dead code in production builds — the
@@ -1810,6 +2007,55 @@ export function applyPreviewState(): void {
       });
       break;
     }
+    case "start-queue":
+    case "start-queue-search":
+      // gh signed in: the queue first in the scroller, in all three bands, a pull request with
+      // three revisions, a long one, and the other reviews under it. The search scene is the
+      // same, with a query typed by the shot (`preview-shots.mjs`'s `@selector|text`).
+      seedQueueScene(loadedQueue());
+      break;
+    case "start-queue-loading":
+      // The first ask on its way: the heading and one quiet line, the list under it.
+      seedQueueScene({ phase: "loading" });
+      break;
+    case "start-queue-failed":
+      // GitHub refused gh's sign-in: one sentence, with the way to Settings.
+      seedQueueScene({ phase: "failed", failure: { code: "unauthorized" } });
+      break;
+    case "start-queue-empty":
+      // Nothing in the queue is the reader's to act on.
+      seedQueueScene(loadedQueue({ items: [], total: 0 }));
+      break;
+    case "start-queue-copied":
+    case "start-queue-row-failed":
+    case "start-queue-fetching": {
+      // A row's action, as it came out: the prompt copied, the fetch refused (the worktree
+      // holds the reader's changes), or a fetch running, which every other row's button waits on.
+      seedQueueScene(loadedQueue());
+      const key = refetchKey(QUEUE_PRS.asked);
+      if (state === "start-queue-copied") {
+        useReviewQueueStore.getState().setOutcome(key, {
+          kind: "prompt",
+          prompt: "…",
+          onClipboard: true,
+        });
+      } else if (state === "start-queue-row-failed") {
+        useReviewQueueStore.getState().setOutcome(refetchKey(QUEUE_PRS.moved), {
+          kind: "failed",
+          failure: {
+            code: "flow",
+            failure: {
+              code: "worktreeDirty",
+              path: "/Users/demo/Library/Application Support/Reviewer/worktrees/acme/api-91",
+              reason: "uncommitted",
+            },
+          },
+        });
+      } else {
+        usePullRequestStore.setState({ refetch: { phase: "fetching", about: key } });
+      }
+      break;
+    }
     case "no-sessions": {
       // The start screen proper: the guide already run, nothing open, a machine with a
       // history of reviews behind it. The prompt at the top, the banded list under it, and
@@ -2069,27 +2315,19 @@ export function applyPreviewState(): void {
       // A comment for the author and nothing to post it with: the one line under Comments.
       seedPullRequestComments({ tokens: [], gh: { kind: "missing" }, exposedBy: [] });
       break;
-    case "pr-dialog-inbox-gh":
-    case "pr-dialog-inbox-gh-empty": {
-      // The inbox asked as the reader through gh: no username needed, no "public only"
-      // footnote, and the first row marked as reviewed here (the recents hold a review of it).
+    case "pr-dialog-gh": {
+      // The dialog as it opens while gh is signed in: no inbox, because the start screen's queue
+      // is that list.
       seedPullRequestDialog("not-found");
       seedRecents(fixturePullRequestRecents(), 14);
       useGitHubStore.setState({
         status: { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
       });
-      const empty = state === "pr-dialog-inbox-gh-empty";
       usePullRequestStore.setState({
         input: "",
         target: null,
         checkout: { kind: "none" },
         info: { phase: "idle" },
-        inbox: {
-          phase: "loaded",
-          who: "@me",
-          rows: empty ? { items: [], total: 0, incomplete: false } : fixtureInbox(),
-          fetchedAt: Date.now(),
-        },
       });
       break;
     }

@@ -5,6 +5,7 @@ import type {
   GitHubQueueResponse,
 } from "../../../shared/github-ipc";
 import type { Loadable } from "./pull-request-facts";
+import type { RefetchFailure } from "./pull-request";
 
 // The reader's review queue as GitHub last answered it (`github:review-queue`): the open pull
 // requests they review, asked as their signed-in `gh`. The start screen draws it while gh is
@@ -27,6 +28,11 @@ import type { Loadable } from "./pull-request-facts";
 // drawn for another. A new sign-in also drops it outright (`lib/github-recheck.ts`), and an
 // answer that lands after the login changed is dropped too. Who is signed in arrives as an
 // argument; this store reads no other.
+//
+// **What a row's action came to** (`outcomes`) is kept here too, by pull request (`refetchKey`):
+// the prompt it copied, or why the fetch did not run. Here rather than in the component so it
+// outlives the screen (a reader who opens a review and comes back still finds Copy again), and
+// dropped with the queue for a new sign-in.
 
 /** How old an answer may be before entering the start screen asks again: one minute, which is
  * main's own memo too, so an earlier ask would be answered from it anyway. Switching between a
@@ -39,9 +45,19 @@ export type QueueEntry = {
   queue: Loadable<GitHubQueue, GitHubQueueFailure>;
 };
 
+/** What a row's Review or Re-review came to: the prompt, on the clipboard or (when the clipboard
+ * refused it) ready to copy, or why the fetch did not run. */
+export type RowOutcome =
+  | { kind: "prompt"; prompt: string; onClipboard: boolean }
+  | { kind: "failed"; failure: RefetchFailure };
+
 type ReviewQueueState = {
   /** The last queue asked for, and whose it is; null when none was asked or it was dropped. */
   entry: QueueEntry | null;
+  /** What each row's last action came to, by `refetchKey`. */
+  outcomes: Readonly<Record<string, RowOutcome>>;
+  /** Keep what the row for `key` came to, or forget it (null): a new press starts clean. */
+  setOutcome: (key: string, outcome: RowOutcome | null) => void;
   /** Ask for `login`'s queue unless an answer for them is under `QUEUE_FRESH_MS` old. */
   load: (login: string) => Promise<void>;
   /** Ask GitHub for `login`'s queue now, past main's memo. */
@@ -105,6 +121,12 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
 
     return {
       entry: null,
+      outcomes: {},
+      setOutcome: (key, outcome) =>
+        set((state) => {
+          const { [key]: _dropped, ...rest } = state.outcomes;
+          return { outcomes: outcome === null ? rest : { ...rest, [key]: outcome } };
+        }),
       load: async (login) => {
         const queue = queueFor(get().entry, login);
         if (queue?.phase === "loaded" && now() - queue.fetchedAt < QUEUE_FRESH_MS) {
@@ -115,7 +137,7 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
       refresh: (login) => ask(login, true),
       forget: () => {
         asking = null;
-        set({ entry: null });
+        set({ entry: null, outcomes: {} });
       },
     };
   });

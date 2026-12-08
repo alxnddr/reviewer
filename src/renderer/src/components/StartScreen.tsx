@@ -9,9 +9,11 @@ import { START_INSET, StartHeading, StartRule } from "@/components/StartChrome";
 import { Kbd } from "@/components/ui/kbd";
 import { shortcut } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { useGitHubStore } from "@/stores/github";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
+import { useReviewQueueStore } from "@/stores/review-queue";
 
 // What the window is when it holds no review: after the first-run guide, after the last tab is
 // closed, and whenever the reader focuses a start tab from the strip.
@@ -67,6 +69,10 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   const booted = useReviewStore((state) => state.boot === "ready");
   const guideOpen = useOnboardingStore((state) => state.open);
   const refreshRecents = useRecentReviewsStore((state) => state.refresh);
+  const loadQueue = useReviewQueueStore((state) => state.load);
+  const login = useGitHubStore((state) =>
+    state.status?.gh.kind === "ready" ? state.status.gh.login : null,
+  );
 
   // Read the reviews directory as soon as this screen is up: the list below is most of what the
   // screen is, and `rvw emit` writes into that directory while this window is running — so the
@@ -75,6 +81,15 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   useEffect(() => {
     void refreshRecents();
   }, [refreshRecents]);
+  // The queue, for the login gh is signed in as, when the screen is entered and again when that
+  // login changes; the store asks only when its answer is over a minute old. Not behind the
+  // guide, which owns the surface, and not before the store has booted.
+  const drawn = booted && !guideOpen;
+  useEffect(() => {
+    if (drawn && login !== null) {
+      void loadQueue(login);
+    }
+  }, [drawn, login, loadQueue]);
 
   if (guideOpen) {
     return (

@@ -153,16 +153,17 @@ export function githubUncheckedReason(failure: GitHubFailure, reader: GitHubRead
   }
 }
 
-/** The inbox's sentence. Two codes mean something only here: a 422 is the search naming a user
- * GitHub does not have — the login from Settings, `who` — and `noLogin` is main finding neither a
- * signed-in `gh` nor a username to ask about. Everything else is the general sentence, for
- * `reader` (`inboxReader`). `exposed` is a run main does not use gh on
- * (`main/github/exposure.ts`): there `noLogin` offers only the username, since connecting gh would
- * change nothing until a normal launch, and Settings says why. */
+/** Review Pull Request… inbox's sentence. The inbox is drawn only while the reader's `gh` is not
+ * signed in (the start screen's queue is that list otherwise), so it is always asked without a
+ * sign-in, by the username in Settings, `who`. Two codes mean something only here: a 422 is the
+ * search naming a user GitHub does not have, and `noLogin` is main finding neither a signed-in
+ * `gh` nor a username to ask about. Everything else is the general sentence for a call made as
+ * nobody. `exposed` is a run main does not use gh on (`main/github/exposure.ts`): there `noLogin`
+ * offers only the username, since connecting gh would change nothing until a normal launch, and
+ * Settings says why. */
 export function inboxFailureMessage(
   failure: GitHubInboxFailure,
   who: string,
-  reader: GitHubReader,
   exposed: boolean,
 ): string {
   switch (failure.code) {
@@ -171,9 +172,7 @@ export function inboxFailureMessage(
         ? `Add your GitHub username in ${GITHUB_SETTINGS_PLACE} to list the public pull requests that request your review.`
         : `Connect gh, or add your GitHub username, in ${GITHUB_SETTINGS_PLACE} to list the pull requests that request your review.`;
     case "unprocessable":
-      return who === "@me"
-        ? githubFailureMessage(failure, reader)
-        : `GitHub has no user named ${who}. Check the GitHub username in ${GITHUB_SETTINGS_PLACE}.`;
+      return `GitHub has no user named ${who}. Check the GitHub username in ${GITHUB_SETTINGS_PLACE}.`;
     case "rateLimited":
     case "notFound":
     case "unauthorized":
@@ -184,11 +183,14 @@ export function inboxFailureMessage(
     case "network":
     case "badResponse":
     case "unexpected":
-      return githubFailureMessage(failure, reader);
+      return githubFailureMessage(failure, ANONYMOUS);
     default:
       return assertNever(failure);
   }
 }
+
+/** The one reader the inbox is asked as. */
+const ANONYMOUS: GitHubReader = { kind: "anonymous" };
 
 /** The start screen queue's sentence. The queue is asked only as the reader's `gh`, so `reader` is
  * always gh's, and `noToken` is main finding gh not signed in after the window last heard it was:
