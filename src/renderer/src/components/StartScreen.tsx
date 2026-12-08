@@ -26,29 +26,34 @@ import { useReviewQueueStore } from "@/stores/review-queue";
 // once, and it is *about* the app rather than part of it. This screen is part of the app.
 //
 // The shape is a pane, not a document: a header that stays put and one scrolling list under it.
-// The instructions at the top are two lines a reader reads once and scrolls past forever, so
-// they do not scroll — and the list, which is the part with more of it than fits, is the part
-// that moves. It is also the order of the two errands: asking for a review is the only thing
-// that works on a fresh install, and coming back to one is the errand every day after that.
+// Without gh the instructions at the top are two lines a reader reads once and scrolls past
+// forever, so they do not scroll, and the list, which is the part with more of it than fits, is
+// the part that moves. It is also the order of the two errands: asking for a review is the only
+// thing that works on a fresh install, and coming back to one is the errand every day after that.
 //
 // The screen names what is on it, one heading each, in one register (see StartChrome): "Ask
-// your agent for a review", then "Recent reviews", or, while gh is ready, "Pull requests" and
-// "Other reviews". That is what divides the page: a line of prose across the top was read as body
-// text, sat at the same weight as everything under it, and left the halves looking like one
-// undivided column. The hairlines that remain are held to the reading column for the same reason:
-// a full-bleed rule across a window this wide is louder than the boundary it marks.
+// your agent for a review", then "Recent reviews", or, while gh is ready, "Pull requests", "Ask
+// your agent for a review" and "Other reviews". That is what divides the page: a line of prose
+// across the top was read as body text, sat at the same weight as everything under it, and left
+// the halves looking like one undivided column. The hairlines that remain are held to the reading
+// column for the same reason: a full-bleed rule across a window this wide is louder than the
+// boundary it marks.
 //
-// **The queue is the second errand made visible, not a third.** This screen once named exactly
-// two things and held at two, and Review Pull Request…, someone else's pull request, was kept to
-// the menu because it was a different errand from coming back to a review. Asking a reader to
-// open a dialog to learn what waits on them turned out to be the wrong side of that line: the
-// pull requests they review *are* where their reviews come from and go back to, and a review of
-// one is drawn under it (`ReviewQueue.tsx`, `ReviewHistory.tsx`). So the list's top, while gh is
-// ready, is GitHub's answer joined with the reviews here. The rejected alternatives: a third
-// heading beside the list (two lists of the same reviews, which disagree about where one lives),
-// and a button that opens the dialog (one more step to the thing the reader came to see). Without
-// gh the page is what it was to the pixel, because a username-only search cannot say which
-// pull requests are the reader's to act on, and the dialog's inbox still serves that reader.
+// **With gh ready the order is the reader's day, three errands in it.** The pull requests they
+// review are the daily errand, so the queue is first (`ReviewQueue.tsx`): GitHub's answer joined
+// with the reviews here, each review drawn under its pull request. Asking an agent to review a
+// local branch is the second, so "Ask your agent for a review" follows the queue inside the
+// scroller rather than standing fixed above it, where at 800×500 it took almost half the window
+// and left fewer than three pull requests in view. The reviews tied to no queued pull request are
+// the third, under "Other reviews" (`ReviewHistory.tsx`). Only the search field stays pinned,
+// since it finds a review in any of them. This screen once named exactly two things and kept
+// Review Pull Request… to the menu as a different errand; asking a reader to open a dialog to
+// learn what waits on them was the wrong side of that line, because the pull requests they review
+// are where their reviews come from and go back to. The rejected alternatives: a third heading
+// beside the list (two lists of the same reviews, which disagree about where one lives), and a
+// button that opens the dialog (one more step to the thing the reader came to see). Without gh
+// the page is what it was to the pixel, because a username-only search cannot say which pull
+// requests are the reader's to act on, and the dialog's inbox still serves that reader.
 //
 // One faint line sits at the foot, and the test it passed is the one that removed what used to
 // be there. A pair of quiet doors once sat here — open a review file, read the guide again — and
@@ -120,28 +125,39 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
     return <div className="h-full bg-diff-surface" />;
   }
 
+  // A repository that would not open has nowhere else to be said from here.
+  const failureLine = failure !== null && (
+    <p className={cn("text-sm leading-relaxed text-text-muted", login === null && "mt-2")}>
+      <GitFailureText failure={failure} />
+    </p>
+  );
+  // Asking for a review of a local branch: fixed at the top without gh, and with gh drawn in the
+  // scroller between the queue and the other reviews (see the header for why).
+  const askAgent = (
+    <>
+      <StartHeading id="ask-agent-heading">Ask your agent for a review</StartHeading>
+      <div className="mt-2">
+        <AgentPromptBlock />
+      </div>
+    </>
+  );
+
   return (
     <div className="flex h-full flex-col bg-diff-surface">
       {/* The standing `rvw` notice, when it shows, sits above this screen in the shell's
           content well (see CliBanner), so the heading starts under it rather than beneath it. */}
-      <header className="shrink-0 px-6 pt-4">
-        {/* Inset to the rows' own text edge (see START_INSET) so every line on the screen —
-            headings, prompt, search glyph, rows — starts at one x. */}
-        <div className={cn("mx-auto max-w-3xl", START_INSET)}>
-          <StartHeading>Ask your agent for a review</StartHeading>
-          <div className="mt-2">
-            <AgentPromptBlock />
+      {(login === null || failure !== null) && (
+        <header className="shrink-0 px-6 pt-4">
+          {/* Inset to the rows' own text edge (see START_INSET) so every line on the screen —
+              headings, prompt, search glyph, rows — starts at one x. */}
+          <div className={cn("mx-auto max-w-3xl", START_INSET)}>
+            {login === null && askAgent}
+            {failureLine}
           </div>
-          {/* A repository that would not open has nowhere else to be said from here. */}
-          {failure !== null && (
-            <p className="mt-2 text-sm leading-relaxed text-text-muted">
-              <GitFailureText failure={failure} />
-            </p>
-          )}
-        </div>
-      </header>
+        </header>
+      )}
 
-      <ReviewHistory />
+      <ReviewHistory askAgent={login === null ? null : askAgent} />
       <PlainDiffFoot />
     </div>
   );

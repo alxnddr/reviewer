@@ -440,7 +440,9 @@ function RowOutcomeLine({
         {outcome.onClipboard ? "Copy again" : "Copy"}
       </button>
       {/* The prompt went out all the same, saying it names no history (`lib/prompt-history.ts`). */}
-      {outcome.historyNotice !== null && <span>{outcome.historyNotice}</span>}
+      {outcome.historyNotice !== null && (
+        <span className="basis-full">{outcome.historyNotice}</span>
+      )}
     </p>
   );
 }

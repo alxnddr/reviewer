@@ -4,6 +4,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
+  type ReactNode,
 } from "react";
 import { Search } from "lucide-react";
 import { RecentReviewLines } from "@/components/RecentReviewLines";
@@ -59,9 +60,24 @@ import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
 //     `data-start-row`; the scroller stays one F6 region, so the two sections are one place to
 //     the keyboard as they are to the eye.
 //
+// **And "Ask your agent for a review" moves in between them** (`askAgent`, the start screen's
+// block): with gh ready the queue is the errand a reader opens the window for, and the prompt
+// fixed above it took almost half of an 800×500 window and left fewer than three pull requests in
+// view. In the scroller it is the second thing on the page, ahead of the reviews that belong to no
+// queued pull request, and a search hides it with the queue: a query is for finding a review.
+// The bar then holds the search field alone, and no bar at all while there is nothing to search,
+// since a rule under the title bar with nothing above it divides nothing.
+//
 // Without gh this file draws exactly what it drew before the queue, to the pixel.
 
-export function ReviewHistory(): ReactElement {
+type ReviewHistoryProps = {
+  /** While gh is ready: the start screen's "Ask your agent for a review", drawn in the scroller
+   * between the queue and the other reviews. Null without gh, where the screen keeps it fixed at
+   * the top. */
+  askAgent: ReactNode;
+};
+
+export function ReviewHistory({ askAgent }: ReviewHistoryProps): ReactElement {
   const phase = useRecentReviewsStore((state) => state.phase);
   const reviews = useRecentReviewsStore((state) => state.reviews);
   const dir = useRecentReviewsStore((state) => state.dir);
@@ -192,8 +208,9 @@ export function ReviewHistory(): ReactElement {
       {/* pt-5 rather than the header's own top inset: the air above a heading is what separates
           it from the section before it, and this is the one gap on the screen that divides its
           two halves. */}
-      <div className={cn("shrink-0 px-6", login === null ? "pt-5" : "pt-4")}>
-        {/* The list's own name, the field that narrows it, and the hairline that closes the
+      {(login === null || search !== false) && (
+        <div className={cn("shrink-0 px-6", login === null ? "pt-5" : "pt-4")}>
+          {/* The list's own name, the field that narrows it, and the hairline that closes the
             region — which is also the scroll boundary, so a row sliding up has an edge to slide
             under. The field is absent on a machine with no reviews: a search box over nothing
             is a control that cannot do anything, on the one screen that has to teach.
@@ -201,14 +218,15 @@ export function ReviewHistory(): ReactElement {
             While the queue is drawn the bar holds the field alone: the scroller under it names
             its own two sections, and a field over both of them is the one way to find any review
             on the screen, the ones under a pull request included. */}
-        <div className="mx-auto w-full max-w-3xl">
-          <div className={cn(START_INSET, "pb-2")}>
-            {login === null && <StartHeading>Recent reviews</StartHeading>}
-            {search}
+          <div className="mx-auto w-full max-w-3xl">
+            <div className={cn(START_INSET, "pb-2")}>
+              {login === null && <StartHeading>Recent reviews</StartHeading>}
+              {search}
+            </div>
+            <StartRule />
           </div>
-          <StartRule />
         </div>
-      </div>
+      )}
 
       {/* The one scroll box on this screen. tabIndex -1 like the tour doc's: not a Tab stop of
           its own, but focusing a scroll container is what gives PgDn and the arrows something
@@ -217,7 +235,10 @@ export function ReviewHistory(): ReactElement {
         ref={listRef}
         data-review-history
         tabIndex={-1}
-        className="min-h-0 flex-1 overflow-y-auto px-6 py-2 outline-none"
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto px-6 py-2 outline-none",
+          login !== null && search === false && "pt-4",
+        )}
       >
         <div className="mx-auto max-w-3xl">
           {login !== null && (
@@ -225,6 +246,9 @@ export function ReviewHistory(): ReactElement {
             // started are still there when the search is cleared.
             <div hidden={searching}>
               <ReviewQueue login={login} queue={queue} rows={rows} now={now} />
+              <section aria-labelledby="ask-agent-heading" className={cn(START_INSET, "pt-1 pb-6")}>
+                {askAgent}
+              </section>
             </div>
           )}
           {phase === "loaded" ? (
