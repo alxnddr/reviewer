@@ -121,6 +121,16 @@ describe("inboxAsk", () => {
     }
   });
 
+  it("asks as gh when it is ready, whatever tokens are pasted beside it", async () => {
+    const { connection, vault } = connectionWith(READY);
+    vault.add(token(null));
+    vault.add(token("acme"));
+    expect(await connection.inboxAsk("someone")).toEqual({
+      kind: "me",
+      auth: { kind: "gh", login: "octocat" },
+    });
+  });
+
   it("asks about nobody without gh and without a username", async () => {
     expect(await connectionWith({ kind: "missing" }).connection.inboxAsk(undefined)).toEqual({
       kind: "nobody",
@@ -139,6 +149,22 @@ describe("queueAsk", () => {
       auth: { kind: "gh", login: "octocat" },
       login: "octocat",
     });
+  });
+
+  it("asks as gh when it is ready, whatever tokens are pasted beside it", async () => {
+    // A pasted token never asks the queue: a classic one first would make the ask a token's,
+    // which has no login to search by, and the queue would answer nobody with gh ready.
+    for (const pasted of [[null], ["acme"], [null, "acme"]] as const) {
+      const { connection, vault } = connectionWith(READY);
+      for (const owner of pasted) {
+        vault.add(token(owner));
+      }
+      expect(await connection.queueAsk()).toEqual({
+        kind: "me",
+        auth: { kind: "gh", login: "octocat" },
+        login: "octocat",
+      });
+    }
   });
 
   it("asks nobody without a ready gh, whatever tokens are pasted", async () => {
