@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -49,7 +58,10 @@ function makeArtifact(name: string): string {
   tempDirs.push(dir);
   const file = join(dir, name);
   writeFileSync(file, "{}", "utf8");
-  return file;
+  // By its real path, as the guard answers it and a session holds it: the temp directory is
+  // reached through a link on macOS (`/var` is `/private/var`), and the store names a record by
+  // the real path whatever it is handed, so a test reading the file by name must use that one.
+  return realpathSync(file);
 }
 
 /** Put arbitrary bytes where a given review's record belongs — the only way to stage the
@@ -121,6 +133,27 @@ describe("createProgressStore", () => {
     const store = createProgressStore(dir);
     await store.write(REVIEW, progress());
     expect(existsSync(join(dir, progressFileName(REVIEW)))).toBe(true);
+  });
+
+  it("finds one record for a review whichever path through a link it is asked by", async () => {
+    // A session holds the guard's real path and the listing the path through `RVW_HOME`; both
+    // must reach the record either one wrote.
+    const real = makeArtifact("linked.reviewer.json");
+    const link = join(mkdtempSync(join(tmpdir(), "reviewer-link-")), "rvw");
+    tempDirs.push(dirname(link));
+    symlinkSync(dirname(real), link);
+    const linked = join(link, "linked.reviewer.json");
+    const store = createProgressStore(makeDir());
+
+    await store.write(linked, progress({ readTotal: 5 }));
+    expect((await store.read(real)).readTotal).toBe(5);
+    await store.writePosted(real, {
+      pullRequest: { host: "github.com", owner: "octocat", repo: "Hello-World", number: 1 },
+      reviewedHead: "a".repeat(40),
+      comments: {},
+    });
+    expect(await store.readPosted(linked)).toMatchObject({ ok: true, record: { comments: {} } });
+    expect((await store.summaries([linked])).get(linked)?.tally).toEqual({ read: 2, total: 5 });
   });
 
   it("answers no progress for a review nobody has read", async () => {
@@ -214,7 +247,7 @@ describe("createProgressStore", () => {
 
     // REVIEW names a path that was never on this disk, so it survives on the fast path alone:
     // a record named live is not looked for.
-    await store.prune(new Set([progressFileName(REVIEW)]));
+    await store.prune([REVIEW]);
 
     expect(await store.read(REVIEW)).toEqual(progress());
     expect(await store.read(gone)).toEqual(NO_PROGRESS);
@@ -227,7 +260,7 @@ describe("createProgressStore", () => {
     const review = makeArtifact("comes-back.reviewer.json");
     await store.write(review, progress());
     rmSync(review);
-    await store.prune(new Set());
+    await store.prune([]);
     // Asserted, not assumed: without a sweep having happened the rest of this proves nothing —
     // which is how this case went on passing, on an invented path, after the probe stopped
     // believing one.
@@ -245,10 +278,10 @@ describe("createProgressStore", () => {
     const elsewhere = makeArtifact("opened-by-path.reviewer.json");
     await store.write(elsewhere, progress());
 
-    // What the recents listing hands over: the names it found in ~/.rvw/reviews, which a
+    // What the recents listing hands over: the paths it found in ~/.rvw/reviews, which a
     // review opened by path was never among. Sweeping on that set alone is what used to cost
     // every `rvw emit --out`, every File ▸ Open Review… and every argv open its read marks.
-    await store.prune(new Set([progressFileName(REVIEW)]));
+    await store.prune([REVIEW]);
 
     expect(await store.read(elsewhere)).toEqual(progress());
     expect(existsSync(join(dir, progressFileName(elsewhere)))).toBe(true);
@@ -261,7 +294,7 @@ describe("createProgressStore", () => {
     await store.write(deleted, progress());
     rmSync(deleted);
 
-    await store.prune(new Set());
+    await store.prune([]);
 
     expect(existsSync(join(dir, progressFileName(deleted)))).toBe(false);
   });
@@ -278,7 +311,7 @@ describe("createProgressStore", () => {
     // for when the disk comes back.
     rmSync(dirname(onVolume), { recursive: true });
 
-    await store.prune(new Set());
+    await store.prune([]);
 
     expect(await store.read(onVolume)).toEqual(progress());
   });
@@ -293,7 +326,7 @@ describe("createProgressStore", () => {
     const unlookable = join(makeArtifact("a-file.reviewer.json"), "child.reviewer.json");
     await store.write(unlookable, progress());
 
-    await store.prune(new Set());
+    await store.prune([]);
 
     expect(await store.read(unlookable)).toEqual(progress());
   });
@@ -303,7 +336,7 @@ describe("createProgressStore", () => {
     const store = createProgressStore(dir);
     const file = writeRaw(dir, REVIEW, "{ not json");
 
-    await store.prune(new Set());
+    await store.prune([]);
 
     // A record this build cannot read names no artifact it can go and check, so nothing about
     // it is provable and the sweep must leave it alone — "never delete on failure" is the same
@@ -313,7 +346,7 @@ describe("createProgressStore", () => {
 
   it("pruning a directory that is not there is a no-op, not a failure", async () => {
     const store = createProgressStore(makeDir());
-    await expect(store.prune(new Set())).resolves.toBeUndefined();
+    await expect(store.prune([])).resolves.toBeUndefined();
   });
 });
 

@@ -248,6 +248,49 @@ describe("writePullRequestHistory", () => {
     );
   });
 
+  it("finds the reader's marks and what was posted when the reviews directory is reached through a link", async () => {
+    // `RVW_HOME` a link to a real directory: the listing names an artifact through the link, while
+    // the guard opens it by its real path and the session writes its marks (and the poster its
+    // record) under that one. The history must find them whichever path it was handed.
+    const home = makeHome();
+    const real = join(home.home, "real-rvw");
+    mkdirSync(join(real, "reviews"), { recursive: true });
+    rmSync(join(home.home, "rvw"), { recursive: true, force: true });
+    symlinkSync(real, join(home.home, "rvw"));
+    const first = emit(home, "first", firstReview(), "2026-12-01T10:00:00Z");
+    const opened = await realpath(first);
+    expect(opened).not.toBe(first);
+    await home.progress.write(opened, {
+      ...NO_PROGRESS,
+      resolvedComments: { [commentFingerprint(CAP)]: "disagree" },
+    });
+    await home.progress.writePosted(opened, {
+      pullRequest: PR,
+      reviewedHead: SHA_ACTIVITY_EARLIER,
+      comments: {
+        [commentFingerprint(TIMER)]: {
+          reviewId: "PRR_kwDOfirst",
+          threadId: "PRRT_kwDOfirst",
+          commentId: "PRRC_kwDOfirst",
+          state: "pending",
+          postable: "0a1b2c3d",
+          url: discussionUrl(1001),
+        },
+      },
+    });
+    const deps = depsFor(home, {
+      conversation: () =>
+        Promise.resolve<ConversationRead>({ kind: "unavailable", failure: { code: "noToken" } }),
+    });
+
+    const answer = await writePullRequestHistory(deps, PR);
+
+    expect(answer.ok).toBe(true);
+    const written = readFileSync(join(await realpath(deps.root), "acme", "widget-42.md"), "utf8");
+    expect(written).toContain("The reader's mark: disagreed.");
+    expect(written).toContain("Posted: as a draft in the reader's pending review on GitHub");
+  });
+
   it("writes a file that says there is nothing yet, rather than no file", async () => {
     const home = makeHome();
     const deps = depsFor(home, {

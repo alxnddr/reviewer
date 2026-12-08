@@ -1,7 +1,16 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GitHubPostRecord } from "../../shared/github-posting";
 import { NO_PROGRESS } from "../../shared/review-progress";
 import { reviewsDir } from "../../shared/node/reviews-dir";
 import { createProgressStore, type ProgressStore } from "./progress";
@@ -75,6 +84,21 @@ function artifact(overrides: Record<string, unknown> = {}): string {
     ...overrides,
   });
 }
+
+/** A posting record holding one draft still pending on GitHub. */
+const PENDING_ONE: GitHubPostRecord = {
+  pullRequest: { host: "github.com", owner: "octocat", repo: "Hello-World", number: 1 },
+  reviewedHead: "a".repeat(40),
+  comments: {
+    "9d534093": {
+      reviewId: "PRR_1",
+      threadId: "PRRT_1",
+      commentId: "PRRC_1",
+      state: "pending",
+      postable: "0badc0de",
+    },
+  },
+};
 
 /** Write an artifact with a stated mtime, so ordering is asserted against a fact rather than
  * against how fast the test happened to run. */
@@ -276,6 +300,69 @@ describe("listRecentReviews", () => {
     // Null rather than a zeroed ratio: a row for a review nobody has opened draws no glyph,
     // and saying so once here keeps both surfaces that render a row from deciding separately.
     expect(byTitle.get("Fresh")?.progress).toBeNull();
+  });
+
+  it("finds a review's progress and drafts when the directory is reached through a link", async () => {
+    // `RVW_HOME` a link to a real directory. The guard opens an artifact by its real path, and
+    // the session's marks and the poster's record are written under that one (`ipc.ts`,
+    // `github/posting.ts`); the listing names the artifact through the link.
+    const { home } = makeHome();
+    const real = join(home, "real-rvw");
+    mkdirSync(join(real, "reviews"), { recursive: true });
+    const env = { RVW_HOME: join(home, "linked-rvw") } as NodeJS.ProcessEnv;
+    symlinkSync(real, join(home, "linked-rvw"));
+    const listed = write(reviewsDir(env, home), "started.reviewer.json", artifact(), 10);
+    const opened = realpathSync(listed);
+    expect(opened).not.toBe(listed);
+    const progress = progressIn(home);
+    await progress.write(opened, {
+      readFiles: { "src/a.ts": "modified::aaa..bbb" },
+      collapsedFiles: [],
+      foldsSeeded: false,
+      readTotal: 4,
+      resolvedComments: {},
+    });
+    await progress.writePosted(opened, PENDING_ONE);
+
+    const result = await listRecentReviews(
+      { progress, worktreesDir: worktreesIn(home) },
+      env,
+      home,
+    );
+    expect(result.reviews[0]?.progress).toEqual({ read: 1, total: 4 });
+    expect(result.reviews[0]?.summary?.pending).toBe(1);
+  });
+
+  it("keeps the progress of a review reached through a link when it sweeps", async () => {
+    const { home } = makeHome();
+    const real = join(home, "real-rvw");
+    mkdirSync(join(real, "reviews"), { recursive: true });
+    const env = { RVW_HOME: join(home, "linked-rvw") } as NodeJS.ProcessEnv;
+    symlinkSync(real, join(home, "linked-rvw"));
+    const listed = write(reviewsDir(env, home), "kept.reviewer.json", artifact(), 10);
+    const opened = realpathSync(listed);
+    const store = progressIn(home);
+    await store.write(opened, {
+      readFiles: { "a.ts": "s" },
+      collapsedFiles: [],
+      foldsSeeded: false,
+      readTotal: 2,
+      resolvedComments: {},
+    });
+    // The sweep is fire-and-forget; held here so the test reads after it, not during.
+    let swept: Promise<void> = Promise.resolve();
+    const progress: ProgressStore = {
+      ...store,
+      prune: (live) => {
+        swept = store.prune(live);
+        return swept;
+      },
+    };
+
+    await listRecentReviews({ progress, worktreesDir: worktreesIn(home) }, env, home);
+    await swept;
+
+    expect((await store.read(opened)).readTotal).toBe(2);
   });
 
   it("sweeps progress for a review that is no longer in the directory", async () => {

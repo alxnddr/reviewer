@@ -10,6 +10,7 @@ import {
   type ReadProgress,
   type ReviewProgressSummary,
 } from "../../shared/review-progress";
+import { reviewIdentity } from "./guard";
 
 // The artifact-scoped half of read progress: one small JSON per review, so closing a tab and
 // reopening the review later resumes instead of restarting. `review-progress.ts` carries the
@@ -32,6 +33,14 @@ import {
 //   `github` key through, `writePosted` the marks — which is a read and then a write, so the two
 //   are queued per file (`serially`) and can never interleave into a record that lost one half.
 //
+//   **A record is named by the review's identity, never by the path it was asked with.** Every
+//   function here runs the path it is handed through `guard.ts`'s `reviewIdentity` (symlinks
+//   followed) before it names the file, and writes that path into the record. Callers hold a
+//   review by different spellings of one file: a session by the guard's resolved path, the
+//   listing by the path it found in the reviews directory, through a linked `RVW_HOME`. When the
+//   store took the path as given, the rings, the draft counts and the history's marks were read
+//   from a record nobody wrote; now no caller can ask by a path the writer did not use.
+//
 //   **Never delete on failure.** An unparseable record is left exactly where it is: the build
 //   that can read it may be the next one, and it is the only copy. It is overwritten only
 //   when the reader generates real progress to put in its place, which is the one moment
@@ -41,8 +50,8 @@ import {
 //   from anywhere — `rvw emit --out`, File ▸ Open Review…, an argv open — lives outside
 //   `~/.rvw/reviews` and would otherwise look like an orphan at every listing.
 
-/** The filename for an artifact path: its sha256, truncated. The path is the key (see
- * session.ts's `reviewPath`), but a path is not a filename — it carries separators, unicode,
+/** The filename for an artifact's identity (`reviewIdentity`): its sha256, truncated. The path is
+ * the key (see session.ts's `reviewPath`), but a path is not a filename — it carries separators, unicode,
  * and lengths no filesystem wants — so it is hashed rather than slugged. Truncated because
  * this is a lookup key in a directory of tens of files, not a security boundary; 128 bits of
  * it is far past any collision anyone will see, and the record carries the full path anyway
@@ -89,11 +98,11 @@ export type ProgressStore = {
    * logged; the poster reports what GitHub accepted either way, and the next post still finds
    * those comments on GitHub by their text (`main/github/posting.ts`). */
   writePosted: (artifactPath: string, record: GitHubPostRecord | null) => Promise<boolean>;
-  /** Drop records whose artifact is gone from disk. `liveNames` is a fast path, not the
-   * rule: a record named there is known live without a stat, and every other record is
+  /** Drop records whose artifact is gone from disk. `liveArtifacts` is a fast path, not the
+   * rule: a record of one of them is known live without a stat, and every other record is
    * checked against the path it carries rather than assumed orphaned. Called from the one
    * pass that already knows the whole directory (the recents listing), never on its own. */
-  prune: (liveNames: ReadonlySet<string>) => Promise<void>;
+  prune: (liveArtifacts: readonly string[]) => Promise<void>;
 };
 
 export function createProgressStore(dir: string): ProgressStore {
@@ -238,8 +247,14 @@ export function createProgressStore(dir: string): ProgressStore {
     }
   }
 
+  /** The record's filename and the identity written into it, for a path as a caller holds it. */
+  async function recordOf(artifactPath: string): Promise<{ name: string; identity: string }> {
+    const identity = await reviewIdentity(artifactPath);
+    return { name: progressFileName(identity), identity };
+  }
+
   async function readRecord(artifactPath: string): Promise<ReadProgress> {
-    const record = await readFileRecord(progressFileName(artifactPath));
+    const record = await readFileRecord((await recordOf(artifactPath)).name);
     if (record === null) {
       return NO_PROGRESS;
     }
@@ -251,7 +266,7 @@ export function createProgressStore(dir: string): ProgressStore {
     read: readRecord,
 
     write: async (artifactPath, progress) => {
-      const name = progressFileName(artifactPath);
+      const { name, identity } = await recordOf(artifactPath);
       // The staleness check is over the *marks*, not the serialized record — `updated` moves
       // on every call and would defeat it.
       const fingerprint = JSON.stringify(progress);
@@ -267,7 +282,7 @@ export function createProgressStore(dir: string): ProgressStore {
         const github = existing.kind === "record" ? existing.rawGithub : undefined;
         const landed = await writeRecord(name, {
           version: 1,
-          path: artifactPath,
+          path: identity,
           updated: new Date().toISOString(),
           ...progress,
           ...(github === undefined ? {} : { github }),
@@ -281,7 +296,7 @@ export function createProgressStore(dir: string): ProgressStore {
     },
 
     readPosted: async (artifactPath) => {
-      const state = await readFileState(progressFileName(artifactPath));
+      const state = await readFileState((await recordOf(artifactPath)).name);
       switch (state.kind) {
         case "missing":
           return { ok: true, record: null };
@@ -294,8 +309,8 @@ export function createProgressStore(dir: string): ProgressStore {
       }
     },
 
-    writePosted: (artifactPath, posted) => {
-      const name = progressFileName(artifactPath);
+    writePosted: async (artifactPath, posted) => {
+      const { name, identity } = await recordOf(artifactPath);
       return serially(name, async () => {
         const existing = await readFileState(name);
         if (
@@ -317,7 +332,7 @@ export function createProgressStore(dir: string): ProgressStore {
               };
         return writeRecord(name, {
           version: 1,
-          path: artifactPath,
+          path: identity,
           updated: new Date().toISOString(),
           ...marks,
           ...(posted === null ? {} : { github: posted }),
@@ -329,7 +344,7 @@ export function createProgressStore(dir: string): ProgressStore {
       const entries = await Promise.all(
         artifactPaths.map(async (path): Promise<[string, ProgressListing]> => {
           // One read for both halves: the marks and the posting record share the file.
-          const record = await readFileRecord(progressFileName(path));
+          const record = await readFileRecord((await recordOf(path)).name);
           return [
             path,
             {
@@ -342,7 +357,10 @@ export function createProgressStore(dir: string): ProgressStore {
       return new Map(entries);
     },
 
-    prune: async (liveNames) => {
+    prune: async (liveArtifacts) => {
+      const liveNames = new Set(
+        await Promise.all(liveArtifacts.map(async (path) => (await recordOf(path)).name)),
+      );
       let names: string[];
       try {
         names = await readdir(dir);

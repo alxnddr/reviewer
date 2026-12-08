@@ -13,7 +13,7 @@ import {
 import { parseArtifactBytes } from "../../shared/review";
 import type { RecentReview, RecentReviewsResponse } from "../../shared/review-ipc";
 import type { Session } from "../../shared/session";
-import { REVIEW_MAX_BYTES } from "../review/guard";
+import { REVIEW_MAX_BYTES, reviewIdentity } from "../review/guard";
 import type { ProgressStore } from "../review/progress";
 import { createKeyedQueue } from "./queue";
 import { isInside, worktreeLocation } from "./worktrees";
@@ -107,12 +107,11 @@ async function earlierReview(
     return null;
   }
   const artifact = parsed.artifact;
-  // A session keeps the artifact's path resolved (`Session.reviewPath`); the listing names it
-  // under the reviews directory as configured.
-  const real = await realpath(review.path).catch(() => review.path);
-  const open = deps
-    .openReviews()
-    .find((session) => session.reviewPath === real || session.reviewPath === review.path);
+  // A session keeps the review's identity (`Session.reviewPath`, the guard's); the listing names
+  // it under the reviews directory as found, through any link. The progress store resolves what
+  // it is handed the same way, so the marks and the posting record below are found either way.
+  const identity = await reviewIdentity(review.path);
+  const open = deps.openReviews().find((session) => session.reviewPath === identity);
   const [marks, posted] = await Promise.all([
     open === undefined
       ? deps.progress.read(review.path).then((progress) => progress.resolvedComments)

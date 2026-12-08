@@ -13,7 +13,7 @@ import type {
 import { hasProgress, type ReviewProgressSummary } from "../../shared/review-progress";
 import { pullRequestOfWorktree, realPath } from "../pull-request/worktrees";
 import { REVIEW_MAX_BYTES } from "./guard";
-import { progressFileName, type ProgressListing, type ProgressStore } from "./progress";
+import type { ProgressListing, ProgressStore } from "./progress";
 
 // Reading rvw's managed reviews directory, for the picker that lists what has been reviewed
 // before. The directory is the CLI's output and this is the app's only look inside it —
@@ -165,6 +165,10 @@ export async function listRecentReviews(
   //
   // The pending-draft count lives in the same record, which is why the records are read before
   // the artifacts rather than beside them: a summary carries it.
+  //
+  // The paths are as found here, through whatever link the reviews directory is reached by; the
+  // store names each record by the review's real path (`progress.ts`), the one the guard opened
+  // it by and the marks were written under, so a linked `RVW_HOME` still finds them.
   const [listings, worktreesRoot] = await Promise.all([
     progress.summaries(kept.map((candidate) => candidate.path)),
     realPath(worktreesDir),
@@ -196,9 +200,7 @@ export async function listRecentReviews(
   // an orphan. Deliberately over the *found* set, not the capped one — a review pushed past
   // RECENT_MAX is still on disk, and sweeping its progress because the list was long would be
   // a silent data loss. Fire-and-forget: the list must not wait on housekeeping.
-  void progress
-    .prune(new Set(found.map((candidate) => progressFileName(candidate.path))))
-    .catch(() => {});
+  void progress.prune(found.map((candidate) => candidate.path)).catch(() => {});
 
   return { dir, reviews, truncated: found.length - kept.length, unreadable: false };
 }
