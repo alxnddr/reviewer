@@ -82,6 +82,7 @@ export function summarizeArtifact(bytes: string, local: LocalFacts): RecentRevie
     portable: artifact.patch !== undefined && artifact.patch.length > 0,
     pr: artifact.pr ?? worktreePr,
     pending: local.pending,
+    reviewedHead: artifact.reviewedHead ?? null,
   };
 }
 

@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { GitFailure, ReviewRef } from "./git";
+import { CommitSha, GitFailure, ReviewRef } from "./git";
 import { PullRequest } from "./pull-request";
 import { ReviewVerdict } from "./review";
 import { ReviewProgressSummary } from "./review-progress";
@@ -186,6 +186,12 @@ export const RecentReviewSummary = z.object({
    * on a row that is a debt rather than a description: drafts are invisible to the author until
    * the reader submits them on GitHub. */
   pending: z.number().int().nonnegative().default(0),
+  /** The commit the review read: the artifact's `reviewedHead`, what `head` resolved to when
+   * `rvw emit` ran. Null on an artifact written before the field. A pull request's reviews are
+   * told apart by it — which revision each one read, and whether one reads GitHub's head now —
+   * without opening any of them. Defaulted like `pr` and `pending`, so an answer without it
+   * still parses. */
+  reviewedHead: CommitSha.nullable().default(null),
 });
 export type RecentReviewSummary = z.infer<typeof RecentReviewSummary>;
 

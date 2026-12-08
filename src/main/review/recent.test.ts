@@ -118,7 +118,14 @@ describe("summarizeArtifact", () => {
       verdict: null,
       pr: null,
       pending: 0,
+      // Written before `reviewedHead` was: no commit to say it read.
+      reviewedHead: null,
     });
+  });
+
+  it("says which commit the review read, from the artifact's reviewedHead", () => {
+    const sha = "7044a8a032e85b6ab611033b2ac8af7ce85805b2";
+    expect(summarizeArtifact(artifact({ reviewedHead: sha }), NO_LOCAL)?.reviewedHead).toBe(sha);
   });
 
   it("names the artifact's pull request, else the worktree's, and carries the pending drafts", () => {

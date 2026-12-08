@@ -33,6 +33,7 @@ function review(overrides: Partial<RecentReview> = {}): RecentReview {
       verdict: null,
       pr: null,
       pending: 0,
+      reviewedHead: null,
     },
     progress: null,
     ...overrides,

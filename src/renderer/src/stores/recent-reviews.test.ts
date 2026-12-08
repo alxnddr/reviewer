@@ -25,6 +25,7 @@ function row(title: string, path = `/reviews/${title}.reviewer.json`): RecentRev
       verdict: null,
       pr: null,
       pending: 0,
+      reviewedHead: null,
     },
     progress: null,
   };
