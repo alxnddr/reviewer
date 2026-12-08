@@ -236,8 +236,10 @@ function urlSegment(segment: string): string {
 
 /** `text` as an inline code span that survives any backticks inside it: the fence is one
  * longer than the longest run it contains, and a span that starts or ends with a backtick is
- * padded so the fence cannot swallow it (CommonMark strips that one space back off). */
-function codeSpan(text: string): string {
+ * padded so the fence cannot swallow it (CommonMark strips that one space back off). Exported for
+ * the pull request history (`pull-request-history.ts`), which names paths it did not write the
+ * same way. */
+export function codeSpan(text: string): string {
   const longest = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
   const fence = "`".repeat(longest + 1);
   const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
