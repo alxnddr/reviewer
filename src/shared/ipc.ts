@@ -63,9 +63,11 @@ export const IpcChannel = {
   // of its own in userData and answers the path (`main/pull-request/history.ts`). The renderer
   // names the pull request and never a path.
   pullRequestHistory: "pr:history",
-  // GitHub's API (`main/github/`): the pull requests waiting on the reader's review (always
-  // unauthenticated), one pull request's title, state and base, and whether GitHub's own diff of a
-  // pull request carries each comment's lines (both with the owner's token when main holds one). Main builds every URL against an allowlist of
+  // GitHub's API (`main/github/`): the pull requests waiting on the reader's review (asked as the
+  // reader's `gh` when it is ready, else anonymously by the username in Settings; the window asks
+  // it only for a reader without a ready `gh`, who has no review queue), one pull request's title,
+  // state and base, and whether GitHub's own diff of a pull request carries each comment's lines
+  // (both with the owner's token when main holds one). Main builds every URL against an allowlist of
   // api.github.com; the renderer names a login or a pull request and gets back parsed values
   // or a typed failure, never a response it would have to trust.
   githubInbox: "github:inbox",
@@ -278,8 +280,10 @@ export type ReviewerBridge = {
   writePullRequestHistory: (
     request: IpcRequest<"pr:history">,
   ) => Promise<IpcResponse<"pr:history">>;
-  /** The open pull requests on GitHub that request `login`'s review — public repositories only,
-   * since the call is unauthenticated. Asked on demand, never on a timer. */
+  /** The open pull requests on GitHub that request the reader's review: as their `gh` when it is
+   * ready, else anonymously for `login`, public repositories only. Review Pull Request… asks it on
+   * demand, never on a timer, and only while `gh` is not ready: with `gh` ready the start
+   * screen's review queue is that list. */
   listReviewRequests: (request: IpcRequest<"github:inbox">) => Promise<IpcResponse<"github:inbox">>;
   /** One pull request as GitHub describes it: title, state, draft, base branch, head. */
   getGitHubPullRequest: (

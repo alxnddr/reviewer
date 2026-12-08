@@ -37,7 +37,11 @@ To read a diff that has no review, choose **File ▸ Open Repository…** (⌘O)
 
 ## Review someone else's pull request
 
-Choose **File ▸ Review Pull Request…** (⇧⌘P) and paste the pull request's address. Reviewer finds your checkout of that repository, fetches the pull request with your own git credentials, and puts it in a separate worktree, so your branch and your uncommitted work are not touched. It then copies a prompt for your agent: review in that worktree, then present the findings with `rvw`. The prompt is editable in Settings. The dialog also lists the open pull requests that request your review. Remove a worktree from the same dialog when you are done.
+Choose **File ▸ Review Pull Request…** (⇧⌘P) and paste the pull request's address. Reviewer finds your checkout of that repository, fetches the pull request with your own git credentials, and puts it in a separate worktree, so your branch and your uncommitted work are not touched. It then copies a prompt for your agent: review in that worktree, then present the findings with `rvw`. The prompt is editable in Settings. Without `gh`, the dialog also lists the open pull requests that request your review. Remove a worktree from the same dialog when you are done.
+
+Every such prompt also names the pull request's history: a file Reviewer writes at that moment, outside the worktree, with your earlier reviews of the pull request, what you did with each finding, what you posted, and the conversation on GitHub. The agent reads it first, so it does not raise again what was already settled.
+
+With `gh` connected, the start page opens on your pull requests: the ones that request your review, the ones you have reviewed, and under each one the reviews you made of it here. Press **Review** on one to fetch it into its worktree and copy the prompt. When the author pushes after your review, the pull request comes back with **Re-review**, which copies a prompt for only the new commits and asks the agent to say what became of each earlier finding. Reviewer still never submits a review. `rvw`, the part your agent runs, still never talks to GitHub; the app writes the history file for it.
 
 `rvw emit --pr` records which pull request a review is of. It takes the URL, `owner/repo#123`, or a number. For a pull request, the agent also writes each finding the way it would be posted to the author, and the card shows that text under **For the author**. **Copy** puts it on the clipboard. **Copy & open on GitHub** also opens the pull request's changed files at the comment's lines, where you paste it. The overview opens with the pull request's name and a link to it, and says when the pull request has new commits since the review. Press `G` to open the pull request on GitHub.
 
@@ -48,7 +52,7 @@ You can also let Reviewer post the comments you pick as **pending** review comme
 If you have GitHub's [`gh`](https://cli.github.com) 2.81 or later, installed and signed in, Reviewer uses it and you set up nothing. You get:
 
 - Private pull requests, wherever your account can see them.
-- The pull requests that request your review, from private repositories too, with no username to type.
+- Your pull requests on the start page, from private repositories too, with no username to type.
 - Posting pending comments without a token.
 - The pull request's checks, reviewers and open conversations on the overview.
 

@@ -449,6 +449,10 @@ export function graphqlAnswer(data) {
   return jsonAnswer({ data });
 }
 
+/** A stand-in signed in to github.com as `STAND_IN_LOGIN`, answering `api`. Its review queue is
+ * empty unless `api` says otherwise: every scenario that lands on the start screen with gh ready
+ * asks for it, and one with no answer would draw a failure sentence over a page the scenario is not
+ * about. */
 export function signedInTable(api) {
   return {
     version: STAND_IN_VERSION,
@@ -468,7 +472,7 @@ export function signedInTable(api) {
         ],
       },
     },
-    api,
+    api: { [QUEUE_KEY]: [queueAnswer([])], ...api },
   };
 }
 
