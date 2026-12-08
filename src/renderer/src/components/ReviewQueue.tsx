@@ -233,7 +233,7 @@ function useRowAction(login: string): (row: QueueRow, action: QueueAction) => vo
   ): Promise<void> {
     settle({ kind: "preparing" });
     const history = await promptHistoryFor(row.item.pullRequest);
-    const prompt = queuePrompt(action, row.item, base, prepared, history.value, {
+    const prompt = queuePrompt(action, row.item.pullRequest, base, prepared, history.value, {
       review: reviewTemplate,
       reReview: reReviewTemplate,
     });

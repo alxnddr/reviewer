@@ -21,7 +21,6 @@ import {
 } from "../../../shared/pull-request-ipc";
 // Relative, not `@/`, like every unit-tested store (`recent-reviews.ts` says why).
 import { promptHistory, type PromptHistory } from "../lib/prompt-history";
-import { promptFor } from "../lib/pull-request-prompt";
 
 // Review Pull Request…'s state: the dialog, the pull request it is about, the checkout found for
 // it, the worktree made for it, and the list of worktrees made before. Kept out of the review
@@ -38,7 +37,10 @@ import { promptFor } from "../lib/pull-request-prompt";
 // What leaves the dialog is the prompt, and it is built here (`expandPrompt`) from the
 // template the caller passes — the settings store's — so this store reads no other store and
 // its tests need none. The clipboard write is the component's, like every copy in the app
-// (`lib/copy-feedback.ts`). Whom the inbox asks about arrives the same way, as an argument.
+// (`lib/copy-feedback.ts`). Whom the inbox asks about arrives the same way, as an argument, and
+// so does which prompt the dialog's fetch ends in (`DialogPrompt`): a first review's, or the
+// re-review the start screen's queue offers for the same pull request, which the dialog decides
+// from the queue's store and this one never reads.
 //
 // **Every prompt for a pull request names its history**, written the moment the prompt is built
 // (`promptHistoryFor`): the dialog's after its fetch, and, through the same function, the start
@@ -77,6 +79,15 @@ export type CheckoutState =
 /** What the dialog is waiting on, if anything. One at a time: every button that starts one is
  * disabled while another runs. */
 export type PullRequestBusy = "locating" | "picking" | "cloning" | "preparing" | null;
+
+/** How the dialog's prompt is written once the worktree is made and the history written: the
+ * dialog decides which prompt (`lib/review-queue.ts`'s `queueActionFor`, from what it reads of the
+ * queue and the reviews here), so this store reads no other store. */
+export type DialogPrompt = (
+  pr: PullRequest,
+  prepared: PreparedPullRequest,
+  history: string,
+) => string;
 
 /** The worktree made, the prompt built for it, and the sentence to show about the prompt's
  * history file, or null when there is nothing to say (`lib/prompt-history.ts`). */
@@ -244,7 +255,7 @@ type PullRequestState = {
   cloneCheckout: () => Promise<void>;
   /** Steps 2–4: fetch, worktree, and the prompt with its history written — answered so the caller
    * can copy it. */
-  prepare: (template: string) => Promise<PreparedState | null>;
+  prepare: (prompt: DialogPrompt) => Promise<PreparedState | null>;
   refreshWorktrees: () => Promise<void>;
   /** Stops the dialog's own fetch or clone in flight, by the name it was started under; it
    * answers `cancelled`. The overview's Fetch new commits runs on. */
@@ -452,7 +463,7 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
       settleLocate(target, response);
     },
 
-    prepare: async (template) => {
+    prepare: async (prompt) => {
       const bridge = window.reviewer;
       const { target, checkout, busy, refetch } = get();
       const base = validBase(get().base);
@@ -499,7 +510,7 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
       }
       const prepared = {
         result: response.value,
-        prompt: promptFor(template, target, response.value, history.value),
+        prompt: prompt(target, response.value, history.value),
         historyNotice: history.notice,
       };
       set({ busy: null, cancelling: false, prepared });

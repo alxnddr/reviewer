@@ -56,6 +56,7 @@ import {
   pullRequestName,
 } from "@/lib/pull-request-names";
 import { reviewedHere } from "@/lib/recent-reviews";
+import { queueActionFor, queuePrompt } from "@/lib/review-queue";
 import { shortSha } from "@/lib/refs";
 import { shortPath } from "@/lib/short-path";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
@@ -67,9 +68,11 @@ import {
   suggestedBase,
   usePullRequestStore,
   validBase,
+  type DialogPrompt,
 } from "@/stores/pull-request";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
+import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
 
 // File ▸ Review Pull Request… (⇧⌘P): someone else's pull request, made ready for the reader's
@@ -346,7 +349,9 @@ function PrepareSection(): ReactElement | null {
     refetchRunsFor(state.refetch, state.target),
   );
   const githubStatus = useGitHubStore((state) => state.status);
-  const template = useSettingsStore((state) => state.resolved.pullRequestPrompt);
+  const reviewTemplate = useSettingsStore((state) => state.resolved.pullRequestPrompt);
+  const reReviewTemplate = useSettingsStore((state) => state.resolved.pullRequestReReviewPrompt);
+  const queueEntry = useReviewQueueStore((state) => state.entry);
   const refreshPullRequestHeads = useReviewStore((state) => state.refreshPullRequestHeads);
   const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
   const close = usePullRequestStore((state) => state.close);
@@ -389,8 +394,22 @@ function PrepareSection(): ReactElement | null {
 
   const run = (event: FormEvent): void => {
     event.preventDefault();
+    if (validated === null) {
+      return;
+    }
     setOnClipboard(false);
-    void prepare(template).then((result) => {
+    // The prompt the queue's row would copy for this pull request (`queueActionFor`): its
+    // re-review since the commit an earlier review read, else a first review. From the queue as it
+    // stands for the login gh is signed in as, so a queue that is not loaded is a first review.
+    const login = githubStatus?.gh.kind === "ready" ? githubStatus.gh.login : null;
+    const queue = login === null ? null : queueFor(queueEntry, login);
+    const action = queueActionFor(queue?.phase === "loaded" ? queue.value : null, recents, target);
+    const prompt: DialogPrompt = (pr, made, history) =>
+      queuePrompt(action, pr, validated, made, history, {
+        review: reviewTemplate,
+        reReview: reReviewTemplate,
+      });
+    void prepare(prompt).then((result) => {
       if (result === null) {
         return;
       }

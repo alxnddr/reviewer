@@ -1,5 +1,6 @@
 import type { CommitSha } from "../../../shared/git";
 import type { GitHubQueue, GitHubQueueItem } from "../../../shared/github-ipc";
+import { samePullRequest, type PullRequest } from "../../../shared/pull-request";
 import type { PreparedPullRequest } from "../../../shared/pull-request-ipc";
 import type { RecentReview } from "../../../shared/review-ipc";
 import { promptFor, reReviewPrompt } from "./pull-request-prompt";
@@ -31,6 +32,14 @@ import { reviewsOf } from "./recent-reviews";
 //
 // A closed union and a value-returning switch with no `default` wherever it is read, so a new
 // standing is a compile error at every surface that draws one.
+//
+// **Review Pull Request… builds its prompt by the same rule** (`queueActionFor`): opened on a pull
+// request the queue offers a re-review of, its prompt after the fetch is that re-review, since the
+// same commit, whether a row's Review opened it (no checkout known, no base) or the menu did. It is
+// decided from the queue's answer and the reviews here when the fetch is pressed, never from a flag
+// a row hands the dialog, which the menu could not hand and a stale row could get wrong. With no
+// queue loaded (gh not ready, not asked yet, failed) or a pull request the queue does not list, the
+// dialog builds a first review's prompt, as it did before the queue.
 
 /** Where the reader stands on one pull request. */
 export type QueueStanding =
@@ -162,6 +171,19 @@ export function bandLabel(kind: QueueBandKind): string {
   }
 }
 
+/** The action the queue offers for `pr`, from its answer (null when there is none) and the reviews
+ * here: what Review Pull Request…'s prompt is built as. A first review when the queue does not list
+ * `pr` or offers nothing to start on it. */
+export function queueActionFor(
+  queue: GitHubQueue | null,
+  recents: readonly RecentReview[],
+  pr: PullRequest,
+): QueueAction {
+  const item = queue?.items.find((queued) => samePullRequest(queued.pullRequest, pr));
+  const standing = item === undefined ? null : standingOf(item, queueReviews(item, recents));
+  return (standing === null ? null : queueAction(standing)) ?? { kind: "review" };
+}
+
 /** The paths of the reviews the queue draws under its pull requests, which the list below it
  * leaves out: a review appears once on the screen. */
 export function claimedReviews(rows: readonly QueueRow[]): ReadonlySet<string> {
@@ -211,14 +233,14 @@ export function actionLabel(action: QueueAction): string {
 /** The reader's two templates, as Settings holds them. */
 export type QueuePromptTemplates = { review: string; reReview: string };
 
-/** The prompt a row's action copies, once its pull request is fetched into its worktree and its
- * history written: the first review's builder or the re-review's, the same two every other
- * surface uses (`lib/pull-request-prompt.ts`). A re-review's `{base}` is the branch GitHub says
- * the pull request targets, as the overview's is; `{since}` is the commit the standing names;
+/** The prompt a row's action, or Review Pull Request… by the same action, copies once the pull
+ * request is fetched into its worktree and its history written: the first review's builder or the
+ * re-review's, the same two every other surface uses (`lib/pull-request-prompt.ts`). A re-review's
+ * `{base}` is the base branch, as the overview's is; `{since}` is the commit the standing names;
  * `history` is `{history}`'s value (`lib/prompt-history.ts`). */
 export function queuePrompt(
   action: QueueAction,
-  item: GitHubQueueItem,
+  pr: PullRequest,
   base: string,
   prepared: PreparedPullRequest,
   history: string,
@@ -226,9 +248,9 @@ export function queuePrompt(
 ): string {
   switch (action.kind) {
     case "review":
-      return promptFor(templates.review, item.pullRequest, prepared, history);
+      return promptFor(templates.review, pr, prepared, history);
     case "reReview":
-      return reReviewPrompt(templates.reReview, item.pullRequest, {
+      return reReviewPrompt(templates.reReview, pr, {
         worktree: prepared.worktree,
         base,
         since: action.since,

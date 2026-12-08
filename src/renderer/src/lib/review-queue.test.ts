@@ -6,6 +6,7 @@ import { reviewedHere } from "./recent-reviews";
 import {
   claimedReviews,
   queueBands,
+  queueActionFor,
   queuePrompt,
   queueRows,
   standingOf,
@@ -236,14 +237,42 @@ describe("queuePrompt", () => {
   const history = "/userData/history/acme/widget-482.md";
 
   it("builds a first review's prompt with the remote-tracking base the fetch updated", () => {
-    expect(queuePrompt({ kind: "review" }, item(), "main", prepared, history, templates)).toBe(
+    expect(queuePrompt({ kind: "review" }, PR, "main", prepared, history, templates)).toBe(
       `R https://github.com/acme/widget/pull/482 origin/main ${HEAD} ${history}`,
     );
   });
 
   it("builds a re-review's prompt since the standing's commit, with GitHub's base branch", () => {
     expect(
-      queuePrompt({ kind: "reReview", since: A }, item(), "main", prepared, history, templates),
+      queuePrompt({ kind: "reReview", since: A }, PR, "main", prepared, history, templates),
     ).toBe(`RR main ${A} ${HEAD} /wt/acme/widget-482 ${history}`);
+  });
+});
+
+// Review Pull Request…'s prompt after its fetch, from the same rule as the row's button: a dialog
+// opened on a pull request the queue says has new commits since a review here builds the
+// re-review, since the same commit, whether a row or the menu opened it.
+describe("queueActionFor", () => {
+  const recents = [review("/r/one.reviewer.json", A)];
+
+  it("is the row's re-review since the commit an earlier review read", () => {
+    const queue = { items: [item({ requested: true })], total: 1 };
+    expect(queueActionFor(queue, recents, PR)).toEqual({ kind: "reReview", since: A });
+    expect(queueActionFor(queue, recents, { ...PR, owner: "ACME" })).toEqual({
+      kind: "reReview",
+      since: A,
+    });
+  });
+
+  it("is a first review with no queue loaded, a pull request the queue does not list, or a row with no action", () => {
+    expect(queueActionFor(null, recents, PR)).toEqual({ kind: "review" });
+    expect(queueActionFor({ items: [item()], total: 1 }, recents, OTHER)).toEqual({
+      kind: "review",
+    });
+    // A review here reads GitHub's head: in progress, which offers nothing to start.
+    const atHead = { items: [item()], total: 1 };
+    expect(queueActionFor(atHead, [review("/r/two.reviewer.json", HEAD)], PR)).toEqual({
+      kind: "review",
+    });
   });
 });

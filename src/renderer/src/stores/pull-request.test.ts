@@ -4,10 +4,12 @@ import type { GitHubInboxResponse, GitHubPullRequestResponse } from "../../../sh
 import type { PullRequestLocateResponse } from "../../../shared/pull-request-ipc";
 import { HISTORY_NOT_WRITTEN, NO_HISTORY } from "../lib/prompt-history";
 import { readPullRequestInput } from "../lib/pull-request-input";
+import { promptFor } from "../lib/pull-request-prompt";
 import { SHA_A, stubBridge } from "./__fixtures__/bridge";
 import { pullRequestInfo } from "./__fixtures__/github";
 import {
   INBOX_FRESH_MS,
+  type DialogPrompt,
   initialBase,
   promptHistoryFor,
   refetchKey,
@@ -21,6 +23,11 @@ import {
 // already moved on from is dropped rather than drawn under the wrong one.
 
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 12);
+
+/** The dialog's first-review prompt from `text`, as the dialog builds it with no re-review due. */
+function template(text: string): DialogPrompt {
+  return (pr, prepared, history) => promptFor(text, pr, prepared, history);
+}
 const FOUND: PullRequestLocateResponse = {
   ok: true,
   value: {
@@ -131,7 +138,9 @@ describe("usePullRequestStore", () => {
     const bridge = stubBridge({ locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND) });
     await usePullRequestStore.getState().locate(PR);
     usePullRequestStore.getState().setBase("release");
-    const prepared = await usePullRequestStore.getState().prepare("review {pr} at {head}");
+    const prepared = await usePullRequestStore
+      .getState()
+      .prepare(template("review {pr} at {head}"));
     expect(bridge.preparePullRequest).toHaveBeenCalledWith({
       pullRequest: PR,
       checkout: { repoPath: "/code/widget", remote: "upstream" },
@@ -148,7 +157,7 @@ describe("usePullRequestStore", () => {
     const bridge = stubBridge({ locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND) });
     await usePullRequestStore.getState().locate(PR);
     expect(bridge.writePullRequestHistory).not.toHaveBeenCalled();
-    const prepared = await usePullRequestStore.getState().prepare("read {history}");
+    const prepared = await usePullRequestStore.getState().prepare(template("read {history}"));
     expect(bridge.writePullRequestHistory).toHaveBeenCalledTimes(1);
     expect(bridge.writePullRequestHistory).toHaveBeenCalledWith({ pullRequest: PR });
     expect(prepared).toEqual({
@@ -167,7 +176,7 @@ describe("usePullRequestStore", () => {
       }),
     });
     await usePullRequestStore.getState().locate(PR);
-    const prepared = await usePullRequestStore.getState().prepare("read {history}");
+    const prepared = await usePullRequestStore.getState().prepare(template("read {history}"));
     expect(prepared?.prompt).toBe(`read ${NO_HISTORY}`);
     expect(prepared?.historyNotice).toBe(HISTORY_NOT_WRITTEN);
     expect(usePullRequestStore.getState().busy).toBeNull();
@@ -177,7 +186,7 @@ describe("usePullRequestStore", () => {
     const bridge = stubBridge({ locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND) });
     await usePullRequestStore.getState().locate(PR);
     usePullRequestStore.getState().setBase("not a branch");
-    expect(await usePullRequestStore.getState().prepare("{pr}")).toBeNull();
+    expect(await usePullRequestStore.getState().prepare(template("{pr}"))).toBeNull();
     expect(bridge.preparePullRequest).not.toHaveBeenCalled();
   });
 
@@ -244,7 +253,7 @@ describe("usePullRequestStore", () => {
     await usePullRequestStore.getState().cancel();
     expect(bridge.cancelPullRequest).not.toHaveBeenCalled();
     await usePullRequestStore.getState().locate(PR);
-    const preparing = usePullRequestStore.getState().prepare("{pr}");
+    const preparing = usePullRequestStore.getState().prepare(template("{pr}"));
     expect(usePullRequestStore.getState().busy).toBe("preparing");
     await usePullRequestStore.getState().cancel();
     // The cancel names the operation the prepare was started under, and no other.
@@ -279,7 +288,7 @@ describe("usePullRequestStore", () => {
     await vi.waitFor(() => expect(bridge.preparePullRequest).toHaveBeenCalledTimes(1));
     const other = githubPullRequestOf({ owner: "acme", repo: "gadget" }, 3);
     await usePullRequestStore.getState().locate(other);
-    const preparing = usePullRequestStore.getState().prepare("{pr}");
+    const preparing = usePullRequestStore.getState().prepare(template("{pr}"));
     await usePullRequestStore.getState().cancel();
 
     const calls = vi.mocked(bridge.preparePullRequest).mock.calls;
@@ -308,7 +317,7 @@ describe("usePullRequestStore", () => {
     await usePullRequestStore.getState().locate(PR);
     usePullRequestStore.setState({ refetch: { phase: "fetching", about: refetchKey(PR) } });
 
-    expect(await usePullRequestStore.getState().prepare("{pr}")).toBeNull();
+    expect(await usePullRequestStore.getState().prepare(template("{pr}"))).toBeNull();
     await usePullRequestStore.getState().cloneCheckout();
     await usePullRequestStore.getState().locate(PR);
     expect(bridge.preparePullRequest).not.toHaveBeenCalled();
@@ -345,7 +354,7 @@ describe("usePullRequestStore", () => {
       preparePullRequest: rejected,
     });
     await usePullRequestStore.getState().locate(PR);
-    expect(await usePullRequestStore.getState().prepare("{pr}")).toBeNull();
+    expect(await usePullRequestStore.getState().prepare(template("{pr}"))).toBeNull();
     expect(usePullRequestStore.getState()).toMatchObject({ busy: null, failure: unexpected });
     // Nothing is left for a Cancel to name.
     await usePullRequestStore.getState().cancel();
@@ -365,7 +374,7 @@ describe("usePullRequestStore", () => {
     });
     usePullRequestStore.getState().openDialog();
     await usePullRequestStore.getState().locate(PR);
-    const preparing = usePullRequestStore.getState().prepare("{pr}");
+    const preparing = usePullRequestStore.getState().prepare(template("{pr}"));
     usePullRequestStore.getState().close();
     usePullRequestStore.getState().openDialog();
     expect(usePullRequestStore.getState().busy).toBe("preparing");
