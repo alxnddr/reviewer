@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 import { pullRequestActivity, pullRequestInfo } from "../stores/__fixtures__/github";
 import type { PullRequestFacts } from "../stores/pull-request-facts";
-import { FOCUS_REFRESH_MS, shouldRefreshOnFocus } from "./focus-refresh";
+import type { QueueEntry } from "../stores/review-queue";
+import { FOCUS_REFRESH_MS, shouldRefreshOnFocus, shouldRefreshQueueOnFocus } from "./focus-refresh";
 
 const AT = 1_700_000_000_000;
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);
@@ -66,5 +67,41 @@ describe("shouldRefreshOnFocus", () => {
     const twoMinutes = 2 * 60 * 1000;
     expect(shouldRefreshOnFocus(LOADED, GH, AT + twoMinutes)).toBe(false);
     expect(shouldRefreshOnFocus(withActivity(AT), GH, AT + twoMinutes)).toBe(false);
+  });
+});
+
+describe("shouldRefreshQueueOnFocus", () => {
+  const QUEUE: QueueEntry = {
+    login: "sam",
+    queue: { phase: "loaded", value: { items: [], total: 0 }, fetchedAt: AT },
+  };
+
+  it("asks again on the start screen once the signed-in reader's queue is old enough", () => {
+    expect(shouldRefreshQueueOnFocus(QUEUE, "sam", true, AT + FOCUS_REFRESH_MS)).toBe(true);
+    expect(shouldRefreshQueueOnFocus(QUEUE, "SAM", true, AT + FOCUS_REFRESH_MS)).toBe(true);
+  });
+
+  it("does not ask again before the interval is up", () => {
+    expect(shouldRefreshQueueOnFocus(QUEUE, "sam", true, AT + FOCUS_REFRESH_MS - 1)).toBe(false);
+  });
+
+  it("does not ask while the window shows a review rather than the start screen", () => {
+    expect(shouldRefreshQueueOnFocus(QUEUE, "sam", false, AT + FOCUS_REFRESH_MS)).toBe(false);
+  });
+
+  it("does not ask without a signed-in gh, or for a queue that is another login's", () => {
+    expect(shouldRefreshQueueOnFocus(QUEUE, null, true, AT + FOCUS_REFRESH_MS)).toBe(false);
+    expect(shouldRefreshQueueOnFocus(QUEUE, "lee", true, AT + FOCUS_REFRESH_MS)).toBe(false);
+  });
+
+  it("does not ask again for a queue that failed, is on its way, or was never asked", () => {
+    const failed: QueueEntry = {
+      login: "sam",
+      queue: { phase: "failed", failure: { code: "network" } },
+    };
+    const loading: QueueEntry = { login: "sam", queue: { phase: "loading" } };
+    expect(shouldRefreshQueueOnFocus(failed, "sam", true, AT + FOCUS_REFRESH_MS)).toBe(false);
+    expect(shouldRefreshQueueOnFocus(loading, "sam", true, AT + FOCUS_REFRESH_MS)).toBe(false);
+    expect(shouldRefreshQueueOnFocus(null, "sam", true, AT + FOCUS_REFRESH_MS)).toBe(false);
   });
 });

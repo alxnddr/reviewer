@@ -1,5 +1,9 @@
 import { assertNever } from "../../../shared/assert";
-import type { GitHubFailure, GitHubInboxFailure } from "../../../shared/github-ipc";
+import type {
+  GitHubFailure,
+  GitHubInboxFailure,
+  GitHubQueueFailure,
+} from "../../../shared/github-ipc";
 import type { GitHubPostFailure, GitHubTokenRefusal } from "../../../shared/github-posting";
 import { GH_REFRESH, GH_SIGN_IN } from "./gh-commands";
 import type { GitHubReader } from "./github-connection";
@@ -174,6 +178,31 @@ export function inboxFailureMessage(
     case "notFound":
     case "unauthorized":
     case "forbidden":
+    case "tooLarge":
+    case "unavailable":
+    case "timeout":
+    case "network":
+    case "badResponse":
+    case "unexpected":
+      return githubFailureMessage(failure, reader);
+    default:
+      return assertNever(failure);
+  }
+}
+
+/** The start screen queue's sentence. The queue is asked only as the reader's `gh`, so `reader` is
+ * always gh's, and `noToken` is main finding gh not signed in after the window last heard it was:
+ * the window's status is behind, and Settings' Check again brings it up to date. Everything else is
+ * the general sentence, which names gh's sign-in and its fix where that is the cause. */
+export function queueFailureMessage(failure: GitHubQueueFailure, reader: GitHubReader): string {
+  switch (failure.code) {
+    case "noToken":
+      return `Reviewer could not ask GitHub as you, because gh is not signed in. Check again in ${GITHUB_SETTINGS_PLACE}.`;
+    case "rateLimited":
+    case "notFound":
+    case "unauthorized":
+    case "forbidden":
+    case "unprocessable":
     case "tooLarge":
     case "unavailable":
     case "timeout":

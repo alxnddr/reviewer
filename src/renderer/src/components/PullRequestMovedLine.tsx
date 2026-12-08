@@ -81,8 +81,8 @@ export function PullRequestMovedLine({
     if (target === null) {
       return;
     }
-    void fetchNewCommits(pr, target.base).then((done) => {
-      if (done) {
+    void fetchNewCommits(pr, target.base).then((answer) => {
+      if (answer.kind === "fetched") {
         // The review's own record of the fetched head (`prHead`) moved with the fetch.
         void refreshPullRequestHeads(pr);
       }

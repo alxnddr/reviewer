@@ -3,6 +3,7 @@ import type { PullRequest } from "../../../shared/pull-request";
 import type { ResolvedSettings } from "../../../shared/settings";
 import { useGitHubStore } from "../stores/github";
 import { usePullRequestFactsStore } from "../stores/pull-request-facts";
+import { useReviewQueueStore } from "../stores/review-queue";
 import { useReviewStore } from "../stores/review";
 
 // Asking main again how Reviewer reaches GitHub, and acting on the answer: the one way the window
@@ -34,9 +35,10 @@ import { useReviewStore } from "../stores/review";
 // nobody to post as — stops saying so on every review the new one can post to
 // (`dropCredentialFailures`): its sentence told the reader to fix the connection, which they just
 // did. A failure that is not about the credential stays until the next post. Adding a token is
-// the same follow-up for its owner (`followAddedToken`). Everything else keyed on the connection
-// follows the status by itself: Post (`canPost`), the inbox's `inboxWho`, whether the activity
-// may be asked.
+// the same follow-up for its owner (`followAddedToken`). The start screen's review queue, which
+// is one login's list, is dropped, and the start screen, which asks for the login gh is signed in
+// as, asks for the new one's. Everything else keyed on the connection follows the status by
+// itself: Post (`canPost`), the inbox's `inboxWho`, whether the activity may be asked.
 
 /** Forget, on every review the connection main last described can post to, the failures that
  * were about the credential before it. */
@@ -47,8 +49,10 @@ function dropOutlivedFailures(): void {
   }
 }
 
-/** Asks again, as whoever gh now signs in as, what an earlier reader was shown. */
+/** Asks again, as whoever gh now signs in as, what an earlier reader was shown, and drops the
+ * review queue, which was the old login's (the start screen asks for the new one's). */
 function followNewSignIn(): void {
+  useReviewQueueStore.getState().forget();
   void usePullRequestFactsStore.getState().refreshFailed();
   void useReviewStore.getState().recheckWithToken(null);
   dropOutlivedFailures();

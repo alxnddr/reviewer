@@ -1,4 +1,5 @@
 import type { PullRequestFacts } from "../stores/pull-request-facts";
+import { queueFor, type QueueEntry } from "../stores/review-queue";
 import type { GitHubReader } from "./github-connection";
 
 // Whether the window coming back to the front asks GitHub again about the open review's pull
@@ -20,6 +21,13 @@ import type { GitHubReader } from "./github-connection";
 //     faster than the title, so an activity answer older than the pull request's own — a refresh
 //     of it that failed while the other landed — makes the pair due on its own clock. Never on a
 //     timer: a window nobody is looking at asks nothing.
+//
+// The start screen's review queue (`stores/review-queue.ts`) is asked again on the same focus,
+// under the same clock, by `shouldRefreshQueueOnFocus`: only while the start screen is what the
+// window shows (the surface that draws it), only while gh is signed in (the queue is asked as
+// nobody else), and only once the answer for that login has loaded and is `FOCUS_REFRESH_MS` old.
+// A queue that failed is not asked again by a click on the window, for the facts' reason: its
+// Refresh and a new sign-in ask again.
 
 /** How old the facts must be before a return to the window asks again: five minutes. Not under
  * two, because main keeps an answer for a minute (`fresh` asks past that memo, so a shorter
@@ -41,4 +49,20 @@ export function shouldRefreshOnFocus(
       ? Math.min(facts.info.fetchedAt, facts.activity.fetchedAt)
       : facts.info.fetchedAt;
   return now - oldest >= FOCUS_REFRESH_MS;
+}
+
+/** Whether the window coming back to the front asks GitHub again for the review queue: the start
+ * screen is shown, gh is signed in as `login`, and that login's queue loaded `FOCUS_REFRESH_MS` or
+ * more ago. */
+export function shouldRefreshQueueOnFocus(
+  entry: QueueEntry | null,
+  login: string | null,
+  startShown: boolean,
+  now: number,
+): boolean {
+  if (!startShown || login === null) {
+    return false;
+  }
+  const queue = queueFor(entry, login);
+  return queue?.phase === "loaded" && now - queue.fetchedAt >= FOCUS_REFRESH_MS;
 }

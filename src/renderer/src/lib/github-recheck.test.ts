@@ -5,8 +5,9 @@ import { stubBridge } from "../stores/__fixtures__/bridge";
 import { githubStatus } from "../stores/__fixtures__/github";
 import { useGitHubStore } from "../stores/github";
 import { createSessionSlice, useReviewStore } from "../stores/review";
+import { useReviewQueueStore, type QueueEntry } from "../stores/review-queue";
 import { NO_POSTING } from "./github-posting";
-import { ghSettingChanged, recheckGitHubConnection } from "./github-recheck";
+import { ghSettingChanged, recheckGitHubConnection, rereadGitHubSignIn } from "./github-recheck";
 
 // When a settings change is worth having main find `gh` again, and what follows a re-ask that
 // finds gh signed in anew.
@@ -73,5 +74,41 @@ describe("Check again, after a post GitHub refused gh's sign-in for", () => {
     const posting = useReviewStore.getState().sessions[SESSION]?.posting;
     expect(posting?.stopped).toBeNull();
     expect(posting?.outcomes).toEqual({});
+  });
+});
+
+describe("the review queue across sign-ins", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useReviewQueueStore.setState({ entry: null });
+  });
+
+  const SAMS: QueueEntry = {
+    login: "sam",
+    queue: { phase: "loaded", value: { items: [], total: 0 }, fetchedAt: 0 },
+  };
+
+  it("drops one login's queue when gh is found signed in as another", async () => {
+    stubBridge({
+      getGitHubStatus: vi
+        .fn()
+        .mockResolvedValue(githubStatus({ gh: { kind: "ready", login: "lee" } })),
+    });
+    useGitHubStore.setState({ status: githubStatus({ gh: { kind: "ready", login: "sam" } }) });
+    useReviewQueueStore.setState({ entry: SAMS });
+    await rereadGitHubSignIn(null);
+    expect(useReviewQueueStore.getState().entry).toBeNull();
+  });
+
+  it("keeps the queue when the re-read finds the same login", async () => {
+    stubBridge({
+      getGitHubStatus: vi
+        .fn()
+        .mockResolvedValue(githubStatus({ gh: { kind: "ready", login: "sam" } })),
+    });
+    useGitHubStore.setState({ status: githubStatus({ gh: { kind: "ready", login: "sam" } }) });
+    useReviewQueueStore.setState({ entry: SAMS });
+    await rereadGitHubSignIn(null);
+    expect(useReviewQueueStore.getState().entry).toEqual(SAMS);
   });
 });

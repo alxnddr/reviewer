@@ -268,7 +268,7 @@ describe("usePullRequestStore", () => {
         change: "moved",
       },
     });
-    expect(await overview).toBe(true);
+    expect(await overview).toMatchObject({ kind: "fetched" });
     expect(bridge.cancelPullRequest).toHaveBeenCalledTimes(1);
   });
 
@@ -433,7 +433,7 @@ describe("the overview's Fetch new commits", () => {
       phase: "fetching",
       about: refetchKey(PR),
     });
-    expect(await fetching).toBe(true);
+    expect(await fetching).toEqual({ kind: "fetched", prepared: PREPARED.value });
     expect(bridge.preparePullRequest).toHaveBeenCalledWith({
       pullRequest: PR,
       checkout: { repoPath: "/code/widget", remote: "upstream" },
@@ -453,7 +453,10 @@ describe("the overview's Fetch new commits", () => {
       locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND),
       preparePullRequest: vi.fn().mockResolvedValue({ ok: false, failure: refusal }),
     });
-    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toBe(false);
+    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toEqual({
+      kind: "failed",
+      failure: { code: "flow", failure: refusal },
+    });
     expect(usePullRequestStore.getState().refetch).toEqual({
       phase: "failed",
       about: refetchKey(PR),
@@ -468,7 +471,10 @@ describe("the overview's Fetch new commits", () => {
         .fn()
         .mockResolvedValue({ ok: true, value: { kind: "notFound" } }),
     });
-    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toBe(false);
+    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toEqual({
+      kind: "failed",
+      failure: { code: "noCheckout" },
+    });
     expect(usePullRequestStore.getState().refetch).toMatchObject({
       failure: { code: "noCheckout" },
     });
@@ -481,7 +487,10 @@ describe("the overview's Fetch new commits", () => {
       locatePullRequestCheckout: vi.fn().mockRejectedValue(new Error("answer did not parse")),
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toBe(false);
+    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toEqual({
+      kind: "failed",
+      failure: { code: "unexpected" },
+    });
     expect(usePullRequestStore.getState().refetch).toEqual({
       phase: "failed",
       about: refetchKey(PR),
@@ -492,14 +501,19 @@ describe("the overview's Fetch new commits", () => {
       locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND),
       preparePullRequest: vi.fn().mockResolvedValue(PREPARED),
     });
-    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toBe(true);
+    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toEqual({
+      kind: "fetched",
+      prepared: PREPARED.value,
+    });
     expect(bridge.preparePullRequest).toHaveBeenCalledTimes(1);
   });
 
   it("stands down while the dialog runs an operation of its own", async () => {
     const bridge = stubBridge({ locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND) });
     usePullRequestStore.setState({ busy: "preparing" });
-    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toBe(false);
+    expect(await usePullRequestStore.getState().fetchNewCommits(PR, "main")).toEqual({
+      kind: "waits",
+    });
     expect(bridge.locatePullRequestCheckout).not.toHaveBeenCalled();
     expect(usePullRequestStore.getState().refetch).toBeNull();
   });

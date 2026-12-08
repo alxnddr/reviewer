@@ -39,13 +39,15 @@ import { promptFor } from "../lib/pull-request-prompt";
 // its tests need none. The clipboard write is the component's, like every copy in the app
 // (`lib/copy-feedback.ts`). Whom the inbox asks about arrives the same way, as an argument.
 //
-// **The overview's Fetch new commits** (`fetchNewCommits`) runs the same locate and prepare for
-// the pull request a review is open on, when GitHub says its head moved past the reviewed commit
-// (`lib/pull-request-moved.ts`). Its state is `refetch`, beside the dialog's, never in it. The two
-// keep out of each other's way: the overview's fetch waits while the dialog runs anything, the
-// dialog starts nothing for the pull request the overview is fetching (`refetchRunsFor`), and
-// each fetch or clone carries its own operation id, so the dialog's Cancel stops only the
-// dialog's (`main/pull-request/cancellation.ts`).
+// **A fetch with no dialog** (`fetchNewCommits`) runs the same locate and prepare for one pull
+// request, from two places: the overview's Fetch new commits, for the pull request a review is
+// open on once GitHub says its head moved past the reviewed commit (`lib/pull-request-moved.ts`),
+// and the start screen queue's Review and Re-review, which build a prompt from what it answers.
+// One implementation, so the two cannot differ in what they fetch or how they refuse. Its state is
+// `refetch`, beside the dialog's, never in it. The two keep out of each other's way: a fetch with
+// no dialog waits while the dialog runs anything, the dialog starts nothing for the pull request
+// being fetched (`refetchRunsFor`), and each fetch or clone carries its own operation id, so the
+// dialog's Cancel stops only the dialog's (`main/pull-request/cancellation.ts`).
 //
 // **GitHub's answers ride beside git's, never in front of them** (`next-features.md`, B3 step 2
 // and B5). Looking a pull request up also asks GitHub for its title, state and base (`info`) —
@@ -103,8 +105,16 @@ export type RefetchFailure =
   | { code: "noCheckout" }
   | { code: "unexpected" };
 
-/** The overview's Fetch new commits, for the pull request it names (`refetchKey`): running, or
- * what stopped it. Null when nothing ran, or the last one fetched. */
+/** What a fetch with no dialog answers: the worktree it made or moved, what stopped it (kept in
+ * `refetch` too, for the surface that draws it), or `waits` when it did not start because the
+ * dialog or another such fetch is running (`fetchWaitsFor` says which, before the click). */
+export type RefetchAnswer =
+  | { kind: "fetched"; prepared: PreparedPullRequest }
+  | { kind: "failed"; failure: RefetchFailure }
+  | { kind: "waits" };
+
+/** A fetch with no dialog, for the pull request it names (`refetchKey`): running, or what stopped
+ * it. Null when nothing ran, or the last one fetched. */
 export type RefetchState =
   | { phase: "fetching"; about: string }
   | { phase: "failed"; about: string; failure: RefetchFailure }
@@ -170,18 +180,19 @@ type PullRequestState = {
   cancelling: boolean;
   failure: PullRequestFailure | null;
   prepared: PreparedState | null;
-  /** The overview's Fetch new commits (`fetchNewCommits`). Apart from `busy`, which is the
-   * dialog's: the overview's fetch is about the pull request a review is open on, not the one the
-   * dialog holds, and must not be drawn there as the dialog's own. */
+  /** The fetch with no dialog (`fetchNewCommits`). Apart from `busy`, which is the dialog's: this
+   * fetch is about a pull request the overview or the start screen names, not the one the dialog
+   * holds, and must not be drawn there as the dialog's own. */
   refetch: RefetchState;
-  /** Fetch a pull request's new commits into the worktree the flow made for it — the overview's
-   * "the pull request moved" line. The same two steps as the dialog's, locate then prepare, under
-   * all of the flow's rules: the worktree moves to the new head only if it holds no work. Answers
-   * whether the fetch ran to the end. Never while the dialog runs an operation of its own, and
-   * one at a time: the line disables Fetch with the reason while another runs
-   * (`lib/pull-request-moved.ts`'s `fetchWaitsFor`) rather than queueing a second, because a
-   * queued fetch would run on a worktree the reader may have changed in the meantime, unasked. */
-  fetchNewCommits: (pr: PullRequest, base: PullRequestBase) => Promise<boolean>;
+  /** Fetch a pull request into the worktree the flow keeps for it, with no dialog: the overview's
+   * Fetch new commits, and the start screen queue's Review and Re-review. The same two steps as
+   * the dialog's, locate then prepare, under all of the flow's rules: the worktree moves to the
+   * new head only if it holds no work. Answers the worktree, or why not. Never while the dialog
+   * runs an operation of its own, and one at a time: each surface disables its button with the
+   * reason while another runs (`lib/pull-request-moved.ts`'s `fetchWaitsFor`) rather than queueing
+   * a second, because a queued fetch would run on a worktree the reader may have changed in the
+   * meantime, unasked. */
+  fetchNewCommits: (pr: PullRequest, base: PullRequestBase) => Promise<RefetchAnswer>;
   worktrees: { phase: "idle" | "loading" | "loaded"; rows: PullRequestWorktree[] };
   /** The worktree a Remove is running on, so its row alone shows it. */
   removing: string | null;
@@ -459,12 +470,12 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
     fetchNewCommits: async (pr, base) => {
       const bridge = window.reviewer;
       if (!bridge || get().busy !== null || get().refetch?.phase === "fetching") {
-        return false;
+        return { kind: "waits" };
       }
       const about = refetchKey(pr);
-      const fail = (failure: RefetchFailure): false => {
+      const fail = (failure: RefetchFailure): RefetchAnswer => {
         set({ refetch: { phase: "failed", about, failure } });
-        return false;
+        return { kind: "failed", failure };
       };
       set({ refetch: { phase: "fetching", about } });
       try {
@@ -476,8 +487,8 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
           return fail({ code: "noCheckout" });
         }
         const { checkout } = located.value;
-        // Its own name, which no Cancel carries: the overview offers none, and the dialog's names
-        // only the dialog's operation.
+        // Its own name, which no Cancel carries: neither surface offers one, and the dialog's
+        // names only the dialog's operation.
         const response = await bridge.preparePullRequest({
           pullRequest: pr,
           checkout: { repoPath: checkout.repo.path, remote: checkout.remote },
@@ -491,7 +502,7 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
           return fail({ code: "flow", failure: response.failure });
         }
         set({ refetch: null });
-        return true;
+        return { kind: "fetched", prepared: response.value };
       } catch (error) {
         console.error("Fetching the pull request's new commits failed unexpectedly:", error);
         return fail({ code: "unexpected" });

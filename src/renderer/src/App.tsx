@@ -23,7 +23,7 @@ import { SidebarNav } from "@/components/SidebarNav";
 import { StartScreen } from "@/components/StartScreen";
 import { editorRequestFor } from "@/lib/editor-target";
 import { nextRegion, visibleRegions } from "@/lib/focus-regions";
-import { shouldRefreshOnFocus } from "@/lib/focus-refresh";
+import { shouldRefreshOnFocus, shouldRefreshQueueOnFocus } from "@/lib/focus-refresh";
 import { readerFor } from "@/lib/github-connection";
 import { rereadGitHubSignIn } from "@/lib/github-recheck";
 import { shortcutBlocked } from "@/lib/shortcut-guard";
@@ -33,6 +33,7 @@ import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts"
 import { useOnboardingStore } from "@/stores/onboarding";
 import { usePullRequestStore } from "@/stores/pull-request";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
+import { useReviewQueueStore } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
@@ -317,15 +318,27 @@ function useOpenPullRequestOnGitHubCommand(): void {
  * itself. While gh is signed in, the focus also asks main for the status, which reads gh's
  * sign-in again once it is that old (`main/github/gh/gh.ts`'s `REVERIFY_MS`): a `gh auth switch`
  * in a terminal changes the login shown, and what the old login was shown — this pull request's
- * facts among it — is asked again as the new one (`lib/github-recheck.ts`). */
+ * facts among it — is asked again as the new one (`lib/github-recheck.ts`).
+ *
+ * On the start screen the same focus asks again for the reader's review queue, under the same
+ * clock (`shouldRefreshQueueOnFocus`), and re-reads the reviews on disk with it, so a review the
+ * agent wrote meanwhile joins its pull request's row. */
 function useFocusRefresh(): void {
   useEffect(() => {
     const onFocus = (): void => {
-      const origin = selectActiveSlice(useReviewStore.getState())?.reviewOrigin ?? null;
+      const review = useReviewStore.getState();
+      const origin = selectActiveSlice(review)?.reviewOrigin ?? null;
       const pr = origin?.pr ?? null;
       const github = useGitHubStore.getState();
       if (github.status?.gh.kind === "ready") {
         void rereadGitHubSignIn(pr);
+      }
+      const login = github.status?.gh.kind === "ready" ? github.status.gh.login : null;
+      const startShown = review.activeSessionId === null || review.activeStartTabId !== null;
+      const queue = useReviewQueueStore.getState();
+      if (login !== null && shouldRefreshQueueOnFocus(queue.entry, login, startShown, Date.now())) {
+        void queue.refresh(login);
+        void useRecentReviewsStore.getState().refresh();
       }
       if (origin === null || pr === null) {
         return;

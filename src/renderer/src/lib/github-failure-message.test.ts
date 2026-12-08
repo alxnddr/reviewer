@@ -7,6 +7,7 @@ import {
   githubUncheckedReason,
   inboxFailureMessage,
   postStoppedMessage,
+  queueFailureMessage,
   settingsLinkParts,
   tokenRefusalMessage,
 } from "./github-failure-message";
@@ -91,6 +92,20 @@ describe("inboxFailureMessage", () => {
     expect(inboxFailureMessage({ code: "noLogin" }, "@me", NOBODY, true)).toBe(
       "Add your GitHub username in Settings ▸ GitHub to list the public pull requests that request your review.",
     );
+  });
+});
+
+describe("queueFailureMessage", () => {
+  it("says gh was not signed in when main found nobody to ask as, with the way to check again", () => {
+    expect(queueFailureMessage({ code: "noToken" }, GH)).toBe(
+      "Reviewer could not ask GitHub as you, because gh is not signed in. Check again in Settings ▸ GitHub.",
+    );
+  });
+
+  it("says every other failure as the general sentence for gh", () => {
+    for (const failure of EVERY_FAILURE) {
+      expect(queueFailureMessage(failure, GH)).toBe(githubFailureMessage(failure, GH));
+    }
   });
 });
 
