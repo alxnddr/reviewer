@@ -60,6 +60,36 @@ describe("the pull request facts store", () => {
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(2);
   });
 
+  it("asks once more, past main's memo, for a part that was out when a new credential came and failed", async () => {
+    // The ask went out as the old reader; `refreshFailed` ran for the new one while it was out,
+    // when it was neither failed nor answered. Its failure is the old reader's, not the new one's.
+    let answer: (response: GitHubPullRequestResponse) => void = () => {};
+    const bridge = stubBridge({
+      getGitHubPullRequest: vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<GitHubPullRequestResponse>((resolve) => {
+              answer = resolve;
+            }),
+        )
+        .mockResolvedValue(LOADED),
+    });
+    const store = createPullRequestFactsStore(() => AT);
+    const asked = store.getState().load(PR);
+    await store.getState().refreshFailed();
+    answer({ ok: false, failure: { code: "notFound" } });
+    await asked;
+    await vi.waitFor(() => {
+      expect(store.getState().facts[factsKey(PR)]?.info.phase).toBe("loaded");
+    });
+    expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(2);
+    expect(bridge.getGitHubPullRequest).toHaveBeenLastCalledWith({ pullRequest: PR, fresh: true });
+    // Once: a part that answered, failed or not, is not marked any more.
+    await store.getState().load(PR);
+    expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps a loaded answer on screen while it asks again, and through a refresh that fails", async () => {
     let answer: (response: GitHubPullRequestResponse) => void = () => {};
     const bridge = stubBridge({

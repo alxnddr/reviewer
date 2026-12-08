@@ -35,7 +35,11 @@ import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request
 //     so the next refresh is still due.
 //   - **`refreshFailed` asks again for every part GitHub gave no answer for**, past main's
 //     minute-long memo — which is what a new credential is for, a sign-in that can see what a
-//     stranger could not, or that the anonymous limit no longer stops.
+//     stranger could not, or that the anonymous limit no longer stops. A part out at that moment
+//     is neither failed nor answered, and was asked as whoever came before; it is marked
+//     (`againIfFailed`), and if its answer is a failure it is asked once more, past the memo.
+//     Without that, a part asked just before Check again found a new sign-in kept the old
+//     reader's refusal until the next credential.
 //
 // **`refresh` asks again about one pull request past main's memo**: its info, and its activity
 // when that was asked before. Its one caller is the window coming back to the front while the
@@ -124,6 +128,8 @@ type Ask<Value, Failure> = {
   call: (bridge: ReviewerBridge) => Promise<Answer<Value, Failure>>;
   /** The failure a rejected IPC call stands for — `unexpected`, in the part's failure type. */
   unexpected: Failure;
+  /** The same part asked past main's memo, for `againIfFailed`. */
+  fresh: () => Promise<void>;
 };
 
 const UNEXPECTED = { code: "unexpected" } as const;
@@ -133,6 +139,8 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
   return create<PullRequestFactsState>((set, get) => {
     /** The parts being asked about now, by `Ask.key`. */
     const asking = new Set<string>();
+    /** The parts that were out when `refreshFailed` ran: asked once more if they answer a failure. */
+    const againIfFailed = new Set<string>();
 
     const ask = async <Value, Failure>(part: Ask<Value, Failure>): Promise<void> => {
       const bridge = window.reviewer;
@@ -154,10 +162,16 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
         response = { ok: false, failure: part.unexpected };
       }
       asking.delete(part.key);
+      const again = againIfFailed.delete(part.key);
       if (response.ok) {
         part.write({ phase: "loaded", value: response.value, fetchedAt: now() });
-      } else if (before?.phase !== "loaded") {
+        return;
+      }
+      if (before?.phase !== "loaded") {
         part.write({ phase: "failed", failure: response.failure });
+      }
+      if (again) {
+        await part.fresh();
       }
     };
 
@@ -181,6 +195,7 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
         call: (bridge) =>
           bridge.getGitHubPullRequest(fresh ? { pullRequest: pr, fresh } : { pullRequest: pr }),
         unexpected: UNEXPECTED,
+        fresh: () => askInfo(pr, true),
       });
 
     const askActivity = (pr: PullRequest, fresh: boolean): Promise<void> =>
@@ -194,6 +209,7 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
             fresh ? { pullRequest: pr, fresh } : { pullRequest: pr },
           ),
         unexpected: UNEXPECTED,
+        fresh: () => askActivity(pr, true),
       });
 
     /** The request each compare was asked with, by `compareKey`, so `refreshFailed` can ask a
@@ -212,6 +228,8 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
         write: (compare) => set((state) => ({ compares: { ...state.compares, [key]: compare } })),
         call: (bridge) => bridge.compareGitHubCommits(request),
         unexpected: UNEXPECTED,
+        // The way `refreshFailed` asks a failed compare again.
+        fresh: () => askCompare(key),
       });
     };
 
@@ -250,6 +268,9 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
         ]);
       },
       refreshFailed: async () => {
+        for (const key of asking) {
+          againIfFailed.add(key);
+        }
         const entries = Object.values(get().facts);
         const compares = Object.entries(get().compares);
         await Promise.all([
