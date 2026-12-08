@@ -19,8 +19,12 @@ import type { PullRequestHistoryResponse } from "../../../shared/pull-request-ip
 // where it matters.
 
 /** `{history}` when no file was written: a phrase a template's sentence can carry in place of a
- * path, so the prompt says plainly there is nothing to read. */
-export const NO_HISTORY = "no history file (Reviewer could not write it)";
+ * path, so the prompt says plainly there is nothing to read. Both default templates put it in
+ * `read "{history}" for the earlier reviews…`, so it opens with "no file to read" and is a note in
+ * words: the earlier "no history file (Reviewer could not write it)" read there as the name of a
+ * file to open, parentheses and all. No slash, no dot, nothing that looks like a name on disk. */
+export const NO_HISTORY =
+  "no file to read: Reviewer could not write the pull request's history this time";
 
 /** The one quiet sentence a surface shows when the file could not be written. */
 export const HISTORY_NOT_WRITTEN =
