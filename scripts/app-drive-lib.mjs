@@ -515,6 +515,60 @@ export function inboxEndpoint(reviewer) {
   return `${url.pathname}${url.search}`;
 }
 
+// --- the review queue -------------------------------------------------------------------------
+
+/** The stand-in key of the review queue (`src/main/github/queue.ts`). The stand-in keys GraphQL
+ * by operation name and ignores the variables, which is enough here: the queue is one request. */
+export const QUEUE_KEY = "POST graphql ReviewQueue";
+
+/** One pull request of the queue's search, shaped as `REVIEW_QUEUE` asks for it (built from
+ * GitHub's published schema, as `fixtures.ts`'s `queueNode` is). In the driver's repository unless
+ * `owner`/`repo` say otherwise. `head` is the commit GitHub has as the head; `mine` is the
+ * reader's latest review, `{ state, commit }` with GitHub's state (`APPROVED`, `CHANGES_REQUESTED`,
+ * `COMMENTED`, `DISMISSED`, `PENDING`), or null for none; `requested` is whether a request for
+ * their review is open now. */
+export function queueNode({
+  number,
+  title,
+  head,
+  owner = PR.owner,
+  repo = PR.repo,
+  author = "mira",
+  draft = false,
+  updatedAt = "2026-12-07T09:30:00Z",
+  base = "main",
+  mine = null,
+  requested = true,
+}) {
+  return {
+    kind: "PullRequest",
+    number,
+    title,
+    url: `https://github.com/${owner}/${repo}/pull/${number}`,
+    isDraft: draft,
+    updatedAt,
+    headRefOid: head,
+    baseRefName: base,
+    author: author === null ? null : { login: author },
+    repository: { nameWithOwner: `${owner}/${repo}` },
+    viewerLatestReview:
+      mine === null
+        ? null
+        : {
+            state: mine.state,
+            submittedAt: mine.at ?? "2026-12-05T16:00:00Z",
+            commit: mine.commit === null ? null : { oid: mine.commit },
+          },
+    viewerLatestReviewRequest: requested ? { id: `RR_${owner}_${repo}_${number}` } : null,
+  };
+}
+
+/** The queue's answer for a table: the search holding `nodes` (from `queueNode`, or `{ kind:
+ * "Issue" }` for a result that is no pull request), with GitHub's count of every match. */
+export function queueAnswer(nodes, issueCount = nodes.length) {
+  return graphqlAnswer({ search: { issueCount, nodes } });
+}
+
 // --- what gh was asked -----------------------------------------------------------------------
 
 /** A constant's template literal in a source file, by name — the scripts cannot import
