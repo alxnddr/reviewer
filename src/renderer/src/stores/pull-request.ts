@@ -20,7 +20,7 @@ import {
   type PullRequestWorktree,
 } from "../../../shared/pull-request-ipc";
 // Relative, not `@/`, like every unit-tested store (`recent-reviews.ts` says why).
-import { expandPrompt } from "../lib/pull-request-prompt";
+import { promptFor } from "../lib/pull-request-prompt";
 
 // Review Pull Request…'s state: the dialog, the pull request it is about, the checkout found for
 // it, the worktree made for it, and the list of worktrees made before. Kept out of the review
@@ -259,20 +259,6 @@ function rowsFor(inbox: InboxState, who: InboxWho): GitHubInbox | null {
 export function validBase(base: string): PullRequestBase | null {
   const parsed = PullRequestBase.safeParse(base.trim());
   return parsed.success ? parsed.data : null;
-}
-
-/** The prompt for a prepared pull request: the template with its four facts written in. */
-export function promptFor(
-  template: string,
-  pr: PullRequest,
-  prepared: PreparedPullRequest,
-): string {
-  return expandPrompt(template, {
-    pr: pullRequestUrl(pr),
-    worktree: prepared.worktree,
-    base: prepared.base,
-    head: prepared.head,
-  });
 }
 
 /** Everything about the pull request in hand, back to "nothing asked yet". */

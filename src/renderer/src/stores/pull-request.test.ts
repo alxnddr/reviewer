@@ -8,7 +8,6 @@ import { pullRequestInfo } from "./__fixtures__/github";
 import {
   INBOX_FRESH_MS,
   initialBase,
-  promptFor,
   refetchKey,
   suggestedBase,
   usePullRequestStore,
@@ -88,20 +87,6 @@ describe("suggestedBase", () => {
     expect(suggestedBase(local, { phase: "loaded", info: { ...info, base: null } })).toBe(local);
     expect(suggestedBase(local, { phase: "failed", failure: { code: "notFound" } })).toBe(local);
     expect(suggestedBase(null, { phase: "loading" })).toBeNull();
-  });
-});
-
-describe("promptFor", () => {
-  it("writes the pull request's URL, the worktree, the base ref and the head into the template", () => {
-    const prompt = promptFor("{pr}|{worktree}|{base}|{head}", PR, {
-      worktree: "/wt/acme/widget-12",
-      head: SHA_A,
-      base: "upstream/main",
-      change: "created",
-    });
-    expect(prompt).toBe(
-      `https://github.com/acme/widget/pull/12|/wt/acme/widget-12|upstream/main|${SHA_A}`,
-    );
   });
 });
 

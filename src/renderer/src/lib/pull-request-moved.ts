@@ -1,11 +1,10 @@
 import type { CommitSha } from "../../../shared/git";
 import type { GitHubComparison, GitHubPullRequestInfo } from "../../../shared/github-ipc";
-import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import type { PullRequest } from "../../../shared/pull-request";
 import { PullRequestBase, type PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import type { Loadable } from "../stores/pull-request-facts";
 import type { RefetchState } from "../stores/pull-request";
 import { countLabel } from "../../../shared/plural";
-import { expandPrompt } from "./pull-request-prompt";
 import { shortSha } from "./refs";
 
 // Whether the pull request has moved past the commit its review read, and what the overview's
@@ -215,25 +214,4 @@ export function sessionWorktree(
         row.pullRequest.repo.toLowerCase() === pr.repo.toLowerCase(),
     ) ?? null
   );
-}
-
-/** The re-review prompt: the reader's template with `{since}` the commit the review read and
- * `{head}` the one the worktree stands on now. `{base}` is the branch GitHub says the pull
- * request targets — the worktree list does not keep the remote-tracking name the first prompt
- * had, and the default template does not use it. */
-export function reReviewPrompt(
-  template: string,
-  pr: PullRequest,
-  worktree: PullRequestWorktree,
-  base: string,
-  since: CommitSha,
-  head: CommitSha,
-): string {
-  return expandPrompt(template, {
-    pr: pullRequestUrl(pr),
-    worktree: worktree.path,
-    base,
-    head,
-    since,
-  });
 }

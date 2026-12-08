@@ -2,14 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { GitHubComparison } from "../../../shared/github-ipc";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
-import { SETTINGS_DEFAULTS } from "../../../shared/settings";
 import { pullRequestInfo } from "../stores/__fixtures__/github";
 import type { Loadable } from "../stores/pull-request-facts";
 import {
   fetchWaitsFor,
   movedProgress,
   pullRequestMoved,
-  reReviewPrompt,
   sessionWorktree,
   type PullRequestMovedInput,
 } from "./pull-request-moved";
@@ -240,28 +238,6 @@ describe("sessionWorktree", () => {
     expect(sessionWorktree([worktree()], WORKTREE_PATH, { ...PR, number: 43 })).toBeNull();
     expect(sessionWorktree([worktree()], WORKTREE_PATH, { ...PR, repo: "gadget" })).toBeNull();
     expect(sessionWorktree(null, WORKTREE_PATH, PR)).toBeNull();
-  });
-});
-
-describe("reReviewPrompt", () => {
-  it("asks for the commits since the reviewed one, in the worktree, with the default template", () => {
-    const prompt = reReviewPrompt(
-      SETTINGS_DEFAULTS.pullRequestReReviewPrompt,
-      PR,
-      worktree({ head: HEAD }),
-      "main",
-      REVIEWED,
-      HEAD,
-    );
-    expect(prompt).toContain(`since ${REVIEWED}`);
-    expect(prompt).toContain(`--repo "${WORKTREE_PATH}" --base ${REVIEWED}`);
-    expect(prompt).toContain("https://github.com/Acme/Widget/pull/42");
-  });
-
-  it("fills {head} and {base} too", () => {
-    expect(reReviewPrompt("{base} {head}", PR, worktree(), "main", REVIEWED, HEAD)).toBe(
-      `main ${HEAD}`,
-    );
   });
 });
 

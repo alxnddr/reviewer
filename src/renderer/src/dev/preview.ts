@@ -18,7 +18,8 @@ import {
 import { initialFolds } from "../lib/initial-folds";
 import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
 import { useOnboardingStore } from "../stores/onboarding";
-import { promptFor, refetchKey, usePullRequestStore } from "../stores/pull-request";
+import { promptFor } from "../lib/pull-request-prompt";
+import { refetchKey, usePullRequestStore } from "../stores/pull-request";
 import { useSettingsStore } from "../stores/settings";
 import { SETTINGS_DEFAULTS } from "../../../shared/settings";
 import type { PullRequest } from "../../../shared/pull-request";

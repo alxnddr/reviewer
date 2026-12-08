@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { githubPullRequestOf } from "../../../shared/pull-request";
 import { SETTINGS_DEFAULTS } from "../../../shared/settings";
 import {
   expandPrompt,
+  promptFor,
   PROMPT_PLACEHOLDERS,
+  reReviewPrompt,
   RE_REVIEW_PROMPT_PLACEHOLDERS,
   type PromptValues,
   type ReReviewPromptValues,
@@ -77,5 +80,47 @@ describe("expandPrompt for a re-review", () => {
     for (const placeholder of RE_REVIEW_PROMPT_PLACEHOLDERS) {
       expect(expandPrompt(placeholder, RE_REVIEW)).not.toBe(placeholder);
     }
+  });
+});
+
+describe("promptFor", () => {
+  it("writes the pull request's URL, the worktree, the base ref and the head into the template", () => {
+    const pr = githubPullRequestOf({ owner: "acme", repo: "widget" }, 12);
+    const prompt = promptFor("{pr}|{worktree}|{base}|{head}", pr, {
+      worktree: "/wt/acme/widget-12",
+      head: "a".repeat(40),
+      base: "upstream/main",
+      change: "created",
+    });
+    expect(prompt).toBe(
+      `https://github.com/acme/widget/pull/12|/wt/acme/widget-12|upstream/main|${"a".repeat(40)}`,
+    );
+  });
+});
+
+describe("reReviewPrompt", () => {
+  const PR = githubPullRequestOf({ owner: "Acme", repo: "Widget" }, 42);
+  const REVIEWED = "1".repeat(40);
+  const HEAD = "2".repeat(40);
+  const WORKTREE_PATH = "/Users/me/Library/Application Support/Reviewer/worktrees/acme/widget-42";
+
+  it("asks for the commits since the reviewed one, in the worktree, with the default template", () => {
+    const prompt = reReviewPrompt(
+      SETTINGS_DEFAULTS.pullRequestReReviewPrompt,
+      PR,
+      WORKTREE_PATH,
+      "main",
+      REVIEWED,
+      HEAD,
+    );
+    expect(prompt).toContain(`since ${REVIEWED}`);
+    expect(prompt).toContain(`--repo "${WORKTREE_PATH}" --base ${REVIEWED}`);
+    expect(prompt).toContain("https://github.com/Acme/Widget/pull/42");
+  });
+
+  it("fills {head} and {base} too", () => {
+    expect(reReviewPrompt("{base} {head}", PR, WORKTREE_PATH, "main", REVIEWED, HEAD)).toBe(
+      `main ${HEAD}`,
+    );
   });
 });

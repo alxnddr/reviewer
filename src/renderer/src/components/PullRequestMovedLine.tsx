@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { refetchFailureWords } from "@/lib/pull-request-failure-message";
-import { fetchWaitsFor, reReviewPrompt, type PullRequestMoved } from "@/lib/pull-request-moved";
+import { fetchWaitsFor, type PullRequestMoved } from "@/lib/pull-request-moved";
+import { reReviewPrompt } from "@/lib/pull-request-prompt";
 import { shortSha } from "@/lib/refs";
 import { cn } from "@/lib/utils";
 import { refetchKey, usePullRequestStore } from "@/stores/pull-request";
@@ -92,7 +93,14 @@ export function PullRequestMovedLine({
     if (worktree === null) {
       return;
     }
-    const prompt = reReviewPrompt(template, pr, worktree, base ?? "", reviewedHead, moved.head);
+    const prompt = reReviewPrompt(
+      template,
+      pr,
+      worktree.path,
+      base ?? "",
+      reviewedHead,
+      moved.head,
+    );
     // A refused clipboard costs the check, like every copy in the app (`lib/copy-feedback.ts`).
     navigator.clipboard.writeText(prompt).then(confirm, () => {});
   };
