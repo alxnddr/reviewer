@@ -16,11 +16,13 @@ import type { Gh } from "./gh/gh";
 import { createPoster } from "./posting";
 import { createPullRequestReader, getComparison, listReviewRequests, wireInfo } from "./rest";
 import { answerActivity, createActivityReader } from "./activity";
+import { answerQueue, createQueueReader } from "./queue";
 
 // The GitHub rows of the IPC table. Everything that decides anything is in `client.ts`,
-// `rest.ts`, `diff-check.ts`, `credentials.ts`, `posting.ts` and `activity.ts`, which run without
-// Electron; this file only binds them to their channels and to Electron — the registry has
-// already checked the sender and parsed the request, and parses the answer on the way out.
+// `rest.ts`, `diff-check.ts`, `credentials.ts`, `posting.ts`, `activity.ts` and `queue.ts`, which
+// run without Electron; this file only binds them to their channels and to Electron — the
+// registry has already checked the sender and parsed the request, and parses the answer on the
+// way out.
 //
 // **Who each call is made as is `connection.ts`'s to say**, and nothing here reads the vault or
 // gh for itself. The inbox asks as the reader through their `gh` when it is signed in, and is
@@ -30,7 +32,9 @@ import { answerActivity, createActivityReader } from "./activity";
 // would quietly narrow the inbox to that owner's repositories (fine-grained tokens see only what
 // they were granted) for no gain the username does not already give. B4's diff check and B3's
 // lookup use the credential for the pull request's owner when there is one: that is what reaches
-// a private repository; so does the compare of a reviewed commit with the head now.
+// a private repository; so does the compare of a reviewed commit with the head now. The review
+// queue is asked only as the reader's `gh`, for the inbox's reason and because it is GraphQL,
+// which answers nobody anonymously.
 
 /** An unexpected throw — a bug, not an answer GitHub gave — as a typed failure, so no rejected
  * promise crosses the bridge. The log line names the channel and the error, and nothing a
@@ -203,6 +207,13 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
   registerIpcHandler(IpcChannel.githubPullRequestActivity, (request) =>
     settled(IpcChannel.githubPullRequestActivity, () =>
       answerActivity(request, connection.authFor, readActivity),
+    ),
+  );
+  // Only as the reader's gh: with none ready, `noToken` and no request (`queue.ts`).
+  const readQueue = createQueueReader(client);
+  registerIpcHandler(IpcChannel.githubReviewQueue, (request) =>
+    settled(IpcChannel.githubReviewQueue, () =>
+      answerQueue(request, connection.queueAsk, readQueue),
     ),
   );
 }

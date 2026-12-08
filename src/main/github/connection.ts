@@ -2,6 +2,7 @@ import type { ExposingSwitch, GhStatus, GitHubStatus } from "../../shared/github
 import type { GitHubAuth } from "./client";
 import type { CredentialVault } from "./credentials";
 import type { Gh, GhState } from "./gh/gh";
+import { QueueLogin, type QueueAsk } from "./queue";
 
 // Who a GitHub call is made as — the one place that decides, so the handlers and the poster ask
 // here and none of them reads the vault or gh on its own.
@@ -19,6 +20,11 @@ import type { Gh, GhState } from "./gh/gh";
 // neither there is nobody to ask about, and the inbox answers `noLogin` without a request. The
 // pasted tokens stay out of it: a fine-grained token covers one owner and would quietly narrow
 // the inbox to it (`handlers.ts`).
+//
+// **The review queue** (`queueAsk`) is asked only as the reader's `gh`, under the login it is
+// signed in as: it is one GraphQL search, which GitHub answers nobody anonymously, and a pasted
+// token stays out of it for the inbox's reason. Without a ready gh there is nobody, and the queue
+// answers `noToken` without a request (`queue.ts`).
 //
 // **gh's state is kept** (`gh.ts`), read again when GitHub refuses gh's sign-in or gh says it has
 // none (`gh/transport.ts`), and dropped when the setting that decides it changes — `useGh`, read
@@ -57,6 +63,8 @@ export type GitHubConnection = {
   authFor: (owner: string) => Promise<GitHubAuth | null>;
   /** Whom the inbox asks about, and as whom. `login` is the username in Settings, if any. */
   inboxAsk: (login: string | undefined) => Promise<InboxAsk>;
+  /** Whom the review queue asks about, and as whom: the reader's `gh` and its login, or nobody. */
+  queueAsk: () => Promise<QueueAsk>;
   /** What `github:status` answers. */
   status: () => Promise<GitHubStatus>;
   /** Detect gh from scratch (`github:check-gh`), then answer the status. */
@@ -194,6 +202,15 @@ export function createGitHubConnection(deps: ConnectionDeps): GitHubConnection {
         return { kind: "me", auth };
       }
       return login === undefined ? { kind: "nobody" } : { kind: "login", login };
+    },
+    queueAsk: async () => {
+      const auth = await ghAuth();
+      // gh's login was held to this alphabet when its sign-in was read (`gh.ts`); parsed again
+      // here because the search takes only a `QueueLogin`.
+      const login = QueueLogin.safeParse(auth?.kind === "gh" ? auth.login : undefined);
+      return auth !== null && login.success
+        ? { kind: "me", auth, login: login.data }
+        : { kind: "nobody" };
     },
     status: async () => answered(statusWith(await ghState())),
     recheck: async () => {

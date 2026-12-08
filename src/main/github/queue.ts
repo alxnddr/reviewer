@@ -1,0 +1,269 @@
+import * as z from "zod";
+import { BranchName, CommitSha } from "../../shared/git";
+import {
+  DISPLAY_NAME_MAX,
+  GitHubQueueItem,
+  QUEUE_ITEMS_MAX,
+  TITLE_MAX,
+  type GitHubQueue,
+  type GitHubQueueMine,
+  type GitHubQueueRequest,
+  type GitHubQueueResponse,
+  type GitHubResult,
+} from "../../shared/github-ipc";
+import { GitHubOwner, parsePullRequestArg } from "../../shared/pull-request";
+import { authScope, type GitHubAuth, type GitHubClient } from "./client";
+import { failureForErrors, runGraphql } from "./graphql";
+import { GRAPHQL } from "./graphql-documents";
+
+// The reader's review queue: the open pull requests they are a reviewer on, and where their own
+// review of each stands, read in one GraphQL search (`graphql-documents.ts`'s `REVIEW_QUEUE`) and
+// mapped to the wire's `GitHubQueue` (`shared/github-ipc.ts`). A read: `never-submit.test.ts`
+// holds the document to a query, and admits its `search` root for the reason it gives there.
+//
+// **Which pull requests.** `review-involves:<login>`: those whose review was requested of the
+// reader, directly or through a team, and those the reader has already reviewed — GitHub
+// documents that this qualifier keeps a pull request listed after the review, where
+// `review-requested:`, the dialog's inbox, drops it. So a pull request the reader reviewed and the
+// author has since pushed to is still here, which is what a re-review needs. The login is the
+// one the reader's `gh` is signed in as, never `@me`, whose meaning in this qualifier GitHub does
+// not document; it enters the search only as a `QueueLogin`, held to a login's alphabet, so
+// nothing can add a qualifier of its own through it.
+//
+// **Only the reader's `gh` asks it** (`connection.ts`'s `queueAsk`): GitHub's GraphQL answers
+// nobody anonymously, and a pasted fine-grained token covers one owner and would quietly narrow
+// the queue to it (the inbox's reason). With nobody to ask as it answers `noToken` and sends
+// nothing.
+//
+// **One row costs that row.** Every node is read on its own: one that is not a pull request, one
+// GitHub withheld (a null beside an error, for an organisation the sign-in cannot see), or one
+// that does not parse — a state GitHub adds later among them — is dropped, never a failure of
+// the whole answer. Only no `search` at all fails it, by its errors' `type` (`graphql.ts`).
+//
+// **Built from the published schema.** No live answer was available when this was written: the
+// fields, the enums and what is nullable are those of `schema.docs.graphql` from docs.github.com
+// (read 2026-12-08), and the fixtures in `fixtures.ts` are built from it.
+
+/** How long an answer is reused: `rest.ts`'s `PULL_REQUEST_MEMO_MS`, and for its reason — long
+ * enough that entering the start screen twice asks once, short enough that a push the reader came
+ * back for is GitHub's answer. A Refresh asks past it (`fresh`). */
+export const QUEUE_MEMO_MS = 60_000;
+
+/** A login as the search may hold it: GitHub's login alphabet (`GitHubOwner`: letters, digits,
+ * `-`, `_`), so it is one token of the query. Branded, so a parse here is the only way to make
+ * one: no string typed elsewhere reaches `reviewQueueQuery`. */
+export const QueueLogin = GitHubOwner.brand<"QueueLogin">();
+export type QueueLogin = z.infer<typeof QueueLogin>;
+
+/** The queue's question: the reader's, asked as their `gh` under the login it is signed in as —
+ * or nobody's, with no `gh` ready. */
+export type QueueAsk = { kind: "me"; auth: GitHubAuth; login: QueueLogin } | { kind: "nobody" };
+
+/** The search for the open pull requests `login` is involved in as a reviewer, most recently
+ * updated first. `archived:false` because an archived repository's pull request can no longer
+ * be reviewed. The client sends it as a GraphQL variable, never inside the document. */
+export function reviewQueueQuery(login: QueueLogin): string {
+  return `is:pr is:open archived:false review-involves:${login} sort:updated-desc`;
+}
+
+const RawQueue = z.object({
+  search: z.object({
+    issueCount: z.int().nonnegative(),
+    // Read one at a time (`queueItem`): a node GitHub shaped unexpectedly costs that row.
+    nodes: z.array(z.unknown()).nullable(),
+  }),
+});
+
+const PullRequestReviewState = z.enum([
+  "APPROVED",
+  "CHANGES_REQUESTED",
+  "COMMENTED",
+  "DISMISSED",
+  "PENDING",
+]);
+
+const RawQueueNode = z.object({
+  kind: z.literal("PullRequest"),
+  number: z.int(),
+  title: z.string(),
+  url: z.string(),
+  isDraft: z.boolean(),
+  updatedAt: z.string(),
+  headRefOid: z.string(),
+  baseRefName: z.string(),
+  author: z.object({ login: z.string() }).nullable(),
+  repository: z.object({ nameWithOwner: z.string() }),
+  viewerLatestReview: z
+    .object({
+      state: PullRequestReviewState,
+      submittedAt: z.string().nullable(),
+      commit: z.object({ oid: z.string() }).nullable(),
+    })
+    .nullable(),
+  viewerLatestReviewRequest: z.object({ id: z.string() }).nullable(),
+});
+type RawQueueNode = z.infer<typeof RawQueueNode>;
+
+/** A review's state as the wire names it, or null for a pending one: a draft only its author can
+ * see is not a review the author got. */
+function mineState(state: z.infer<typeof PullRequestReviewState>): GitHubQueueMine["state"] | null {
+  switch (state) {
+    case "APPROVED":
+      return "approved";
+    case "CHANGES_REQUESTED":
+      return "changesRequested";
+    case "COMMENTED":
+      return "commented";
+    case "DISMISSED":
+      return "dismissed";
+    case "PENDING":
+      return null;
+  }
+}
+
+/** The reader's latest submitted review, or null for none (or only a pending one). A time or a
+ * commit GitHub did not give, or gave in a shape the wire does not take, is null on its own. */
+function mineOf(review: RawQueueNode["viewerLatestReview"]): GitHubQueueMine | null {
+  const state = review === null ? null : mineState(review.state);
+  if (review === null || state === null) {
+    return null;
+  }
+  const at = z.iso.datetime({ offset: true }).safeParse(review.submittedAt);
+  const commit = CommitSha.safeParse(review.commit?.oid);
+  return { state, at: at.success ? at.data : null, commit: commit.success ? commit.data : null };
+}
+
+/** A login as the wire shows it, or null: a deleted account, an empty one, or one past the bound. */
+function displayName(login: string | undefined): string | null {
+  return login === undefined || login === "" || login.length > DISPLAY_NAME_MAX ? null : login;
+}
+
+/** A search node as a queue row, or null when it is not one the app can act on: not a pull
+ * request, withheld, or misshapen. The pull request is read out of the node's own address by the
+ * parser a pasted address goes through, as an inbox row's is, and held to the node's number and
+ * repository, so the row and the facts beside it name one pull request. */
+function queueItem(raw: unknown): GitHubQueueItem | null {
+  const node = RawQueueNode.safeParse(raw);
+  if (!node.success) {
+    return null;
+  }
+  const value = node.data;
+  const read = parsePullRequestArg(value.url);
+  if (!read.ok || read.arg.kind !== "pullRequest") {
+    return null;
+  }
+  const pullRequest = read.arg.pullRequest;
+  if (
+    pullRequest.number !== value.number ||
+    `${pullRequest.owner}/${pullRequest.repo}`.toLowerCase() !==
+      value.repository.nameWithOwner.toLowerCase()
+  ) {
+    return null;
+  }
+  const base = BranchName.safeParse(value.baseRefName);
+  const row = GitHubQueueItem.safeParse({
+    pullRequest,
+    title: value.title.slice(0, TITLE_MAX),
+    author: displayName(value.author?.login),
+    draft: value.isDraft,
+    updatedAt: value.updatedAt,
+    base: base.success ? base.data : null,
+    head: value.headRefOid,
+    requested: value.viewerLatestReviewRequest !== null,
+    mine: mineOf(value.viewerLatestReview),
+  });
+  return row.success ? row.data : null;
+}
+
+/** One page of the queue, asked as `auth` for `login`'s pull requests. */
+export async function getReviewQueue(
+  client: GitHubClient,
+  auth: GitHubAuth,
+  login: QueueLogin,
+  now: number,
+): Promise<GitHubResult<GitHubQueue>> {
+  const answer = await runGraphql(
+    client,
+    auth,
+    GRAPHQL.REVIEW_QUEUE,
+    { q: reviewQueueQuery(login), first: QUEUE_ITEMS_MAX },
+    RawQueue,
+  );
+  if (!answer.ok) {
+    return answer;
+  }
+  const { data, errors } = answer.value;
+  if (data === null) {
+    return { ok: false, failure: failureForErrors(errors, auth, now) };
+  }
+  return {
+    ok: true,
+    value: {
+      items: (data.search.nodes ?? [])
+        .flatMap((node) => queueItem(node) ?? [])
+        .slice(0, QUEUE_ITEMS_MAX),
+      total: data.search.issueCount,
+    },
+  };
+}
+
+/** How the queue is read: whether the answer must be GitHub's own now (`fresh`), past the memo. */
+export type QueueReadOptions = { fresh?: boolean };
+
+export type QueueReader = (
+  ask: { auth: GitHubAuth; login: QueueLogin },
+  options: QueueReadOptions,
+) => Promise<GitHubResult<GitHubQueue>>;
+
+/** The `github:review-queue` answer: asked as the reader's `gh` when `ask` finds it ready, and
+ * with nobody to ask as, `noToken` without a request. */
+export async function answerQueue(
+  request: GitHubQueueRequest,
+  ask: () => Promise<QueueAsk>,
+  read: QueueReader,
+): Promise<GitHubQueueResponse> {
+  const asked = await ask();
+  switch (asked.kind) {
+    case "nobody":
+      return { ok: false, failure: { code: "noToken" } };
+    case "me":
+      return read(
+        { auth: asked.auth, login: asked.login },
+        request.fresh === true ? { fresh: true } : {},
+      );
+  }
+}
+
+/** `getReviewQueue`, an answer reused for `QUEUE_MEMO_MS` and a concurrent second ask waiting on
+ * the first. Keyed by who asked (`authScope`) and the login, case-folded, as `activity.ts`'s
+ * reader is and for its reason: one sign-in's answer is never served to another, so a
+ * `gh auth switch` gets the new account's queue. Only answers are kept; a failure is asked again.
+ * A `fresh` read asks GitHub regardless and keeps what it answers. */
+export function createQueueReader(
+  client: GitHubClient,
+  options: { now?: () => number; memoMs?: number } = {},
+): QueueReader {
+  const now = options.now ?? Date.now;
+  const memoMs = options.memoMs ?? QUEUE_MEMO_MS;
+  const answers = new Map<string, { at: number; answer: Promise<GitHubResult<GitHubQueue>> }>();
+  return (ask, read) => {
+    const key = `${authScope(ask.auth)}|${ask.login.toLowerCase()}`;
+    const kept = answers.get(key);
+    if (read.fresh !== true && kept !== undefined && now() - kept.at < memoMs) {
+      return kept.answer;
+    }
+    const answer = getReviewQueue(client, ask.auth, ask.login, now()).then((result) => {
+      if (!result.ok && answers.get(key)?.answer === answer) {
+        answers.delete(key);
+      }
+      return result;
+    });
+    answers.set(key, { at: now(), answer });
+    for (const [other, entry] of answers) {
+      if (now() - entry.at >= memoMs) {
+        answers.delete(other);
+      }
+    }
+    return answer;
+  };
+}

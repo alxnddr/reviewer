@@ -132,6 +132,36 @@ describe("inboxAsk", () => {
   });
 });
 
+describe("queueAsk", () => {
+  it("asks as the reader's gh, under the login it is signed in as", async () => {
+    expect(await connectionWith(READY).connection.queueAsk()).toEqual({
+      kind: "me",
+      auth: { kind: "gh", login: "octocat" },
+      login: "octocat",
+    });
+  });
+
+  it("asks nobody without a ready gh, whatever tokens are pasted", async () => {
+    for (const state of [
+      { kind: "off" },
+      { kind: "missing" },
+      { kind: "tooOld" },
+      { kind: "signedOut", why: "none" },
+    ] satisfies GhState[]) {
+      const { connection, vault } = connectionWith(state);
+      vault.add(token(null));
+      vault.add(token("acme"));
+      expect(await connection.queueAsk()).toEqual({ kind: "nobody" });
+    }
+  });
+
+  it("asks nobody on an exposed run, and never asks gh", async () => {
+    const { connection, gh } = connectionWith(READY, ["remote-debugging-port"]);
+    expect(await connection.queueAsk()).toEqual({ kind: "nobody" });
+    expect(gh.state).not.toHaveBeenCalled();
+  });
+});
+
 describe("status", () => {
   it("describes gh without its version, and recheck detects again", async () => {
     const { connection, gh, set } = connectionWith(READY);

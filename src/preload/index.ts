@@ -78,6 +78,7 @@ const bridge: ReviewerBridge = {
   getGitHubPosted: (request) => invoke(IpcChannel.githubPosted, request),
   deleteGitHubPendingComment: (request) => invoke(IpcChannel.githubDeletePendingComment, request),
   getGitHubPullRequestActivity: (request) => invoke(IpcChannel.githubPullRequestActivity, request),
+  getGitHubReviewQueue: (request) => invoke(IpcChannel.githubReviewQueue, request),
   listSessions: () => invoke(IpcChannel.sessionsList, undefined),
   createSession: (request) => invoke(IpcChannel.sessionsCreate, request),
   updateSession: (session) => invoke(IpcChannel.sessionsUpdate, session),

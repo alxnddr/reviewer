@@ -9,10 +9,12 @@ import { ReviewSide } from "./review";
 // head now relates to the commit a review read (the overview's "moved" line), whether GitHub's
 // own diff of a pull request carries each comment's lines (B4), and what is happening on a pull
 // request — checks, reviewers, threads, the issues it closes — for the overview of a review of
-// it. Each is asked as whoever `main/github/connection.ts` picks — a token the reader pasted for
-// the pull request's owner, the reader's own `gh`, or nobody — which decides whether a private
-// repository answers and which limit applies; nothing here changes shape for it except
-// `rateLimited.scope`, and the activity, which is not asked of nobody.
+// it, and the reader's review queue — the open pull requests they are a reviewer on, and where
+// their own review of each stands. Each is asked as whoever `main/github/connection.ts` picks — a
+// token the reader pasted for the pull request's owner, the reader's own `gh`, or nobody — which
+// decides whether a private repository answers and which limit applies; nothing here changes
+// shape for it except `rateLimited.scope`, the activity, which is not asked of nobody, and the
+// queue, which only the reader's `gh` asks.
 //
 // **The renderer never talks to GitHub.** It names a login or a pull request, main builds the
 // URL against an allowlist of exactly `https://api.github.com`, and what crosses back is the
@@ -434,3 +436,72 @@ export const GitHubPullRequestActivityResponse = z.discriminatedUnion("ok", [
 export type GitHubPullRequestActivityResponse =
   | { ok: true; value: GitHubPullRequestActivity }
   | { ok: false; failure: GitHubActivityFailure };
+
+// --- the review queue ------------------------------------------------------------------------
+
+/** The queue's request. `fresh` asks GitHub now rather than take main's minute-long memo
+ * (`main/github/queue.ts`), for a Refresh the reader pressed — the same word, and the same
+ * meaning, as the pull request and activity reads'. Whose queue it is is not a field: only the
+ * reader's `gh` asks it, as the login it is signed in as. */
+export const GitHubQueueRequest = z.object({ fresh: z.boolean().optional() });
+export type GitHubQueueRequest = z.infer<typeof GitHubQueueRequest>;
+
+/** The reader's own latest review of a pull request: how it came out, when, and the commit it was
+ * made on. A pending review is not one yet — the author cannot see it — so it is never here.
+ * `at` and `commit` are null only when GitHub gives none, which its schema allows for both; why
+ * it would for a submitted review is not documented. */
+export const GitHubQueueMine = z.object({
+  state: z.enum(["approved", "changesRequested", "commented", "dismissed"]),
+  at: z.iso.datetime({ offset: true }).nullable(),
+  commit: CommitSha.nullable(),
+});
+export type GitHubQueueMine = z.infer<typeof GitHubQueueMine>;
+
+/** One open pull request the reader is involved in as a reviewer, and where the reader stands on
+ * it. `pullRequest` is read out of the result's own address by the parser a paste goes through,
+ * as the inbox's is. `updatedAt` is GitHub's: any activity moves it, not only a push. `base` is
+ * the base branch, null when it is not a name this app's git would take (`GitHubPullRequestInfo`
+ * says why); `head` is the commit GitHub has as the head now. `requested` is whether a request
+ * for the reader's review is open now; `mine` the reader's latest submitted review, or null for
+ * none. `author` is null for an account GitHub has since deleted. */
+export const GitHubQueueItem = z.object({
+  pullRequest: GitHubPullRequest,
+  title: z.string().max(TITLE_MAX),
+  author: DisplayName.nullable(),
+  draft: z.boolean(),
+  updatedAt: z.iso.datetime({ offset: true }),
+  base: BranchName.nullable(),
+  head: CommitSha,
+  requested: z.boolean(),
+  mine: GitHubQueueMine.nullable(),
+});
+export type GitHubQueueItem = z.infer<typeof GitHubQueueItem>;
+
+/** The most rows the queue holds: one page of the search, the most recently updated first. */
+export const QUEUE_ITEMS_MAX = 50;
+
+/** The search's answer: at most one page, newest activity first. `total` is GitHub's count of
+ * matches, which can exceed the rows. */
+export const GitHubQueue = z.object({
+  items: z.array(GitHubQueueItem).max(QUEUE_ITEMS_MAX),
+  total: z.int().nonnegative(),
+});
+export type GitHubQueue = z.infer<typeof GitHubQueue>;
+
+/** Why there is no queue: every `GitHubFailure`, plus `noToken` — the reader's `gh` is not
+ * signed in (or not used, or the run is exposed), so there is nobody whose queue main could ask
+ * for, and it did not ask. The activity's code, in the activity's meaning: GitHub's GraphQL
+ * answers nobody anonymously. */
+export const GitHubQueueFailure = z.discriminatedUnion("code", [
+  ...GitHubFailure.options,
+  z.object({ code: z.literal("noToken") }),
+]);
+export type GitHubQueueFailure = z.infer<typeof GitHubQueueFailure>;
+
+export const GitHubQueueResponse = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), value: GitHubQueue }),
+  z.object({ ok: z.literal(false), failure: GitHubQueueFailure }),
+]);
+export type GitHubQueueResponse =
+  | { ok: true; value: GitHubQueue }
+  | { ok: false; failure: GitHubQueueFailure };

@@ -362,3 +362,87 @@ export function graphqlAnswer(
         }),
   });
 }
+
+// --- the reader's review queue (`queue.ts`) --------------------------------------------------
+//
+// Built from GitHub's published GraphQL schema (`schema.docs.graphql`, 2026-12-08) — its field
+// names, enums and nullability — and NOT cut from a live answer: none was available when these
+// were written. Every field `REVIEW_QUEUE` asks is present, `__typename` under its alias `kind`;
+// a node that is not a pull request carries only `kind`, which is what the document's inline
+// fragment leaves of it.
+
+/** One pull request node of the search, in acme/widget, asking the reader's review and never
+ * reviewed by them; `overrides` replaces whole fields. */
+export function queueNode(
+  number: number,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    kind: "PullRequest",
+    number,
+    title: `Pull request ${number}`,
+    url: `https://github.com/acme/widget/pull/${number}`,
+    isDraft: false,
+    updatedAt: "2026-12-07T09:30:00Z",
+    headRefOid: SHA_ACTIVITY_HEAD,
+    baseRefName: "main",
+    author: { login: "sam" },
+    repository: { nameWithOwner: "acme/widget" },
+    viewerLatestReview: null,
+    viewerLatestReviewRequest: { id: `RR_kwDO${number}` },
+    ...overrides,
+  };
+}
+
+/** The reader's latest review, as `viewerLatestReview` has it. */
+export function viewerReview(state: string, commit: string | null): Record<string, unknown> {
+  return {
+    state,
+    submittedAt: "2026-12-05T16:00:00Z",
+    commit: commit === null ? null : { oid: commit },
+  };
+}
+
+/** The queue's search answer, `data` alone: `issueCount` defaults to the nodes given. */
+export function queueSearch(nodes: readonly unknown[], issueCount = nodes.length): unknown {
+  return { search: { issueCount, nodes } };
+}
+
+/** A queue in every standing the reader can be in: asked and never reviewed (#501); reviewed,
+ * asking for changes, at an earlier commit (#491); approved at the head (#490); commented at the
+ * head and asked again (#488); only a pending review, still asked (#487); a draft (#486); an
+ * author GitHub has since deleted, whose review of the reader's was dismissed (#485); and an
+ * issue the search returned among them, which is no row. */
+export function queueNodes(): Record<string, unknown>[] {
+  return [
+    queueNode(501, { title: "Use websockets for the queue" }),
+    queueNode(491, {
+      title: "Retry uploads with backoff",
+      author: { login: "lee" },
+      viewerLatestReview: viewerReview("CHANGES_REQUESTED", SHA_ACTIVITY_EARLIER),
+      viewerLatestReviewRequest: null,
+    }),
+    queueNode(490, {
+      title: "Cache the token lookup",
+      author: { login: "kim" },
+      viewerLatestReview: viewerReview("APPROVED", SHA_ACTIVITY_HEAD),
+      viewerLatestReviewRequest: null,
+    }),
+    queueNode(488, {
+      title: "Name the retry budget",
+      viewerLatestReview: viewerReview("COMMENTED", SHA_ACTIVITY_HEAD),
+    }),
+    queueNode(487, {
+      title: "Drop the legacy poller",
+      viewerLatestReview: viewerReview("PENDING", SHA_ACTIVITY_HEAD),
+    }),
+    queueNode(486, { title: "Sketch the offline mode", isDraft: true }),
+    queueNode(485, {
+      title: "Bump the parser",
+      author: null,
+      viewerLatestReview: viewerReview("DISMISSED", SHA_ACTIVITY_EARLIER),
+      viewerLatestReviewRequest: null,
+    }),
+    { kind: "Issue" },
+  ];
+}

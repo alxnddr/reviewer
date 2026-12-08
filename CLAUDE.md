@@ -40,7 +40,7 @@ oxfmt reads by default along with `.gitignore`) because the formatter is non-ide
 | `src/shared/node/` | The node half of shared — spawn argv, env hardening, `~/.rvw` paths, the ssh host alias lookup. Main + CLI only. |
 | `src/main/` | The Electron main process: window, menu, IPC handlers, git, the session/settings/progress stores. |
 | `src/main/pull-request/` | Review Pull Request…: find a checkout, fetch the PR into it with the reader's own git credentials, give it a worktree. Only `handlers.ts` imports Electron. |
-| `src/main/github/` | The one boundary to GitHub, with two ways out under one client: HTTP over `net.request`, or the reader's own `gh` (`gh/`). The inbox, the PR reads and activity, the diff check, the in-memory token vault, who a call is made as (`connection.ts`), posting pending comments. Only `handlers.ts` imports Electron at runtime; `net.request` is handed in. |
+| `src/main/github/` | The one boundary to GitHub, with two ways out under one client: HTTP over `net.request`, or the reader's own `gh` (`gh/`). The inbox, the review queue, the PR reads and activity, the diff check, the in-memory token vault, who a call is made as (`connection.ts`), posting pending comments. Only `handlers.ts` imports Electron at runtime; `net.request` is handed in. |
 | `src/preload/` | The sandboxed bridge. Bundles `shared/ipc.ts` and nothing heavier. |
 | `src/renderer/src/` | The React app: `components/`, `lib/` (pure helpers + hooks), `stores/` (zustand), `dev/` (the preview harness). |
 | `src/tools/` | Review tooling that is pure and I/O-free: schema emission, validation, artifact assembly, coverage. Shared by the CLI *and* the renderer. |
@@ -118,14 +118,15 @@ exception is `shared/markdown.ts`, which walks mdast's open node union and must 
 **Typed failure objects, not thrown errors, at boundaries.** A boundary answers
 `{ ok: true; … } | { ok: false; … }` rather than throwing: `GitRunResult`, `GitResult`,
 `ReviewOpenResponse`, `PullRequestResult`, `GitHubResult`, `GitHubInboxResponse`,
-`GitHubPullRequestActivityResponse`, `GitHubPostAnswer`, `GitHubSetTokenResponse`, `RangeResult`,
+`GitHubPullRequestActivityResponse`, `GitHubQueueResponse`, `GitHubPostAnswer`, `GitHubSetTokenResponse`, `RangeResult`,
 `CoverageResult`, `EmitResult`, `SkillsResult`. The failure payload is *not* uniform, so read the
 type before assuming — the git, GitHub and IPC ones carry a `code` the caller switches on
 (`GitRunFailure`, `GitFailure`, `ReviewOpenFailure`, `PullRequestFailure` — which carries a whole
 `GitFailure` in its `git` arm — `GitHubFailure`, `GitHubInboxFailure`, `GitHubActivityFailure`,
-`GitHubPostFailure`, `GitHubTokenRefusal`, the last four extending `GitHubFailure`'s arms: the
-inbox with `noLogin`, neither a signed-in `gh` nor a username to ask about; the activity with
-`noToken`, nobody to ask as, in the same meaning as posting's), and the renderer's `RefetchFailure`
+`GitHubQueueFailure`, `GitHubPostFailure`, `GitHubTokenRefusal`, the last five extending
+`GitHubFailure`'s arms: the inbox with `noLogin`, neither a signed-in `gh` nor a username to ask
+about; the activity and the review queue with `noToken`, nobody to ask as, in the same meaning as
+posting's), and the renderer's `RefetchFailure`
 (`stores/pull-request.ts`: the flow's `PullRequestFailure`, or `noCheckout`) the same way.
 `RangeResult` carries a `CliError`, `CoverageResult` a bare string tag, `EmitResult` a list of
 `ValidationProblem`s, `SkillsResult` a message. A caught `unknown` is normalized once, by
@@ -501,7 +502,11 @@ Other renderer-wide rules:
   then the reader's `gh`, then a classic token, then nobody (anonymous for a read, `noToken` for a
   post or the activity read). The inbox asks `review-requested:@me` as `gh` when it is ready, else
   searches anonymously by the username in Settings, else answers `noLogin` without a request; the
-  pasted tokens stay out of it, because a fine-grained one would narrow it to one owner. A pasted
+  pasted tokens stay out of it, because a fine-grained one would narrow it to one owner. The
+  review queue (`queue.ts`, `github:review-queue`) is one GraphQL search,
+  `review-involves:<login>` with the login `gh` is signed in as, which keeps a pull request listed
+  after the reader reviewed it; only `gh` asks it (`queueAsk`), else `noToken` without a request,
+  and the login enters the search only as a `QueueLogin`. A pasted
   token lives in `credentials.ts`'s closure, in main's memory, until quit: **memory-only by design
   until the app is signed**, since an unsigned app's Keychain item is readable by anything that
   gets JavaScript to run as Reviewer. It leaves that closure only behind an opaque handle that

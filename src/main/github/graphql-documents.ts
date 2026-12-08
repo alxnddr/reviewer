@@ -205,7 +205,8 @@ const PULL_REQUEST_ACTIVITY = `query PullRequestActivity($owner: String!, $repo:
  *   - `viewerLatestReview` is the reader's latest review of the pull request, a pending one
  *     included, and its `commit` the commit it was made on; `viewerLatestReviewRequest` is
  *     non-null while a request for the reader's review is open.
- *   - The page size is a variable (`queue.ts`'s `QUEUE_PAGE_SIZE`), one page, no cursor.
+ *   - The page size is a variable, `QUEUE_ITEMS_MAX` (`shared/github-ipc.ts`), which the wire
+ *     holds the rows to: one page, no cursor.
  *
  * Validated against GitHub's published schema (`schema.docs.graphql` from docs.github.com, read
  * 2026-12-08): `Query.search`, `SearchType.ISSUE`, `SearchResultItemConnection.issueCount`,

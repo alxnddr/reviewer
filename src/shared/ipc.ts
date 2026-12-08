@@ -86,6 +86,9 @@ export const IpcChannel = {
   // What is happening on a pull request: checks, reviewers, threads, the issues it closes. Asked
   // only with a sign-in (`shared/github-ipc.ts`, the activity section).
   githubPullRequestActivity: "github:pull-request-activity",
+  // The reader's review queue: the open pull requests they review, each with where their own
+  // review stands. Asked only as the reader's `gh` (`shared/github-ipc.ts`, the queue section).
+  githubReviewQueue: "github:review-queue",
   sessionsList: "sessions:list",
   sessionsCreate: "sessions:create",
   sessionsUpdate: "sessions:update",
@@ -311,6 +314,11 @@ export type ReviewerBridge = {
   getGitHubPullRequestActivity: (
     request: IpcRequest<"github:pull-request-activity">,
   ) => Promise<IpcResponse<"github:pull-request-activity">>;
+  /** The open pull requests the reader is a reviewer on, and where their review of each stands —
+   * one search, asked as their `gh`; `noToken` without one. Asked on demand, never on a timer. */
+  getGitHubReviewQueue: (
+    request: IpcRequest<"github:review-queue">,
+  ) => Promise<IpcResponse<"github:review-queue">>;
   listSessions: () => Promise<IpcResponse<"sessions:list">>;
   createSession: (
     request: IpcRequest<"sessions:create">,
