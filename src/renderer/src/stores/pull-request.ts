@@ -20,6 +20,7 @@ import {
   type PullRequestWorktree,
 } from "../../../shared/pull-request-ipc";
 // Relative, not `@/`, like every unit-tested store (`recent-reviews.ts` says why).
+import { promptHistory, type PromptHistory } from "../lib/prompt-history";
 import { promptFor } from "../lib/pull-request-prompt";
 
 // Review Pull Request…'s state: the dialog, the pull request it is about, the checkout found for
@@ -38,6 +39,11 @@ import { promptFor } from "../lib/pull-request-prompt";
 // template the caller passes — the settings store's — so this store reads no other store and
 // its tests need none. The clipboard write is the component's, like every copy in the app
 // (`lib/copy-feedback.ts`). Whom the inbox asks about arrives the same way, as an argument.
+//
+// **Every prompt for a pull request names its history**, written the moment the prompt is built
+// (`promptHistoryFor`): the dialog's after its fetch, and, through the same function, the start
+// screen queue's and the overview's. Here because this store is already the renderer's one door
+// to main's pull request flow, and the queue and the callout reach it without reading each other.
 //
 // **A fetch with no dialog** (`fetchNewCommits`) runs the same locate and prepare for one pull
 // request, from two places: the overview's Fetch new commits, for the pull request a review is
@@ -72,7 +78,13 @@ export type CheckoutState =
  * disabled while another runs. */
 export type PullRequestBusy = "locating" | "picking" | "cloning" | "preparing" | null;
 
-export type PreparedState = { result: PreparedPullRequest; prompt: string };
+/** The worktree made, the prompt built for it, and the sentence to show about the prompt's
+ * history file, or null when there is nothing to say (`lib/prompt-history.ts`). */
+export type PreparedState = {
+  result: PreparedPullRequest;
+  prompt: string;
+  historyNotice: string | null;
+};
 
 /** GitHub's account of the pull request in hand: not asked yet, on its way, or its answer. */
 export type PullRequestInfoState =
@@ -149,6 +161,24 @@ async function answered<Answer>(ask: () => Promise<Answer>): Promise<Answer | Re
   }
 }
 
+/** Writes `pr`'s history file for a prompt about to be built, and answers what `{history}` is and
+ * what to say about it. Asked at the moment the prompt is built and never earlier: the file holds
+ * the reviews made here and GitHub's conversation as they are now. An IPC call that rejects
+ * (main threw past its guard, or its answer did not parse) is main's `unexpected`, so the prompt
+ * is still built and the review is not held up by a file that only helps it. */
+export async function promptHistoryFor(pr: PullRequest): Promise<PromptHistory> {
+  const bridge = window.reviewer;
+  if (!bridge) {
+    return promptHistory({ ok: false, failure: { code: "unexpected" } });
+  }
+  try {
+    return promptHistory(await bridge.writePullRequestHistory({ pullRequest: pr }));
+  } catch (error) {
+    console.error("Writing the pull request's history failed unexpectedly:", error);
+    return promptHistory({ ok: false, failure: { code: "unexpected" } });
+  }
+}
+
 /** A name for one fetch or clone, which a Cancel of it carries (`PullRequestOperation`). */
 function newOperation(): PullRequestOperation {
   return crypto.randomUUID();
@@ -212,7 +242,8 @@ type PullRequestState = {
   pickCheckout: () => Promise<void>;
   /** The no-checkout fallback: a partial clone into a folder the reader picks. */
   cloneCheckout: () => Promise<void>;
-  /** Steps 2–4: fetch, worktree, and the prompt — answered so the caller can copy it. */
+  /** Steps 2–4: fetch, worktree, and the prompt with its history written — answered so the caller
+   * can copy it. */
   prepare: (template: string) => Promise<PreparedState | null>;
   refreshWorktrees: () => Promise<void>;
   /** Stops the dialog's own fetch or clone in flight, by the name it was started under; it
@@ -459,9 +490,17 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
         set({ busy: null, cancelling: false, failure: response.failure });
         return null;
       }
+      // Still "preparing" while the history is written: the prompt is the step's result, and a
+      // button enabled before it exists would start a second fetch under the first's prompt.
+      const history = await promptHistoryFor(target);
+      if (get().target !== target) {
+        set({ busy: null, cancelling: false });
+        return null;
+      }
       const prepared = {
         result: response.value,
-        prompt: promptFor(template, target, response.value),
+        prompt: promptFor(template, target, response.value, history.value),
+        historyNotice: history.notice,
       };
       set({ busy: null, cancelling: false, prepared });
       return prepared;

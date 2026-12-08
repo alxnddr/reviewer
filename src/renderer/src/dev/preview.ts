@@ -18,6 +18,7 @@ import {
 import { initialFolds } from "../lib/initial-folds";
 import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
 import { useOnboardingStore } from "../stores/onboarding";
+import { HISTORY_NOT_WRITTEN } from "../lib/prompt-history";
 import { promptFor } from "../lib/pull-request-prompt";
 import { refetchKey, usePullRequestStore } from "../stores/pull-request";
 import { useSettingsStore } from "../stores/settings";
@@ -771,7 +772,16 @@ function seedPullRequestDialog(
     failure: kind === "failure" ? { code: "git", failure: { code: "authFailed" } } : null,
     prepared:
       kind === "prepared"
-        ? { result, prompt: promptFor(SETTINGS_DEFAULTS.pullRequestPrompt, pr, result) }
+        ? {
+            result,
+            prompt: promptFor(
+              SETTINGS_DEFAULTS.pullRequestPrompt,
+              pr,
+              result,
+              "/Users/you/Library/Application Support/Reviewer/history/acme/widget-482.md",
+            ),
+            historyNotice: null,
+          }
         : null,
     worktrees: { phase: "loaded", rows: kind === "not-found" ? [] : rows },
   });
@@ -2027,17 +2037,20 @@ export function applyPreviewState(): void {
       seedQueueScene(loadedQueue({ items: [], total: 0 }));
       break;
     case "start-queue-copied":
+    case "start-queue-no-history":
     case "start-queue-row-failed":
     case "start-queue-fetching": {
-      // A row's action, as it came out: the prompt copied, the fetch refused (the worktree
-      // holds the reader's changes), or a fetch running, which every other row's button waits on.
+      // A row's action, as it came out: the prompt copied, the prompt copied naming no history
+      // because the file could not be written, the fetch refused (the worktree holds the reader's
+      // changes), or a fetch running, which every other row's button waits on.
       seedQueueScene(loadedQueue());
       const key = refetchKey(QUEUE_PRS.asked);
-      if (state === "start-queue-copied") {
+      if (state === "start-queue-copied" || state === "start-queue-no-history") {
         useReviewQueueStore.getState().setOutcome(key, {
           kind: "prompt",
           prompt: "…",
           onClipboard: true,
+          historyNotice: state === "start-queue-no-history" ? HISTORY_NOT_WRITTEN : null,
         });
       } else if (state === "start-queue-row-failed") {
         useReviewQueueStore.getState().setOutcome(refetchKey(QUEUE_PRS.moved), {

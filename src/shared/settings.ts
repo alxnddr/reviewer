@@ -44,7 +44,8 @@ export const DIFF_TAB_SIZE: NumberRange = { min: 1, max: 8, step: 1 };
 const FontFamily = z.string().trim().min(1).max(200);
 
 /** The prompt Review Pull Request… copies for the reader's agent: free text with `{pr}`,
- * `{worktree}`, `{base}` and `{head}` placeholders (expanded by `lib/pull-request-prompt.ts`).
+ * `{worktree}`, `{base}`, `{head}` and `{history}` placeholders (expanded by
+ * `lib/pull-request-prompt.ts`).
  * Trimmed so a template that is only whitespace reads as never chosen, rather than as a choice
  * to copy nothing; capped as a guard against a pasted file, not as a policy — a prompt is a
  * paragraph or two. */
@@ -91,13 +92,14 @@ export const Settings = z.object({
    * the reader — the command they would rerun, the output that convinced the agent — and
    * sending it to someone else is a choice, not something a copy should do unasked. */
   postableIncludesEvidence: choice(z.boolean()),
-  /** What Review Pull Request… puts on the clipboard once the worktree is ready — the reader's
-   * own way of asking their agent for a review, since the app never runs the agent itself. */
+  /** What Review Pull Request… and the start screen's Review put on the clipboard once the
+   * worktree is ready — the reader's own way of asking their agent for a review, since the app
+   * never runs the agent itself. */
   pullRequestPrompt: choice(PromptTemplate),
-  /** What the overview's "the pull request moved" line copies once the new commits are fetched
-   * into the pull request's worktree: the reader's way of asking their agent to review what
-   * changed since the commit the last review read — the same template as `pullRequestPrompt`,
-   * plus `{since}`, that commit. */
+  /** What the overview's "the pull request moved" line and the start screen's Re-review copy once
+   * the new commits are fetched into the pull request's worktree: the reader's way of asking their
+   * agent to review what changed since the commit the last review read — the same template as
+   * `pullRequestPrompt`, plus `{since}`, that commit. */
   pullRequestReReviewPrompt: choice(PromptTemplate),
   /** The reader's GitHub login, for Review Pull Request…'s inbox: the open pull requests that
    * request this user's review. Not a credential — a name anyone can read on their profile —
@@ -176,13 +178,19 @@ export const SETTINGS_DEFAULTS: Omit<ResolvedSettings, "theme"> = {
   // stand and guesses a fork point — a review authored against `{base}` then presented
   // against some other diff, or none. Quoted, because the worktree lives under userData,
   // which on macOS is `~/Library/Application Support/…` — a space a shell would split on.
+  //
+  // The last sentence hands the agent the pull request's history (`{history}`, a file main writes
+  // the moment the prompt is built): the earlier reviews here and GitHub's conversation, so a
+  // review of a pull request someone already discussed does not raise again what was settled.
+  // Quoted like `{worktree}`, for the same space.
   pullRequestPrompt:
-    '/code-review PR {pr} in {worktree} against {base} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {base}.',
+    '/code-review PR {pr} in {worktree} against {base} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {base}. Before you start, read "{history}" for the earlier reviews of this pull request and the conversation so far.',
   // The same shape, narrowed to the new commits: the review and the rvw clause both start at
   // `{since}`, the commit the last review read, so the new review is a short tour of what changed
-  // rather than the whole pull request again.
+  // rather than the whole pull request again. Its history sentence asks for one thing more: what
+  // became of each earlier finding, which is the question a re-review exists to answer.
   pullRequestReReviewPrompt:
-    '/code-review what PR {pr} changed since {since}, in {worktree} against {since} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {since}.',
+    '/code-review what PR {pr} changed since {since}, in {worktree} against {since} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {since}. Before you start, read "{history}" for the earlier reviews and the conversation so far, and say for each earlier finding whether it was addressed.',
   // No login until the reader gives one: the empty string is "not set", which the inbox reads as
   // the pointer to Settings rather than as a search (`githubLogin`).
   githubUsername: "",

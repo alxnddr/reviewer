@@ -211,29 +211,30 @@ export function actionLabel(action: QueueAction): string {
 /** The reader's two templates, as Settings holds them. */
 export type QueuePromptTemplates = { review: string; reReview: string };
 
-/** The prompt a row's action copies, once its pull request is fetched into its worktree: the
- * first review's builder or the re-review's, the same two every other surface uses
- * (`lib/pull-request-prompt.ts`). A re-review's `{base}` is the branch GitHub says the pull
- * request targets, as the overview's is; `{since}` is the commit the standing names. */
+/** The prompt a row's action copies, once its pull request is fetched into its worktree and its
+ * history written: the first review's builder or the re-review's, the same two every other
+ * surface uses (`lib/pull-request-prompt.ts`). A re-review's `{base}` is the branch GitHub says
+ * the pull request targets, as the overview's is; `{since}` is the commit the standing names;
+ * `history` is `{history}`'s value (`lib/prompt-history.ts`). */
 export function queuePrompt(
   action: QueueAction,
   item: GitHubQueueItem,
   base: string,
   prepared: PreparedPullRequest,
+  history: string,
   templates: QueuePromptTemplates,
 ): string {
   switch (action.kind) {
     case "review":
-      return promptFor(templates.review, item.pullRequest, prepared);
+      return promptFor(templates.review, item.pullRequest, prepared, history);
     case "reReview":
-      return reReviewPrompt(
-        templates.reReview,
-        item.pullRequest,
-        prepared.worktree,
+      return reReviewPrompt(templates.reReview, item.pullRequest, {
+        worktree: prepared.worktree,
         base,
-        action.since,
-        prepared.head,
-      );
+        since: action.since,
+        head: prepared.head,
+        history,
+      });
   }
 }
 

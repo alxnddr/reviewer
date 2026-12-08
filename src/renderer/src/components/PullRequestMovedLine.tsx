@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { Check, Copy, Download, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { CommitSha } from "../../../shared/git";
 import type { PullRequest } from "../../../shared/pull-request";
@@ -11,7 +11,7 @@ import { fetchWaitsFor, type PullRequestMoved } from "@/lib/pull-request-moved";
 import { reReviewPrompt } from "@/lib/pull-request-prompt";
 import { shortSha } from "@/lib/refs";
 import { cn } from "@/lib/utils";
-import { refetchKey, usePullRequestStore } from "@/stores/pull-request";
+import { promptHistoryFor, refetchKey, usePullRequestStore } from "@/stores/pull-request";
 import { useReviewStore } from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
 
@@ -31,6 +31,10 @@ import { useSettingsStore } from "@/stores/settings";
 // worktree's path only in its tooltip (`refetchFailureWords`). Every word in the box, in every
 // state, is the normal foreground, and the warning glyph alone carries the colour: a problem drawn
 // in amber beside a remedy in the normal colour read as two messages of different weight.
+//
+// Copy re-review prompt writes the pull request's history first (`promptHistoryFor`) and names it
+// in the prompt; the button spins while it is written. When it cannot be written the prompt is
+// copied all the same, saying there is no history, and one muted line under the words says so.
 
 /** The callout's frame: the held row (`MovedRowHeld`) wears it too, so it is the same height. */
 const CALLOUT_CLASS =
@@ -75,6 +79,10 @@ export function PullRequestMovedLine({
   const refreshPullRequestHeads = useReviewStore((state) => state.refreshPullRequestHeads);
   const template = useSettingsStore((state) => state.resolved.pullRequestReReviewPrompt);
   const { copied, confirm } = useCopyFeedback();
+  // The history is written between the click and the copy (`promptHistoryFor`).
+  const [copying, setCopying] = useState(false);
+  // What the last copy's history came to, said under the words when the file could not be written.
+  const [historyNotice, setHistoryNotice] = useState<string | null>(null);
   const fetching = refetch?.phase === "fetching";
 
   const fetch = (target: PullRequestMoved["fetch"]): void => {
@@ -89,18 +97,21 @@ export function PullRequestMovedLine({
     });
   };
 
-  const copy = (): void => {
-    if (worktree === null) {
+  const copy = async (): Promise<void> => {
+    if (worktree === null || copying) {
       return;
     }
-    const prompt = reReviewPrompt(
-      template,
-      pr,
-      worktree.path,
-      base ?? "",
-      reviewedHead,
-      moved.head,
-    );
+    setCopying(true);
+    const history = await promptHistoryFor(pr);
+    setHistoryNotice(history.notice);
+    setCopying(false);
+    const prompt = reReviewPrompt(template, pr, {
+      worktree: worktree.path,
+      base: base ?? "",
+      since: reviewedHead,
+      head: moved.head,
+      history: history.value,
+    });
     // A refused clipboard costs the check, like every copy in the app (`lib/copy-feedback.ts`).
     navigator.clipboard.writeText(prompt).then(confirm, () => {});
   };
@@ -172,12 +183,31 @@ export function PullRequestMovedLine({
           side="bottom"
           align="start"
         >
-          <Button variant="outline" size="xs" className="ml-auto" onClick={copy}>
-            {copied ? <Check /> : <Copy />}
+          <Button
+            variant="outline"
+            size="xs"
+            className="ml-auto"
+            disabled={copying}
+            onClick={() => void copy()}
+          >
+            {copyGlyph(copying, copied)}
             {copied ? "Copied" : "Copy re-review prompt"}
           </Button>
         </TooltipHint>
       )}
+      {historyNotice !== null && moved.reReview && (
+        <p role="status" className="basis-full text-xs text-text-muted">
+          {historyNotice}
+        </p>
+      )}
     </div>
   );
+}
+
+/** The copy button's glyph: busy while the history is written, a check once copied. */
+function copyGlyph(copying: boolean, copied: boolean): ReactElement {
+  if (copying) {
+    return <LoaderCircle className="animate-spin" />;
+  }
+  return copied ? <Check /> : <Copy />;
 }

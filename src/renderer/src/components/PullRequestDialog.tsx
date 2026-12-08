@@ -77,7 +77,11 @@ import { useSettingsStore } from "@/stores/settings";
 // repository the app already knows (or asks for one, or — as a last resort — clones one),
 // fetches the pull request into it with the reader's own git credentials, gives it a worktree,
 // and copies a prompt that tells the agent where to review and how to hand the findings back.
-// The agent is the reader's to run: Reviewer prepares the checkout and hands over words.
+// The agent is the reader's to run: Reviewer prepares the checkout and hands over words. Those
+// words name the pull request's history, a file main writes once the worktree is made
+// (`stores/pull-request.ts`'s `promptHistoryFor`); when it cannot be written the prompt says there
+// is none and the result says so in one line. Show prompt draws the text that was copied, the
+// history's path in it.
 //
 // **Two ways in, one dialog.** It lives in File and the `?` sheet, and the start screen's queue
 // opens it on a pull request when a row's Review cannot go straight through (no base from
@@ -511,6 +515,13 @@ function PrepareSection(): ReactElement | null {
               </span>
             )}
           </div>
+          {/* The prompt was still built and copied; this says it names no history file
+              (`lib/prompt-history.ts`). */}
+          {prepared.historyNotice !== null && (
+            <p id="pull-request-history-notice" className="text-xs text-text-muted">
+              {prepared.historyNotice}
+            </p>
+          )}
           <button
             type="button"
             aria-expanded={promptShown}

@@ -331,7 +331,10 @@ Other renderer-wide rules:
   `select`, `number`, `font`, `boolean` (`useGh`, on by default, among them), a multi-line `text`
   (the PR prompt template and the re-review one, `pullRequestReReviewPrompt`, which adds `{since}`
   for the commit the last review read; each with its placeholders and the schema's own
-  `maxLength`), a one-line `line` held to a format by its `accept` (the GitHub username), and one
+  `maxLength`; both take `{history}`, the pull request's history file, which every surface that
+  builds such a prompt writes at that moment through `stores/pull-request.ts`'s
+  `promptHistoryFor`, and which becomes a phrase saying there is none when it cannot be written,
+  `lib/prompt-history.ts`), a one-line `line` held to a format by its `accept` (the GitHub username), and one
   row that is not a setting, `ghLocation` ("Where gh is"): main runs that file, so main keeps it
   (`main/github/gh/chosen-gh.ts`, a key of main's own in `settings.json` that `settings:set` does
   not accept), chosen only in main's own open dialog (`github:choose-gh`, which carries no path) or

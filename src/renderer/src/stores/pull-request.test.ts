@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 import type { GitHubInboxResponse, GitHubPullRequestResponse } from "../../../shared/github-ipc";
 import type { PullRequestLocateResponse } from "../../../shared/pull-request-ipc";
+import { HISTORY_NOT_WRITTEN, NO_HISTORY } from "../lib/prompt-history";
 import { readPullRequestInput } from "../lib/pull-request-input";
 import { SHA_A, stubBridge } from "./__fixtures__/bridge";
 import { pullRequestInfo } from "./__fixtures__/github";
 import {
   INBOX_FRESH_MS,
   initialBase,
+  promptHistoryFor,
   refetchKey,
   suggestedBase,
   usePullRequestStore,
@@ -140,6 +142,35 @@ describe("usePullRequestStore", () => {
     expect(usePullRequestStore.getState().prepared).toEqual(prepared);
     // The list re-reads, so the new worktree is a row.
     expect(bridge.listPullRequestWorktrees).toHaveBeenCalled();
+  });
+
+  it("writes the pull request's history once the worktree is made and names it in the prompt", async () => {
+    const bridge = stubBridge({ locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND) });
+    await usePullRequestStore.getState().locate(PR);
+    expect(bridge.writePullRequestHistory).not.toHaveBeenCalled();
+    const prepared = await usePullRequestStore.getState().prepare("read {history}");
+    expect(bridge.writePullRequestHistory).toHaveBeenCalledTimes(1);
+    expect(bridge.writePullRequestHistory).toHaveBeenCalledWith({ pullRequest: PR });
+    expect(prepared).toEqual({
+      result: expect.anything(),
+      prompt: "read /userData/history/acme/widget-42.md",
+      historyNotice: null,
+    });
+  });
+
+  it("still answers the prompt when the history could not be written, saying so", async () => {
+    stubBridge({
+      locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND),
+      writePullRequestHistory: vi.fn().mockResolvedValue({
+        ok: false,
+        failure: { code: "writeFailed" },
+      }),
+    });
+    await usePullRequestStore.getState().locate(PR);
+    const prepared = await usePullRequestStore.getState().prepare("read {history}");
+    expect(prepared?.prompt).toBe(`read ${NO_HISTORY}`);
+    expect(prepared?.historyNotice).toBe(HISTORY_NOT_WRITTEN);
+    expect(usePullRequestStore.getState().busy).toBeNull();
   });
 
   it("refuses to prepare without a valid base", async () => {
@@ -633,5 +664,25 @@ describe("GitHub's account of the pull request", () => {
       }),
     );
     expect(usePullRequestStore.getState().base).toBe("main");
+  });
+});
+
+describe("promptHistoryFor", () => {
+  it("answers the written file's path", async () => {
+    const bridge = stubBridge();
+    expect(await promptHistoryFor(PR)).toEqual({
+      value: "/userData/history/acme/widget-42.md",
+      notice: null,
+    });
+    expect(bridge.writePullRequestHistory).toHaveBeenCalledWith({ pullRequest: PR });
+  });
+
+  it("reads a call that rejected as a history not written, never as a throw", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubBridge({ writePullRequestHistory: vi.fn().mockRejectedValue(new Error("gone")) });
+    expect(await promptHistoryFor(PR)).toEqual({
+      value: NO_HISTORY,
+      notice: HISTORY_NOT_WRITTEN,
+    });
   });
 });

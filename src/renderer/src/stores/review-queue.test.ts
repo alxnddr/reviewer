@@ -155,7 +155,12 @@ describe("the review queue store", () => {
 
   it("keeps what a row's action came to until it is pressed again, and forgets it for a new sign-in", () => {
     const store = createReviewQueueStore(() => AT);
-    const copied = { kind: "prompt", prompt: "review it", onClipboard: true } as const;
+    const copied = {
+      kind: "prompt",
+      prompt: "review it",
+      onClipboard: true,
+      historyNotice: null,
+    } as const;
     store.getState().setOutcome("a", copied);
     store.getState().setOutcome("b", { kind: "failed", failure: { code: "noCheckout" } });
     store.getState().setOutcome("b", null);

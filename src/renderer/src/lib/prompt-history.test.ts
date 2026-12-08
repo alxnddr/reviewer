@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { HISTORY_NOT_WRITTEN, NO_HISTORY, promptHistory } from "./prompt-history";
+
+const PATH = "/Users/me/Library/Application Support/Reviewer/history/acme/widget-42.md";
+
+describe("promptHistory", () => {
+  it("hands over the path and says nothing when the file holds GitHub's conversation", () => {
+    expect(promptHistory({ ok: true, path: PATH, conversation: "read" })).toEqual({
+      value: PATH,
+      notice: null,
+    });
+  });
+
+  it("hands over the path and says nothing when GitHub could not be asked, which the file says", () => {
+    expect(promptHistory({ ok: true, path: PATH, conversation: "unavailable" })).toEqual({
+      value: PATH,
+      notice: null,
+    });
+  });
+
+  it("names no file and says the history could not be written when the disk refused it", () => {
+    expect(promptHistory({ ok: false, failure: { code: "writeFailed" } })).toEqual({
+      value: NO_HISTORY,
+      notice: HISTORY_NOT_WRITTEN,
+    });
+  });
+
+  it("names no file and says the history could not be written when main failed unexpectedly", () => {
+    expect(promptHistory({ ok: false, failure: { code: "unexpected" } })).toEqual({
+      value: NO_HISTORY,
+      notice: HISTORY_NOT_WRITTEN,
+    });
+  });
+
+  it("puts no path in place of a missing file", () => {
+    expect(NO_HISTORY).not.toContain("/");
+  });
+});

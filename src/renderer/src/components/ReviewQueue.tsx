@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Check, ChevronRight, Copy, ExternalLink, LoaderCircle } from "lucide-react";
 import type { GitHubQueue, GitHubQueueFailure } from "../../../shared/github-ipc";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import type { PreparedPullRequest, PullRequestBase } from "../../../shared/pull-request-ipc";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { RecentReviewLines } from "@/components/RecentReviewLines";
 import { START_INSET, StartHeading } from "@/components/StartChrome";
@@ -27,7 +28,12 @@ import {
 } from "@/lib/review-queue";
 import { cn } from "@/lib/utils";
 import type { Loadable } from "@/stores/pull-request-facts";
-import { refetchKey, usePullRequestStore, validBase } from "@/stores/pull-request";
+import {
+  promptHistoryFor,
+  refetchKey,
+  usePullRequestStore,
+  validBase,
+} from "@/stores/pull-request";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
 import { useReviewQueueStore, type RowOutcome } from "@/stores/review-queue";
@@ -48,8 +54,10 @@ import { useSettingsStore } from "@/stores/settings";
 //
 // **Review and Re-review prepare without a dialog** when main knows the repository's checkout: the
 // fetch with no dialog (`stores/pull-request.ts`'s `fetchNewCommits`, the overview's own), then
-// the prompt from the one builder per kind (`queuePrompt`), copied, and said on the row with a way
-// to copy it again. The prompt is copied only while the start screen is still up, the dialog's
+// the pull request's history written (`promptHistoryFor`, the button saying "Preparing…" until it
+// is), then the prompt from the one builder per kind (`queuePrompt`), naming that file, copied,
+// and said on the row with a way to copy it again. A history that could not be written does not
+// stop it: the prompt says there is none, and the row says so after its Copy again. The prompt is copied only while the start screen is still up, the dialog's
 // rule: a fetch that finishes after the reader left must not overwrite what they copied since.
 // When there is no base branch to fetch against, or no checkout known, Review Pull Request… opens
 // on that pull request, because it is the place that asks. Any other failure is one quiet sentence
@@ -206,22 +214,37 @@ function useRowAction(): (row: QueueRow, action: QueueAction) => void {
         case "fetched": {
           // An open review of this pull request now has a newer head to warn about.
           void refreshPullRequestHeads(pr);
-          const prompt = queuePrompt(action, row.item, base, answer.prepared, {
-            review: reviewTemplate,
-            reReview: reReviewTemplate,
-          });
-          settle({ kind: "prompt", prompt, onClipboard: false });
-          if (mounted.current) {
-            navigator.clipboard.writeText(prompt).then(
-              () => settle({ kind: "prompt", prompt, onClipboard: true }),
-              () => {},
-            );
-          }
+          void copyPrompt(row, action, base, answer.prepared, settle);
           break;
         }
       }
     });
   };
+
+  /** The fetched pull request's history written, its prompt built with it, kept on the row and
+   * copied. */
+  async function copyPrompt(
+    row: QueueRow,
+    action: QueueAction,
+    base: PullRequestBase,
+    prepared: PreparedPullRequest,
+    settle: (outcome: RowOutcome | null) => void,
+  ): Promise<void> {
+    settle({ kind: "preparing" });
+    const history = await promptHistoryFor(row.item.pullRequest);
+    const prompt = queuePrompt(action, row.item, base, prepared, history.value, {
+      review: reviewTemplate,
+      reReview: reReviewTemplate,
+    });
+    const historyNotice = history.notice;
+    settle({ kind: "prompt", prompt, onClipboard: false, historyNotice });
+    if (mounted.current) {
+      navigator.clipboard.writeText(prompt).then(
+        () => settle({ kind: "prompt", prompt, onClipboard: true, historyNotice }),
+        () => {},
+      );
+    }
+  }
 }
 
 /** Review Pull Request… on `pr`, the way an inbox row opens it: the address filled in and looked
@@ -252,6 +275,10 @@ function QueueRowView({ row, now, outcome, onAct }: QueueRowViewProps): ReactEle
   const waitsFor = usePullRequestStore((state) =>
     fetchWaitsFor(state.refetch, about, state.busy !== null),
   );
+  // The history is written between the fetch and the prompt; the button stays busy through it,
+  // so a second press cannot start another fetch under a prompt not yet built.
+  const preparing = outcome?.kind === "preparing";
+  const busy = fetching || preparing;
   const action = queueAction(standing);
   const phrase = standingPhrase(standing);
   const hint = openPullRequestHint(pr);
@@ -314,9 +341,9 @@ function QueueRowView({ row, now, outcome, onAct }: QueueRowViewProps): ReactEle
                 // (the moved callout's reason).
                 className={cn(
                   "ml-auto shrink-0",
-                  waitsFor !== null && !fetching && "cursor-default opacity-50",
+                  waitsFor !== null && !busy && "cursor-default opacity-50",
                 )}
-                disabled={fetching}
+                disabled={busy}
                 aria-disabled={waitsFor !== null}
                 onClick={() => {
                   if (waitsFor === null) {
@@ -324,17 +351,28 @@ function QueueRowView({ row, now, outcome, onAct }: QueueRowViewProps): ReactEle
                   }
                 }}
               >
-                {fetching && <LoaderCircle className="animate-spin" />}
-                {fetching ? "Fetching…" : actionLabel(action)}
+                {busy && <LoaderCircle className="animate-spin" />}
+                {busyLabel(fetching, preparing) ?? actionLabel(action)}
               </Button>
             </TooltipHint>
           )}
         </span>
       </div>
-      {outcome !== null && <RowOutcomeLine outcome={outcome} pr={pr} />}
+      {outcome !== null && outcome.kind !== "preparing" && (
+        <RowOutcomeLine outcome={outcome} pr={pr} />
+      )}
       {row.reviews.length > 0 && <QueueReviews reviews={row.reviews} now={now} />}
     </div>
   );
+}
+
+/** What a busy row's button says: the fetch, then the prompt being made. Null when it is not
+ * busy and says its action. */
+function busyLabel(fetching: boolean, preparing: boolean): string | null {
+  if (fetching) {
+    return "Fetching…";
+  }
+  return preparing ? "Preparing…" : null;
 }
 
 type FactProps = {
@@ -360,7 +398,13 @@ function Fact({ children, strong = false, fixed = false }: FactProps): ReactElem
 
 /** What the row's action came to: the prompt on the clipboard (or ready to copy, when the
  * clipboard refused), or why it did not run. */
-function RowOutcomeLine({ outcome, pr }: { outcome: RowOutcome; pr: PullRequest }): ReactElement {
+function RowOutcomeLine({
+  outcome,
+  pr,
+}: {
+  outcome: Exclude<RowOutcome, { kind: "preparing" }>;
+  pr: PullRequest;
+}): ReactElement {
   const { copied, confirm } = useCopyFeedback();
   if (outcome.kind === "failed") {
     const words = refetchFailureWords(outcome.failure, pr);
@@ -395,6 +439,8 @@ function RowOutcomeLine({ outcome, pr }: { outcome: RowOutcome; pr: PullRequest 
         )}
         {outcome.onClipboard ? "Copy again" : "Copy"}
       </button>
+      {/* The prompt went out all the same, saying it names no history (`lib/prompt-history.ts`). */}
+      {outcome.historyNotice !== null && <span>{outcome.historyNotice}</span>}
     </p>
   );
 }

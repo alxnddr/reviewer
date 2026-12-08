@@ -73,7 +73,7 @@ describe("SETTING_ENTRIES", () => {
     }
   });
 
-  it("offers the re-review template with the four placeholders and {since}, named in its sentence", () => {
+  it("offers the re-review template with the five placeholders and {since}, named in its sentence", () => {
     const prompt = SETTING_ENTRIES.find((entry) => entry.key === "pullRequestReReviewPrompt");
     expect(prompt?.kind).toBe("text");
     if (prompt?.kind === "text") {

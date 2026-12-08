@@ -45,10 +45,13 @@ export type QueueEntry = {
   queue: Loadable<GitHubQueue, GitHubQueueFailure>;
 };
 
-/** What a row's Review or Re-review came to: the prompt, on the clipboard or (when the clipboard
- * refused it) ready to copy, or why the fetch did not run. */
+/** What a row's Review or Re-review came to: fetched, with the pull request's history being
+ * written for its prompt (`preparing`); the prompt, on the clipboard or (when the clipboard
+ * refused it) ready to copy, with the sentence to show about its history file, if any
+ * (`lib/prompt-history.ts`); or why the fetch did not run. */
 export type RowOutcome =
-  | { kind: "prompt"; prompt: string; onClipboard: boolean }
+  | { kind: "preparing" }
+  | { kind: "prompt"; prompt: string; onClipboard: boolean; historyNotice: string | null }
   | { kind: "failed"; failure: RefetchFailure };
 
 type ReviewQueueState = {
