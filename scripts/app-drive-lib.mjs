@@ -569,6 +569,98 @@ export function queueAnswer(nodes, issueCount = nodes.length) {
   return graphqlAnswer({ search: { issueCount, nodes } });
 }
 
+// --- a pull request's conversation, for its history ------------------------------------------
+
+/** The stand-in key of the conversation read (`src/main/github/conversation.ts`), which the history
+ * a re-review's agent reads is written from. Keyed by operation alone, as the queue's is: a
+ * scenario asks it for one pull request. */
+export const CONVERSATION_KEY = "POST graphql PullRequestConversation";
+
+/** One comment of a review thread, shaped as `PULL_REQUEST_CONVERSATION` asks for it (built from
+ * GitHub's published schema, as `fixtures.ts`'s `conversationComment` is). `author` is a login, or
+ * null for a deleted account; `bot` marks it a bot's; `mine` is GitHub's `viewerDidAuthor`. `id`
+ * makes its address, the anchor GitHub gives a review comment on the driver's pull request. */
+export function conversationComment({
+  id,
+  body,
+  author = "mira",
+  bot = false,
+  mine = false,
+  at = "2026-12-05T11:00:00Z",
+  commit = null,
+}) {
+  return {
+    url: `https://github.com/${PR.owner}/${PR.repo}/pull/${PR.number}#discussion_r${id}`,
+    body,
+    createdAt: at,
+    viewerDidAuthor: mine,
+    author: author === null ? null : { kind: bot ? "Bot" : "User", login: author },
+    originalCommit: commit === null ? null : { oid: commit },
+  };
+}
+
+/** One review thread holding `comments` (from `conversationComment`). */
+export function conversationThread({
+  comments,
+  path = "src/app.ts",
+  line = 1,
+  originalLine = line,
+  resolved = false,
+  outdated = false,
+}) {
+  return {
+    isResolved: resolved,
+    isOutdated: outdated,
+    path,
+    line,
+    originalLine,
+    comments: { totalCount: comments.length, nodes: comments },
+  };
+}
+
+/** One review, with GitHub's state (`APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED`, or
+ * `PENDING`, which the history leaves out). */
+export function conversationReview({
+  state,
+  body = "",
+  author = "mira",
+  bot = false,
+  mine = false,
+  at = "2026-12-05T16:00:00Z",
+  commit = null,
+}) {
+  return {
+    state,
+    submittedAt: state === "PENDING" ? null : at,
+    body,
+    viewerDidAuthor: mine,
+    author: author === null ? null : { kind: bot ? "Bot" : "User", login: author },
+    commit: commit === null ? null : { oid: commit },
+  };
+}
+
+/** The conversation's answer for a table: the driver's pull request, `head` as GitHub's head, its
+ * `threads` and `reviews` (from the two builders above), every one of them read. */
+export function conversationAnswer({
+  head,
+  threads = [],
+  reviews = [],
+  title = "Pull request",
+  author = "mira",
+}) {
+  return graphqlAnswer({
+    repository: {
+      pullRequest: {
+        title,
+        headRefOid: head,
+        author: author === null ? null : { kind: "User", login: author },
+        reviews: { totalCount: reviews.length, nodes: reviews },
+        reviewThreads: { totalCount: threads.length, nodes: threads },
+      },
+    },
+  });
+}
+
 // --- what gh was asked -----------------------------------------------------------------------
 
 /** A constant's template literal in a source file, by name — the scripts cannot import
