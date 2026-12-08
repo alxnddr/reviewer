@@ -2110,18 +2110,24 @@ function focusedPlace(page) {
       startRow: element instanceof HTMLElement && element.dataset["startRow"] !== undefined,
       inQueue: element.closest('section[aria-labelledby="review-queue-heading"]') !== null,
       inAsk: element.closest('section[aria-labelledby="ask-agent-heading"]') !== null,
-      // Its top in the scroller's content, so a scroll Tab caused does not reorder it.
+      // Its middle in the scroller's content, so a scroll Tab caused does not reorder it, and a
+      // button beside a link on one line (taller, so its top is higher) reads as the same line.
       top:
         scroller === null
           ? null
           : Math.round(
-              element.getBoundingClientRect().top -
+              element.getBoundingClientRect().top +
+                element.getBoundingClientRect().height / 2 -
                 scroller.getBoundingClientRect().top +
                 scroller.scrollTop,
             ),
     };
   });
 }
+
+/** How far up the middle of the next Tab stop may sit and still be on the same line: a button's
+ * middle and a link's beside it differ by a pixel or two of rounding. */
+const LINE_SLACK_PX = 4;
 
 /** The prompt a row copied and what the row said, once it said the prompt is out. */
 async function pressRowAction(run, queue, name) {
@@ -3641,7 +3647,7 @@ export const GITHUB_SCENARIOS = {
           at(linkName) < at("Review") &&
           at("Review") < names.findIndex((name, index) => stops[index]?.inAsk === true) &&
           names.some((name) => name?.startsWith("Mine") === true) &&
-          tops.every((top, index) => index === 0 || top >= (tops[index - 1] ?? 0)),
+          tops.every((top, index) => index === 0 || top >= (tops[index - 1] ?? 0) - LINE_SLACK_PX),
         stops,
       );
 

@@ -1065,9 +1065,17 @@ export async function keepHolding(held, launched) {
   }
 }
 
-/** HTML as Chromium reads it back can carry a `<meta charset>` it added on the way in. */
+/** The `<meta charset>` Chromium puts in front of HTML it reads off the macOS clipboard. */
+const READ_META = /^<meta charset=['"]?utf-8['"]?>/iu;
+
+/** HTML as Chromium reads it back can carry a `<meta charset>` it added on the way in, and more
+ * than one when what it read had been written back by Chromium before. */
 function comparableHtml(html) {
-  return html.replace(/^<meta charset=['"]?utf-8['"]?>/iu, "");
+  let bare = html;
+  while (READ_META.test(bare)) {
+    bare = bare.replace(READ_META, "");
+  }
+  return bare;
 }
 
 /** Put a `restore` hold back, then read the clipboard again and compare every format and every
@@ -1082,28 +1090,37 @@ export async function releaseClipboard(app, held) {
     };
   }
   const before = held.snapshot;
-  await app.evaluate(({ clipboard, nativeImage }, kept) => {
-    const data = {};
-    if (kept.text !== "") {
-      data.text = kept.text;
-    }
-    if (kept.html !== "") {
-      data.html = kept.html;
-    }
-    if (kept.rtf !== "") {
-      data.rtf = kept.rtf;
-    }
-    if (kept.bookmark.url !== "") {
-      data.bookmark = kept.bookmark.title;
-    }
-    if (kept.image !== null) {
-      data.image = nativeImage.createFromDataURL(kept.image);
-    }
-    clipboard.clear();
-    if (Object.keys(data).length > 0) {
-      clipboard.write(data);
-    }
-  }, before);
+  await app.evaluate(
+    ({ clipboard, nativeImage }, kept) => {
+      const data = {};
+      if (kept.text !== "") {
+        data.text = kept.text;
+      }
+      if (kept.html !== "") {
+        data.html = kept.html;
+      }
+      // The read added a `<meta charset>` in front (`READ_META`); written back as read, every
+      // restore would leave one more on the reader's clipboard. It goes, so the next read adds it
+      // again and the clipboard holds what it held.
+      if (kept.htmlAsWritten !== "") {
+        data.html = kept.htmlAsWritten;
+      }
+      if (kept.rtf !== "") {
+        data.rtf = kept.rtf;
+      }
+      if (kept.bookmark.url !== "") {
+        data.bookmark = kept.bookmark.title;
+      }
+      if (kept.image !== null) {
+        data.image = nativeImage.createFromDataURL(kept.image);
+      }
+      clipboard.clear();
+      if (Object.keys(data).length > 0) {
+        clipboard.write(data);
+      }
+    },
+    { ...before, htmlAsWritten: before.html.replace(READ_META, "") },
+  );
   const after = await snapshotClipboard(app);
   const differs = [
     JSON.stringify(after.formats) === JSON.stringify(before.formats) ? null : "formats",
@@ -1118,6 +1135,9 @@ export async function releaseClipboard(app, held) {
     systemClipboardChecked: true,
     restored: differs.length === 0,
     differs,
+    // Whether the HTML read back is the very string read before, its `<meta charset>` included:
+    // a boolean, never the content.
+    htmlExact: after.html === before.html,
     formatsBefore: before.formats,
     formatsAfter: after.formats,
   };
