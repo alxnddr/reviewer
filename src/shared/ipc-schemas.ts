@@ -45,6 +45,7 @@ import {
   PullRequestCancelRequest,
   PullRequestCloneRequest,
   PullRequestHeadRequest,
+  PullRequestHistoryResponse,
   PullRequestLocateResponse,
   PullRequestPrepareRequest,
   PullRequestPrepareResponse,
@@ -134,6 +135,9 @@ export const IPC_SCHEMAS = {
   "pr:cancel": { request: PullRequestCancelRequest, response: NoPayload },
   // A git read like `git:log`, in the same envelope; null is "never fetched", not a failure.
   "pr:head": { request: PullRequestHeadRequest, response: GitResultOf(CommitSha.nullable()) },
+  // Written every time, so the answer is a path or the disk's refusal; a GitHub that could not be
+  // asked is said in the file, and in `conversation`.
+  "pr:history": { request: PullRequestRequest, response: PullRequestHistoryResponse },
   // GitHub's API. Each answers a `GitHubResult` envelope: the parsed value, or a failure code
   // whose sentence the renderer composes (`lib/github-failure-message.ts`).
   "github:inbox": { request: GitHubInboxRequest, response: GitHubInboxResponse },

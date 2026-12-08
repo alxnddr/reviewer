@@ -183,15 +183,24 @@ if (app.requestSingleInstanceLock()) {
     // is not `net.fetch`. Created after `ready`, which `net` requires. A call made as the
     // reader's `gh` sign-in goes by `gh api` instead (`main/github/gh/transport.ts`, reached only
     // as `gh.transport`).
-    registerIpcHandlers(reviewDeps, sessionsRepinned, pullRequestDeps(reviewDeps, ssh.run), {
-      client: createGitHubClient({
-        transport: netTransport((options) => net.request(options)),
-        gh: gh.transport,
-        userAgent: `Reviewer/${app.getVersion()}`,
-      }),
-      gh,
-      chosenGh,
-    });
+    registerIpcHandlers(
+      reviewDeps,
+      sessionsRepinned,
+      pullRequestDeps(reviewDeps, ssh.run),
+      {
+        client: createGitHubClient({
+          transport: netTransport((options) => net.request(options)),
+          gh: gh.transport,
+          userAgent: `Reviewer/${app.getVersion()}`,
+        }),
+        gh,
+        chosenGh,
+      },
+      // A pull request's history for the agent goes beside the progress records and the
+      // worktrees, for their reason: `~/.rvw` is the CLI's, and a file in the worktree would be
+      // the reader's work to the flow (`main/pull-request/history.ts` says both).
+      join(app.getPath("userData"), "history"),
+    );
 
     // A first-instance launch-by-file (`reviewer x.reviewer.json` cold start)
     // arrives on argv; queue it behind any `open-file` paths that landed early.

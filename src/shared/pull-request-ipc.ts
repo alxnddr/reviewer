@@ -250,3 +250,29 @@ export const PullRequestHeadRequest = z.object({
   pullRequest: PullRequest,
 });
 export type PullRequestHeadRequest = z.infer<typeof PullRequestHeadRequest>;
+
+// --- the history an agent reads before a re-review ---------------------------------------------
+
+/** Why no history file was written: the disk refused it (`writeFailed`: the directory could not
+ * be made, the path was not inside it, the write or the rename failed), or a throw main did not
+ * expect. A GitHub that could not be asked is not a failure — the file says so in words and the
+ * answer's `conversation` says it was `unavailable` — and neither is a reviews directory that
+ * could not be read: the file is written either way, so the prompt that names it never points at
+ * nothing. */
+export const PullRequestHistoryFailure = z.discriminatedUnion("code", [
+  z.object({ code: z.literal("writeFailed") }),
+  z.object({ code: z.literal("unexpected") }),
+]);
+export type PullRequestHistoryFailure = z.infer<typeof PullRequestHistoryFailure>;
+
+/** Where the pull request's history was written (`main/pull-request/history.ts`), and whether it
+ * holds GitHub's conversation (`read`) or says GitHub could not be asked (`unavailable`). */
+export const PullRequestHistoryResponse = z.discriminatedUnion("ok", [
+  z.object({
+    ok: z.literal(true),
+    path: RepoPath,
+    conversation: z.enum(["read", "unavailable"]),
+  }),
+  z.object({ ok: z.literal(false), failure: PullRequestHistoryFailure }),
+]);
+export type PullRequestHistoryResponse = z.infer<typeof PullRequestHistoryResponse>;

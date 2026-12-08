@@ -11,6 +11,7 @@ import { registerIpcHandler } from "../ipc-registry";
 import { createSshHostResolver, type SshRun } from "../../shared/node/ssh-host";
 import { listRecentReviews } from "../review/recent";
 import type { ReviewOpenDeps } from "../review/handlers";
+import type { GitHubReads } from "../github/handlers";
 import { createCancellation, type Track } from "./cancellation";
 import { storeCheckouts } from "./checkouts";
 import {
@@ -23,6 +24,7 @@ import {
   removePullRequestWorktree,
   type PullRequestDeps,
 } from "./flow";
+import { createHistoryWriter, type HistoryDeps } from "./history";
 import { createKeyedQueue, type Queue } from "./queue";
 import { listPullRequestWorktrees, repositoryOf, worktreeLocation } from "./worktrees";
 
@@ -90,6 +92,40 @@ export function pullRequestDeps(reviewDeps: ReviewOpenDeps, ssh: SshRun): PullRe
       return root;
     },
   };
+}
+
+/** The history writer's sources, built from the app's own stores: the reviews directory as the
+ * start screen lists it, the progress records, the open reviews, and GitHub's conversation as the
+ * GitHub boundary asks it. `historyDir` is `<userData>/history`, made on first use and resolved,
+ * like the worktrees directory. */
+export function historyDeps(
+  reviewDeps: ReviewOpenDeps,
+  historyDir: string,
+  github: GitHubReads,
+): HistoryDeps {
+  let root: Promise<string> | null = null;
+  return {
+    historyRoot: () => {
+      root ??= mkdir(historyDir, { recursive: true }).then(() => realpath(historyDir));
+      // A failed creation is not cached: the next call tries again rather than failing forever.
+      root.catch(() => {
+        root = null;
+      });
+      return root;
+    },
+    listReviews: () => listRecentReviews(reviewDeps),
+    progress: reviewDeps.progress,
+    openReviews: () => reviewDeps.store.list().sessions,
+    conversation: github.conversation,
+    now: () => new Date(),
+  };
+}
+
+/** `pr:history`: the pull request's history written, and its path answered. Queued per pull
+ * request inside the writer (`history.ts`), so it takes no key of the flow's. */
+export function registerPullRequestHistoryHandler(deps: HistoryDeps): void {
+  const write = createHistoryWriter(deps);
+  registerIpcHandler(IpcChannel.pullRequestHistory, ({ pullRequest }) => write(pullRequest));
 }
 
 /** An unexpected throw — the worktrees directory could not be made, a disk error under

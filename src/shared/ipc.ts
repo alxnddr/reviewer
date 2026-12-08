@@ -59,6 +59,10 @@ export const IpcChannel = {
   // The sha the pull request's ref (`pullRequestRef`) resolves to in a review's repo: the pull request's head as last
   // fetched, which Copy & open on GitHub compares with the reviewed commit.
   pullRequestHead: "pr:head",
+  // The history an agent reads before it reviews a pull request again: main writes it to a file
+  // of its own in userData and answers the path (`main/pull-request/history.ts`). The renderer
+  // names the pull request and never a path.
+  pullRequestHistory: "pr:history",
   // GitHub's API (`main/github/`): the pull requests waiting on the reader's review (always
   // unauthenticated), one pull request's title, state and base, and whether GitHub's own diff of a
   // pull request carries each comment's lines (both with the owner's token when main holds one). Main builds every URL against an allowlist of
@@ -268,6 +272,12 @@ export type ReviewerBridge = {
   cancelPullRequest: (request: IpcRequest<"pr:cancel">) => Promise<IpcResponse<"pr:cancel">>;
   /** The pull request's head as last fetched into a repo (`pullRequestRef`), or null. */
   getPullRequestHead: (request: IpcRequest<"pr:head">) => Promise<IpcResponse<"pr:head">>;
+  /** Writes the pull request's history for an agent — the earlier reviews here, the reader's marks,
+   * what was posted, GitHub's conversation — and answers where. Written on every call, overwriting
+   * the last. */
+  writePullRequestHistory: (
+    request: IpcRequest<"pr:history">,
+  ) => Promise<IpcResponse<"pr:history">>;
   /** The open pull requests on GitHub that request `login`'s review — public repositories only,
    * since the call is unauthenticated. Asked on demand, never on a timer. */
   listReviewRequests: (request: IpcRequest<"github:inbox">) => Promise<IpcResponse<"github:inbox">>;

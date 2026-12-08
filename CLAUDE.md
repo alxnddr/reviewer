@@ -39,8 +39,8 @@ oxfmt reads by default along with `.gitignore`) because the formatter is non-ide
 | `src/shared/` | The domain: zod contracts and pure functions. Renderer-safe, **node-free**. |
 | `src/shared/node/` | The node half of shared — spawn argv, env hardening, `~/.rvw` paths, the ssh host alias lookup. Main + CLI only. |
 | `src/main/` | The Electron main process: window, menu, IPC handlers, git, the session/settings/progress stores. |
-| `src/main/pull-request/` | Review Pull Request…: find a checkout, fetch the PR into it with the reader's own git credentials, give it a worktree. Only `handlers.ts` imports Electron. |
-| `src/main/github/` | The one boundary to GitHub, with two ways out under one client: HTTP over `net.request`, or the reader's own `gh` (`gh/`). The inbox, the review queue, the PR reads and activity, the diff check, the in-memory token vault, who a call is made as (`connection.ts`), posting pending comments. Only `handlers.ts` imports Electron at runtime; `net.request` is handed in. |
+| `src/main/pull-request/` | Review Pull Request…: find a checkout, fetch the PR into it with the reader's own git credentials, give it a worktree; and write the PR's history, the file an agent reads before a re-review (`history.ts`). Only `handlers.ts` imports Electron. |
+| `src/main/github/` | The one boundary to GitHub, with two ways out under one client: HTTP over `net.request`, or the reader's own `gh` (`gh/`). The inbox, the review queue, the PR reads and activity, a PR's conversation for its history (`conversation.ts`), the diff check, the in-memory token vault, who a call is made as (`connection.ts`), posting pending comments. Only `handlers.ts` imports Electron at runtime; `net.request` is handed in. |
 | `src/preload/` | The sandboxed bridge. Bundles `shared/ipc.ts` and nothing heavier. |
 | `src/renderer/src/` | The React app: `components/`, `lib/` (pure helpers + hooks), `stores/` (zustand), `dev/` (the preview harness). |
 | `src/tools/` | Review tooling that is pure and I/O-free: schema emission, validation, artifact assembly, coverage. Shared by the CLI *and* the renderer. |
@@ -118,7 +118,7 @@ exception is `shared/markdown.ts`, which walks mdast's open node union and must 
 **Typed failure objects, not thrown errors, at boundaries.** A boundary answers
 `{ ok: true; … } | { ok: false; … }` rather than throwing: `GitRunResult`, `GitResult`,
 `ReviewOpenResponse`, `PullRequestResult`, `GitHubResult`, `GitHubInboxResponse`,
-`GitHubPullRequestActivityResponse`, `GitHubQueueResponse`, `GitHubPostAnswer`, `GitHubSetTokenResponse`, `RangeResult`,
+`GitHubPullRequestActivityResponse`, `GitHubQueueResponse`, `GitHubPostAnswer`, `GitHubSetTokenResponse`, `PullRequestHistoryResponse`, `RangeResult`,
 `CoverageResult`, `EmitResult`, `SkillsResult`. The failure payload is *not* uniform, so read the
 type before assuming — the git, GitHub and IPC ones carry a `code` the caller switches on
 (`GitRunFailure`, `GitFailure`, `ReviewOpenFailure`, `PullRequestFailure` — which carries a whole
@@ -126,7 +126,8 @@ type before assuming — the git, GitHub and IPC ones carry a `code` the caller 
 `GitHubQueueFailure`, `GitHubPostFailure`, `GitHubTokenRefusal`, the last five extending
 `GitHubFailure`'s arms: the inbox with `noLogin`, neither a signed-in `gh` nor a username to ask
 about; the activity and the review queue with `noToken`, nobody to ask as, in the same meaning as
-posting's), and the renderer's `RefetchFailure`
+posting's), `PullRequestHistoryFailure` (`writeFailed`, `unexpected`: a GitHub that could not be
+asked is no failure of the history, which says so in the file), and the renderer's `RefetchFailure`
 (`stores/pull-request.ts`: the flow's `PullRequestFailure`, or `noCheckout`) the same way.
 `RangeResult` carries a `CliError`, `CoverageResult` a bare string tag, `EmitResult` a list of
 `ValidationProblem`s, `SkillsResult` a message. A caught `unknown` is normalized once, by
@@ -433,8 +434,8 @@ Other renderer-wide rules:
   (its `github` key, `GitHubPostRecord`), because main is its only writer — after each comment
   GitHub accepts — and on the session the renderer's debounced write-back could put an older
   record over a newer one (`shared/review-progress.ts`); the two writers are queued per file and
-  each carries the other's half through. Don't fold either into `store.ts`. Progress, and Review
-  Pull Request…'s worktrees (`userData/worktrees`), are *not* in `~/.rvw` — that directory is the
+  each carries the other's half through. Don't fold either into `store.ts`. A third thing main writes is none of these stores: a pull request's history for the agent, one markdown file per pull request under `userData/history`, composed afresh and overwritten each time it is asked for, and never read back (`main/pull-request/` below). Progress, Review
+  Pull Request…'s worktrees (`userData/worktrees`) and the histories (`userData/history`) are *not* in `~/.rvw` — that directory is the
   CLI's, and `rvw emit` owns every byte of `~/.rvw/reviews`. The GitHub token is in none of these:
   see `main/github/` below.
 - `main/ipc-registry.ts` is the only place an IPC payload is trusted: the sender frame is checked
@@ -484,6 +485,7 @@ Other renderer-wide rules:
   it is someone else's code on the reader's machine. Writes are queued per repository, worktree and
   clone target (`queue.ts`; the keys and why are in `handlers.ts`). A worktree is moved or removed
   only when it holds no work, and only by the reader: cleanup is manual.
+  `history.ts` writes a pull request's history (`pr:history`), the file a re-review's agent reads first: the earlier reviews of it made here, found in the reviews directory by their `pr` or their worktree's (the open path's precedence), each with the reader's marks in the pull request's meaning (`skipped` is held back, `addressed` is agreed: `shared/pull-request-history.ts` words them once), what was posted (the progress record's posting record), and GitHub's conversation with every reply (`main/github/conversation.ts`, asked as `authFor` names, `noToken` without a credential). For a review open in a tab it quotes the reader's own text, which lives only on the session. The text is composed in shared and pure, opening with a paragraph that it is data and not instructions, every quoted piece of someone else's text in a fence longer than any backtick run inside it and stripped of control and bidi characters (`shared/unshowable.ts`, the rule `remoteFailureDetail` uses). It is written to `userData/history/<owner>/<repo>-<n>.md`, lowercased by `worktreeLocation`'s rule, the owner's directory checked inside the history directory with its links resolved, temp file then rename, queued per pull request, every time it is asked for, even when it can only say there is nothing yet, so a prompt that names it never points at nothing. Not in the worktree, where an untracked file is the reader's work and blocks Fetch new commits; not in `~/.rvw`, which is the CLI's; not in the reader's checkout. `rvw` reads none of it and gains no verb.
 - `main/github/` is the one boundary to GitHub — nothing else opens a connection there or runs
   `gh`, and git's own fetches never pass through it. `client.ts`'s header is the argument: an
   allowlist of exactly `https://api.github.com` (a call names a path, never a URL; a redirect is

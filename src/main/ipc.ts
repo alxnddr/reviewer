@@ -10,7 +10,11 @@ import { registerIpcHandler } from "./ipc-registry";
 import { hasOnboarded, markOnboarded } from "./onboarding";
 import { openInEditor } from "./open-in-editor";
 import type { PullRequestDeps } from "./pull-request/flow";
-import { registerPullRequestIpcHandlers } from "./pull-request/handlers";
+import {
+  historyDeps,
+  registerPullRequestHistoryHandler,
+  registerPullRequestIpcHandlers,
+} from "./pull-request/handlers";
 import { registerReviewIpcHandlers, type ReviewOpenDeps } from "./review/handlers";
 import { registerReviewSaveHandlers } from "./review/save";
 import { getUserSettings, setUserSettings } from "./user-settings";
@@ -23,6 +27,8 @@ export function registerIpcHandlers(
   sessionsRepinned: Promise<void>,
   pullRequestDeps: PullRequestDeps,
   github: { client: GitHubClient; gh: Gh; chosenGh: ChosenGhStore },
+  /** Where pull request histories are written: `<userData>/history` (`pull-request/history.ts`). */
+  historyDir: string,
 ): void {
   const { runner: gitRunner, store: sessionStore, progress: progressStore } = reviewDeps;
 
@@ -58,7 +64,7 @@ export function registerIpcHandlers(
   registerReviewIpcHandlers(reviewDeps);
   registerReviewSaveHandlers();
   registerPullRequestIpcHandlers(pullRequestDeps);
-  registerGitHubIpcHandlers({
+  const githubReads = registerGitHubIpcHandlers({
     client: github.client,
     gh: github.gh,
     sessions: () => sessionStore.list().sessions,
@@ -66,6 +72,7 @@ export function registerIpcHandlers(
     settings: () => getUserSettings(),
     chosenGh: github.chosenGh,
   });
+  registerPullRequestHistoryHandler(historyDeps(reviewDeps, historyDir, githubReads));
 
   registerIpcHandler(IpcChannel.sessionsList, async () => {
     await sessionsRepinned;

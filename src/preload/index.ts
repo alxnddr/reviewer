@@ -64,6 +64,7 @@ const bridge: ReviewerBridge = {
   removePullRequestWorktree: (request) => invoke(IpcChannel.pullRequestRemoveWorktree, request),
   cancelPullRequest: (request) => invoke(IpcChannel.pullRequestCancel, request),
   getPullRequestHead: (request) => invoke(IpcChannel.pullRequestHead, request),
+  writePullRequestHistory: (request) => invoke(IpcChannel.pullRequestHistory, request),
   listReviewRequests: (request) => invoke(IpcChannel.githubInbox, request),
   getGitHubPullRequest: (request) => invoke(IpcChannel.githubPullRequest, request),
   compareGitHubCommits: (request) => invoke(IpcChannel.githubCompare, request),

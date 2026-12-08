@@ -110,6 +110,11 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     }),
     cancelPullRequest: vi.fn().mockResolvedValue(undefined),
     getPullRequestHead: vi.fn().mockResolvedValue({ ok: true, value: null }),
+    writePullRequestHistory: vi.fn().mockResolvedValue({
+      ok: true,
+      path: "/userData/history/acme/widget-42.md",
+      conversation: "unavailable",
+    }),
     // GitHub unreachable by default: every store test that does not stub these runs offline,
     // and the app's own answer to that is "not checked", which changes nothing on screen.
     listReviewRequests: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),

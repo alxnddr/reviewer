@@ -17,12 +17,15 @@ import { createPoster } from "./posting";
 import { createPullRequestReader, getComparison, listReviewRequests, wireInfo } from "./rest";
 import { answerActivity, createActivityReader } from "./activity";
 import { answerQueue, createQueueReader } from "./queue";
+import { readConversation } from "./conversation";
+import type { ConversationRead } from "../../shared/pull-request-history";
+import type { PullRequest } from "../../shared/pull-request";
 
 // The GitHub rows of the IPC table. Everything that decides anything is in `client.ts`,
-// `rest.ts`, `diff-check.ts`, `credentials.ts`, `posting.ts`, `activity.ts` and `queue.ts`, which
-// run without Electron; this file only binds them to their channels and to Electron — the
-// registry has already checked the sender and parsed the request, and parses the answer on the
-// way out.
+// `rest.ts`, `diff-check.ts`, `credentials.ts`, `posting.ts`, `activity.ts`, `queue.ts` and
+// `conversation.ts`, which run without Electron; this file only binds them to their channels and
+// to Electron — the registry has already checked the sender and parsed the request, and parses
+// the answer on the way out.
 //
 // **Who each call is made as is `connection.ts`'s to say**, and nothing here reads the vault or
 // gh for itself. The inbox asks as the reader through their `gh` when it is signed in, and is
@@ -35,6 +38,11 @@ import { answerQueue, createQueueReader } from "./queue";
 // a private repository; so does the compare of a reviewed commit with the head now. The review
 // queue is asked only as the reader's `gh`, for the inbox's reason and because it is GraphQL,
 // which answers nobody anonymously.
+//
+// **One read is handed out rather than bound to a channel**: a pull request's conversation, for
+// the history file (`main/pull-request/history.ts`), which `pr:history` writes. It is asked as
+// `authFor` names, like the activity, and the connection stays here: nothing outside this
+// directory decides who a GitHub call is made as.
 
 /** An unexpected throw — a bug, not an answer GitHub gave — as a typed failure, so no rejected
  * promise crosses the bridge. The log line names the channel and the error, and nothing a
@@ -67,7 +75,13 @@ export type GitHubHandlerDeps = {
   chosenGh: ChosenGhStore;
 };
 
-export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
+/** What the GitHub boundary lends the rest of main: reads made under its connection. */
+export type GitHubReads = {
+  /** A pull request's conversation, asked as the owner's credential, or why it was not. */
+  conversation: (pr: PullRequest) => Promise<ConversationRead>;
+};
+
+export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads {
   const { client } = deps;
   // One pull request reader for the dialog's lookup, the diff check and posting, so they share
   // its short memo (`rest.ts`'s `createPullRequestReader` says why) — keyed by who asked.
@@ -216,4 +230,7 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): void {
       answerQueue(request, connection.queueAsk, readQueue),
     ),
   );
+  return {
+    conversation: (pr) => readConversation(client, connection.authFor, pr, Date.now()),
+  };
 }
