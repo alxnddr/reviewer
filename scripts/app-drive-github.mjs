@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -196,6 +197,21 @@ import {
 //   queue-no-history     a file planted where the history's owner directory goes: Review still
 //                        makes the worktree and copies the prompt, which says there is no history
 //                        file and names no path, and the row says the history could not be written.
+//   queue-account-switch the queue as octocat, its #42 pressed to "Prompt copied"; then gh signed in
+//                        as hubot and Settings ▸ GitHub ▸ Check again pressed over the start page:
+//                        hubot's queue drawn with no Refresh, one search for hubot, and no frame
+//                        after the page moved on drawing octocat's rows or its "Prompt copied".
+//                        Then gh signed in as mona and the next search refused (401): main reads
+//                        the sign-in again and tells the window, and mona's queue is drawn with
+//                        no further click, one search for mona. The window's own focus refresh
+//                        is not driven here: main reads gh's sign-in again on a focus only once
+//                        its last read is five minutes old by main's clock, which the driver
+//                        cannot move; that path ends in the same follow-up as these two.
+//   queue-linked-home    the reviews directory reached through a symlink (`RVW_HOME` the link): an
+//                        earlier review of #42 opened from under its row, a file marked read and
+//                        its first finding marked Disagree in the app, the tab closed; the row's
+//                        review shows the ring at 1 read, and the history Re-review writes carries
+//                        the mark.
 //
 // review-pull-request and fetch-new-commits hold their prompts to name the history file too, and
 // every scenario that copies a prompt keeps it, and the history it names, beside its report
@@ -1913,7 +1929,7 @@ const PROMPT_READY = "The prompt is ready. Copy it for your agent.";
 /** `{history}` when the file could not be written, and the row's sentence then. */
 const NO_HISTORY = sourceConstant(
   "src/renderer/src/lib/prompt-history.ts",
-  /export const NO_HISTORY = "([^"]+)";/u,
+  /export const NO_HISTORY =\s+"([^"]+)";/u,
 );
 const HISTORY_NOT_WRITTEN = sourceConstant(
   "src/renderer/src/lib/prompt-history.ts",
@@ -2089,6 +2105,104 @@ function reReviewConversation(head, reviewed) {
       }),
     ],
   });
+}
+
+// --- queue-account-switch and queue-linked-home ------------------------------------------------
+
+/** gh signed in as `login`, its queue `nodes`, and a conversation for any pull request asked. */
+function signedInAsTable(login, queue, flow) {
+  const table = signedInTable({
+    [QUEUE_KEY]: queue,
+    [CONVERSATION_KEY]: [conversationAnswer({ head: flow.prHead, title: QUEUED_TITLE })],
+  });
+  table.auth.hosts["github.com"][0].login = login;
+  return table;
+}
+
+/** One account's queue: #42, asked of them, and a pull request only that account has, approved
+ * at its head (waiting on its author, so #42's is the one Review on the page). */
+function accountQueue(flow, only) {
+  const head = "a".repeat(40);
+  return queueAnswer([
+    queueNode({ number: PR.number, title: QUEUED_TITLE, head: flow.prHead, requested: true }),
+    queueNode({
+      number: only.number,
+      title: only.title,
+      head,
+      requested: false,
+      mine: { state: "APPROVED", commit: head },
+    }),
+  ]);
+}
+
+const OCTOCAT_ONLY = { number: 43, title: "Only in octocat's queue" };
+const HUBOT_ONLY = { number: 44, title: "Only in hubot's queue" };
+const MONA_ONLY = { number: 45, title: "Only in mona's queue" };
+
+/** How many `ReviewQueue` searches the stand-in was asked for `login`'s queue. */
+function queueSearchesFor(standIn, login) {
+  return auditGhCalls(standIn.calls()).filter(
+    (entry) =>
+      entry.kind === "graphql" &&
+      entry.document === "REVIEW_QUEUE" &&
+      JSON.stringify(entry.variables).includes(`review-involves:${login}`),
+  ).length;
+}
+
+/** Start keeping what the queue section draws, every animation frame, in the page. */
+function sampleQueueFrames(page) {
+  return page.evaluate(() => {
+    globalThis.rigFrames = [];
+    const sample = () => {
+      const queue = document.querySelector('section[aria-labelledby="review-queue-heading"]');
+      globalThis.rigFrames.push(queue === null ? null : queue.innerText);
+      if (globalThis.rigFrames.length < 20_000) {
+        requestAnimationFrame(sample);
+      }
+    };
+    requestAnimationFrame(sample);
+  });
+}
+
+/** The frames sampled since `from`, and among them those drawn after the first that no longer
+ * held `gone` and that still hold `gone` or `alsoGone`: what the old account left on screen once
+ * the window had moved on. */
+async function staleFrames(page, from, gone, alsoGone) {
+  const frames = (await page.evaluate(() => globalThis.rigFrames)).slice(from);
+  const moved = frames.findIndex((text) => text === null || !text.includes(gone));
+  const after = moved === -1 ? [] : frames.slice(moved);
+  return {
+    sampled: frames.length,
+    movedAt: moved,
+    stale: after.filter((text) => text !== null && (text.includes(gone) || text.includes(alsoGone)))
+      .length,
+  };
+}
+
+/** The flow queue-linked-home runs on: its reviews directory reached through a link, as a reader
+ * whose `RVW_HOME` (or `~/.rvw`) is a symlink has it. The driver's scratch is resolved, so the link
+ * is the only one on the path. */
+function linkedFlow(fixtures) {
+  const kept = fixtures.shared.get("linked-flow");
+  if (kept !== undefined) {
+    return kept;
+  }
+  const real = join(fixtures.scratch, "queue-flow-linked-real-rvw");
+  mkdirSync(real, { recursive: true });
+  const link = join(fixtures.scratch, "queue-flow-linked-rvw");
+  symlinkSync(real, link);
+  const flow = makePullRequestFlow(fixtures, "queue-flow-linked", link);
+  const artifact = emitReview(
+    fixtures.scratch,
+    link,
+    { path: flow.reader, base: flow.mainSha, head: flow.prHead },
+    EARLIER_REVIEW,
+    ["--pr", `${PR.owner}/${PR.repo}#${PR.number}`],
+  );
+  const newHead = pushTwoCommits(flow);
+  const made = { ...flow, link, real, artifact, newHead };
+  fixtures.shared.set("linked-flow", made);
+  return made;
 }
 
 /** The queue's one row, acme/widget#42 with GitHub's head at `head`. */
@@ -3928,6 +4042,191 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("copied");
       run.saveText("prompt.txt", copied ?? "");
+    },
+  },
+
+  "queue-account-switch": {
+    clipboard: true,
+    standIn: (fixtures) => {
+      const flow = queueFlow(fixtures, "switch");
+      return signedInAsTable(STAND_IN_LOGIN, [accountQueue(flow, OCTOCAT_ONLY)], flow);
+    },
+    userData: (fixtures) => queueFlow(fixtures, "switch").userData,
+    rvwHome: (fixtures) => queueFlow(fixtures, "switch").rvwHome,
+    env: (fixtures) => gitEnvOf(queueFlow(fixtures, "switch")),
+    settings: (standIn) => ({ ghPath: standIn.path }),
+    run: async (run) => {
+      const flow = queueFlow(run.fixtures, "switch");
+      const { page } = run;
+      const queue = queueSection(page);
+      await queue.getByText(OCTOCAT_ONLY.title).waitFor();
+      // The first account's row of #42 carries its own "Prompt copied" before the switch.
+      const { said } = await pressRowAction(run, queue, "Review");
+      run.observe("octocatRowSaid", said);
+      run.check(
+        "before the switch, Review on the first account's row copied its prompt",
+        said?.includes(PROMPT_COPIED) === true,
+        said,
+      );
+      await sampleQueueFrames(page);
+
+      // gh signed in as hubot in a terminal; Settings ▸ GitHub ▸ Check again, the start page behind.
+      run.standIn.setTable(signedInAsTable("hubot", [accountQueue(flow, HUBOT_ONLY)], flow));
+      await clickMenu(run.app, ["Reviewer", "Settings…"]);
+      await page.getByRole("tab", { name: "GitHub" }).click();
+      const framesBefore = await page.evaluate(() => globalThis.rigFrames.length);
+      await page.getByRole("button", { name: "Check again" }).click();
+      const sentence = await until(async () => {
+        const now = await connectionSentenceNow(page);
+        return now?.includes("hubot") === true ? now : null;
+      });
+      run.observe("settingsAfterCheckAgain", sentence);
+      await page.keyboard.press("Escape");
+      const drawn = await until(async () => {
+        const text = await queue.innerText();
+        return text.includes(HUBOT_ONLY.title) ? text : null;
+      }, 20_000);
+      // Settled: a second search that came late would show here.
+      await page.waitForTimeout(QUIET_MS);
+      const hubotText = await queue.innerText();
+      run.observe(
+        "queueAfterCheckAgain",
+        hubotText.split("\n").filter((l) => l.trim() !== ""),
+      );
+      run.check(
+        "after Check again finds gh signed in as another account, that account's queue is drawn with no Refresh",
+        sentence !== null && drawn !== null,
+        { sentence, queue: hubotText },
+      );
+      run.check(
+        "exactly one ReviewQueue search went out for the new account",
+        queueSearchesFor(run.standIn, "hubot") === 1,
+        queueSearchesFor(run.standIn, "hubot"),
+      );
+      const afterCheck = await staleFrames(page, framesBefore, OCTOCAT_ONLY.title, PROMPT_COPIED);
+      run.observe("framesAfterCheckAgain", afterCheck);
+      run.check(
+        "once the window moved on from the first account, no frame drew its rows or its Prompt copied",
+        afterCheck.movedAt !== -1 && afterCheck.stale === 0 && !hubotText.includes(PROMPT_COPIED),
+        afterCheck,
+      );
+      await run.shot("after-check-again");
+
+      // Main's word: gh now signed in as mona, found by main when GitHub refuses the next call
+      // (a 401, as for a token revoked under the old login), and told to the window
+      // (`github:connection-changed`), with no focus and no Settings.
+      const monaTable = signedInAsTable(
+        "mona",
+        [BAD_CREDENTIALS, accountQueue(flow, MONA_ONLY)],
+        flow,
+      );
+      run.standIn.setTable(monaTable);
+      const framesBeforeWord = await page.evaluate(() => globalThis.rigFrames.length);
+      await queue.getByRole("button", { name: "Refresh" }).click();
+      const monaDrawn = await until(async () => {
+        const text = await queue.innerText();
+        return text.includes(MONA_ONLY.title) ? text : null;
+      }, 20_000);
+      await page.waitForTimeout(QUIET_MS);
+      const monaText = await queue.innerText();
+      run.observe(
+        "queueAfterMainsWord",
+        monaText.split("\n").filter((l) => l.trim() !== ""),
+      );
+      run.check(
+        "after main finds gh signed in as another account on a refused call, that account's queue is drawn with no further click",
+        monaDrawn !== null,
+        monaText,
+      );
+      run.check(
+        "exactly one ReviewQueue search went out for that account",
+        queueSearchesFor(run.standIn, "mona") === 1,
+        queueSearchesFor(run.standIn, "mona"),
+      );
+      const afterWord = await staleFrames(page, framesBeforeWord, HUBOT_ONLY.title, PROMPT_COPIED);
+      run.observe("framesAfterMainsWord", afterWord);
+      run.check(
+        "once the window moved on from the second account, no frame drew its rows",
+        afterWord.movedAt !== -1 && afterWord.stale === 0,
+        afterWord,
+      );
+      await run.shot("after-mains-word");
+    },
+  },
+
+  "queue-linked-home": {
+    clipboard: true,
+    setup: (fixtures) => {
+      linkedFlow(fixtures);
+    },
+    standIn: (fixtures) => {
+      const flow = linkedFlow(fixtures);
+      return signedInTable({
+        [QUEUE_KEY]: [queuedPullRequest(flow.newHead, false)],
+        [CONVERSATION_KEY]: [reReviewConversation(flow.newHead, flow.prHead)],
+      });
+    },
+    userData: (fixtures) => linkedFlow(fixtures).userData,
+    // The link, not the directory: what a reader whose reviews home is a symlink has.
+    rvwHome: (fixtures) => linkedFlow(fixtures).link,
+    env: (fixtures) => gitEnvOf(linkedFlow(fixtures)),
+    settings: (standIn) => ({ ghPath: standIn.path }),
+    run: async (run) => {
+      const flow = linkedFlow(run.fixtures);
+      const { page } = run;
+      const queue = queueSection(page);
+      await queue.getByRole("button", { name: "Re-review", exact: true }).waitFor();
+      run.observe("linked", { link: flow.link, real: realpathSync(flow.link) });
+
+      // The earlier review opened from under its row; a file marked read and the first finding
+      // marked Disagree in the app; the tab closed.
+      await queue
+        .getByRole("button", { name: new RegExp(EARLIER_REVIEW.overview.title, "u") })
+        .click();
+      await page.locator('section[aria-label^="Pull request "]').first().waitFor();
+      const entered = await enterDiff(run);
+      run.observe("enteredDiff", entered);
+      const readToggle = page.getByRole("button", { name: /^Mark .+ read$/u }).first();
+      await readToggle.click();
+      const marked = page.getByRole("button", { name: "Mark this comment" });
+      await until(async () => ((await marked.count()) > 0 ? true : null));
+      await marked.first().click();
+      await page
+        .getByRole("menuitemradio", { name: /disagree/iu })
+        .first()
+        .click();
+      await run.shot("marked");
+      // Past the session write-back's debounce, so the marks are on disk before the tab goes.
+      await page.waitForTimeout(QUIET_MS);
+      await clickMenu(run.app, ["File", "Close Tab"]);
+      await page.getByText("No review to read?").first().waitFor();
+
+      const ring = queue.locator(
+        '[title="Where you left off"], [title="You finished this review"]',
+      );
+      const ringText = await until(async () =>
+        (await ring.count()) > 0 ? (await ring.first().innerText()).trim() : null,
+      );
+      run.observe("ringUnderRow", ringText);
+      run.check(
+        "with the reviews directory reached through a link, the review under the row shows the file marked read",
+        ringText !== null && /^1\/\d+$/u.test(ringText),
+        ringText,
+      );
+      await run.shot("ring");
+
+      const { said, copied } = await pressRowAction(run, queue, "Re-review");
+      run.observe("rowSaid", said);
+      const history = readIfThere(flow.history) ?? "";
+      run.check(
+        "the history written for the Re-review carries the Disagree mark made in the app",
+        said?.includes(PROMPT_COPIED) === true &&
+          history.includes("The reader's mark: disagreed.") &&
+          history.includes(EARLIER_REVIEW.comments[0].body),
+        history.split("\n").filter((line) => line.includes("mark")),
+      );
+      run.saveText("prompt.txt", copied ?? "");
+      run.saveText("history.md", history);
     },
   },
 
