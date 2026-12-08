@@ -111,7 +111,8 @@ import {
 // `diff-restore-long`, `post-stopped-last`, `post-stopped-partway`, `post-stopped-submitted`,
 // `post-stopped-already-pending`, `review-pull-request`,
 // `fetch-new-commits`, `pr-activity`, `pr-activity-anonymous`, `pr-activity-withheld`,
-// `focus-refresh`, `sign-in-lost`, `gh-states`, `review-queue`); its header says what each proves and what
+// `focus-refresh`, `sign-in-lost`, `gh-states`, `review-queue`, `queue-review`, `queue-re-review`,
+// `queue-no-checkout`, `queue-no-history`); its header says what each proves and what
 // stands in for GitHub there. The two `diff-restore` ones are there because the short one needs
 // post-through-gh's review.
 //
@@ -1088,6 +1089,11 @@ async function runScenario(name, scenario, fixtures, outDir) {
         }
         await current.page.screenshot({ path: join(outDir, file) });
         report.screenshots.push(file);
+      },
+      /** Keep `text` beside the report as `<scenario>-<label>`: what an agent would be handed (a
+       * copied prompt, a history file), for a person to read as it was. */
+      saveText: (label, text) => {
+        writeFileSync(join(outDir, `${name}-${label}`), text);
       },
       /** What the app last copied: off the clipboard, or from the window when the clipboard is
        * held untouched (`holdClipboard`). */
