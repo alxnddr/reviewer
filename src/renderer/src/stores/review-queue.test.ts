@@ -2,11 +2,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitHubQueue, GitHubQueueResponse } from "../../../shared/github-ipc";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 import { stubBridge } from "./__fixtures__/bridge";
-import { createReviewQueueStore, QUEUE_FRESH_MS } from "./review-queue";
+import {
+  createReviewQueueStore,
+  outcomesFor,
+  queueFor,
+  QUEUE_FRESH_MS,
+  type RowOutcome,
+} from "./review-queue";
 
 // The review queue's store under the facts store's rules: asked when due and on Refresh, one ask
-// at a time, a loaded answer kept through a refresh that fails, and one login's answer never kept
-// for another.
+// at a time, a loaded answer kept through a refresh that fails, one login's queue and row outcomes
+// never drawn for another, and no state in which it stands loading with nothing asked.
 
 const AT = 1_700_000_000_000;
 const QUEUE: GitHubQueue = {
@@ -53,6 +59,7 @@ describe("the review queue store", () => {
     expect(store.getState().entry).toEqual({
       login: "sam",
       queue: { phase: "loaded", value: QUEUE, fetchedAt: AT },
+      outcomes: {},
     });
     clock = AT + QUEUE_FRESH_MS;
     await store.getState().load("sam");
@@ -96,6 +103,7 @@ describe("the review queue store", () => {
     expect(store.getState().entry).toEqual({
       login: "sam",
       queue: { phase: "loaded", value: QUEUE, fetchedAt: AT },
+      outcomes: {},
     });
   });
 
@@ -108,6 +116,7 @@ describe("the review queue store", () => {
     expect(store.getState().entry).toEqual({
       login: "sam",
       queue: { phase: "failed", failure: { code: "noToken" } },
+      outcomes: {},
     });
   });
 
@@ -139,34 +148,71 @@ describe("the review queue store", () => {
     expect(store.getState().entry).toEqual({
       login: "lee",
       queue: { phase: "loaded", value: { items: [], total: 0 }, fetchedAt: AT },
+      outcomes: {},
     });
   });
 
-  it("forgets the queue for a new sign-in, and keeps nothing an ask out at the time brings back", async () => {
-    const out = held<GitHubQueueResponse>();
-    stubBridge({ getGitHubReviewQueue: vi.fn().mockReturnValue(out.promise) });
+  it("asks again for a login whose ask an ask for someone else replaced, never standing on loading", async () => {
+    // sam's ask out, then lee's (gh signed in as lee), then sam again (signed back): every entry
+    // in between is either an ask out or an answer, and the last one asked is drawn.
+    const asks: Array<ReturnType<typeof held<GitHubQueueResponse>>> = [];
+    const bridge = stubBridge({
+      getGitHubReviewQueue: vi.fn(() => {
+        const answer = held<GitHubQueueResponse>();
+        asks.push(answer);
+        return answer.promise;
+      }),
+    });
     const store = createReviewQueueStore(() => AT);
-    const asking = store.getState().load("sam");
-    store.getState().forget();
-    out.settle(LOADED);
-    await asking;
-    expect(store.getState().entry).toBeNull();
+    const asSam = store.getState().load("sam");
+    const asLee = store.getState().load("lee");
+    expect(queueFor(store.getState().entry, "sam")).toBeNull();
+    const asSamAgain = store.getState().load("sam");
+    expect(bridge.getGitHubReviewQueue).toHaveBeenCalledTimes(3);
+    for (const answer of asks) {
+      answer.settle(LOADED);
+    }
+    await Promise.all([asSam, asLee, asSamAgain]);
+    expect(queueFor(store.getState().entry, "sam")?.phase).toBe("loaded");
+    // lee's answer was dropped with its entry, so lee asks afresh rather than reading "loading".
+    void store.getState().load("lee");
+    expect(bridge.getGitHubReviewQueue).toHaveBeenCalledTimes(4);
   });
 
-  it("keeps what a row's action came to until it is pressed again, and forgets it for a new sign-in", () => {
+  it("keeps what a row's action came to until it is pressed again, and draws it only for its login", async () => {
+    const lees = held<GitHubQueueResponse>();
+    stubBridge({
+      getGitHubReviewQueue: vi
+        .fn()
+        .mockResolvedValueOnce(LOADED)
+        .mockResolvedValueOnce(LOADED)
+        .mockReturnValueOnce(lees.promise),
+    });
     const store = createReviewQueueStore(() => AT);
-    const copied = {
+    await store.getState().load("sam");
+    const copied: RowOutcome = {
       kind: "prompt",
       prompt: "review it",
       onClipboard: true,
       historyNotice: null,
-    } as const;
-    store.getState().setOutcome("a", copied);
-    store.getState().setOutcome("b", { kind: "failed", failure: { code: "noCheckout" } });
-    store.getState().setOutcome("b", null);
-    expect(store.getState().outcomes).toEqual({ a: copied });
-    store.getState().forget();
-    expect(store.getState().outcomes).toEqual({});
+    };
+    store.getState().setOutcome("sam", "a", copied);
+    store.getState().setOutcome("sam", "b", { kind: "failed", failure: { code: "noCheckout" } });
+    store.getState().setOutcome("sam", "b", null);
+    expect(outcomesFor(store.getState().entry, "sam")).toEqual({ a: copied });
+    // Kept through a refresh of the same login's queue.
+    await store.getState().refresh("sam");
+    expect(outcomesFor(store.getState().entry, "sam")).toEqual({ a: copied });
+
+    // gh signed in as lee: nothing of sam's is drawn for lee, before lee's answer or after it,
+    // and a press of sam's that settles late writes nothing for lee.
+    expect(outcomesFor(store.getState().entry, "lee")).toEqual({});
+    const asLee = store.getState().load("lee");
+    store.getState().setOutcome("sam", "a", copied);
+    lees.settle(LOADED);
+    await asLee;
+    expect(outcomesFor(store.getState().entry, "lee")).toEqual({});
+    expect(queueFor(store.getState().entry, "sam")).toBeNull();
   });
 
   it("is a no-op with no bridge", async () => {

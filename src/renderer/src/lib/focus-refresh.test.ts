@@ -74,6 +74,7 @@ describe("shouldRefreshQueueOnFocus", () => {
   const QUEUE: QueueEntry = {
     login: "sam",
     queue: { phase: "loaded", value: { items: [], total: 0 }, fetchedAt: AT },
+    outcomes: {},
   };
 
   it("asks again on the start screen once the signed-in reader's queue is old enough", () => {
@@ -98,8 +99,9 @@ describe("shouldRefreshQueueOnFocus", () => {
     const failed: QueueEntry = {
       login: "sam",
       queue: { phase: "failed", failure: { code: "network" } },
+      outcomes: {},
     };
-    const loading: QueueEntry = { login: "sam", queue: { phase: "loading" } };
+    const loading: QueueEntry = { login: "sam", queue: { phase: "loading" }, outcomes: {} };
     expect(shouldRefreshQueueOnFocus(failed, "sam", true, AT + FOCUS_REFRESH_MS)).toBe(false);
     expect(shouldRefreshQueueOnFocus(loading, "sam", true, AT + FOCUS_REFRESH_MS)).toBe(false);
     expect(shouldRefreshQueueOnFocus(null, "sam", true, AT + FOCUS_REFRESH_MS)).toBe(false);

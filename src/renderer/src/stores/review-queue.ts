@@ -23,26 +23,41 @@ import type { RefetchFailure } from "./pull-request";
 //     the rows would otherwise blink out and back on every Refresh, and GitHub's last word is
 //     truer than none. The kept answer keeps its `fetchedAt`, so the next ask is still due.
 //
-// **One login's queue.** The answer is kept with the login it was asked as, and a surface asks
-// and draws only for the login gh is signed in as now: the queue of one account must never be
-// drawn for another. A new sign-in also drops it outright (`lib/github-recheck.ts`), and an
-// answer that lands after the login changed is dropped too. Who is signed in arrives as an
-// argument; this store reads no other.
+// **One login's queue, by construction.** Everything here is kept in one entry with the login it
+// belongs to, and every read names a login (`queueFor`, `outcomesFor`): a surface asks and draws
+// only for the login gh is signed in as now, so the queue of one account is never drawn for
+// another, nor what a row's action came to. An ask for another login replaces the entry, so the
+// old login's rows and outcomes go the moment the new one is asked for; an answer to an ask a
+// newer one replaced is dropped. Who is signed in arrives as an argument; this store reads no
+// other.
 //
-// **What a row's action came to** (`outcomes`) is kept here too, by pull request (`refetchKey`):
-// the prompt it copied, or why the fetch did not run. Here rather than in the component so it
-// outlives the screen (a reader who opens a review and comes back still finds Copy again), and
-// dropped with the queue for a new sign-in.
+// There is deliberately no way to drop the queue or cancel an ask from outside. There was one, a
+// `forget()` the sign-in follow-up called (`lib/github-recheck.ts`), and it cleared the ask out
+// along with the entry. The start screen asks for the new login the moment the new status lands,
+// and whether that ran before or after the follow-up was React's scheduling; when it ran before,
+// `forget` cancelled the new login's own ask, its answer was dropped, and the start screen said
+// "Asking GitHub…" until Refresh, because it asks again only when the login changes. Keying by
+// login already says everything `forget` was for, without a second actor that can race the ask.
+// So an ask is ended only by its own answer or by an ask for someone else, and "loading" always
+// means an ask is out.
+//
+// **What a row's action came to** (`outcomes`) is kept in the entry too, by pull request
+// (`refetchKey`): the prompt it copied, or why the fetch did not run. Here rather than in the
+// component so it outlives the screen (a reader who opens a review and comes back still finds Copy
+// again). A press names the login it was made as, and its outcome is written only while the entry
+// is still that login's: a fetch for one account that finishes after gh signed in as another must
+// not draw "Prompt copied" on the new account's row of the same pull request.
 
 /** How old an answer may be before entering the start screen asks again: one minute, which is
  * main's own memo too, so an earlier ask would be answered from it anyway. Switching between a
  * review tab and a start tab is not asking for news; Refresh always asks. */
 export const QUEUE_FRESH_MS = 60_000;
 
-/** The queue as it stands for `login`. */
+/** The queue as it stands for `login`, and what its rows' actions came to, by `refetchKey`. */
 export type QueueEntry = {
   login: string;
   queue: Loadable<GitHubQueue, GitHubQueueFailure>;
+  outcomes: Readonly<Record<string, RowOutcome>>;
 };
 
 /** What a row's Review or Re-review came to: fetched, with the pull request's history being
@@ -55,36 +70,49 @@ export type RowOutcome =
   | { kind: "failed"; failure: RefetchFailure };
 
 type ReviewQueueState = {
-  /** The last queue asked for, and whose it is; null when none was asked or it was dropped. */
+  /** The last queue asked for, and whose it is; null before the first ask. */
   entry: QueueEntry | null;
-  /** What each row's last action came to, by `refetchKey`. */
-  outcomes: Readonly<Record<string, RowOutcome>>;
-  /** Keep what the row for `key` came to, or forget it (null): a new press starts clean. */
-  setOutcome: (key: string, outcome: RowOutcome | null) => void;
+  /** Keep what `login`'s row for `key` came to, or forget it (null): a new press starts clean.
+   * Nothing is written once the entry is someone else's. */
+  setOutcome: (login: string, key: string, outcome: RowOutcome | null) => void;
   /** Ask for `login`'s queue unless an answer for them is under `QUEUE_FRESH_MS` old. */
   load: (login: string) => Promise<void>;
   /** Ask GitHub for `login`'s queue now, past main's memo. */
   refresh: (login: string) => Promise<void>;
-  /** Forget the queue: gh is signed in as someone new. */
-  forget: () => void;
 };
 
 export type ReviewQueueStore = UseBoundStore<StoreApi<ReviewQueueState>>;
 
-/** The queue for `login` in `entry`, or null when it is someone else's or there is none. Logins
- * compare without case, as GitHub's do. */
+/** `entry` when it is `login`'s, else null. Logins compare without case, as GitHub's do. */
+function entryOf(entry: QueueEntry | null, login: string): QueueEntry | null {
+  return entry !== null && entry.login.toLowerCase() === login.toLowerCase() ? entry : null;
+}
+
+/** The queue for `login` in `entry`, or null when it is someone else's or there is none. */
 export function queueFor(
   entry: QueueEntry | null,
   login: string,
 ): Loadable<GitHubQueue, GitHubQueueFailure> | null {
-  return entry !== null && entry.login.toLowerCase() === login.toLowerCase() ? entry.queue : null;
+  return entryOf(entry, login)?.queue ?? null;
+}
+
+const NO_OUTCOMES: Readonly<Record<string, RowOutcome>> = {};
+
+/** What `login`'s rows' actions came to, by `refetchKey`: nothing when the entry is someone
+ * else's. */
+export function outcomesFor(
+  entry: QueueEntry | null,
+  login: string,
+): Readonly<Record<string, RowOutcome>> {
+  return entryOf(entry, login)?.outcomes ?? NO_OUTCOMES;
 }
 
 /** A store; `now` is the clock `fetchedAt` is read from, injected so a test can pin it. */
 export function createReviewQueueStore(now: () => number = Date.now): ReviewQueueStore {
   return create<ReviewQueueState>((set, get) => {
-    /** The ask out now: whose queue, and its number. An answer to any other ask is dropped, so
-     * one that lands after the login changed or the queue was dropped writes nothing. */
+    /** The ask out now: whose queue, and its number. Set only by `ask` and cleared only by the
+     * answer to that ask; an ask for someone else replaces it, and the answer to the replaced one
+     * writes nothing. */
     let asking: { login: string; ticket: number } | null = null;
     let tickets = 0;
 
@@ -96,9 +124,10 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
       }
       const ticket = ++tickets;
       asking = { login: folded, ticket };
-      const before = queueFor(get().entry, login);
+      const kept = entryOf(get().entry, login);
+      const before = kept?.queue ?? null;
       if (before?.phase !== "loaded") {
-        set({ entry: { login, queue: { phase: "loading" } } });
+        set({ entry: { login, queue: { phase: "loading" }, outcomes: kept?.outcomes ?? {} } });
       }
       let response: GitHubQueueResponse;
       try {
@@ -113,22 +142,34 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
         return;
       }
       asking = null;
+      // The entry is this login's: it was written so when the ask went out, and only an ask for
+      // someone else, which would have taken the ticket, replaces it.
+      const outcomes = outcomesFor(get().entry, login);
       if (response.ok) {
         set({
-          entry: { login, queue: { phase: "loaded", value: response.value, fetchedAt: now() } },
+          entry: {
+            login,
+            queue: { phase: "loaded", value: response.value, fetchedAt: now() },
+            outcomes,
+          },
         });
       } else if (before?.phase !== "loaded") {
-        set({ entry: { login, queue: { phase: "failed", failure: response.failure } } });
+        set({ entry: { login, queue: { phase: "failed", failure: response.failure }, outcomes } });
       }
     };
 
     return {
       entry: null,
-      outcomes: {},
-      setOutcome: (key, outcome) =>
+      setOutcome: (login, key, outcome) =>
         set((state) => {
-          const { [key]: _dropped, ...rest } = state.outcomes;
-          return { outcomes: outcome === null ? rest : { ...rest, [key]: outcome } };
+          const entry = entryOf(state.entry, login);
+          if (entry === null) {
+            return state;
+          }
+          const { [key]: _dropped, ...rest } = entry.outcomes;
+          return {
+            entry: { ...entry, outcomes: outcome === null ? rest : { ...rest, [key]: outcome } },
+          };
         }),
       load: async (login) => {
         const queue = queueFor(get().entry, login);
@@ -138,10 +179,6 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
         await ask(login, false);
       },
       refresh: (login) => ask(login, true),
-      forget: () => {
-        asking = null;
-        set({ entry: null, outcomes: {} });
-      },
     };
   });
 }

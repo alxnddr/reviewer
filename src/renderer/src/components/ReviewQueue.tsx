@@ -36,7 +36,7 @@ import {
 } from "@/stores/pull-request";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
-import { useReviewQueueStore, type RowOutcome } from "@/stores/review-queue";
+import { outcomesFor, useReviewQueueStore, type RowOutcome } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
 
 // The reader's review queue, first in the start screen's scroller while their `gh` is signed in:
@@ -87,8 +87,8 @@ export function ReviewQueue({ login, queue, rows, now }: ReviewQueueProps): Reac
   const refreshQueue = useReviewQueueStore((state) => state.refresh);
   const refreshRecents = useRecentReviewsStore((state) => state.refresh);
   const [refreshing, setRefreshing] = useState(false);
-  const outcomes = useReviewQueueStore((state) => state.outcomes);
-  const act = useRowAction();
+  const outcomes = useReviewQueueStore((state) => outcomesFor(state.entry, login));
+  const act = useRowAction(login);
 
   const refresh = (): void => {
     setRefreshing(true);
@@ -173,8 +173,9 @@ function QueueBody({
 }
 
 /** A row's one action, run: fetch with no dialog, then the prompt, copied. Answers the function a
- * row calls; what each run came to is kept in the store under the row's key. */
-function useRowAction(): (row: QueueRow, action: QueueAction) => void {
+ * row calls; what each run came to is kept in the store under `login`'s row's key, and dropped
+ * there if gh is signed in as someone else by the time it settles. */
+function useRowAction(login: string): (row: QueueRow, action: QueueAction) => void {
   const setOutcome = useReviewQueueStore((state) => state.setOutcome);
   const fetchNewCommits = usePullRequestStore((state) => state.fetchNewCommits);
   const refreshPullRequestHeads = useReviewStore((state) => state.refreshPullRequestHeads);
@@ -192,7 +193,7 @@ function useRowAction(): (row: QueueRow, action: QueueAction) => void {
   return (row, action) => {
     const pr = row.item.pullRequest;
     const key = refetchKey(pr);
-    const settle = (outcome: RowOutcome | null): void => setOutcome(key, outcome);
+    const settle = (outcome: RowOutcome | null): void => setOutcome(login, key, outcome);
     const base = validBase(row.item.base ?? "");
     if (base === null) {
       openInDialog(pr);

@@ -13,7 +13,7 @@ import { useGitHubStore } from "@/stores/github";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
-import { useReviewQueueStore } from "@/stores/review-queue";
+import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
 
 // What the window is when it holds no review: after the first-run guide, after the last tab is
 // closed, and whenever the reader focuses a start tab from the strip.
@@ -98,15 +98,24 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   useEffect(() => {
     void refreshRecents();
   }, [refreshRecents]);
-  // The queue, for the login gh is signed in as, when the screen is entered and again when that
-  // login changes; the store asks only when its answer is over a minute old. Not behind the
-  // guide, which owns the surface, and not before the store has booted.
+  // The queue, for the login gh is signed in as, when the screen is entered, again when that
+  // login changes, and again whenever the store holds nothing at all for it (`unasked`): the
+  // store asks only when its answer is over a minute old, or not loaded and no ask is out. Not
+  // behind the guide, which owns the surface, and not before the store has booted.
+  //
+  // `unasked` is what keeps this screen from standing on "Asking GitHub…" with nothing asked.
+  // The store makes "loading" mean an ask is out; the one other state with no answer coming is
+  // no entry for this login, which an ask for another login leaves behind, and this effect asks
+  // again the moment it appears rather than waiting for the login to change.
   const drawn = booted && !guideOpen;
+  const unasked = useReviewQueueStore(
+    (state) => login !== null && queueFor(state.entry, login) === null,
+  );
   useEffect(() => {
     if (drawn && login !== null) {
       void loadQueue(login);
     }
-  }, [drawn, login, loadQueue]);
+  }, [drawn, login, unasked, loadQueue]);
 
   if (guideOpen) {
     return (

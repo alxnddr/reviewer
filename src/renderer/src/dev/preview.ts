@@ -1261,8 +1261,7 @@ function seedQueueScene(queue: QueueEntry["queue"] | null): void {
   });
   seedRecents(fixtureQueueRecents(), 14);
   useReviewQueueStore.setState({
-    entry: queue === null ? null : { login: QUEUE_LOGIN, queue },
-    outcomes: {},
+    entry: queue === null ? null : { login: QUEUE_LOGIN, queue, outcomes: {} },
   });
 }
 
@@ -2046,14 +2045,14 @@ export function applyPreviewState(): void {
       seedQueueScene(loadedQueue());
       const key = refetchKey(QUEUE_PRS.asked);
       if (state === "start-queue-copied" || state === "start-queue-no-history") {
-        useReviewQueueStore.getState().setOutcome(key, {
+        useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, key, {
           kind: "prompt",
           prompt: "…",
           onClipboard: true,
           historyNotice: state === "start-queue-no-history" ? HISTORY_NOT_WRITTEN : null,
         });
       } else if (state === "start-queue-row-failed") {
-        useReviewQueueStore.getState().setOutcome(refetchKey(QUEUE_PRS.moved), {
+        useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, refetchKey(QUEUE_PRS.moved), {
           kind: "failed",
           failure: {
             code: "flow",
