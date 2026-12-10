@@ -51,9 +51,10 @@ import {
 //                        picks "Claude Code, in the background": the field holds its line, and
 //                        nothing is saved or asked. Its keyboard: Esc puts back what is saved
 //                        (nothing yet), a chip inserts its value at the caret, blur shows no
-//                        dialog. What your shell gets opens the script main would run, each
-//                        placeholder a quoted `REVIEWER_*` reference, and names those variables.
-//                        ⏎ asks main. Main's dialog answered Cancel:
+//                        dialog. The preview draws the program and one box per argument, the
+//                        values inside, with no What your shell gets. A line with && is refused
+//                        as typed, with its sentence and no preview, and ⏎ shows no dialog.
+//                        ⏎ on the recorder's line asks main. Main's dialog answered Cancel:
 //                        its detail begins with the typed line byte for byte, the row says it was
 //                        not saved, and `settings.json` holds no `agentCommand`. Answered Use This
 //                        Command: the row says saved and that the shell finds the program, and the
@@ -63,9 +64,10 @@ import {
 //                        shows no dialog.
 //   command-run          A queued acme/widget#42 whose title and base branch hold shell
 //                        metacharacters (the base a branch GitHub's side really has), and the line
-//                        `review-recorder {worktree} {prompt_file} {title} {base} {label}` saved.
-//                        The app is started with a sentinel variable. Review: the recorder's argv
-//                        is the values byte for byte, its working directory the worktree, its
+//                        `review-recorder {worktree} {prompt_file} {title} {base} {label}
+//                        "PR: {title}" --base={base} ''` saved. The app is started with a
+//                        sentinel variable. Review: the recorder's argv is the values byte for
+//                        byte, each in its own argument, the last one empty, its working directory the worktree, its
 //                        `REVIEWER_*` the values, the sentinel absent and PATH the login shell's;
 //                        `prompt.md` holds the prompt; the press wrote nothing to the clipboard;
 //                        no marker file the metacharacters would make exists; the row says the
@@ -73,7 +75,9 @@ import {
 //                        pushed and the reader's GitHub review at the old head: Re-review runs it
 //                        again with `REVIEWER_KIND` re-review and `REVIEWER_SINCE` the old head.
 //   command-fail         A program that writes to stderr and exits 3: the row gives the code and
-//                        the program's lines. A program that does not exist: Settings says so at
+//                        the program's lines. An alias the scratch startup files define: Settings
+//                        says the shell knows it only as an alias, which Review can't run, and
+//                        the queue's heading warns too. A program that does not exist: Settings says so at
 //                        save, as a warning; the queue's heading says so too, and its Review's
 //                        tooltip; and the row says the shell could not find it. Then two refusals
 //                        staged honestly, each falling back to the copy: the line removed through
@@ -111,6 +115,14 @@ const COMMAND_LABEL = sourceConstant(
   /export const COMMAND_LABEL = "([^"]+)";/u,
 );
 
+/** The alias the fixture's startup files define, and what the row says of it after a save
+ * (`lib/agent-command-words.ts`'s `checkLine`). */
+const RIG_ALIAS = sourceConstant(
+  "src/main/agent-command/fixture.ts",
+  /export const RIG_ALIAS = "([^"]+)";/u,
+);
+const ALIAS_SENTENCE = `Your shell knows ${RIG_ALIAS} only as an alias, and Reviewer starts programs and functions, not aliases, so Review's run would fail. Use the command the alias stands for, or put it in a script.`;
+
 /** What the fixture's `review-fails` writes to stderr before it exits 3. */
 const FAILS_LINES = ["warming up", "herdr: no server", "is herdr running?"];
 
@@ -140,7 +152,7 @@ async function installRig(fixtures, appHome, key) {
     );
   }
   const rig = createCommandRig();
-  for (const name of [".zshenv", ".zprofile", ".zshrc", ".bash_profile"]) {
+  for (const name of [".zshenv", ".zprofile", ".zshrc", ".bash_profile", ".profile"]) {
     copyFileSync(join(rig.home, name), join(appHome, name));
   }
   const sleeps = join(rig.bin, "review-sleeps");
@@ -314,15 +326,19 @@ function commandScenario(key, { line, base, title, clipboard = true, run }) {
 // --- the scenarios -----------------------------------------------------------------------------
 
 const RECORDER_LINE = "review-recorder {worktree} {prompt_file} {title}";
-/** What the login shell is handed for `RECORDER_LINE`: each placeholder a quoted reference to
- * its variable, nothing else of the line changed (`shared/agent-command.ts`'s rule). */
-const RECORDER_SCRIPT =
-  'review-recorder "$REVIEWER_WORKTREE" "$REVIEWER_PROMPT_FILE" "$REVIEWER_TITLE"';
+/** A line the reading refuses for its `&&`, and the sentence the row says for it
+ * (`lib/agent-command-words.ts`'s `specialSentence`). */
+const AND_LINE = "review-recorder {worktree} && review-recorder {title}";
+const AND_SENTENCE =
+  "&& runs a second command, and Reviewer runs one program. Put both commands in a script and name the script here.";
 /** The Examples menu's second item and the line it fills the field with
  * (`components/settings/AgentCommandRow.tsx`'s `EXAMPLES`). */
 const EXAMPLE_NAME = "Claude Code, in the background";
 const EXAMPLE_LINE = 'claude --bg --name {label} "Read {prompt_file} and do what it says."';
-const RUN_LINE = "review-recorder {worktree} {prompt_file} {title} {base} {label}";
+/** The values alone, a value inside quoted text, a value after `--base=` and an empty argument:
+ * each is one argument, its bytes exactly the line's with the values put in. */
+const RUN_LINE =
+  "review-recorder {worktree} {prompt_file} {title} {base} {label} \"PR: {title}\" --base={base} ''";
 
 export const COMMAND_SCENARIOS = {
   "command-confirm": commandScenario("command-confirm", {
@@ -416,29 +432,50 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("preview");
 
-      // What your shell gets: the script main would run for the typed line.
-      await page.getByRole("button", { name: "What your shell gets", exact: true }).click();
-      const script = await until(async () => {
-        const text = await page.getByRole("dialog").locator("pre").first().textContent();
-        return text === null || text === "" ? null : text;
+      // The preview is the argument list main will pass: the program, then one box per argument,
+      // each value boxed inside it. There is no script to show, so no fold offers one.
+      const boxes = await until(async () => {
+        const drawn = await page.evaluate(() => ({
+          program: document.querySelector("[data-command-program]")?.textContent ?? null,
+          arguments: [...document.querySelectorAll("[data-command-argument]")].map(
+            (box) => box.textContent,
+          ),
+        }));
+        return drawn.program === null ? null : drawn;
       });
-      const shellRow = await rowText(page);
-      run.observe("whatYourShellGets", { script, row: shellRow });
+      const folds = await page
+        .getByRole("button", { name: "What your shell gets", exact: true })
+        .count();
+      run.observe("previewBoxes", { ...boxes, folds });
       run.check(
-        "What your shell gets shows the typed line with each placeholder a quoted REVIEWER_* reference",
-        script === RECORDER_SCRIPT,
-        script,
+        "the preview draws review-recorder and then three boxes: the worktree, the prompt file and the title, and no What your shell gets",
+        boxes?.program === "review-recorder" &&
+          boxes.arguments.length === 3 &&
+          boxes.arguments[0].endsWith(`${PR.repo}-${PR.number}`) &&
+          boxes.arguments[1].endsWith("prompt.md") &&
+          boxes.arguments[2] === QUEUED_TITLE &&
+          folds === 0,
+        { boxes, folds },
       );
+      await run.shot("boxes");
+
+      // A line with && is refused as it is typed, with what to do instead; ⏎ asks main nothing.
+      await field.fill(AND_LINE);
+      const refused = await rowSays(page, AND_SENTENCE);
+      await field.press("Enter");
+      await page.waitForTimeout(1000);
+      const andDialogs = await dialogsShown(run.app);
+      run.observe("andRefused", { row: refused, dialogs: andDialogs.length });
       run.check(
-        "and names the three variables the line uses",
-        shellRow?.includes(
-          "so a script can also read them by name: REVIEWER_WORKTREE, REVIEWER_PROMPT_FILE, REVIEWER_TITLE.",
-        ) === true,
-        shellRow,
+        "a line with && says && runs a second command and to use a script, draws no preview, and ⏎ shows no dialog",
+        refused !== null &&
+          !refused.includes("this runs:") &&
+          andDialogs.length === 0 &&
+          !Object.hasOwn(settingsFile(run), "agentCommand"),
+        { row: refused ?? (await rowText(page)), dialogs: andDialogs.length },
       );
-      await run.shot("shell-gets");
-      // Folded again, so the shots below show the row as a reader leaves it.
-      await page.getByRole("button", { name: "What your shell gets", exact: true }).click();
+      await run.shot("and-refused");
+      await field.fill(RECORDER_LINE);
 
       // ⏎, and main's dialog answered Cancel.
       await field.press("Enter");
@@ -576,10 +613,13 @@ export const COMMAND_SCENARIOS = {
         HOSTILE_TITLE,
         HOSTILE_BASE,
         `${PR.repo}-${PR.number}`,
+        `PR: ${HOSTILE_TITLE}`,
+        `--base=${HOSTILE_BASE}`,
+        "",
       ];
       run.observe("argv", recording?.argv ?? null);
       run.check(
-        "its argv is the worktree, the prompt file, the title, the base and the label, byte for byte",
+        "its argv is the worktree, the prompt file, the title, the base, the label, PR: and the title, --base= and the base, and an empty argument, byte for byte",
         JSON.stringify(recording?.argv) === JSON.stringify(expectedArgv),
         { argv: recording?.argv ?? null, expected: expectedArgv },
       );
@@ -709,6 +749,36 @@ export const COMMAND_SCENARIOS = {
         failed,
       );
       await run.shot("exit-3");
+
+      // An alias, which the rig's startup files define: the check tells it from a program, and
+      // Settings and the queue's heading warn that a run cannot start it.
+      const aliased = await saveThroughSettings(
+        run,
+        `${RIG_ALIAS} {worktree} {prompt_file}`,
+        ALIAS_SENTENCE,
+      );
+      run.observe("settingsSaidAlias", aliased);
+      run.check(
+        `Settings says the shell knows ${RIG_ALIAS} only as an alias, which Review can't run`,
+        aliased !== null,
+        aliased ?? (await rowText(page)),
+      );
+      await run.shot("settings-alias");
+      await closeSettings(page);
+      const aliasHeading = await until(async () => {
+        const text = await queue.innerText();
+        return text.includes(
+          `Review and Re-review run ${RIG_ALIAS}, but your shell knows it only as an alias, which Review can't run.`,
+        )
+          ? text
+          : null;
+      });
+      run.check(
+        "the queue's heading warns of the alias too",
+        aliasHeading !== null,
+        (aliasHeading ?? (await queue.innerText())).split("\n").slice(0, 4),
+      );
+      await run.shot("queue-alias");
 
       const notFound = await saveThroughSettings(
         run,
