@@ -316,7 +316,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "pullRequests",
     label: "Prompt for your agent",
     description:
-      "Review Pull Request… and Review on the start page fill this in once the worktree is ready, then copy it for you to paste into your agent, or hand it to your command below if you set one. {pr} is the pull request's URL, {worktree} the folder, {base} the base branch, {head} the commit, {history} a file Reviewer writes just then with your earlier reviews of the pull request and its conversation on GitHub. Both paths have a space in them, so quote {worktree} and {history} in shell commands.",
+      "Review Pull Request… and Review on the start page fill this in once the worktree is ready, then copy it for you to paste into your agent, or hand it to your command below if you set one. {pr} is the pull request's URL, {worktree} the folder, {base} the base branch, {head} the commit, {history} a file Reviewer writes just then with your earlier reviews of the pull request and its conversation on GitHub. Both paths have a space in them, so quote {worktree} and {history} in shell commands this prompt asks your agent to run. The command below quotes its values itself.",
     placeholders: PROMPT_PLACEHOLDERS,
     maxLength: PROMPT_TEMPLATE_MAX,
   },
