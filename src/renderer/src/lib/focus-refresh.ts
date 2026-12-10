@@ -19,8 +19,10 @@ import type { GitHubReader } from "./github-connection";
 //     clock: it is one pair of commits, and without it the callout says only that the head moved.
 //   - **Only once the oldest loaded part is `FOCUS_REFRESH_MS` old.** The checks and reviews move
 //     faster than the title, so an activity answer older than the pull request's own — a refresh
-//     of it that failed while the other landed — makes the pair due on its own clock. Never on a
-//     timer: a window nobody is looking at asks nothing.
+//     of it that failed while the other landed — makes the pair due on its own clock. The window
+//     never asks on a timer: a window nobody is looking at asks nothing. The one ask made while
+//     nobody looks is main's queue check (`main/queue-watch/`), off until the reader turns it on,
+//     and made only as their gh.
 //
 // The start screen's review queue (`stores/review-queue.ts`) is asked again on the same focus,
 // under the same clock, by `shouldRefreshQueueOnFocus`: only while the start screen is what the

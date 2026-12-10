@@ -66,6 +66,19 @@ describe("the review queue store", () => {
     expect(bridge.getGitHubReviewQueue).toHaveBeenCalledTimes(2);
   });
 
+  it("asks again, from main's memo, an answer older than main's background check, however young", async () => {
+    const bridge = stubBridge({ getGitHubReviewQueue: vi.fn().mockResolvedValue(LOADED) });
+    let clock = AT;
+    const store = createReviewQueueStore(() => clock);
+    await store.getState().load("sam");
+    clock = AT + 10_000;
+    await store.getState().load("sam", AT);
+    expect(bridge.getGitHubReviewQueue).toHaveBeenCalledTimes(1);
+    await store.getState().load("sam", AT + 5_000);
+    expect(bridge.getGitHubReviewQueue).toHaveBeenCalledTimes(2);
+    expect(bridge.getGitHubReviewQueue).toHaveBeenLastCalledWith({});
+  });
+
   it("asks past main's memo on Refresh, however fresh the answer", async () => {
     const bridge = stubBridge({ getGitHubReviewQueue: vi.fn().mockResolvedValue(LOADED) });
     const store = createReviewQueueStore(() => AT);

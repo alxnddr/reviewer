@@ -15,10 +15,15 @@ import type { RefetchFailure } from "./pull-request";
 //
 // **The facts store's rules** (`stores/pull-request-facts.ts`), for one answer instead of many:
 //
-//   - **Asked by the surface that draws it**, never on a timer: when the start screen is entered
-//     and the answer is older than `QUEUE_FRESH_MS` (`load`), on its Refresh (`refresh`, which
-//     asks past main's minute-long memo), and when the window comes back to the front once the
-//     answer is `FOCUS_REFRESH_MS` old (`lib/focus-refresh.ts` decides, `App.tsx` asks).
+//   - **Asked by the surface that draws it**, and the window asks on no timer of its own: when
+//     the start screen is entered and the answer is older than `QUEUE_FRESH_MS` (`load`), on its
+//     Refresh (`refresh`, which asks past main's minute-long memo), when the window comes back to
+//     the front once the answer is `FOCUS_REFRESH_MS` old (`lib/focus-refresh.ts` decides,
+//     `App.tsx` asks), and when main's background check says the queue changed
+//     (`queue-watch:changed`, `App.tsx`), with the check's time, so an answer older than the
+//     check is asked again however young it is. That ask is answered from main's memo, which the
+//     check has just filled: main's check (`main/queue-watch/`) is the one timed ask, off until
+//     the reader chooses an interval.
 //   - **One ask at a time.** An ask while one is out for the same login asks nothing more.
 //   - **A loaded answer stays on screen** while it is asked again, and through an ask that fails:
 //     the rows would otherwise blink out and back on every Refresh, and GitHub's last word is
@@ -86,8 +91,10 @@ type ReviewQueueState = {
   /** Keep what `login`'s row for `key` came to, or forget it (null): a new press starts clean.
    * Nothing is written once the entry is someone else's. */
   setOutcome: (login: string, key: string, outcome: RowOutcome | null) => void;
-  /** Ask for `login`'s queue unless an answer for them is under `QUEUE_FRESH_MS` old. */
-  load: (login: string) => Promise<void>;
+  /** Ask for `login`'s queue unless an answer for them is under `QUEUE_FRESH_MS` old and, when
+   * `since` is given, arrived after it: main's background check had an answer then, and the one
+   * held here may not have what it found. */
+  load: (login: string, since?: number) => Promise<void>;
   /** Ask GitHub for `login`'s queue now, past main's memo. */
   refresh: (login: string) => Promise<void>;
 };
@@ -182,9 +189,13 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
             entry: { ...entry, outcomes: outcome === null ? rest : { ...rest, [key]: outcome } },
           };
         }),
-      load: async (login) => {
+      load: async (login, since) => {
         const queue = queueFor(get().entry, login);
-        if (queue?.phase === "loaded" && now() - queue.fetchedAt < QUEUE_FRESH_MS) {
+        if (
+          queue?.phase === "loaded" &&
+          now() - queue.fetchedAt < QUEUE_FRESH_MS &&
+          (since === undefined || queue.fetchedAt >= since)
+        ) {
           return;
         }
         await ask(login, false);
