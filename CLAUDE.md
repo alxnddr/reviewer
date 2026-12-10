@@ -593,7 +593,7 @@ nothing else leaves the process. Use `process.exitCode`, never `process.exit()` 
 a pipe is async and `exit()` discards what is still buffered, which is how `rvw diff` once silently
 truncated. `LocalContext` carries the whole process surface a verb reads (cwd, env, platform, home,
 stdin) so no test has to `chdir` or redefine `process.platform`.
-Never touch `process.stdin`, not even for `isTTY`: node then wraps a pipe on fd 0 in a stream, which makes the pipe non-blocking, and the draft's synchronous read failed `EAGAIN` at random whenever it caught up with a writer still writing, which is how `rvw emit` dropped large drafts piped by `cat`; `cli/context.ts`'s `readWholeStdin` asks `isatty(0)` instead, and waits through an `EAGAIN` from a pipe that arrives non-blocking rather than failing on it.
+The draft on fd 0 is read by `cli/context.ts`'s `readWholeStdin`, a loop that waits through `EAGAIN`, never by one `readFileSync(0)`. fd 0 is non-blocking in every ordinary run of `rvw`: the bundle imports `node:process` as an ES module (for `vfile`, as found), node's wrapper for that import reads the `process.stdin` getter while the bundle loads, and the stream it builds sets O_NONBLOCK on a pipe. That is the bundler's and node's doing, so no edit to `cli/` prevents it. A read that catches up with a writer still writing then throws `EAGAIN`, which means "not yet"; one `readFileSync(0)` failed on it, which is how `rvw emit` dropped large drafts piped by `cat`. The paused-writer test in `cli/exit-gate.test.ts` fails without the loop.
 
 The shebang must stay `#!/usr/bin/env node`: `bun build` treats a `bun` shebang as a bun-only
 artifact and emits a bundle that throws inside Stricli under any other runtime — and `rvw` runs

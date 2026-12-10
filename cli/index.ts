@@ -57,8 +57,9 @@ writeAgentHeader(context, inputs);
 // that then authors anchors against it. Setting the code and letting the event loop drain
 // exits with the same status once the writes have actually landed; nothing here holds the loop
 // open afterwards (every child process the CLI runs goes through `spawnSync`, and the draft on
-// stdin is read with synchronous `readSync`s on fd 0, never through `process.stdin` — see
-// `readWholeStdin` in context.ts), so the process still ends immediately.
+// stdin is read with synchronous `readSync`s on fd 0, not through the `process.stdin` stream,
+// which node builds while the bundle loads and nothing starts; see `readWholeStdin` in
+// context.ts), so the process still ends immediately.
 run(app, inputs, context)
   .then(() => {
     process.exitCode = lostOutput ?? normalizeExitCode(context.process.exitCode);

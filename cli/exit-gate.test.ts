@@ -453,10 +453,12 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
   });
 
   it("reads a 2 MB draft to its end from a writer that pauses mid-draft — exit 0, every comment", async () => {
-    // The pause is where the child has read all there is and the writer is still there. `rvw`
-    // used to read fd 0's `isTTY` first, which made node put the pipe into non-blocking mode, so
-    // the read that caught up with the writer threw `EAGAIN` and the run ended "cannot read draft
-    // from stdin" (exit 2) — at random for any large draft, and every time with this pause.
+    // The pause is where the child has read all there is and the writer is still there. fd 0 is
+    // non-blocking in every run of the bundle (node builds `process.stdin` while the bundle loads;
+    // `readWholeStdin` in context.ts says why), so that read throws `EAGAIN`. This test is what
+    // holds the loop that waits it out: replace the loop with one `readFileSync(0)`, or let
+    // `EAGAIN` fail the read, and the run ends "cannot read draft from stdin: EAGAIN" (exit 2)
+    // every time with this pause, as `rvw emit` did at random for any large draft from `cat`.
     const out = "paused.reviewer.json";
     const draftBytes = 2_000_000;
     const pauseMs = 500;

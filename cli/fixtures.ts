@@ -224,8 +224,9 @@ export function rvw(
 /** `rvw` as `rvw()` runs it, but with stdin written by a writer slower than the reader: the first
  * half of `stdin`, then — once the child has taken that half in (the write's callback, which waits
  * for the pipe to accept it) — a pause of `pauseMs`, then the rest and the end. During the pause
- * the child has read everything there is and the writer is still there, which is the moment a
- * read of fd 0 must wait through rather than fail: `spawnSync`'s `input` hands the whole draft
+ * the child has read everything there is and the writer is still there. fd 0 is non-blocking in
+ * every run of the bundle (`readWholeStdin` in context.ts says why), so that read throws `EAGAIN`,
+ * which `rvw` must wait through rather than fail on. `spawnSync`'s `input` hands the whole draft
  * over at once and an agent's shell need not. */
 export async function rvwWithPausedStdin(
   cli: InstalledCli,

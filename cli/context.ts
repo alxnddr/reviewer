@@ -1,6 +1,5 @@
 import { readSync } from "node:fs";
 import { homedir } from "node:os";
-import { isatty } from "node:tty";
 import type { StricliProcess } from "@stricli/core";
 import { errnoCode, errorMessage } from "../src/shared/errors";
 
@@ -70,7 +69,7 @@ export function buildContext(nodeProcess: NodeJS.Process): LocalContext {
     env: nodeProcess.env,
     platform: nodeProcess.platform,
     home: homedir(),
-    readStdin: () => readWholeStdin(PROCESS_FD0),
+    readStdin: () => readWholeStdin(processFd0(nodeProcess)),
   };
 }
 
@@ -100,26 +99,32 @@ const STDIN_RETRY_MS = 10;
  * can never complete, so `rvw` would hang forever with nothing on either stream — the one failure
  * an agent cannot act on.
  *
- * Then a loop where `readFileSync(0)` used to be, because a pipe may be non-blocking, and then a
- * read that catches up with a writer still writing throws `EAGAIN`, which means "nothing yet",
- * not "failed". `readFileSync` gives up on the first one, so `rvw emit` failed "cannot read draft
- * from stdin: EAGAIN" at random for a draft larger than the pipe, and most of the time for one of
- * megabytes, through a plain `cat draft | rvw emit`. Here `EAGAIN` pauses and asks again, and any
- * other error fails as it always did. The pause is `Atomics.wait` on a buffer nobody notifies: a
- * sleep that keeps the read synchronous. Rejected: asking again at once (a core spinning for as
- * long as the writer is slow), `spawnSync` of `sleep` (a program run for a timer, and a spawn
- * shape `no-github-credentials.test.ts` would rightly refuse), reading `process.stdin` as a
- * stream (an asynchronous command body, and the cause below), and turning O_NONBLOCK off (node has
- * no `fcntl`, and reopening `/dev/stdin` on macOS shares the flag).
+ * Then a loop, never one `readFileSync(0)`, because fd 0 is non-blocking in every ordinary run of
+ * `rvw`, and a read of a non-blocking pipe that catches up with a writer still writing throws
+ * `EAGAIN`, which means "nothing yet", not "failed". `readFileSync` gives up on the first one, so
+ * `rvw emit` failed "cannot read draft from stdin: EAGAIN" at random for a draft larger than the
+ * pipe, and most of the time for one of megabytes, through a plain `cat draft | rvw emit`. Here
+ * `EAGAIN` pauses and asks again, and any other error fails as it always did. The loop is the
+ * whole fix, so it must stay: without it the paused-writer test in `exit-gate.test.ts` fails with
+ * exactly that `EAGAIN`.
  *
- * `rvw` itself never makes fd 0 non-blocking: `process.stdin` is never touched, not even for its
- * `isTTY`, because node wraps a pipe on fd 0 in a stream the first time it is, and that sets
- * O_NONBLOCK on the pipe. That alone caused the `EAGAIN`s above: a script that read `isTTY` before
- * `readFileSync(0)` failed nearly every time on 2 MB from `cat`, and never without it. The
- * terminal question is `tty.isatty(0)`, which asks the descriptor and wraps nothing. The loop is
- * still needed for a pipe that arrives non-blocking: the flag lives on the open pipe, which a
- * parent and its child share, so a parent that touched its own `process.stdin` and then ran `rvw`
- * with stdio inherited hands it a fd 0 that is already non-blocking. */
+ * Why fd 0 is non-blocking: node builds `process.stdin` the first time its getter is read, and
+ * for a pipe that is a stream which sets O_NONBLOCK on the pipe. The bundle reads the getter while
+ * it loads, before any line of `cli/` runs. `dist/rvw.js` imports `node:process` as an ES module
+ * (the instance found is `vfile`'s `lib/minproc.js`), and node's ES module wrapper for a builtin
+ * copies every export of it, `stdin` included. That is the bundler's and node's doing, so no edit
+ * under `cli/` can prevent it, and any dependency could add another such import. Two beliefs were
+ * tested and found false: that reading `process.stdin.isTTY` here was the cause (the getter has
+ * already been read by then, and asking `tty.isatty(0)` instead changed nothing), and that a node
+ * parent which touched its own `process.stdin` hands its child a non-blocking fd 0 (node's spawn
+ * gives the child a blocking one).
+ *
+ * The pause is `Atomics.wait` on a buffer nobody notifies: a sleep that keeps the read
+ * synchronous. Rejected: asking again at once (a core spinning for as long as the writer is
+ * slow), `spawnSync` of `sleep` (a program run for a timer, and a spawn shape
+ * `no-github-credentials.test.ts` would rightly refuse), reading `process.stdin` as a stream (an
+ * asynchronous command body), and turning O_NONBLOCK off (node has no `fcntl`, and reopening
+ * `/dev/stdin` on macOS shares the flag). */
 export function readWholeStdin(fd0: Fd0): StdinRead {
   if (fd0.isTerminal()) {
     return { ok: false, reason: "tty" };
@@ -155,15 +160,20 @@ function readOnce(fd0: Fd0, buffer: Uint8Array): number | string {
   }
 }
 
-/** The process's own fd 0 — see `readWholeStdin` for why none of it goes through
- * `process.stdin`. */
-const PROCESS_FD0: Fd0 = {
-  isTerminal: () => isatty(0),
-  read: (buffer) => readSync(0, buffer),
-  pause: () => {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, STDIN_RETRY_MS);
-  },
-};
+/** The process's own fd 0. The terminal question is `process.stdin.isTTY`, read off the process
+ * `buildContext` was given so a test can declare a terminal without touching the real one. It
+ * builds nothing: the bundle read the getter while it loaded (see `readWholeStdin`), and the getter
+ * hands back the stream it built then. The bytes come from `readSync` on fd 0, never from that
+ * stream. */
+function processFd0(nodeProcess: NodeJS.Process): Fd0 {
+  return {
+    isTerminal: () => nodeProcess.stdin.isTTY === true,
+    read: (buffer) => readSync(0, buffer),
+    pause: () => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, STDIN_RETRY_MS);
+    },
+  };
+}
 
 // The CLI's entire public contract is these three codes: 0 ready, 1 ran and found problems,
 // 2 the shell itself could not run. Commands declare their outcome by

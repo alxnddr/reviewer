@@ -62,24 +62,25 @@ describe("buildContext", () => {
     expect(context.process.exitCode).toBe(null);
   });
 
-  it("threads every field off the process it is given, and never touches its stdin", () => {
-    // A stub process, so a field filled from the ambient process while the others come from the
-    // argument would show. Its `stdin` throws when read: node puts a pipe on fd 0 into
-    // non-blocking mode the moment `process.stdin` is touched — even for `isTTY` — and a
-    // synchronous read of a non-blocking pipe fails `EAGAIN` whenever it catches up with its
-    // writer. Building the context, and reading the draft, go nowhere near it.
+  it("asks the process it is given whether fd 0 is a terminal, and threads every field off it", () => {
+    // The real adapter's terminal decision, made on a stub process that declares a terminal
+    // without redefining `isTTY` on the process this worker shares. A terminal answer stops
+    // before any read of fd 0, so this test never reads the worker's own stdin. The loop that
+    // reads a pipe is proven below on an injected fd 0, and for real in `exit-gate.test.ts`,
+    // where a draft is piped into a spawned bundle.
     const stub = {
       stdout: process.stdout,
       stderr: process.stderr,
       cwd: () => "/work/repo",
       env: { RVW_HOME: "/elsewhere/rvw" },
       platform: "linux",
-      get stdin(): never {
-        throw new Error("process.stdin must not be touched");
-      },
+      stdin: { isTTY: true },
     };
     const context = buildContext(stub as unknown as NodeJS.Process);
 
+    expect(context.readStdin()).toEqual({ ok: false, reason: "tty" });
+    // A stub rather than the real process for the rest too, so a field filled from the ambient
+    // process while the others come from the argument would show.
     expect(context.cwd).toBe("/work/repo");
     expect(context.env).toEqual({ RVW_HOME: "/elsewhere/rvw" });
     expect(context.platform).toBe("linux");
@@ -138,8 +139,8 @@ describe("reading the whole of fd 0", () => {
   });
 
   it("waits through EAGAIN — fd 0 has nothing yet — and reads on to the end", () => {
-    // A pipe that arrives non-blocking (a parent touched its own stdin and handed it down)
-    // answers EAGAIN whenever the reader is ahead of the writer. That is "not yet", not a
+    // fd 0 is non-blocking in every ordinary run of the bundle (`readWholeStdin` says why), so
+    // a pipe answers EAGAIN whenever the reader is ahead of the writer. That is "not yet", not a
     // failure: the loop pauses and asks again, as often as it takes.
     const { fd0, calls } = scripted([
       errno("EAGAIN"),
