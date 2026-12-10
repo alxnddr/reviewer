@@ -1,0 +1,122 @@
+import { app, BrowserWindow, Notification, powerMonitor } from "electron";
+import type { ExposingSwitch } from "../../shared/github-posting";
+import { IpcChannel, IpcEvent, type IpcEventName } from "../../shared/ipc";
+import type { RecentReview } from "../../shared/review-ipc";
+import type { QueueReads } from "../github/queue";
+import { registerIpcHandler } from "../ipc-registry";
+import { requestMenuCommand } from "../menu";
+import { createTeller, type TellSurface } from "./tell";
+import { createQueueWatch, type QueueWatch } from "./watch";
+
+// The background check bound to Electron: the notification and the Dock (`tell.ts`'s surface),
+// `setTimeout` for its one pending wake, `powerMonitor` for sleep and the screen lock, and its two
+// rows of the IPC table. Everything that decides anything is in `watch.ts` and `tell.ts`, which run
+// without Electron; this file is only the binding, so it has no test of its own, and the driver is
+// what sees it run.
+//
+// **Electron is reached through its module object at call time** (`new Notification`, `app.dock`),
+// never a method bound to a local at load, so a driven run can replace `Notification.prototype.show`
+// and the Dock's two calls with recorders, as it replaces `shell.openExternal`.
+
+/** The one notification's id: macOS replaces a delivered notification with the same id, so the
+ * reader never finds a column of them in Notification Center. */
+const NOTIFICATION_ID = "review-requests";
+
+function sendToWindows(event: IpcEventName): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.webContents.send(event);
+  }
+}
+
+/** `tell.ts`'s surface over Electron. */
+function electronTellSurface(): TellSurface {
+  /** The notification shown last, kept until it is clicked, closed or replaced, because Electron
+   * takes a delivered notification out of Notification Center when its object is collected. */
+  let kept: Notification | null = null;
+  const release = (notification: Notification): void => {
+    if (kept === notification) {
+      kept = null;
+    }
+  };
+  return {
+    focused: () => BrowserWindow.getFocusedWindow() !== null,
+    show: (text, on) => {
+      const notification = new Notification({
+        id: NOTIFICATION_ID,
+        title: text.title,
+        body: text.body,
+        silent: true,
+      });
+      notification.on("show", () => on.shown());
+      notification.on("failed", () => {
+        release(notification);
+        on.failed();
+      });
+      notification.on("click", () => {
+        release(notification);
+        on.clicked();
+      });
+      notification.on("close", () => release(notification));
+      kept = notification;
+      notification.show();
+    },
+    removeShown: () => {
+      kept = null;
+      if (process.platform === "darwin") {
+        Notification.remove(NOTIFICATION_ID);
+      }
+    },
+    setBadge: (badge) => {
+      app.dock?.setBadge(badge);
+    },
+    bounce: () => {
+      app.dock?.bounce("informational");
+    },
+    // The window first, so a minimized or hidden one comes back rather than a second one being
+    // made; then the event, through the menu's path, which makes a window when none is open and
+    // waits for its page.
+    bringForward: () => {
+      const existing = BrowserWindow.getAllWindows()[0];
+      if (existing !== undefined) {
+        if (existing.isMinimized()) {
+          existing.restore();
+        }
+        existing.show();
+        existing.focus();
+      }
+      requestMenuCommand(IpcEvent.queueWatchShow);
+    },
+  };
+}
+
+export type QueueWatchBinding = {
+  queue: QueueReads;
+  /** The reviews made here, or null when the directory could not be listed. */
+  recents: () => Promise<readonly RecentReview[] | null>;
+  exposedBy: () => readonly ExposingSwitch[];
+};
+
+/** Makes the check, binds it to Electron and its rows, and answers it for `settings:set` to
+ * configure. After `ready`, which `powerMonitor` and `Notification` need. */
+export function registerQueueWatch(binding: QueueWatchBinding): QueueWatch {
+  const changed = (): void => sendToWindows(IpcEvent.queueWatchChanged);
+  const watch = createQueueWatch({
+    queue: binding.queue,
+    recents: binding.recents,
+    teller: createTeller(electronTellSurface(), changed),
+    changed,
+    exposed: () => binding.exposedBy().length > 0,
+    now: Date.now,
+    schedule: (run, ms) => {
+      const timer = setTimeout(run, ms);
+      return () => clearTimeout(timer);
+    },
+  });
+  powerMonitor.on("suspend", () => watch.asleep("suspend"));
+  powerMonitor.on("resume", () => watch.awake("suspend"));
+  powerMonitor.on("lock-screen", () => watch.asleep("lock"));
+  powerMonitor.on("unlock-screen", () => watch.awake("lock"));
+  registerIpcHandler(IpcChannel.queueWatchStatus, () => watch.status());
+  registerIpcHandler(IpcChannel.queueWatchSeen, () => watch.seen());
+  return watch;
+}

@@ -3,6 +3,7 @@ import type { AgentCommandStatus } from "../../../../shared/agent-command-ipc";
 import { MULTI_STATUS_PATCH } from "../../../../shared/diff/fixtures";
 import type { BranchList, LogEntry } from "../../../../shared/git";
 import type { ReviewerBridge } from "../../../../shared/ipc";
+import type { QueueWatchStatus } from "../../../../shared/queue-watch-ipc";
 import { NO_PROGRESS } from "../../../../shared/review-progress";
 import type { Session } from "../../../../shared/session";
 
@@ -55,6 +56,16 @@ export const NO_COMMAND: AgentCommandStatus = {
   check: { kind: "notChecked" },
   shell: { name: "zsh", family: "zsh" },
   off: null,
+};
+
+/** The background check as a fresh install has it: off, nothing tried, on this unsigned build. */
+export const QUEUE_WATCH_OFF: QueueWatchStatus = {
+  every: "off",
+  paused: null,
+  delivery: { kind: "untried" },
+  developerSigned: false,
+  lastCheck: null,
+  unseen: [],
 };
 
 /** A whole bridge, with `overrides` winning over the canned answers. */
@@ -168,6 +179,8 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     runAgentCommand: vi.fn().mockResolvedValue({ ok: false, code: "noCommand" }),
     listAgentCommandRuns: vi.fn().mockResolvedValue([]),
     stopAgentCommand: vi.fn().mockResolvedValue({ ok: false, code: "notRunning" }),
+    getQueueWatchStatus: vi.fn().mockResolvedValue(QUEUE_WATCH_OFF),
+    markQueueWatchSeen: vi.fn().mockResolvedValue(QUEUE_WATCH_OFF),
     listSessions: vi.fn().mockResolvedValue({ sessions: [], activeSessionId: null }),
     createSession: vi.fn().mockImplementation((request: { source: Session["source"] }) =>
       Promise.resolve({
@@ -207,6 +220,8 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     onSessionsChanged: vi.fn().mockReturnValue(() => {}),
     onGitHubConnectionChanged: vi.fn().mockReturnValue(() => {}),
     onAgentCommandRunsChanged: vi.fn().mockReturnValue(() => {}),
+    onQueueWatchChanged: vi.fn().mockReturnValue(() => {}),
+    onQueueWatchShow: vi.fn().mockReturnValue(() => {}),
     onNewTabCommand: vi.fn().mockReturnValue(() => {}),
     onCloseTabCommand: vi.fn().mockReturnValue(() => {}),
     onCycleTabCommand: vi.fn().mockReturnValue(() => {}),

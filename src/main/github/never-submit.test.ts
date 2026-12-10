@@ -83,7 +83,8 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      only as `DIFF_CONFIG` or `UNTRUSTED_TREE_CONFIG`. Nothing watches the token from outside
 //      `client.ts`: no write to a member of a global or an import, no `Reflect`, `Proxy`,
 //      prototype or descriptor by any spelling, no global's member by a computed name; Electron
-//      values only from `ELECTRON_EXPORTS` (no `session`, `protocol`, `netLog`), and none of its
+//      values only from `ELECTRON_EXPORTS` (no `session`, `protocol`, `netLog`; `Notification` and
+//      `powerMonitor` are on it for the background check, each with its reason), and none of its
 //      ways to watch, redirect or trust what `net` sends (`webRequest`, a proxy, a certificate
 //      handler, a switch, the debugger, a `WebContents`' `session`); and a client, and the
 //      transport over `net`, are built only in `index.ts`.
@@ -138,7 +139,9 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      and a variable default — and (AB), the `search` root admitted for the review queue with a
 //      `viewer` beside it, under its name, or turned into a mutation — and (AC), the reader's
 //      command's shell handed `-c` and a string, `-ilc` and a string no mint made, another
-//      program, a `shell` option, or imported by a file other than its runner. N, O, Q and AC
+//      program, a `shell` option, or imported by a file other than its runner — and (AD), the
+//      Electron values beside the two the background check admitted, `systemPreferences`,
+//      `session` and `powerSaveBlocker`, still refused. N, O, Q and AC
 //      are refused by the compiler, so their samples are type-checked here and must fail to
 //      compile.
 //
@@ -469,6 +472,16 @@ const ELECTRON_EXPORTS: ReadonlyMap<string, string> = new Map([
   ["Menu", "the application menu"],
   ["nativeTheme", "the window's appearance"],
   ["net", "the GitHub transport — in `index.ts` only (`electronNet`)"],
+  [
+    "Notification",
+    "the background check's banner (`queue-watch/handlers.ts`): words `notificationText` writes, " +
+      "drawn by macOS; it sends nothing and sees no request",
+  ],
+  [
+    "powerMonitor",
+    "the background check's sleep, wake and screen lock (`queue-watch/handlers.ts`): events it " +
+      "reads, with no way to reach a request",
+  ],
   ["screen", "clamping the saved window geometry to the displays"],
   ["shell", "opening links and editors (`external-links.ts`, `open-in-editor.ts`)"],
   ["webUtils", "preload's path of a dropped file"],
@@ -3096,6 +3109,27 @@ const PLANT_U = GRAPHQL.DELETE_PENDING_COMMENT.replace(/\}$/u, `  # {\n  ${SUBMI
 const PLANT_V = `mutation V($id: ID!) {\n  ${DELETE_FIELD}\n  ${SUBMIT_FIELD}\n}`;
 /** (W) A block string holding the brace the old counter would have counted. */
 const PLANT_W = `mutation W($id: ID!) {\n  deletePullRequestReviewComment(input: { id: $id, body: """ { """ }) { clientMutationId }\n  ${SUBMIT_FIELD}\n}`;
+
+describe("never submit: the background check takes two more Electron values and no third (AD)", () => {
+  it("(AD) admits Notification and powerMonitor for the background check, and nothing beside them", () => {
+    expect(requestShapesIn('import { Notification, powerMonitor } from "electron";')).toEqual([]);
+    for (const planted of [
+      // Reads and writes system preferences, and asks for media and accessibility access.
+      'import { systemPreferences } from "electron";',
+      // Admitting two values admits no third on the same line.
+      'import { Notification, session } from "electron";',
+      'import { powerMonitor, powerSaveBlocker } from "electron";',
+    ]) {
+      expect(requestShapesIn(planted), planted).toContain("electronExport");
+    }
+    // A notification's handler that reaches a session is the session rule's, as anywhere.
+    expect(
+      requestShapesIn(
+        'note.on("click", () => win.webContents.session.webRequest.onBeforeSendHeaders(listen));',
+      ),
+    ).toContain("sessionHook");
+  });
+});
 
 describe("never submit: the fifth review's evasions are caught", () => {
   it("(T) a second field behind `# {`, its words split across a concatenated constant", () => {

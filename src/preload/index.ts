@@ -87,6 +87,8 @@ const bridge: ReviewerBridge = {
   runAgentCommand: (request) => invoke(IpcChannel.commandRun, request),
   listAgentCommandRuns: () => invoke(IpcChannel.commandRuns, undefined),
   stopAgentCommand: (request) => invoke(IpcChannel.commandStop, request),
+  getQueueWatchStatus: () => invoke(IpcChannel.queueWatchStatus, undefined),
+  markQueueWatchSeen: () => invoke(IpcChannel.queueWatchSeen, undefined),
   listSessions: () => invoke(IpcChannel.sessionsList, undefined),
   createSession: (request) => invoke(IpcChannel.sessionsCreate, request),
   updateSession: (session) => invoke(IpcChannel.sessionsUpdate, session),
@@ -117,6 +119,8 @@ const bridge: ReviewerBridge = {
   onGitHubConnectionChanged: (listener) =>
     subscribeCommand(IpcEvent.githubConnectionChanged, listener),
   onAgentCommandRunsChanged: (listener) => subscribeCommand(IpcEvent.commandRunsChanged, listener),
+  onQueueWatchChanged: (listener) => subscribeCommand(IpcEvent.queueWatchChanged, listener),
+  onQueueWatchShow: (listener) => subscribeCommand(IpcEvent.queueWatchShow, listener),
   onNewTabCommand: (listener) => subscribeCommand(IpcEvent.menuNewTab, listener),
   onCloseTabCommand: (listener) => subscribeCommand(IpcEvent.menuCloseTab, listener),
   onCycleTabCommand: (listener) => {

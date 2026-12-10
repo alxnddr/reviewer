@@ -16,10 +16,12 @@ import {
   registerPullRequestHistoryHandler,
   registerPullRequestIpcHandlers,
 } from "./pull-request/handlers";
+import { registerQueueWatch } from "./queue-watch/handlers";
+import { listRecentReviews } from "./review/recent";
 import { registerReviewIpcHandlers, type ReviewOpenDeps } from "./review/handlers";
 import { registerReviewSaveHandlers } from "./review/save";
 import { getUserSettings, setUserSettings } from "./user-settings";
-import { SETTINGS_DEFAULTS } from "../shared/settings";
+import { resolveSettings, SETTINGS_DEFAULTS } from "../shared/settings";
 
 export function registerIpcHandlers(
   reviewDeps: ReviewOpenDeps,
@@ -38,10 +40,17 @@ export function registerIpcHandlers(
 ): void {
   const { runner: gitRunner, store: sessionStore, progress: progressStore } = reviewDeps;
 
+  // `systemDark` decides only the theme, which neither caller reads.
+  const queueWatchSetting = (): ReturnType<typeof resolveSettings>["queueWatch"] =>
+    resolveSettings(getUserSettings(), { systemDark: false }).queueWatch;
+  let configureQueueWatch: ((every: ReturnType<typeof queueWatchSetting>) => void) | null = null;
+
   registerIpcHandler(IpcChannel.settingsGet, () => getUserSettings());
 
   registerIpcHandler(IpcChannel.settingsSet, (settings) => {
     setUserSettings(settings);
+    // The background check follows its setting at once: off stops it, on checks now.
+    configureQueueWatch?.(queueWatchSetting());
   });
 
   registerIpcHandler(IpcChannel.cliStatus, () => cliStatus());
@@ -80,6 +89,18 @@ export function registerIpcHandlers(
     exposedBy: github.exposedBy,
   });
   registerPullRequestHistoryHandler(historyDeps(reviewDeps, historyDir, githubReads));
+  // Main's background check of the review queue (`queue-watch/`): the queue through the reader
+  // the GitHub rows use, joined with the reviews made here as the start screen joins them.
+  const queueWatch = registerQueueWatch({
+    queue: githubReads.queue,
+    recents: async () => {
+      const listed = await listRecentReviews(reviewDeps);
+      return listed.unreadable ? null : listed.reviews;
+    },
+    exposedBy: github.exposedBy,
+  });
+  queueWatch.start(queueWatchSetting());
+  configureQueueWatch = queueWatch.configure;
 
   registerIpcHandler(IpcChannel.sessionsList, async () => {
     await sessionsRepinned;

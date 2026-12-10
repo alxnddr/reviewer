@@ -6,8 +6,9 @@ import { createMainWindow } from "./window";
 
 /** Routes a payload-free menu command to a renderer, which owns the open
  * flow — the same store action the empty-state button triggers. With zero windows
- * (macOS keeps the app alive), recreate one and deliver once its page can receive. */
-function requestMenuCommand(event: IpcEventName): void {
+ * (macOS keeps the app alive), recreate one and deliver once its page can receive. A click on
+ * the background check's notification reaches the window the same way (`queue-watch/`). */
+export function requestMenuCommand(event: IpcEventName): void {
   const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
   if (target !== undefined) {
     target.webContents.send(event);

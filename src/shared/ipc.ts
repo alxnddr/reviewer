@@ -106,6 +106,10 @@ export const IpcChannel = {
   commandRun: "command:run",
   commandRuns: "command:runs",
   commandStop: "command:stop",
+  // Main's background check of the review queue (`main/queue-watch/`, `shared/queue-watch-ipc.ts`):
+  // how it stands, and the window saying the reader is looking at the start screen.
+  queueWatchStatus: "queue-watch:status",
+  queueWatchSeen: "queue-watch:seen",
   sessionsList: "sessions:list",
   sessionsCreate: "sessions:create",
   sessionsUpdate: "sessions:update",
@@ -164,6 +168,13 @@ export const IpcEvent = {
   // A run of the reader's command changed state (started, stopping, ended). Carries nothing; the
   // renderer asks again over `command:runs`, the one answer about runs.
   commandRunsChanged: "command:runs-changed",
+  // Main's background check told the reader something, changed what is unseen, paused, or learned
+  // how macOS delivers its notifications. Carries nothing; the renderer asks `queue-watch:status`
+  // and the queue again, which main's memo answers.
+  queueWatchChanged: "queue-watch:changed",
+  // A click on the background check's notification: bring the start screen forward. Carries
+  // nothing; which pull requests are new is `queue-watch:status`'s to say.
+  queueWatchShow: "queue-watch:show",
   // ⌘T. The start screen as a tab of its own: the strip's `+` by the keyboard, and the
   // reason this is a menu command rather than a DOM handler is the reason every other one
   // is — the chord has to fire whatever holds focus, including inside the diff's shadow root.
@@ -343,7 +354,8 @@ export type ReviewerBridge = {
     request: IpcRequest<"github:pull-request-activity">,
   ) => Promise<IpcResponse<"github:pull-request-activity">>;
   /** The open pull requests the reader is a reviewer on, and where their review of each stands —
-   * one search, asked as their `gh`; `noToken` without one. Asked on demand, never on a timer. */
+   * one search, asked as their `gh`; `noToken` without one. Asked on demand by the window. Main's
+   * background check (`main/queue-watch/`) asks the same reader on the interval the reader chose. */
   getGitHubReviewQueue: (
     request: IpcRequest<"github:review-queue">,
   ) => Promise<IpcResponse<"github:review-queue">>;
@@ -365,6 +377,12 @@ export type ReviewerBridge = {
   listAgentCommandRuns: () => Promise<IpcResponse<"command:runs">>;
   /** Stops a pull request's run: SIGTERM, then SIGKILL after a grace. */
   stopAgentCommand: (request: IpcRequest<"command:stop">) => Promise<IpcResponse<"command:stop">>;
+  /** How main's background check of the queue stands: its interval, why it is paused, how this
+   * build tells the reader, its last check, and what it told that the reader has not seen. */
+  getQueueWatchStatus: () => Promise<IpcResponse<"queue-watch:status">>;
+  /** The reader is looking at the start screen: main clears the Dock's count and the notification
+   * and takes what is on screen as seen. Answers the status after. */
+  markQueueWatchSeen: () => Promise<IpcResponse<"queue-watch:seen">>;
   listSessions: () => Promise<IpcResponse<"sessions:list">>;
   createSession: (
     request: IpcRequest<"sessions:create">,
@@ -416,6 +434,12 @@ export type ReviewerBridge = {
   /** Subscribes to main's word that a run of the reader's command changed state; the listener asks
    * again (`command:runs`). Returns unsubscribe. */
   onAgentCommandRunsChanged: (listener: () => void) => () => void;
+  /** Subscribes to main's word that the background check changed what it says; the listener asks
+   * again (`queue-watch:status`, and the queue). Returns unsubscribe. */
+  onQueueWatchChanged: (listener: () => void) => () => void;
+  /** Subscribes to a click on the background check's notification; the listener brings the start
+   * screen forward. Returns unsubscribe. */
+  onQueueWatchShow: (listener: () => void) => () => void;
   /** Subscribes to the ⌘T New Tab menu command; returns unsubscribe. */
   onNewTabCommand: (listener: () => void) => () => void;
   /** Subscribes to the ⌘W Close Tab menu command; returns unsubscribe. */

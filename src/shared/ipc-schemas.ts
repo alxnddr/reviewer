@@ -79,6 +79,7 @@ import {
   SessionOrderRequest,
   SessionSnapshot,
 } from "./session";
+import { QueueWatchStatus } from "./queue-watch-ipc";
 import { Settings } from "./settings";
 
 // One row per channel, and the only place a channel's payload shapes are written down: main
@@ -184,6 +185,10 @@ export const IPC_SCHEMAS = {
   "command:run": { request: CommandRunRequest, response: CommandRunResponse },
   "command:runs": { request: NoPayload, response: CommandRunsResponse },
   "command:stop": { request: CommandStopRequest, response: CommandStopResponse },
+  // Main's background check of the queue. Both answer the status; `seen` after taking the start
+  // screen as seen.
+  "queue-watch:status": { request: NoPayload, response: QueueWatchStatus },
+  "queue-watch:seen": { request: NoPayload, response: QueueWatchStatus },
   // Session channels answer plainly, not in the GitResult envelope: no git runs
   // here and the store's salvage-on-load semantics mean reads always succeed.
   "sessions:list": { request: NoPayload, response: SessionSnapshot },
