@@ -2256,6 +2256,38 @@ async function pressRowAction(run, queue, name) {
   return { said, copied: said?.includes(PROMPT_COPIED) === true ? await run.copiedText() : null };
 }
 
+/** The event File ▸ Close Tab sends the window, read off the source. */
+const MENU_CLOSE_TAB = sourceConstant("src/shared/ipc.ts", /menuCloseTab: "([^"]+)"/u);
+
+/** File ▸ Close Tab, which main sends to its focused window (`menu.ts`'s `requestTabCommand`): a
+ * reader's menu click always comes from the window in front. With the screen locked the OS
+ * focuses no window, and showing and focusing it from main does not change that (measured:
+ * review-queue and queue-linked-home recorded `BrowserWindow.getFocusedWindow()` null before
+ * and after `focusWindow`, while the page's own `document.hasFocus()`, which Playwright
+ * emulates, said true), so the item's click reached no window and the tab stayed open. Then the
+ * driver sends the window the same event the item would have, and says which way it went under
+ * `observeAs`. Closing the tab is a step in those scenarios, not what they prove. */
+async function closeTabFromMenu(run, observeAs) {
+  const focusedInMain = () =>
+    run.app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() !== null);
+  const before = await focusedInMain();
+  const pageFocused = await focusWindow(run);
+  const after = await focusedInMain();
+  run.observe(observeAs, {
+    mainFocusedBefore: before,
+    pageFocused,
+    mainFocusedAfter: after,
+    via: after ? "menu" : "event",
+  });
+  if (after) {
+    await clickMenu(run.app, ["File", "Close Tab"]);
+    return;
+  }
+  await run.app.evaluate(({ BrowserWindow }, event) => {
+    BrowserWindow.getAllWindows()[0]?.webContents.send(event);
+  }, MENU_CLOSE_TAB);
+}
+
 export const GITHUB_SCENARIOS = {
   "post-through-gh": {
     standIn: (fixtures) => postingTable(postingFixture(fixtures)),
@@ -3677,7 +3709,7 @@ export const GITHUB_SCENARIOS = {
       await run.shot("opened");
       const beforeRelaunch = queueSearches(run.standIn);
       // Back to the start screen first: the relaunch restores the tabs that were open.
-      await clickMenu(run.app, ["File", "Close Tab"]);
+      await closeTabFromMenu(run, "closeTabFocus");
       await page.getByText("No review to read?").first().waitFor();
 
       // gh signed in nowhere: today's page, and no search asked.
@@ -4198,7 +4230,7 @@ export const GITHUB_SCENARIOS = {
       await run.shot("marked");
       // Past the session write-back's debounce, so the marks are on disk before the tab goes.
       await page.waitForTimeout(QUIET_MS);
-      await clickMenu(run.app, ["File", "Close Tab"]);
+      await closeTabFromMenu(run, "closeTabFocus");
       await page.getByText("No review to read?").first().waitFor();
 
       const ring = queue.locator(
