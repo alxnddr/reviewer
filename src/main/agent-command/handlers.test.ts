@@ -165,6 +165,27 @@ describe("propose", () => {
     expect(stored()).toBeNull();
   });
 
+  it("refuses before any dialog a character the dialog draws as nothing or as a line break", async () => {
+    const { deps, shown, stored } = rig({ confirm: true });
+    const handlers = createAgentCommandHandlers(deps);
+    const unseen = ["\u2028", "\u2029", "\u200B", "\u200C", "\u200D", "\u2060", "\uFEFF", "\u00AD"];
+    for (const character of unseen) {
+      expect(await handlers.propose(`review {worktree}${character}; rm x`)).toEqual({
+        ok: false,
+        code: "unshowable",
+      });
+    }
+    expect(shown).toEqual([]);
+    expect(stored()).toBeNull();
+  });
+
+  it("keeps a line of letters, ideographs and an emoji the dialog shows as themselves", async () => {
+    const { deps, stored } = rig({ confirm: true });
+    const line = "review {worktree} naïve 漢字 🦊";
+    expect(await createAgentCommandHandlers(deps).propose(line)).toMatchObject({ ok: true });
+    expect(stored()).toBe(line);
+  });
+
   it("refuses on an exposed run, and for a login shell it cannot quote for", async () => {
     const exposed = rig({ exposed: ["remote-debugging-port"] });
     expect(await createAgentCommandHandlers(exposed.deps).propose(LINE)).toEqual({

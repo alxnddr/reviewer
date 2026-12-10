@@ -44,8 +44,8 @@ import type { CommandRunner } from "./runner";
 // never on Review. Before it, main refuses what it would not keep: an exposed run, a login shell
 // whose quoting the script is not written for, a line with a problem that stops Save (the same
 // reading the window draws), a line of blanks, and a character the dialog cannot show as itself
-// (control characters, NUL among them, and direction overrides), so the text the reader confirms
-// is the text that runs. `confirmInDialog` reaches `dialog.showMessageBox` through the module
+// (control characters, NUL among them, direction overrides, and characters drawn as nothing or as
+// a line break), so the text the reader confirms is the text that runs. `confirmInDialog` reaches `dialog.showMessageBox` through the module
 // object at call time, never a method bound to a local, so the driver can answer it the way it
 // answers `shell.openExternal`.
 //
@@ -96,10 +96,18 @@ export async function confirmInDialog(options: ConfirmationDialog): Promise<bool
 /** Where the command is kept: main's settings file. */
 export type CommandStore = { read: () => string | null; write: (command: string | null) => void };
 
+/** Characters a dialog draws as nothing, or as a line break, that `withoutUnshowable` keeps: the
+ * zero-width space, joiners and word joiner, the byte-order mark, the soft hyphen and the rest of
+ * Unicode's default-ignorable code points, and the line and paragraph separators. That rule is for
+ * showing someone else's text (a remote's error line, the history's quotes), where a zero-width
+ * joiner holds an emoji together and must stay; here the text is the reader's own, about to run,
+ * and a character they cannot see in the confirmation is text they did not confirm. */
+const UNSEEN_IN_DIALOG = /[\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u;
+
 /** Why main would not keep `text` as the command, or null when it would (the confirmation
  * aside). */
 export function commandRefusal(text: string, family: ShellFamily): ProposeRefusal | null {
-  if (withoutUnshowable(text) !== text) {
+  if (withoutUnshowable(text) !== text || UNSEEN_IN_DIALOG.test(text)) {
     return { code: "unshowable" };
   }
   if (text.trim() === "") {
