@@ -4,7 +4,14 @@ import { join } from "node:path";
 import type { StricliProcess } from "@stricli/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { outPathFor } from "./commands/emit";
-import { buildContext, EXIT_CANNOT_RUN, outputErrorExitCode } from "./context";
+import {
+  buildContext,
+  EXIT_CANNOT_RUN,
+  outputErrorExitCode,
+  readWholeStdin,
+  STDIN_READ_BYTES,
+  type Fd0,
+} from "./context";
 import { runCli, testContext } from "./fixtures";
 
 // The process seams, proven one at a time and without a repo. Everything here used to require
@@ -55,30 +62,150 @@ describe("buildContext", () => {
     expect(context.process.exitCode).toBe(null);
   });
 
-  it("reports a terminal on fd 0 as a read that will never complete, rather than starting it", () => {
-    // The guard the whole `readStdin` seam exists for, proven on the real adapter rather than on
-    // an injected one: with a terminal on fd 0 nothing was piped and nothing ever will be, so a
-    // `readFileSync(0)` would hang `rvw` forever with nothing on either stream. Every suite below
-    // hands `run(...)` a `readStdin` of its own, so this is the only place the decision itself is
-    // made. A stub process, not the real one — the point is to declare fd 0 a terminal without
-    // redefining `isTTY` on the process this worker shares. (The arm where fd 0 *does* deliver
-    // bytes is proven for real in `exit-gate.test.ts`, where the draft is piped into a spawned
-    // bundle; it cannot be proven here without reading this worker's own fd 0.)
-    const context = buildContext({
+  it("threads every field off the process it is given, and never touches its stdin", () => {
+    // A stub process, so a field filled from the ambient process while the others come from the
+    // argument would show. Its `stdin` throws when read: node puts a pipe on fd 0 into
+    // non-blocking mode the moment `process.stdin` is touched — even for `isTTY` — and a
+    // synchronous read of a non-blocking pipe fails `EAGAIN` whenever it catches up with its
+    // writer. Building the context, and reading the draft, go nowhere near it.
+    const stub = {
       stdout: process.stdout,
       stderr: process.stderr,
       cwd: () => "/work/repo",
       env: { RVW_HOME: "/elsewhere/rvw" },
       platform: "linux",
-      stdin: { isTTY: true },
-    } as unknown as NodeJS.Process);
+      get stdin(): never {
+        throw new Error("process.stdin must not be touched");
+      },
+    };
+    const context = buildContext(stub as unknown as NodeJS.Process);
 
-    expect(context.readStdin()).toEqual({ ok: false, reason: "tty" });
-    // And the rest is threaded off that same object, so a field can never be filled from the
-    // ambient process while the others come from the argument.
     expect(context.cwd).toBe("/work/repo");
     expect(context.env).toEqual({ RVW_HOME: "/elsewhere/rvw" });
     expect(context.platform).toBe("linux");
+  });
+});
+
+describe("reading the whole of fd 0", () => {
+  /** An fd 0 that answers each `read` with the next of `answers` — bytes, end of input, or a
+   * thrown errno — and records every call, so a test sees what was asked of it and in what
+   * order. Running past the script is a failure of the loop, not of the test. */
+  function scripted(
+    answers: readonly (string | Uint8Array | null | NodeJS.ErrnoException)[],
+    terminal = false,
+  ) {
+    const calls: string[] = [];
+    let next = 0;
+    const fd0: Fd0 = {
+      isTerminal: () => {
+        calls.push("isTerminal");
+        return terminal;
+      },
+      read: (buffer) => {
+        calls.push("read");
+        const answer = answers[next];
+        next += 1;
+        if (answer === undefined) {
+          throw new Error("read past the end of the script");
+        }
+        if (answer === null) {
+          return 0;
+        }
+        if (answer instanceof Error) {
+          throw answer;
+        }
+        const bytes = typeof answer === "string" ? Buffer.from(answer, "utf8") : answer;
+        buffer.set(bytes);
+        return bytes.length;
+      },
+      pause: () => {
+        calls.push("pause");
+      },
+    };
+    return { fd0, calls };
+  }
+
+  function errno(code: string): NodeJS.ErrnoException {
+    return Object.assign(new Error(`${code}: from the script, read`), { code });
+  }
+
+  it("reports a terminal as a read that will never complete, rather than starting it", () => {
+    // The guard the seam exists for: with a terminal on fd 0 nothing was piped and nothing ever
+    // will be, so a read would hang `rvw` forever with nothing on either stream.
+    const { fd0, calls } = scripted([], true);
+    expect(readWholeStdin(fd0)).toEqual({ ok: false, reason: "tty" });
+    expect(calls).toEqual(["isTerminal"]);
+  });
+
+  it("waits through EAGAIN — fd 0 has nothing yet — and reads on to the end", () => {
+    // A pipe that arrives non-blocking (a parent touched its own stdin and handed it down)
+    // answers EAGAIN whenever the reader is ahead of the writer. That is "not yet", not a
+    // failure: the loop pauses and asks again, as often as it takes.
+    const { fd0, calls } = scripted([
+      errno("EAGAIN"),
+      errno("EAGAIN"),
+      '{"comments":',
+      errno("EAGAIN"),
+      errno("EAGAIN"),
+      errno("EAGAIN"),
+      "[]}",
+      null,
+    ]);
+    expect(readWholeStdin(fd0)).toEqual({ ok: true, bytes: '{"comments":[]}' });
+    expect(calls).toEqual([
+      "isTerminal",
+      "read",
+      "pause",
+      "read",
+      "pause",
+      "read",
+      "read",
+      "pause",
+      "read",
+      "pause",
+      "read",
+      "pause",
+      "read",
+      "read",
+    ]);
+  });
+
+  it("joins the pieces before decoding, so a character split across two reads survives", () => {
+    // "é" is two bytes in UTF-8; a decode per piece would turn each half into U+FFFD.
+    const bytes = Buffer.from('{"t":"café"}', "utf8");
+    const cut = bytes.indexOf(0xc3) + 1;
+    const { fd0 } = scripted([bytes.subarray(0, cut), bytes.subarray(cut), null]);
+    expect(readWholeStdin(fd0)).toEqual({ ok: true, bytes: '{"t":"café"}' });
+  });
+
+  it("reads data that arrives in many pieces, in order", () => {
+    const pieces = Array.from({ length: 50 }, (_, index) => `${index},`);
+    const { fd0 } = scripted([...pieces, null]);
+    expect(readWholeStdin(fd0)).toEqual({ ok: true, bytes: pieces.join("") });
+  });
+
+  it("reads a piece as large as the read buffer, and one past it", () => {
+    // The loop allocates each buffer it hands on; a full buffer must not be overwritten by the
+    // next read.
+    const full = "a".repeat(STDIN_READ_BYTES);
+    const { fd0 } = scripted([full, "b", null]);
+    expect(readWholeStdin(fd0)).toEqual({ ok: true, bytes: `${full}b` });
+  });
+
+  it("reads an empty stdin as an empty draft, for the command to judge", () => {
+    const { fd0, calls } = scripted([null]);
+    expect(readWholeStdin(fd0)).toEqual({ ok: true, bytes: "" });
+    expect(calls).toEqual(["isTerminal", "read"]);
+  });
+
+  it("fails on any other error, with the error's own words, and stops reading", () => {
+    const { fd0, calls } = scripted(["partial", errno("EIO")]);
+    expect(readWholeStdin(fd0)).toEqual({
+      ok: false,
+      reason: "failed",
+      message: "EIO: from the script, read",
+    });
+    expect(calls).toEqual(["isTerminal", "read", "read"]);
   });
 });
 
@@ -188,7 +315,7 @@ describe("the draft on stdin", () => {
       expect(JSON.parse(result.stdout)).toMatchObject({
         ok: false,
         // The same sentence, not merely the same code: a read that reaches fd 0 fails
-        // `draftUnreadable` too, but on whatever fd 0 happened to be (an EAGAIN, or bytes
+        // `draftUnreadable` too, but on whatever fd 0 happened to be (an EIO, or bytes
         // that are not JSON) — none of which tells a caller whose terminal simply never
         // sent anything what to do next.
         error: {
@@ -219,14 +346,14 @@ describe("the draft on stdin", () => {
 
   it("names a failed read of fd 0 as such, distinctly from a terminal", async () => {
     const result = await runCli(["emit", "--json"], {
-      readStdin: () => ({ ok: false, reason: "failed", message: "EAGAIN: resource unavailable" }),
+      readStdin: () => ({ ok: false, reason: "failed", message: "EIO: i/o error, read" }),
     });
     expect(result.code).toBe(2);
     expect(JSON.parse(result.stdout)).toMatchObject({
       ok: false,
       error: {
         code: "draftUnreadable",
-        message: "cannot read draft from stdin: EAGAIN: resource unavailable",
+        message: "cannot read draft from stdin: EIO: i/o error, read",
       },
     });
   });

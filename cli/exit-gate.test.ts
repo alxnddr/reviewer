@@ -18,6 +18,7 @@ import type { CheckReport } from "./commands/check";
 import {
   installBundle,
   rvw,
+  rvwWithPausedStdin,
   SPAWN_SUITE_TIMEOUT_MS,
   walkthroughRepo,
   type ForeignRepo,
@@ -449,6 +450,39 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
         "draft stdin refused: 1 problem(s) — nothing written\n  - schema: (root) — The file nests more than 100 levels deep, and no review does.\n",
     });
     expect(existsSync(join(repo.path, out))).toBe(false);
+  });
+
+  it("reads a 2 MB draft to its end from a writer that pauses mid-draft — exit 0, every comment", async () => {
+    // The pause is where the child has read all there is and the writer is still there. `rvw`
+    // used to read fd 0's `isTTY` first, which made node put the pipe into non-blocking mode, so
+    // the read that caught up with the writer threw `EAGAIN` and the run ended "cannot read draft
+    // from stdin" (exit 2) — at random for any large draft, and every time with this pause.
+    const out = "paused.reviewer.json";
+    const draftBytes = 2_000_000;
+    const pauseMs = 500;
+    const bulk: ReviewComment = {
+      file: "src/util.ts",
+      side: "additions",
+      startLine: 2,
+      endLine: 2,
+      body: "x".repeat(200),
+    };
+    const count = Math.ceil(draftBytes / JSON.stringify(bulk).length);
+    const draft = JSON.stringify({
+      comments: Array.from({ length: count }, () => bulk),
+      layers: COMPLETE_DRAFT.layers,
+    });
+    expect(draft.length).toBeGreaterThan(draftBytes);
+    const result = await rvwWithPausedStdin(
+      cli,
+      repo,
+      ["emit", ...range(), "--no-open", "--out", out],
+      draft,
+      pauseMs,
+    );
+    expect(result.status, output(result)).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(readArtifact(out).comments).toHaveLength(count);
   });
 
   it("refuses a draft that presents nothing, and says so as a code under --json", () => {

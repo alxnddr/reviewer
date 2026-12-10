@@ -497,6 +497,9 @@ const CLI_BUILTINS: ReadonlyMap<string, string> = new Map([
   ["fs", "reading the review on stdin's path, writing ~/.rvw/reviews, the skill files"],
   ["os", "the home directory, for ~/.rvw"],
   ["path", "every path the CLI builds"],
+  // Not `process.stdin.isTTY`: touching `process.stdin` puts a pipe on fd 0 into non-blocking
+  // mode, and the draft's synchronous read then failed `EAGAIN` (`cli/context.ts`).
+  ["tty", "`isatty(0)`, whether fd 0 is a terminal, before `rvw emit` waits on it for a draft"],
   ["url", "`fileURLToPath`, for the skills directory beside the bundle"],
 ]);
 
@@ -789,6 +792,7 @@ const BUNDLE_MODULES: ReadonlyMap<string, string> = new Map([
   ["node:os", "the graph's home directory"],
   ["node:path", "the graph's paths, and `vfile`'s (unified's file object)"],
   ["node:process", "`vfile` reads the working directory"],
+  ["node:tty", "the graph's `isatty(0)`, asked instead of `process.stdin.isTTY`"],
   ["node:url", "the graph's `fileURLToPath`, and `vfile`'s"],
   ["buffer", "`yaml`'s binary scalars"],
   ["os", "`supports-color` (through `debug`, which micromark pulls in) reads the OS release"],

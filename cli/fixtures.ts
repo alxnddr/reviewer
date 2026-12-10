@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -219,6 +219,37 @@ export function rvw(
     ...(stdin === undefined ? {} : { input: stdin }),
   });
   return { status: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** `rvw` as `rvw()` runs it, but with stdin written by a writer slower than the reader: the first
+ * half of `stdin`, then — once the child has taken that half in (the write's callback, which waits
+ * for the pipe to accept it) — a pause of `pauseMs`, then the rest and the end. During the pause
+ * the child has read everything there is and the writer is still there, which is the moment a
+ * read of fd 0 must wait through rather than fail: `spawnSync`'s `input` hands the whole draft
+ * over at once and an agent's shell need not. */
+export async function rvwWithPausedStdin(
+  cli: InstalledCli,
+  repo: ForeignRepo,
+  args: readonly string[],
+  stdin: string,
+  pauseMs: number,
+): Promise<RvwResult> {
+  const child = spawn("node", [cli.bundle, ...args], { cwd: repo.path });
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => stdout.push(chunk));
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => stderr.push(chunk));
+  // A child that gave up mid-draft closes its end, and the rest of the write is then an `EPIPE`
+  // on this side: the child's exit status is the outcome, not the harness's lost write.
+  child.stdin.on("error", () => {});
+  const half = Math.floor(stdin.length / 2);
+  child.stdin.write(stdin.slice(0, half), () => {
+    setTimeout(() => child.stdin.end(stdin.slice(half)), pauseMs);
+  });
+  const status = await new Promise<number>((settle) => {
+    child.on("close", (code) => settle(code ?? -1));
+  });
+  return { status, stdout: stdout.join(""), stderr: stderr.join("") };
 }
 
 /** Stamp a two-commit history over whatever `writeHead` changes, and return both endpoints as

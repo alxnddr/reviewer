@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readSync } from "node:fs";
 import { homedir } from "node:os";
+import { isatty } from "node:tty";
 import type { StricliProcess } from "@stricli/core";
 import { errnoCode, errorMessage } from "../src/shared/errors";
 
@@ -69,26 +70,100 @@ export function buildContext(nodeProcess: NodeJS.Process): LocalContext {
     env: nodeProcess.env,
     platform: nodeProcess.platform,
     home: homedir(),
-    readStdin: () => readStdin(nodeProcess),
+    readStdin: () => readWholeStdin(PROCESS_FD0),
   };
 }
 
-/** fd 0, read synchronously — which is what lets a command body stay a plain synchronous
- * function, the same posture as every other read in the CLI, and what lets the entrypoint set
- * `process.exitCode` and let the loop drain with nothing holding it open. The TTY check comes
- * first and is the guard worth having: with a terminal on fd 0 the read can never complete, so
- * `rvw` would hang forever with nothing on either stream — the one failure an agent cannot act
- * on. */
-function readStdin(nodeProcess: NodeJS.Process): StdinRead {
-  if (nodeProcess.stdin.isTTY === true) {
+/** The three effects reading fd 0 is made of, injected so the loop below is proven without a
+ * real pipe (`context.test.ts`). `read` has `fs.readSync`'s contract: the count of bytes it put
+ * in `buffer`, 0 at the end of input, and a throw carrying an errno code. */
+export type Fd0 = {
+  readonly isTerminal: () => boolean;
+  readonly read: (buffer: Uint8Array) => number;
+  /** Block for a moment before fd 0 is asked again. */
+  readonly pause: () => void;
+};
+
+/** How much one read asks fd 0 for: macOS's pipe buffer, so a full pipe is one read. */
+export const STDIN_READ_BYTES = 64 * 1024;
+
+/** How long to wait before asking a non-blocking fd 0 again. Long enough that a writer paused
+ * for seconds costs a hundred wakeups a second, not a core; short enough that a writer merely a
+ * little behind costs a draft nothing a caller would notice. */
+const STDIN_RETRY_MS = 10;
+
+/** fd 0, read synchronously and whole — which is what lets a command body stay a plain
+ * synchronous function, the same posture as every other read in the CLI, and what lets the
+ * entrypoint set `process.exitCode` and let the loop drain with nothing holding it open.
+ *
+ * The terminal check comes first and is the guard worth having: with a terminal on fd 0 the read
+ * can never complete, so `rvw` would hang forever with nothing on either stream — the one failure
+ * an agent cannot act on.
+ *
+ * Then a loop where `readFileSync(0)` used to be, because a pipe may be non-blocking, and then a
+ * read that catches up with a writer still writing throws `EAGAIN`, which means "nothing yet",
+ * not "failed". `readFileSync` gives up on the first one, so `rvw emit` failed "cannot read draft
+ * from stdin: EAGAIN" at random for a draft larger than the pipe, and most of the time for one of
+ * megabytes, through a plain `cat draft | rvw emit`. Here `EAGAIN` pauses and asks again, and any
+ * other error fails as it always did. The pause is `Atomics.wait` on a buffer nobody notifies: a
+ * sleep that keeps the read synchronous. Rejected: asking again at once (a core spinning for as
+ * long as the writer is slow), `spawnSync` of `sleep` (a program run for a timer, and a spawn
+ * shape `no-github-credentials.test.ts` would rightly refuse), reading `process.stdin` as a
+ * stream (an asynchronous command body, and the cause below), and turning O_NONBLOCK off (node has
+ * no `fcntl`, and reopening `/dev/stdin` on macOS shares the flag).
+ *
+ * `rvw` itself never makes fd 0 non-blocking: `process.stdin` is never touched, not even for its
+ * `isTTY`, because node wraps a pipe on fd 0 in a stream the first time it is, and that sets
+ * O_NONBLOCK on the pipe. That alone caused the `EAGAIN`s above: a script that read `isTTY` before
+ * `readFileSync(0)` failed nearly every time on 2 MB from `cat`, and never without it. The
+ * terminal question is `tty.isatty(0)`, which asks the descriptor and wraps nothing. The loop is
+ * still needed for a pipe that arrives non-blocking: the flag lives on the open pipe, which a
+ * parent and its child share, so a parent that touched its own `process.stdin` and then ran `rvw`
+ * with stdio inherited hands it a fd 0 that is already non-blocking. */
+export function readWholeStdin(fd0: Fd0): StdinRead {
+  if (fd0.isTerminal()) {
     return { ok: false, reason: "tty" };
   }
-  try {
-    return { ok: true, bytes: readFileSync(0, "utf8") };
-  } catch (error) {
-    return { ok: false, reason: "failed", message: errorMessage(error) };
+  const pieces: Uint8Array[] = [];
+  for (;;) {
+    // A fresh buffer per read, because the one before it is held in `pieces`.
+    const buffer = new Uint8Array(STDIN_READ_BYTES);
+    const count = readOnce(fd0, buffer);
+    if (typeof count === "string") {
+      return { ok: false, reason: "failed", message: count };
+    }
+    if (count === 0) {
+      // Joined before decoding: a character split across two reads decodes whole.
+      return { ok: true, bytes: Buffer.concat(pieces).toString("utf8") };
+    }
+    pieces.push(buffer.subarray(0, count));
   }
 }
+
+/** One read of fd 0 that returns something: the byte count, or why it failed. `EAGAIN` is
+ * waited through here, so it never reaches the caller as either. */
+function readOnce(fd0: Fd0, buffer: Uint8Array): number | string {
+  for (;;) {
+    try {
+      return fd0.read(buffer);
+    } catch (error) {
+      if (errnoCode(error) !== "EAGAIN") {
+        return errorMessage(error);
+      }
+      fd0.pause();
+    }
+  }
+}
+
+/** The process's own fd 0 — see `readWholeStdin` for why none of it goes through
+ * `process.stdin`. */
+const PROCESS_FD0: Fd0 = {
+  isTerminal: () => isatty(0),
+  read: (buffer) => readSync(0, buffer),
+  pause: () => {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, STDIN_RETRY_MS);
+  },
+};
 
 // The CLI's entire public contract is these three codes: 0 ready, 1 ran and found problems,
 // 2 the shell itself could not run. Commands declare their outcome by
