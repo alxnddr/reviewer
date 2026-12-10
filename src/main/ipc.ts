@@ -21,7 +21,7 @@ import { listRecentReviews } from "./review/recent";
 import { registerReviewIpcHandlers, type ReviewOpenDeps } from "./review/handlers";
 import { registerReviewSaveHandlers } from "./review/save";
 import { getUserSettings, setUserSettings } from "./user-settings";
-import { resolveSettings, SETTINGS_DEFAULTS } from "../shared/settings";
+import { resolveSettings, SETTINGS_DEFAULTS, type QueueWatchEvery } from "../shared/settings";
 
 export function registerIpcHandlers(
   reviewDeps: ReviewOpenDeps,
@@ -39,19 +39,6 @@ export function registerIpcHandlers(
   historyDir: string,
 ): void {
   const { runner: gitRunner, store: sessionStore, progress: progressStore } = reviewDeps;
-
-  // `systemDark` decides only the theme, which neither caller reads.
-  const queueWatchSetting = (): ReturnType<typeof resolveSettings>["queueWatch"] =>
-    resolveSettings(getUserSettings(), { systemDark: false }).queueWatch;
-  let configureQueueWatch: ((every: ReturnType<typeof queueWatchSetting>) => void) | null = null;
-
-  registerIpcHandler(IpcChannel.settingsGet, () => getUserSettings());
-
-  registerIpcHandler(IpcChannel.settingsSet, (settings) => {
-    setUserSettings(settings);
-    // The background check follows its setting at once: off stops it, on checks now.
-    configureQueueWatch?.(queueWatchSetting());
-  });
 
   registerIpcHandler(IpcChannel.cliStatus, () => cliStatus());
 
@@ -99,8 +86,18 @@ export function registerIpcHandlers(
     },
     exposedBy: github.exposedBy,
   });
+  // `systemDark` decides only the theme, which is not read here.
+  const queueWatchSetting = (): QueueWatchEvery =>
+    resolveSettings(getUserSettings(), { systemDark: false }).queueWatch;
   queueWatch.start(queueWatchSetting());
-  configureQueueWatch = queueWatch.configure;
+
+  registerIpcHandler(IpcChannel.settingsGet, () => getUserSettings());
+
+  registerIpcHandler(IpcChannel.settingsSet, (settings) => {
+    setUserSettings(settings);
+    // The background check follows its setting at once: off stops it, on checks now.
+    queueWatch.configure(queueWatchSetting());
+  });
 
   registerIpcHandler(IpcChannel.sessionsList, async () => {
     await sessionsRepinned;
