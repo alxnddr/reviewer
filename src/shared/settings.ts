@@ -52,6 +52,13 @@ const FontFamily = z.string().trim().min(1).max(200);
 export const PROMPT_TEMPLATE_MAX = 4000;
 const PromptTemplate = z.string().trim().min(1).max(PROMPT_TEMPLATE_MAX);
 
+/** How often main's background check asks GitHub for the reader's review queue
+ * (`main/queue-watch/`), or `off`. A choice of four rather than a number of minutes: under five the
+ * check would spend `gh` runs on a queue that rarely moves that fast, and past thirty a request
+ * would wait longer than the reader does. */
+export const QueueWatchEvery = z.enum(["off", "5m", "10m", "30m"]);
+export type QueueWatchEvery = z.infer<typeof QueueWatchEvery>;
+
 /** A number that must survive a hand edit: a stored value outside the range is a value the
  * dialog could never have written, so it reads as "never chosen" rather than as a clamp. */
 function bounded(range: NumberRange) {
@@ -111,6 +118,11 @@ export const Settings = z.object({
    * in (`main/github/gh/`), so no token has to be pasted. On by default: it asks gh to make a
    * request, never for its token, and with no gh it changes nothing. */
   useGh: choice(z.boolean()),
+  /** Whether main asks GitHub for the review queue in the background, and how often, to tell the
+   * reader when a pull request starts needing their review (`main/queue-watch/`). A setting and
+   * not main's own key like the command, because it names no program: the window can at most
+   * make main ask the reader's own queue more often. */
+  queueWatch: choice(QueueWatchEvery),
   // Which gh to run is deliberately not a setting: a value here is one the window can write
   // (`settings:set`), and main runs it. Main alone keeps it, from its own open dialog
   // (`main/github/gh/chosen-gh.ts`).
@@ -195,6 +207,10 @@ export const SETTINGS_DEFAULTS: Omit<ResolvedSettings, "theme"> = {
   // the pointer to Settings rather than as a search (`githubLogin`).
   githubUsername: "",
   useGh: true,
+  // Off until the reader turns it on: it is the one ask made while nobody looks, every check costs
+  // `gh` runs, and on a signed build the first notification asks macOS's permission, which is
+  // better asked while the reader is looking at the setting than while they are away.
+  queueWatch: "off",
 };
 
 /** Fills every unchosen key. `systemDark` is an input rather than read here so this stays a
@@ -221,6 +237,7 @@ export function resolveSettings(
       settings.pullRequestReReviewPrompt ?? SETTINGS_DEFAULTS.pullRequestReReviewPrompt,
     githubUsername: settings.githubUsername ?? SETTINGS_DEFAULTS.githubUsername,
     useGh: settings.useGh ?? SETTINGS_DEFAULTS.useGh,
+    queueWatch: settings.queueWatch ?? SETTINGS_DEFAULTS.queueWatch,
   };
 }
 

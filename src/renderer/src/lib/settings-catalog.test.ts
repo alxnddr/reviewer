@@ -38,10 +38,10 @@ describe("SETTING_ENTRIES", () => {
     expect(Settings.safeParse({ agentCommand: "touch x" }).data).not.toHaveProperty("agentCommand");
   });
 
-  it("lists the command after the two prompts it hands over", () => {
+  it("lists the background check first, and the command after the two prompts it hands over", () => {
     expect(
       SETTING_ENTRIES.filter((entry) => entry.group === "pullRequests").map((entry) => entry.key),
-    ).toEqual(["pullRequestPrompt", "pullRequestReReviewPrompt", "agentCommand"]);
+    ).toEqual(["queueWatch", "pullRequestPrompt", "pullRequestReReviewPrompt", "agentCommand"]);
   });
 
   it("leaves no group empty", () => {

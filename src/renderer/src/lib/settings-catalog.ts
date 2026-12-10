@@ -7,6 +7,7 @@ import {
   DIFF_TAB_SIZE,
   type NumberRange,
   PROMPT_TEMPLATE_MAX,
+  type QueueWatchEvery,
   type Settings,
   type SettingsPatch,
 } from "../../../shared/settings";
@@ -112,6 +113,7 @@ export type LineEntry = Row<KeysOf<string>> & {
 export type SettingKeyEntry =
   | SelectEntry<"theme">
   | SelectEntry<"editor">
+  | SelectEntry<"queueWatch">
   | NumberEntry
   | FontEntry
   | BooleanEntry
@@ -163,6 +165,14 @@ const THEME_OPTIONS: readonly SelectOption<ThemeId>[] = THEMES.map((theme) => ({
 const EDITOR_OPTIONS: readonly SelectOption<EditorChoice>[] = [
   { value: "none", label: "None" },
   ...EDITORS.map((editor) => ({ value: editor.id, label: editor.label })),
+];
+
+/** Off first, as on the editor row: it is the fresh-install state. */
+const QUEUE_WATCH_OPTIONS: readonly SelectOption<QueueWatchEvery>[] = [
+  { value: "off", label: "Off" },
+  { value: "5m", label: "Every 5 minutes" },
+  { value: "10m", label: "Every 10 minutes" },
+  { value: "30m", label: "Every 30 minutes" },
 ];
 
 /** Every setting, in the order the dialog lists them within their group. */
@@ -278,6 +288,18 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     label: "Where gh is",
     description:
       "Reviewer finds gh the way your terminal does. Choose the file yourself only if it finds the wrong one.",
+  },
+  // First in its tab: the queue is what the tab is about, and the prompts and the command below are
+  // what Review does with a pull request this row told the reader about.
+  {
+    kind: "select",
+    key: "queueWatch",
+    group: "pullRequests",
+    label: "Check for new review requests",
+    description:
+      "While gh is connected, Reviewer asks GitHub in the background and tells you when a pull request starts needing your review. It keeps checking with the window closed, until you quit.",
+    keywords: "notify notification background dock badge interval",
+    options: QUEUE_WATCH_OPTIONS,
   },
   {
     kind: "text",
