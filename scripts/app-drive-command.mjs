@@ -47,9 +47,13 @@ import {
 // shell, failing, refused, outliving the app, and stopped. `app-drive.mjs`'s header has the rules
 // every scenario keeps; these add three things to them.
 //
-//   command-confirm      Settings searched for "herdr" shows the command row alone. Its keyboard:
-//                        Esc puts back what is saved (nothing yet), a chip inserts its value at the
-//                        caret, blur shows no dialog, ⏎ asks main. Main's dialog answered Cancel:
+//   command-confirm      Settings searched for "herdr" shows the command row alone. Examples ▾
+//                        picks "Claude Code, in the background": the field holds its line, and
+//                        nothing is saved or asked. Its keyboard: Esc puts back what is saved
+//                        (nothing yet), a chip inserts its value at the caret, blur shows no
+//                        dialog. What your shell gets opens the script main would run, each
+//                        placeholder a quoted `REVIEWER_*` reference, and names those variables.
+//                        ⏎ asks main. Main's dialog answered Cancel:
 //                        its detail begins with the typed line byte for byte, the row says it was
 //                        not saved, and `settings.json` holds no `agentCommand`. Answered Use This
 //                        Command: the row says saved and that the shell finds the program, and the
@@ -70,7 +74,8 @@ import {
 //                        again with `REVIEWER_KIND` re-review and `REVIEWER_SINCE` the old head.
 //   command-fail         A program that writes to stderr and exits 3: the row gives the code and
 //                        the program's lines. A program that does not exist: Settings says so at
-//                        save, and the row says the shell could not find it. Then two refusals
+//                        save, as a warning; the queue's heading says so too, and its Review's
+//                        tooltip; and the row says the shell could not find it. Then two refusals
 //                        staged honestly, each falling back to the copy: the line removed through
 //                        main while the window still has it (another window's Remove), and a file
 //                        planted where the run's directory goes, so the prompt file cannot be
@@ -309,6 +314,14 @@ function commandScenario(key, { line, base, title, clipboard = true, run }) {
 // --- the scenarios -----------------------------------------------------------------------------
 
 const RECORDER_LINE = "review-recorder {worktree} {prompt_file} {title}";
+/** What the login shell is handed for `RECORDER_LINE`: each placeholder a quoted reference to
+ * its variable, nothing else of the line changed (`shared/agent-command.ts`'s rule). */
+const RECORDER_SCRIPT =
+  'review-recorder "$REVIEWER_WORKTREE" "$REVIEWER_PROMPT_FILE" "$REVIEWER_TITLE"';
+/** The Examples menu's second item and the line it fills the field with
+ * (`components/settings/AgentCommandRow.tsx`'s `EXAMPLES`). */
+const EXAMPLE_NAME = "Claude Code, in the background";
+const EXAMPLE_LINE = 'claude --bg --name {label} "Read {prompt_file} and do what it says."';
 const RUN_LINE = "review-recorder {worktree} {prompt_file} {title} {base} {label}";
 
 export const COMMAND_SCENARIOS = {
@@ -330,6 +343,35 @@ export const COMMAND_SCENARIOS = {
         null,
       );
       await run.shot("search");
+
+      // Examples ▾ fills the field with a line to start from, and saves nothing.
+      await page.getByRole("button", { name: "Examples", exact: true }).click();
+      const example = page.getByRole("menuitem").filter({ hasText: EXAMPLE_NAME });
+      await example.waitFor();
+      const menu = await page.getByRole("menu").innerText();
+      run.observe(
+        "examplesMenu",
+        menu.split("\n").filter((line) => line !== ""),
+      );
+      await run.shot("examples");
+      await example.click();
+      const picked = await until(async () =>
+        (await field.inputValue()) === EXAMPLE_LINE ? EXAMPLE_LINE : null,
+      );
+      const pickedDialogs = await dialogsShown(run.app);
+      const pickedRow = await rowText(page);
+      run.observe("afterExample", { field: await field.inputValue(), row: pickedRow });
+      run.check(
+        `picking "${EXAMPLE_NAME}" puts its line in the field, as a draft with Save… offered`,
+        picked !== null && pickedRow?.includes("Save…") === true,
+        { field: await field.inputValue(), row: pickedRow },
+      );
+      run.check(
+        "picking an example asks main nothing and leaves settings.json with no agentCommand",
+        pickedDialogs.length === 0 && !Object.hasOwn(settingsFile(run), "agentCommand"),
+        { dialogs: pickedDialogs.length, file: settingsFile(run).agentCommand ?? null },
+      );
+      await run.shot("example-picked");
 
       // Esc with nothing saved: the field empties and the sheet stays up.
       await field.fill("review-recorder {title}");
@@ -373,6 +415,30 @@ export const COMMAND_SCENARIOS = {
         preview,
       );
       await run.shot("preview");
+
+      // What your shell gets: the script main would run for the typed line.
+      await page.getByRole("button", { name: "What your shell gets", exact: true }).click();
+      const script = await until(async () => {
+        const text = await page.getByRole("dialog").locator("pre").first().textContent();
+        return text === null || text === "" ? null : text;
+      });
+      const shellRow = await rowText(page);
+      run.observe("whatYourShellGets", { script, row: shellRow });
+      run.check(
+        "What your shell gets shows the typed line with each placeholder a quoted REVIEWER_* reference",
+        script === RECORDER_SCRIPT,
+        script,
+      );
+      run.check(
+        "and names the three variables the line uses",
+        shellRow?.includes(
+          "so a script can also read them by name: REVIEWER_WORKTREE, REVIEWER_PROMPT_FILE, REVIEWER_TITLE.",
+        ) === true,
+        shellRow,
+      );
+      await run.shot("shell-gets");
+      // Folded again, so the shots below show the row as a reader leaves it.
+      await page.getByRole("button", { name: "What your shell gets", exact: true }).click();
 
       // ⏎, and main's dialog answered Cancel.
       await field.press("Enter");
@@ -647,12 +713,41 @@ export const COMMAND_SCENARIOS = {
       const notFound = await saveThroughSettings(
         run,
         "no-such-tool {worktree} {prompt_file}",
-        "Your shell can't find no-such-tool.",
+        "Your shell can't find no-such-tool, so Review can't run it.",
       );
       run.observe("settingsSaidNotFound", notFound);
       run.check("Settings says the shell can't find no-such-tool", notFound !== null, notFound);
       await run.shot("settings-not-found");
       await closeSettings(page);
+      const warned = await until(async () => {
+        const text = await queue.innerText();
+        return text.includes(
+          "Review and Re-review run no-such-tool, but your shell couldn't find it when Reviewer last checked.",
+        )
+          ? text
+          : null;
+      });
+      run.check(
+        "the queue's heading says the shell couldn't find no-such-tool when Reviewer last checked",
+        warned !== null,
+        (warned ?? (await queue.innerText())).split("\n").slice(0, 4),
+      );
+      await queue.getByRole("button", { name: "Review", exact: true }).hover();
+      // A tooltip here is a popup with no tooltip role (Base UI's), so it is found by its words:
+      // nothing else on the screen holds this sentence.
+      const tooltip = await until(async () => {
+        const tip = page.getByText("then runs no-such-tool").first();
+        return (await tip.count()) > 0 ? await tip.innerText() : null;
+      }, 10_000);
+      run.observe("reviewTooltipNotFound", tooltip);
+      run.check(
+        "Review's tooltip agrees",
+        tooltip?.includes("Your shell couldn't find no-such-tool when Reviewer last checked.") ===
+          true,
+        tooltip,
+      );
+      await run.shot("queue-not-found");
+      await page.mouse.move(0, 0);
       await pressRow(run, queue, "Review");
       const missing = await rowIncludes(queue, "Your shell couldn't find no-such-tool.");
       run.observe("rowSaidNotFound", missing);
