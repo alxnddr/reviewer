@@ -49,22 +49,24 @@ You can also let Reviewer post the comments you pick as **pending** review comme
 
 ## Start your agent from Review
 
-Without a command, **Review** and **Re-review** copy a prompt for you to paste into your agent. With a command, they run it instead, in your login shell, inside the pull request's worktree. So do **Fetch and make worktree** in **File ▸ Review Pull Request…** and **Re-review** on the overview of a pull request with new commits.
+Without a command, **Review** and **Re-review** copy a prompt for you to paste into your agent. With a command, they start it instead, through your login shell, inside the pull request's worktree. So do **Fetch and make worktree** in **File ▸ Review Pull Request…** and **Re-review** on the overview of a pull request with new commits.
+
+The command is a program and its arguments, not a shell line. Reviewer reads the line itself: spaces separate the arguments, single or double quotes keep spaces inside one argument, and a value such as `{worktree}` is put into the argument it sits in. A line that starts with `~/` starts in your home folder. For `&&`, a pipe, a redirect or a shell variable, write a script and name the script here.
 
 ### Set the command
 
 1. Open **Settings ▸ Pull requests** and go to **Start your agent with a command**. A search for "herdr", "shell" or "command" in Settings finds it.
-2. Type the line you would type in a terminal. Put `{worktree}`, `{prompt_file}` or another value from the table below where your program expects it. **Examples** fills the field with a line to start from.
-3. Read the preview under the field. It shows what the line runs for the first pull request in your queue, with each value in a box.
+2. Type the program and its arguments. Put `{worktree}`, `{prompt_file}` or another value from the table below where your program expects it. **Examples** fills the field with a line to start from.
+3. Read the preview under the field. It shows the program and then one box for each argument, filled in for the first pull request in your queue, with each value marked inside its box. The boxes are exactly what your program gets.
 4. Press **Save…**, or Return. A macOS dialog shows your exact line and asks **Run this command when you press Review?** Choose **Use This Command**.
 
-Reviewer then asks your login shell whether it finds the line's program, and says so under the field: **Saved. Your shell finds review-in-herdr.** It asks again each time you open Settings, and when you press **Check again**. On the start screen, a line under the queue's heading says **Review and Re-review run review-in-herdr.**, with **Change** to come back here.
+Reviewer then asks your login shell whether it finds the program, and says so under the field: **Saved. Your shell finds review-in-herdr.** It asks again each time you open Settings, and when you press **Check again**. On the start screen, a line under the queue's heading says **Review and Re-review run review-in-herdr.**, with **Change** to come back here.
 
 To stop running the command, press **Remove** beside the row's label. Review then copies the prompt again.
 
 ### The values your command gets
 
-Each placeholder reaches your command as one argument, holding the value exactly as it is, even when the value holds quotes, spaces or `$`. Inside quotes, a placeholder joins the text around it, so `"PR: {title}"` is one argument. Reviewer also sets every value as an environment variable, so a script can read `$REVIEWER_WORKTREE` instead of taking an argument. Every variable is set on every run, and a value that does not apply is empty.
+Each placeholder puts its value into the argument it is in, exactly as it is, even when the value holds quotes, spaces or `$`. A placeholder alone is one argument, and inside quotes it joins the text around it, so `"PR: {title}"` is one argument too. A value that is empty is still an argument, an empty one. Reviewer also sets every value as an environment variable, so a script can read `$REVIEWER_WORKTREE` instead of taking an argument. Every variable is set on every run, and a value that does not apply is empty.
 
 | Placeholder | Variable | What it holds |
 |---|---|---|
@@ -148,6 +150,8 @@ Each pull request has a folder for its runs, `~/Library/Application Support/Revi
 
 If your login shell can't find the program, Settings says **Your shell couldn't find review-in-herdr when Reviewer last checked. Review still runs the line, which fails while review-in-herdr is missing.**, and the line under the queue's heading warns too. Review runs the line anyway, because you may have installed the program since the last check. If the program is still missing, the line under the pull request says **Your shell couldn't find review-in-herdr. Check the command in Settings ▸ Pull requests.**
 
+If the name is an alias in your shell, Settings warns that Reviewer starts programs and shell functions but not aliases: your shell expands an alias only in a line it reads, and Reviewer hands it no line to read. Use the command the alias stands for, make it a shell function, or put it in a script.
+
 The usual cause is a PATH that your login shell never sets. Reviewer starts your login shell with `-ilc`, as a login shell and an interactive one, and the shell reads these startup files:
 
 - zsh reads `~/.zshenv`, `~/.zprofile`, `~/.zshrc` and `~/.zlogin`.
@@ -164,6 +168,8 @@ In these cases Review does not run the command. It copies the prompt, as it does
 
 Reviewer writes the clipboard only while the screen or dialog where you pressed Review is still open. If you left it, the line says the prompt is ready and offers **Copy**.
 
+If a version of Reviewer before this one saved a line that this one no longer takes, such as one with `&&` or `$HOME`, Reviewer keeps the line but does not run it, and Review copies the prompt. Settings shows the line in the field with a warning and what to change, and the line under the queue's heading says so. Change the line and save it again, or remove it.
+
 Two things turn commands off. Review then copies the prompt, and the command's row in Settings says why. With a command saved, the line under the queue's heading says it too.
 
 - Reviewer was started with a debugging, logging or proxy switch, such as `--remote-debugging-port`. Settings says **Commands are off for this run of Reviewer, so Review copies the prompt.** **Settings ▸ GitHub** names the switch. Quit Reviewer and open it the usual way.
@@ -171,11 +177,11 @@ Two things turn commands off. Review then copies the prompt, and the command's r
 
 ### What keeps a pull request's text out of your shell
 
-A pull request's title, branch names and author are written by other people, and none of them becomes part of your command. Each placeholder becomes a quoted reference to its variable, such as `"$REVIEWER_TITLE"`, and the shell does not read a variable's value as shell syntax. **What your shell gets**, under the preview, shows the exact text the shell runs.
+A pull request's title, branch names and author are written by other people. Reviewer passes each value to your program as an argument, and your shell never reads an argument as a command, so no value can run, split into several arguments, or match file names. Reviewer starts your login shell with a fixed script that runs the program and arguments it is given, and your line is never shell text.
 
-Reviewer puts a value only where it knows how your shell reads that spot. It doesn't save a line with a placeholder after a `case` inside `$(…)`, after arithmetic such as `$((…))`, after a `${…}` that holds more than a name, after a here-document, or after a few rarer constructs, and it doesn't save one with a placeholder in the same word as a `~`, a leading `=` or braces. Settings names the construct. Put that part of the line in a script, and pass the values to the script as arguments.
+That is also why Settings refuses a line with anything a shell would read differently, such as `&&`, `|`, `>`, `$`, a backslash, `*`, `~` in the middle of a word, or braces that are not a value. Each refusal says what to type instead, usually quotes around the character or a script. A line Reviewer takes means the same in a terminal.
 
-The limit is your own line. If it hands a value to something that runs text, such as `eval {title}` or `sh -c {title}`, the shell does what you told it. Reading a value as a number runs text too: bash and ksh evaluate the value as arithmetic, and run a command written inside it, as in `a[$(command)]`. In bash that happens in `[[ {title} -eq 1 ]]`, and in ksh also in `[ {title} -eq 1 ]` and `printf %d {title}`. Don't compare or format a pull request's text as a number. The same holds for a script that does any of this with `$REVIEWER_TITLE`.
+One limit remains, and it is your program's. If it runs its arguments as commands, a value in those arguments runs too. `sh -c "echo {title}"` hands `sh` a command with the title inside, and `sh` runs it. A tmux command string, `eval` and `osascript -e` do the same. The preview shows the value inside that argument's box, so you can see it. Pass values as arguments of their own, and quote them where your script uses them, as in `"$3"`.
 
 The command starts in the pull request's worktree, which holds someone else's code, in an interactive login shell. That is the same as opening a terminal and changing to that folder: zsh reads `.zshenv`, `.zprofile`, `.zshrc` and `.zlogin`, and bash reads `.bash_profile`, and they run inside the worktree. If one of them runs something that acts on the folder it starts in, it acts on the pull request's files.
 
