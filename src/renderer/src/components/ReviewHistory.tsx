@@ -15,6 +15,7 @@ import { filterRecents, groupRecents } from "@/lib/recent-reviews";
 import { claimedReviews } from "@/lib/review-queue";
 import { cn } from "@/lib/utils";
 import { useCoarseNow } from "@/lib/use-coarse-now";
+import { useQueueSeen } from "@/lib/use-queue-seen";
 import { useGitHubStore } from "@/stores/github";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
@@ -100,6 +101,8 @@ export function ReviewHistory({ askAgent }: ReviewHistoryProps): ReactElement {
   const matches = useMemo(() => filterRecents(reviews, query), [reviews, query]);
   const searching = matches !== reviews;
   const queue = login === null ? null : queueFor(entry, login);
+  // The queue in front of the reader is seen (`lib/use-queue-seen.ts`); hidden under a search, not.
+  useQueueSeen(queue, login !== null && !searching);
   const answer = queue?.phase === "loaded" ? queue.value : null;
   const rows = useMemo(
     () => (answer === null ? [] : queueRows(answer, reviews)),

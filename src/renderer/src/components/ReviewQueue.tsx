@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
+  Bell,
   Check,
   ChevronRight,
   Copy,
@@ -11,6 +12,7 @@ import {
 import type { GitHubQueue, GitHubQueueFailure } from "../../../shared/github-ipc";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { PreparedPullRequest, PullRequestBase } from "../../../shared/pull-request-ipc";
+import { DEVELOPER_SIGNED } from "../../../shared/developer-signed";
 import type { QueueReview, QueueRow } from "../../../shared/review-queue";
 import { CommandRunLine } from "@/components/CommandRunLine";
 import { SettingsPlaceLink, WithSettingsLink } from "@/components/GitHubSettingsLink";
@@ -31,6 +33,15 @@ import { queueFailureMessage } from "@/lib/github-failure-message";
 import { refetchFailureWords } from "@/lib/pull-request-failure-message";
 import { fetchWaitsFor } from "@/lib/pull-request-moved";
 import { openPullRequestHint } from "@/lib/pull-request-names";
+import { deliveryOf, type QueueWatchDelivery } from "@/lib/queue-watch-row";
+import {
+  NEW_MARK,
+  NEW_MARK_HINT,
+  NOTIFY_ME,
+  NOTIFY_ME_EVERY,
+  NOTIFY_ME_HINT,
+  turnedOnSentence,
+} from "@/lib/queue-watch-words";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
 import {
   actionLabel,
@@ -51,6 +62,7 @@ import {
   usePullRequestStore,
   validBase,
 } from "@/stores/pull-request";
+import { useQueueWatchStore } from "@/stores/queue-watch";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
 import { outcomesFor, useReviewQueueStore, type RowOutcome } from "@/stores/review-queue";
@@ -91,6 +103,17 @@ import { useSettingsStore } from "@/stores/settings";
 // on the row, in the overview's words for the same fetch. One fetch runs at a time, so while one
 // runs every other row's button says what it waits for and the rest of each row stays usable.
 //
+// **Hearing about new requests** (`main/queue-watch/`). While the reader has not turned main's
+// background check on, the heading offers it where they feel the need, a faint Notify me before
+// Refresh, which chooses every 10 minutes and says under the heading, for the rest of the visit,
+// what will now happen in the way this build can do it (a notification, or the Dock), with Change
+// to Settings ▸ Pull requests. Once on, the heading draws nothing more. A row main told the reader
+// about and they had not seen is marked New for the visit (`stores/queue-watch.ts`'s `marked`):
+// a dot in the row's left gutter and the word before its age, so no other row's text moves and the
+// mark stays clear of line two, where the button and the reasons are, and of the run line under
+// it. Pressing the row's Review takes its mark away. A click on the notification asks for the
+// first marked row to be scrolled into view, which happens once the marks have arrived.
+//
 // **Its reviews sit under it**, drawn by `RecentReviewLines` like every review on the screen: the
 // newest one always, older ones behind "N earlier reviews". A review of only what changed since
 // the one before says so in words. A review drawn here is not drawn again in the list below
@@ -127,6 +150,10 @@ export function ReviewQueue({ login, queue, rows, now }: ReviewQueueProps): Reac
   // The status is selected and the line derived here: a selector that builds an object would hand
   // React a new snapshot on every read, which loops.
   const commandLine = queueCommandLine(useAgentCommandStore((state) => state.status));
+  const watch = useWatchHeading();
+  const marked = useQueueWatchStore((state) => state.marked);
+  const unmark = useQueueWatchStore((state) => state.unmark);
+  useRevealMarked(rows, marked);
 
   return (
     <section aria-labelledby="review-queue-heading" className="pb-4">
@@ -136,6 +163,12 @@ export function ReviewQueue({ login, queue, rows, now }: ReviewQueueProps): Reac
           {loaded !== null && rows.length > 0 && (
             <>
               <span>{rows.length}</span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
+          {watch.offer && (
+            <>
+              <NotifyMe onPress={watch.turnOn} />
               <span aria-hidden="true">·</span>
             </>
           )}
@@ -169,6 +202,11 @@ export function ReviewQueue({ login, queue, rows, now }: ReviewQueueProps): Reac
           {commandLine.sentence} <SettingsPlaceLink section="pullRequests" place="Change" />
         </p>
       )}
+      {watch.turnedOn !== null && (
+        <p role="status" className={cn(START_INSET, "pb-1 text-xs text-text-faint")}>
+          {watch.turnedOn} <SettingsPlaceLink section="pullRequests" place="Change" />
+        </p>
+      )}
       <QueueBody login={login} queue={queue} rows={rows} />
       {bands.map((band) => (
         <div key={band.kind} className="mt-3 first:mt-0">
@@ -182,7 +220,11 @@ export function ReviewQueue({ login, queue, rows, now }: ReviewQueueProps): Reac
                   row={row}
                   now={now}
                   outcome={outcomes[key] ?? null}
-                  onAct={(action) => act(row, action)}
+                  marked={marked.has(key)}
+                  onAct={(action) => {
+                    unmark(row.item.pullRequest);
+                    act(row, action);
+                  }}
                 />
               );
             })}
@@ -198,6 +240,70 @@ export function ReviewQueue({ login, queue, rows, now }: ReviewQueueProps): Reac
         )}
     </section>
   );
+}
+
+/** The heading's part in main's background check: whether to offer Notify me (the check is off),
+ * its press, and once pressed in this visit, the sentence that says what now happens. */
+type WatchHeading = { offer: boolean; turnOn: () => void; turnedOn: string | null };
+
+function useWatchHeading(): WatchHeading {
+  const every = useSettingsStore((state) => state.resolved.queueWatch);
+  const update = useSettingsStore((state) => state.update);
+  // Main's answer once it has one; before it, what this build can do (`shared/developer-signed.ts`).
+  const delivery: QueueWatchDelivery = useQueueWatchStore((state) =>
+    deliveryOf(
+      state.status ?? { delivery: { kind: "untried" }, developerSigned: DEVELOPER_SIGNED },
+    ),
+  );
+  // Component state: the sentence is the answer to this press, said for this visit, and Settings
+  // says it from then on.
+  const [pressed, setPressed] = useState(false);
+  return {
+    offer: every === "off",
+    turnOn: () => {
+      setPressed(true);
+      void update({ queueWatch: NOTIFY_ME_EVERY });
+    },
+    turnedOn: pressed && every !== "off" ? turnedOnSentence(every, delivery) : null,
+  };
+}
+
+/** Notify me: a faint text button among the heading's counts, with what it will do in its
+ * tooltip. */
+function NotifyMe({ onPress }: { onPress: () => void }): ReactElement {
+  return (
+    <TooltipHint content={NOTIFY_ME_HINT} side="top" align="end">
+      <button
+        type="button"
+        onClick={onPress}
+        className="inline-flex items-center gap-1 self-center rounded-sm text-text-muted outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Bell aria-hidden="true" className="size-3" />
+        {NOTIFY_ME}
+      </button>
+    </TooltipHint>
+  );
+}
+
+/** The element id of a queue row, for the reveal. The key is data (it holds `:` and `/`), so it is
+ * looked up with `getElementById`, never a selector. */
+function queueRowId(key: string): string {
+  return `queue-row:${key}`;
+}
+
+/** Scrolls the first row marked New into view when a click on the notification asked for it and
+ * that row is drawn; the ask stays until then, since the marks arrive a moment after the page. */
+function useRevealMarked(rows: readonly QueueRow[], marked: ReadonlySet<string>): void {
+  const pending = useQueueWatchStore((state) => state.revealPending);
+  const revealDone = useQueueWatchStore((state) => state.revealDone);
+  const first = rows.map((row) => refetchKey(row.item.pullRequest)).find((key) => marked.has(key));
+  useEffect(() => {
+    if (!pending || first === undefined) {
+      return;
+    }
+    document.getElementById(queueRowId(first))?.scrollIntoView({ block: "nearest" });
+    revealDone();
+  }, [pending, first, revealDone]);
 }
 
 /** What stands under the heading when there are no rows to draw: the first ask on its way, why
@@ -332,12 +438,14 @@ type QueueRowViewProps = {
   row: QueueRow;
   now: Date;
   outcome: RowOutcome | null;
+  /** Told about by main's background check and not seen before this visit. */
+  marked: boolean;
   onAct: (action: QueueAction) => void;
 };
 
 /** One pull request and its reviews. Not a button itself: its name, its action and its reviews
  * are, each its own stop. */
-function QueueRowView({ row, now, outcome, onAct }: QueueRowViewProps): ReactElement {
+function QueueRowView({ row, now, outcome, marked, onAct }: QueueRowViewProps): ReactElement {
   const { item, standing } = row;
   const pr = item.pullRequest;
   const about = refetchKey(pr);
@@ -363,7 +471,8 @@ function QueueRowView({ row, now, outcome, onAct }: QueueRowViewProps): ReactEle
   const hint = openPullRequestHint(pr);
 
   return (
-    <div className="flex flex-col gap-1 px-2.5 py-1.5">
+    <div id={queueRowId(about)} className="relative flex flex-col gap-1 px-2.5 py-1.5">
+      {marked && <NewDot />}
       <div className="flex min-w-0 flex-col gap-0.5">
         {/* The age at the right of line one on every row, so the ages of a band line up whether
             or not a row has a button. */}
@@ -371,6 +480,11 @@ function QueueRowView({ row, now, outcome, onAct }: QueueRowViewProps): ReactEle
           <TooltipHint content={item.title} whenTruncated side="top" align="start">
             <span className="min-w-0 flex-1 truncate text-sm text-foreground">{item.title}</span>
           </TooltipHint>
+          {marked && (
+            <TooltipHint content={NEW_MARK_HINT} side="top" align="end">
+              <span className="shrink-0 text-xs font-medium text-primary">{NEW_MARK}</span>
+            </TooltipHint>
+          )}
           <span
             className="shrink-0 text-xs tabular-nums text-text-faint"
             title={absoluteTime(item.updatedAt)}
@@ -435,6 +549,17 @@ function QueueRowView({ row, now, outcome, onAct }: QueueRowViewProps): ReactEle
       <RowOutcomeView outcome={outcome} pr={pr} />
       {row.reviews.length > 0 && <QueueReviews reviews={row.reviews} now={now} />}
     </div>
+  );
+}
+
+/** The New mark's dot, in the row's left gutter beside the title, so it takes no room from the
+ * text. Decorative: the word beside the age says it for a screen reader too. */
+function NewDot(): ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      className="absolute top-[13px] -left-0.5 size-1.5 rounded-full bg-primary"
+    />
   );
 }
 

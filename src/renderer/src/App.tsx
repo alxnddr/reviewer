@@ -25,6 +25,7 @@ import { editorRequestFor } from "@/lib/editor-target";
 import { nextRegion, visibleRegions } from "@/lib/focus-regions";
 import { shouldRefreshOnFocus, shouldRefreshQueueOnFocus } from "@/lib/focus-refresh";
 import { readerFor } from "@/lib/github-connection";
+import { startStopFor } from "@/lib/queue-watch-visit";
 import { rereadGitHubSignIn } from "@/lib/github-recheck";
 import { shortcutBlocked } from "@/lib/shortcut-guard";
 import { useAgentCommandStore } from "@/stores/agent-command";
@@ -33,6 +34,7 @@ import { useGitHubStore } from "@/stores/github";
 import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { usePullRequestStore } from "@/stores/pull-request";
+import { useQueueWatchStore } from "@/stores/queue-watch";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewQueueStore } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
@@ -387,6 +389,66 @@ function useAgentCommand(): void {
   }, []);
 }
 
+/** Main's background check of the review queue (`main/queue-watch/`), asked once at launch so the
+ * start page knows before the first check what to mark and whether to offer Notify me.
+ *
+ * On `queue-watch:changed` the window asks the status again and, once it has it, the queue, for
+ * the login gh is signed in as: the check that changed something has just put GitHub's answer in
+ * main's memo, so this ask is answered from there and makes no request of its own. The store's
+ * `load` would let an answer under a minute old stand, so it is handed the check's time and asks
+ * whenever the answer it holds is older than that; the reviews on disk are read again with it, as
+ * the start page's own Refresh does. A changed status alone (paused, how macOS answered) asks
+ * nothing more.
+ *
+ * On `queue-watch:show`, a click on the notification, the start page comes forward without
+ * closing or replacing what is open (`lib/queue-watch-visit.ts`'s `startStopFor`), and the first
+ * row marked New is scrolled into view once the page has drawn it. */
+function useQueueWatch(): void {
+  useEffect(() => {
+    void useQueueWatchStore.getState().load();
+    const bridge = window.reviewer;
+    if (!bridge) {
+      return;
+    }
+    const unsubscribes = [
+      bridge.onQueueWatchChanged(() => {
+        void useQueueWatchStore
+          .getState()
+          .load()
+          .then(() => {
+            const lastCheck = useQueueWatchStore.getState().status?.lastCheck ?? null;
+            const gh = useGitHubStore.getState().status?.gh;
+            if (lastCheck === null || gh?.kind !== "ready") {
+              return;
+            }
+            void useReviewQueueStore.getState().load(gh.login, Date.parse(lastCheck));
+            void useRecentReviewsStore.getState().refresh();
+          });
+      }),
+      bridge.onQueueWatchShow(() => {
+        const review = useReviewStore.getState();
+        const stop = startStopFor(review.tabs, review.activeSessionId, review.activeStartTabId);
+        switch (stop.kind) {
+          case "here":
+            break;
+          case "startTab":
+            review.activateStartTab(stop.id);
+            break;
+          case "newStartTab":
+            review.openStartTab();
+            break;
+        }
+        useQueueWatchStore.getState().askReveal();
+      }),
+    ];
+    return () => {
+      for (const unsubscribe of unsubscribes) {
+        unsubscribe();
+      }
+    };
+  }, []);
+}
+
 export function App(): ReactElement {
   const activeSessionId = useReviewStore((state) => state.activeSessionId);
   // The start screen is the shell's content either because there is no review to show, or
@@ -414,6 +476,16 @@ export function App(): ReactElement {
   const activateTabByOrdinal = useReviewStore((state) => state.activateTabByOrdinal);
   const openStartTab = useReviewStore((state) => state.openStartTab);
   const showStart = activeSessionId === null || activeStartTabId !== null;
+  // The rows marked New are one visit's (`stores/queue-watch.ts`): a review coming to the front
+  // ends it. Read off the switch itself rather than the start page's unmount, which also runs when
+  // one start tab gives way to another and, under StrictMode in development, right after the first
+  // mount, where it took the marks `seen` had just set.
+  const endVisit = useQueueWatchStore((state) => state.endVisit);
+  useEffect(() => {
+    if (!showStart) {
+      endVisit();
+    }
+  }, [showStart, endVisit]);
 
   useEffect(() => {
     void hydrate();
@@ -430,6 +502,7 @@ export function App(): ReactElement {
   useFocusRefresh();
   useGitHubConnectionChanged();
   useAgentCommand();
+  useQueueWatch();
   useOpenRepoInEditorCommand();
   useOpenPullRequestOnGitHubCommand();
 
