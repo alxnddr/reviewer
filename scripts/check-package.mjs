@@ -16,11 +16,12 @@ import { FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 // that makes it runnable. Both are properties of the artifact, so only the artifact can
 // disprove them.
 //
-// Three parts. Two because the app's contents have two halves: `app.asar` is the allowlist from
+// Four parts. Two because the app's contents have two halves: `app.asar` is the allowlist from
 // `files:`, and the `Contents/Resources` tree beside it is the `extraResources` copy list — the
 // CLI never enters the archive, so listing the asar alone would say nothing about whether `rvw`
 // shipped. The third is the Electron binary itself: the `electronFuses:` that close the ways to
-// run code as Reviewer other than its own asar, and the signature flipping them invalidates.
+// run code as Reviewer other than its own asar, and the signature flipping them invalidates. The
+// fourth is who signed it, held to what the source says (`DEVELOPER_SIGNED`).
 // Those are bytes in a Mach-O, invisible from the yaml and from every test — a renamed option is
 // silently ignored and an app with a broken signature does not launch.
 //
@@ -231,6 +232,42 @@ if (codesign.error !== undefined) {
     `codesign --verify rejects the bundle (exit ${codesign.status}) — macOS will not launch it: ` +
       codesign.stderr.trim().replaceAll("\n", " / "),
   );
+}
+
+// --- The signature's signer: what the app tells readers about notifications ---------------
+// `src/shared/developer-signed.ts` says whether this build is signed with a Developer ID, and
+// Settings tells the reader from it whether the background check can show a macOS notification or
+// only the Dock's count (`main/queue-watch/tell.ts` says why the build has to know). The constant
+// is source, so it is read here as the line it is, and held to the bundle's own signature: a
+// release signed with a Developer ID while the constant still says false, or an ad-hoc build that
+// says true, fails here instead of telling readers the wrong thing. `-dvv` prints the signing
+// chain as `Authority=` lines on stderr; an ad-hoc signature prints none.
+const SIGNED_SOURCE = join(REPO_ROOT, "src", "shared", "developer-signed.ts");
+const declared = /^export const DEVELOPER_SIGNED(?:: boolean)? = (true|false);$/mu.exec(
+  readFileSync(SIGNED_SOURCE, "utf8"),
+);
+if (declared === null) {
+  problems.push(
+    "could not read `export const DEVELOPER_SIGNED = true|false;` in src/shared/developer-signed.ts",
+  );
+} else {
+  const signature = spawnSync("/usr/bin/codesign", ["-dvv", app], { encoding: "utf8" });
+  if (signature.error === undefined) {
+    const developerSigned = /^Authority=Developer ID Application: /mu.test(signature.stderr);
+    const says = declared[1] === "true";
+    if (says === developerSigned) {
+      checked.push(
+        `DEVELOPER_SIGNED is ${says}, and the bundle is ${developerSigned ? "" : "not "}signed with a Developer ID`,
+      );
+    } else {
+      problems.push(
+        `DEVELOPER_SIGNED is ${says}, but the bundle is ${developerSigned ? "" : "not "}signed with a ` +
+          `Developer ID: flip it in src/shared/developer-signed.ts to match the release's signing`,
+      );
+    }
+  } else {
+    problems.push(`could not run codesign -dvv: ${signature.error.message}`);
+  }
 }
 
 // Repo-relative for the usual dist/ build, absolute for an explicit path outside the repo.
