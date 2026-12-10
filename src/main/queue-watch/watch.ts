@@ -144,10 +144,18 @@ export function createQueueWatch(deps: WatchDeps): QueueWatch {
     unseen: known === null ? [] : [...known.seen.unseen.values()].map((told) => told.pullRequest),
   });
 
-  /** What `changed` tells the window about, as one comparable string. */
+  /** What `changed` tells the window about, as one comparable string: why it is paused, what is
+   * unseen, and whether any check has an answer yet. The last is there for Settings' row, which
+   * says "hasn't heard back from GitHub yet" until one has; without it the first check, which
+   * tells nothing, sent nothing, and a row open while it ran kept saying so whenever the window's
+   * read of the status (on `configure`'s own `changed`) landed before the answer. That is a race,
+   * and a quick memo answer usually wins it, so the driver's banner scenario, which holds the
+   * row's line, passed on a build without this too. The time of each later check is left out:
+   * sending `changed` for a quiet check would have the window ask again every interval for an
+   * answer that only moves a "minutes ago". */
   const shown = (): string => {
     const now = status();
-    return JSON.stringify([now.paused, now.unseen]);
+    return JSON.stringify([now.paused, now.unseen, now.lastCheck === null]);
   };
 
   /** Arms the one pending check `ms` from now, replacing any, or nothing while the check is held. */

@@ -295,6 +295,8 @@ describe("who is asked about", () => {
 
   it("pauses while there is nobody to ask as, keeps the baseline, and says so", async () => {
     const rig = await started(queueOf(ASKED));
+    // The baseline's own `changed` (a first answer) is not what this is about.
+    rig.changed.mockClear();
     await rig.time.advance(TEN_MINUTES);
     await rig.queue.answer({ kind: "nobody" });
     expect(rig.watch.status().paused).toBe("noGh");
@@ -380,9 +382,28 @@ describe("on and off", () => {
 });
 
 describe("what the window is told", () => {
+  it("sends changed once the first check has an answer, so an open Settings row stops saying none has", async () => {
+    const rig = setup();
+    rig.watch.configure("10m");
+    expect(rig.changed).toHaveBeenCalledTimes(1);
+    expect(rig.watch.status().lastCheck).toBeNull();
+    await rig.queue.answer(answered(queueOf(ASKED)));
+    expect(rig.changed).toHaveBeenCalledTimes(2);
+    expect(rig.watch.status().lastCheck).not.toBeNull();
+  });
+
+  it("does not send it for a first check that failed, which leaves nothing new to say", async () => {
+    const rig = setup();
+    rig.watch.start("10m");
+    await rig.queue.answer(failed());
+    expect(rig.changed).not.toHaveBeenCalled();
+  });
+
   it("sends changed after a check that told something, and not after a quiet one", async () => {
     const rig = await started(queueOf(ASKED));
-    expect(rig.changed).not.toHaveBeenCalled();
+    // The baseline: the first answer the window has not heard of.
+    expect(rig.changed).toHaveBeenCalledTimes(1);
+    rig.changed.mockClear();
     await rig.time.advance(TEN_MINUTES);
     await rig.queue.answer(answered(queueOf(ASKED)));
     expect(rig.changed).not.toHaveBeenCalled();
