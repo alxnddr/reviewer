@@ -5,7 +5,8 @@ import { chromium } from "playwright";
 // Screenshots of the browser preview's seeded scenes (`src/renderer/src/dev/preview.ts`), for
 // looking at a screen nobody has run the app to reach. It starts nothing: the preview server is
 // the caller's, on the port `vite.preview.config.mts` pins (13580), so one server serves any
-// number of runs and a run never leaves a process behind.
+// number of runs and a run never leaves a process behind. `PREVIEW_PORT` names another port, for
+// a second server started with `--port` beside one already running (two checkouts at once).
 //
 //   node scripts/preview-shots.mjs [--dark] [--sizes 1280x800,800x500] <outDir> <state[@selector[|text]]>...
 //
@@ -19,7 +20,7 @@ import { chromium } from "playwright";
 // `<state>-<width>x<height>-dark.png`. A state the harness does not know fails the run rather than
 // saving a screenshot of nothing.
 
-const ORIGIN = "http://localhost:13580";
+const ORIGIN = `http://localhost:${process.env.PREVIEW_PORT ?? "13580"}`;
 const DEFAULT_VIEWPORTS = [
   { width: 1440, height: 900 },
   { width: 1280, height: 800 },
@@ -88,12 +89,12 @@ async function shoot(outDir, states) {
           await page.locator(selector).first().fill(text);
         } else if (selector !== null && clicks) {
           // Clicked, then scrolled to the top of its scroller, so what the click opened below it
-          // is in the frame.
+          // is in the frame; unless the click took the control away (Notify me goes once
+          // pressed), when there is nothing to scroll to.
           await page.locator(selector).first().click();
           await page
             .locator(selector)
-            .first()
-            .evaluate((el) => el.scrollIntoView({ block: "start" }));
+            .evaluateAll((found) => found[0]?.scrollIntoView({ block: "start" }));
         } else if (selector !== null) {
           await page.locator(selector).first().hover();
         }

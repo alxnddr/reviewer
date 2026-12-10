@@ -60,6 +60,8 @@ import {
   postingScene,
 } from "./preview-posting";
 import { usePostSheetStore } from "../stores/post-sheet";
+import { useQueueWatchStore } from "../stores/queue-watch";
+import { WATCH_MARKED_STATUS, WATCH_QUEUE_SCENES, WATCH_SETTINGS_SCENES } from "./preview-watch";
 import {
   ACTIVITY_HEAD,
   ACTIVITY_REVIEWED_EARLIER,
@@ -1080,6 +1082,47 @@ function seedPostingScene(name: string): boolean {
   });
   seedFacts(POSTING_PR, NOT_ASKED, sceneActivity(scene.activity));
   usePostSheetStore.setState({ openFor: scene.sheetOpen ? FIXTURE_SESSION_ID : null });
+  return true;
+}
+
+/** A scene of main's background check (`preview-watch.ts`): Settings ▸ Pull requests over the
+ * start page with the check's row in one state, or the start page's queue with Notify me or with
+ * rows marked New. False for a name that is none of them. */
+function seedWatchScene(name: string): boolean {
+  const settings = WATCH_SETTINGS_SCENES[name];
+  if (settings !== undefined) {
+    seedQueueScene(loadedQueue());
+    useGitHubStore.setState({ status: settings.github });
+    useQueueWatchStore.setState({ status: settings.status });
+    void useSettingsStore.getState().update({ queueWatch: settings.every });
+    useSettingsStore.getState().openDialog("pullRequests");
+    return true;
+  }
+  const queue = WATCH_QUEUE_SCENES[name];
+  if (queue === undefined) {
+    return false;
+  }
+  switch (queue.kind) {
+    case "offer":
+      // The shot presses Notify me for the scene just after (`@button:has-text('Notify me')!`).
+      if (queue.command) {
+        seedQueueRun(null);
+      } else {
+        seedQueueScene(loadedQueue());
+      }
+      useQueueWatchStore.setState({ status: { ...WATCH_MARKED_STATUS, every: "off" } });
+      break;
+    case "marked":
+      // acme/widget #501 asked for, and acme/api #91 with new commits and its re-review's run of
+      // the reader's command finished under it.
+      seedQueueRun(QUEUE_RUN_SCENES["queue-run-finished"] ?? null);
+      void useSettingsStore.getState().update({ queueWatch: "10m" });
+      useQueueWatchStore.setState({
+        status: WATCH_MARKED_STATUS,
+        marked: new Set([refetchKey(QUEUE_PRS.asked), refetchKey(QUEUE_PRS.moved)]),
+      });
+      break;
+  }
   return true;
 }
 
@@ -2543,7 +2586,7 @@ export function applyPreviewState(): void {
       });
       break;
     default:
-      if (!seedPostingScene(state)) {
+      if (!seedPostingScene(state) && !seedWatchScene(state)) {
         console.error(`Unknown preview state: ${state}`);
       }
   }
