@@ -9,7 +9,7 @@ import type { RefetchFailure } from "./pull-request";
 
 // The reader's review queue as GitHub last answered it (`github:review-queue`): the open pull
 // requests they review, asked as their signed-in `gh`. The start screen draws it while gh is
-// ready, joined there with the reviews made here (`lib/review-queue.ts`); nothing else reads it.
+// ready, joined there with the reviews made here (`shared/review-queue.ts`); nothing else reads it.
 // Its own store, for the reason the facts and pull request stores give: it belongs to no session.
 //
 // **The facts store's rules** (`stores/pull-request-facts.ts`), for one answer instead of many:

@@ -1,6 +1,7 @@
 import type { RecentReview } from "../../../shared/review-ipc";
 import { clamp } from "../../../shared/clamp";
-import { pullRequestLabel, samePullRequest, type PullRequest } from "../../../shared/pull-request";
+import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
+import { reviewsOf } from "../../../shared/review-queue";
 import { pullRequestName } from "./pull-request-names";
 import { shortRef } from "./refs";
 
@@ -164,18 +165,10 @@ export function stepIndex(current: number, delta: number, count: number): number
   return clamp(current + delta, 0, count - 1);
 }
 
-/** Every review in the list that is of `pr`, newest first, in the list's own order: main sorts it
- * by `modified`, and nothing here re-sorts, so this, `reviewedHere` and the start screen's queue
- * (`lib/review-queue.ts`) agree on which review of a pull request is the newest. */
-export function reviewsOf(reviews: readonly RecentReview[], pr: PullRequest): RecentReview[] {
-  return reviews.filter((review) => {
-    const of = review.summary?.pr ?? null;
-    return of !== null && samePullRequest(of, pr);
-  });
-}
-
 /** The newest review in the list that is of `pr`, or null: what Review Pull Request… marks an
- * inbox row "Reviewed here" with, and what its Open existing review opens. */
+ * inbox row "Reviewed here" with, and what its Open existing review opens. The queue's join
+ * (`shared/review-queue.ts`) finds the reviews of a pull request by the same `reviewsOf`, so the
+ * two agree on which is the newest. */
 export function reviewedHere(
   reviews: readonly RecentReview[],
   pr: PullRequest,

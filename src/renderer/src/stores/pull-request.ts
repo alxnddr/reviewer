@@ -8,7 +8,11 @@ import type {
   GitHubPullRequestInfo,
   GitHubResult,
 } from "../../../shared/github-ipc";
-import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import {
+  pullRequestKey,
+  type PullRequest,
+  type PullRequestKey,
+} from "../../../shared/pull-request";
 import {
   PullRequestBase,
   type BaseSuggestion,
@@ -143,9 +147,10 @@ export type RefetchState =
   | { phase: "failed"; about: string; failure: RefetchFailure }
   | null;
 
-/** A pull request as `RefetchState` names it: its address, folded the way GitHub folds it. */
-export function refetchKey(pr: PullRequest): string {
-  return pullRequestUrl(pr).toLowerCase();
+/** A pull request as `RefetchState` names it: its key (`shared/pull-request.ts`), the address
+ * folded the way GitHub folds it. */
+export function refetchKey(pr: PullRequest): PullRequestKey {
+  return pullRequestKey(pr);
 }
 
 /** Whether the overview's Fetch new commits is running for `pr`. The dialog starts nothing for

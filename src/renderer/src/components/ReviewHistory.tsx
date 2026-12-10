@@ -8,10 +8,11 @@ import {
 } from "react";
 import { Search } from "lucide-react";
 import { RecentReviewLines } from "@/components/RecentReviewLines";
+import { queueRows } from "../../../shared/review-queue";
 import { ReviewQueue } from "@/components/ReviewQueue";
 import { START_INSET, StartHeading, StartRule } from "@/components/StartChrome";
 import { filterRecents, groupRecents } from "@/lib/recent-reviews";
-import { claimedReviews, queueRows } from "@/lib/review-queue";
+import { claimedReviews } from "@/lib/review-queue";
 import { cn } from "@/lib/utils";
 import { useCoarseNow } from "@/lib/use-coarse-now";
 import { useGitHubStore } from "@/stores/github";

@@ -3,6 +3,7 @@ import { Check, ChevronRight, Copy, ExternalLink, LoaderCircle } from "lucide-re
 import type { GitHubQueue, GitHubQueueFailure } from "../../../shared/github-ipc";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { PreparedPullRequest, PullRequestBase } from "../../../shared/pull-request-ipc";
+import type { QueueReview, QueueRow } from "../../../shared/review-queue";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { RecentReviewLines } from "@/components/RecentReviewLines";
 import { START_INSET, StartHeading } from "@/components/StartChrome";
@@ -23,8 +24,6 @@ import {
   queuePrompt,
   standingPhrase,
   type QueueAction,
-  type QueueReview,
-  type QueueRow,
 } from "@/lib/review-queue";
 import { cn } from "@/lib/utils";
 import type { Loadable } from "@/stores/pull-request-facts";
@@ -41,9 +40,9 @@ import { useSettingsStore } from "@/stores/settings";
 
 // The reader's review queue, first in the start screen's scroller while their `gh` is signed in:
 // the open pull requests they review, each with the reviews made of it here under it and the one
-// thing to do about it. `lib/review-queue.ts` decides every row (the join, the standing, the band,
-// the words); this draws them and runs a row's one action. The screen's header says why it is on
-// the start screen at all, and why only with gh.
+// thing to do about it. `shared/review-queue.ts` decides every row (the join, the standing, the
+// band) and `lib/review-queue.ts` its words; this draws them and runs a row's one action. The
+// screen's header says why it is on the start screen at all, and why only with gh.
 //
 // **A row answers the questions a reader brings to this screen, and nothing else** (the owner
 // asked for room and for "only what should exist"). Line one is what the pull request is called

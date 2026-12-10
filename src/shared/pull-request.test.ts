@@ -4,6 +4,7 @@ import {
   parseGitHubRemote,
   parsePullRequestArg,
   sshAliasOf,
+  pullRequestKey,
   pullRequestLabel,
   pullRequestUrl,
   placedWorktreeRef,
@@ -272,6 +273,12 @@ describe("the pull request's spellings once known", () => {
   it("has a page and a short label", () => {
     expect(pullRequestUrl(PR)).toBe("https://github.com/acme/widgets/pull/42");
     expect(pullRequestLabel(PR)).toBe("acme/widgets#42");
+  });
+
+  it("has one key whatever the case of its owner and repository", () => {
+    expect(pullRequestKey(PR)).toBe("https://github.com/acme/widgets/pull/42");
+    expect(pullRequestKey({ ...PR, owner: "ACME", repo: "Widgets" })).toBe(pullRequestKey(PR));
+    expect(pullRequestKey({ ...PR, number: 43 })).not.toBe(pullRequestKey(PR));
   });
 });
 

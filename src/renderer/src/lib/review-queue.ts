@@ -1,37 +1,27 @@
 import type { CommitSha } from "../../../shared/git";
-import type { GitHubQueue, GitHubQueueItem } from "../../../shared/github-ipc";
+import type { GitHubQueue } from "../../../shared/github-ipc";
 import { samePullRequest, type PullRequest } from "../../../shared/pull-request";
 import type { PreparedPullRequest } from "../../../shared/pull-request-ipc";
 import type { RecentReview } from "../../../shared/review-ipc";
+import {
+  queueBandOf,
+  queueReviews,
+  standingOf,
+  type QueueBandKind,
+  type QueueCoverage,
+  type QueueRow,
+  type QueueStanding,
+} from "../../../shared/review-queue";
 import { promptFor, reReviewPrompt } from "./pull-request-prompt";
-import { reviewsOf } from "./recent-reviews";
 
-// The start screen's queue, decided: GitHub's list of the open pull requests the reader reviews
-// (`github:review-queue`) joined with the reviews made of them on this machine (the recents list),
-// each pull request given its standing and its band. Pure, and here rather than in main, for
-// three reasons the design weighed: the two answers fail apart (a GitHub failure must not blank
-// the local list, so the screen holds both and joins what it has), the join over the recents list
-// already lived in the renderer (`reviewedHere`, which this shares `reviewsOf` with, so the two
-// agree on which review is the newest), and the stores read no other store, so the join takes both
-// answers as arguments.
-//
-// **The standing is decided in one order** (`standingOf`), the first rule that holds winning:
-//
-//   1. The reader's submitted review is at GitHub's head: asked again if a request is open, else
-//      waiting on the author.
-//   2. A review here reads GitHub's head: in progress, not yet submitted at that head. A pending
-//      review on GitHub is not a review yet (`GitHubQueueMine`), so drafts waiting land here too.
-//   3. An earlier review read a known commit that is not the head (the newest review here that
-//      says which, else the reader's submitted one): a re-review since that commit. A re-review is
-//      only ever offered between two different commits.
-//   4. A request is open and nothing of the reader's says a commit: a first review.
-//   5. Something of the reader's exists but no commit is known for it (an artifact written before
-//      `reviewedHead`, a review GitHub gives no commit for) and nothing is asked: waiting.
-//   6. Otherwise the pull request is not the reader's to act on (a team they are on was asked, and
-//      not them), and it is not in the queue.
-//
-// A closed union and a value-returning switch with no `default` wherever it is read, so a new
-// standing is a compile error at every surface that draws one.
+// The start screen's queue, in the window's words and actions. The join itself (GitHub's queue
+// with the reviews here, each pull request's standing and band) is pure and shared,
+// `shared/review-queue.ts`, because main's background check needs the same standing to say when a
+// pull request newly needs the reader, and the two must not disagree. What stays here is the
+// screen's: the bands in drawing order, their names and phrases, the one action a row offers and
+// the prompt it copies. The screen still holds the two answers apart (a GitHub failure must not
+// blank the local list) and joins what it has; the stores read no other store, so the join takes
+// both answers as arguments.
 //
 // **Review Pull Request… builds its prompt by the same rule** (`queueActionFor`): opened on a pull
 // request the queue offers a re-review of, its prompt after the fetch is that re-review, since the
@@ -41,121 +31,18 @@ import { reviewsOf } from "./recent-reviews";
 // queue loaded (gh not ready, not asked yet, failed) or a pull request the queue does not list, the
 // dialog builds a first review's prompt, as it did before the queue.
 
-/** Where the reader stands on one pull request. */
-export type QueueStanding =
-  /** Requested: nothing of the reader's yet, or (`again`) asked once more at a commit already
-   * reviewed. */
-  | { kind: "review"; again: boolean }
-  /** An earlier review read `since`, and no review here reads GitHub's head. */
-  | { kind: "reReview"; since: CommitSha }
-  /** A review here reads GitHub's head, not submitted at that head. */
-  | { kind: "inProgress" }
-  /** The reader's part is done until the author moves. */
-  | { kind: "waiting" };
-
-/** How much of a pull request one review read: all of it, or only what changed since an earlier
- * review here (its base is that review's `reviewedHead`, which is what a re-review prompt asks
- * for). */
-export type QueueCoverage = "whole" | "sinceEarlier";
-
-/** One review made here of a pull request in the queue. */
-export type QueueReview = {
-  review: RecentReview;
-  covers: QueueCoverage;
-  /** Its `reviewedHead` is the commit GitHub has as the head now. */
-  atHead: boolean;
-};
-
-/** One pull request of the queue, with the reviews made of it here, newest first. */
-export type QueueRow = {
-  item: GitHubQueueItem;
-  reviews: readonly QueueReview[];
-  standing: QueueStanding;
-};
-
-export type QueueBandKind = "needsReview" | "inProgress" | "waiting";
-
 /** One band of the queue, in the order the screen draws them. */
 export type QueueBand = { kind: QueueBandKind; rows: readonly QueueRow[] };
 
 /** The bands, in order. */
 const BAND_ORDER: readonly QueueBandKind[] = ["needsReview", "inProgress", "waiting"];
 
-/** The reviews of `item`'s pull request among `recents`, newest first, each with what it covers
- * and whether it reads GitHub's head. */
-function queueReviews(item: GitHubQueueItem, recents: readonly RecentReview[]): QueueReview[] {
-  const of = reviewsOf(recents, item.pullRequest);
-  return of.map((review, index) => {
-    const base = review.summary?.base ?? null;
-    // Older reviews are later in the list; one whose `reviewedHead` is this review's base is the
-    // one this review started from.
-    const startsAtEarlier =
-      base !== null &&
-      of.slice(index + 1).some((earlier) => earlier.summary?.reviewedHead === base);
-    return {
-      review,
-      covers: startsAtEarlier ? "sinceEarlier" : "whole",
-      atHead: review.summary?.reviewedHead === item.head,
-    };
-  });
-}
-
-/** The standing of one pull request (the header's order), or null for one that is not in the
- * queue. */
-export function standingOf(
-  item: GitHubQueueItem,
-  reviews: readonly QueueReview[],
-): QueueStanding | null {
-  if (item.mine?.commit === item.head) {
-    return item.requested ? { kind: "review", again: true } : { kind: "waiting" };
-  }
-  if (reviews.some((review) => review.atHead)) {
-    return { kind: "inProgress" };
-  }
-  const newestRead = reviews
-    .map((review) => review.review.summary?.reviewedHead ?? null)
-    .find((head) => head !== null);
-  const since = newestRead ?? item.mine?.commit ?? null;
-  if (since !== null) {
-    return { kind: "reReview", since };
-  }
-  if (item.requested) {
-    return { kind: "review", again: false };
-  }
-  if (reviews.length > 0 || item.mine !== null) {
-    return { kind: "waiting" };
-  }
-  return null;
-}
-
-/** Every pull request of `queue` that is the reader's to act on, in GitHub's order (newest
- * activity first), joined with its reviews among `recents`. */
-export function queueRows(queue: GitHubQueue, recents: readonly RecentReview[]): QueueRow[] {
-  return queue.items.flatMap((item) => {
-    const reviews = queueReviews(item, recents);
-    const standing = standingOf(item, reviews);
-    return standing === null ? [] : [{ item, reviews, standing }];
-  });
-}
-
-function bandOf(standing: QueueStanding): QueueBandKind {
-  switch (standing.kind) {
-    case "review":
-    case "reReview":
-      return "needsReview";
-    case "inProgress":
-      return "inProgress";
-    case "waiting":
-      return "waiting";
-  }
-}
-
 /** The rows in their bands, in band order and GitHub's order inside each. An empty band is not
  * drawn, so it is not here. */
 export function queueBands(rows: readonly QueueRow[]): QueueBand[] {
   return BAND_ORDER.map((kind) => ({
     kind,
-    rows: rows.filter((row) => bandOf(row.standing) === kind),
+    rows: rows.filter((row) => queueBandOf(row.standing) === kind),
   })).filter((band) => band.rows.length > 0);
 }
 

@@ -452,3 +452,17 @@ export function isPullRequestRepo(pr: PullRequest, remote: GitHubRepo): boolean 
 export function samePullRequest(a: PullRequest, b: PullRequest): boolean {
   return a.number === b.number && isPullRequestRepo(a, b);
 }
+
+/** A pull request as a key, for a map or a set: one string per pull request, whatever case its
+ * owner and repository were spelled in. Branded so only `pullRequestKey` makes one, and a map keyed
+ * by it cannot be read with some other spelling of the same pull request (a label, a factsKey). The
+ * schema is this module's own, unexported, for the same reason: parsing a string is not a way in. */
+const PullRequestKey = z.string().brand<"PullRequestKey">();
+export type PullRequestKey = z.infer<typeof PullRequestKey>;
+
+/** `pr`'s key: its address, folded the way GitHub folds owner and repository names, which
+ * `samePullRequest` folds too. What the window keys a fetch and a queue row's outcome by
+ * (`refetchKey`), and what main's background check keys what it has seen by. */
+export function pullRequestKey(pr: PullRequest): PullRequestKey {
+  return PullRequestKey.parse(pullRequestUrl(pr).toLowerCase());
+}
