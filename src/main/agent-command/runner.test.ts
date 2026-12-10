@@ -264,12 +264,24 @@ describe("checkOutputOf and checkFrom", () => {
     expect(await checkFrom("rv", "rv", { path: "/a", shellMeaning: "shell" }, answer)).toEqual({
       kind: "notFound",
       program: "rv",
+      searched: true,
       shellMeaning: "shell",
       passedOver: { path: "/a/rv", why: "notExecutable" },
     });
     expect(await checkFrom("~/rv", "/h/rv", { path: "/a", shellMeaning: "alias" }, answer)).toEqual(
-      { kind: "notFound", program: "~/rv", shellMeaning: null, passedOver: null },
+      { kind: "notFound", program: "~/rv", searched: false, shellMeaning: null, passedOver: null },
     );
+  });
+
+  it("answers that env looks up no name for ~ alone, which is the home's path", async () => {
+    const answer = table({ "/h": { kind: "cannotStart", why: "folder" } });
+    expect(await checkFrom("~", "/h", { path: "/a", shellMeaning: "shell" }, answer)).toEqual({
+      kind: "notFound",
+      program: "~",
+      searched: false,
+      shellMeaning: null,
+      passedOver: { path: "/h", why: "folder" },
+    });
   });
 
   it("answers an unsafe PATH before any walk", async () => {
@@ -644,6 +656,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       expect(await runner.check()).toEqual({
         kind: "notFound",
         program: "no-such-tool-for-reviewer",
+        searched: true,
         shellMeaning: null,
         passedOver: null,
       });
@@ -654,6 +667,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       expect(await runner.check()).toEqual({
         kind: "notFound",
         program: "~/bin/rvw-tilde",
+        searched: false,
         shellMeaning: null,
         passedOver: null,
       });
@@ -663,6 +677,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       expect(await runner.check()).toEqual({
         kind: "notFound",
         program: "~/bin/rvw-tilde",
+        searched: false,
         shellMeaning: null,
         passedOver: { path: join(rig.home, "bin", "rvw-tilde"), why: "notExecutable" },
       });
@@ -680,6 +695,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       expect(await runner.check()).toEqual({
         kind: "notFound",
         program: RIG_ALIAS,
+        searched: true,
         shellMeaning: "alias",
         passedOver: null,
       });
@@ -688,6 +704,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
         expect(await runner.check()).toEqual({
           kind: "notFound",
           program: name,
+          searched: true,
           shellMeaning: "shell",
           passedOver: null,
         });
@@ -1182,6 +1199,7 @@ describe.each(PROGRAM_SHELLS)("the first-word check of an odd name under %s", (s
       expect(await checkOf(rig, `'${program}' {title}`)).toEqual({
         kind: "notFound",
         program,
+        searched: true,
         shellMeaning: null,
         passedOver: null,
       });

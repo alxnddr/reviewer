@@ -60,6 +60,7 @@ describe("pressPlan", () => {
         check: {
           kind: "notFound",
           program: "review-in-herdr",
+          searched: true,
           shellMeaning: null,
           passedOver: null,
         },

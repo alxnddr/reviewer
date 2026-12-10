@@ -1394,6 +1394,7 @@ const COMMAND_SCENES: Readonly<
       check: {
         kind: "notFound",
         program: "review-in-herdr",
+        searched: true,
         shellMeaning: "alias",
         passedOver: null,
       },
@@ -1404,7 +1405,13 @@ const COMMAND_SCENES: Readonly<
     status: {
       ...COMMAND_SAVED,
       command: "review {worktree} {prompt_file}",
-      check: { kind: "notFound", program: "review", shellMeaning: "shell", passedOver: null },
+      check: {
+        kind: "notFound",
+        program: "review",
+        searched: true,
+        shellMeaning: "shell",
+        passedOver: null,
+      },
     },
     draft: null,
   },
@@ -1414,6 +1421,7 @@ const COMMAND_SCENES: Readonly<
       check: {
         kind: "notFound",
         program: "review-in-herdr",
+        searched: true,
         shellMeaning: null,
         passedOver: { path: "/Users/lee/.local/bin/review-in-herdr", why: "notExecutable" },
       },
@@ -1442,6 +1450,7 @@ const COMMAND_SCENES: Readonly<
       check: {
         kind: "notFound",
         program: "review-in-herdr",
+        searched: true,
         shellMeaning: null,
         passedOver: null,
       },
@@ -2691,6 +2700,7 @@ export function applyPreviewState(): void {
         check: {
           kind: "notFound",
           program: "review-in-herdr",
+          searched: true,
           shellMeaning: null,
           passedOver: null,
         },

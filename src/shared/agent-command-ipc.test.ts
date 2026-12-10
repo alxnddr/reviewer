@@ -48,13 +48,20 @@ describe("the command's status", () => {
       { ...STATUS, command: null, check: { kind: "notChecked" } },
       {
         ...STATUS,
-        check: { kind: "notFound", program: "x", shellMeaning: null, passedOver: null },
+        check: {
+          kind: "notFound",
+          program: "x",
+          searched: true,
+          shellMeaning: null,
+          passedOver: null,
+        },
       },
       {
         ...STATUS,
         check: {
           kind: "notFound",
           program: "rv",
+          searched: true,
           shellMeaning: "alias",
           passedOver: { path: "/opt/rv", why: "notExecutable" },
         },

@@ -44,6 +44,12 @@ export type Lookup =
   | { kind: "found"; path: string }
   | { kind: "notFound"; passedOver: PassedOver | null };
 
+/** Whether `execvp` looks `name` up along the PATH: only when it holds no `/`. The program word is
+ * asked as `programOf` gives it, so `~` alone, the home's path, is a path and is never looked up. */
+export function searchesPath(name: string): boolean {
+  return !name.includes("/");
+}
+
 /** Libc's `MAXPATHLEN`: an entry and a name longer than this together are skipped. */
 const MAXPATHLEN = 1024;
 
@@ -53,7 +59,7 @@ export async function lookUp(
   path: string,
   answer: (candidate: string) => Promise<ExecAnswer>,
 ): Promise<Lookup> {
-  if (name.includes("/")) {
+  if (!searchesPath(name)) {
     return asIs(name, await answer(name));
   }
   if (name === "") {

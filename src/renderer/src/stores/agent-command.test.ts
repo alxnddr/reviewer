@@ -124,7 +124,13 @@ describe("propose", () => {
     expect(store.getState().busy).toBe("proposing");
     checked.settle({
       ...SAVED,
-      check: { kind: "notFound", program: "review-in-herdr", shellMeaning: null, passedOver: null },
+      check: {
+        kind: "notFound",
+        program: "review-in-herdr",
+        searched: true,
+        shellMeaning: null,
+        passedOver: null,
+      },
     });
     await checking;
     expect(store.getState().busy).toBe("proposing");
@@ -162,7 +168,13 @@ describe("status answers", () => {
     await store.getState().load();
     check.settle({
       ...SAVED,
-      check: { kind: "notFound", program: "review-in-herdr", shellMeaning: null, passedOver: null },
+      check: {
+        kind: "notFound",
+        program: "review-in-herdr",
+        searched: true,
+        shellMeaning: null,
+        passedOver: null,
+      },
     });
     await checking;
     expect(store.getState().status).toEqual(NO_COMMAND);

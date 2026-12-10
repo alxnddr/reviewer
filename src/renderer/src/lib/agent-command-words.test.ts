@@ -40,7 +40,13 @@ const SAVED: AgentCommandStatus = {
 };
 const MISSING: AgentCommandStatus = {
   ...SAVED,
-  check: { kind: "notFound", program: "review-in-herdr", shellMeaning: null, passedOver: null },
+  check: {
+    kind: "notFound",
+    program: "review-in-herdr",
+    searched: true,
+    shellMeaning: null,
+    passedOver: null,
+  },
 };
 const HERDR = { program: "review-in-herdr" } as const;
 
@@ -873,11 +879,15 @@ describe("each refusal's advice, applied beside a ' and a leading ~/", () => {
 describe("checkLine", () => {
   const found = (path: string, shellMeaning: "alias" | "shell" | null = null) =>
     ({ kind: "found", program: "review-in-herdr", path, shellMeaning }) as const;
+  /** No file to start for a name `env` looked up along the PATH. */
   const notFound = (
     program: string,
     shellMeaning: "alias" | "shell" | null,
     passedOver: PassedOver | null = null,
-  ) => ({ kind: "notFound", program, shellMeaning, passedOver }) as const;
+  ) => ({ kind: "notFound", program, searched: true, shellMeaning, passedOver }) as const;
+  /** No file to start at a path `env` was handed. */
+  const notAt = (program: string, passedOver: PassedOver | null = null) =>
+    ({ kind: "notFound", program, searched: false, shellMeaning: null, passedOver }) as const;
 
   it("says the check is out, then names the file Review will start", () => {
     expect(checkLine({ kind: "checking" }, HERDR)).toEqual({
@@ -948,7 +958,7 @@ describe("checkLine", () => {
     );
     expect(
       checkLine(
-        notFound("~/bin/review", null, {
+        notAt("~/bin/review", {
           path: "/Users/lee/bin/review",
           why: "interpreterMissing",
         }),
@@ -957,8 +967,27 @@ describe("checkLine", () => {
     ).toBe(
       "/Users/lee/bin/review is a script whose #! line names a program that isn't there, so Review's run would fail. Fix its first line.",
     );
-    expect(checkLine(notFound("~/bin/review", null), { program: "~/bin/review" }).sentence).toBe(
+    expect(checkLine(notAt("~/bin/review"), { program: "~/bin/review" }).sentence).toBe(
       "There's no file at ~/bin/review, so Review's run would fail. Check the path.",
+    );
+  });
+
+  // `~` alone has no / as typed, and is the home's path to env, which looks nothing up for it: the
+  // sentence follows main's answer (`searched`), so the home reads as the folder it is.
+  it("says the home is a folder, not a program, for ~ and ~/, and looks a bare name up", () => {
+    const home: PassedOver = { path: "/Users/lee", why: "folder" };
+    expect(checkLine(notAt("~", home), { program: "~" }).sentence).toBe(
+      "/Users/lee is a folder, not a program, so Review's run would fail. Check the name.",
+    );
+    expect(
+      checkLine(notAt("~/", { path: "/Users/lee/", why: "folder" }), { program: "~/" }).sentence,
+    ).toBe("/Users/lee/ is a folder, not a program, so Review's run would fail. Check the name.");
+    expect(
+      checkLine(notFound("tool", null, { path: "/opt/bin/tool", why: "folder" }), {
+        program: "tool",
+      }).sentence,
+    ).toBe(
+      "/opt/bin/tool is a folder, not a program, and no other folder on your PATH holds a program named tool, so Review's run would fail. Check the name.",
     );
   });
 
@@ -1030,7 +1059,13 @@ describe("the queue's words", () => {
       expect(
         queueCommandLine({
           ...SAVED,
-          check: { kind: "notFound", program: "review-in-herdr", shellMeaning, passedOver: null },
+          check: {
+            kind: "notFound",
+            program: "review-in-herdr",
+            searched: true,
+            shellMeaning,
+            passedOver: null,
+          },
         }),
       ).toEqual(warning);
     }

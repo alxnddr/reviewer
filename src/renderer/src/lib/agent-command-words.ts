@@ -517,10 +517,12 @@ function passedOverWords(passedOver: PassedOver): { what: string; fix: string } 
   }
 }
 
-/** The row's sentence when there is no file Review would start. */
+/** The row's sentence when there is no file Review would start. Whether `env` looked the name up
+ * along the PATH is main's answer (`searched`), not a reading of the typed text: `~` alone has no
+ * `/` as typed, and is the home's path to `env`. */
 function notFoundSentence(check: Extract<CommandCheck, { kind: "notFound" }>): string {
   const { program, shellMeaning, passedOver } = check;
-  const byPath = program.includes("/");
+  const byPath = !check.searched;
   if (passedOver !== null) {
     const { what, fix } = passedOverWords(passedOver);
     const alone = byPath

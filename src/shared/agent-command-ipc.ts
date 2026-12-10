@@ -72,9 +72,10 @@ export type PassedOver = z.infer<typeof PassedOver>;
  * line (`main/agent-command/program-lookup.ts`), so what this says is what the run does.
  * `notChecked` is "no command, or not asked yet this launch". `found` carries the file Review
  * starts, and `shellMeaning` when a terminal would run the shell's own of that name instead.
- * `notFound`: no file `env` would start, with the shell's own meaning of the name when there is one
- * (the commonest reason) and the first file of that name it passed over (a folder, a file that is
- * not executable). `unsafePath` is a PATH holding a folder that is not a full path, so Review runs
+ * `notFound`: no file `env` would start, with whether `env` looked the program up along the PATH
+ * (`searched`: false for a path, `~` alone among them, which is the home's path), the shell's own
+ * meaning of the name when there is one (the commonest reason) and the first file of that name it
+ * passed over (a folder, a file that is not executable). `unsafePath` is a PATH holding a folder that is not a full path, so Review runs
  * nothing while it does. `noAnswer` is a login shell that did not answer in five seconds. */
 export const CommandCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("notChecked") }),
@@ -87,6 +88,7 @@ export const CommandCheck = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("notFound"),
     program: z.string(),
+    searched: z.boolean(),
     shellMeaning: ShellMeaning.nullable(),
     passedOver: PassedOver.nullable(),
   }),

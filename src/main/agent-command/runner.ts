@@ -47,7 +47,7 @@ import { withoutUnshowable } from "../../shared/unshowable";
 import { KILL_GRACE_MS, killChild, terminateThenKill } from "../process-group";
 import { historyLocation } from "../pull-request/history";
 import { isInside, realPath, worktreeLocation } from "../pull-request/worktrees";
-import { lookUp, type ExecAnswer } from "./program-lookup";
+import { lookUp, searchesPath, type ExecAnswer } from "./program-lookup";
 import {
   checkScript,
   PROGRAM_STARTS_LINE,
@@ -579,13 +579,14 @@ export async function checkFrom(
   if (first !== undefined) {
     return { kind: "unsafePath", program, entries: [first, ...rest] };
   }
-  const shellMeaning = expanded.includes("/") ? null : output.shellMeaning;
+  const searched = searchesPath(expanded);
+  const shellMeaning = searched ? output.shellMeaning : null;
   const lookup = await lookUp(expanded, output.path, answer);
   switch (lookup.kind) {
     case "found":
       return { kind: "found", program, path: lookup.path, shellMeaning };
     case "notFound":
-      return { kind: "notFound", program, shellMeaning, passedOver: lookup.passedOver };
+      return { kind: "notFound", program, searched, shellMeaning, passedOver: lookup.passedOver };
   }
 }
 
