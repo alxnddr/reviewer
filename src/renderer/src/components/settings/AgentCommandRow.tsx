@@ -203,6 +203,12 @@ export function AgentCommandRow({ label, description }: AgentCommandRowProps): R
           }
         }}
       />
+      {/* What the login shell said of the saved line, or why this run runs none, sits under the
+          line it is about: at 800×500 the preview pushed it below the sheet's fold, and "your
+          shell can't find it" is the one sentence the reader opened Settings for. */}
+      {(state.kind === "saved" || state.kind === "unavailable") && (
+        <SavedLine state={state} onCheck={check} />
+      )}
       {editable && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
           <span>Add</span>
@@ -231,7 +237,7 @@ export function AgentCommandRow({ label, description }: AgentCommandRowProps): R
       {(state.kind === "editing" || state.kind === "confirming" || state.kind === "saved") &&
         text.trim() !== "" && <Preview heading={preview} reading={state.reading} values={values} />}
       {state.kind === "editing" && <Problems refusals={state.refusals} notes={state.notes} />}
-      <RowFoot state={state} onSave={save} onDiscard={() => setDraft(null)} onCheck={check} />
+      <RowFoot state={state} onSave={save} onDiscard={() => setDraft(null)} />
     </div>
   );
 }
@@ -371,7 +377,9 @@ function Preview({
             <TooltipHint key={index} content={piece.value.whole} side="top" align="start">
               <span
                 className={cn(
-                  "rounded border border-border bg-background px-1 py-px",
+                  // One box never breaks across lines: a box split in two reads as two
+                  // arguments, the one thing the preview is there to rule out.
+                  "inline-block rounded border border-border bg-background px-1 leading-5 whitespace-nowrap",
                   piece.value.empty && "font-sans text-xs text-text-faint italic",
                 )}
               >
@@ -440,22 +448,21 @@ function Problems({
   );
 }
 
-/** Under everything: the buttons while editing, the wait for main's dialog, what the login shell
- * said of a saved line, or why this run of the app runs none. */
+/** Under everything: the buttons while editing, and the wait for main's dialog. */
 function RowFoot({
   state,
   onSave,
   onDiscard,
-  onCheck,
 }: {
   state: CommandRowState;
   onSave: () => void;
   onDiscard: () => void;
-  onCheck: () => Promise<void>;
 }): ReactElement | null {
   switch (state.kind) {
     case "loading":
     case "off":
+    case "saved":
+    case "unavailable":
       return null;
     case "editing":
       return (
@@ -487,6 +494,19 @@ function RowFoot({
           </Button>
         </div>
       );
+  }
+}
+
+/** Under a saved line: what the login shell said of its program, or why this run of the app
+ * runs none. */
+function SavedLine({
+  state,
+  onCheck,
+}: {
+  state: Extract<CommandRowState, { kind: "saved" | "unavailable" }>;
+  onCheck: () => Promise<void>;
+}): ReactElement {
+  switch (state.kind) {
     case "saved": {
       const words = checkLine(state.check, { program: state.reading.program });
       return (

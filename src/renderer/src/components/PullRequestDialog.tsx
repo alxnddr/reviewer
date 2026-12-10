@@ -362,7 +362,9 @@ function PrepareSection(): ReactElement | null {
   const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
   const close = usePullRequestStore((state) => state.close);
   const recents = useRecentReviewsStore((state) => state.reviews);
-  const plan = useAgentCommandStore((state) => pressPlan(state.status));
+  // The status is selected and the plan derived here: a selector that builds an object would hand
+  // React a new snapshot on every read, which loops.
+  const plan = pressPlan(useAgentCommandStore((state) => state.status));
   const runCommand = useAgentCommandStore((state) => state.run);
   const { copied, confirm } = useCopyFeedback();
   // Whether the automatic copy landed, so the line over the prompt says so only when it did.

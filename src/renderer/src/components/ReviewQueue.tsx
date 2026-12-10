@@ -334,7 +334,9 @@ function QueueRowView({ row, now, outcome, onAct }: QueueRowViewProps): ReactEle
   // so a second press cannot start another fetch under a prompt not yet built.
   const preparing = outcome?.kind === "preparing";
   const busy = fetching || preparing;
-  const plan = useAgentCommandStore((state) => pressPlan(state.status));
+  // The status is selected and the plan derived here: a selector that builds an object would hand
+  // React a new snapshot on every read, which loops.
+  const plan = pressPlan(useAgentCommandStore((state) => state.status));
   // This pull request's last run has not ended: a second press would be refused, so the button
   // says so and asks nothing (main refuses `running` whatever the window does).
   const running = useAgentCommandStore((state) => runIsOut(runFor(state.runs, pr)));

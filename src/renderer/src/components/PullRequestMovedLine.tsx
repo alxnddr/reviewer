@@ -108,7 +108,9 @@ export function PullRequestMovedLine({
   const [copying, setCopying] = useState(false);
   // What the last copy's history came to, said under the words when the file could not be written.
   const [historyNotice, setHistoryNotice] = useState<string | null>(null);
-  const plan = useAgentCommandStore((state) => pressPlan(state.status));
+  // The status is selected and the plan derived here: a selector that builds an object would hand
+  // React a new snapshot on every read, which loops.
+  const plan = pressPlan(useAgentCommandStore((state) => state.status));
   const runCommand = useAgentCommandStore((state) => state.run);
   const running = useAgentCommandStore((state) => runIsOut(runFor(state.runs, pr)));
   // The last press here: what became of the command, the prompt it built, whether it was copied.
