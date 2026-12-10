@@ -5,6 +5,7 @@ import { registerGitIpcHandlers } from "./git/handlers";
 import type { GitHubClient } from "./github/client";
 import type { ChosenGhStore } from "./github/gh/chosen-gh";
 import type { Gh } from "./github/gh/gh";
+import type { ExposingSwitch } from "../shared/github-posting";
 import { registerGitHubIpcHandlers } from "./github/handlers";
 import { registerIpcHandler } from "./ipc-registry";
 import { hasOnboarded, markOnboarded } from "./onboarding";
@@ -26,7 +27,12 @@ export function registerIpcHandlers(
    * after it, so the renderer never hydrates a pin that is about to change underneath it. */
   sessionsRepinned: Promise<void>,
   pullRequestDeps: PullRequestDeps,
-  github: { client: GitHubClient; gh: Gh; chosenGh: ChosenGhStore },
+  github: {
+    client: GitHubClient;
+    gh: Gh;
+    chosenGh: ChosenGhStore;
+    exposedBy: () => readonly ExposingSwitch[];
+  },
   /** Where pull request histories are written: `<userData>/history` (`pull-request/history.ts`). */
   historyDir: string,
 ): void {
@@ -71,6 +77,7 @@ export function registerIpcHandlers(
     progress: progressStore,
     settings: () => getUserSettings(),
     chosenGh: github.chosenGh,
+    exposedBy: github.exposedBy,
   });
   registerPullRequestHistoryHandler(historyDeps(reviewDeps, historyDir, githubReads));
 

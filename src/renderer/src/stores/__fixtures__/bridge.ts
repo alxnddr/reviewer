@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import type { AgentCommandStatus } from "../../../../shared/agent-command-ipc";
 import { MULTI_STATUS_PATCH } from "../../../../shared/diff/fixtures";
 import type { BranchList, LogEntry } from "../../../../shared/git";
 import type { ReviewerBridge } from "../../../../shared/ipc";
@@ -46,6 +47,14 @@ export const BRANCH_LIST: BranchList = {
   branches: ["main", "feature/x"],
   defaultBranch: "main",
   currentBranch: "feature/x",
+};
+
+/** The command's status with none saved, the login shell zsh. */
+export const NO_COMMAND: AgentCommandStatus = {
+  command: null,
+  check: { kind: "notChecked" },
+  shell: { name: "zsh", family: "zsh" },
+  off: null,
 };
 
 /** A whole bridge, with `overrides` winning over the canned answers. */
@@ -151,6 +160,14 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
       .fn()
       .mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
     getGitHubReviewQueue: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
+    // No command saved, in zsh: Review copies the prompt, as it does for most readers.
+    getAgentCommandStatus: vi.fn().mockResolvedValue(NO_COMMAND),
+    proposeAgentCommand: vi.fn().mockResolvedValue({ ok: false, code: "cancelled" }),
+    removeAgentCommand: vi.fn().mockResolvedValue(NO_COMMAND),
+    checkAgentCommand: vi.fn().mockResolvedValue(NO_COMMAND),
+    runAgentCommand: vi.fn().mockResolvedValue({ ok: false, code: "noCommand" }),
+    listAgentCommandRuns: vi.fn().mockResolvedValue([]),
+    stopAgentCommand: vi.fn().mockResolvedValue({ ok: false, code: "notRunning" }),
     listSessions: vi.fn().mockResolvedValue({ sessions: [], activeSessionId: null }),
     createSession: vi.fn().mockImplementation((request: { source: Session["source"] }) =>
       Promise.resolve({
@@ -189,6 +206,7 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     onCopyAllCommentsPromptCommand: vi.fn().mockReturnValue(() => {}),
     onSessionsChanged: vi.fn().mockReturnValue(() => {}),
     onGitHubConnectionChanged: vi.fn().mockReturnValue(() => {}),
+    onAgentCommandRunsChanged: vi.fn().mockReturnValue(() => {}),
     onNewTabCommand: vi.fn().mockReturnValue(() => {}),
     onCloseTabCommand: vi.fn().mockReturnValue(() => {}),
     onCycleTabCommand: vi.fn().mockReturnValue(() => {}),

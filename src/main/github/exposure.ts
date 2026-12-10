@@ -17,7 +17,9 @@ import {
 // is typed, and press Post on the reader's behalf — and `--log-net-log` with
 // `--net-log-capture-mode=IncludeSensitive` writes every request, `Authorization` header included,
 // to a file. An agent running as the reader can relaunch the app with either. So the switches are
-// read at start, and their presence switches the token off for the run.
+// read at start, and their presence switches the token off for the run. The same function refuses
+// the reader's command (`agent-command/handlers.ts`): a door that drives the window could press
+// Review, so on such a run no command is saved, checked or run.
 //
 // **What is checked, and why each**: `EXPOSING_SWITCHES` and `EXPOSING_ENVIRONMENT` in
 // `shared/github-posting.ts`, by name only, never by value, each sorted by what it exposes

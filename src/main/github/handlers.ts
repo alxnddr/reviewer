@@ -10,7 +10,6 @@ import type { GitHubClient } from "./client";
 import { createGitHubConnection } from "./connection";
 import { acceptToken, createCredentialVault } from "./credentials";
 import { createDiffChecker } from "./diff-check";
-import { exposingSwitches } from "./exposure";
 import { checkChosenGh, type ChosenGhStore } from "./gh/chosen-gh";
 import type { Gh } from "./gh/gh";
 import { createPoster } from "./posting";
@@ -73,6 +72,9 @@ export type GitHubHandlerDeps = {
   /** Where the gh the reader picked is kept (`main/settings.ts`), the one store `gh.ts` reads it
    * from too. */
   chosenGh: ChosenGhStore;
+  /** The switches that expose this run (`exposure.ts`), read once in `index.ts`, which hands the
+   * same function to the reader's command. */
+  exposedBy: () => readonly ExposingSwitch[];
 };
 
 /** What the GitHub boundary lends the rest of main: reads made under its connection. */
@@ -89,14 +91,7 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads 
   const checker = createDiffChecker(client, readPullRequest);
   // The tokens, in memory until quit (`credentials.ts`).
   const vault = createCredentialVault();
-  // Read once: a run's switches do not change under it (`exposure.ts`).
-  const exposed = exposingSwitches({
-    packaged: app.isPackaged,
-    hasSwitch: (name) => app.commandLine.hasSwitch(name),
-    argv: process.argv,
-    env: process.env,
-  });
-  const exposedBy = (): readonly ExposingSwitch[] => exposed;
+  const { exposedBy } = deps;
   const resolved = (): ReturnType<typeof resolveSettings> =>
     // `systemDark` decides only the theme, which nothing here reads.
     resolveSettings(deps.settings(), { systemDark: false });

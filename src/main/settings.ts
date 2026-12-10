@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { AGENT_COMMAND_MAX } from "../shared/agent-command";
 import { ChosenGhPath } from "../shared/github-posting";
 import { SETTING_KEYS, Settings } from "../shared/settings";
 import { appStore, type AppStore } from "./store";
@@ -17,6 +18,17 @@ export const SettingsFile = Settings.extend({
   // it". The reader's choice, but not a `Settings` key: those are the window's to write, and main
   // runs this file. Checked again before every use, and dropped when it no longer passes.
   ghPath: ChosenGhPath.optional().catch(undefined),
+  // The command Review runs (`agent-command/`), absent for none: the reader's line, kept only
+  // after they confirmed the exact text in main's own dialog. Not a `Settings` key for `ghPath`'s
+  // reason: those are the window's to write, and main runs this. One line with no NUL here; the
+  // rest of what a saved line must be is `agent-command/handlers.ts`'s, which drops one that fails.
+  agentCommand: z
+    .string()
+    .min(1)
+    .max(AGENT_COMMAND_MAX)
+    .refine((text) => !text.includes("\n") && !text.includes("\r") && !text.includes("\0"))
+    .optional()
+    .catch(undefined),
 });
 export type SettingsFile = z.infer<typeof SettingsFile>;
 
@@ -87,8 +99,8 @@ export function readUserSettings(): Settings {
 /** Replaces the reader's settings whole and keeps the file's own flags. Whole rather than
  * merged: a key absent from `next` is a setting reset to its default, and a merge would keep
  * the old choice alive on disk. Only `SETTING_KEYS` are taken from `next`, whatever else it
- * holds: the file's own keys include the gh main runs (`ghPath`), and `settings:set`'s parse
- * stripping it is one guard too few for that. */
+ * holds: the file's own keys include the gh main runs (`ghPath`) and the command it runs
+ * (`agentCommand`), and `settings:set`'s parse stripping them is one guard too few for that. */
 export function writeUserSettings(next: Settings): void {
   const file = readSettings();
   const written: SettingsFile = {};
@@ -118,6 +130,23 @@ export function writeChosenGhPath(path: string | null): void {
     delete next.ghPath;
   } else {
     next.ghPath = path;
+  }
+  writeSettings(next);
+}
+
+/** The reader's command as stored, or null for none. */
+export function readAgentCommand(): string | null {
+  return readSettings().agentCommand ?? null;
+}
+
+/** Keeps (or, with null, forgets) the reader's command. Main's own: only `command:propose`, after
+ * the reader's confirmation, and `command:remove` call it. */
+export function writeAgentCommand(command: string | null): void {
+  const next: SettingsFile = { ...readSettings() };
+  if (command === null) {
+    delete next.agentCommand;
+  } else {
+    next.agentCommand = command;
   }
   writeSettings(next);
 }

@@ -7,6 +7,11 @@ import type { ChildProcess } from "node:child_process";
 // `detached` and leads its own process group, and the group is what gets the signal: git's ssh or
 // `git-remote-https`, the `/usr/bin/security` or `gh send-telemetry` a `gh` starts, and whatever a
 // shell's rc file or an ssh `Match exec` starts would otherwise outlive it.
+//
+// The reader's command (`agent-command/runner.ts`) is the exception at quit: it is `detached` and
+// `unref`ed with its output in files, and nothing signals it when Reviewer quits, because its job
+// is to start an agent that outlives Reviewer. Its Stop is the reader's and follows the grace rule
+// below; its first-word check is a probe like the others, and is stopped at quit.
 
 /** The grace between SIGTERM and SIGKILL for a timeout or a cancel. git cleans up after itself
  * on SIGTERM — `worktree add` deletes the half-written worktree and its registration, `clone`

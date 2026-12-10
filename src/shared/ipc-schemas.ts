@@ -1,4 +1,14 @@
 import * as z from "zod";
+import {
+  AgentCommandStatus,
+  CommandProposeRequest,
+  CommandProposeResponse,
+  CommandRunRequest,
+  CommandRunResponse,
+  CommandRunsResponse,
+  CommandStopRequest,
+  CommandStopResponse,
+} from "./agent-command-ipc";
 import { CliInstallResult, CliStatus } from "./cli";
 import { EditorOpenRequest, EditorOpenResponse } from "./editor-ipc";
 import {
@@ -164,6 +174,16 @@ export const IPC_SCHEMAS = {
     response: GitHubPullRequestActivityResponse,
   },
   "github:review-queue": { request: GitHubQueueRequest, response: GitHubQueueResponse },
+  // The reader's command. Propose answers after main's dialog, the status or why it kept nothing;
+  // a run answers once the shell has started, and every later change comes as
+  // `command:runs-changed`.
+  "command:status": { request: NoPayload, response: AgentCommandStatus },
+  "command:propose": { request: CommandProposeRequest, response: CommandProposeResponse },
+  "command:remove": { request: NoPayload, response: AgentCommandStatus },
+  "command:check": { request: NoPayload, response: AgentCommandStatus },
+  "command:run": { request: CommandRunRequest, response: CommandRunResponse },
+  "command:runs": { request: NoPayload, response: CommandRunsResponse },
+  "command:stop": { request: CommandStopRequest, response: CommandStopResponse },
   // Session channels answer plainly, not in the GitResult envelope: no git runs
   // here and the store's salvage-on-load semantics mean reads always succeed.
   "sessions:list": { request: NoPayload, response: SessionSnapshot },

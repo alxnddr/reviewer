@@ -223,9 +223,9 @@ one spawn passes `[...ghArgv(call)]`; the modules that could run another program
 more than their types, only where its `RESTRICTED_MODULES` says (`git/process-runner.ts`, the
 engine, which takes a launcher and no program, only by `git/runner.ts`, which hands it the one
 spawn of `git`; `createGh` only by the test fixture, and `index.ts` only `createReaderGh`;
-`gh/shell-env.ts` only by `gh/gh.ts`); `child_process` is imported, for more than its types, only
-by the six files in its `SPAWN_SHAPES` (`git/runner.ts`, `cli-install.ts`, `pull-request/ssh.ts`,
-`shared/node/ssh-host.ts`, `gh/gh.ts`, `gh/shell-env.ts`), and each spawn there is held to its
+`gh/shell-env.ts` only by `gh/gh.ts`; `agent-command/shell.ts` only by `agent-command/runner.ts`); `child_process` is imported, for more than its types, only
+by the seven files in its `SPAWN_SHAPES` (`git/runner.ts`, `cli-install.ts`, `pull-request/ssh.ts`,
+`shared/node/ssh-host.ts`, `gh/gh.ts`, `gh/shell-env.ts`, `agent-command/shell.ts`), and each spawn there is held to its
 program and its argv exactly; `gh`'s flags, long and short, are string literals only in
 `gh/call.ts`; and nothing under
 `src/` names `gh auth token`, `--show-token`, `--with-token`, `hosts.yml`, `oauth_token`, a token
@@ -233,7 +233,9 @@ variable (`GH_TOKEN`, `GITHUB_TOKEN` and the two Enterprise ones), or a `gh api`
 build a body or a request of its own (`--field`, `--raw-field`, `--paginate`, `--slurp`, `--jq`,
 `--template`, `--cache`, `--preview`). Each rule has a planted sample it must refuse, the ones a
 review found its way round among them, and the ones the compiler refuses are type-checked there
-and must fail to compile. What is held by construction: the documents `client.ts` can POST, the
+and must fail to compile.
+The reader's command is the one spawn whose script is the reader's: its program is their login shell, held by expression like the probe's, its argv `-ilc` and a `ShellScript` only `agent-command/shell.ts` mints, from the text main saved after the reader confirmed it or from the constant first-word check; a pull request's text reaches it only as an environment variable.
+What is held by construction: the documents `client.ts` can POST, the
 `GhCall`s, git's subcommands and `-c` sets, and each spawn's program. By allow-list, each as narrow
 as its reasons: the modules main loads, the files that spawn and their argv, who imports the
 restricted modules and `tokenAuth`. By a digest: each document's text, so what remains there is
@@ -439,7 +441,7 @@ Other renderer-wide rules:
 
 - One `electron-store` for everything main persists *at app level* (`main/store.ts`): the reader's
   settings (`shared/settings.ts`, through `main/settings.ts` and `main/user-settings.ts`), the
-  onboarding flag, window geometry, the relocations a reader made (`review/relocations.ts`), and
+  onboarding flag, main's own two keys (`ghPath`, and `agentCommand`, the reader's command), window geometry, the relocations a reader made (`review/relocations.ts`), and
   the checkout remembered per GitHub repository (`pull-request/checkouts.ts`'s
   `pullRequestCheckouts` — memory about the machine, not a preference, so not a `Settings` key).
   One atomic write path (temp file + rename), one file to reason about, one place a test can
@@ -453,7 +455,7 @@ Other renderer-wide rules:
   (its `github` key, `GitHubPostRecord`), because main is its only writer — after each comment
   GitHub accepts — and on the session the renderer's debounced write-back could put an older
   record over a newer one (`shared/review-progress.ts`); the two writers are queued per file and
-  each carries the other's half through. Don't fold either into `store.ts`. A third thing main writes is none of these stores: a pull request's history for the agent, one markdown file per pull request under `userData/history`, composed afresh and overwritten each time it is asked for, and never read back (`main/pull-request/` below). Progress, Review
+  each carries the other's half through. Don't fold either into `store.ts`. A third thing main writes is none of these stores: a pull request's history for the agent, one markdown file per pull request under `userData/history`, composed afresh and overwritten each time it is asked for, and never read back (`main/pull-request/` below). A fourth thing main writes is `userData/runs/<owner>/<repo>-<n>/`: the prompt file the reader's command is handed and that command's output, overwritten by each run of that pull request, never read back but for the output's last lines. Progress, Review
   Pull Request…'s worktrees (`userData/worktrees`) and the histories (`userData/history`) are *not* in `~/.rvw` — that directory is the
   CLI's, and `rvw emit` owns every byte of `~/.rvw/reviews`. The GitHub token is in none of these:
   see `main/github/` below.
@@ -469,7 +471,7 @@ Other renderer-wide rules:
   (its `AbortSignal`) or quit signals git's whole process group and the ssh or `git-remote-https`
   it started goes with it; a timeout or Cancel is SIGTERM, then SIGKILL after `KILL_GRACE_MS`,
   because git cleans up after itself on SIGTERM and not on SIGKILL (`process-group.ts` holds that
-  rule once, for git and for `gh`). A checkout is never handed a
+  rule once, for git, for `gh`, and for Stop on the reader's command, the one child not stopped at quit). A checkout is never handed a
   signal: a worktree stopped halfway is a truncated tree an agent could be sent to review. It is
   Electron-free so the whole git layer tests under plain node. `git/ops.ts` is the domain layer
   above it, `git/parse.ts` the NUL-record parsing.
@@ -577,6 +579,7 @@ Other renderer-wide rules:
   against the stand-in, because the development machine has no `gh`, by the owner's choice. The
   GraphQL documents are checked against GitHub's published schema, and the activity read
   (`activity.ts`) and its fixtures were written from that schema without a live answer.
+- **`main/agent-command/` runs the reader's command on Review.** The window proposes a line; main shows its own `dialog.showMessageBox` with the exact text and keeps it only on the reader's confirm (`handlers.ts`, after refusing an exposed run, a line with a problem that stops Save, and a character the dialog cannot show as itself); `shared/agent-command.ts` turns each `{placeholder}` into a quoted reference to a `REVIEWER_*` variable, so a pull request's text is never shell syntax. It runs in the reader's login shell (`-ilc`, `shell.ts`), in the pull request's worktree main computes, in an environment built like `gh/shell-env.ts`'s, output to files under `userData/runs`, `detached` and `unref`ed, never stopped at quit or on a timer; Stop is the reader's (`runner.ts`). A run names a pull request and values, never a path: the worktree and the history file are main's to find. Refused on an exposed run.
 - Two seams reach the OS through `shell.openExternal`, deliberately separate: `external-links.ts`
   admits https only (a link in a comment must never reach `file:` or a custom scheme;
   `shared/external-url.ts` holds the predicate, so the renderer draws as links exactly what it
@@ -632,6 +635,7 @@ source says it would, refuses the flags and subcommands Reviewer must never use,
 overflow on request, and records every argv, environment and stdin; `gh/gh.test.ts`,
 `gh/shell-env.test.ts` and `posting.test.ts` drive the real spawn path against it — every `gh`
 answer in the tests is the stand-in's, never a real `gh`'s),
+`src/main/agent-command/fixture.ts` (a scratch recorder executable and a scratch `HOME` whose `.zprofile` and `.bash_profile` put it on PATH, for `runner.test.ts` and the driver),
 `src/renderer/src/stores/__fixtures__/bridge.ts` (a fake
 `window.reviewer`), and `createSessionSlice` for store state. `main/pull-request/flow.test.ts` plays
 GitHub with a local bare repository and `url.<base>.insteadOf`. `cli/bundle.setup.ts` is a
@@ -737,8 +741,8 @@ first impression.
   memory until quit: a `safeStorage` "remember" waits for signing and notarization, because until
   then it would only slow an agent down while telling the reader it was safe. A credential is
   picked in one order (`connection.ts`): a token pasted for the owner, then `gh`, then a classic
-  token, then none. Reviewer never runs the reader's agent either; it prepares a worktree and
-  copies a prompt.
+  token, then none.
+  Reviewer never runs the reader's agent on its own: it prepares a worktree and copies a prompt, and only when the reader has written a command and confirmed it in a dialog main shows itself does Review run that command (`main/agent-command/`). The command is main's to keep, never a `Settings` key, by `chosen-gh.ts`'s argument.
 - **No prompt before posting, Touch ID or otherwise.** Posting is a click in the window — Post on
   a card or on a row of the Post to GitHub sheet, or the sheet's Post N, which sends its Ready
   group, every comment not marked skipped or disagree, after the reader has read each one — and it

@@ -93,8 +93,8 @@ export const Settings = z.object({
    * sending it to someone else is a choice, not something a copy should do unasked. */
   postableIncludesEvidence: choice(z.boolean()),
   /** What Review Pull Request… and the start screen's Review put on the clipboard once the
-   * worktree is ready — the reader's own way of asking their agent for a review, since the app
-   * never runs the agent itself. */
+   * worktree is ready — the words the reader's agent is given: pasted by the reader, or handed to
+   * the command they set (`main/agent-command/`). */
   pullRequestPrompt: choice(PromptTemplate),
   /** What the overview's "the pull request moved" line and the start screen's Re-review copy once
    * the new commits are fetched into the pull request's worktree: the reader's way of asking their

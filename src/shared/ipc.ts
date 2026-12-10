@@ -95,6 +95,17 @@ export const IpcChannel = {
   // The reader's review queue: the open pull requests they review, each with where their own
   // review stands. Asked only as the reader's `gh` (`shared/github-ipc.ts`, the queue section).
   githubReviewQueue: "github:review-queue",
+  // The reader's command (`main/agent-command/`, `shared/agent-command-ipc.ts`): the line Review
+  // runs in their login shell, inside the pull request's worktree. Main keeps it and runs it; the
+  // window proposes a line, which main keeps only once the reader confirms it in main's own dialog,
+  // and a run names a pull request and values, never a path or a program.
+  commandStatus: "command:status",
+  commandPropose: "command:propose",
+  commandRemove: "command:remove",
+  commandCheck: "command:check",
+  commandRun: "command:run",
+  commandRuns: "command:runs",
+  commandStop: "command:stop",
   sessionsList: "sessions:list",
   sessionsCreate: "sessions:create",
   sessionsUpdate: "sessions:update",
@@ -150,6 +161,9 @@ export const IpcEvent = {
   // connection.ts`): gh's sign-in was refused or gone, or read again and found changed. Carries
   // nothing — no login, no token, no path; the renderer asks again over `github:status`.
   githubConnectionChanged: "github:connection-changed",
+  // A run of the reader's command changed state (started, stopping, ended). Carries nothing; the
+  // renderer asks again over `command:runs`, the one answer about runs.
+  commandRunsChanged: "command:runs-changed",
   // ⌘T. The start screen as a tab of its own: the strip's `+` by the keyboard, and the
   // reason this is a menu command rather than a DOM handler is the reason every other one
   // is — the chord has to fire whatever holds focus, including inside the diff's shadow root.
@@ -333,6 +347,24 @@ export type ReviewerBridge = {
   getGitHubReviewQueue: (
     request: IpcRequest<"github:review-queue">,
   ) => Promise<IpcResponse<"github:review-queue">>;
+  /** The reader's command as main keeps it: the saved line, what the login shell said of its
+   * program, the shell, and why this run will not run it, if it will not. */
+  getAgentCommandStatus: () => Promise<IpcResponse<"command:status">>;
+  /** Proposes a line: main refuses what it would not keep, else asks the reader in its own dialog,
+   * and keeps the line only on their confirm, then checks its program. */
+  proposeAgentCommand: (
+    request: IpcRequest<"command:propose">,
+  ) => Promise<IpcResponse<"command:propose">>;
+  /** Forgets the command, with no dialog: it only takes away what runs. */
+  removeAgentCommand: () => Promise<IpcResponse<"command:remove">>;
+  /** Asks the login shell again whether it finds the command's program. */
+  checkAgentCommand: () => Promise<IpcResponse<"command:check">>;
+  /** Runs the command for a pull request; answers once the shell has started, or why it did not. */
+  runAgentCommand: (request: IpcRequest<"command:run">) => Promise<IpcResponse<"command:run">>;
+  /** The latest run of each pull request this launch. */
+  listAgentCommandRuns: () => Promise<IpcResponse<"command:runs">>;
+  /** Stops a pull request's run: SIGTERM, then SIGKILL after a grace. */
+  stopAgentCommand: (request: IpcRequest<"command:stop">) => Promise<IpcResponse<"command:stop">>;
   listSessions: () => Promise<IpcResponse<"sessions:list">>;
   createSession: (
     request: IpcRequest<"sessions:create">,
@@ -381,6 +413,9 @@ export type ReviewerBridge = {
   /** Subscribes to main's word that the GitHub status the window holds is out of date; the
    * listener asks again (`github:status`). Returns unsubscribe. */
   onGitHubConnectionChanged: (listener: () => void) => () => void;
+  /** Subscribes to main's word that a run of the reader's command changed state; the listener asks
+   * again (`command:runs`). Returns unsubscribe. */
+  onAgentCommandRunsChanged: (listener: () => void) => () => void;
   /** Subscribes to the ⌘T New Tab menu command; returns unsubscribe. */
   onNewTabCommand: (listener: () => void) => () => void;
   /** Subscribes to the ⌘W Close Tab menu command; returns unsubscribe. */
