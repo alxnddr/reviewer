@@ -194,7 +194,9 @@ How you are told depends on the copy of Reviewer you run:
 
 Either way, the pull request's row on the start page is marked **New** until you open a review or press the row's **Review**. Clicking the notification brings the start page forward and scrolls to the first marked row, without closing any review you have open. While a Reviewer window is in front, it doesn't bounce or show a notification, and the rows are only marked.
 
-The first check after you turn it on, after Reviewer starts, or after `gh` signs in as someone else tells you nothing. It notes what already needs your review, and later checks tell you only about what is new. You are told about each pull request once, and again only if it moves out of "Needs your review" and back.
+The first check after you turn it on, after Reviewer starts, or after `gh` signs in as someone else tells you nothing. It notes what already needs your review, and later checks tell you only about what is new.
+
+A pull request is new when it enters "Needs your review" because someone requests your review, someone requests it again at a commit you already reviewed, or the author pushes commits after your review. More pushes while it stays in "Needs your review" tell you nothing. Until you quit, Reviewer remembers why each pull request entered, and at which commit when the reason names one. If a pull request leaves and comes back for the same reason, you are not told again: for example, it dropped off the list's first 50 pull requests and came back, or you deleted a review you had started here. If it comes back for another reason or at another commit, you are told. When GitHub shows it waiting on the author, or no longer asking for your review, Reviewer forgets the reason, so the next request tells you. A pull request you saw arrive on the start page is not news at the next check.
 
 The check asks GitHub nothing new. It reads the same list the start page shows, through `gh`, once per interval and once after a wake. If the start page read that list in the last minute, the check reuses that answer.
 
