@@ -23,7 +23,11 @@ const NONE: AgentCommandStatus = {
 const SAVED: AgentCommandStatus = {
   command: LINE,
   refused: null,
-  check: { kind: "found", program: "review-in-herdr" },
+  check: {
+    kind: "found",
+    program: "review-in-herdr",
+    path: "/Users/lee/.local/bin/review-in-herdr",
+  },
   shell: ZSH,
   off: null,
 };
@@ -110,7 +114,11 @@ describe("commandRowState", () => {
       text: LINE,
       shell: ZSH,
       reading: readCommand(LINE),
-      check: { kind: "found", program: "review-in-herdr" },
+      check: {
+        kind: "found",
+        program: "review-in-herdr",
+        path: "/Users/lee/.local/bin/review-in-herdr",
+      },
     });
   });
 

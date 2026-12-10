@@ -56,7 +56,11 @@ const RUN_REQUEST: CommandRunRequest = {
   author: null,
   prompt: "Review it.",
 };
-const FOUND: CommandCheck = { kind: "found", program: "review-in-herdr" };
+const FOUND: CommandCheck = {
+  kind: "found",
+  program: "review-in-herdr",
+  path: "/Users/lee/.local/bin/review-in-herdr",
+};
 
 type Rig = {
   deps: AgentCommandDeps;

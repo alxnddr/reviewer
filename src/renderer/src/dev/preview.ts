@@ -1325,7 +1325,11 @@ const COMMAND_LINE = "review-in-herdr {worktree} {prompt_file} {title}";
 const COMMAND_SAVED: AgentCommandStatus = {
   command: COMMAND_LINE,
   refused: null,
-  check: { kind: "found", program: "review-in-herdr" },
+  check: {
+    kind: "found",
+    program: "review-in-herdr",
+    path: "/Users/lee/.local/bin/review-in-herdr",
+  },
   shell: { name: "zsh", family: "zsh" },
   off: null,
 };
@@ -1373,6 +1377,25 @@ const COMMAND_SCENES: Readonly<
   "settings-command-alias": {
     status: { ...COMMAND_SAVED, check: { kind: "alias", program: "review-in-herdr" } },
     draft: null,
+  },
+  "settings-command-shell": {
+    status: {
+      ...COMMAND_SAVED,
+      command: "review {worktree} {prompt_file}",
+      check: { kind: "shell", program: "review" },
+    },
+    draft: null,
+  },
+  "settings-command-unsafe-path": {
+    status: {
+      ...COMMAND_SAVED,
+      check: { kind: "unsafePath", program: "review-in-herdr", entries: ["."] },
+    },
+    draft: null,
+  },
+  "settings-command-relative": {
+    status: COMMAND_NONE,
+    draft: "tools/review {worktree} {prompt_file}",
   },
   "settings-command-saved-found": { status: COMMAND_SAVED, draft: null },
   "settings-command-not-found": {
@@ -2568,6 +2591,9 @@ export function applyPreviewState(): void {
     case "settings-command-and":
     case "settings-command-stored-refused":
     case "settings-command-alias":
+    case "settings-command-shell":
+    case "settings-command-unsafe-path":
+    case "settings-command-relative":
     case "settings-command-saved-found":
     case "settings-command-not-found":
     case "settings-command-exposed":

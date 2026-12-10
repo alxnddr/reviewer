@@ -16,7 +16,11 @@ const SAVED: AgentCommandStatus = {
   ...NO_COMMAND,
   refused: null,
   command: LINE,
-  check: { kind: "found", program: "review-in-herdr" },
+  check: {
+    kind: "found",
+    program: "review-in-herdr",
+    path: "/Users/lee/.local/bin/review-in-herdr",
+  },
 };
 const PR = githubPullRequestOf({ owner: "acme", repo: "api" }, 91);
 const RUN: CommandRun = {

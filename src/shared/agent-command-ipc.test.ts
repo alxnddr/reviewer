@@ -23,7 +23,7 @@ const AT = "2026-12-10T09:00:00.000Z";
 const STATUS: AgentCommandStatus = {
   command: "review-in-herdr {worktree} {prompt_file} {title}",
   refused: null,
-  check: { kind: "found", program: "review-in-herdr" },
+  check: { kind: "found", program: "review-in-herdr", path: "/Users/lee/bin/review-in-herdr" },
   shell: { name: "zsh", family: "zsh" },
   off: null,
 };
@@ -43,6 +43,8 @@ describe("the command's status", () => {
       { ...STATUS, command: null, check: { kind: "notChecked" } },
       { ...STATUS, check: { kind: "notFound", program: "x" } },
       { ...STATUS, check: { kind: "alias", program: "rv" } },
+      { ...STATUS, check: { kind: "shell", program: "typeset" } },
+      { ...STATUS, check: { kind: "unsafePath", program: "rv", entries: [".", ""] } },
       {
         ...STATUS,
         command: null,

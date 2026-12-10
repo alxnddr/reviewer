@@ -47,15 +47,25 @@ const SHELL_FAMILIES = {
 export const ShellFamilySchema = z.enum(SHELL_FAMILIES);
 
 /** What the login shell said about the saved command's program, asked after each confirmed save
- * and on each `command:check`. `notChecked` is "no command, or not asked yet this launch".
- * `alias` is a name the shell knows only as an alias: found by a terminal, and not by a run, since
- * a shell expands an alias only in a line it parses and main hands it none (`main/agent-command/
- * shell.ts`). `noAnswer` is a login shell that did not answer in five seconds. */
+ * and on each `command:check` (`main/agent-command/shell.ts` has the script). `notChecked` is "no
+ * command, or not asked yet this launch". `found` carries the file the name stands for, which is
+ * what Review starts. `alias` and `shell` are a name the shell knows as part of itself (an alias;
+ * a function, a builtin or a reserved word): a terminal runs that, and Review, which starts only
+ * program files, does not. `unsafePath` is a PATH holding a folder that is not a full path
+ * (`entries`, each as the PATH spells it, `""` for an empty one), which in the pull request's
+ * worktree is a folder of the pull request's, so Review runs nothing while it does. `noAnswer` is
+ * a login shell that did not answer in five seconds. */
 export const CommandCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("notChecked") }),
-  z.object({ kind: z.literal("found"), program: z.string() }),
+  z.object({ kind: z.literal("found"), program: z.string(), path: z.string() }),
   z.object({ kind: z.literal("alias"), program: z.string() }),
+  z.object({ kind: z.literal("shell"), program: z.string() }),
   z.object({ kind: z.literal("notFound"), program: z.string() }),
+  z.object({
+    kind: z.literal("unsafePath"),
+    program: z.string(),
+    entries: z.array(z.string()).min(1),
+  }),
   z.object({ kind: z.literal("noAnswer") }),
 ]);
 export type CommandCheck = z.infer<typeof CommandCheck>;
@@ -86,7 +96,7 @@ const CommandRefusalSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("unknownPlaceholder"), name: z.string() }),
   z.object({ kind: z.literal("assignment"), text: z.string() }),
-  z.object({ kind: z.literal("reservedWord"), word: z.string() }),
+  z.object({ kind: z.literal("relativeProgram"), word: z.string() }),
   z.object({ kind: z.literal("programDash"), word: z.string() }),
   z.object({ kind: z.literal("valueInProgram"), name: z.enum(COMMAND_VALUES) }),
   z.object({ kind: z.literal("emptyProgram") }),
@@ -173,13 +183,15 @@ export type CommandRunRequest = z.infer<typeof CommandRunRequest>;
 
 /** Why a press ran nothing, each one the window falls back to copying the prompt on.
  * `noCommand`: none saved (or removed meanwhile). `exposed`, `shellUnsupported`: as `CommandOff`.
- * `running`: this pull request's last run has not ended. `noWorktree`: the worktree main computes
- * for the pull request is not a directory. `promptNotWritten`: the prompt file could not be
- * written, so the command was not started without it. */
+ * `unsafePath`: the login shell's last check found a PATH folder that is not a full path
+ * (`CommandCheck`). `running`: this pull request's last run has not ended. `noWorktree`: the
+ * worktree main computes for the pull request is not a directory. `promptNotWritten`: the prompt
+ * file could not be written, so the command was not started without it. */
 export const CommandRunRefusal = z.enum([
   "noCommand",
   "exposed",
   "shellUnsupported",
+  "unsafePath",
   "running",
   "noWorktree",
   "promptNotWritten",
@@ -191,7 +203,8 @@ const Instant = z.iso.datetime({ offset: true });
 /** Where a run is. `exited` carries the exit code and, for a non-zero one, the last lines the
  * program wrote (`tail`, scrubbed and capped by main), or null when it wrote none. `signalled`
  * says whether the signal was the reader's Stop. `didNotStart`: the login shell could not be
- * spawned at all. */
+ * spawned at all. `unsafePath`: the login shell started and the run script started nothing,
+ * because the PATH it had in the worktree held a folder that is not a full path. */
 export const CommandRunState = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("running") }),
   z.object({ kind: z.literal("stopping") }),
@@ -208,6 +221,7 @@ export const CommandRunState = z.discriminatedUnion("kind", [
     at: Instant,
   }),
   z.object({ kind: z.literal("didNotStart") }),
+  z.object({ kind: z.literal("unsafePath"), at: Instant }),
 ]);
 export type CommandRunState = z.infer<typeof CommandRunState>;
 

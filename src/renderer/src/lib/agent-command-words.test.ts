@@ -105,8 +105,8 @@ describe("refusalSentence", () => {
     expect(refusalSentence({ kind: "assignment", text: "-a=b" })).toBe(
       "The line has to start with a program, and a program's name can't hold =.",
     );
-    expect(refusalSentence({ kind: "reservedWord", word: "time" })).toBe(
-      "time is a word your shell reads before it runs anything, so Reviewer won't start a program by that name. Start the line with the program itself.",
+    expect(refusalSentence({ kind: "relativeProgram", word: "tools/review" })).toBe(
+      "Your command starts in the pull request's folder, so tools/review would be the pull request author's file of that name. Name a program on your PATH, or give its full path, starting with / or ~/.",
     );
     expect(refusalSentence({ kind: "programDash", word: "-x" })).toBe(
       "The line has to start with a program, and -x starts with -.",
@@ -178,23 +178,61 @@ describe("checkLine", () => {
       tone: "plain",
       checkAgain: false,
     });
-    expect(checkLine({ kind: "found", program: "review-in-herdr" }, HERDR)).toEqual({
-      sentence: "Saved. Your shell finds review-in-herdr.",
+    expect(
+      checkLine(
+        {
+          kind: "found",
+          program: "review-in-herdr",
+          path: "/Users/lee/.local/bin/review-in-herdr",
+        },
+        HERDR,
+      ),
+    ).toEqual({
+      sentence: "Saved. Review will start /Users/lee/.local/bin/review-in-herdr.",
       tone: "found",
       checkAgain: true,
     });
+    // A long path keeps its first folder and its last ones, so the file's name is always there.
+    expect(
+      checkLine(
+        {
+          kind: "found",
+          program: "claude",
+          path: "/Users/lee/Library/Application Support/Toolbox/versions/2.3.1/node_modules/.bin/claude",
+        },
+        { program: "claude" },
+      ).sentence,
+    ).toBe("Saved. Review will start /Users/…/Toolbox/versions/2.3.1/node_modules/.bin/claude.");
     expect(checkLine({ kind: "notFound", program: "review-in-herdr" }, HERDR)).toEqual({
       sentence:
-        "Your shell couldn't find review-in-herdr when Reviewer last checked. Review still runs the line, which fails while review-in-herdr is missing. Check the name, and that it is on the PATH your terminal uses.",
+        "Your shell couldn't find a program named review-in-herdr when Reviewer last checked. Review still runs the line, which fails while review-in-herdr is missing. Check the name, and that it is on the PATH your terminal uses.",
       tone: "missing",
       checkAgain: true,
     });
     expect(checkLine({ kind: "alias", program: "review-in-herdr" }, HERDR)).toEqual({
       sentence:
-        "Your shell knows review-in-herdr only as an alias, and Reviewer starts programs and functions, not aliases, so Review's run would fail. Use the command the alias stands for, or put it in a script.",
+        "review-in-herdr is an alias in your shell, and Review starts only programs, so its run would fail. Use the command the alias stands for, or put it in a script and name the script here.",
       tone: "missing",
       checkAgain: true,
     });
+    expect(checkLine({ kind: "shell", program: "review" }, { program: "review" })).toEqual({
+      sentence:
+        "review is part of your shell, a function or one of the shell's own commands, and Review starts only programs, so it won't run your shell's review. Put what it does in a script and name the script here.",
+      tone: "missing",
+      checkAgain: true,
+    });
+    expect(
+      checkLine({ kind: "unsafePath", program: "review-in-herdr", entries: ["."] }, HERDR),
+    ).toEqual({
+      sentence:
+        "Your PATH holds \".\", a folder that isn't a full path. Your command starts in the pull request's folder, where that would find the author's files, so Review copies the prompt instead of running it. Take it out of your PATH in your shell's startup files, then press Check again.",
+      tone: "missing",
+      checkAgain: true,
+    });
+    expect(
+      checkLine({ kind: "unsafePath", program: "x", entries: [".", "", "bin", "."] }, HERDR)
+        .sentence,
+    ).toContain('Your PATH holds ".", an empty entry and "bin", a folder');
     expect(checkLine({ kind: "noAnswer" }, HERDR)).toEqual({
       sentence: "Your login shell didn't answer in time when Reviewer asked it.",
       tone: "plain",
@@ -220,7 +258,14 @@ describe("the queue's words", () => {
       warning: false,
     });
     expect(
-      queueCommandLine({ ...SAVED, check: { kind: "found", program: "review-in-herdr" } }),
+      queueCommandLine({
+        ...SAVED,
+        check: {
+          kind: "found",
+          program: "review-in-herdr",
+          path: "/Users/lee/.local/bin/review-in-herdr",
+        },
+      }),
     ).toEqual({ sentence: "Review and Re-review run review-in-herdr.", warning: false });
   });
 
@@ -237,9 +282,26 @@ describe("the queue's words", () => {
       queueCommandLine({ ...SAVED, check: { kind: "alias", program: "review-in-herdr" } }),
     ).toEqual({
       sentence:
-        "Review and Re-review run review-in-herdr, but your shell knows it only as an alias, which Review can't run.",
+        "Review and Re-review run review-in-herdr, but it is an alias in your shell, which Review can't run.",
       warning: true,
     });
+    expect(queueCommandLine({ ...SAVED, check: { kind: "shell", program: "x" } })).toEqual({
+      sentence:
+        "Review and Re-review run review-in-herdr, but it is part of your shell, which Review can't run.",
+      warning: true,
+    });
+  });
+
+  it("says Review copies while the PATH holds a folder that is not a full path", () => {
+    const check = { kind: "unsafePath", program: "review-in-herdr", entries: ["."] } as const;
+    expect(queueCommandLine({ ...SAVED, check: { ...check, entries: ["."] } })).toEqual({
+      sentence:
+        "Review and Re-review run review-in-herdr, but not while your PATH holds a folder that isn't a full path: they copy the prompt instead.",
+      warning: true,
+    });
+    expect(dialogRunLine(runTarget({ ...SAVED, check: { ...check, entries: ["."] } }))).toBe(
+      "Then Reviewer runs review-in-herdr. While your PATH holds a folder that isn't a full path, Review copies the prompt instead.",
+    );
   });
 
   it("warns that Review copies when the saved line no longer runs", () => {
@@ -312,7 +374,7 @@ describe("the queue's words", () => {
     expect(dialogRunLine(runTarget(SAVED))).toBe("Then Reviewer runs review-in-herdr.");
     const alias = runTarget({ ...SAVED, check: { kind: "alias", program: "review-in-herdr" } });
     expect(dialogRunLine(alias)).toBe(
-      "Then Reviewer runs review-in-herdr. Your shell knows review-in-herdr only as an alias, which Review can't run.",
+      "Then Reviewer runs review-in-herdr. review-in-herdr is an alias in your shell, which Review can't run.",
     );
   });
 

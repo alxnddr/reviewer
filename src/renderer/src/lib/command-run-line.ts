@@ -91,6 +91,12 @@ function refusedLine(code: RunRefusal, name: CommandName, onClipboard: boolean):
       return line(`Reviewer can't run commands in your login shell, ${instead.clause}`, copy);
     case "noCommand":
       return line(`Your command was removed, ${instead.clause}`, copy);
+    case "unsafePath":
+      return line(
+        `Your PATH holds a folder that isn't a full path, so ${named(name)} didn't run. ${instead.sentence} ${PULL_REQUEST_SETTINGS_PLACE} says which folder.`,
+        copy,
+        { settingsLink: true },
+      );
     case "running":
       return line(
         `${namedFirst(name)} from your last press is still running, ${instead.clause}`,
@@ -137,10 +143,16 @@ function runStateLine(run: CommandRun, now: number): RunLine {
         : line(`${namedFirst(name)} was ended by a signal (${state.signal}).`, "copyPrompt");
     case "didNotStart":
       return line(`Reviewer couldn't start your login shell, ${run.shell}.`, "copyPrompt");
+    case "unsafePath":
+      return line(
+        `${namedFirst(name)} didn't start: your PATH held a folder that isn't a full path. Check again in ${PULL_REQUEST_SETTINGS_PLACE} to see which.`,
+        "copyPrompt",
+        { settingsLink: true },
+      );
   }
 }
 
-/** The shell's own codes: 127 is "command not found", 126 "found but not runnable". */
+/** `env`'s codes, the shell's too: 127 is "no such program", 126 "found but not runnable". */
 const NOT_FOUND = 127;
 const NOT_RUNNABLE = 126;
 
@@ -150,13 +162,13 @@ function exitedLine(name: CommandName, code: number, tail: string | null): RunLi
   }
   if (code === NOT_FOUND) {
     return line(
-      `Your shell couldn't find ${named(name)}. Check the command in ${PULL_REQUEST_SETTINGS_PLACE}.`,
+      `Reviewer couldn't find a program named ${named(name)}. Check the command in ${PULL_REQUEST_SETTINGS_PLACE}.`,
       "copyPrompt",
       { settingsLink: true },
     );
   }
   if (code === NOT_RUNNABLE) {
-    return line(`Your shell found ${named(name)} but couldn't run it.`, "copyPrompt", { tail });
+    return line(`Reviewer found ${named(name)} but couldn't run it.`, "copyPrompt", { tail });
   }
   return line(`${namedFirst(name)} stopped with exit code ${code}.`, "copyPrompt", { tail });
 }

@@ -13,23 +13,34 @@ import type { PullRequest } from "./pull-request";
 // never passed through and never interpreted: outside quotes `| & ; < > ( ) $ \` \\ * ? [ ] # ! ^`
 // and `~` anywhere but the start, braces that are not a placeholder, and `=` starting an argument
 // (zsh looks such a word up as a program); inside double quotes `$`, a backtick, a backslash and
-// `!`; inside single quotes a backslash (fish's escape there). The program, the first argument,
-// holds no value, no `=` (a leading `NAME=value` is the shell's, and `env` is the way to set one),
-// does not start with `-`, and is not a word a shell reads before it runs anything (`if`, `time`,
-// `exec`, `noglob`…). Each refusal is a kind `lib/agent-command-words.ts` turns into one sentence
-// that names the thing and the way out, which is nearly always a script named here.
+// `!`; inside single quotes a backslash (fish's escape there). Each refusal is a kind
+// `lib/agent-command-words.ts` turns into one sentence that names the thing and the way out, which
+// is nearly always quotes or a script named here.
+//
+// **The program word** is what main hands `/usr/bin/env` (`main/agent-command/shell.ts`), so it is
+// held to what `env` reads as a program and nothing else: no `=` (`env` takes a leading
+// `NAME=value` as a variable to set, even after `--`; `env NAME=value program …` is the way to set
+// one), no leading `-` (an option of `env`'s), and no value (a title could be either, or a path).
+// A name with a `/` must be a full path, `/…` or `~/…`: a relative one would be looked up from the
+// pull request's worktree, where the command starts, so the file it named would be the author's.
+// Whether the name is a program file at all, rather than an alias, a function or a word of the
+// shell's own, is not this reading's to know: the login shell answers it after Save
+// (`CommandCheck`), and `env` runs only a file either way. A list of shell words refused here was tried and found
+// incomplete (zsh's `typeset` and `export` among the missing), which is why there is none.
 //
 // **The invariant, held by a property test against the real shells**
 // (`agent-command-shells.test.ts`): for every line `readCommand` accepts, zsh, bash, sh, dash and
 // ksh, reading the same line as shell text with plain tokens in the placeholders' places, produce
-// exactly the argument list `argvOf` computes. So a line never means one thing in a terminal and
-// another here: it means the same, or it is refused with a sentence that says what to type.
+// exactly the argument list `argvOf` computes. So a line Reviewer takes hands the program the same
+// arguments a terminal would; a line that would not is refused with a sentence that says what to
+// type.
 //
 // **Values never touch shell text.** Main runs the login shell on a constant script per family
-// (`main/agent-command/shell.ts`: `"$@"`, or fish's `$argv`) and hands it `argvOf`'s list as its
-// arguments, so no shell parses a word the reader or a pull request wrote, under any option the
-// reader's startup files set: there is no spot on a line a value could land in wrongly. Splitting,
-// globbing, tilde, brace, `=`, arithmetic and substitution cannot happen to a value. The one limit
+// (`main/agent-command/shell.ts`: `/usr/bin/env -- "$@"`, or fish's `$argv`) and hands it
+// `argvOf`'s list as its arguments, so no shell parses a word the reader or a pull request wrote,
+// under any option the reader's startup files set: there is no spot on a line a value could land
+// in wrongly. Splitting, globbing, tilde, brace, `=`, arithmetic and substitution cannot happen to
+// a value. The one limit
 // left is the reader's program: one that evaluates its arguments (`sh -c`, `eval`, `osascript -e`,
 // a tmux command string) evaluates a value placed in them. The preview draws each argument as one
 // box so a value sitting inside such a string can be seen.
@@ -151,7 +162,8 @@ export type CommandRefusal =
   | { kind: "unknownPlaceholder"; name: string }
   /** A program word holding `=`: a leading `NAME=value`, or any other `=`. */
   | { kind: "assignment"; text: string }
-  | { kind: "reservedWord"; word: string }
+  /** A program named by a path that is neither `/…` nor `~/…`. */
+  | { kind: "relativeProgram"; word: string }
   | { kind: "programDash"; word: string }
   | { kind: "valueInProgram"; name: CommandValueName }
   | { kind: "emptyProgram" };
@@ -172,39 +184,6 @@ export type CommandReading =
       notes: readonly CommandNote[];
     }
   | { kind: "refused"; refusals: readonly CommandRefusal[] };
-
-/** Words every shell, or one of them, reads before it runs a program, so a line starting with one
- * would mean something else in a terminal than the program of that name main would start: the
- * reserved words of zsh, bash and ksh, and zsh's precommand modifiers, which zsh honours even when
- * they arrive as an argument of `"$@"` (measured, zsh 5.9), where bash and dash look for a program
- * of the name. */
-const RESERVED_WORDS: ReadonlySet<string> = new Set([
-  "if",
-  "then",
-  "else",
-  "elif",
-  "fi",
-  "case",
-  "esac",
-  "for",
-  "select",
-  "while",
-  "until",
-  "do",
-  "done",
-  "in",
-  "function",
-  "time",
-  "coproc",
-  "repeat",
-  "foreach",
-  "end",
-  "nocorrect",
-  "noglob",
-  "exec",
-  "command",
-  "builtin",
-]);
 
 const NAME_START = /^[A-Za-z_]$/u;
 const NAME_CHARACTER = /^[A-Za-z0-9_]$/u;
@@ -317,7 +296,8 @@ function programText(word: CommandWord): string {
     .join("");
 }
 
-/** The program word's own refusals. */
+/** The program word's own refusals: what `env` would read as something other than a program, and a
+ * relative path (see the header). */
 function programRefusals(word: CommandWord): CommandRefusal[] {
   const refusals: CommandRefusal[] = [];
   for (const part of word) {
@@ -335,8 +315,8 @@ function programRefusals(word: CommandWord): CommandRefusal[] {
   if (text.startsWith("-")) {
     refusals.push({ kind: "programDash", word: text });
   }
-  if (RESERVED_WORDS.has(text)) {
-    refusals.push({ kind: "reservedWord", word: text });
+  if (word[0]?.kind !== "home" && text.includes("/") && !text.startsWith("/")) {
+    refusals.push({ kind: "relativeProgram", word: text });
   }
   return refusals;
 }

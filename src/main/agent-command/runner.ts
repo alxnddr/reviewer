@@ -13,7 +13,7 @@ import {
   type FileHandle,
 } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import {
   argvOf,
   commandLabel,
@@ -40,7 +40,16 @@ import { withoutUnshowable } from "../../shared/unshowable";
 import { KILL_GRACE_MS, killChild, terminateThenKill } from "../process-group";
 import { historyLocation } from "../pull-request/history";
 import { isInside, realPath, worktreeLocation } from "../pull-request/worktrees";
-import { ALIAS_EXIT, ShellScript, startShell, type ScriptFamily, type ShellAccount } from "./shell";
+import {
+  CHECK_EXIT,
+  checkScript,
+  runScript,
+  startShell,
+  UNSAFE_PATH_EXIT,
+  UNSAFE_PATH_LINE,
+  type ScriptFamily,
+  type ShellAccount,
+} from "./shell";
 
 // Runs the reader's command for a pull request, and the first-word check for the settings row.
 // Electron-free, its places and its clock handed in, so it runs under plain node against a scratch
@@ -85,8 +94,16 @@ import { ALIAS_EXIT, ShellScript, startShell, type ScriptFamily, type ShellAccou
 // **The last lines.** When a run exits non-zero, the last 8 KiB of `stderr.log`, else of
 // `stdout.log`, are scrubbed of what is not text (`withoutUnshowable`), cut to the last five lines
 // that hold something and at most 600 characters, and carried on the run as `tail`: the program's
-// own words, which the window shows as written. bash writes `logout` when a login shell runs
-// `exit`; that is the shell's word, not the program's, and is dropped.
+// own words, which the window shows as written. Two lines are the shell's, not the program's, and
+// are dropped. bash writes `logout` last when a login shell runs `exit`. And with no terminal, bash
+// and sh write `<name>: no job control in this shell`, and dash `reviewer: 0: can't access tty; job
+// control turned off` (`reviewer` is the run's `$0`), as the first line of stderr, before any
+// startup file runs (measured: zsh and ksh write none); that line is dropped only when it is the
+// file's first, which the program, started after it, cannot have written. Anything else, a startup
+// file's complaint included, is shown: the filter knows the shell's two sentences, not the reader's.
+// A run whose script started nothing because of the PATH (`shell.ts`) ends with exit
+// `UNSAFE_PATH_EXIT` and `UNSAFE_PATH_LINE` as stderr's last line, and is reported as that, not as
+// an exit with a tail.
 
 /** How much of an output file the tail is read from. */
 const TAIL_READ_BYTES = 8 * 1024;
@@ -137,23 +154,38 @@ type Watched = {
 type RunFiles = { promptFile: string; stdoutLog: string; stderrLog: string };
 type OpenedOutputs = { stdout: FileHandle; stderr: FileHandle };
 
-/** The output tail a window shows: see the header. */
-export function tailOf(text: string): string | null {
-  const lines = withoutUnshowable(text)
-    .split("\n")
-    .filter((line) => line.trim() !== "");
-  if (lines.at(-1) === "logout") {
-    lines.pop();
+/** The first line of stderr each shell writes with no terminal, before anything runs, by the
+ * shell's file name; dash puts the run's `$0` in front. */
+function preambleLines(shellName: string): readonly string[] {
+  return [
+    `${shellName}: no job control in this shell`,
+    "reviewer: 0: can't access tty; job control turned off",
+  ];
+}
+
+/** The output tail a window shows: see the header. `fromStart` says the text is the file from its
+ * first byte, so a first line that is the shell's preamble can be told apart. */
+export function tailOf(text: string, shellName: string, fromStart: boolean): string | null {
+  const lines = withoutUnshowable(text).split("\n");
+  if (fromStart && preambleLines(shellName).includes(lines[0] ?? "")) {
+    lines.shift();
   }
-  const tail = lines.slice(-TAIL_LINES).join("\n");
+  const kept = lines.filter((line) => line.trim() !== "");
+  if (kept.at(-1) === "logout") {
+    kept.pop();
+  }
+  const tail = kept.slice(-TAIL_LINES).join("\n");
   if (tail === "") {
     return null;
   }
   return tail.length > TAIL_MAX ? tail.slice(-TAIL_MAX) : tail;
 }
 
-/** The last `TAIL_READ_BYTES` of a file, or "" when it cannot be read. */
-async function lastBytes(path: string): Promise<string> {
+/** The end of a file as text, and whether it is the whole file. */
+type FileEnd = { text: string; fromStart: boolean };
+
+/** The last `TAIL_READ_BYTES` of a file, or nothing when it cannot be read. */
+async function lastBytes(path: string): Promise<FileEnd> {
   let handle: FileHandle | null = null;
   try {
     handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
@@ -161,16 +193,31 @@ async function lastBytes(path: string): Promise<string> {
     const length = Math.min(size, TAIL_READ_BYTES);
     const buffer = Buffer.alloc(length);
     await handle.read(buffer, 0, length, size - length);
-    return buffer.toString("utf8");
+    return { text: buffer.toString("utf8"), fromStart: length === size };
   } catch {
-    return "";
+    return { text: "", fromStart: true };
   } finally {
     await handle?.close();
   }
 }
 
-async function readTail(files: RunFiles): Promise<string | null> {
-  return tailOf(await lastBytes(files.stderrLog)) ?? tailOf(await lastBytes(files.stdoutLog));
+/** How a run's output ends: the tail the window shows, and whether stderr's last line is the run
+ * script's PATH refusal. */
+type OutputEnd = { tail: string | null; unsafePath: boolean };
+
+async function readOutputEnd(files: RunFiles, shellName: string): Promise<OutputEnd> {
+  const stderr = await lastBytes(files.stderrLog);
+  const errors = tailOf(stderr.text, shellName, stderr.fromStart);
+  if (errors?.split("\n").at(-1) === UNSAFE_PATH_LINE) {
+    return { tail: null, unsafePath: true };
+  }
+  const stdout = await lastBytes(files.stdoutLog);
+  return { tail: errors ?? tailOf(stdout.text, shellName, stdout.fromStart), unsafePath: false };
+}
+
+/** The entries of a PATH that are not full paths, as it spells them (`""` for an empty one). */
+export function unsafePathEntries(path: string): string[] {
+  return path.split(":").filter((entry) => !entry.startsWith("/"));
 }
 
 /** The name of the signal a shell's exit code `128 + n` reports, or null when it names none. */
@@ -188,7 +235,7 @@ function endedState(
   signal: NodeJS.Signals | null,
   stopRequested: boolean,
   at: string,
-  tail: () => Promise<string | null>,
+  output: () => Promise<OutputEnd>,
 ): Promise<CommandRunState> {
   if (code === null) {
     return Promise.resolve({
@@ -205,7 +252,11 @@ function endedState(
   if (code === 0) {
     return Promise.resolve({ kind: "exited", code, at, tail: null });
   }
-  return tail().then((lines) => ({ kind: "exited", code, at, tail: lines }));
+  return output().then((end) =>
+    code === UNSAFE_PATH_EXIT && end.unsafePath
+      ? { kind: "unsafePath", at }
+      : { kind: "exited", code, at, tail: end.tail },
+  );
 }
 
 /** Whether `directory` is exactly `levels` levels inside `root`, both resolved. */
@@ -339,6 +390,52 @@ function checkedPath(program: string, home: string): string {
   return program.startsWith("~/") ? join(home, program.slice(2)) : program;
 }
 
+/** The most of the check's output kept: a PATH, or one path, with room for a startup file's
+ * chatter before it. */
+const CHECK_OUTPUT_MAX = 64 * 1024;
+
+/** The text a check script wrote between its two NULs (`shell.ts`), or null when it wrote none. */
+function checkText(stdout: string): string | null {
+  const end = stdout.lastIndexOf("\0");
+  if (end <= 0) {
+    return null;
+  }
+  const start = stdout.lastIndexOf("\0", end - 1);
+  return start === -1 ? null : stdout.slice(start + 1, end);
+}
+
+/** What the check script's exit and output say about `program` (see `shell.ts`'s header), or null
+ * while an answer that carries text has not got it yet. Any other exit is "not found". */
+export function checkAnswer(
+  program: string,
+  code: number | null,
+  stdout: string,
+): CommandCheck | null {
+  switch (code) {
+    case CHECK_EXIT.found: {
+      const path = checkText(stdout);
+      return path === null ? null : { kind: "found", program, path };
+    }
+    case CHECK_EXIT.unsafePath: {
+      const path = checkText(stdout);
+      if (path === null) {
+        return null;
+      }
+      const entries = unsafePathEntries(path);
+      const [first, ...rest] = entries;
+      return first === undefined
+        ? { kind: "notFound", program }
+        : { kind: "unsafePath", program, entries: [first, ...rest] };
+    }
+    case CHECK_EXIT.alias:
+      return { kind: "alias", program };
+    case CHECK_EXIT.shell:
+      return { kind: "shell", program };
+    default:
+      return { kind: "notFound", program };
+  }
+}
+
 /** Resolves once the child has started or failed to: Node's `spawn` and `error` events. */
 function started(child: ChildProcess): Promise<boolean> {
   return new Promise((resolve) => {
@@ -369,9 +466,9 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     child.once("exit", (code, signal) => {
       watched.cancelGrace?.();
       watched.child = null;
-      void endedState(code, signal, watched.stopRequested, at(), () => readTail(files)).then(
-        (state) => settle(watched, state),
-      );
+      void endedState(code, signal, watched.stopRequested, at(), () =>
+        readOutputEnd(files, basename(deps.account.shell)),
+      ).then((state) => settle(watched, state));
     });
   };
 
@@ -421,7 +518,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     try {
       child = startShell({
         account: deps.account,
-        script: ShellScript.run(family),
+        script: runScript(family),
         values: {
           kind: "run",
           argv: argvOf(reading.line, values, deps.account.home),
@@ -457,10 +554,10 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       try {
         child = startShell({
           account: deps.account,
-          script: ShellScript.check(checkFamily),
+          script: checkScript(checkFamily),
           values: { kind: "check", program: expanded },
           cwd: deps.account.home,
-          stdout: "ignore",
+          stdout: "pipe",
           stderr: "ignore",
         });
       } catch {
@@ -471,11 +568,28 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       const kill = (signal: NodeJS.Signals): void => killChild(running, signal, true);
       let cancelGrace: (() => void) | null = null;
       let answered = false;
+      let exitCode: number | null | undefined;
+      const chunks: Buffer[] = [];
+      let bytes = 0;
       const answer = (check: CommandCheck): void => {
         if (!answered) {
           answered = true;
           clearTimeout(timer);
           resolve(check);
+        }
+      };
+      // Answered once the exit is known and, for the two answers that carry text, the text is out:
+      // a daemon a startup file started may hold stdout open long after the shell is done, so
+      // waiting for the pipe to close would turn a found program into no answer.
+      const tryAnswer = (closed: boolean): void => {
+        if (exitCode === undefined) {
+          return;
+        }
+        const check = checkAnswer(program, exitCode, Buffer.concat(chunks).toString("utf8"));
+        if (check !== null) {
+          answer(check);
+        } else if (closed) {
+          answer({ kind: "noAnswer" });
         }
       };
       // Quit: no grace, nothing waits for it.
@@ -489,6 +603,13 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
         cancelGrace = terminateThenKill(kill, grace);
         answer({ kind: "noAnswer" });
       }, deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+      running.stdout?.on("data", (chunk: Buffer) => {
+        bytes += chunk.length;
+        if (bytes <= CHECK_OUTPUT_MAX) {
+          chunks.push(chunk);
+        }
+        tryAnswer(false);
+      });
       running.once("error", () => {
         checks.delete(stopNow);
         answer({ kind: "noAnswer" });
@@ -496,12 +617,10 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       running.once("exit", (code) => {
         cancelGrace?.();
         checks.delete(stopNow);
-        if (code === 0) {
-          answer({ kind: "found", program });
-        } else {
-          answer(code === ALIAS_EXIT ? { kind: "alias", program } : { kind: "notFound", program });
-        }
+        exitCode = code;
+        tryAnswer(false);
       });
+      running.once("close", () => tryAnswer(true));
     });
 
   return {

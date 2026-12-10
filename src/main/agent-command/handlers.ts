@@ -28,8 +28,9 @@ import type { CommandRunner } from "./runner";
 // can write, and main runs this one. So the window only proposes a line (`command:propose`), and
 // main keeps it in `settings.json`'s `agentCommand` (`main/settings.ts`, beside `ghPath`) only once
 // the reader has confirmed it. `writeUserSettings` takes nothing but `SETTING_KEYS` from the
-// window, so `settings:set` cannot reach it either. A stored line that no longer reads as one
-// (hand-edited, or from a build with other rules) is dropped when it is read, `chosen-gh.ts`'s rule.
+// window, so `settings:set` cannot reach it either. A stored line this build refuses (hand-edited,
+// or saved by a build with other rules) is kept and never run: `status` reports it as `refused`
+// with the reason, so Settings shows it and the reader changes or removes it (`storedLine`).
 //
 // **The confirmation is the reassurance.** Main shows its own message box, a sheet on the window,
 // with the exact text first and then where it runs and that a pull request's text reaches it only
@@ -43,6 +44,12 @@ import type { CommandRunner } from "./runner";
 // a line break), so the text the reader confirms is the text that runs. `confirmInDialog` reaches `dialog.showMessageBox` through the module
 // object at call time, never a method bound to a local, so the driver can answer it the way it
 // answers `shell.openExternal`.
+//
+// **A PATH the last check found unsafe stops Review.** The check after Save, and each time Settings
+// opens, asks the login shell what the program's name is and whether its PATH holds a folder that
+// is not a full path (`shell.ts`); while the latest answer says it does, `command:run` answers
+// `unsafePath` before anything starts, so the press copies the prompt and says why. The run script
+// refuses the same PATH on its own, for one that changed since the check.
 //
 // **Exposure.** On a run started with a switch that hands the window to another program
 // (`github/exposure.ts`), a door that drives the window could press Review; so `command:propose`,
@@ -254,10 +261,14 @@ export function createAgentCommandHandlers(deps: AgentCommandDeps): AgentCommand
       }
       return status();
     },
-    run: (request) =>
-      off()?.kind === "exposed"
-        ? Promise.resolve({ ok: false, code: "exposed" })
-        : deps.runner.run(request),
+    run: (request) => {
+      if (off()?.kind === "exposed") {
+        return Promise.resolve({ ok: false, code: "exposed" });
+      }
+      return check.kind === "unsafePath"
+        ? Promise.resolve({ ok: false, code: "unsafePath" })
+        : deps.runner.run(request);
+    },
     runs: () => deps.runner.runs(),
     stop: (pr) => deps.runner.stop(pr),
   };

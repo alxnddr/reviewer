@@ -13,7 +13,11 @@ const ZSH = { name: "zsh", family: "zsh" } as const;
 const SAVED: AgentCommandStatus = {
   command: "review-in-herdr {worktree} {prompt_file} {title}",
   refused: null,
-  check: { kind: "found", program: "review-in-herdr" },
+  check: {
+    kind: "found",
+    program: "review-in-herdr",
+    path: "/Users/lee/.local/bin/review-in-herdr",
+  },
   shell: ZSH,
   off: null,
 };

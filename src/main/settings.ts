@@ -21,7 +21,8 @@ export const SettingsFile = Settings.extend({
   // The command Review runs (`agent-command/`), absent for none: the reader's line, kept only
   // after they confirmed the exact text in main's own dialog. Not a `Settings` key for `ghPath`'s
   // reason: those are the window's to write, and main runs this. One line with no NUL here; the
-  // rest of what a saved line must be is `agent-command/handlers.ts`'s, which drops one that fails.
+  // rest of what a saved line must be is `agent-command/handlers.ts`'s, which keeps one that fails
+  // and never runs it.
   agentCommand: z
     .string()
     .min(1)

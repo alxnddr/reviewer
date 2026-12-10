@@ -78,10 +78,15 @@ describe("runLine, for a run", () => {
     ).toEqual(said("review-in-herdr finished."));
   });
 
-  it("sends the reader to Settings when the shell could not find the program (127)", () => {
+  it("sends the reader to Settings when env could not find the program (127)", () => {
     expect(
       runLine({
-        run: run({ kind: "exited", code: 127, tail: "zsh: command not found", ...ENDED }),
+        run: run({
+          kind: "exited",
+          code: 127,
+          tail: "env: review-in-herdr: No such file or directory",
+          ...ENDED,
+        }),
         press: null,
         onClipboard: false,
         name: HERDR,
@@ -89,13 +94,13 @@ describe("runLine, for a run", () => {
       }),
     ).toEqual(
       said(
-        "Your shell couldn't find review-in-herdr. Check the command in Settings ▸ Pull requests.",
+        "Reviewer couldn't find a program named review-in-herdr. Check the command in Settings ▸ Pull requests.",
         { settingsLink: true },
       ),
     );
   });
 
-  it("says the shell found the program but could not run it (126)", () => {
+  it("says the program was found but could not be run (126)", () => {
     expect(
       runLine({
         run: run({ kind: "exited", code: 126, tail: null, ...ENDED }),
@@ -104,7 +109,7 @@ describe("runLine, for a run", () => {
         name: HERDR,
         now: AT,
       }),
-    ).toEqual(said("Your shell found review-in-herdr but couldn't run it."));
+    ).toEqual(said("Reviewer found review-in-herdr but couldn't run it."));
   });
 
   it("gives any other exit code with the program's last lines", () => {
@@ -153,6 +158,23 @@ describe("runLine, for a run", () => {
         now: AT,
       }),
     ).toEqual(said("Reviewer couldn't start your login shell, /bin/zsh."));
+  });
+
+  it("says the run script started nothing because of the PATH, and where to see which folder", () => {
+    expect(
+      runLine({
+        run: run({ kind: "unsafePath", ...ENDED }),
+        press: null,
+        onClipboard: false,
+        name: HERDR,
+        now: AT,
+      }),
+    ).toEqual(
+      said(
+        "review-in-herdr didn't start: your PATH held a folder that isn't a full path. Check again in Settings ▸ Pull requests to see which.",
+        { settingsLink: true },
+      ),
+    );
   });
 
   it("draws nothing with no run and no press, or for a press that only copied", () => {
@@ -237,6 +259,15 @@ describe("runLine, for a press main refused", () => {
       said("Reviewer can't run commands in your login shell, so Reviewer copied the prompt.", {
         copy: "copyAgain",
       }),
+    );
+  });
+
+  it("says the PATH holds a folder that is not a full path, and that Settings says which", () => {
+    expect(refused("unsafePath")).toEqual(
+      said(
+        "Your PATH holds a folder that isn't a full path, so review-in-herdr didn't run. Reviewer copied the prompt instead. Settings ▸ Pull requests says which folder.",
+        { copy: "copyAgain", settingsLink: true },
+      ),
     );
   });
 

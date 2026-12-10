@@ -115,6 +115,41 @@ describe("readCommand: what it accepts, and the arguments it makes", () => {
   });
 });
 
+// The program word is what main hands `/usr/bin/env` after `--` (`main/agent-command/shell.ts`),
+// so each of these is refused for what `env`, or the check that asks the shell about the name,
+// would make of it; `agent-command-shells.test.ts` runs the real `env` on the first.
+describe("readCommand: the program word, as env reads it", () => {
+  it("holds no =, because env sets NAME=value as a variable even after --", () => {
+    expect(refusals("A=b review")).toEqual([{ kind: "assignment", text: "A=b" }]);
+    expect(refusals("'a=b' review")).toEqual([{ kind: "assignment", text: "a=b" }]);
+    expect(refusals("review=1 x")).toEqual([{ kind: "assignment", text: "review=1" }]);
+  });
+
+  it("does not start with -, which env reads as its option without the --, and the check's alias and command -v as theirs", () => {
+    expect(refusals("-i review")).toEqual([{ kind: "programDash", word: "-i" }]);
+    expect(refusals("'-x' y")).toEqual([{ kind: "programDash", word: "-x" }]);
+  });
+
+  it("holds no value, which could be either, or a path into the pull request", () => {
+    expect(refusals("{title} x")[0]).toEqual({ kind: "valueInProgram", name: "title" });
+    expect(refusals("x{base} y")).toEqual([{ kind: "valueInProgram", name: "base" }]);
+  });
+
+  it("is a bare name or a full path: a relative one would be found in the pull request's folder", () => {
+    expect(argv("review x")[0]).toBe("review");
+    expect(argv("/opt/tools/review x")[0]).toBe("/opt/tools/review");
+    expect(argv("~/bin/review x")[0]).toBe(`${HOME}/bin/review`);
+    expect(refusals("bin/review x")).toEqual([{ kind: "relativeProgram", word: "bin/review" }]);
+    expect(refusals("../review x")).toEqual([{ kind: "relativeProgram", word: "../review" }]);
+  });
+
+  it("refuses no shell word by name: the login shell's check answers those, and env starts only a file", () => {
+    for (const word of ["if", "time", "noglob", "export", "typeset", "eval", "exec", "."]) {
+      expect(readCommand(`${word} x {prompt}`).kind).toBe("accepted");
+    }
+  });
+});
+
 describe("readCommand: what it refuses, by name", () => {
   it.each<[string, CommandRefusal]>([
     ["x && y", { kind: "special", construct: "and", text: "&&" }],
@@ -153,9 +188,9 @@ describe("readCommand: what it refuses, by name", () => {
     ["x {titel}", { kind: "unknownPlaceholder", name: "titel" }],
     ["A=b x", { kind: "assignment", text: "A=b" }],
     ['"a=b" x', { kind: "assignment", text: "a=b" }],
-    ["if x", { kind: "reservedWord", word: "if" }],
-    ["noglob x", { kind: "reservedWord", word: "noglob" }],
-    ["time x", { kind: "reservedWord", word: "time" }],
+    ["tools/review x", { kind: "relativeProgram", word: "tools/review" }],
+    ["./review x", { kind: "relativeProgram", word: "./review" }],
+    ['"bin/x" y', { kind: "relativeProgram", word: "bin/x" }],
     ["-x y", { kind: "programDash", word: "-x" }],
     ["{worktree}/run.sh", { kind: "valueInProgram", name: "worktree" }],
     ["'' x", { kind: "emptyProgram" }],

@@ -9,15 +9,28 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { COMMAND_VALUES, variableOf } from "../../shared/agent-command";
-import type { CommandRun, CommandRunRequest } from "../../shared/agent-command-ipc";
+import { COMMAND_VALUES, readCommand, variableOf } from "../../shared/agent-command";
+import type {
+  CommandRun,
+  CommandRunRequest,
+  CommandRunState,
+} from "../../shared/agent-command-ipc";
 import type { PullRequest } from "../../shared/pull-request";
 import { historyLocation } from "../pull-request/history";
 import { worktreeLocation } from "../pull-request/worktrees";
-import { createCommandRig, FAILS_STDERR, LINGER_MS, RIG_ALIAS, type CommandRig } from "./fixture";
-import { createCommandRunner, tailOf, type CommandRunner } from "./runner";
+import {
+  createCommandRig,
+  FAILS_STDERR,
+  LINGER_MS,
+  RIG_ALIAS,
+  RIG_FUNCTION,
+  type CommandRig,
+  type RigPath,
+} from "./fixture";
+import { checkAnswer, createCommandRunner, tailOf, type CommandRunner } from "./runner";
 
 // The reader's command, run for real: the runner, `shell.ts`'s one spawn and the reader's login
 // shell, zsh and bash, against `fixture.ts`'s scratch machine; and, for the claim the argument
@@ -77,19 +90,64 @@ function alive(pid: number): boolean {
 
 describe("tailOf", () => {
   it("keeps the last five lines that hold something, scrubbed", () => {
-    expect(tailOf("one\n\ntwo\nthree\n  \nfour\nfive\nsix\n")).toBe("two\nthree\nfour\nfive\nsix");
-    expect(tailOf("\u001B[31mred\u001B[0m\r\nok‮\n")).toBe("[31mred[0m\nok");
+    expect(tailOf("one\n\ntwo\nthree\n  \nfour\nfive\nsix\n", "zsh", true)).toBe(
+      "two\nthree\nfour\nfive\nsix",
+    );
+    expect(tailOf("\u001B[31mred\u001B[0m\r\nok‮\n", "zsh", true)).toBe("[31mred[0m\nok");
   });
 
   it("keeps the end of a long tail, 600 characters at most", () => {
-    const tail = tailOf(`${"a".repeat(700)}\nlast`);
+    const tail = tailOf(`${"a".repeat(700)}\nlast`, "zsh", true);
     expect(tail).toBe(`${"a".repeat(595)}\nlast`);
   });
 
   it("drops the logout bash writes on an explicit exit, and answers null for nothing", () => {
-    expect(tailOf("herdr: no server\nlogout\n")).toBe("herdr: no server");
-    expect(tailOf("logout\n")).toBeNull();
-    expect(tailOf("\n \n")).toBeNull();
+    expect(tailOf("herdr: no server\nlogout\n", "bash", true)).toBe("herdr: no server");
+    expect(tailOf("logout\n", "bash", true)).toBeNull();
+    expect(tailOf("\n \n", "zsh", true)).toBeNull();
+  });
+
+  it("drops the line a shell writes first with no terminal, as measured, and nothing else", () => {
+    // bash and sh name themselves; dash puts the run's $0 in front. zsh and ksh write none.
+    expect(tailOf("bash: no job control in this shell\nherdr: no server\n", "bash", true)).toBe(
+      "herdr: no server",
+    );
+    expect(tailOf("sh: no job control in this shell\n", "sh", true)).toBeNull();
+    expect(
+      tailOf("reviewer: 0: can't access tty; job control turned off\nx: failed\n", "dash", true),
+    ).toBe("x: failed");
+    // Only as the file's first line: a program that writes it later wrote it.
+    expect(tailOf("x\nbash: no job control in this shell\n", "bash", true)).toBe(
+      "x\nbash: no job control in this shell",
+    );
+    expect(tailOf("bash: no job control in this shell\n", "bash", false)).toBe(
+      "bash: no job control in this shell",
+    );
+    // Another shell's name is not this shell's line.
+    expect(tailOf("bash: no job control in this shell\n", "zsh", true)).toBe(
+      "bash: no job control in this shell",
+    );
+  });
+});
+
+describe("checkAnswer", () => {
+  it("reads the check script's exit and the text between its two NULs", () => {
+    expect(checkAnswer("rv", 0, "welcome from .zshrc\n\u0000/opt/bin/rv\u0000")).toEqual({
+      kind: "found",
+      program: "rv",
+      path: "/opt/bin/rv",
+    });
+    // Not yet: the path has not arrived.
+    expect(checkAnswer("rv", 0, "\u0000/opt/bi")).toBeNull();
+    expect(checkAnswer("rv", 5, "\u0000/usr/bin:.::bin:/bin\u0000")).toEqual({
+      kind: "unsafePath",
+      program: "rv",
+      entries: [".", "", "bin"],
+    });
+    expect(checkAnswer("rv", 3, "")).toEqual({ kind: "alias", program: "rv" });
+    expect(checkAnswer("rv", 6, "")).toEqual({ kind: "shell", program: "rv" });
+    expect(checkAnswer("rv", 4, "")).toEqual({ kind: "notFound", program: "rv" });
+    expect(checkAnswer("rv", 1, "")).toEqual({ kind: "notFound", program: "rv" });
   });
 });
 
@@ -270,13 +328,48 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     });
   });
 
-  it("reports 127 for a program the shell cannot find, with the shell's own words", async () => {
+  it("reports 127 for a program env cannot find, with env's words and none of the shell's", async () => {
     worktreeFor(PR);
     command = "no-such-tool-for-reviewer {worktree} {prompt_file}";
     await runner.run(request(PR));
     const run = await ended(PR);
-    expect(run.state.kind === "exited" && run.state.code).toBe(127);
-    expect(run.state.kind === "exited" && run.state.tail).toContain("no-such-tool-for-reviewer");
+    expect(run.state).toEqual({
+      kind: "exited",
+      code: 127,
+      at: AT.toISOString(),
+      tail: "env: no-such-tool-for-reviewer: No such file or directory",
+    });
+  });
+
+  it("starts neither the alias nor the function a terminal would run", async () => {
+    worktreeFor(PR);
+    for (const name of [RIG_ALIAS, RIG_FUNCTION]) {
+      command = `${name} {worktree}`;
+      await runner.run(request(PR));
+      const run = await ended(PR);
+      expect(run.state).toEqual({
+        kind: "exited",
+        code: 127,
+        at: AT.toISOString(),
+        tail: `env: ${name}: No such file or directory`,
+      });
+    }
+    expect(rig.recordings()).toEqual([]);
+  });
+
+  it("starts nothing when the PATH it has in the worktree holds a folder that is not a full path", async () => {
+    rig.dispose();
+    rig = createCommandRig({ path: "withDot" });
+    runner = makeRunner();
+    const worktree = worktreeFor(PR);
+    // The pull request's own file of the program's name, which `.` would find first.
+    writeFileSync(join(worktree, "review-recorder"), "#!/bin/sh\ntouch PWNED\n");
+    chmodSync(join(worktree, "review-recorder"), 0o755);
+    await runner.run(request(PR));
+    const run = await ended(PR);
+    expect(run.state).toEqual({ kind: "unsafePath", at: AT.toISOString() });
+    expect(rig.recordings()).toEqual([]);
+    expect(existsSync(join(worktree, "PWNED"))).toBe(false);
   });
 
   it("stops a run on the reader's word: SIGTERM, then SIGKILL after the grace", async () => {
@@ -387,9 +480,13 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
   });
 
   describe("the first-word check", () => {
-    it("finds a program on the login shell's PATH, and not one that is nowhere", async () => {
+    it("finds a program file on the login shell's PATH, and names it, and not one that is nowhere", async () => {
       command = "review-recorder {worktree}";
-      expect(await runner.check()).toEqual({ kind: "found", program: "review-recorder" });
+      expect(await runner.check()).toEqual({
+        kind: "found",
+        program: "review-recorder",
+        path: join(rig.bin, "review-recorder"),
+      });
       command = "no-such-tool-for-reviewer {worktree}";
       expect(await runner.check()).toEqual({
         kind: "notFound",
@@ -403,12 +500,35 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       mkdirSync(join(rig.home, "bin"));
       writeFileSync(join(rig.home, "bin", "rvw-tilde"), "#!/bin/sh\n");
       chmodSync(join(rig.home, "bin", "rvw-tilde"), 0o755);
-      expect(await runner.check()).toEqual({ kind: "found", program: "~/bin/rvw-tilde" });
+      expect(await runner.check()).toEqual({
+        kind: "found",
+        program: "~/bin/rvw-tilde",
+        path: join(rig.home, "bin", "rvw-tilde"),
+      });
     });
 
-    it("tells an alias from a program: a terminal finds it, a run would not", async () => {
+    it("tells an alias, a function and a word of the shell's own from a program", async () => {
       command = `${RIG_ALIAS} {worktree}`;
       expect(await runner.check()).toEqual({ kind: "alias", program: RIG_ALIAS });
+      for (const name of [RIG_FUNCTION, "echo", "export", "typeset", "time", "eval"]) {
+        command = `${name} {worktree}`;
+        expect({ name, check: await runner.check() }).toEqual({
+          name,
+          check: { kind: "shell", program: name },
+        });
+      }
+    });
+
+    it("says which PATH folders are not full paths", async () => {
+      rig.dispose();
+      rig = createCommandRig({ path: "withDot" });
+      runner = makeRunner();
+      command = "review-recorder {worktree}";
+      expect(await runner.check()).toEqual({
+        kind: "unsafePath",
+        program: "review-recorder",
+        entries: ["."],
+      });
     });
 
     it("asks nothing for a line this build refuses, or no line", async () => {
@@ -522,6 +642,153 @@ describe.each(EVERY_SHELL)("hostile values under $shell $zshrc", ({ shell, zshrc
           process.kill(pid, "SIGKILL");
         }
       }
+      rig.dispose();
+    }
+  });
+});
+
+// --- the program slot: only a program file is ever started -----------------------------------------
+
+/** The words each shell itself says it runs without a program file: its builtins and reserved
+ * words, as it lists them, else as its manual does. */
+function wordsOf(shell: string): string[] {
+  const listed = (argv: string[]): string[] =>
+    spawnSync(shell, argv, { encoding: "utf8", env: { PATH: "/usr/bin:/bin" } })
+      .stdout.split(/\s+/u)
+      .filter((word) => word !== "");
+  switch (basename(shell)) {
+    case "zsh":
+      return listed(["-fc", "print -rl -- ${(k)builtins} ${(k)reswords}"]);
+    case "bash":
+    case "sh":
+      return listed(["-c", "compgen -bk"]);
+    case "ksh":
+      // `builtin` lists ksh's builtins; its reserved words are its manual's.
+      return [
+        ...listed(["-c", "builtin"]),
+        ..."! [[ ]] case do done elif else esac fi for function if in select then time until while { }".split(
+          " ",
+        ),
+      ];
+    default:
+      // dash lists neither: its manual's builtins and reserved words.
+      return ". : [ alias bg break cd chdir command continue echo eval exec exit export false fc fg getopts hash jobs kill local printf pwd read readonly return set shift test times trap true type ulimit umask unalias unset wait ! { } case do done elif else esac fi for if in then until while".split(
+        " ",
+      );
+  }
+}
+
+const PROGRAM_SHELLS = ["/bin/zsh", "/bin/bash", "/bin/sh", "/bin/dash", "/bin/ksh"].filter(
+  (shell) => existsSync(shell),
+);
+
+/** A rig and a runner over it, `count` pull requests with worktrees, for many runs at once. */
+function manyRuns(
+  shell: string,
+  path: RigPath,
+): {
+  rig: CommandRig;
+  setCommand: (line: string) => void;
+  runner: CommandRunner;
+  prs: (count: number) => PullRequest[];
+} {
+  const rig = createCommandRig({ path });
+  let command = "";
+  const worktrees = join(rig.scratch, "userData", "worktrees");
+  const runner = createCommandRunner({
+    account: rig.account(shell),
+    worktreesDir: worktrees,
+    historyDir: join(rig.scratch, "userData", "history"),
+    runsDir: join(rig.scratch, "userData", "runs"),
+    command: () => command,
+    now: () => AT,
+    changed: () => {},
+  });
+  return {
+    rig,
+    runner,
+    setCommand: (line) => {
+      command = line;
+    },
+    prs: (count) =>
+      Array.from({ length: count }, (_, index) => {
+        const pr = { ...PR, number: index + 1 };
+        mkdirSync(worktreeLocation(worktrees, pr), { recursive: true });
+        return pr;
+      }),
+  };
+}
+
+describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
+  it("starts no builtin, reserved word, function or alias of the shell's: each is refused at Save, or env finds no file of the name", async () => {
+    const words = [...new Set([...wordsOf(shell), RIG_FUNCTION, RIG_ALIAS])];
+    // The lists are the shell's own, so a short one is a listing that failed.
+    expect(words.length).toBeGreaterThan(40);
+    const { rig, runner, setCommand, prs } = manyRuns(shell, "only");
+    try {
+      const accepted = words.filter((word) => readCommand(`${word} {title}`).kind === "accepted");
+      const outcomes: { word: string; state: CommandRunState | undefined }[] = [];
+      // One run at a time per pull request; several pull requests at once.
+      const lanes = prs(12);
+      for (let at = 0; at < accepted.length; at += lanes.length) {
+        const batch = accepted.slice(at, at + lanes.length);
+        await Promise.all(
+          batch.map(async (word, index) => {
+            const pr = lanes[index] ?? PR;
+            setCommand(`${word} {title}`);
+            await runner.run({ ...request(pr), title: "QQ" });
+          }),
+        );
+        await vi.waitFor(
+          () => {
+            const kinds = batch.map((_, index) =>
+              runner.runs().find((run) => run.pullRequest.number === index + 1),
+            );
+            expect(kinds.every((run) => run !== undefined && run.state.kind === "exited")).toBe(
+              true,
+            );
+          },
+          { timeout: 60_000, interval: 50 },
+        );
+        for (const [index, word] of batch.entries()) {
+          const run = runner.runs().find((each) => each.pullRequest.number === index + 1);
+          outcomes.push({ word, state: run?.state });
+        }
+      }
+      // 127: no file of the name on the PATH; 126: a name such as `.` that is a folder there.
+      // The last line is env's: what came before is the startup files'.
+      const startedByTheShell = outcomes.filter(
+        ({ word, state }) =>
+          state?.kind !== "exited" ||
+          !(
+            (state.code === 127 || state.code === 126) &&
+            state.tail?.split("\n").at(-1)?.startsWith(`env: ${word}: `) === true
+          ),
+      );
+      expect(startedByTheShell).toEqual([]);
+      expect(rig.recordings()).toEqual([]);
+    } finally {
+      rig.dispose();
+    }
+  });
+
+  it("evaluates nothing in a value handed to test -eq or printf %d, which ksh's own builtins would", async () => {
+    const { rig, runner, setCommand, prs } = manyRuns(shell, "prepend");
+    try {
+      const [first, second] = prs(2);
+      const worktree = worktreeLocation(join(rig.scratch, "userData", "worktrees"), PR);
+      const title = "a[$(touch MARK)]";
+      setCommand("test {title} -eq 1");
+      await runner.run({ ...request(first ?? PR), title });
+      setCommand("printf %d {title}");
+      await runner.run({ ...request(second ?? PR), title });
+      await vi.waitFor(
+        () => expect(runner.runs().map((run) => run.state.kind)).toEqual(["exited", "exited"]),
+        { timeout: 30_000, interval: 50 },
+      );
+      expect(filesUnder(rig.scratch).filter((name) => name.includes("MARK"))).toEqual([]);
+      expect(existsSync(join(worktree, "MARK"))).toBe(false);
+    } finally {
       rig.dispose();
     }
   });

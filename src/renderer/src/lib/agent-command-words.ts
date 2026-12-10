@@ -15,6 +15,7 @@ import type {
   ProposeRefusal,
 } from "../../../shared/agent-command-ipc";
 import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
+import { shortPath } from "./short-path";
 
 // Every sentence the window says about the reader's command, in one place: the values a line can
 // name, what the shared reading refuses or notes in a draft, why main did not keep a line or will
@@ -48,19 +49,30 @@ export function commandName(status: AgentCommandStatus): CommandName {
 }
 
 /** What a press would run, as the window knows it before the press: the program's name, and what
- * the login shell's last answer said is wrong with it: not found, or known only as an alias, which
- * a run cannot start. That answer is main's latest check (after each confirmed save, and each time
- * Settings opens), never one asked for the press: the window says what it already knows and leaves
- * the run to find out. */
-export type RunTarget = { name: CommandName; trouble: "notFound" | "alias" | null };
+ * the login shell's last answer said is wrong with it: not found, part of the shell (an alias, or a
+ * function or builtin), which a run cannot start, or a PATH that stops every run. That answer is
+ * main's latest check (after each confirmed save, and each time Settings opens), never one asked
+ * for the press: the window says what it already knows and leaves the run to find out. */
+export type RunTrouble = "notFound" | "alias" | "shell" | "unsafePath";
+export type RunTarget = { name: CommandName; trouble: RunTrouble | null };
 
 /** The saved line's run target under `status`. */
 export function runTarget(status: AgentCommandStatus): RunTarget {
-  const { kind } = status.check;
-  return {
-    name: commandName(status),
-    trouble: kind === "notFound" || kind === "alias" ? kind : null,
-  };
+  return { name: commandName(status), trouble: troubleOf(status.check) };
+}
+
+function troubleOf(check: CommandCheck): RunTrouble | null {
+  switch (check.kind) {
+    case "notFound":
+    case "alias":
+    case "shell":
+    case "unsafePath":
+      return check.kind;
+    case "found":
+    case "noAnswer":
+    case "notChecked":
+      return null;
+  }
 }
 
 /** The program's name in the middle of a sentence. */
@@ -121,8 +133,8 @@ export function refusalSentence(refusal: CommandRefusal): string {
       return /^[A-Za-z_][A-Za-z0-9_]*=/u.test(refusal.text)
         ? `${refusal.text} sets a variable in a shell, and Reviewer reads no shell line. To set one for your program, start with env: env ${refusal.text} your-program …`
         : `The line has to start with a program, and a program's name can't hold =.`;
-    case "reservedWord":
-      return `${refusal.word} is a word your shell reads before it runs anything, so Reviewer won't start a program by that name. Start the line with the program itself.`;
+    case "relativeProgram":
+      return `Your command starts in the pull request's folder, so ${refusal.word} would be the pull request author's file of that name. Name a program on your PATH, or give its full path, starting with / or ~/.`;
     case "programDash":
       return `The line has to start with a program, and ${refusal.word} starts with -.`;
     case "valueInProgram":
@@ -242,6 +254,19 @@ export type CheckTone = "found" | "missing" | "plain";
  * drawn, and whether Check again is offered. `checking` is a check out now. */
 export type CheckLine = { sentence: string; tone: CheckTone; checkAgain: boolean };
 
+/** How much of a found program's path the saved line shows. */
+const FOUND_PATH_SHOWN = 60;
+
+/** PATH entries that are not full paths, as a sentence names them. */
+function pathEntries(entries: readonly string[]): string {
+  const words = [...new Set(entries)].map((entry) =>
+    entry === "" ? "an empty entry" : `"${entry}"`,
+  );
+  return words.length === 1
+    ? (words[0] ?? "")
+    : `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}`;
+}
+
 export function checkLine(
   check: CommandCheck | { kind: "checking" },
   name: CommandName,
@@ -258,19 +283,31 @@ export function checkLine(
       };
     case "found":
       return {
-        sentence: `Saved. Your shell finds ${check.program}.`,
+        sentence: `Saved. Review will start ${shortPath(check.path, FOUND_PATH_SHOWN)}.`,
         tone: "found",
         checkAgain: true,
       };
     case "notFound":
       return {
-        sentence: `Your shell couldn't find ${check.program} when Reviewer last checked. Review still runs the line, which fails while ${check.program} is missing. Check the name, and that it is on the PATH your terminal uses.`,
+        sentence: `Your shell couldn't find a program named ${check.program} when Reviewer last checked. Review still runs the line, which fails while ${check.program} is missing. Check the name, and that it is on the PATH your terminal uses.`,
         tone: "missing",
         checkAgain: true,
       };
     case "alias":
       return {
-        sentence: `Your shell knows ${check.program} only as an alias, and Reviewer starts programs and functions, not aliases, so Review's run would fail. Use the command the alias stands for, or put it in a script.`,
+        sentence: `${check.program} is an alias in your shell, and Review starts only programs, so its run would fail. Use the command the alias stands for, or put it in a script and name the script here.`,
+        tone: "missing",
+        checkAgain: true,
+      };
+    case "shell":
+      return {
+        sentence: `${check.program} is part of your shell, a function or one of the shell's own commands, and Review starts only programs, so it won't run your shell's ${check.program}. Put what it does in a script and name the script here.`,
+        tone: "missing",
+        checkAgain: true,
+      };
+    case "unsafePath":
+      return {
+        sentence: `Your PATH holds ${pathEntries(check.entries)}, a folder that isn't a full path. Your command starts in the pull request's folder, where that would find the author's files, so Review copies the prompt instead of running it. Take it out of your PATH in your shell's startup files, then press Check again.`,
         tone: "missing",
         checkAgain: true,
       };
@@ -345,7 +382,11 @@ function troubleClause(target: RunTarget): string {
     case "notFound":
       return " but your shell couldn't find it when Reviewer last checked.";
     case "alias":
-      return " but your shell knows it only as an alias, which Review can't run.";
+      return " but it is an alias in your shell, which Review can't run.";
+    case "shell":
+      return " but it is part of your shell, which Review can't run.";
+    case "unsafePath":
+      return " but not while your PATH holds a folder that isn't a full path: they copy the prompt instead.";
     case null:
       return ".";
   }
@@ -358,7 +399,11 @@ function missingNote(target: RunTarget): string {
     case "notFound":
       return ` Your shell couldn't find ${named(target.name)} when Reviewer last checked.`;
     case "alias":
-      return ` Your shell knows ${named(target.name)} only as an alias, which Review can't run.`;
+      return ` ${namedFirst(target.name)} is an alias in your shell, which Review can't run.`;
+    case "shell":
+      return ` ${namedFirst(target.name)} is part of your shell, which Review can't run.`;
+    case "unsafePath":
+      return " While your PATH holds a folder that isn't a full path, Review copies the prompt instead.";
     case null:
       return "";
   }
