@@ -4,6 +4,7 @@ import {
   argvOf,
   COMMAND_VALUES,
   commandLabel,
+  programOf,
   readCommand,
   refusedAt,
   shellFamily,
@@ -274,6 +275,22 @@ describe("readCommand: what it refuses, by name", () => {
       { kind: "special", construct: "pipe", text: "|" },
     ]);
   });
+});
+
+// The kernel follows each component of the path env is handed, a link before a `..`, so the
+// program word is the home and the text joined and nothing else: taking `..` or `.` off as text
+// would name another file than the one a terminal starts (`~/lnk/../t` through a link).
+describe("programOf", () => {
+  it.each(["~/lnk/../t", "~/./t", "~//t", "~/t/"])(
+    "hands env %s with only the home put in",
+    (word) => {
+      const reading = readCommand(`${word} {title}`);
+      if (reading.kind !== "accepted") {
+        throw new Error(`refused: ${word}`);
+      }
+      expect(programOf(reading.line, HOME)).toBe(`${HOME}${word.slice(1)}`);
+    },
+  );
 });
 
 describe("refusedAt", () => {
