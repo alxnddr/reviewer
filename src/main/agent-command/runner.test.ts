@@ -1,0 +1,394 @@
+import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { COMMAND_VALUES, variableOf } from "../../shared/agent-command";
+import type { CommandRun, CommandRunRequest } from "../../shared/agent-command-ipc";
+import type { PullRequest } from "../../shared/pull-request";
+import { historyLocation } from "../pull-request/history";
+import { worktreeLocation } from "../pull-request/worktrees";
+import { createCommandRig, FAILS_STDERR, LINGER_MS, type CommandRig } from "./fixture";
+import { createCommandRunner, tailOf, type CommandRunner } from "./runner";
+
+// The reader's command, run for real: the runner, `shell.ts`'s one spawn and the reader's login
+// shell, zsh and bash, against `fixture.ts`'s scratch machine. Nothing here reads the developer's
+// startup files: the command's environment is built (`shell.ts`), so neither `ZDOTDIR` nor `HOME`
+// reaches the shell from this process, and the shell is handed the rig's `HOME`, whose every
+// startup file sets `RIG_STARTUP` (asserted below). fish is not run: none is installed here.
+//
+// A budget of its own, per file and not the global default: macOS scans a newly written executable
+// on its first run, which has taken 38s (`cli/fixtures.ts`'s `SPAWN_SUITE_TIMEOUT_MS` says the
+// same), and every test here writes a fresh recorder.
+vi.setConfig({ testTimeout: 60_000 });
+
+const PR: PullRequest = { host: "github.com", owner: "Acme", repo: "api", number: 91 };
+const OTHER: PullRequest = { host: "github.com", owner: "acme", repo: "web", number: 7 };
+const HEAD = "4f1c".padEnd(40, "0");
+const SINCE = "9a0b".padEnd(40, "0");
+const AT = new Date("2026-12-10T09:00:00.000Z");
+const GRACE_MS = 300;
+
+/** Someone else's text that would run something if it reached the shell as syntax. */
+const TITLE = "Fix $(touch T1) \"q\" ; `touch T2` 'x' | & < > \\ end";
+const BASE = "main;$(touch${IFS}B1)`touch${IFS}B2`'\"|&<>";
+const MARKERS = ["T1", "T2", "B1", "B2", "$(touch"];
+
+const SHELLS = ["/bin/zsh", "/bin/bash"] as const;
+
+type ReviewRequest = Extract<CommandRunRequest, { kind: "review" }>;
+
+function request(pr: PullRequest): ReviewRequest {
+  return {
+    kind: "review",
+    pullRequest: pr,
+    base: BASE,
+    head: HEAD,
+    title: TITLE,
+    author: "lee",
+    prompt: "Review the pull request https://github.com/acme/api/pull/91, carefully.\n",
+  };
+}
+
+/** Every file under `dir`, for the markers a value would have made had it run. */
+function filesUnder(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [entry.name],
+  );
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("tailOf", () => {
+  it("keeps the last five lines that hold something, scrubbed", () => {
+    expect(tailOf("one\n\ntwo\nthree\n  \nfour\nfive\nsix\n")).toBe("two\nthree\nfour\nfive\nsix");
+    expect(tailOf("\u001B[31mred\u001B[0m\r\nok‮\n")).toBe("[31mred[0m\nok");
+  });
+
+  it("keeps the end of a long tail, 600 characters at most", () => {
+    const tail = tailOf(`${"a".repeat(700)}\nlast`);
+    expect(tail).toBe(`${"a".repeat(595)}\nlast`);
+  });
+
+  it("drops the logout bash writes on an explicit exit, and answers null for nothing", () => {
+    expect(tailOf("herdr: no server\nlogout\n")).toBe("herdr: no server");
+    expect(tailOf("logout\n")).toBeNull();
+    expect(tailOf("\n \n")).toBeNull();
+  });
+});
+
+describe.each(SHELLS)("the reader's command under %s", (shell) => {
+  let rig: CommandRig;
+  let command: string | null;
+  let changes: number;
+  let runner: CommandRunner;
+  const started: number[] = [];
+
+  const dirs = (): { worktrees: string; history: string; runs: string } => ({
+    worktrees: join(rig.scratch, "userData", "worktrees"),
+    history: join(rig.scratch, "userData", "history"),
+    runs: join(rig.scratch, "userData", "runs"),
+  });
+
+  const makeRunner = (overrides: { shell?: string; runsDir?: string } = {}): CommandRunner =>
+    createCommandRunner({
+      account: rig.account(overrides.shell ?? shell),
+      worktreesDir: dirs().worktrees,
+      historyDir: dirs().history,
+      runsDir: overrides.runsDir ?? dirs().runs,
+      command: () => command,
+      now: () => AT,
+      changed: () => {
+        changes += 1;
+      },
+      killGraceMs: GRACE_MS,
+      checkTimeoutMs: GRACE_MS,
+    });
+
+  const worktreeFor = (pr: PullRequest): string => {
+    const path = worktreeLocation(dirs().worktrees, pr);
+    mkdirSync(path, { recursive: true });
+    return path;
+  };
+
+  const runOf = (pr: PullRequest): CommandRun | undefined =>
+    runner.runs().find((run) => run.pullRequest.repo === pr.repo);
+
+  const ended = async (pr: PullRequest): Promise<CommandRun> => {
+    await vi.waitFor(
+      () => {
+        const state = runOf(pr)?.state.kind;
+        expect(state === "running" || state === "stopping").toBe(false);
+      },
+      { timeout: 30_000, interval: 50 },
+    );
+    const run = runOf(pr);
+    if (run === undefined) {
+      throw new Error("no run");
+    }
+    return run;
+  };
+
+  const recordingOf = async (program: string): Promise<ReturnType<CommandRig["recordings"]>[0]> => {
+    await vi.waitFor(
+      () => {
+        expect(rig.recordings().some((recording) => recording.program === program)).toBe(true);
+      },
+      { timeout: 30_000, interval: 50 },
+    );
+    const found = rig.recordings().find((recording) => recording.program === program);
+    if (found === undefined) {
+      throw new Error("no recording");
+    }
+    started.push(found.pid);
+    return found;
+  };
+
+  beforeEach(() => {
+    rig = createCommandRig();
+    command = "review-recorder {worktree} {prompt_file} {title} {base} {label}";
+    changes = 0;
+    runner = makeRunner();
+    // A variable of this process's own: a built environment never carries it to the command.
+    vi.stubEnv("RVW_TEST_SENTINEL", "from-the-test-process");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    runner.stopChecks();
+    // Only what these tests started, by the pids their programs recorded.
+    for (const pid of started.splice(0)) {
+      if (alive(pid)) {
+        process.kill(pid, "SIGKILL");
+      }
+    }
+    rig.dispose();
+  });
+
+  it("runs the line in the worktree, each value one argument, byte for byte, and nothing else", async () => {
+    const worktree = worktreeFor(PR);
+    const answer = await runner.run(request(PR));
+    expect(answer).toEqual({
+      ok: true,
+      run: {
+        pullRequest: PR,
+        program: "review-recorder",
+        shell,
+        startedAt: AT.toISOString(),
+        state: { kind: "running" },
+      },
+    });
+    const run = await ended(PR);
+    expect(run.state).toEqual({ kind: "exited", code: 0, at: AT.toISOString(), tail: null });
+
+    const recording = await recordingOf("review-recorder");
+    const promptFile = join(worktreeLocation(dirs().runs, PR), "prompt.md");
+    expect(recording.argv).toEqual([worktree, promptFile, TITLE, BASE, "api-91"]);
+    expect(recording.cwd).toBe(worktree);
+    const values = Object.fromEntries(
+      Object.entries(recording.env).filter(([name]) => name.startsWith("REVIEWER_")),
+    );
+    expect(values).toEqual({
+      REVIEWER_WORKTREE: worktree,
+      REVIEWER_PROMPT_FILE: promptFile,
+      REVIEWER_PROMPT: request(PR).prompt,
+      REVIEWER_TITLE: TITLE,
+      REVIEWER_LABEL: "api-91",
+      REVIEWER_PR: "https://github.com/Acme/api/pull/91",
+      REVIEWER_BASE: BASE,
+      REVIEWER_HEAD: HEAD,
+      REVIEWER_SINCE: "",
+      REVIEWER_HISTORY: "",
+      REVIEWER_AUTHOR: "lee",
+      REVIEWER_KIND: "review",
+    });
+    expect(Object.keys(values).toSorted()).toEqual(
+      COMMAND_VALUES.map((name) => variableOf(name)).toSorted(),
+    );
+    // Nothing of this process's environment, and the startup files the rig's home holds.
+    expect(recording.env["RVW_TEST_SENTINEL"]).toBeUndefined();
+    expect(process.env["RVW_TEST_SENTINEL"]).toBe("from-the-test-process");
+    expect(recording.env["ZDOTDIR"]).toBeUndefined();
+    expect(recording.env["HOME"]).toBe(rig.home);
+    expect(recording.env["RIG_STARTUP"]).toBe("scratch");
+    expect(recording.env["PATH"]?.split(":")[0]).toBe(rig.bin);
+    expect(recording.env["TERM"]).toBeUndefined();
+    // No value ran: not one marker a substitution in the title or the base would have made.
+    expect(filesUnder(rig.scratch).filter((name) => MARKERS.some((m) => name.includes(m)))).toEqual(
+      [],
+    );
+    // The prompt file holds the prompt sent, readable by the reader alone.
+    expect(readFileSync(promptFile, "utf8")).toBe(request(PR).prompt);
+    expect(statSync(promptFile).mode & 0o777).toBe(0o600);
+    expect(statSync(worktreeLocation(dirs().runs, PR)).mode & 0o777).toBe(0o700);
+    expect(changes).toBe(2);
+  });
+
+  it("hands a re-review its commit, and the history file main wrote for the pull request", async () => {
+    worktreeFor(PR);
+    const history = historyLocation(dirs().history, PR);
+    mkdirSync(join(history, ".."), { recursive: true });
+    writeFileSync(history, "# history\n");
+    command = "review-recorder {kind} {since} {history} {author}";
+    await runner.run({ ...request(PR), kind: "reReview", since: SINCE, author: null });
+    await ended(PR);
+    const recording = await recordingOf("review-recorder");
+    expect(recording.argv).toEqual(["re-review", SINCE, history, ""]);
+  });
+
+  it("reports a non-zero exit with the last lines the program wrote", async () => {
+    worktreeFor(PR);
+    command = "review-fails {worktree} {prompt_file}";
+    await runner.run(request(PR));
+    const run = await ended(PR);
+    expect(run.state).toEqual({
+      kind: "exited",
+      code: 3,
+      at: AT.toISOString(),
+      tail: FAILS_STDERR.filter((line) => line !== "").join("\n"),
+    });
+  });
+
+  it("reports 127 for a program the shell cannot find, with the shell's own words", async () => {
+    worktreeFor(PR);
+    command = "no-such-tool-for-reviewer {worktree} {prompt_file}";
+    await runner.run(request(PR));
+    const run = await ended(PR);
+    expect(run.state.kind === "exited" && run.state.code).toBe(127);
+    expect(run.state.kind === "exited" && run.state.tail).toContain("no-such-tool-for-reviewer");
+  });
+
+  it("stops a run on the reader's word: SIGTERM, then SIGKILL after the grace", async () => {
+    worktreeFor(PR);
+    command = "review-stubborn {worktree} {prompt_file}";
+    await runner.run(request(PR));
+    const recording = await recordingOf("review-stubborn");
+    // A second press for the same pull request is refused while the first runs.
+    expect(await runner.run(request(PR))).toEqual({ ok: false, code: "running" });
+    expect(runner.stop(PR)).toEqual({ ok: true });
+    expect(runOf(PR)?.state).toEqual({ kind: "stopping" });
+    const run = await ended(PR);
+    expect(run.state).toEqual({
+      kind: "signalled",
+      signal: "SIGKILL",
+      byReader: true,
+      at: AT.toISOString(),
+    });
+    expect(alive(recording.pid)).toBe(false);
+    expect(runner.stop(PR)).toEqual({ ok: false, code: "notRunning" });
+  });
+
+  it("runs two pull requests at once", async () => {
+    worktreeFor(PR);
+    worktreeFor(OTHER);
+    command = "review-stubborn {worktree} {prompt_file}";
+    expect((await runner.run(request(PR))).ok).toBe(true);
+    expect((await runner.run(request(OTHER))).ok).toBe(true);
+    expect(runner.runs().map((run) => [run.pullRequest.repo, run.state.kind])).toEqual([
+      ["api", "running"],
+      ["web", "running"],
+    ]);
+    await vi.waitFor(() => expect(rig.recordings()).toHaveLength(2), { timeout: 30_000 });
+    started.push(...rig.recordings().map((recording) => recording.pid));
+    runner.stop(PR);
+    runner.stop(OTHER);
+    await ended(PR);
+    await ended(OTHER);
+  });
+
+  it("leaves a run running when the runner's owner quits", async () => {
+    worktreeFor(PR);
+    command = "review-lingers {worktree} {prompt_file}";
+    await runner.run(request(PR));
+    const recording = await recordingOf("review-lingers");
+    // What `index.ts` calls at quit: the checks stop, the runs do not.
+    runner.stopChecks();
+    expect(alive(recording.pid)).toBe(true);
+    await vi.waitFor(() => expect(rig.lingered(recording.pid)).toBe(true), {
+      timeout: LINGER_MS + 10_000,
+      interval: 50,
+    });
+  });
+
+  it("refuses a run with no worktree, no command, a shell it cannot quote for, or no prompt file", async () => {
+    expect(await runner.run(request(PR))).toEqual({ ok: false, code: "noWorktree" });
+    worktreeFor(PR);
+    command = null;
+    expect(await runner.run(request(PR))).toEqual({ ok: false, code: "noCommand" });
+    command = "review-recorder {worktree}";
+    expect(await makeRunner({ shell: "/bin/tcsh" }).run(request(PR))).toEqual({
+      ok: false,
+      code: "shellUnsupported",
+    });
+    const notADirectory = join(rig.scratch, "runs-file");
+    writeFileSync(notADirectory, "");
+    expect(await makeRunner({ runsDir: notADirectory }).run(request(PR))).toEqual({
+      ok: false,
+      code: "promptNotWritten",
+    });
+    expect(rig.recordings()).toEqual([]);
+    expect(changes).toBe(0);
+  });
+
+  it("says the shell did not start when there is no such shell", async () => {
+    worktreeFor(PR);
+    const missing = join(rig.scratch, "nowhere", "zsh");
+    const answer = await makeRunner({ shell: missing }).run(request(PR));
+    expect(answer).toEqual({
+      ok: true,
+      run: {
+        pullRequest: PR,
+        program: "review-recorder",
+        shell: missing,
+        startedAt: AT.toISOString(),
+        state: { kind: "didNotStart" },
+      },
+    });
+  });
+
+  describe("the first-word check", () => {
+    it("finds a program on the login shell's PATH, and not one that is nowhere", async () => {
+      command = "review-recorder {worktree}";
+      expect(await runner.check()).toEqual({ kind: "found", program: "review-recorder" });
+      command = "no-such-tool-for-reviewer {worktree}";
+      expect(await runner.check()).toEqual({
+        kind: "notFound",
+        program: "no-such-tool-for-reviewer",
+      });
+    });
+
+    it("reads ~/ as the home, and keeps the reader's spelling", async () => {
+      command = "~/bin/rvw-tilde {worktree}";
+      expect(await runner.check()).toEqual({ kind: "notFound", program: "~/bin/rvw-tilde" });
+      mkdirSync(join(rig.home, "bin"));
+      writeFileSync(join(rig.home, "bin", "rvw-tilde"), "#!/bin/sh\n");
+      chmodSync(join(rig.home, "bin", "rvw-tilde"), 0o755);
+      expect(await runner.check()).toEqual({ kind: "found", program: "~/bin/rvw-tilde" });
+    });
+
+    it("asks nothing for a line that names no program, or no line", async () => {
+      command = "{worktree}/review.sh {prompt_file}";
+      expect(await runner.check()).toEqual({ kind: "noProgram" });
+      command = null;
+      expect(await runner.check()).toEqual({ kind: "notChecked" });
+    });
+
+    it("answers noAnswer for a login shell that does not answer in time, and stops it", async () => {
+      // A "zsh" that never answers: the family is read off the name, the program is the rig's.
+      const hanging = join(rig.scratch, "hanging", "zsh");
+      mkdirSync(join(hanging, ".."));
+      writeFileSync(hanging, `#!/bin/sh\necho $$ > '${rig.scratch}/hanging.pid'\nexec sleep 30\n`);
+      chmodSync(hanging, 0o755);
+      command = "review-recorder {worktree}";
+      expect(await makeRunner({ shell: hanging }).check()).toEqual({ kind: "noAnswer" });
+      const pid = Number(readFileSync(join(rig.scratch, "hanging.pid"), "utf8"));
+      started.push(pid);
+      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000, interval: 50 });
+    });
+  });
+});

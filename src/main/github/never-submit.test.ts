@@ -98,15 +98,25 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      `Gh.transport` is, which takes what `client.ts` sends. Held here: `ghArgv` is compared to a
 //      literal per call kind; `gh/gh.ts`'s one `spawn` passes `[...ghArgv(call)]` and nothing
 //      else; `gh/gh.ts` and `gh/shell-env.ts` are imported for more than their types only by the
-//      files named in `RESTRICTED_MODULES`, so no other file can make a gh of its own choosing;
-//      `child_process` is imported, for more than its types, only by the six files in
+//      files named in `RESTRICTED_MODULES`, so no other file can make a gh of its own choosing,
+//      and `agent-command/shell.ts` only by `agent-command/runner.ts`;
+//      `child_process` is imported, for more than its types, only by the seven files in
 //      `SPAWN_SHAPES`, as a named import of a call that takes a program and an argv, and each
 //      spawn there is held to its program and its argv exactly: `git/runner.ts` starts `git` with
 //      the invocation it admitted (git's engine, `git/process-runner.ts`, takes a launcher and
 //      no program, and only `runner.ts` may import it), `cli-install.ts` its four install
 //      programs and `osascript`, ssh's two runners `/usr/bin/ssh -G -- <host>`, `gh/gh.ts` the
 //      detected gh with `[...ghArgv(call)]`, `gh/shell-env.ts` the login shell with its constant
-//      script; and gh's own flags, long and short (`-f`, `-F`, `-X`, `-p`, `-q`, `-t`), appear as
+//      script, and `agent-command/shell.ts` the login shell with `-ilc` and a `ShellScript`. That
+//      last is the one spawn whose script is the reader's: Review runs the command line they wrote
+//      in Settings, so a shell has to parse it. What holds it: the program is their login shell,
+//      held by expression like the probe's; the script is a `ShellScript`, a nominal type only
+//      that file mints (the compiler refuses a string or a look-alike, plant AC), from the line
+//      main saved after the reader confirmed it in main's own dialog or from the constant
+//      first-word check; the environment is built there, never copied; and a pull request's
+//      text (a title, a branch) reaches the shell only as the value of a `REVIEWER_*` variable,
+//      never as its syntax (`shared/agent-command.ts`). No `-c`, and no `shell` option, there or
+//      anywhere; and gh's own flags, long and short (`-f`, `-F`, `-X`, `-p`, `-q`, `-t`), appear as
 //      string literals only in `gh/call.ts`. And anywhere under `src/`, nothing names
 //      what would read or hand over gh's token: no `gh auth token` (`"auth", "token"`), no
 //      `--show-token` or `--with-token`, no `hosts.yml` or `oauth_token`, no token variable
@@ -126,12 +136,16 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      concatenated constant, with the shapes around it (U–Z, AA): that field in an existing
 //      document, a plain second field, a block string, a fragment, an alias, a second operation
 //      and a variable default — and (AB), the `search` root admitted for the review queue with a
-//      `viewer` beside it, under its name, or turned into a mutation. N, O and Q are refused by the
-//      compiler, so their samples are type-checked here and must fail to compile.
+//      `viewer` beside it, under its name, or turned into a mutation — and (AC), the reader's
+//      command's shell handed `-c` and a string, `-ilc` and a string no mint made, another
+//      program, a `shell` option, or imported by a file other than its runner. N, O, Q and AC
+//      are refused by the compiler, so their samples are type-checked here and must fail to
+//      compile.
 //
 // **What this does not hold.** Held by construction: the documents `client.ts` can POST, the
-// `GhCall`s gh can be handed, the git subcommands and `-c` sets the runner takes, and the program
-// each of the six spawning files starts. Held by allow-list: the builtins and packages main may
+// `GhCall`s gh can be handed, the git subcommands and `-c` sets the runner takes, the program
+// each of the seven spawning files starts, and the scripts the reader's login shell is handed for
+// their command (a `ShellScript`, from their confirmed line or a constant). Held by allow-list: the builtins and packages main may
 // load, the files that may spawn and their argv, the importers of the restricted modules and of
 // `tokenAuth` — each list as narrow as its entries' reasons. Held by a digest: the text of each
 // document, by name. Not held by any reading of the source: an author who also edits this file,
@@ -1608,11 +1622,13 @@ const CHILD_PROCESS = new Set(["child_process", "node:child_process"]);
 
 /** Every file that may import `child_process` for more than its types, and the exact spawns each
  * makes: the program — a string, a module `const` holding one, or a key into a module `const`
- * table of them, read off the AST and compared by value — and the argv, as written. Two programs
+ * table of them, read off the AST and compared by value — and the argv, as written. Three programs
  * are the reader's own and cannot be constants, so they are held by the expression instead: the
  * `gh` a detection found (`target.path`), whose argv is `ghArgv(call)` and nothing else, and the
- * reader's login shell (`options.shell`), whose argv is one constant script. A new spawn, a new
- * program, or a spawning file not named here fails `spawnShapesIn`. */
+ * reader's login shell, twice: the probe's (`options.shell`), whose argv is one constant script,
+ * and the command's (`launch.account.shell`), whose argv is `-ilc` and a `ShellScript`, which only
+ * that file mints. A new spawn, a new program, or a spawning file not named here fails
+ * `spawnShapesIn`. */
 const SPAWN_SHAPES: ReadonlyMap<string, readonly SpawnShape[]> = new Map(
   (
     [
@@ -1640,6 +1656,12 @@ const SPAWN_SHAPES: ReadonlyMap<string, readonly SpawnShape[]> = new Map(
       // `ssh -G -- <host>`, the app's and the CLI's.
       ["src/main/pull-request/ssh.ts", [{ program: "/usr/bin/ssh", argv: "[...argv]" }]],
       ["src/shared/node/ssh-host.ts", [{ program: "/usr/bin/ssh", argv: "[...argv]" }]],
+      // The reader's command, Review's run of the line they confirmed, and its first-word check:
+      // their login shell, `-ilc`, and a script only `ShellScript` mints.
+      [
+        "src/main/agent-command/shell.ts",
+        [{ program: "launch.account.shell", argv: '["-ilc", launch.script.text]' }],
+      ],
     ] as const
   ).map(([file, shapes]) => [join(ROOT, file), shapes]),
 );
@@ -1840,8 +1862,10 @@ function spawnShapesIn(text: string, file: string): string[] {
  * import them for more than their types — with the names each may take (`*` for any). The git
  * engine takes its binary as an argument (its tests drive it with `/bin/sh`), and `runner.ts`
  * passes `git`; `createGh` takes the gh to run and where, and `index.ts` may only take
- * `createReaderGh`, which finds the reader's; `resolveShellEnv` takes the shell and its home. The
- * fixture, which can make a gh of any file, is for tests alone. */
+ * `createReaderGh`, which finds the reader's; `resolveShellEnv` takes the shell and its home;
+ * `startShell` takes the shell and a script, and only the command's runner, which reads the line
+ * from main's own key, may hand it one. The fixtures, which can make a gh of any file or a scratch
+ * home of programs, are for tests alone. */
 const RESTRICTED_MODULES: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>> = new Map(
   [
     [
@@ -1861,6 +1885,8 @@ const RESTRICTED_MODULES: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<st
       ],
     ],
     ["src/main/github/gh/shell-env.ts", [["src/main/github/gh/gh.ts", ["*"]]]],
+    ["src/main/agent-command/shell.ts", [["src/main/agent-command/runner.ts", ["*"]]]],
+    ["src/main/agent-command/fixture.ts", []],
     ["src/main/github/gh-fixture.ts", []],
     ["src/main/github/fixtures.ts", []],
   ].map(([module, importers]) => [
@@ -2937,6 +2963,104 @@ describe("never submit: the fourth review's evasions are caught", () => {
       ),
     ).toEqual(['spawns git with ["status"]']);
   });
+});
+
+// --- the reader's command (AC) ---------------------------------------------------------------
+
+const COMMAND_DIR = join(ROOT, "src", "main", "agent-command");
+const COMMAND_SHELL_FILE = join(COMMAND_DIR, "shell.ts");
+
+/** (AC) What the compiler must refuse: a script that is a string, one made with `new`, and an
+ * object shaped like one. */
+const PLANT_AC = `import { ShellScript, startShell, type ShellAccount } from "./shell";
+export const fromString = (account: ShellAccount, text: string) =>
+  startShell({ account, script: text, values: { kind: "check", program: "x" }, cwd: "/", stdout: "ignore", stderr: "ignore" });
+export const forged = new ShellScript("touch /tmp/x");
+export const shaped: ShellScript = { text: "touch /tmp/x" };`;
+/** (AC) What a holder of the module may do, compiled beside the plant. */
+const CONTROL_AC = `import { ShellScript, startShell, type ShellAccount } from "./shell";
+export const check = (account: ShellAccount) =>
+  startShell({ account, script: ShellScript.check("zsh"), values: { kind: "check", program: "x" }, cwd: "/", stdout: "ignore", stderr: "ignore" });`;
+
+describe("never submit: the reader's command is held to its one shell (AC)", () => {
+  const shell = readFileSync(COMMAND_SHELL_FILE, "utf8");
+
+  it("(AC) refuses the shell handed -c, or -ilc with a string no mint made", () => {
+    expect(spawnShapesIn(shell, COMMAND_SHELL_FILE)).toEqual([]);
+    const withC = shell.replace('["-ilc", launch.script.text]', '["-c", text]');
+    expect(spawnShapesIn(withC, COMMAND_SHELL_FILE)).toEqual([
+      'spawns launch.account.shell with ["-c", text]',
+    ]);
+    expect(requestShapesIn(withC, COMMAND_SHELL_FILE)).toContain("gitRunsAProgram");
+    expect(
+      spawnShapesIn(
+        shell.replace('["-ilc", launch.script.text]', '["-ilc", someString]'),
+        COMMAND_SHELL_FILE,
+      ),
+    ).toEqual(['spawns launch.account.shell with ["-ilc", someString]']);
+  });
+
+  it("(AC) refuses another program, and a shell option, in that file", () => {
+    expect(
+      spawnShapesIn(
+        shell.replace("spawn(launch.account.shell,", 'spawn("/bin/sh",'),
+        COMMAND_SHELL_FILE,
+      ),
+    ).toEqual(['spawns /bin/sh with ["-ilc", launch.script.text]']);
+    expect(
+      spawnShapesIn(
+        shell.replace("detached: true,", "detached: true,\n    shell: true,"),
+        COMMAND_SHELL_FILE,
+      ),
+    ).toEqual(["a shell option"]);
+  });
+
+  it("(AC) refuses shell.ts imported by anything but the runner, the handlers among them", () => {
+    expect(
+      restrictedImportsIn(
+        'import { startShell } from "./shell";',
+        join(COMMAND_DIR, "handlers.ts"),
+      ),
+    ).toEqual(["src/main/agent-command/shell.ts: startShell"]);
+    expect(
+      restrictedImportsIn('import { ShellScript } from "./agent-command/shell";', INDEX_FILE),
+    ).toEqual(["src/main/agent-command/shell.ts: ShellScript"]);
+    // Types erase: nothing is run by them.
+    expect(
+      restrictedImportsIn(
+        'import type { ShellAccount } from "./shell";',
+        join(COMMAND_DIR, "handlers.ts"),
+      ),
+    ).toEqual([]);
+    expect(
+      restrictedImportsIn(
+        'import { ShellScript, startShell } from "./shell";',
+        join(COMMAND_DIR, "runner.ts"),
+      ),
+    ).toEqual([]);
+    // …and the fixture, which writes programs to run, is for tests alone.
+    expect(
+      restrictedImportsIn(
+        'import { createCommandRig } from "./agent-command/fixture";',
+        INDEX_FILE,
+      ),
+    ).toEqual(["src/main/agent-command/fixture.ts: createCommandRig"]);
+  });
+
+  it(
+    "(AC) does not compile: a script is a ShellScript, which only shell.ts mints",
+    { timeout: 120_000 },
+    () => {
+      const plant = join(COMMAND_DIR, "plant-ac.ts");
+      const control = join(COMMAND_DIR, "plant-ac-control.ts");
+      const errors = compileErrorsOf({ [plant]: PLANT_AC, [control]: CONTROL_AC });
+      expect(errors[control]).toEqual([]);
+      const text = errors[plant]?.join("\n") ?? "";
+      expect(text).toContain("Type 'string' is not assignable to type 'ShellScript'.");
+      expect(text).toContain("Constructor of class 'ShellScript' is private");
+      expect(text).toContain("Property '#text' is missing in type '{ text: string; }'");
+    },
+  );
 });
 
 /** The fifth review's plant and the shapes around it (T–Z, AA): a publishing field the old brace

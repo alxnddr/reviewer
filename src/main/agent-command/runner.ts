@@ -1,0 +1,505 @@
+import type { ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  open,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+  type FileHandle,
+} from "node:fs/promises";
+import { constants as osConstants } from "node:os";
+import { dirname, join, relative, sep } from "node:path";
+import {
+  commandLabel,
+  readCommand,
+  shellFamily,
+  type CommandVariable,
+} from "../../shared/agent-command";
+import type {
+  CommandCheck,
+  CommandRun,
+  CommandRunRequest,
+  CommandRunResponse,
+  CommandRunState,
+  CommandStopResponse,
+} from "../../shared/agent-command-ipc";
+import {
+  pullRequestKey,
+  pullRequestUrl,
+  type PullRequest,
+  type PullRequestKey,
+} from "../../shared/pull-request";
+import { withoutUnshowable } from "../../shared/unshowable";
+import { KILL_GRACE_MS, killChild, terminateThenKill } from "../process-group";
+import { historyLocation } from "../pull-request/history";
+import { isInside, realPath, worktreeLocation } from "../pull-request/worktrees";
+import { ShellScript, startShell, type ScriptFamily, type ShellAccount } from "./shell";
+
+// Runs the reader's command for a pull request, and the first-word check for the settings row.
+// Electron-free, its places and its clock handed in, so it runs under plain node against a scratch
+// home (`runner.test.ts`, `fixture.ts`).
+//
+// **The command is main's, read here.** `run` takes a pull request and values and never a line: it
+// reads the line from `command`, which is main's own key (`main/settings.ts`'s `agentCommand`),
+// written only after the reader confirmed the exact text in main's dialog (`handlers.ts`), and
+// dropped when it no longer reads as one. Only this file may start `shell.ts`'s shell.
+//
+// **One run per pull request at a time.** The latest run of each pull request is kept for the
+// launch, keyed by `pullRequestKey`, and a second press while one is out is refused (`running`):
+// the second would overwrite the first's prompt file and output under it, and two agents started
+// on one worktree fight over it. Runs for different pull requests overlap freely. Nothing about a
+// run persists: a relaunch starts with none.
+//
+// **The run directory, `<userData>/runs/<owner>/<repo>-<n>/`**, lowercased by the worktree
+// layout's rule (`worktreeLocation`), the owner's directory checked with its links resolved to be
+// exactly one level inside the runs directory (`history.ts`'s rule), mode 0700. In it `prompt.md`,
+// the prompt the window built, written to a temp file made with `wx` and renamed, mode 0600, before
+// the shell starts; and `stdout.log` and `stderr.log`, truncated and handed to the shell as its
+// output, opened with `O_NOFOLLOW` so a link planted there cannot carry the output elsewhere. All
+// three are overwritten by the next run of that pull request. Not in the worktree (an untracked
+// file there is the reader's work, and blocks Fetch new commits), not in `~/.rvw` (the CLI's).
+//
+// **No timeout, and Stop is the reader's.** The program is the reader's, and a slow start (an agent
+// session waiting on a server) is not a failure, so nothing here ends a run on a timer: an exit
+// listener costs nothing for as long as the app runs. Stop is SIGTERM to the run's process group,
+// then SIGKILL after `KILL_GRACE_MS`, the rule `process-group.ts` keeps for every child, called off
+// if the shell exits inside the grace.
+//
+// **Nothing is signalled at quit.** A run's shell is `detached` (its own session and group) and
+// `unref`ed, with its output in files and no pipe of ours, so when Reviewer quits it keeps running,
+// reparented to launchd, and whatever it started (an agent session, a terminal) was never in
+// Reviewer's group. Its job is to start something that outlives the app, so it is the one child
+// `process-group.ts`'s quit rule exempts, and it says so. The first-word check is a probe, not a
+// run: `stopChecks` stops every one at once, and `index.ts` calls it at quit.
+//
+// **The last lines.** When a run exits non-zero, the last 8 KiB of `stderr.log`, else of
+// `stdout.log`, are scrubbed of what is not text (`withoutUnshowable`), cut to the last five lines
+// that hold something and at most 600 characters, and carried on the run as `tail`: the program's
+// own words, which the window shows as written. bash writes `logout` when a login shell runs
+// `exit`; that is the shell's word, not the program's, and is dropped.
+
+/** How much of an output file the tail is read from. */
+const TAIL_READ_BYTES = 8 * 1024;
+const TAIL_LINES = 5;
+const TAIL_MAX = 600;
+
+/** How long a login shell may take to answer the first-word check, as the gh probe's. */
+export const CHECK_TIMEOUT_MS = 5_000;
+
+export type CommandRunnerDeps = {
+  /** The reader's account: their login shell, home, user and temp directory. */
+  account: ShellAccount;
+  /** Review Pull Request…'s worktrees directory, unresolved (`index.ts`'s `worktreesDir`). */
+  worktreesDir: string;
+  /** Where `pr:history` writes a pull request's history, unresolved. */
+  historyDir: string;
+  /** Where the runs' directories go: `<userData>/runs`. */
+  runsDir: string;
+  /** The saved command, read at the moment of a run or a check, or null for none. */
+  command: () => string | null;
+  now: () => Date;
+  /** A run's state changed: `index.ts` sends `command:runs-changed`. */
+  changed: () => void;
+  killGraceMs?: number;
+  checkTimeoutMs?: number;
+};
+
+export type CommandRunner = {
+  run: (request: CommandRunRequest) => Promise<CommandRunResponse>;
+  stop: (pr: PullRequest) => CommandStopResponse;
+  /** The latest run of each pull request this launch. */
+  runs: () => CommandRun[];
+  /** Whether the login shell finds the saved command's program. */
+  check: () => Promise<CommandCheck>;
+  /** Stops every first-word check at once: quit. Runs are left alone. */
+  stopChecks: () => void;
+};
+
+/** A run while the runner watches it. */
+type Watched = {
+  run: CommandRun;
+  child: ChildProcess | null;
+  stopRequested: boolean;
+  cancelGrace: (() => void) | null;
+};
+
+/** The three files of a run, and the two output files opened for the shell. */
+type RunFiles = { promptFile: string; stdoutLog: string; stderrLog: string };
+type OpenedOutputs = { stdout: FileHandle; stderr: FileHandle };
+
+/** The output tail a window shows: see the header. */
+export function tailOf(text: string): string | null {
+  const lines = withoutUnshowable(text)
+    .split("\n")
+    .filter((line) => line.trim() !== "");
+  if (lines.at(-1) === "logout") {
+    lines.pop();
+  }
+  const tail = lines.slice(-TAIL_LINES).join("\n");
+  if (tail === "") {
+    return null;
+  }
+  return tail.length > TAIL_MAX ? tail.slice(-TAIL_MAX) : tail;
+}
+
+/** The last `TAIL_READ_BYTES` of a file, or "" when it cannot be read. */
+async function lastBytes(path: string): Promise<string> {
+  let handle: FileHandle | null = null;
+  try {
+    handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    const { size } = await handle.stat();
+    const length = Math.min(size, TAIL_READ_BYTES);
+    const buffer = Buffer.alloc(length);
+    await handle.read(buffer, 0, length, size - length);
+    return buffer.toString("utf8");
+  } catch {
+    return "";
+  } finally {
+    await handle?.close();
+  }
+}
+
+async function readTail(files: RunFiles): Promise<string | null> {
+  return tailOf(await lastBytes(files.stderrLog)) ?? tailOf(await lastBytes(files.stdoutLog));
+}
+
+/** The name of the signal a shell's exit code `128 + n` reports, or null when it names none. */
+function signalOfExitCode(code: number): string | null {
+  const number = code - 128;
+  const found = Object.entries(osConstants.signals).find(([, value]) => value === number);
+  return found === undefined ? null : found[0];
+}
+
+/** How a run ended. Node reports one of the two: an exit code, or the signal that ended the
+ * process. A shell that outlived its child's signal reports the child's as `128 + n`; after the
+ * reader's Stop that is the Stop, and reads as one. */
+function endedState(
+  code: number | null,
+  signal: NodeJS.Signals | null,
+  stopRequested: boolean,
+  at: string,
+  tail: () => Promise<string | null>,
+): Promise<CommandRunState> {
+  if (code === null) {
+    return Promise.resolve({
+      kind: "signalled",
+      signal: signal ?? "unknown",
+      byReader: stopRequested,
+      at,
+    });
+  }
+  const reported = stopRequested ? signalOfExitCode(code) : null;
+  if (reported !== null) {
+    return Promise.resolve({ kind: "signalled", signal: reported, byReader: true, at });
+  }
+  if (code === 0) {
+    return Promise.resolve({ kind: "exited", code, at, tail: null });
+  }
+  return tail().then((lines) => ({ kind: "exited", code, at, tail: lines }));
+}
+
+/** Whether `directory` is exactly `levels` levels inside `root`, both resolved. */
+function isLevelsInside(root: string, directory: string, levels: number): boolean {
+  return isInside(root, directory) && relative(root, directory).split(sep).length === levels;
+}
+
+/** Makes the run's directory and writes its prompt; see the header for the rules. Throws when any
+ * of it cannot be done. */
+async function prepareRun(runsDir: string, pr: PullRequest, prompt: string): Promise<RunFiles> {
+  await mkdir(runsDir, { recursive: true, mode: 0o700 });
+  const root = await realpath(runsDir);
+  const directory = worktreeLocation(root, pr);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  if (
+    !isLevelsInside(root, await realpath(dirname(directory)), 1) ||
+    (await realpath(directory)) !== directory
+  ) {
+    throw new Error(`Refusing a run directory outside ${root}: ${directory}`);
+  }
+  await chmod(directory, 0o700);
+  const files: RunFiles = {
+    promptFile: join(directory, "prompt.md"),
+    stdoutLog: join(directory, "stdout.log"),
+    stderrLog: join(directory, "stderr.log"),
+  };
+  const temp = join(directory, `.${randomUUID()}.tmp`);
+  try {
+    await writeFile(temp, prompt, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    await rename(temp, files.promptFile);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+  return files;
+}
+
+const OUTPUT_FLAGS =
+  fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW;
+
+async function openOutputs(files: RunFiles): Promise<OpenedOutputs> {
+  const stdout = await open(files.stdoutLog, OUTPUT_FLAGS, 0o600);
+  try {
+    return { stdout, stderr: await open(files.stderrLog, OUTPUT_FLAGS, 0o600) };
+  } catch (error) {
+    await stdout.close();
+    throw error;
+  }
+}
+
+/** The worktree main made for `pr`, when it is a directory and not a link, or null. */
+async function worktreeOf(worktreesDir: string, pr: PullRequest): Promise<string | null> {
+  const root = await realPath(worktreesDir);
+  if (root === null) {
+    return null;
+  }
+  const path = worktreeLocation(root, pr);
+  try {
+    return (await lstat(path)).isDirectory() ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The history file `pr:history` last wrote for `pr`, or "" when there is none to hand over. */
+async function historyOf(historyDir: string, pr: PullRequest): Promise<string> {
+  const root = await realPath(historyDir);
+  if (root === null) {
+    return "";
+  }
+  const path = historyLocation(root, pr);
+  try {
+    return (await lstat(path)).isFile() ? path : "";
+  } catch {
+    return "";
+  }
+}
+
+/** The twelve values, each as its variable: one literal, so the compiler holds every name. */
+function commandValues(
+  request: CommandRunRequest,
+  places: { worktree: string; promptFile: string; history: string },
+): Record<CommandVariable, string> {
+  return {
+    REVIEWER_WORKTREE: places.worktree,
+    REVIEWER_PROMPT_FILE: places.promptFile,
+    REVIEWER_PROMPT: request.prompt,
+    REVIEWER_TITLE: withoutUnshowable(request.title),
+    REVIEWER_LABEL: commandLabel(request.pullRequest),
+    REVIEWER_PR: pullRequestUrl(request.pullRequest),
+    REVIEWER_BASE: request.base,
+    REVIEWER_HEAD: request.head,
+    REVIEWER_SINCE: request.kind === "reReview" ? request.since : "",
+    REVIEWER_HISTORY: places.history,
+    REVIEWER_AUTHOR: withoutUnshowable(request.author ?? ""),
+    REVIEWER_KIND: request.kind === "reReview" ? "re-review" : "review",
+  };
+}
+
+/** Resolves once the child has started or failed to: Node's `spawn` and `error` events. */
+function started(child: ChildProcess): Promise<boolean> {
+  return new Promise((resolve) => {
+    child.once("spawn", () => resolve(true));
+    child.once("error", () => resolve(false));
+  });
+}
+
+export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
+  const latest = new Map<PullRequestKey, Watched>();
+  /** Pull requests whose run is being prepared: reserved before the first await, so two presses
+   * cannot both find the slot free. */
+  const preparing = new Set<PullRequestKey>();
+  const checks = new Set<() => void>();
+  const family = shellFamily(deps.account.shell);
+  const grace = deps.killGraceMs ?? KILL_GRACE_MS;
+  const at = (): string => deps.now().toISOString();
+
+  const isOut = (watched: Watched | undefined): boolean =>
+    watched?.run.state.kind === "running" || watched?.run.state.kind === "stopping";
+
+  const settle = (watched: Watched, state: CommandRunState): void => {
+    watched.run = { ...watched.run, state };
+    deps.changed();
+  };
+
+  const watch = (watched: Watched, child: ChildProcess, files: RunFiles): void => {
+    child.once("exit", (code, signal) => {
+      watched.cancelGrace?.();
+      watched.child = null;
+      void endedState(code, signal, watched.stopRequested, at(), () => readTail(files)).then(
+        (state) => settle(watched, state),
+      );
+    });
+  };
+
+  const start = async (
+    command: string,
+    request: CommandRunRequest,
+  ): Promise<CommandRunResponse> => {
+    if (family === "unsupported") {
+      return { ok: false, code: "shellUnsupported" };
+    }
+    const pr = request.pullRequest;
+    const worktree = await worktreeOf(deps.worktreesDir, pr);
+    if (worktree === null) {
+      return { ok: false, code: "noWorktree" };
+    }
+    let files: RunFiles;
+    let outputs: OpenedOutputs;
+    try {
+      files = await prepareRun(deps.runsDir, pr, request.prompt);
+      outputs = await openOutputs(files);
+    } catch (error) {
+      console.error("The prompt file for the reader's command could not be written:", error);
+      return { ok: false, code: "promptNotWritten" };
+    }
+    const values = commandValues(request, {
+      worktree,
+      promptFile: files.promptFile,
+      history: await historyOf(deps.historyDir, pr),
+    });
+    const watched: Watched = {
+      run: {
+        pullRequest: pr,
+        program: readCommand(command, family).program,
+        shell: deps.account.shell,
+        startedAt: at(),
+        state: { kind: "running" },
+      },
+      child: null,
+      stopRequested: false,
+      cancelGrace: null,
+    };
+    let child: ChildProcess | null = null;
+    try {
+      child = startShell({
+        account: deps.account,
+        script: ShellScript.ofCommand(command, family),
+        values: { kind: "run", values },
+        cwd: worktree,
+        stdout: outputs.stdout.fd,
+        stderr: outputs.stderr.fd,
+      });
+    } catch (error) {
+      console.error("The reader's login shell could not be started:", error);
+    }
+    const running = child !== null && (await started(child));
+    // The child holds its own copies of the descriptors; these are ours, and nothing reads them.
+    await Promise.all([outputs.stdout.close(), outputs.stderr.close()]);
+    if (child === null || !running) {
+      watched.run = { ...watched.run, state: { kind: "didNotStart" } };
+    } else {
+      watched.child = child;
+      // Not waited on by this process: the run outlives the app if it needs to.
+      child.unref();
+      watch(watched, child, files);
+    }
+    latest.set(pullRequestKey(pr), watched);
+    deps.changed();
+    return { ok: true, run: watched.run };
+  };
+
+  const probe = (program: string, checkFamily: ScriptFamily): Promise<CommandCheck> =>
+    new Promise<CommandCheck>((resolve) => {
+      const expanded = program.startsWith("~/")
+        ? join(deps.account.home, program.slice(2))
+        : program;
+      let child: ChildProcess;
+      try {
+        child = startShell({
+          account: deps.account,
+          script: ShellScript.check(checkFamily),
+          values: { kind: "check", program: expanded },
+          cwd: deps.account.home,
+          stdout: "ignore",
+          stderr: "ignore",
+        });
+      } catch {
+        resolve({ kind: "noAnswer" });
+        return;
+      }
+      const running = child;
+      const kill = (signal: NodeJS.Signals): void => killChild(running, signal, true);
+      let cancelGrace: (() => void) | null = null;
+      let answered = false;
+      const answer = (check: CommandCheck): void => {
+        if (!answered) {
+          answered = true;
+          clearTimeout(timer);
+          resolve(check);
+        }
+      };
+      // Quit: no grace, nothing waits for it.
+      const stopNow = (): void => {
+        cancelGrace?.();
+        kill("SIGKILL");
+        answer({ kind: "noAnswer" });
+      };
+      checks.add(stopNow);
+      const timer = setTimeout(() => {
+        cancelGrace = terminateThenKill(kill, grace);
+        answer({ kind: "noAnswer" });
+      }, deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+      running.once("error", () => {
+        checks.delete(stopNow);
+        answer({ kind: "noAnswer" });
+      });
+      running.once("exit", (code) => {
+        cancelGrace?.();
+        checks.delete(stopNow);
+        answer(code === 0 ? { kind: "found", program } : { kind: "notFound", program });
+      });
+    });
+
+  return {
+    run: async (request) => {
+      const command = deps.command();
+      if (command === null) {
+        return { ok: false, code: "noCommand" };
+      }
+      const key = pullRequestKey(request.pullRequest);
+      if (preparing.has(key) || isOut(latest.get(key))) {
+        return { ok: false, code: "running" };
+      }
+      preparing.add(key);
+      try {
+        return await start(command, request);
+      } finally {
+        preparing.delete(key);
+      }
+    },
+    stop: (pr) => {
+      const watched = latest.get(pullRequestKey(pr));
+      if (watched?.run.state.kind === "stopping") {
+        return { ok: true };
+      }
+      const child = watched?.child ?? null;
+      if (watched === undefined || child === null || watched.run.state.kind !== "running") {
+        return { ok: false, code: "notRunning" };
+      }
+      watched.stopRequested = true;
+      settle(watched, { kind: "stopping" });
+      watched.cancelGrace = terminateThenKill((signal) => killChild(child, signal, true), grace);
+      return { ok: true };
+    },
+    runs: () => [...latest.values()].map((watched) => watched.run),
+    check: () => {
+      const command = deps.command();
+      if (command === null || family === "unsupported") {
+        return Promise.resolve({ kind: "notChecked" });
+      }
+      const program = readCommand(command, family).program;
+      return program === null ? Promise.resolve({ kind: "noProgram" }) : probe(program, family);
+    },
+    stopChecks: () => {
+      for (const stop of checks) {
+        stop();
+      }
+      checks.clear();
+    },
+  };
+}
