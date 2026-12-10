@@ -351,6 +351,14 @@ function programRefusals(word: CommandWord, typed: string): CommandRefusal[] {
   return refusals;
 }
 
+/** The reading of a line, and where in it each construct it refused was first met. */
+type PlacedReading = { reading: CommandReading; places: ReadonlyMap<string, number> };
+
+/** The key of a construct in `PlacedReading.places`. */
+function placeKey(construct: SpecialConstruct, text: string): string {
+  return JSON.stringify([construct, text]);
+}
+
 /** Reads the reader's line once, left to right; see the header for the grammar.
  *
  * Two shapes are refused for options a reader may set in zsh, which would read accepted text
@@ -367,7 +375,21 @@ function programRefusals(word: CommandWord, typed: string): CommandRefusal[] {
  * than zsh needs (it looks up only `=` and a name it finds), so the rule is one a reader can know
  * without knowing which names those are. */
 export function readCommand(text: string): CommandReading {
+  return readPlaced(text).reading;
+}
+
+/** Where in `text` the reading first refused `construct` written as `piece`: the index of its first
+ * character, or null when the reading of `text` refuses no such thing. A refusal names its text
+ * once however often the line holds it, and the same text elsewhere may not be refused at all (a
+ * `$HOME` inside single quotes is text), so a sentence that offers to rewrite the refused text
+ * finds it here, never by searching the line. */
+export function refusedAt(text: string, construct: SpecialConstruct, piece: string): number | null {
+  return readPlaced(text).places.get(placeKey(construct, piece)) ?? null;
+}
+
+function readPlaced(text: string): PlacedReading {
   const refusals = new Map<string, CommandRefusal>();
+  const places = new Map<string, number>();
   const notes = new Map<string, CommandNote>();
   const words: CommandWord[] = [];
   /** The first word as typed, quotes and all. */
@@ -382,7 +404,12 @@ export function readCommand(text: string): CommandReading {
   const refuse = (refusal: CommandRefusal): void => {
     refusals.set(JSON.stringify(refusal), refusal);
   };
-  const special = (construct: SpecialConstruct, piece: string): void => {
+  /** `place` is where `piece` starts in the line: by default, where the scan is. */
+  const special = (construct: SpecialConstruct, piece: string, place = at): void => {
+    const key = placeKey(construct, piece);
+    if (!places.has(key)) {
+      places.set(key, place);
+    }
     refuse({ kind: "special", construct, text: piece });
   };
   const open = (): OpenWord => {
@@ -434,7 +461,7 @@ export function readCommand(text: string): CommandReading {
     const atStart = current.parts.length === 0 && !current.quoted;
     if (character === "'" || character === '"') {
       if (character === "'" && at === singleClosedAt) {
-        special("doubledQuote", "''");
+        special("doubledQuote", "''", at - 1);
       }
       current.quoted = true;
       quote = character;
@@ -548,13 +575,13 @@ export function readCommand(text: string): CommandReading {
   ];
   const all = [...lengthRefusals, ...refusals.values()];
   if (all.length > 0) {
-    return { kind: "refused", refusals: all };
+    return { reading: { kind: "refused", refusals: all }, places };
   }
   if (first === undefined) {
-    return { kind: "empty" };
+    return { reading: { kind: "empty" }, places };
   }
   const handsOverPrompt = uses.has("prompt") || uses.has("prompt_file");
-  return {
+  const reading: CommandReading = {
     kind: "accepted",
     // A value in the program word is refused above, so the filter keeps every part.
     line: {
@@ -565,6 +592,7 @@ export function readCommand(text: string): CommandReading {
     uses,
     notes: [...notes.values(), ...(handsOverPrompt ? [] : [{ kind: "noPrompt" } as const])],
   };
+  return { reading, places };
 }
 
 /** One part of an argument as text: the values and the home are main's. */

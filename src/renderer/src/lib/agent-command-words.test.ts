@@ -4,6 +4,7 @@ import {
   argvOf,
   COMMAND_VALUES,
   readCommand,
+  refusedAt,
   SPECIAL_CONSTRUCTS,
   type CommandValueName,
   type SpecialConstruct,
@@ -64,7 +65,7 @@ describe("refusalSentence", () => {
       "> redirects input or output, which your shell does and Reviewer doesn't. The output already goes to a log file; for anything else, use a script.",
     );
     expect(special("variable", "$HOME")).toBe(
-      `$HOME is a shell variable, and Reviewer reads no shell line. For your home folder, start the argument with ~/, outside any quotes, as in ~/"Application Support", or write the folder's full path, starting with /.`,
+      `$HOME is a shell variable, and Reviewer reads no shell line. For your home folder, write ~/ at the start of an argument, outside any quotes, as in ~/"Application Support". Anywhere else in an argument, write the folder's full path, starting with /.`,
     );
     expect(
       refusalSentence(
@@ -376,9 +377,11 @@ describe("each refusal's advice, applied", () => {
 
 // The two shapes where advice that names a construct was taken and meant something else (the fifth
 // verifier's): a refusal inside double quotes, where `~` is a `~`, and text whose plain rewrite
-// makes a value's name. Here the rewrite is not written by the test: the argument as typed is
-// replaced by exactly what every sentence of the line says to write, as a reader would, and the
-// line that makes has to hand the program what the reader meant.
+// makes a value's name. Here the rewrite is not written by the test: every sentence of the line says
+// "write <typed> as <rewrite>", and <typed> is replaced by <rewrite> where the reading refused it
+// (`refusedAt`), never at another place the line spells alike, as a reader would; the line that
+// makes has to hand the program what the reader meant. The last two rows are the sixth verifier's:
+// a `$HOME` in single quotes before the refused one, and an escaped value inside double quotes.
 describe("each refusal's rewrite, applied as written, where a plainer reading would mean something else", () => {
   it.each<{ line: string; typed: string; advice: string; argv: readonly string[] }>([
     { line: 'review "$HOME/x"', typed: '"$HOME/x"', advice: "~/x", argv: ["review", `${HOME}/x`] },
@@ -420,19 +423,63 @@ describe("each refusal's rewrite, applied as written, where a plainer reading wo
       advice: "'{'title'}'",
       argv: ["review", "{title}"],
     },
+    {
+      line: `review 'a $HOME/x b' "$HOME/y"`,
+      typed: '"$HOME/y"',
+      advice: "~/y",
+      argv: ["review", "a $HOME/x b", `${HOME}/y`],
+    },
+    {
+      line: 'review "x \\{title\\} y"',
+      typed: "\\{title\\}",
+      advice: `"'{'title'}'"`,
+      argv: ["review", "x {title} y"],
+    },
   ])("$line", ({ line, typed, advice, argv }) => {
     const refused = readCommand(line);
     if (refused.kind !== "refused") {
       throw new Error(`accepted: ${line}`);
     }
     for (const refusal of refused.refusals) {
-      expect(refusalSentence(refusal, line)).toContain(` ${advice}`);
+      expect(refusalSentence(refusal, line)).toContain(` write ${typed} as ${advice}.`);
     }
-    const taken = readCommand(line.replace(typed, advice));
+    const [first] = refused.refusals;
+    const at = first?.kind === "special" ? refusedAt(line, first.construct, first.text) : null;
+    const places = Array.from({ length: line.length }, (_, index) => index);
+    const start = places.find(
+      (index) =>
+        line.startsWith(typed, index) && at !== null && index <= at && at < index + typed.length,
+    );
+    if (start === undefined) {
+      throw new Error(`no ${typed} where ${line} is refused`);
+    }
+    const taken = readCommand(
+      `${line.slice(0, start)}${advice}${line.slice(start + typed.length)}`,
+    );
     if (taken.kind !== "accepted") {
       throw new Error(`the advice for ${line} is refused too: ${JSON.stringify(taken)}`);
     }
     expect(argvOf(taken.line, VALUES, HOME)).toEqual(argv);
+  });
+});
+
+// The sixth verifier's first: a `$HOME` in the middle of a quoted argument, where no `~` gives the
+// home. The sentence offers no rewrite, and its own way out, the full path, works.
+it("offers no rewrite for $HOME in the middle of an argument, and its full-path way out works", () => {
+  const line = 'review "a $HOME/x b"';
+  const refused = readCommand(line);
+  const [first] = refused.kind === "refused" ? refused.refusals : [];
+  if (first === undefined) {
+    throw new Error(`accepted: ${line}`);
+  }
+  expect(refusalSentence(first, line)).toBe(
+    `$HOME is a shell variable, and Reviewer reads no shell line. For your home folder, write ~/ at the start of an argument, outside any quotes, as in ~/"Application Support". Anywhere else in an argument, write the folder's full path, starting with /.`,
+  );
+  adviceWorks({
+    line,
+    advice: "Anywhere else in an argument, write the folder's full path",
+    rewrite: `review "a ${HOME}/x b"`,
+    argv: ["review", `a ${HOME}/x b`],
   });
 });
 

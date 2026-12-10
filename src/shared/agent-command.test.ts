@@ -5,6 +5,7 @@ import {
   COMMAND_VALUES,
   commandLabel,
   readCommand,
+  refusedAt,
   shellFamily,
   variableOf,
   type CommandRefusal,
@@ -272,6 +273,15 @@ describe("readCommand: what it refuses, by name", () => {
       { kind: "special", construct: "variable", text: "$HOME" },
       { kind: "special", construct: "pipe", text: "|" },
     ]);
+  });
+});
+
+describe("refusedAt", () => {
+  it("is where the reading first refused the text, not where the line first spells it", () => {
+    const line = `review 'a $HOME/x b' "$HOME/y" $HOME`;
+    expect(refusedAt(line, "variable", "$HOME")).toBe(line.indexOf('"$HOME/y"') + 1);
+    expect(refusedAt("x 'a''b'", "doubledQuote", "''")).toBe(4);
+    expect(refusedAt("x 'a'b", "doubledQuote", "''")).toBeNull();
   });
 });
 
