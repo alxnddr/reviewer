@@ -937,6 +937,7 @@ export const COMMAND_SCENARIOS = {
 
       // Refused: the line taken away through main while this window still has it, as Remove in
       // another window would.
+      const recordedBeforeRefusals = recordings(run.appHome).length;
       await page.evaluate(() => window.reviewer.removeAgentCommand());
       await pressRow(run, queue, "Review");
       const removed = await rowIncludes(queue, "Your command was removed");
@@ -976,8 +977,11 @@ export const COMMAND_SCENARIOS = {
       );
       run.check(
         "nothing ran for either refusal",
-        recordings(run.appHome).every((entry) => entry.program === "review-fails"),
-        recordings(run.appHome).map((entry) => entry.program),
+        recordings(run.appHome).length === recordedBeforeRefusals,
+        {
+          before: recordedBeforeRefusals,
+          after: recordings(run.appHome).map((entry) => entry.program),
+        },
       );
       await run.shot("refused-prompt-not-written");
     },
