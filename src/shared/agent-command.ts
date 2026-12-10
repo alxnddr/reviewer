@@ -131,8 +131,11 @@ export type CommandPart =
 /** One argument: its parts, joined with nothing between them. */
 export type CommandWord = readonly CommandPart[];
 
-/** An accepted line: the program, which holds no value, and its arguments. */
-export type CommandLine = { program: CommandWord; arguments: readonly CommandWord[] };
+/** A piece of the program word, which holds no value (`readCommand` refuses one there). */
+export type ProgramPart = Exclude<CommandPart, { kind: "value" }>;
+
+/** An accepted line: the program and its arguments. */
+export type CommandLine = { program: readonly ProgramPart[]; arguments: readonly CommandWord[] };
 
 /** What a shell would read specially, by what it does there; the words module names each. */
 export const SPECIAL_CONSTRUCTS = [
@@ -551,7 +554,11 @@ export function readCommand(text: string): CommandReading {
   const handsOverPrompt = uses.has("prompt") || uses.has("prompt_file");
   return {
     kind: "accepted",
-    line: { program: first, arguments: words.slice(1) },
+    // A value in the program word is refused above, so the filter keeps every part.
+    line: {
+      program: first.filter((part): part is ProgramPart => part.kind !== "value"),
+      arguments: words.slice(1),
+    },
     program: programText(first),
     uses,
     notes: [...notes.values(), ...(handsOverPrompt ? [] : [{ kind: "noPrompt" } as const])],
@@ -574,6 +581,16 @@ function partText(
   }
 }
 
+/** The program `env` is handed: the program word with the home put in as text, nothing else done
+ * to it. The run's first argument and the path the check after Save looks at are this one string,
+ * so the file Settings names is the file the run starts. The check once expanded `~/` on its own
+ * with `path.join`, which takes `..` and `.` off as text where the kernel follows each component:
+ * `~/nope/../t` read as found and the run answered 127, and `~/link/../t` named one file while the
+ * run started another (the fifth verifier's). */
+export function programOf(line: CommandLine, home: string): string {
+  return line.program.map((part) => (part.kind === "text" ? part.text : home)).join("");
+}
+
 /** The argument list main hands the login shell: the program, then each argument, every value and
  * the home put in as text. Pure: the values and the home are main's. */
 export function argvOf(
@@ -583,7 +600,7 @@ export function argvOf(
 ): [string, ...string[]] {
   const join = (word: CommandWord): string =>
     word.map((part) => partText(part, values, home)).join("");
-  return [join(line.program), ...line.arguments.map(join)];
+  return [programOf(line, home), ...line.arguments.map(join)];
 }
 
 /** The longest `{label}`: herdr's agent-name rule, `[a-z][a-z0-9_-]{0,31}`. */

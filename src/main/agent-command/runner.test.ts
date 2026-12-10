@@ -1093,6 +1093,10 @@ type WalkCase = {
   arrange: (scratch: string, home: string) => string[];
   /** Startup text after the PATH: an alias or a function of the name. */
   startup?: string;
+  /** `env`'s exit when the check finds nothing to start and the walk's rule is not the one that
+   * applies: a path whose own error is `ENOTDIR` (a file followed by `/` or `/.`), which `env`
+   * reports as 126 and the check, which finds no file there, as no file. */
+  exit?: number;
 };
 
 function put(folder: string, name: string, mode: number, text = recorderSource()): string {
@@ -1105,6 +1109,11 @@ function put(folder: string, name: string, mode: number, text = recorderSource()
 
 /** A recorder with no `#!` line, which `execvp` hands to `/bin/sh`. */
 const NO_SHEBANG = `mkdir -p "$HOME/recorded"; printf '{"program":"x","file":"%s","argv":[],"cwd":"","env":{},"pid":0}' "$0" > "$HOME/recorded/0-sh.json"\n`;
+
+/** The same recorder under `/bin/sh`, for a path spelled with `..`: it records the path it was
+ * started by as given, where node's `process.argv[1]` is resolved as text, `..` taken off without
+ * following the link before it, and would name another file. */
+const SH_RECORDER = `#!/bin/sh\n${NO_SHEBANG}`;
 
 const WALK_CASES: WalkCase[] = [
   {
@@ -1217,10 +1226,52 @@ const WALK_CASES: WalkCase[] = [
     arrange: (_, home) => (mkdirSync(join(home, "d")), []),
   },
   { name: "a full path to nothing", line: "~/none {title}", arrange: () => [] },
+  // The fifth verifier's: the check once expanded `~/` with `path.join`, which takes `..` and `.`
+  // off as text, while `env` is handed the path as written, which the kernel follows component
+  // by component.
+  {
+    name: "a path through a folder that is not there and back out of it",
+    line: "~/nope/../t {title}",
+    arrange: (_, home) => (put(home, "t", 0o755, SH_RECORDER), []),
+  },
+  {
+    name: "a path to a file followed by /.",
+    line: "~/t/. {title}",
+    arrange: (_, home) => (put(home, "t", 0o755, SH_RECORDER), []),
+    exit: 126,
+  },
+  {
+    name: "a path through a link and back out of it, to another file than the text says",
+    line: "~/lnk/../t {title}",
+    arrange: (s, home) => {
+      put(home, "t", 0o755, SH_RECORDER);
+      put(join(s, "x"), "t", 0o755, SH_RECORDER);
+      mkdirSync(join(s, "x", "y"));
+      symlinkSync(join(s, "x", "y"), join(home, "lnk"));
+      return [];
+    },
+  },
+  {
+    name: "a path with a doubled slash",
+    line: "~/a//t {title}",
+    arrange: (_, home) => (put(join(home, "a"), "t", 0o755, SH_RECORDER), []),
+  },
+  {
+    name: "a path through .",
+    line: "~/./t {title}",
+    arrange: (_, home) => (put(home, "t", 0o755, SH_RECORDER), []),
+  },
+  {
+    name: "a path to a file with a trailing slash",
+    line: "~/t/ {title}",
+    arrange: (_, home) => (put(home, "t", 0o755, SH_RECORDER), []),
+    exit: 126,
+  },
 ];
 
 describe.each(PROGRAM_SHELLS)("what the check names is what env starts, under %s", (shell) => {
-  it.each(WALK_CASES)("$name", { timeout: PROGRAM_SLOT_MS }, async ({ line, arrange, startup }) => {
+  it.each(WALK_CASES)("$name", { timeout: PROGRAM_SLOT_MS }, async (walk) => {
+    const { line, arrange, startup } = walk;
     const rig = createCommandRig({ path: "prepend" });
     try {
       const folders = arrange(join(rig.scratch, "walk"), rig.home);
@@ -1250,11 +1301,13 @@ describe.each(PROGRAM_SHELLS)("what the check names is what env starts, under %s
         interval: 50,
       });
       const state = runner.runs()[0]?.state;
-      const started = rig.recordings().map((recording) => realpathSync(recording.file));
+      // The kernel's own reading of each path (`realpath(3)`), which follows a link before a `..`;
+      // the JavaScript `realpathSync` resolves the text first.
+      const started = rig.recordings().map((recording) => realpathSync.native(recording.file));
       switch (check.kind) {
         case "found": {
           expect(state).toMatchObject({ kind: "exited" });
-          const named = realpathSync(check.path);
+          const named = realpathSync.native(check.path);
           // The empty file starts and records nothing; every other file records itself.
           const empty = statSync(named).size === 0;
           expect({ started, exit: state?.kind === "exited" ? state.code : null }).toEqual({
@@ -1266,7 +1319,7 @@ describe.each(PROGRAM_SHELLS)("what the check names is what env starts, under %s
         case "notFound": {
           expect(started).toEqual([]);
           const denied = check.passedOver !== null && check.passedOver.why !== "interpreterMissing";
-          expect(state).toMatchObject({ kind: "exited", code: denied ? 126 : 127 });
+          expect(state).toMatchObject({ kind: "exited", code: walk.exit ?? (denied ? 126 : 127) });
           break;
         }
         default:

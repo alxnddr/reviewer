@@ -19,6 +19,7 @@ import { dirname, join, relative, sep } from "node:path";
 import {
   argvOf,
   commandLabel,
+  programOf,
   readCommand,
   shellFamily,
   type CommandValueName,
@@ -421,14 +422,6 @@ function asVariables(values: Record<CommandValueName, string>): Record<CommandVa
   };
 }
 
-/** The program a check asks about, `~` read as the home, as `argvOf` reads it for a run. */
-function checkedPath(program: string, home: string): string {
-  if (program === "~") {
-    return home;
-  }
-  return program.startsWith("~/") ? join(home, program.slice(2)) : program;
-}
-
 /** The most of the check's output kept: a PATH, with room for a startup file's chatter before it. */
 const CHECK_OUTPUT_MAX = 64 * 1024;
 
@@ -676,9 +669,14 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     return { ok: true, run: watched.run };
   };
 
-  const probe = (program: string, checkFamily: ScriptFamily): Promise<CommandCheck> =>
+  /** `program` is the word as sentences name it; `expanded` is `programOf`'s, the run's first
+   * argument, which the check looks at as it is. */
+  const probe = (
+    program: string,
+    expanded: string,
+    checkFamily: ScriptFamily,
+  ): Promise<CommandCheck> =>
     new Promise<CommandCheck>((resolve) => {
-      const expanded = checkedPath(program, deps.account.home);
       let child: ChildProcess;
       try {
         child = startShell({
@@ -791,7 +789,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       }
       const reading = readCommand(command);
       return reading.kind === "accepted"
-        ? probe(reading.program, family)
+        ? probe(reading.program, programOf(reading.line, deps.account.home), family)
         : Promise.resolve({ kind: "notChecked" });
     },
     stopChecks: () => {
