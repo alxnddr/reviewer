@@ -1,5 +1,6 @@
 import {
   AGENT_COMMAND_MAX,
+  argvOf,
   COMMAND_VALUES,
   readCommand,
   type CommandNote,
@@ -123,10 +124,11 @@ export function valueMeaning(name: CommandValueName): string {
  * holds (`neighbourAdvice`). */
 export function refusalSentence(refusal: CommandRefusal, line: string): string {
   const advice = neighbourAdvice(quotesAdvised(refusal), line);
-  return advice === "" ? bareSentence(refusal) : `${bareSentence(refusal)} ${advice}`;
+  const bare = bareSentence(refusal, line);
+  return advice === "" ? bare : `${bare} ${advice}`;
 }
 
-function bareSentence(refusal: CommandRefusal): string {
+function bareSentence(refusal: CommandRefusal, line: string): string {
   switch (refusal.kind) {
     case "multiline":
       return "One line only. Put a longer script in a file and name the file here.";
@@ -137,7 +139,7 @@ function bareSentence(refusal: CommandRefusal): string {
         ? "A ' is opened and never closed. Close it; to pass a ' itself, put it in double quotes, as in \"it's\"."
         : 'A " is opened and never closed. Close it; to pass a " itself, put it in single quotes, as in \'say "hi"\'.';
     case "special":
-      return specialSentence(refusal.construct, refusal.text);
+      return specialSentence(refusal.construct, refusal.text, line);
     case "unknownPlaceholder":
       return `{${refusal.name}} isn't one of Reviewer's values; All values lists them. To pass the braces as text, put them in quotes.`;
     case "equals":
@@ -160,14 +162,73 @@ function bareSentence(refusal: CommandRefusal): string {
 /** `$HOME` or `${HOME}`, which the sentence answers with `~/`. */
 const HOME_VARIABLE = /^\$\{?HOME\}?$/u;
 
+/** An argument that starts with `$HOME` or `${HOME}`, in double quotes to its end (group 1 is the
+ * rest) or with no quotes at all (group 2). */
+const HOME_STARTS_ARGUMENT =
+  /(?<=^|[ \t])(?:"\$(?:HOME|\{HOME\})([^"]*)"|\$(?:HOME|\{HOME\})([^ \t'"]*))(?=[ \t]|$)/u;
+
+/** A home and values that stand for the real ones, to compare what two spellings of an argument
+ * mean. */
+const STAND_IN_HOME = "/home-of-the-reader";
+const STAND_IN_VALUES = Object.fromEntries(
+  COMMAND_VALUES.map((name) => [name, `<${name}>`]),
+) as Record<CommandValueName, string>;
+
+/** What `x <argument>` hands `x`, or null when the reading refuses it. */
+function meaningOf(argument: string): string | null {
+  const reading = readCommand(`x ${argument}`);
+  if (reading.kind !== "accepted" || reading.line.arguments.length !== 1) {
+    return null;
+  }
+  return argvOf(reading.line, STAND_IN_VALUES, STAND_IN_HOME)[1] ?? null;
+}
+
+/** The reader's argument that starts with `$HOME`, and the same argument written with `~`, or null
+ * when the line has none the rewrite can be checked for. The rewrite is checked to mean what the
+ * argument meant with the home's path in place of `$HOME`: inside double quotes a `~` is a `~`, so
+ * "start the argument with ~/" applied to `"$HOME/x"` gave `"~/x"`, a folder named `~` (the fifth
+ * verifier's). `~` goes outside the quotes, and the rest goes in them only when it needs them. */
+function homeRewrite(line: string): { typed: string; rewrite: string } | null {
+  const found = HOME_STARTS_ARGUMENT.exec(line);
+  const rest = found?.[1] ?? found?.[2];
+  if (found === null || rest === undefined) {
+    return null;
+  }
+  const quoted = found[1] !== undefined;
+  const meant = meaningOf(quoted ? `"${STAND_IN_HOME}${rest}"` : `${STAND_IN_HOME}${rest}`);
+  const candidates =
+    rest === "" ? ["~"] : rest.startsWith("/") ? [`~${rest}`, `~/"${rest.slice(1)}"`] : [];
+  const rewrite = candidates.find((candidate) => meant !== null && meaningOf(candidate) === meant);
+  return rewrite === undefined ? null : { typed: found[0], rewrite };
+}
+
+/** A value's name written with a backslash at a brace, `\{title\}`: the reader meant the text
+ * `{title}`, which quotes do not give, because a value's name in braces is the value inside quotes
+ * too. Quoting each brace on its own does: `'{'title'}'` is the text to the reading and to every
+ * shell. */
+const ESCAPED_PLACEHOLDER = /\\\{([A-Za-z_][A-Za-z0-9_]*)\\?\}|\{([A-Za-z_][A-Za-z0-9_]*)\\\}/u;
+
+/** The value whose name the line writes with a backslash at a brace, or null. */
+function escapedValue(line: string): CommandValueName | null {
+  const found = ESCAPED_PLACEHOLDER.exec(line);
+  const name = found?.[1] ?? found?.[2];
+  return COMMAND_VALUES.find((value) => value === name) ?? null;
+}
+
+/** How to pass a value's name as text, for a line that tried to with a backslash. */
+function bracesAsText(name: CommandValueName): string {
+  return `{${name}} in quotes is still Reviewer's value, so to pass the text {${name}}, quote each brace on its own: '{'${name}'}'.`;
+}
+
 /** A value's name when `text` is that value written as a shell variable, `$title` or `${title}`. */
 function valueSpelledAsVariable(text: string): CommandValueName | null {
   const name = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/u.exec(text)?.[1];
   return COMMAND_VALUES.find((value) => value === name) ?? null;
 }
 
-/** A construct a shell reads specially: what it does there, and the way out. */
-function specialSentence(construct: SpecialConstruct, text: string): string {
+/** A construct a shell reads specially: what it does there, and the way out, built from the
+ * reader's `line` where the plain way out would mean something else there. */
+function specialSentence(construct: SpecialConstruct, text: string, line: string): string {
   switch (construct) {
     case "and":
     case "or":
@@ -186,14 +247,22 @@ function specialSentence(construct: SpecialConstruct, text: string): string {
       if (value !== null) {
         return `${text} is a shell variable, and Reviewer reads no shell line. Did you mean {${value}}?`;
       }
-      return HOME_VARIABLE.test(text)
-        ? `${text} is a shell variable, and Reviewer reads no shell line. For your home folder, start the argument with ~/ instead.`
-        : `${text} is a shell variable, and Reviewer reads no shell line. Read it in a script, or put the text in single quotes to pass a $ as it is.`;
+      if (!HOME_VARIABLE.test(text)) {
+        return `${text} is a shell variable, and Reviewer reads no shell line. Read it in a script, or put the text in single quotes to pass a $ as it is.`;
+      }
+      const home = homeRewrite(line);
+      return home === null
+        ? `${text} is a shell variable, and Reviewer reads no shell line. For your home folder, start the argument with ~/, outside any quotes, as in ~/"Application Support", or write the folder's full path, starting with /.`
+        : `${text} is a shell variable, and Reviewer reads no shell line. For your home folder, write ${home.typed} as ${home.rewrite}.`;
     }
     case "substitution":
       return `${text} runs a command and puts in its output, which Reviewer doesn't do. Do that in a script and name the script here.`;
-    case "backslash":
-      return "Shells read a backslash differently, so Reviewer takes none, even in quotes. Instead of escaping a space or a quote, put the text in quotes: a \" inside single quotes, a ' inside double quotes. To pass a backslash itself, use a script.";
+    case "backslash": {
+      const sentence =
+        "Shells read a backslash differently, so Reviewer takes none, even in quotes. Instead of escaping a space or a quote, put the text in quotes: a \" inside single quotes, a ' inside double quotes. To pass a backslash itself, use a script.";
+      const value = escapedValue(line);
+      return value === null ? sentence : `${sentence} ${bracesAsText(value)}`;
+    }
     case "glob":
       return `${text} matches file names in your shell. To pass it as text, put it in quotes.`;
     case "comment":
@@ -202,8 +271,12 @@ function specialSentence(construct: SpecialConstruct, text: string): string {
       return "! repeats an earlier command in your shell, even inside double quotes. Put it in single quotes; next to other quoted text it stays in the same argument, as in \"Don't panic\"'!'.";
     case "tilde":
       return "~ is your home folder only at the start of an argument, as ~/ or alone. For a folder in your home anywhere else, write its full path, starting with /; for the character itself, put it in quotes.";
-    case "braces":
-      return "Braces expand into several words in your shell. To pass them as text, put them in quotes.";
+    case "braces": {
+      const value = escapedValue(line);
+      return value === null
+        ? "Braces expand into several words in your shell. To pass them as text, put them in quotes."
+        : `Braces expand into several words in your shell. To pass them as text, put them in quotes; but ${bracesAsText(value)}`;
+    }
     case "doubledQuote":
       return "Two single quotes in a row are one ' in zsh with rc_quotes set, and nothing in other shells. To pass a ', put it in double quotes, as in \"it's\"; to join two quoted parts, leave out the '' between them.";
     case "control":

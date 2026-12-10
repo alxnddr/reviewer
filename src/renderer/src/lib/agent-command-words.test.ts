@@ -58,7 +58,15 @@ describe("refusalSentence", () => {
       "> redirects input or output, which your shell does and Reviewer doesn't. The output already goes to a log file; for anything else, use a script.",
     );
     expect(special("variable", "$HOME")).toBe(
-      "$HOME is a shell variable, and Reviewer reads no shell line. For your home folder, start the argument with ~/ instead.",
+      `$HOME is a shell variable, and Reviewer reads no shell line. For your home folder, start the argument with ~/, outside any quotes, as in ~/"Application Support", or write the folder's full path, starting with /.`,
+    );
+    expect(
+      refusalSentence(
+        { kind: "special", construct: "variable", text: "$HOME" },
+        'review "$HOME/x"',
+      ),
+    ).toBe(
+      `$HOME is a shell variable, and Reviewer reads no shell line. For your home folder, write "$HOME/x" as ~/x.`,
     );
     expect(special("variable", "$EDITOR")).toBe(
       "$EDITOR is a shell variable, and Reviewer reads no shell line. Read it in a script, or put the text in single quotes to pass a $ as it is.",
@@ -296,7 +304,7 @@ describe("each refusal's advice, applied", () => {
     },
     {
       line: "$HOME/bin/review {prompt_file}",
-      advice: "start the argument with ~/",
+      advice: "write $HOME/bin/review as ~/bin/review",
       rewrite: "~/bin/review {prompt_file}",
       argv: ["/Users/reader/bin/review", "<prompt_file>"],
     },
@@ -358,6 +366,68 @@ describe("each refusal's advice, applied", () => {
       argv: ["/Users/reader/bin/-x", "<title>"],
     },
   ])("$line", adviceWorks);
+});
+
+// The two shapes where advice that names a construct was taken and meant something else (the fifth
+// verifier's): a refusal inside double quotes, where `~` is a `~`, and text whose plain rewrite
+// makes a value's name. Here the rewrite is not written by the test: the argument as typed is
+// replaced by exactly what every sentence of the line says to write, as a reader would, and the
+// line that makes has to hand the program what the reader meant.
+describe("each refusal's rewrite, applied as written, where a plainer reading would mean something else", () => {
+  it.each<{ line: string; typed: string; advice: string; argv: readonly string[] }>([
+    { line: 'review "$HOME/x"', typed: '"$HOME/x"', advice: "~/x", argv: ["review", `${HOME}/x`] },
+    {
+      line: 'review "${HOME}/Application Support/x" {title}',
+      typed: '"${HOME}/Application Support/x"',
+      advice: '~/"Application Support/x"',
+      argv: ["review", `${HOME}/Application Support/x`, "<title>"],
+    },
+    {
+      line: '"$HOME/bin/review" {worktree}',
+      typed: '"$HOME/bin/review"',
+      advice: "~/bin/review",
+      argv: [`${HOME}/bin/review`, "<worktree>"],
+    },
+    { line: 'review "$HOME"', typed: '"$HOME"', advice: "~", argv: ["review", HOME] },
+    { line: "review $HOME/x", typed: "$HOME/x", advice: "~/x", argv: ["review", `${HOME}/x`] },
+    {
+      line: 'review "$HOME/{title}.md"',
+      typed: '"$HOME/{title}.md"',
+      advice: "~/{title}.md",
+      argv: ["review", `${HOME}/<title>.md`],
+    },
+    {
+      line: "review \\{title\\}",
+      typed: "\\{title\\}",
+      advice: "'{'title'}'",
+      argv: ["review", "{title}"],
+    },
+    {
+      line: 'review "\\{prompt_file\\}"',
+      typed: '"\\{prompt_file\\}"',
+      advice: "'{'prompt_file'}'",
+      argv: ["review", "{prompt_file}"],
+    },
+    {
+      line: "review '\\{title}'",
+      typed: "'\\{title}'",
+      advice: "'{'title'}'",
+      argv: ["review", "{title}"],
+    },
+  ])("$line", ({ line, typed, advice, argv }) => {
+    const refused = readCommand(line);
+    if (refused.kind !== "refused") {
+      throw new Error(`accepted: ${line}`);
+    }
+    for (const refusal of refused.refusals) {
+      expect(refusalSentence(refusal, line)).toContain(` ${advice}`);
+    }
+    const taken = readCommand(line.replace(typed, advice));
+    if (taken.kind !== "accepted") {
+      throw new Error(`the advice for ${line} is refused too: ${JSON.stringify(taken)}`);
+    }
+    expect(argvOf(taken.line, VALUES, HOME)).toEqual(argv);
+  });
 });
 
 type AdviceRow = { line: string; advice: string; rewrite: string; argv: readonly string[] };
