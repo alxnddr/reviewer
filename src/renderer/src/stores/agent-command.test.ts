@@ -101,6 +101,29 @@ describe("propose", () => {
     expect(bridge.proposeAgentCommand).toHaveBeenCalledTimes(1);
   });
 
+  it("goes ahead while a check is out, and drops the check's answer about the old line", async () => {
+    const checked = held<AgentCommandStatus>();
+    const proposed = held<CommandProposeResponse>();
+    const kept: AgentCommandStatus = { ...SAVED, command: `${LINE} {label}` };
+    const bridge = stubBridge({
+      checkAgentCommand: vi.fn().mockReturnValue(checked.promise),
+      proposeAgentCommand: vi.fn().mockReturnValue(proposed.promise),
+    });
+    const store = createAgentCommandStore();
+    store.setState({ status: SAVED });
+    const checking = store.getState().check();
+    store.getState().setDraft(`${LINE} {label}`);
+    const proposing = store.getState().propose();
+    expect(bridge.proposeAgentCommand).toHaveBeenCalledWith({ text: `${LINE} {label}` });
+    expect(store.getState().busy).toBe("proposing");
+    checked.settle({ ...SAVED, check: { kind: "notFound", program: "review-in-herdr" } });
+    await checking;
+    expect(store.getState().busy).toBe("proposing");
+    proposed.settle({ ok: true, status: kept });
+    expect(await proposing).toEqual({ ok: true });
+    expect(store.getState()).toMatchObject({ status: kept, draft: null, busy: null });
+  });
+
   it("settles on a failure when the call itself rejects", async () => {
     stubBridge({ proposeAgentCommand: vi.fn().mockRejectedValue(new Error("boom")) });
     vi.spyOn(console, "error").mockImplementation(() => {});

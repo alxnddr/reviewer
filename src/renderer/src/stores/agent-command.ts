@@ -23,7 +23,12 @@ import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 // **The store rules the facts and queue stores state** (`stores/pull-request-facts.ts`):
 //
 //   - **One ask at a time.** `load`, `propose` and `check` each ask nothing while the same ask is
-//     out. `loadRuns` asked while one is out is not dropped: it asks once more when that one
+//     out. A Save… pressed while a check is out goes ahead, though: Settings checks the saved
+//     line each time it opens, which takes the login shell up to five seconds, and a reader who
+//     opened it to change the line pressed Save… (or ⏎) into that check and saw nothing happen.
+//     The check's answer is about the line being replaced, so the numbering below drops it, and
+//     it leaves `busy` alone once a propose has taken it. Main handles the two at once by the
+//     same numbering (`main/agent-command/handlers.ts`). `loadRuns` asked while one is out is not dropped: it asks once more when that one
 //     lands, for every ask made meanwhile, because `command:runs-changed` may have announced a
 //     change the answer on its way was read before.
 //   - **An answer a newer ask replaced is dropped.** Every ask that answers a status takes a
@@ -193,7 +198,7 @@ export function createAgentCommandStore(): AgentCommandStore {
       propose: async () => {
         const bridge = window.reviewer;
         const { draft, busy } = get();
-        if (!bridge || draft === null || busy !== null) {
+        if (!bridge || draft === null || busy === "proposing" || busy === "removing") {
           return { ok: false, refusal: { code: "unexpected" } };
         }
         set({ busy: "proposing", refusal: null });
@@ -242,7 +247,10 @@ export function createAgentCommandStore(): AgentCommandStore {
           (status) => status,
           "Checking the command's program failed:",
         );
-        set({ busy: null });
+        // A Save… pressed meanwhile owns `busy` now.
+        if (get().busy === "checking") {
+          set({ busy: null });
+        }
       },
 
       run: async (request) => {
