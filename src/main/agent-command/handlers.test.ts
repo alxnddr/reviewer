@@ -138,7 +138,7 @@ describe("propose", () => {
     expect(shown[0]).toEqual(confirmationDialog(LINE));
     expect(confirmationDialog(LINE)).toEqual({
       message: "Run this command when you press Review?",
-      detail: `${LINE}\n\nReviewer starts the program through your login shell, inside the pull request's worktree. The pull request's title, branches and other details reach it only as arguments, which your shell never reads as a command.\n\nReviewer asks in this separate window so that only you can choose a command it runs.`,
+      detail: `${LINE}\n\nReviewer starts the program through your login shell, inside the pull request's worktree. The pull request's title, branches and other details reach it as arguments and as REVIEWER_ environment variables, and your shell reads neither as a command.\n\nReviewer asks in this separate window so that only you can choose a command it runs.`,
       buttons: ["Use This Command", "Cancel"],
     });
   });

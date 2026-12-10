@@ -71,7 +71,7 @@ export function confirmationDialog(text: string): ConfirmationDialog {
     message: "Run this command when you press Review?",
     detail: [
       text,
-      "Reviewer starts the program through your login shell, inside the pull request's worktree. The pull request's title, branches and other details reach it only as arguments, which your shell never reads as a command.",
+      "Reviewer starts the program through your login shell, inside the pull request's worktree. The pull request's title, branches and other details reach it as arguments and as REVIEWER_ environment variables, and your shell reads neither as a command.",
       "Reviewer asks in this separate window so that only you can choose a command it runs.",
     ].join("\n\n"),
     buttons: ["Use This Command", "Cancel"],
