@@ -104,6 +104,21 @@ describe("previewValues", () => {
     });
   });
 
+  // main's runner holds the other side (`main/agent-command/runner.test.ts`).
+  it("draws the title and the author as main hands them over: no control character, a lone surrogate as U+FFFD", () => {
+    const [, second] = QUEUE.items;
+    if (second === undefined) {
+      throw new Error("the queue fixture changed");
+    }
+    const queue: GitHubQueue = {
+      items: [{ ...second, title: "a\u0007b\uD800c", author: "l\u001Bee" }],
+      total: 1,
+    };
+    const values = previewValues(previewSource(queue), DATA, "{pr}");
+    expect(values.title).toBe("ab�c");
+    expect(values.author).toBe("lee");
+  });
+
   it("starts each path at the folder's own name when no worktree says where it is", () => {
     const values = previewValues({ kind: "example" }, null, "{pr}");
     expect(values.worktree).toBe("…/Reviewer/worktrees/octo/app-12");

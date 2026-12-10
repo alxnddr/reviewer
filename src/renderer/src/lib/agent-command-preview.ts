@@ -6,6 +6,7 @@ import {
 } from "../../../shared/agent-command";
 import type { GitHubQueue } from "../../../shared/github-ipc";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import { withoutUnshowable } from "../../../shared/unshowable";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import { expandPrompt } from "./pull-request-prompt";
 import { shortPath } from "./short-path";
@@ -24,6 +25,10 @@ import { shortPath } from "./short-path";
 // `…/Reviewer`, the folder's own name, rather than a home folder the window would have to guess
 // (`lib/short-path.ts` says why it never does). Either way a path is cut in the middle to fit, and
 // the whole value is the box's tooltip.
+//
+// The title and the author are scrubbed by the rule main applies before they become values
+// (`withoutUnshowable`, in `main/agent-command/runner.ts`), so a control character or a lone
+// surrogate in a pull request's title is drawn here as the program will be handed it.
 
 /** Where the preview takes its values from. */
 export type PreviewSource =
@@ -111,14 +116,14 @@ export function previewValues(
       head: facts.head,
       history,
     }),
-    title: facts.title,
+    title: withoutUnshowable(facts.title),
     label: commandLabel(facts.pr),
     pr: pullRequestUrl(facts.pr),
     base: facts.base,
     head: facts.head,
     since: "",
     history,
-    author: facts.author ?? "",
+    author: withoutUnshowable(facts.author ?? ""),
     kind: "review",
   };
 }

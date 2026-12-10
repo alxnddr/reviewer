@@ -10,8 +10,16 @@
 // oxlint-disable-next-line no-control-regex -- stripping control characters is the point
 const UNSHOWABLE = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F؜‎‏‪-‮⁦-⁩]/gu;
 
-/** `text` with every unshowable character removed. A function rather than the pattern itself,
- * because a `g` pattern carries `lastIndex` between calls and a caller's `test` would trip on it. */
+/** Half of a surrogate pair with no other half: no character at all. With the `u` flag a whole
+ * pair is one code point outside this range, so only a lone half matches. */
+const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
+
+/** `text` with every unshowable character removed, and each lone surrogate made U+FFFD. The
+ * second is what node writes for one anyway, in an argument, a variable or a UTF-8 file
+ * (measured), so doing it here first is what lets a surface that draws the text (the command's
+ * preview) show what a program will be handed, rather than a glyph the encoder later replaces. A
+ * function rather than the pattern itself, because a `g` pattern carries `lastIndex` between calls
+ * and a caller's `test` would trip on it. */
 export function withoutUnshowable(text: string): string {
-  return text.replaceAll(UNSHOWABLE, "");
+  return text.replaceAll(UNSHOWABLE, "").replaceAll(LONE_SURROGATE, "\uFFFD");
 }

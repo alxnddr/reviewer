@@ -244,6 +244,18 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     rig.dispose();
   });
 
+  // The preview draws the title through the same `withoutUnshowable`
+  // (`renderer/src/lib/agent-command-preview.test.ts` holds that side), so a bell and a lone
+  // surrogate reach the program as the preview showed them: gone, and U+FFFD.
+  it("hands a title with a control character and a lone surrogate over as withoutUnshowable makes it", async () => {
+    worktreeFor(PR);
+    expect((await runner.run({ ...request(PR), title: "a\u0007b\uD800c" })).ok).toBe(true);
+    await ended(PR);
+    const recording = await recordingOf("review-recorder");
+    expect(recording.argv[2]).toBe("ab�c");
+    expect(recording.env["REVIEWER_TITLE"]).toBe("ab�c");
+  });
+
   it("runs the line in the worktree, each value one argument, byte for byte, and nothing else", async () => {
     const worktree = worktreeFor(PR);
     const answer = await runner.run(request(PR));
