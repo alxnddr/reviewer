@@ -285,7 +285,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "pullRequests",
     label: "Prompt for your agent",
     description:
-      "Review Pull Request… and Review on the start page copy this when the worktree is ready. Paste it into your agent. {pr} is the pull request's URL, {worktree} the folder, {base} the base branch, {head} the commit, {history} a file Reviewer writes just then with your earlier reviews of the pull request and its conversation on GitHub. Both paths have a space in them, so quote {worktree} and {history} in shell commands.",
+      "Review Pull Request… and Review on the start page fill this in once the worktree is ready, then copy it for you to paste into your agent, or hand it to your command below if you set one. {pr} is the pull request's URL, {worktree} the folder, {base} the base branch, {head} the commit, {history} a file Reviewer writes just then with your earlier reviews of the pull request and its conversation on GitHub. Both paths have a space in them, so quote {worktree} and {history} in shell commands.",
     placeholders: PROMPT_PLACEHOLDERS,
     maxLength: PROMPT_TEMPLATE_MAX,
   },
@@ -295,7 +295,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "pullRequests",
     label: "Prompt for a re-review",
     description:
-      "Re-review on the start page copies this, and so does Copy re-review prompt once you fetch a pull request's new commits from the overview. {since} is the commit your agent reviewed; {pr}, {worktree}, {base}, {head} and {history} are as above, with {head} the new commit.",
+      "Re-review, on the start page or on the overview, fills this in once a pull request's new commits are fetched, then copies it for you to paste, or hands it to your command below if you set one. {since} is the commit your agent reviewed; {pr}, {worktree}, {base}, {head} and {history} are as above, with {head} the new commit.",
     placeholders: RE_REVIEW_PROMPT_PLACEHOLDERS,
     maxLength: PROMPT_TEMPLATE_MAX,
   },

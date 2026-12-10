@@ -153,8 +153,9 @@ export function PullRequestDialog(): ReactElement {
             Review Pull Request
           </DialogPrimitive.Title>
           <DialogPrimitive.Description className="text-sm text-text-muted">
-            Fetches it into a worktree beside your checkout and copies a prompt for your agent. Your
-            branch and your uncommitted work are not touched.
+            Fetches it into a worktree beside your checkout, then copies a prompt for your agent, or
+            hands it to your command if you set one in Settings. Your branch and your uncommitted
+            work are not touched.
           </DialogPrimitive.Description>
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-5 py-4">
