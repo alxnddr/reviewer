@@ -30,12 +30,12 @@ export type PressPlan = { kind: "copy" } | ({ kind: "run" } & RunTarget);
 /** The plan for a press under `status`: run the saved line when there is one and this run of the
  * app runs it, else copy. A status not answered yet is a copy: nothing is known to run.
  *
- * A line whose program the login shell last said it can't find is still run, and the surfaces
- * say so before the press (`trouble`: not found, or part of the shell). That answer may be stale
- * (the reader may have installed the program since), and the run is the honest check: its line
- * under the press says what the shell said and offers the prompt. Copying instead would make a
- * stale answer decide. The one answer that stops a run is a PATH holding a folder that is not a
- * full path, and main decides that, not this plan: it refuses the run, and the press copies. */
+ * A line whose program the last check found no file to start for is still run, and the surfaces
+ * say so before the press (`trouble`: `notFound`). That answer may be stale (the reader may have
+ * installed the program since), and the run is the honest check: its line under the press says
+ * what `env` said and offers the prompt. Copying instead would make a stale answer decide. The
+ * one answer that stops a run is a PATH holding a folder that is not a full path, and main
+ * decides that, not this plan: it refuses the run, and the press copies. */
 export function pressPlan(status: AgentCommandStatus | null): PressPlan {
   if (status === null || status.command === null || status.off !== null) {
     return { kind: "copy" };

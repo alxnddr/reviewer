@@ -46,25 +46,54 @@ const SHELL_FAMILIES = {
 /** `ShellFamily`, every member and no other: the table above is checked against the type. */
 export const ShellFamilySchema = z.enum(SHELL_FAMILIES);
 
-/** What the login shell said about the saved command's program, asked after each confirmed save
- * and on each `command:check` (`main/agent-command/shell.ts` has the script). `notChecked` is "no
- * command, or not asked yet this launch". `found` carries the file the name stands for, which is
- * what Review starts. `alias` and `shell` are a name the shell knows as part of itself (an alias;
- * a function, a builtin or a reserved word): a terminal runs that, and Review, which starts only
- * program files, does not. `unsafePath` is a PATH holding a folder that is not a full path
- * (`entries`, each as the PATH spells it, `""` for an empty one), which in the pull request's
- * worktree is a folder of the pull request's, so Review runs nothing while it does. `noAnswer` is
- * a login shell that did not answer in five seconds. */
+/** A PATH folder Review will not run the command under, as the PATH spells it (`""` for an empty
+ * entry): one that is not a full path, which in the pull request's worktree is a folder of the
+ * pull request's, or one inside the worktree. */
+export const UnsafePathEntry = z.object({
+  entry: z.string(),
+  why: z.enum(["notFull", "inWorktree"]),
+});
+export type UnsafePathEntry = z.infer<typeof UnsafePathEntry>;
+
+/** What the login shell itself would run for a bare name, in a terminal, instead of a file: an
+ * alias, or part of the shell (a function, a builtin or a reserved word). Review never runs either. */
+export const ShellMeaning = z.enum(["alias", "shell"]);
+export type ShellMeaning = z.infer<typeof ShellMeaning>;
+
+/** A file of the program's name that `env` passes over, and why (`main/agent-command/program-lookup.ts`). */
+export const PassedOver = z.object({
+  path: z.string(),
+  why: z.enum(["folder", "notExecutable", "interpreterMissing", "interpreterUnusable"]),
+});
+export type PassedOver = z.infer<typeof PassedOver>;
+
+/** What the check found for the saved command's program, asked after each confirmed save and on
+ * each `command:check`: the login shell's PATH, walked the way `env` walks it when Review runs the
+ * line (`main/agent-command/program-lookup.ts`), so what this says is what the run does.
+ * `notChecked` is "no command, or not asked yet this launch". `found` carries the file Review
+ * starts, and `shellMeaning` when a terminal would run the shell's own of that name instead.
+ * `notFound`: no file `env` would start, with the shell's own meaning of the name when there is one
+ * (the commonest reason) and the first file of that name it passed over (a folder, a file that is
+ * not executable). `unsafePath` is a PATH holding a folder that is not a full path, so Review runs
+ * nothing while it does. `noAnswer` is a login shell that did not answer in five seconds. */
 export const CommandCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("notChecked") }),
-  z.object({ kind: z.literal("found"), program: z.string(), path: z.string() }),
-  z.object({ kind: z.literal("alias"), program: z.string() }),
-  z.object({ kind: z.literal("shell"), program: z.string() }),
-  z.object({ kind: z.literal("notFound"), program: z.string() }),
+  z.object({
+    kind: z.literal("found"),
+    program: z.string(),
+    path: z.string(),
+    shellMeaning: ShellMeaning.nullable(),
+  }),
+  z.object({
+    kind: z.literal("notFound"),
+    program: z.string(),
+    shellMeaning: ShellMeaning.nullable(),
+    passedOver: PassedOver.nullable(),
+  }),
   z.object({
     kind: z.literal("unsafePath"),
     program: z.string(),
-    entries: z.array(z.string()).min(1),
+    entries: z.array(UnsafePathEntry).min(1),
   }),
   z.object({ kind: z.literal("noAnswer") }),
 ]);
@@ -205,7 +234,8 @@ const Instant = z.iso.datetime({ offset: true });
  * program wrote (`tail`, scrubbed and capped by main), or null when it wrote none. `signalled`
  * says whether the signal was the reader's Stop. `didNotStart`: the login shell could not be
  * spawned at all. `unsafePath`: the login shell started and the run script started nothing,
- * because the PATH it had in the worktree held a folder that is not a full path. */
+ * because the PATH it had in the worktree held a folder that is not a full path or one inside the
+ * worktree (`entries`, empty only when the script's PATH could not be read back). */
 export const CommandRunState = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("running") }),
   z.object({ kind: z.literal("stopping") }),
@@ -222,7 +252,7 @@ export const CommandRunState = z.discriminatedUnion("kind", [
     at: Instant,
   }),
   z.object({ kind: z.literal("didNotStart") }),
-  z.object({ kind: z.literal("unsafePath"), at: Instant }),
+  z.object({ kind: z.literal("unsafePath"), at: Instant, entries: z.array(UnsafePathEntry) }),
 ]);
 export type CommandRunState = z.infer<typeof CommandRunState>;
 

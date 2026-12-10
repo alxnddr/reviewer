@@ -17,6 +17,7 @@ const SAVED: AgentCommandStatus = {
     kind: "found",
     program: "review-in-herdr",
     path: "/Users/lee/.local/bin/review-in-herdr",
+    shellMeaning: null,
   },
   shell: ZSH,
   off: null,
@@ -54,7 +55,15 @@ describe("pressPlan", () => {
 
   it("still runs a line whose program the shell last said it can't find, and says so", () => {
     expect(
-      pressPlan({ ...SAVED, check: { kind: "notFound", program: "review-in-herdr" } }),
+      pressPlan({
+        ...SAVED,
+        check: {
+          kind: "notFound",
+          program: "review-in-herdr",
+          shellMeaning: null,
+          passedOver: null,
+        },
+      }),
     ).toEqual({ kind: "run", name: { program: "review-in-herdr" }, trouble: "notFound" });
   });
 });

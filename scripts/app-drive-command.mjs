@@ -75,11 +75,14 @@ import {
 //                        pushed and the reader's GitHub review at the old head: Re-review runs it
 //                        again with `REVIEWER_KIND` re-review and `REVIEWER_SINCE` the old head.
 //   command-fail         A program that writes to stderr and exits 3: the row gives the code and
-//                        the program's lines. An alias the scratch startup files define: Settings
-//                        says it is an alias, which Review starts no run of, and the queue's
-//                        heading warns too. A function they define beside it: Settings says it is
-//                        part of the shell, the heading warns, and Review runs nothing of it (no
-//                        recording) and says no program of that name was found. A program that
+//                        the program's lines. A program file the startup files also define an
+//                        alias of: Settings names the file and says a terminal would run the alias,
+//                        and Review starts the file, not the alias (its recording, exit 0). An
+//                        alias the scratch startup files define with no file: Settings says it is
+//                        an alias, which Review starts no run of, and the queue's heading warns
+//                        too. A function they define beside it: Settings says it is part of the
+//                        shell, the heading warns, and Review runs nothing of it (no recording)
+//                        and says no program of that name was there to start. A program that
 //                        does not exist: Settings says so at save, as a warning; the queue's
 //                        heading says so too, and its Review's tooltip; and the row says Reviewer
 //                        could not find it. Then two refusals
@@ -124,12 +127,22 @@ const RIG_ALIAS = sourceConstant(
   "src/main/agent-command/fixture.ts",
   /export const RIG_ALIAS = "([^"]+)";/u,
 );
-const ALIAS_SENTENCE = `${RIG_ALIAS} is an alias in your shell, and Review starts only programs, so its run would fail. Use the command the alias stands for, or put it in a script and name the script here.`;
+const ALIAS_SENTENCE = `${RIG_ALIAS} is an alias in your shell, and no folder on your PATH holds a program of that name. Review starts only programs, never an alias, so its run would fail. Put what the alias does in a script and name the script here.`;
 const RIG_FUNCTION = sourceConstant(
   "src/main/agent-command/fixture.ts",
   /export const RIG_FUNCTION = "([^"]+)";/u,
 );
-const FUNCTION_SENTENCE = `${RIG_FUNCTION} is part of your shell, a function or one of the shell's own commands, and Review starts only programs, so it won't run your shell's ${RIG_FUNCTION}. Put what it does in a script and name the script here.`;
+const FUNCTION_SENTENCE = `${RIG_FUNCTION} is part of your shell, a function or a command built into it, and no folder on your PATH holds a program of that name. Review starts only programs, so its run would fail. Put what it does in a script and name the script here.`;
+/** A program file the startup files also define an alias of (to `review-fails`): Settings names the
+ * file and says a terminal would run the alias instead. */
+const RIG_TWIN = sourceConstant(
+  "src/main/agent-command/fixture.ts",
+  /export const RIG_TWIN = "([^"]+)";/u,
+);
+const TWIN_SENTENCE = `Your shell also has an alias named ${RIG_TWIN}, which a terminal would run instead; Review never runs an alias. To run what the alias does, put it in a script and name the script here.`;
+/** What the queue's heading, and every press's words, say when the last check found no file. */
+const NO_FILE_CLAUSE =
+  "but when Reviewer last checked, there was no program of that name to start.";
 
 /** What the row says once the login shell names the file `program` is: its path, cut in the
  * middle when long, ending in the program's name. */
@@ -768,6 +781,36 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("exit-3");
 
+      // A file the startup files also alias (to review-fails): Settings names the file and says a
+      // terminal would run the alias; Review starts the file, which records and exits 0.
+      const twin = await saveThroughSettings(
+        run,
+        `${RIG_TWIN} {worktree} {prompt_file}`,
+        TWIN_SENTENCE,
+      );
+      run.observe("settingsSaidTwin", twin);
+      run.check(
+        `Settings names the ${RIG_TWIN} file Review starts and says a terminal would run the alias`,
+        twin !== null && foundSentence(RIG_TWIN).test(twin),
+        twin ?? (await rowText(page)),
+      );
+      await run.shot("settings-twin");
+      await closeSettings(page);
+      const twinBefore = recordings(run.appHome).length;
+      await pressRow(run, queue, "Review");
+      const twinSaid = await rowIncludes(queue, `${RIG_TWIN} finished.`);
+      const twinRecorded = recordings(run.appHome).slice(twinBefore);
+      run.observe(
+        "twinStarted",
+        twinRecorded.map((each) => each.file),
+      );
+      run.check(
+        `Review starts the ${RIG_TWIN} file, not the alias: one recording of that file, exit 0`,
+        twinSaid !== null && twinRecorded.length === 1 && twinRecorded[0]?.program === RIG_TWIN,
+        { row: twinSaid, recorded: twinRecorded.map((each) => each.file) },
+      );
+      await run.shot("twin-run");
+
       // An alias, which the rig's startup files define: the check tells it from a program, and
       // Settings and the queue's heading warn that a run cannot start it.
       const aliased = await saveThroughSettings(
@@ -785,9 +828,7 @@ export const COMMAND_SCENARIOS = {
       await closeSettings(page);
       const aliasHeading = await until(async () => {
         const text = await queue.innerText();
-        return text.includes(
-          `Review and Re-review run ${RIG_ALIAS}, but it is an alias in your shell, which Review can't run.`,
-        )
+        return text.includes(`Review and Re-review run ${RIG_ALIAS}, ${NO_FILE_CLAUSE}`)
           ? text
           : null;
       });
@@ -815,9 +856,7 @@ export const COMMAND_SCENARIOS = {
       await closeSettings(page);
       const functionHeading = await until(async () => {
         const text = await queue.innerText();
-        return text.includes(
-          `Review and Re-review run ${RIG_FUNCTION}, but it is part of your shell, which Review can't run.`,
-        )
+        return text.includes(`Review and Re-review run ${RIG_FUNCTION}, ${NO_FILE_CLAUSE}`)
           ? text
           : null;
       });
@@ -830,7 +869,7 @@ export const COMMAND_SCENARIOS = {
       await pressRow(run, queue, "Review");
       const notAFile = await rowIncludes(
         queue,
-        `Reviewer couldn't find a program named ${RIG_FUNCTION}.`,
+        `There was no program named ${RIG_FUNCTION} to start.`,
       );
       run.observe("rowSaidFunctionNotFound", notAFile);
       run.check(
@@ -843,22 +882,24 @@ export const COMMAND_SCENARIOS = {
       const notFound = await saveThroughSettings(
         run,
         "no-such-tool {worktree} {prompt_file}",
-        "Your shell couldn't find a program named no-such-tool when Reviewer last checked. Review still runs the line, which fails while no-such-tool is missing.",
+        "No folder on your PATH holds a program named no-such-tool, so Review's run would fail. Check the name, and that it is on the PATH your terminal uses.",
       );
       run.observe("settingsSaidNotFound", notFound);
-      run.check("Settings says the shell couldn't find no-such-tool", notFound !== null, notFound);
+      run.check(
+        "Settings says no folder on the PATH holds no-such-tool",
+        notFound !== null,
+        notFound,
+      );
       await run.shot("settings-not-found");
       await closeSettings(page);
       const warned = await until(async () => {
         const text = await queue.innerText();
-        return text.includes(
-          "Review and Re-review run no-such-tool, but your shell couldn't find it when Reviewer last checked.",
-        )
+        return text.includes(`Review and Re-review run no-such-tool, ${NO_FILE_CLAUSE}`)
           ? text
           : null;
       });
       run.check(
-        "the queue's heading says the shell couldn't find no-such-tool when Reviewer last checked",
+        "the queue's heading says there was no no-such-tool to start when Reviewer last checked",
         warned !== null,
         (warned ?? (await queue.innerText())).split("\n").slice(0, 4),
       );
@@ -872,26 +913,24 @@ export const COMMAND_SCENARIOS = {
       run.observe("reviewTooltipNotFound", tooltip);
       run.check(
         "Review's tooltip agrees",
-        tooltip?.includes("Your shell couldn't find no-such-tool when Reviewer last checked.") ===
-          true,
+        tooltip?.includes(
+          "When Reviewer last checked, there was no program named no-such-tool to start.",
+        ) === true,
         tooltip,
       );
       await run.shot("queue-not-found");
       await page.mouse.move(0, 0);
       await pressRow(run, queue, "Review");
-      const missing = await rowIncludes(
-        queue,
-        "Reviewer couldn't find a program named no-such-tool.",
-      );
+      const missing = await rowIncludes(queue, "There was no program named no-such-tool to start.");
       run.observe("rowSaidNotFound", missing);
       run.check(
-        "the row says Reviewer couldn't find no-such-tool, pointing at Settings ▸ Pull requests",
-        missing?.includes("Check the command in Settings ▸ Pull requests.") === true,
+        "the row says there was no program named no-such-tool, pointing at Settings ▸ Pull requests",
+        missing?.includes("Settings ▸ Pull requests says what Reviewer finds.") === true,
         missing,
       );
       await run.shot("not-found");
       run.check(
-        "neither run copied the prompt",
+        "no run copied the prompt",
         (await copiesCounted(page)) === 0,
         await copiesCounted(page),
       );

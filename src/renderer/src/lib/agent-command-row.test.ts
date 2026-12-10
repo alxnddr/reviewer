@@ -27,6 +27,7 @@ const SAVED: AgentCommandStatus = {
     kind: "found",
     program: "review-in-herdr",
     path: "/Users/lee/.local/bin/review-in-herdr",
+    shellMeaning: null,
   },
   shell: ZSH,
   off: null,
@@ -118,6 +119,7 @@ describe("commandRowState", () => {
         kind: "found",
         program: "review-in-herdr",
         path: "/Users/lee/.local/bin/review-in-herdr",
+        shellMeaning: null,
       },
     });
   });

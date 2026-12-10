@@ -20,6 +20,7 @@ const SAVED: AgentCommandStatus = {
     kind: "found",
     program: "review-in-herdr",
     path: "/Users/lee/.local/bin/review-in-herdr",
+    shellMeaning: null,
   },
 };
 const PR = githubPullRequestOf({ owner: "acme", repo: "api" }, 91);
@@ -121,7 +122,10 @@ describe("propose", () => {
     const proposing = store.getState().propose();
     expect(bridge.proposeAgentCommand).toHaveBeenCalledWith({ text: `${LINE} {label}` });
     expect(store.getState().busy).toBe("proposing");
-    checked.settle({ ...SAVED, check: { kind: "notFound", program: "review-in-herdr" } });
+    checked.settle({
+      ...SAVED,
+      check: { kind: "notFound", program: "review-in-herdr", shellMeaning: null, passedOver: null },
+    });
     await checking;
     expect(store.getState().busy).toBe("proposing");
     proposed.settle({ ok: true, status: kept });
@@ -156,7 +160,10 @@ describe("status answers", () => {
     // The line was removed meanwhile (the status asked after the check says so): the check's
     // answer about the old line must not put it back.
     await store.getState().load();
-    check.settle({ ...SAVED, check: { kind: "notFound", program: "review-in-herdr" } });
+    check.settle({
+      ...SAVED,
+      check: { kind: "notFound", program: "review-in-herdr", shellMeaning: null, passedOver: null },
+    });
     await checking;
     expect(store.getState().status).toEqual(NO_COMMAND);
   });

@@ -32,18 +32,24 @@ import type { ShellAccount } from "./shell";
 // name that is no file in it is found nowhere, whatever `/usr/bin` holds), or add `.` after it, the
 // PATH a run refuses.
 //
-// **The programs** are one node script under four names, chosen by the name it was started as:
+// **The programs** are one node script under six names, chosen by the name it was started as:
 // `review-recorder` records and exits 0; `review-fails` records, writes a few lines to stderr and
-// exits 3; `review-stubborn` records and ignores SIGTERM until it is killed; `review-lingers`
-// records, then writes a file a moment later, to show it outlived whatever stopped watching it. A
-// recording is the argv, the working directory and the whole environment, as JSON, so a value
-// arrives or does not, byte for byte.
+// exits 3; `review-says` records, writes its first argument as a line to stderr and exits 2;
+// `review-stubborn` records and ignores SIGTERM until it is killed; `review-lingers` records, then
+// writes a file a moment later, to show it outlived whatever stopped watching it; `review-twin`
+// records and exits 0, and the startup files also define an alias of its name (`RIG_TWIN`). A
+// recording is the file that ran, the argv, the working directory and the whole environment, as
+// JSON, so a value arrives or does not, byte for byte, and a test can tell which of two files of
+// one name started. `recorderSource` is the script, for a test that puts more copies of it elsewhere;
+// `login` is text every login file runs (`.zshrc`, `.bash_profile`, `.profile`).
 
 export const RECORDER_PROGRAMS = [
   "review-recorder",
   "review-fails",
+  "review-says",
   "review-stubborn",
   "review-lingers",
+  "review-twin",
 ] as const;
 
 /** What `review-fails` writes to stderr before it exits 3. */
@@ -54,6 +60,7 @@ export const LINGER_MS = 1_500;
 
 const Recording = z.object({
   program: z.string(),
+  file: z.string(),
   argv: z.array(z.string()),
   cwd: z.string(),
   env: z.record(z.string(), z.string()),
@@ -76,7 +83,7 @@ export type CommandRig = {
   dispose: () => void;
 };
 
-function recorderSource(): string {
+export function recorderSource(): string {
   return `#!${process.execPath}
 const { mkdirSync, writeFileSync } = require("node:fs");
 const { basename, join } = require("node:path");
@@ -85,6 +92,7 @@ const dir = join(process.env.HOME, "recorded");
 mkdirSync(dir, { recursive: true });
 const recording = {
   program,
+  file: process.argv[1],
   argv: process.argv.slice(2),
   cwd: process.cwd(),
   env: { ...process.env },
@@ -94,6 +102,9 @@ writeFileSync(join(dir, Date.now() + "-" + process.pid + ".json"), JSON.stringif
 if (program === "review-fails") {
   process.stderr.write(${JSON.stringify(`${FAILS_STDERR.join("\n")}\n`)});
   process.exitCode = 3;
+} else if (program === "review-says") {
+  process.stderr.write(process.argv[2] + "\\n");
+  process.exitCode = 2;
 } else if (program === "review-stubborn") {
   process.on("SIGTERM", () => {});
   setTimeout(() => {}, 60000);
@@ -111,11 +122,17 @@ export const RIG_ALIAS = "review-alias";
 /** The function each startup file defines. */
 export const RIG_FUNCTION = "review_function";
 
+/** A program file the startup files also define an alias of, which runs `review-fails`: a
+ * terminal would run the alias, Review starts the file. */
+export const RIG_TWIN = "review-twin";
+
 /** What the login files do to PATH; see the header. */
 export type RigPath = "prepend" | "only" | "withDot";
 
-/** A fresh scratch machine; `zshrc` is appended to its `.zshrc`. */
-export function createCommandRig(options: { zshrc?: string; path?: RigPath } = {}): CommandRig {
+/** A fresh scratch machine; `zshrc` is appended to its `.zshrc`, and `login` to every login file. */
+export function createCommandRig(
+  options: { zshrc?: string; path?: RigPath; login?: string } = {},
+): CommandRig {
   const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "reviewer-command-")));
   const home = join(scratch, "home");
   const bin = join(scratch, "bin");
@@ -133,13 +150,14 @@ export function createCommandRig(options: { zshrc?: string; path?: RigPath } = {
     only: `export PATH=${quoted}\n`,
     withDot: `export PATH=${quoted}:"$PATH":.\n`,
   }[options.path ?? "prepend"];
-  const named = `alias ${RIG_ALIAS}=review-recorder\n${RIG_FUNCTION}() { review-recorder "$@"; }\n`;
-  const login = `export RIG_STARTUP=scratch\n${setPath}${named}`;
+  const named = `alias ${RIG_ALIAS}=review-recorder\nalias ${RIG_TWIN}=review-fails\n${RIG_FUNCTION}() { review-recorder "$@"; }\n`;
+  const extra = options.login ?? "";
+  const login = `export RIG_STARTUP=scratch\n${setPath}${named}${extra}`;
   writeFileSync(join(home, ".zshenv"), "export RIG_STARTUP=scratch\n");
   writeFileSync(join(home, ".zprofile"), setPath);
   writeFileSync(
     join(home, ".zshrc"),
-    `export RIG_STARTUP=scratch\n${named}${options.zshrc ?? ""}\n`,
+    `export RIG_STARTUP=scratch\n${named}${extra}${options.zshrc ?? ""}\n`,
   );
   writeFileSync(join(home, ".bash_profile"), login);
   // sh, dash and ksh started as login shells.

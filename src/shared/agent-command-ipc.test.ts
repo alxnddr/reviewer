@@ -23,7 +23,12 @@ const AT = "2026-12-10T09:00:00.000Z";
 const STATUS: AgentCommandStatus = {
   command: "review-in-herdr {worktree} {prompt_file} {title}",
   refused: null,
-  check: { kind: "found", program: "review-in-herdr", path: "/Users/lee/bin/review-in-herdr" },
+  check: {
+    kind: "found",
+    program: "review-in-herdr",
+    path: "/Users/lee/bin/review-in-herdr",
+    shellMeaning: null,
+  },
   shell: { name: "zsh", family: "zsh" },
   off: null,
 };
@@ -41,10 +46,34 @@ describe("the command's status", () => {
     for (const status of [
       STATUS,
       { ...STATUS, command: null, check: { kind: "notChecked" } },
-      { ...STATUS, check: { kind: "notFound", program: "x" } },
-      { ...STATUS, check: { kind: "alias", program: "rv" } },
-      { ...STATUS, check: { kind: "shell", program: "typeset" } },
-      { ...STATUS, check: { kind: "unsafePath", program: "rv", entries: [".", ""] } },
+      {
+        ...STATUS,
+        check: { kind: "notFound", program: "x", shellMeaning: null, passedOver: null },
+      },
+      {
+        ...STATUS,
+        check: {
+          kind: "notFound",
+          program: "rv",
+          shellMeaning: "alias",
+          passedOver: { path: "/opt/rv", why: "notExecutable" },
+        },
+      },
+      {
+        ...STATUS,
+        check: { kind: "found", program: "echo", path: "/bin/echo", shellMeaning: "shell" },
+      },
+      {
+        ...STATUS,
+        check: {
+          kind: "unsafePath",
+          program: "rv",
+          entries: [
+            { entry: ".", why: "notFull" },
+            { entry: "", why: "notFull" },
+          ],
+        },
+      },
       {
         ...STATUS,
         command: null,
@@ -176,6 +205,8 @@ describe("run", () => {
       { kind: "exited", code: 0, at: AT, tail: null },
       { kind: "signalled", signal: "SIGTERM", byReader: true, at: AT },
       { kind: "didNotStart" },
+      { kind: "unsafePath", at: AT, entries: [{ entry: "/w/acme/api-91/bin", why: "inWorktree" }] },
+      { kind: "unsafePath", at: AT, entries: [] },
     ]) {
       const response = { ok: true, run: { ...RUN, state } };
       expect(CommandRunResponse.parse(response)).toEqual(response);

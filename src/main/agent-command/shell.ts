@@ -33,24 +33,45 @@ import type { CommandVariable, ShellFamily } from "../../shared/agent-command";
 // `"$@"` was: bash runs the last command of a script with more than one in a child of its own, and
 // a Stop that found the shell gone inside the grace would call off the SIGKILL and leave the
 // program running (measured: `runner.test.ts`'s Stop under bash). A function, an alias, a builtin and a reserved word each answer `env: <name>: No
-// such file or directory` (measured in zsh, bash, dash and ksh, `runner.test.ts`). What that gives up
-// is a shell function as the program, which joins the alias: the check says "part of your shell"
-// and the way out is a script. `--` ends `env`'s options; `env` still reads a leading `NAME=value`
+// such file or directory` when no file of that name is on the PATH, and when one is, `env` starts
+// that file (measured in zsh, bash, dash and ksh, `runner.test.ts`). What that gives up is a shell
+// function as the program, which joins the alias: the check names the file Review will start and
+// says the terminal would run the shell's instead, or that there is none, and the way out is a
+// script. `--` ends `env`'s options; `env` still reads a leading `NAME=value`
 // as a variable to set, so `readCommand` keeps `=` and a leading `-` out of the program word, and
 // keeps a value out of it altogether.
 //
-// **And only while the PATH names full paths.** The command starts in the pull request's worktree,
-// so a PATH folder that is not a full path (`.`, an empty entry, `bin`) is a folder of the pull
-// request's: `env` would find the author's file of the program's name there, and so would every
-// lookup the reader's program makes (a script's `#!/usr/bin/env node`). The run script therefore
-// starts nothing when its own PATH holds such a folder: it writes `UNSAFE_PATH_LINE` to stderr and
-// exits `UNSAFE_PATH_EXIT`, which the runner reads as that refusal. The check after Save reports
-// the same thing first (`CHECK_EXIT.unsafePath`, with the PATH), and `handlers.ts` refuses a run
-// while the last check says so, so the reader is told before the press and Review copies the
-// prompt; the script's own test is for a PATH that changed since the check, or one the startup
-// files build differently in the worktree than in the home folder, where the check runs. The
-// pattern `*::*|*:[!/]*` over `:$PATH:` is an empty entry or one that does not start with `/`,
-// measured in all five shells with history expansion on.
+// **And only while the PATH names full paths outside the worktree.** The command starts in the
+// pull request's worktree, so a PATH folder that is not a full path (`.`, an empty entry, `bin`)
+// is a folder of the pull request's: `env` would find the author's file of the program's name
+// there, and so would every lookup the reader's program makes (a script's `#!/usr/bin/env node`).
+// So is a full path inside the worktree, which a startup file that adds `$PWD/bin` when it sees a
+// `.git` puts there (a verifier's case: the check, run from the home folder, found the reader's
+// file, and Review started the author's). The run script therefore starts nothing when its own
+// PATH holds such a folder: it writes `UNSAFE_PATH_LINE` and then its PATH between two NULs to
+// stderr and exits `UNSAFE_PATH_EXIT`, which the runner reads as that refusal and names the folders
+// from. The check after Save reports the first kind first (`checkAnswer`, from the PATH it prints),
+// and `handlers.ts` refuses a run while the last check says so, so the reader is told before the
+// press and Review copies the prompt; the script's own test is for a PATH that changed since the
+// check, or one the startup files build differently in the worktree than in the home folder, where
+// the check runs. The pattern over `:$PATH:` is an empty entry, one that does not start with `/`,
+// the worktree itself, or a folder under it: `*::*|*:[!/]*|*:"$W":*|*:"$W"/*`, the worktree being
+// `REVIEWER_WORKTREE` (main's own path, which is where the pull request's files are whatever folder
+// a startup file moves to). Quoted, so its characters are compared as they are, never read as a
+// pattern: measured in all five shells with a worktree path holding `[`, `*`, `?` and a space, and
+// under zsh's and bash's glob options; bash's `nocasematch` makes the comparison ignore case, which
+// on a case-insensitive disk refuses the same folder spelled otherwise, and refuses nothing less.
+// `export PATH` first, so the PATH the script reads is the one `env` gets: a startup file that
+// un-exports it would otherwise leave `env` on its built-in `/usr/bin:/bin`.
+//
+// **The program's output starts at a line of the script's.** Just before `exec`, the script writes
+// `PROGRAM_STARTS_LINE` to stdout and to stderr, so the runner's tail of a failed run is what
+// follows it in each file: what the program wrote and nothing of the shell's. Before it, dash
+// writes `reviewer: 0: can't access tty; job control turned off` with no terminal (measured under
+// this spawn: zsh, bash, sh and ksh write nothing), and a startup file may write anything; after
+// it there is no shell left to write, because `exec` replaced it (bash's `logout` is written only
+// by a login shell that exits, measured). A filter of the shell's known lines, the shape this
+// replaced, dropped a first line of the program's that matched one.
 //
 // The rejected shapes: the reader's line, with each placeholder turned into a quoted variable
 // reference, as the script (a scanner and a shell disagreed about where a reference sat, so a title
@@ -61,17 +82,21 @@ import type { CommandVariable, ShellFamily } from "../../shared/agent-command";
 // and the program is `$1`. fish has no such slot: what follows the script is `$argv`. The fish
 // scripts are written from fish's documentation and not run: this machine has no fish.
 //
-// **The first-word check** asks the login shell, from the home folder, what the program's name is
-// to it, the name travelling as `REVIEWER_CHECK` so nothing is quoted into the script: a PATH
-// holding a folder that is not a full path (exit 5, the PATH on stdout between two NULs, because a
-// startup file may print to stdout too and no path holds a NUL), an alias (3; `alias NAME`
+// **The first-word check asks the shell only for its PATH**, from the home folder, and main finds
+// the file in it the way `env` will (`program-lookup.ts`, `execvp`'s walk), so what Settings says
+// it will start is decided by the lookup the run performs. The check this replaced asked the shell
+// (`alias`, `command -v`) what the name was, and a verifier found the two disagreeing: an alias or
+// a function of a name that is also a file on PATH read as "its run would fail" and Review started
+// the file; dash's `command -v` named a file that is not executable while `env` started a later
+// one; ksh's quoted a path holding a space, which then read as part of the shell. The script prints
+// its PATH and, after it, whether the shell also knows a bare name as an alias (`alias NAME`
 // answers 0 for one in zsh, bash, dash and ksh, run in a subshell because ksh's `alias` ends the
-// shell on a name it cannot hold, such as one with a `/`), a program file (0, its path the same
-// way, which is what `env` will start), part of the shell (6: `command -v` answers a function, a builtin
-// or a reserved word by its name, not a path), or nothing (4). The alias is asked first because
-// zsh's `command -v` answers an alias by what it stands for, which may be a path. The name cannot
-// start with `-` or hold `=` (`readCommand` refuses both), so `alias` reads it as a name, never as
-// an option or a definition.
+// shell on a name it cannot hold) or as part of itself (`command -v` with PATH emptied finds only a
+// function, a builtin or a reserved word, measured in all five shells), each between NULs, because
+// a startup file may print to stdout too and neither a PATH nor that word holds a NUL. That second
+// answer says only what a terminal would run instead of the file; it never decides what Review
+// starts. The name travels as `REVIEWER_CHECK`, so nothing is quoted into the script, and it
+// cannot start with `-` or hold `=` (`readCommand` refuses both), so `alias` reads it as a name.
 //
 // **A script is a name in `SCRIPTS`, nothing else.** `ShellScript` is the table's keys, so the
 // compiler refuses a string where a script goes, and the spawn's script slot is the table's entry
@@ -98,34 +123,36 @@ import type { CommandVariable, ShellFamily } from "../../shared/agent-command";
 // pipe the runner reads.
 
 /** What the run script writes to stderr, having started nothing, when the PATH holds a folder that
- * is not a full path; written out in the scripts below, since a script is a literal. */
+ * is not a full path or is inside the worktree; then the PATH between two NULs. Written out in the
+ * scripts below, since a script is a literal. */
 export const UNSAFE_PATH_LINE =
-  "reviewer: PATH holds a folder that is not a full path, so nothing was started";
+  "reviewer: PATH holds a folder that is not a full path or is inside the worktree, so nothing was started";
 
 /** The exit status that goes with it. `env` uses 125 only for a failure of its own, which `--`
  * and a program word without `=` leave none of. */
 export const UNSAFE_PATH_EXIT = 125;
 
-/** The check script's answers, by exit status; written out in the scripts below. Any other status
- * is read as "not found". */
-export const CHECK_EXIT = { found: 0, alias: 3, notFound: 4, unsafePath: 5, shell: 6 } as const;
+/** The line the run script writes to stdout and stderr just before `exec`: what follows it in
+ * each file is the program's own output (see the header). */
+export const PROGRAM_STARTS_LINE =
+  "reviewer: the program starts here; what follows is its own output";
 
 /** The scripts, each with the words its family takes after it as `$0`. String literals only, read
  * by the spawn alone (see the header). */
 const SCRIPTS = {
   run: [
-    "case \":$PATH:\" in *::*|*:[!/]*) printf '%s\\n' 'reviewer: PATH holds a folder that is not a full path, so nothing was started' >&2; exit 125;; esac; exec /usr/bin/env -- \"$@\"",
+    "export PATH; case \":$PATH:\" in *::*|*:[!/]*|*:\"$REVIEWER_WORKTREE\":*|*:\"$REVIEWER_WORKTREE\"/*) printf '%s\\n\\000%s\\000' 'reviewer: PATH holds a folder that is not a full path or is inside the worktree, so nothing was started' \"$PATH\" >&2; exit 125;; esac; printf '%s\\n' 'reviewer: the program starts here; what follows is its own output'; printf '%s\\n' 'reviewer: the program starts here; what follows is its own output' >&2; exec /usr/bin/env -- \"$@\"",
     "reviewer",
   ],
   runFish: [
-    "for d in $PATH; if not string match -q -- '/*' \"$d\"; printf '%s\\n' 'reviewer: PATH holds a folder that is not a full path, so nothing was started' >&2; exit 125; end; end; exec /usr/bin/env -- $argv",
+    "for d in $PATH; if not string match -q -- '/*' \"$d\"; or test \"$d\" = \"$REVIEWER_WORKTREE\"; or test (string sub -l (string length -- \"$REVIEWER_WORKTREE/\") -- \"$d\") = \"$REVIEWER_WORKTREE/\"; printf '%s\\n\\0%s\\0' 'reviewer: PATH holds a folder that is not a full path or is inside the worktree, so nothing was started' (string join : $PATH) >&2; exit 125; end; end; printf '%s\\n' 'reviewer: the program starts here; what follows is its own output'; printf '%s\\n' 'reviewer: the program starts here; what follows is its own output' >&2; exec /usr/bin/env -- $argv",
   ],
   check: [
-    'case ":$PATH:" in *::*|*:[!/]*) printf \'\\000%s\\000\' "$PATH"; exit 5;; esac; if (alias "$REVIEWER_CHECK") >/dev/null 2>&1; then exit 3; fi; found=$(command -v "$REVIEWER_CHECK") || exit 4; case $found in /*) printf \'\\000%s\\000\' "$found"; exit 0;; esac; exit 6',
+    'export PATH; k=; case $REVIEWER_CHECK in */*) ;; *) if (alias "$REVIEWER_CHECK") >/dev/null 2>&1; then k=alias; elif (PATH=/var/empty; command -v "$REVIEWER_CHECK") >/dev/null 2>&1; then k=shell; fi;; esac; printf \'\\000%s\\000%s\\000\' "$PATH" "$k"',
     "reviewer",
   ],
   checkFish: [
-    "for d in $PATH; if not string match -q -- '/*' \"$d\"; printf '\\0%s\\0' (string join : $PATH); exit 5; end; end; switch (type -t -- $REVIEWER_CHECK 2>/dev/null); case file; printf '\\0%s\\0' (command -s -- $REVIEWER_CHECK); exit 0; case ''; exit 4; case '*'; exit 6; end",
+    "set k; if not string match -q -- '*/*' $REVIEWER_CHECK; if functions -q -- $REVIEWER_CHECK; or builtin -q -- $REVIEWER_CHECK; set k shell; end; end; printf '\\0%s\\0%s\\0' (string join : $PATH) \"$k\"",
   ],
 } as const;
 

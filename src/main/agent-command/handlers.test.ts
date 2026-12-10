@@ -60,6 +60,7 @@ const FOUND: CommandCheck = {
   kind: "found",
   program: "review-in-herdr",
   path: "/Users/lee/.local/bin/review-in-herdr",
+  shellMeaning: null,
 };
 
 type Rig = {

@@ -1329,6 +1329,7 @@ const COMMAND_SAVED: AgentCommandStatus = {
     kind: "found",
     program: "review-in-herdr",
     path: "/Users/lee/.local/bin/review-in-herdr",
+    shellMeaning: null,
   },
   shell: { name: "zsh", family: "zsh" },
   off: null,
@@ -1374,22 +1375,59 @@ const COMMAND_SCENES: Readonly<
     },
     draft: null,
   },
+  "settings-command-found-alias": {
+    status: {
+      ...COMMAND_SAVED,
+      command: "claude --bg --name {label} {prompt}",
+      check: {
+        kind: "found",
+        program: "claude",
+        path: "/Users/lee/.local/bin/claude",
+        shellMeaning: "alias",
+      },
+    },
+    draft: null,
+  },
   "settings-command-alias": {
-    status: { ...COMMAND_SAVED, check: { kind: "alias", program: "review-in-herdr" } },
+    status: {
+      ...COMMAND_SAVED,
+      check: {
+        kind: "notFound",
+        program: "review-in-herdr",
+        shellMeaning: "alias",
+        passedOver: null,
+      },
+    },
     draft: null,
   },
   "settings-command-shell": {
     status: {
       ...COMMAND_SAVED,
       command: "review {worktree} {prompt_file}",
-      check: { kind: "shell", program: "review" },
+      check: { kind: "notFound", program: "review", shellMeaning: "shell", passedOver: null },
+    },
+    draft: null,
+  },
+  "settings-command-not-executable": {
+    status: {
+      ...COMMAND_SAVED,
+      check: {
+        kind: "notFound",
+        program: "review-in-herdr",
+        shellMeaning: null,
+        passedOver: { path: "/Users/lee/.local/bin/review-in-herdr", why: "notExecutable" },
+      },
     },
     draft: null,
   },
   "settings-command-unsafe-path": {
     status: {
       ...COMMAND_SAVED,
-      check: { kind: "unsafePath", program: "review-in-herdr", entries: ["."] },
+      check: {
+        kind: "unsafePath",
+        program: "review-in-herdr",
+        entries: [{ entry: ".", why: "notFull" }],
+      },
     },
     draft: null,
   },
@@ -1399,7 +1437,15 @@ const COMMAND_SCENES: Readonly<
   },
   "settings-command-saved-found": { status: COMMAND_SAVED, draft: null },
   "settings-command-not-found": {
-    status: { ...COMMAND_SAVED, check: { kind: "notFound", program: "review-in-herdr" } },
+    status: {
+      ...COMMAND_SAVED,
+      check: {
+        kind: "notFound",
+        program: "review-in-herdr",
+        shellMeaning: null,
+        passedOver: null,
+      },
+    },
     draft: null,
   },
   "settings-command-exposed": {
@@ -1489,7 +1535,22 @@ const QUEUE_RUN_SCENES: Readonly<Record<string, CommandRun | null>> = {
     at: RUN_ENDED,
     tail: 'herdr: no server is listening on /tmp/herdr-501/socket\nStart one with "herdr serve", then try again.',
   }),
-  "queue-run-not-found": commandRun({ kind: "exited", code: 127, at: RUN_ENDED, tail: null }),
+  "queue-run-not-found": commandRun({
+    kind: "exited",
+    code: 127,
+    at: RUN_ENDED,
+    tail: "env: review-in-herdr: No such file or directory",
+  }),
+  "queue-run-unsafe-path": commandRun({
+    kind: "unsafePath",
+    at: RUN_ENDED,
+    entries: [
+      {
+        entry: "/Users/lee/Library/Application Support/Reviewer/worktrees/acme/api-91/bin",
+        why: "inWorktree",
+      },
+    ],
+  }),
 };
 
 /** Dev-only: `?state=<name>` seeds the store with a fixture so every diff-area state
@@ -2590,8 +2651,10 @@ export function applyPreviewState(): void {
     case "settings-command-claude":
     case "settings-command-and":
     case "settings-command-stored-refused":
+    case "settings-command-found-alias":
     case "settings-command-alias":
     case "settings-command-shell":
+    case "settings-command-not-executable":
     case "settings-command-unsafe-path":
     case "settings-command-relative":
     case "settings-command-saved-found":
@@ -2616,6 +2679,7 @@ export function applyPreviewState(): void {
     case "queue-run-finished":
     case "queue-run-failed":
     case "queue-run-not-found":
+    case "queue-run-unsafe-path":
       // The queue with a command saved: the line under the heading, the glyphs, and a re-review
       // pressed on acme/api #91 in each state of its run.
       seedQueueRun(QUEUE_RUN_SCENES[state] ?? null);
@@ -2624,7 +2688,12 @@ export function applyPreviewState(): void {
       // The queue with a saved command whose program the login shell last said it can't find.
       seedQueueRun(null, {
         ...COMMAND_SAVED,
-        check: { kind: "notFound", program: "review-in-herdr" },
+        check: {
+          kind: "notFound",
+          program: "review-in-herdr",
+          shellMeaning: null,
+          passedOver: null,
+        },
       });
       break;
     case "overview-re-review-command":

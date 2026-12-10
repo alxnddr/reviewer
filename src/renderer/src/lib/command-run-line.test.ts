@@ -94,22 +94,48 @@ describe("runLine, for a run", () => {
       }),
     ).toEqual(
       said(
-        "Reviewer couldn't find a program named review-in-herdr. Check the command in Settings ▸ Pull requests.",
+        "There was no program named review-in-herdr to start. Settings ▸ Pull requests says what Reviewer finds.",
         { settingsLink: true },
       ),
     );
   });
 
-  it("says the program was found but could not be run (126)", () => {
+  it("says env found a file of the name it could not run (126)", () => {
     expect(
       runLine({
-        run: run({ kind: "exited", code: 126, tail: null, ...ENDED }),
+        run: run({
+          kind: "exited",
+          code: 126,
+          tail: "env: review-in-herdr: Permission denied",
+          ...ENDED,
+        }),
         press: null,
         onClipboard: false,
         name: HERDR,
         now: AT,
       }),
-    ).toEqual(said("Reviewer found review-in-herdr but couldn't run it."));
+    ).toEqual(
+      said(
+        "review-in-herdr didn't start: the file of that name can't be run. Settings ▸ Pull requests says why.",
+        { settingsLink: true },
+      ),
+    );
+  });
+
+  it("reads 127 and 126 from the program itself as its own exit, with its last lines", () => {
+    // A script whose own command was not found exits 127 too; that is not env's word.
+    for (const code of [127, 126]) {
+      const tail = "review-in-herdr: line 4: herdr: command not found";
+      expect(
+        runLine({
+          run: run({ kind: "exited", code, tail, ...ENDED }),
+          press: null,
+          onClipboard: false,
+          name: HERDR,
+          now: AT,
+        }),
+      ).toEqual(said(`review-in-herdr stopped with exit code ${code}.`, { tail }));
+    }
   });
 
   it("gives any other exit code with the program's last lines", () => {
@@ -160,18 +186,32 @@ describe("runLine, for a run", () => {
     ).toEqual(said("Reviewer couldn't start your login shell, /bin/zsh."));
   });
 
-  it("says the run script started nothing because of the PATH, and where to see which folder", () => {
-    expect(
+  it("says the run script started nothing because of the PATH, and names the folders", () => {
+    const ended = (entries: Extract<CommandRunState, { kind: "unsafePath" }>["entries"]) =>
       runLine({
-        run: run({ kind: "unsafePath", ...ENDED }),
+        run: run({ kind: "unsafePath", entries, ...ENDED }),
         press: null,
         onClipboard: false,
         name: HERDR,
         now: AT,
-      }),
-    ).toEqual(
+      });
+    expect(ended([{ entry: "/w/acme/api-91/bin", why: "inWorktree" }])).toEqual(
       said(
-        "review-in-herdr didn't start: your PATH held a folder that isn't a full path. Check again in Settings ▸ Pull requests to see which.",
+        `review-in-herdr didn't start: your PATH held "/w/acme/api-91/bin", a folder inside the pull request's worktree, where it would find the author's files. Take it out of your PATH in your shell's startup files.`,
+      ),
+    );
+    expect(
+      ended([
+        { entry: ".", why: "notFull" },
+        { entry: "/w/acme/api-91/bin", why: "inWorktree" },
+      ])?.sentence,
+    ).toContain(
+      `held ".", a folder that isn't a full path, and "/w/acme/api-91/bin", a folder inside`,
+    );
+    // The script's PATH could not be read back.
+    expect(ended([])).toEqual(
+      said(
+        "review-in-herdr didn't start: your PATH held a folder that isn't a full path, or one inside the pull request's worktree. Check again in Settings ▸ Pull requests to see which.",
         { settingsLink: true },
       ),
     );

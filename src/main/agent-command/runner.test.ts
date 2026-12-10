@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   symlinkSync,
   unlinkSync,
@@ -25,12 +26,24 @@ import {
   createCommandRig,
   FAILS_STDERR,
   LINGER_MS,
+  recorderSource,
   RIG_ALIAS,
   RIG_FUNCTION,
   type CommandRig,
   type RigPath,
 } from "./fixture";
-import { checkAnswer, createCommandRunner, tailOf, type CommandRunner } from "./runner";
+import type { ExecAnswer } from "./program-lookup";
+import {
+  checkFrom,
+  checkOutputOf,
+  createCommandRunner,
+  outputStart,
+  refusedPath,
+  tailOf,
+  unsafePathEntries,
+  type CommandRunner,
+} from "./runner";
+import { PROGRAM_STARTS_LINE, UNSAFE_PATH_LINE } from "./shell";
 
 // The reader's command, run for real: the runner, `shell.ts`'s one spawn and the reader's login
 // shell, zsh and bash, against `fixture.ts`'s scratch machine; and, for the claim the argument
@@ -90,64 +103,145 @@ function alive(pid: number): boolean {
 
 describe("tailOf", () => {
   it("keeps the last five lines that hold something, scrubbed", () => {
-    expect(tailOf("one\n\ntwo\nthree\n  \nfour\nfive\nsix\n", "zsh", true)).toBe(
-      "two\nthree\nfour\nfive\nsix",
-    );
-    expect(tailOf("\u001B[31mred\u001B[0m\r\nok‮\n", "zsh", true)).toBe("[31mred[0m\nok");
+    expect(tailOf("one\n\ntwo\nthree\n  \nfour\nfive\nsix\n")).toBe("two\nthree\nfour\nfive\nsix");
+    expect(tailOf("\u001B[31mred\u001B[0m\r\nok\u202E\n")).toBe("[31mred[0m\nok");
   });
 
-  it("keeps the end of a long tail, 600 characters at most", () => {
-    const tail = tailOf(`${"a".repeat(700)}\nlast`, "zsh", true);
-    expect(tail).toBe(`${"a".repeat(595)}\nlast`);
+  it("keeps the end of a long tail, 600 characters at most, and answers null for nothing", () => {
+    expect(tailOf(`${"a".repeat(700)}\nlast`)).toBe(`${"a".repeat(595)}\nlast`);
+    expect(tailOf("\n \n")).toBeNull();
   });
 
-  it("drops the logout bash writes on an explicit exit, and answers null for nothing", () => {
-    expect(tailOf("herdr: no server\nlogout\n", "bash", true)).toBe("herdr: no server");
-    expect(tailOf("logout\n", "bash", true)).toBeNull();
-    expect(tailOf("\n \n", "zsh", true)).toBeNull();
-  });
-
-  it("drops the line a shell writes first with no terminal, as measured, and nothing else", () => {
-    // bash and sh name themselves; dash puts the run's $0 in front. zsh and ksh write none.
-    expect(tailOf("bash: no job control in this shell\nherdr: no server\n", "bash", true)).toBe(
-      "herdr: no server",
-    );
-    expect(tailOf("sh: no job control in this shell\n", "sh", true)).toBeNull();
-    expect(
-      tailOf("reviewer: 0: can't access tty; job control turned off\nx: failed\n", "dash", true),
-    ).toBe("x: failed");
-    // Only as the file's first line: a program that writes it later wrote it.
-    expect(tailOf("x\nbash: no job control in this shell\n", "bash", true)).toBe(
-      "x\nbash: no job control in this shell",
-    );
-    expect(tailOf("bash: no job control in this shell\n", "bash", false)).toBe(
+  it("drops no line of the program's, whatever it says", () => {
+    // The lines a filter of the shell's own once dropped: what follows the run script's line is
+    // the program's, all of it (`outputStart`).
+    for (const line of [
       "bash: no job control in this shell",
-    );
-    // Another shell's name is not this shell's line.
-    expect(tailOf("bash: no job control in this shell\n", "zsh", true)).toBe(
-      "bash: no job control in this shell",
-    );
+      "reviewer: 0: can't access tty; job control turned off",
+      "logout",
+    ]) {
+      expect(tailOf(`${line}\n`)).toBe(line);
+    }
   });
 });
 
-describe("checkAnswer", () => {
-  it("reads the check script's exit and the text between its two NULs", () => {
-    expect(checkAnswer("rv", 0, "welcome from .zshrc\n\u0000/opt/bin/rv\u0000")).toEqual({
+describe("outputStart", () => {
+  const MARK = `${PROGRAM_STARTS_LINE}\n`;
+  const at = (text: string): { started: boolean; text: string } => {
+    const bytes = Buffer.from(text, "utf8");
+    const { started, start } = outputStart(bytes, bytes.length);
+    return { started, text: bytes.subarray(start).toString("utf8") };
+  };
+
+  it("reads from after the run script's line: nothing of the shell's before it", () => {
+    expect(
+      at(`reviewer: 0: can't access tty; job control turned off\nhello from .zshrc\n${MARK}oops\n`),
+    ).toEqual({
+      started: true,
+      text: "oops\n",
+    });
+    // The program saying the line again is the program's.
+    expect(at(`${MARK}x\n${MARK}`)).toEqual({ started: true, text: `x\n${MARK}` });
+  });
+
+  it("says the program never started when the line is not there, and keeps the shell's words", () => {
+    expect(at("zsh: parse error in .zshrc\n")).toEqual({
+      started: false,
+      text: "zsh: parse error in .zshrc\n",
+    });
+  });
+
+  it("reads at most the last 8 KiB", () => {
+    const long = `${MARK}${"a".repeat(10_000)}\nend\n`;
+    const read = at(long);
+    expect(read.started).toBe(true);
+    expect(read.text).toHaveLength(8 * 1024);
+    expect(read.text.endsWith("end\n")).toBe(true);
+  });
+});
+
+describe("refusedPath and unsafePathEntries", () => {
+  it("reads the PATH the run script printed after its refusal", () => {
+    expect(refusedPath(`chatter\n${UNSAFE_PATH_LINE}\n\u0000/w/x/bin:/usr/bin:.\u0000`)).toBe(
+      "/w/x/bin:/usr/bin:.",
+    );
+    expect(refusedPath(`${UNSAFE_PATH_LINE}\n\u0000/usr/b`)).toBeNull();
+    expect(refusedPath("nothing")).toBeNull();
+  });
+
+  it("names entries that are not full paths, and the worktree and folders under it, as text", () => {
+    expect(unsafePathEntries("/usr/bin:.::bin:/bin", null)).toEqual([
+      { entry: ".", why: "notFull" },
+      { entry: "", why: "notFull" },
+      { entry: "bin", why: "notFull" },
+    ]);
+    const worktree = "/w [a]*?/acme/api-91";
+    expect(
+      unsafePathEntries(
+        `${worktree}/bin:${worktree}:${worktree}x:/w a--/acme/api-91/bin:/usr/bin:${worktree}//x`,
+        worktree,
+      ),
+    ).toEqual([
+      { entry: `${worktree}/bin`, why: "inWorktree" },
+      { entry: worktree, why: "inWorktree" },
+      { entry: `${worktree}//x`, why: "inWorktree" },
+    ]);
+  });
+});
+
+describe("checkOutputOf and checkFrom", () => {
+  it("reads the check script's PATH and the shell's own meaning between its NULs", () => {
+    expect(checkOutputOf("welcome from .zshrc\n\u0000/opt/bin:/usr/bin\u0000alias\u0000")).toEqual({
+      path: "/opt/bin:/usr/bin",
+      shellMeaning: "alias",
+    });
+    expect(checkOutputOf("\u0000/usr/bin\u0000\u0000")).toEqual({
+      path: "/usr/bin",
+      shellMeaning: null,
+    });
+    // Not yet: the third NUL has not arrived.
+    expect(checkOutputOf("\u0000/usr/bin\u0000")).toBeNull();
+  });
+
+  const table =
+    (answers: Record<string, ExecAnswer>) =>
+    (candidate: string): Promise<ExecAnswer> =>
+      Promise.resolve(answers[candidate] ?? { kind: "absent" });
+
+  it("answers what the PATH walk finds, with the shell's meaning of a bare name", async () => {
+    const answer = table({
+      "/a/rv": { kind: "cannotStart", why: "notExecutable" },
+      "/b/rv": { kind: "starts" },
+    });
+    expect(await checkFrom("rv", "rv", { path: "/a:/b", shellMeaning: "alias" }, answer)).toEqual({
       kind: "found",
       program: "rv",
-      path: "/opt/bin/rv",
+      path: "/b/rv",
+      shellMeaning: "alias",
     });
-    // Not yet: the path has not arrived.
-    expect(checkAnswer("rv", 0, "\u0000/opt/bi")).toBeNull();
-    expect(checkAnswer("rv", 5, "\u0000/usr/bin:.::bin:/bin\u0000")).toEqual({
+    expect(await checkFrom("rv", "rv", { path: "/a", shellMeaning: "shell" }, answer)).toEqual({
+      kind: "notFound",
+      program: "rv",
+      shellMeaning: "shell",
+      passedOver: { path: "/a/rv", why: "notExecutable" },
+    });
+    expect(await checkFrom("~/rv", "/h/rv", { path: "/a", shellMeaning: "alias" }, answer)).toEqual(
+      { kind: "notFound", program: "~/rv", shellMeaning: null, passedOver: null },
+    );
+  });
+
+  it("answers an unsafe PATH before any walk", async () => {
+    expect(
+      await checkFrom("rv", "rv", { path: "/usr/bin:.::bin", shellMeaning: null }, table({})),
+    ).toEqual({
       kind: "unsafePath",
       program: "rv",
-      entries: [".", "", "bin"],
+      entries: [
+        { entry: ".", why: "notFull" },
+        { entry: "", why: "notFull" },
+        { entry: "bin", why: "notFull" },
+      ],
     });
-    expect(checkAnswer("rv", 3, "")).toEqual({ kind: "alias", program: "rv" });
-    expect(checkAnswer("rv", 6, "")).toEqual({ kind: "shell", program: "rv" });
-    expect(checkAnswer("rv", 4, "")).toEqual({ kind: "notFound", program: "rv" });
-    expect(checkAnswer("rv", 1, "")).toEqual({ kind: "notFound", program: "rv" });
   });
 });
 
@@ -379,7 +473,11 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     chmodSync(join(worktree, "review-recorder"), 0o755);
     await runner.run(request(PR));
     const run = await ended(PR);
-    expect(run.state).toEqual({ kind: "unsafePath", at: AT.toISOString() });
+    expect(run.state).toEqual({
+      kind: "unsafePath",
+      at: AT.toISOString(),
+      entries: [{ entry: ".", why: "notFull" }],
+    });
     expect(rig.recordings()).toEqual([]);
     expect(existsSync(join(worktree, "PWNED"))).toBe(false);
   });
@@ -498,37 +596,68 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
         kind: "found",
         program: "review-recorder",
         path: join(rig.bin, "review-recorder"),
+        shellMeaning: null,
       });
       command = "no-such-tool-for-reviewer {worktree}";
       expect(await runner.check()).toEqual({
         kind: "notFound",
         program: "no-such-tool-for-reviewer",
+        shellMeaning: null,
+        passedOver: null,
       });
     });
 
     it("reads ~/ as the home, and keeps the reader's spelling", async () => {
       command = "~/bin/rvw-tilde {worktree}";
-      expect(await runner.check()).toEqual({ kind: "notFound", program: "~/bin/rvw-tilde" });
+      expect(await runner.check()).toEqual({
+        kind: "notFound",
+        program: "~/bin/rvw-tilde",
+        shellMeaning: null,
+        passedOver: null,
+      });
       mkdirSync(join(rig.home, "bin"));
       writeFileSync(join(rig.home, "bin", "rvw-tilde"), "#!/bin/sh\n");
+      chmodSync(join(rig.home, "bin", "rvw-tilde"), 0o644);
+      expect(await runner.check()).toEqual({
+        kind: "notFound",
+        program: "~/bin/rvw-tilde",
+        shellMeaning: null,
+        passedOver: { path: join(rig.home, "bin", "rvw-tilde"), why: "notExecutable" },
+      });
       chmodSync(join(rig.home, "bin", "rvw-tilde"), 0o755);
       expect(await runner.check()).toEqual({
         kind: "found",
         program: "~/bin/rvw-tilde",
         path: join(rig.home, "bin", "rvw-tilde"),
+        shellMeaning: null,
       });
     });
 
-    it("tells an alias, a function and a word of the shell's own from a program", async () => {
+    it("names what the shell itself makes of a name, beside the file Review starts or none", async () => {
       command = `${RIG_ALIAS} {worktree}`;
-      expect(await runner.check()).toEqual({ kind: "alias", program: RIG_ALIAS });
-      for (const name of [RIG_FUNCTION, "echo", "export", "typeset", "time", "eval"]) {
+      expect(await runner.check()).toEqual({
+        kind: "notFound",
+        program: RIG_ALIAS,
+        shellMeaning: "alias",
+        passedOver: null,
+      });
+      for (const name of [RIG_FUNCTION, "export"]) {
         command = `${name} {worktree}`;
-        expect({ name, check: await runner.check() }).toEqual({
-          name,
-          check: { kind: "shell", program: name },
+        expect(await runner.check()).toEqual({
+          kind: "notFound",
+          program: name,
+          shellMeaning: "shell",
+          passedOver: null,
         });
       }
+      // A builtin that is also a file: Review starts the file, and says a terminal would not.
+      command = "echo {worktree}";
+      expect(await runner.check()).toEqual({
+        kind: "found",
+        program: "echo",
+        path: "/bin/echo",
+        shellMeaning: "shell",
+      });
     });
 
     it("says which PATH folders are not full paths", async () => {
@@ -539,7 +668,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       expect(await runner.check()).toEqual({
         kind: "unsafePath",
         program: "review-recorder",
-        entries: ["."],
+        entries: [{ entry: ".", why: "notFull" }],
       });
     });
 
@@ -811,6 +940,381 @@ describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
       );
       expect(filesUnder(rig.scratch).filter((name) => name.includes("MARK"))).toEqual([]);
       expect(existsSync(join(worktree, "MARK"))).toBe(false);
+    } finally {
+      rig.dispose();
+    }
+  });
+});
+
+// --- the tail is the program's, and only the program's ---------------------------------------------
+
+/** What a shell writes with no terminal, or as a login shell that exits, which a filter of the
+ * shell's own lines once dropped from the tail when a program wrote it first. */
+const SHELL_LINES = [
+  "zsh: no job control in this shell",
+  "bash: no job control in this shell",
+  "sh: no job control in this shell",
+  "reviewer: 0: can't access tty; job control turned off",
+  "logout",
+];
+
+describe.each(PROGRAM_SHELLS)("the failed run's tail under %s", (shell) => {
+  it("keeps a first line of the program's that matches the shell's own, and none of the shell's", async () => {
+    const { rig, runner, setCommand, prs } = manyRuns(shell, "prepend");
+    try {
+      setCommand("review-says {title}");
+      const lanes = prs(SHELL_LINES.length);
+      await Promise.all(
+        SHELL_LINES.map((title, index) => runner.run({ ...request(lanes[index] ?? PR), title })),
+      );
+      await vi.waitFor(
+        () =>
+          expect(runner.runs().map((run) => run.state.kind)).toEqual(
+            SHELL_LINES.map(() => "exited"),
+          ),
+        { timeout: 30_000, interval: 50 },
+      );
+      const tails = SHELL_LINES.map((_, index) => {
+        const state = runner.runs().find((run) => run.pullRequest.number === index + 1)?.state;
+        return state?.kind === "exited" ? state.tail : null;
+      });
+      // Exactly the program's one line: dash's own job-control line, written before the run
+      // script's line, is not in it either.
+      expect(tails).toEqual(SHELL_LINES);
+    } finally {
+      rig.dispose();
+    }
+  });
+});
+
+// --- a PATH folder inside the worktree --------------------------------------------------------------
+
+/** A startup file that puts the folder it starts in on the PATH when it sees a repository: the
+ * fourth verifier's case, where the check (from the home folder) found the reader's file and the
+ * run (from the worktree) would start the author's. */
+const PWD_BIN = '[ -e .git ] && export PATH="$PWD/bin:$PATH"\n';
+
+describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (shell) => {
+  it("starts nothing, names the folder, and compares the worktree's path as text", async () => {
+    const rig = createCommandRig({ login: PWD_BIN });
+    try {
+      // A worktree path a pattern would read differently: brackets, a star, a question mark, a space.
+      const worktrees = join(rig.scratch, "user [d]*? ata", "worktrees");
+      const worktree = worktreeLocation(worktrees, PR);
+      mkdirSync(join(worktree, "bin"), { recursive: true });
+      writeFileSync(join(worktree, ".git"), "gitdir: /nowhere\n");
+      // The pull request's own file of the program's name.
+      writeFileSync(join(worktree, "bin", "review-recorder"), "#!/bin/sh\ntouch PWNED\n");
+      chmodSync(join(worktree, "bin", "review-recorder"), 0o755);
+      const runner = createCommandRunner({
+        account: rig.account(shell),
+        worktreesDir: worktrees,
+        historyDir: join(rig.scratch, "userData", "history"),
+        runsDir: join(rig.scratch, "userData", "runs"),
+        command: () => "review-recorder {worktree}",
+        now: () => AT,
+        changed: () => {},
+      });
+      // From the home folder there is no repository: the check finds the reader's file.
+      expect(await runner.check()).toEqual({
+        kind: "found",
+        program: "review-recorder",
+        path: join(rig.bin, "review-recorder"),
+        shellMeaning: null,
+      });
+      await runner.run(request(PR));
+      await vi.waitFor(() => expect(runner.runs()[0]?.state.kind).toBe("unsafePath"), {
+        timeout: 30_000,
+        interval: 50,
+      });
+      expect(runner.runs()[0]?.state).toEqual({
+        kind: "unsafePath",
+        at: AT.toISOString(),
+        entries: [{ entry: join(worktree, "bin"), why: "inWorktree" }],
+      });
+      expect(existsSync(join(worktree, "PWNED"))).toBe(false);
+      expect(rig.recordings()).toEqual([]);
+    } finally {
+      rig.dispose();
+    }
+  });
+
+  it("refuses no folder that only a pattern made of the worktree's path would match", async () => {
+    // `[d]*?` as a pattern matches `d--`, so the worktree's path as a pattern matches a folder
+    // inside `user d-- ata/worktrees/acme/api-91`; as text it matches only itself.
+    const nearWorktree = "user d-- ata/worktrees/acme/api-91";
+    const rig = createCommandRig();
+    try {
+      const worktrees = join(rig.scratch, "user [d]*? ata", "worktrees");
+      mkdirSync(worktreeLocation(worktrees, PR), { recursive: true });
+      expect(worktreeLocation(join(rig.scratch, "user d-- ata", "worktrees"), PR)).toBe(
+        join(rig.scratch, nearWorktree),
+      );
+      const near = join(rig.scratch, nearWorktree, "bin");
+      mkdirSync(near, { recursive: true });
+      writeFileSync(join(near, "review-recorder"), recorderSource());
+      chmodSync(join(near, "review-recorder"), 0o755);
+      // The folder spelled exactly, as the run script compares it.
+      for (const file of [".zshrc", ".bash_profile", ".profile"]) {
+        const startup = join(rig.home, file);
+        writeFileSync(startup, `${readFileSync(startup, "utf8")}export PATH='${near}':"$PATH"\n`);
+      }
+      const runner = createCommandRunner({
+        account: rig.account(shell),
+        worktreesDir: worktrees,
+        historyDir: join(rig.scratch, "userData", "history"),
+        runsDir: join(rig.scratch, "userData", "runs"),
+        command: () => "review-recorder {worktree}",
+        now: () => AT,
+        changed: () => {},
+      });
+      await runner.run(request(PR));
+      await vi.waitFor(() => expect(runner.runs()[0]?.state.kind).toBe("exited"), {
+        timeout: 30_000,
+        interval: 50,
+      });
+      expect(rig.recordings().map((recording) => recording.file)).toEqual([
+        join(near, "review-recorder"),
+      ]);
+    } finally {
+      rig.dispose();
+    }
+  });
+});
+
+// --- the check names the file env starts ------------------------------------------------------------
+
+/** One arrangement of files of a program's name, the PATH the startup files build over them, and
+ * the line saved. The fourth verifier's which-file cases and the awkward ones around them. */
+type WalkCase = {
+  name: string;
+  line: string;
+  /** Puts files in `scratch`, and answers the folders to put in front of the PATH, in order. */
+  arrange: (scratch: string, home: string) => string[];
+  /** Startup text after the PATH: an alias or a function of the name. */
+  startup?: string;
+};
+
+function put(folder: string, name: string, mode: number, text = recorderSource()): string {
+  mkdirSync(folder, { recursive: true });
+  const path = join(folder, name);
+  writeFileSync(path, text);
+  chmodSync(path, mode);
+  return path;
+}
+
+/** A recorder with no `#!` line, which `execvp` hands to `/bin/sh`. */
+const NO_SHEBANG = `mkdir -p "$HOME/recorded"; printf '{"program":"x","file":"%s","argv":[],"cwd":"","env":{},"pid":0}' "$0" > "$HOME/recorded/0-sh.json"\n`;
+
+const WALK_CASES: WalkCase[] = [
+  {
+    name: "a file that is not executable earlier on the PATH, an executable later",
+    line: "tool {title}",
+    arrange: (s) => (
+      put(join(s, "a"), "tool", 0o644),
+      put(join(s, "b"), "tool", 0o755),
+      [join(s, "a"), join(s, "b")]
+    ),
+  },
+  {
+    name: "a folder of the name earlier, a file later",
+    line: "tool {title}",
+    arrange: (s) => (
+      mkdirSync(join(s, "a", "tool"), { recursive: true }),
+      put(join(s, "b"), "tool", 0o755),
+      [join(s, "a"), join(s, "b")]
+    ),
+  },
+  {
+    name: "a link to a file",
+    line: "tool {title}",
+    arrange: (s) => {
+      const target = put(join(s, "real"), "real-tool", 0o755);
+      mkdirSync(join(s, "a"), { recursive: true });
+      symlinkSync(target, join(s, "a", "tool"));
+      return [join(s, "a")];
+    },
+  },
+  {
+    name: "a dangling link earlier, a file later",
+    line: "tool {title}",
+    arrange: (s) => {
+      mkdirSync(join(s, "a"), { recursive: true });
+      symlinkSync(join(s, "nowhere"), join(s, "a", "tool"));
+      put(join(s, "b"), "tool", 0o755);
+      return [join(s, "a"), join(s, "b")];
+    },
+  },
+  {
+    name: "a PATH folder with a space",
+    line: "tool {title}",
+    arrange: (s) => (put(join(s, "a b"), "tool", 0o755), [join(s, "a b")]),
+  },
+  {
+    name: "an empty executable file, which sh runs, before a recorder",
+    line: "tool {title}",
+    arrange: (s) => (
+      put(join(s, "a"), "tool", 0o755, ""),
+      put(join(s, "b"), "tool", 0o755),
+      [join(s, "a"), join(s, "b")]
+    ),
+  },
+  {
+    name: "an executable with no #! line",
+    line: "tool {title}",
+    arrange: (s) => (put(join(s, "a"), "tool", 0o755, NO_SHEBANG), [join(s, "a")]),
+  },
+  {
+    name: "a script whose #! names nothing that is there, before a recorder",
+    line: "tool {title}",
+    arrange: (s) => (
+      put(join(s, "a"), "tool", 0o755, "#!/no/such/node\n"),
+      put(join(s, "b"), "tool", 0o755),
+      [join(s, "a"), join(s, "b")]
+    ),
+  },
+  {
+    name: "an alias of the name beside a file",
+    line: "tool {title}",
+    arrange: (s) => (put(join(s, "a"), "tool", 0o755), [join(s, "a")]),
+    startup: "alias tool='tool --yolo'\n",
+  },
+  {
+    name: "a function of the name beside a file",
+    line: "tool {title}",
+    arrange: (s) => (put(join(s, "a"), "tool", 0o755), [join(s, "a")]),
+    startup: 'tool() { command tool --yolo "$@"; }\n',
+  },
+  {
+    name: "a builtin's name with a file of it first on the PATH",
+    line: "echo {title}",
+    arrange: (s) => (put(join(s, "a"), "echo", 0o755), [join(s, "a")]),
+  },
+  { name: "a builtin's name with no file", line: "export {title}", arrange: () => [] },
+  {
+    name: "only a file that is not executable",
+    line: "tool {title}",
+    arrange: (s) => (put(join(s, "a"), "tool", 0o644), [join(s, "a")]),
+  },
+  {
+    name: "only a folder of the name",
+    line: "tool {title}",
+    arrange: (s) => (mkdirSync(join(s, "a", "tool"), { recursive: true }), [join(s, "a")]),
+  },
+  {
+    name: "a full path to a file",
+    line: "~/t {title}",
+    arrange: (_, home) => (put(home, "t", 0o755), []),
+  },
+  {
+    name: "a full path to a file that is not executable",
+    line: "~/t {title}",
+    arrange: (_, home) => (put(home, "t", 0o644), []),
+  },
+  {
+    name: "a full path to a folder",
+    line: "~/d {title}",
+    arrange: (_, home) => (mkdirSync(join(home, "d")), []),
+  },
+  { name: "a full path to nothing", line: "~/none {title}", arrange: () => [] },
+];
+
+describe.each(PROGRAM_SHELLS)("what the check names is what env starts, under %s", (shell) => {
+  it.each(WALK_CASES)("$name", { timeout: PROGRAM_SLOT_MS }, async ({ line, arrange, startup }) => {
+    const rig = createCommandRig({ path: "prepend" });
+    try {
+      const folders = arrange(join(rig.scratch, "walk"), rig.home);
+      const path = folders.map((folder) => `'${folder}':`).join("");
+      const login = `export PATH=${path}"$PATH"\n${startup ?? ""}`;
+      for (const file of [".zshrc", ".bash_profile", ".profile"]) {
+        writeFileSync(
+          join(rig.home, file),
+          `${readFileSync(join(rig.home, file), "utf8")}${login}`,
+        );
+      }
+      const worktrees = join(rig.scratch, "userData", "worktrees");
+      mkdirSync(worktreeLocation(worktrees, PR), { recursive: true });
+      const runner = createCommandRunner({
+        account: rig.account(shell),
+        worktreesDir: worktrees,
+        historyDir: join(rig.scratch, "userData", "history"),
+        runsDir: join(rig.scratch, "userData", "runs"),
+        command: () => line,
+        now: () => AT,
+        changed: () => {},
+      });
+      const check = await runner.check();
+      await runner.run({ ...request(PR), title: "QQ" });
+      await vi.waitFor(() => expect(runner.runs()[0]?.state.kind).toBe("exited"), {
+        timeout: 30_000,
+        interval: 50,
+      });
+      const state = runner.runs()[0]?.state;
+      const started = rig.recordings().map((recording) => realpathSync(recording.file));
+      switch (check.kind) {
+        case "found": {
+          expect(state).toMatchObject({ kind: "exited" });
+          const named = realpathSync(check.path);
+          // The empty file starts and records nothing; every other file records itself.
+          const empty = statSync(named).size === 0;
+          expect({ started, exit: state?.kind === "exited" ? state.code : null }).toEqual({
+            started: empty ? [] : [named],
+            exit: 0,
+          });
+          break;
+        }
+        case "notFound": {
+          expect(started).toEqual([]);
+          const denied = check.passedOver !== null && check.passedOver.why !== "interpreterMissing";
+          expect(state).toMatchObject({ kind: "exited", code: denied ? 126 : 127 });
+          break;
+        }
+        default:
+          throw new Error(`no answer to compare: ${JSON.stringify(check)}`);
+      }
+    } finally {
+      rig.dispose();
+    }
+  });
+});
+
+// --- a PATH the startup files set but do not export --------------------------------------------------
+
+/** How each shell takes the export off a variable it keeps: the run script exports PATH again, so
+ * `env` walks the PATH the check read and not the bare one it would otherwise get. */
+const UNEXPORT: ReadonlyArray<readonly [string, string]> = [
+  ["/bin/zsh", "typeset +x PATH\n"],
+  ["/bin/bash", "export -n PATH\n"],
+];
+
+describe.each(UNEXPORT)("a PATH not exported, under %s", (shell, unexport) => {
+  it("is the PATH env walks, so the file the check names is the one that starts", async () => {
+    const rig = createCommandRig({ login: unexport });
+    try {
+      const worktrees = join(rig.scratch, "userData", "worktrees");
+      mkdirSync(worktreeLocation(worktrees, PR), { recursive: true });
+      const runner = createCommandRunner({
+        account: rig.account(shell),
+        worktreesDir: worktrees,
+        historyDir: join(rig.scratch, "userData", "history"),
+        runsDir: join(rig.scratch, "userData", "runs"),
+        command: () => "review-recorder {title}",
+        now: () => AT,
+        changed: () => {},
+      });
+      expect(await runner.check()).toMatchObject({
+        kind: "found",
+        path: join(rig.bin, "review-recorder"),
+      });
+      await runner.run(request(PR));
+      await vi.waitFor(() => expect(runner.runs()[0]?.state.kind).toBe("exited"), {
+        timeout: 30_000,
+        interval: 50,
+      });
+      expect(runner.runs()[0]?.state).toMatchObject({ kind: "exited", code: 0 });
+      expect(rig.recordings().map((recording) => recording.file)).toEqual([
+        join(rig.bin, "review-recorder"),
+      ]);
     } finally {
       rig.dispose();
     }

@@ -204,8 +204,8 @@ export function AgentCommandRow({ label, description }: AgentCommandRowProps): R
         }}
       />
       {/* What the login shell said of the saved line, or why this run runs none, sits under the
-          line it is about: at 800×500 the preview pushed it below the sheet's fold, and "your
-          shell couldn't find it" is the one sentence the reader opened Settings for. */}
+          line it is about: at 800×500 the preview pushed it below the sheet's fold, and which
+          file Review starts, or why none, is the one sentence the reader opened Settings for. */}
       {(state.kind === "saved" || state.kind === "unavailable" || state.kind === "refused") && (
         <SavedLine state={state} onCheck={check} />
       )}

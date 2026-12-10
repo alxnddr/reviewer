@@ -46,14 +46,15 @@ import type { CommandRunner } from "./runner";
 // answers `shell.openExternal`.
 //
 // **A PATH the last check found unsafe stops Review.** The check after Save, and each time Settings
-// opens, asks the login shell what the program's name is and whether its PATH holds a folder that
-// is not a full path (`shell.ts`); while the latest answer says it does, `command:run` answers
-// `unsafePath` before anything starts, so the press copies the prompt and says why. The run script
-// refuses the same PATH on its own, for one that changed since the check.
+// opens, asks the login shell for its PATH (`shell.ts`) and finds the file Review would start
+// (`program-lookup.ts`); while the latest answer says that PATH holds a folder that is not a full
+// path, `command:run` answers `unsafePath` before anything starts, so the press copies the prompt
+// and says why. The run script refuses the same PATH on its own, and one holding a folder inside
+// the pull request's worktree, for a PATH that differs there or changed since the check.
 //
 // **Exposure.** On a run started with a switch that hands the window to another program
 // (`github/exposure.ts`), a door that drives the window could press Review; so `command:propose`,
-// `command:run` and the first-word check are refused, and `command:status` says so (`off`). Remove
+// `command:run` and the check are refused, and `command:status` says so (`off`). Remove
 // and Stop only take away, and stay.
 
 /** What main's dialog says, as the handler hands it to `confirm`. */

@@ -4,6 +4,7 @@ import {
   named,
   namedFirst,
   PULL_REQUEST_SETTINGS_PLACE,
+  unsafeEntriesPhrase,
   type CommandName,
 } from "./agent-command-words";
 
@@ -144,31 +145,50 @@ function runStateLine(run: CommandRun, now: number): RunLine {
     case "didNotStart":
       return line(`Reviewer couldn't start your login shell, ${run.shell}.`, "copyPrompt");
     case "unsafePath":
-      return line(
-        `${namedFirst(name)} didn't start: your PATH held a folder that isn't a full path. Check again in ${PULL_REQUEST_SETTINGS_PLACE} to see which.`,
-        "copyPrompt",
-        { settingsLink: true },
-      );
+      return state.entries.length === 0
+        ? line(
+            `${namedFirst(name)} didn't start: your PATH held a folder that isn't a full path, or one inside the pull request's worktree. Check again in ${PULL_REQUEST_SETTINGS_PLACE} to see which.`,
+            "copyPrompt",
+            { settingsLink: true },
+          )
+        : line(
+            `${namedFirst(name)} didn't start: your PATH held ${unsafeEntriesPhrase(state.entries)}, where it would find the author's files. Take it out of your PATH in your shell's startup files.`,
+            "copyPrompt",
+          );
   }
 }
 
-/** `env`'s codes, the shell's too: 127 is "no such program", 126 "found but not runnable". */
+/** `env`'s codes when it starts nothing: 127 with no file of the name to start, 126 with one it
+ * passed over (a folder, a file that is not executable). A program's own exit may be either, so
+ * the code alone says nothing: `env`'s own last line, which is all the run wrote after the run
+ * script's line (`main/agent-command/shell.ts`), is what tells them apart. */
 const NOT_FOUND = 127;
 const NOT_RUNNABLE = 126;
+const ENV_NOT_FOUND = /^env: .*: No such file or directory$/u;
+const ENV_NOT_RUNNABLE = /^env: .*: Permission denied$/u;
+
+/** Whether the run's last line is `env` saying it started nothing, as `pattern` words it. */
+function envSaid(tail: string | null, pattern: RegExp): boolean {
+  return tail !== null && pattern.test(tail.split("\n").at(-1) ?? "");
+}
 
 function exitedLine(name: CommandName, code: number, tail: string | null): RunLine {
   if (code === 0) {
     return line(`${namedFirst(name)} finished.`, "copyPrompt");
   }
-  if (code === NOT_FOUND) {
+  if (code === NOT_FOUND && envSaid(tail, ENV_NOT_FOUND)) {
     return line(
-      `Reviewer couldn't find a program named ${named(name)}. Check the command in ${PULL_REQUEST_SETTINGS_PLACE}.`,
+      `There was no program named ${named(name)} to start. ${PULL_REQUEST_SETTINGS_PLACE} says what Reviewer finds.`,
       "copyPrompt",
       { settingsLink: true },
     );
   }
-  if (code === NOT_RUNNABLE) {
-    return line(`Reviewer found ${named(name)} but couldn't run it.`, "copyPrompt", { tail });
+  if (code === NOT_RUNNABLE && envSaid(tail, ENV_NOT_RUNNABLE)) {
+    return line(
+      `${namedFirst(name)} didn't start: the file of that name can't be run. ${PULL_REQUEST_SETTINGS_PLACE} says why.`,
+      "copyPrompt",
+      { settingsLink: true },
+    );
   }
   return line(`${namedFirst(name)} stopped with exit code ${code}.`, "copyPrompt", { tail });
 }

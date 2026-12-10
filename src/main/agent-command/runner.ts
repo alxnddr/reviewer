@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import {
+  access,
   chmod,
   lstat,
   mkdir,
@@ -9,11 +10,12 @@ import {
   realpath,
   rename,
   rm,
+  stat,
   writeFile,
   type FileHandle,
 } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import {
   argvOf,
   commandLabel,
@@ -22,13 +24,15 @@ import {
   type CommandValueName,
   type CommandVariable,
 } from "../../shared/agent-command";
-import type {
-  CommandCheck,
-  CommandRun,
-  CommandRunRequest,
-  CommandRunResponse,
-  CommandRunState,
-  CommandStopResponse,
+import {
+  ShellMeaning,
+  type CommandCheck,
+  type CommandRun,
+  type CommandRunRequest,
+  type CommandRunResponse,
+  type CommandRunState,
+  type CommandStopResponse,
+  type UnsafePathEntry,
 } from "../../shared/agent-command-ipc";
 import {
   pullRequestKey,
@@ -40,9 +44,10 @@ import { withoutUnshowable } from "../../shared/unshowable";
 import { KILL_GRACE_MS, killChild, terminateThenKill } from "../process-group";
 import { historyLocation } from "../pull-request/history";
 import { isInside, realPath, worktreeLocation } from "../pull-request/worktrees";
+import { lookUp, type ExecAnswer } from "./program-lookup";
 import {
-  CHECK_EXIT,
   checkScript,
+  PROGRAM_STARTS_LINE,
   runScript,
   startShell,
   UNSAFE_PATH_EXIT,
@@ -91,22 +96,24 @@ import {
 // `process-group.ts`'s quit rule exempts, and it says so. The first-word check is a probe, not a
 // run: `stopChecks` stops every one at once, and `index.ts` calls it at quit.
 //
-// **The last lines.** When a run exits non-zero, the last 8 KiB of `stderr.log`, else of
-// `stdout.log`, are scrubbed of what is not text (`withoutUnshowable`), cut to the last five lines
+// **The last lines.** When a run exits non-zero, what the program wrote to `stderr.log`, else to
+// `stdout.log`, is scrubbed of what is not text (`withoutUnshowable`), cut to the last five lines
 // that hold something and at most 600 characters, and carried on the run as `tail`: the program's
-// own words, which the window shows as written. Two lines are the shell's, not the program's, and
-// are dropped. bash writes `logout` last when a login shell runs `exit`. And with no terminal, bash
-// and sh write `<name>: no job control in this shell`, and dash `reviewer: 0: can't access tty; job
-// control turned off` (`reviewer` is the run's `$0`), as the first line of stderr, before any
-// startup file runs (measured: zsh and ksh write none); that line is dropped only when it is the
-// file's first, which the program, started after it, cannot have written. Anything else, a startup
-// file's complaint included, is shown: the filter knows the shell's two sentences, not the reader's.
-// A run whose script started nothing because of the PATH (`shell.ts`) ends with exit
-// `UNSAFE_PATH_EXIT` and `UNSAFE_PATH_LINE` as stderr's last line, and is reported as that, not as
-// an exit with a tail.
+// own words, which the window shows as written. What the program wrote is what follows the run
+// script's `PROGRAM_STARTS_LINE` in the file (`shell.ts`), found in the file's first
+// `MARKER_SEARCH_BYTES`; so nothing of the shell's is shown (dash's job-control line, a startup
+// file's chatter) and nothing of the program's is dropped, which a filter of the shell's known
+// lines, the shape this replaced, did to a program whose first line matched one. With no such line
+// the program never started, and the file is the shell's own account of why, shown as it is. A
+// run whose script started nothing because of the PATH ends with exit `UNSAFE_PATH_EXIT`,
+// `UNSAFE_PATH_LINE` and its PATH between two NULs before any such line, and is reported as that,
+// with the folders named, not as an exit with a tail.
 
 /** How much of an output file the tail is read from. */
 const TAIL_READ_BYTES = 8 * 1024;
+/** How far into an output file the run script's line is looked for: past what a startup file
+ * writes before it. */
+const MARKER_SEARCH_BYTES = 64 * 1024;
 const TAIL_LINES = 5;
 const TAIL_MAX = 600;
 
@@ -154,26 +161,11 @@ type Watched = {
 type RunFiles = { promptFile: string; stdoutLog: string; stderrLog: string };
 type OpenedOutputs = { stdout: FileHandle; stderr: FileHandle };
 
-/** The first line of stderr each shell writes with no terminal, before anything runs, by the
- * shell's file name; dash puts the run's `$0` in front. */
-function preambleLines(shellName: string): readonly string[] {
-  return [
-    `${shellName}: no job control in this shell`,
-    "reviewer: 0: can't access tty; job control turned off",
-  ];
-}
-
-/** The output tail a window shows: see the header. `fromStart` says the text is the file from its
- * first byte, so a first line that is the shell's preamble can be told apart. */
-export function tailOf(text: string, shellName: string, fromStart: boolean): string | null {
-  const lines = withoutUnshowable(text).split("\n");
-  if (fromStart && preambleLines(shellName).includes(lines[0] ?? "")) {
-    lines.shift();
-  }
-  const kept = lines.filter((line) => line.trim() !== "");
-  if (kept.at(-1) === "logout") {
-    kept.pop();
-  }
+/** The last lines a window shows of some output: see the header. */
+export function tailOf(text: string): string | null {
+  const kept = withoutUnshowable(text)
+    .split("\n")
+    .filter((line) => line.trim() !== "");
   const tail = kept.slice(-TAIL_LINES).join("\n");
   if (tail === "") {
     return null;
@@ -181,43 +173,82 @@ export function tailOf(text: string, shellName: string, fromStart: boolean): str
   return tail.length > TAIL_MAX ? tail.slice(-TAIL_MAX) : tail;
 }
 
-/** The end of a file as text, and whether it is the whole file. */
-type FileEnd = { text: string; fromStart: boolean };
+/** One output file of a run, as far as the tail needs it: whether the run script's line is in it
+ * (the program started), and the end of the file, from after that line when it is. */
+type RunOutput = { started: boolean; text: string };
 
-/** The last `TAIL_READ_BYTES` of a file, or nothing when it cannot be read. */
-async function lastBytes(path: string): Promise<FileEnd> {
+const MARKER = Buffer.from(`${PROGRAM_STARTS_LINE}\n`, "utf8");
+
+/** Where the text a tail reads starts in an output file: after the run script's line when `head`
+ * (the file's first `MARKER_SEARCH_BYTES`, or all of it) holds it, and never more than
+ * `TAIL_READ_BYTES` from the end of a file `size` bytes long. */
+export function outputStart(head: Buffer, size: number): { started: boolean; start: number } {
+  const marker = head.indexOf(MARKER);
+  const after = marker === -1 ? 0 : marker + MARKER.length;
+  return { started: marker !== -1, start: Math.max(after, size - TAIL_READ_BYTES) };
+}
+
+/** A run's output file, or nothing when it cannot be read. */
+async function readRunOutput(path: string): Promise<RunOutput> {
   let handle: FileHandle | null = null;
   try {
     handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
     const { size } = await handle.stat();
-    const length = Math.min(size, TAIL_READ_BYTES);
-    const buffer = Buffer.alloc(length);
-    await handle.read(buffer, 0, length, size - length);
-    return { text: buffer.toString("utf8"), fromStart: length === size };
+    const head = Buffer.alloc(Math.min(size, MARKER_SEARCH_BYTES));
+    await handle.read(head, 0, head.length, 0);
+    const from = outputStart(head, size);
+    const text = Buffer.alloc(size - from.start);
+    await handle.read(text, 0, text.length, from.start);
+    return { started: from.started, text: text.toString("utf8") };
   } catch {
-    return { text: "", fromStart: true };
+    return { started: false, text: "" };
   } finally {
     await handle?.close();
   }
 }
 
-/** How a run's output ends: the tail the window shows, and whether stderr's last line is the run
- * script's PATH refusal. */
-type OutputEnd = { tail: string | null; unsafePath: boolean };
+/** How a run's output ends: the tail the window shows, or the run script's PATH refusal with the
+ * PATH it read. */
+type OutputEnd =
+  | { kind: "tail"; tail: string | null }
+  | { kind: "unsafePath"; path: string | null };
 
-async function readOutputEnd(files: RunFiles, shellName: string): Promise<OutputEnd> {
-  const stderr = await lastBytes(files.stderrLog);
-  const errors = tailOf(stderr.text, shellName, stderr.fromStart);
-  if (errors?.split("\n").at(-1) === UNSAFE_PATH_LINE) {
-    return { tail: null, unsafePath: true };
+/** The PATH the run script printed after `UNSAFE_PATH_LINE`, from stderr that holds no program
+ * output, or null when it is not there. */
+export function refusedPath(stderr: string): string | null {
+  const opening = `${UNSAFE_PATH_LINE}\n\u0000`;
+  const at = stderr.lastIndexOf(opening);
+  if (at === -1) {
+    return null;
   }
-  const stdout = await lastBytes(files.stdoutLog);
-  return { tail: errors ?? tailOf(stdout.text, shellName, stdout.fromStart), unsafePath: false };
+  const start = at + opening.length;
+  const end = stderr.indexOf("\u0000", start);
+  return end === -1 ? null : stderr.slice(start, end);
 }
 
-/** The entries of a PATH that are not full paths, as it spells them (`""` for an empty one). */
-export function unsafePathEntries(path: string): string[] {
-  return path.split(":").filter((entry) => !entry.startsWith("/"));
+async function readOutputEnd(files: RunFiles, code: number): Promise<OutputEnd> {
+  const stderr = await readRunOutput(files.stderrLog);
+  if (code === UNSAFE_PATH_EXIT && !stderr.started && stderr.text.includes(UNSAFE_PATH_LINE)) {
+    return { kind: "unsafePath", path: refusedPath(stderr.text) };
+  }
+  const errors = tailOf(stderr.text);
+  if (errors !== null) {
+    return { kind: "tail", tail: errors };
+  }
+  return { kind: "tail", tail: tailOf((await readRunOutput(files.stdoutLog)).text) };
+}
+
+/** The entries of a PATH that Review will not run under (`UnsafePathEntry`), as it spells them:
+ * not a full path, or, given the worktree, the worktree or a folder under it, compared as text
+ * exactly as the run script compares them. */
+export function unsafePathEntries(path: string, worktree: string | null): UnsafePathEntry[] {
+  return path.split(":").flatMap((entry): UnsafePathEntry[] => {
+    if (!entry.startsWith("/")) {
+      return [{ entry, why: "notFull" }];
+    }
+    const inside = worktree !== null && (entry === worktree || entry.startsWith(`${worktree}/`));
+    return inside ? [{ entry, why: "inWorktree" }] : [];
+  });
 }
 
 /** The name of the signal a shell's exit code `128 + n` reports, or null when it names none. */
@@ -235,7 +266,8 @@ function endedState(
   signal: NodeJS.Signals | null,
   stopRequested: boolean,
   at: string,
-  output: () => Promise<OutputEnd>,
+  output: (code: number) => Promise<OutputEnd>,
+  worktree: string,
 ): Promise<CommandRunState> {
   if (code === null) {
     return Promise.resolve({
@@ -252,11 +284,18 @@ function endedState(
   if (code === 0) {
     return Promise.resolve({ kind: "exited", code, at, tail: null });
   }
-  return output().then((end) =>
-    code === UNSAFE_PATH_EXIT && end.unsafePath
-      ? { kind: "unsafePath", at }
-      : { kind: "exited", code, at, tail: end.tail },
-  );
+  return output(code).then((end): CommandRunState => {
+    switch (end.kind) {
+      case "unsafePath":
+        return {
+          kind: "unsafePath",
+          at,
+          entries: end.path === null ? [] : unsafePathEntries(end.path, worktree),
+        };
+      case "tail":
+        return { kind: "exited", code, at, tail: end.tail };
+    }
+  });
 }
 
 /** Whether `directory` is exactly `levels` levels inside `root`, both resolved. */
@@ -390,49 +429,114 @@ function checkedPath(program: string, home: string): string {
   return program.startsWith("~/") ? join(home, program.slice(2)) : program;
 }
 
-/** The most of the check's output kept: a PATH, or one path, with room for a startup file's
- * chatter before it. */
+/** The most of the check's output kept: a PATH, with room for a startup file's chatter before it. */
 const CHECK_OUTPUT_MAX = 64 * 1024;
 
-/** The text a check script wrote between its two NULs (`shell.ts`), or null when it wrote none. */
-function checkText(stdout: string): string | null {
-  const end = stdout.lastIndexOf("\0");
-  if (end <= 0) {
+/** What the check script printed (`shell.ts`): its PATH, and what the shell itself would run for
+ * the name in a terminal. */
+type CheckOutput = { path: string; shellMeaning: ShellMeaning | null };
+
+/** The check script's last three NULs and what lies between them, or null while they have not all
+ * arrived. A startup file may print before them, never after: the script is the last thing the
+ * shell runs. */
+export function checkOutputOf(stdout: string): CheckOutput | null {
+  const third = stdout.lastIndexOf("\u0000");
+  const second = third <= 0 ? -1 : stdout.lastIndexOf("\u0000", third - 1);
+  const first = second <= 0 ? -1 : stdout.lastIndexOf("\u0000", second - 1);
+  if (first === -1) {
     return null;
   }
-  const start = stdout.lastIndexOf("\0", end - 1);
-  return start === -1 ? null : stdout.slice(start + 1, end);
+  const meaning = ShellMeaning.safeParse(stdout.slice(second + 1, third));
+  return {
+    path: stdout.slice(first + 1, second),
+    shellMeaning: meaning.success ? meaning.data : null,
+  };
 }
 
-/** What the check script's exit and output say about `program` (see `shell.ts`'s header), or null
- * while an answer that carries text has not got it yet. Any other exit is "not found". */
-export function checkAnswer(
+/** What `execve` would answer for a file that is there or not, as `stat` and `access` say. */
+async function fileAnswer(path: string): Promise<ExecAnswer> {
+  let isFile: boolean;
+  try {
+    const info = await stat(path);
+    if (info.isDirectory()) {
+      return { kind: "cannotStart", why: "folder" };
+    }
+    isFile = info.isFile();
+  } catch {
+    return { kind: "absent" };
+  }
+  try {
+    await access(path, fsConstants.X_OK);
+  } catch {
+    return { kind: "cannotStart", why: "notExecutable" };
+  }
+  return isFile ? { kind: "starts" } : { kind: "cannotStart", why: "notExecutable" };
+}
+
+/** How much of a file is read for its `#!` line. */
+const SHEBANG_READ = 512;
+
+/** The interpreter a file's `#!` line names, or null when it names none: then `execve` answers
+ * `ENOEXEC` and `execvp` runs the file with `/bin/sh`, which starts it. */
+async function interpreterOf(path: string): Promise<string | null> {
+  let handle: FileHandle | null = null;
+  try {
+    handle = await open(path, fsConstants.O_RDONLY);
+    const buffer = Buffer.alloc(SHEBANG_READ);
+    const { bytesRead } = await handle.read(buffer, 0, SHEBANG_READ, 0);
+    const head = buffer.subarray(0, bytesRead).toString("latin1");
+    if (!head.startsWith("#!")) {
+      return null;
+    }
+    const line = head.slice(2).split("\n")[0] ?? "";
+    const interpreter = line.replace(/^[ \t]+/u, "").split(/[ \t]/u)[0] ?? "";
+    return interpreter === "" ? null : interpreter;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/** What `execve` would answer for `candidate` (`program-lookup.ts` has the rule): its own file,
+ * then the interpreter its `#!` names, which the kernel starts in its place. A missing interpreter
+ * is `ENOENT` and one that cannot be run `EACCES` (measured with `env`, `evidence/fix-verify4`). */
+async function execAnswer(candidate: string): Promise<ExecAnswer> {
+  const own = await fileAnswer(candidate);
+  const interpreter = own.kind === "starts" ? await interpreterOf(candidate) : null;
+  if (interpreter === null) {
+    return own;
+  }
+  const runs = await fileAnswer(interpreter);
+  switch (runs.kind) {
+    case "starts":
+      return runs;
+    case "absent":
+      return { kind: "cannotStart", why: "interpreterMissing" };
+    case "cannotStart":
+      return { kind: "cannotStart", why: "interpreterUnusable" };
+  }
+}
+
+/** The check's answer from the shell's output: a PATH Review will not run under, else the file
+ * `env` would start for `expanded` on that PATH, with what the shell itself makes of a bare name. */
+export async function checkFrom(
   program: string,
-  code: number | null,
-  stdout: string,
-): CommandCheck | null {
-  switch (code) {
-    case CHECK_EXIT.found: {
-      const path = checkText(stdout);
-      return path === null ? null : { kind: "found", program, path };
-    }
-    case CHECK_EXIT.unsafePath: {
-      const path = checkText(stdout);
-      if (path === null) {
-        return null;
-      }
-      const entries = unsafePathEntries(path);
-      const [first, ...rest] = entries;
-      return first === undefined
-        ? { kind: "notFound", program }
-        : { kind: "unsafePath", program, entries: [first, ...rest] };
-    }
-    case CHECK_EXIT.alias:
-      return { kind: "alias", program };
-    case CHECK_EXIT.shell:
-      return { kind: "shell", program };
-    default:
-      return { kind: "notFound", program };
+  expanded: string,
+  output: CheckOutput,
+  answer: (candidate: string) => Promise<ExecAnswer>,
+): Promise<CommandCheck> {
+  const [first, ...rest] = unsafePathEntries(output.path, null);
+  if (first !== undefined) {
+    return { kind: "unsafePath", program, entries: [first, ...rest] };
+  }
+  const shellMeaning = expanded.includes("/") ? null : output.shellMeaning;
+  const lookup = await lookUp(expanded, output.path, answer);
+  switch (lookup.kind) {
+    case "found":
+      return { kind: "found", program, path: lookup.path, shellMeaning };
+    case "notFound":
+      return { kind: "notFound", program, shellMeaning, passedOver: lookup.passedOver };
   }
 }
 
@@ -475,12 +579,22 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     deps.changed();
   };
 
-  const watch = (watched: Watched, exit: Promise<Exit>, files: RunFiles): void => {
+  const watch = (
+    watched: Watched,
+    exit: Promise<Exit>,
+    files: RunFiles,
+    worktree: string,
+  ): void => {
     void exit.then(({ code, signal }) => {
       watched.cancelGrace?.();
       watched.child = null;
-      void endedState(code, signal, watched.stopRequested, at(), () =>
-        readOutputEnd(files, basename(deps.account.shell)),
+      void endedState(
+        code,
+        signal,
+        watched.stopRequested,
+        at(),
+        (exitCode) => readOutputEnd(files, exitCode),
+        worktree,
       ).then((state) => settle(watched, state));
     });
   };
@@ -555,7 +669,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       watched.child = child;
       // Not waited on by this process: the run outlives the app if it needs to.
       child.unref();
-      watch(watched, exit, files);
+      watch(watched, exit, files, worktree);
     }
     latest.set(pullRequestKey(pr), watched);
     deps.changed();
@@ -586,23 +700,23 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       let exitCode: number | null | undefined;
       const chunks: Buffer[] = [];
       let bytes = 0;
-      const answer = (check: CommandCheck): void => {
+      const answer = (check: CommandCheck | Promise<CommandCheck>): void => {
         if (!answered) {
           answered = true;
           clearTimeout(timer);
           resolve(check);
         }
       };
-      // Answered once the exit is known and, for the two answers that carry text, the text is out:
-      // a daemon a startup file started may hold stdout open long after the shell is done, so
-      // waiting for the pipe to close would turn a found program into no answer.
+      // Answered once the exit is known and the script's text is out: a daemon a startup file
+      // started may hold stdout open long after the shell is done, so waiting for the pipe to close
+      // would turn a found program into no answer.
       const tryAnswer = (closed: boolean): void => {
         if (exitCode === undefined) {
           return;
         }
-        const check = checkAnswer(program, exitCode, Buffer.concat(chunks).toString("utf8"));
-        if (check !== null) {
-          answer(check);
+        const output = checkOutputOf(Buffer.concat(chunks).toString("utf8"));
+        if (output !== null) {
+          answer(checkFrom(program, expanded, output, execAnswer));
         } else if (closed) {
           answer({ kind: "noAnswer" });
         }
