@@ -20,9 +20,11 @@ import type { PullRequest } from "./pull-request";
 // only that each reference is exactly one argument, never split at spaces or globbed. What this
 // cannot hold: a line that itself hands a value to something that evaluates text evaluates it, as
 // it would any variable, and that is the reader's line: `eval {title}`, `sh -c {title}`, and any
-// arithmetic context, which runs a `$(…)` written in a value's `a[$(…)]`. bash's
-// `[[ {title} -eq 1 ]]` is one (measured, bash 3.2); ksh's `printf %d {title}` and
-// `[ {title} -eq 1 ]` are two more (measured, ksh93); `let` and `declare -i` are others.
+// context that reads a value as a number, where bash and ksh evaluate it as arithmetic and run a
+// `$(…)` written in a subscript, `a[$(…)]`. In bash that is `[[ {title} -eq 1 ]]` and `let`; in
+// ksh also `[ {title} -eq 1 ]`, `test` and `printf %d {title}`. Measured with bash 3.2 and ksh93,
+// where zsh and dash ran none of them; a scan cannot see which program will read a value as a
+// number, so the README says it to the reader instead.
 //
 // **The invariant: a reference is emitted only where the scan knows how every one of the reader's
 // shells reads that spot.** The scan follows the line through the contexts in the table further

@@ -175,7 +175,7 @@ A pull request's title, branch names and author are written by other people, and
 
 Reviewer puts a value only where it knows how your shell reads that spot. It doesn't save a line with a placeholder after a `case` inside `$(…)`, after arithmetic such as `$((…))`, after a `${…}` that holds more than a name, after a here-document, or after a few rarer constructs, and it doesn't save one with a placeholder in the same word as a `~`, a leading `=` or braces. Settings names the construct. Put that part of the line in a script, and pass the values to the script as arguments.
 
-The limit is your own line. If it hands a value to something that runs text, such as `eval {title}`, `sh -c {title}` or bash's `[[ {title} -eq 1 ]]`, the shell does what you told it. The same holds for a script that does this with `$REVIEWER_TITLE`.
+The limit is your own line. If it hands a value to something that runs text, such as `eval {title}` or `sh -c {title}`, the shell does what you told it. Reading a value as a number runs text too: bash and ksh evaluate the value as arithmetic, and run a command written inside it, as in `a[$(command)]`. In bash that happens in `[[ {title} -eq 1 ]]`, and in ksh also in `[ {title} -eq 1 ]` and `printf %d {title}`. Don't compare or format a pull request's text as a number. The same holds for a script that does any of this with `$REVIEWER_TITLE`.
 
 The prompt is your template from Settings, filled in by Reviewer. With a command, it reaches your agent without passing through your hands, so you no longer see it before your agent does. It names the pull request's history file, which quotes other people's comments.
 
