@@ -13,7 +13,8 @@ import { chromium } from "playwright";
 // or at the sizes `--sizes` names (800×500 is the smallest window the app allows), as
 // `<state>-<width>x<height>.png`. `@selector` hovers the first match before the shot, for a
 // control that only appears on hover (a comment card's toolbar); `@selector|text` types `text`
-// into it instead, for a state only a typed query reaches (the start screen's search). `--dark`
+// into it instead, for a state only a typed query reaches (the start screen's search); and
+// `@selector!` clicks it, for a state only a press reaches (a menu open). `--dark`
 // shoots under a dark system appearance, which the app's default theme follows, as
 // `<state>-<width>x<height>-dark.png`. A state the harness does not know fails the run rather than
 // saving a screenshot of nothing.
@@ -45,7 +46,7 @@ if (
   viewports.some(({ width, height }) => !(width > 0 && height > 0))
 ) {
   console.error(
-    "usage: node scripts/preview-shots.mjs [--dark] [--sizes WxH,...] <outDir> <state[@selector[|text]]>...",
+    "usage: node scripts/preview-shots.mjs [--dark] [--sizes WxH,...] <outDir> <state[@selector[|text|!]]>...",
   );
   process.exitCode = 2;
 } else {
@@ -61,7 +62,9 @@ async function shoot(outDir, states) {
       const state = at === -1 ? spec : spec.slice(0, at);
       const target = at === -1 ? null : spec.slice(at + 1);
       const bar = target === null ? -1 : target.indexOf("|");
-      const selector = bar === -1 ? target : target.slice(0, bar);
+      const clicks = target?.endsWith("!") ?? false;
+      const plain = clicks ? target.slice(0, -1) : target;
+      const selector = bar === -1 ? plain : target.slice(0, bar);
       const text = bar === -1 ? null : target.slice(bar + 1);
       for (const viewport of viewports) {
         const page = await browser.newPage({
@@ -83,6 +86,14 @@ async function shoot(outDir, states) {
         }
         if (selector !== null && text !== null) {
           await page.locator(selector).first().fill(text);
+        } else if (selector !== null && clicks) {
+          // Clicked, then scrolled to the top of its scroller, so what the click opened below it
+          // is in the frame.
+          await page.locator(selector).first().click();
+          await page
+            .locator(selector)
+            .first()
+            .evaluate((el) => el.scrollIntoView({ block: "start" }));
         } else if (selector !== null) {
           await page.locator(selector).first().hover();
         }

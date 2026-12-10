@@ -33,6 +33,12 @@ import type {
   GitHubQueueItem,
 } from "../../../shared/github-ipc";
 import { useReviewQueueStore, type QueueEntry } from "../stores/review-queue";
+import { useAgentCommandStore } from "../stores/agent-command";
+import type {
+  AgentCommandStatus,
+  CommandRun,
+  CommandRunState,
+} from "../../../shared/agent-command-ipc";
 import { useRecentReviewsStore } from "../stores/recent-reviews";
 import { useGitHubStore } from "../stores/github";
 import {
@@ -1270,6 +1276,120 @@ function loadedQueue(value: GitHubQueue = fixtureQueue()): QueueEntry["queue"] {
   return { phase: "loaded", value, fetchedAt: Date.now() };
 }
 
+/** The reader's command scenes: a line that hands a wrapper the folder, the prompt file and the
+ * title, in zsh. */
+const COMMAND_LINE = "review-in-herdr {worktree} {prompt_file} {title}";
+const COMMAND_SAVED: AgentCommandStatus = {
+  command: COMMAND_LINE,
+  check: { kind: "found", program: "review-in-herdr" },
+  shell: { name: "zsh", family: "zsh" },
+  off: null,
+};
+const COMMAND_NONE: AgentCommandStatus = {
+  ...COMMAND_SAVED,
+  command: null,
+  check: { kind: "notChecked" },
+};
+
+/** The status each Settings command scene starts from, and the draft it types, if any. */
+const COMMAND_SCENES: Readonly<
+  Record<string, { status: AgentCommandStatus; draft: string | null }>
+> = {
+  "settings-command-empty": { status: COMMAND_NONE, draft: null },
+  "settings-command-draft": { status: COMMAND_NONE, draft: COMMAND_LINE },
+  "settings-command-problems": {
+    status: COMMAND_NONE,
+    draft: 'review-in-herdr ${worktree} {worktre} "{title}',
+  },
+  "settings-command-saved-found": { status: COMMAND_SAVED, draft: null },
+  "settings-command-not-found": {
+    status: { ...COMMAND_SAVED, check: { kind: "notFound", program: "review-in-herdr" } },
+    draft: null,
+  },
+  "settings-command-exposed": {
+    status: { ...COMMAND_SAVED, off: { kind: "exposed" } },
+    draft: null,
+  },
+  "settings-command-examples": { status: COMMAND_NONE, draft: null },
+  "settings-command-values": { status: COMMAND_NONE, draft: null },
+};
+
+/** Settings ▸ Pull requests over the start screen with gh signed in and the queue loaded, so the
+ * preview takes its values from the reader's first queued pull request. The draft is typed a
+ * moment after the row mounts, as a reader types it: one in the store at mount is a draft left
+ * from before, which the row says is not saved yet. */
+function seedCommandSettings(scene: { status: AgentCommandStatus; draft: string | null }): void {
+  seedQueueScene(loadedQueue());
+  usePullRequestStore.setState({
+    worktrees: {
+      phase: "loaded",
+      rows: [
+        {
+          path: "/Users/sam/Library/Application Support/Reviewer/worktrees/acme/widget-482",
+          pullRequest: PREVIEW_PR,
+          checkout: "/Users/sam/code/widget",
+          head: commitOf("1"),
+          changes: "none",
+          branch: null,
+          locked: null,
+        },
+      ],
+    },
+  });
+  useAgentCommandStore.setState({ status: scene.status, draft: null });
+  useSettingsStore.getState().openDialog("pullRequests");
+  const { draft } = scene;
+  if (draft !== null) {
+    window.setTimeout(() => useAgentCommandStore.getState().setDraft(draft), 200);
+  }
+}
+
+/** A run of the reader's command for acme/api #91, as main reports it. */
+function commandRun(state: CommandRunState, startedSecondsAgo = 2): CommandRun {
+  return {
+    pullRequest: QUEUE_PRS.moved,
+    program: "review-in-herdr",
+    shell: "/bin/zsh",
+    startedAt: new Date(Date.now() - startedSecondsAgo * 1000).toISOString(),
+    state,
+  };
+}
+
+/** The queue with a command saved, and the re-review of acme/api #91 pressed: the run in `state`
+ * (none drawn for `queue-command-line`). */
+function seedQueueRun(run: CommandRun | null): void {
+  seedQueueScene(loadedQueue());
+  useAgentCommandStore.setState({
+    status: COMMAND_SAVED,
+    runs: run === null ? {} : { [refetchKey(run.pullRequest)]: run },
+  });
+  if (run !== null) {
+    useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, refetchKey(QUEUE_PRS.moved), {
+      kind: "prompt",
+      prompt: "…",
+      onClipboard: false,
+      historyNotice: null,
+      command: { kind: "started" },
+    });
+  }
+}
+
+const RUN_ENDED = new Date().toISOString();
+
+const QUEUE_RUN_SCENES: Readonly<Record<string, CommandRun | null>> = {
+  "queue-command-line": null,
+  "queue-run-running": commandRun({ kind: "running" }),
+  "queue-run-still-running": commandRun({ kind: "running" }, 34),
+  "queue-run-finished": commandRun({ kind: "exited", code: 0, at: RUN_ENDED, tail: null }),
+  "queue-run-failed": commandRun({
+    kind: "exited",
+    code: 3,
+    at: RUN_ENDED,
+    tail: 'herdr: no server is listening on /tmp/herdr-501/socket\nStart one with "herdr serve", then try again.',
+  }),
+  "queue-run-not-found": commandRun({ kind: "exited", code: 127, at: RUN_ENDED, tail: null }),
+};
+
 /** Dev-only: `?state=<name>` seeds the store with a fixture so every diff-area state
  * is reachable by URL for the visual gates (shoot/checks run in a plain browser,
  * where no bridge and no repository exist). Dead code in production builds — the
@@ -2362,6 +2482,50 @@ export function applyPreviewState(): void {
       });
       break;
     }
+    case "settings-command-empty":
+    case "settings-command-draft":
+    case "settings-command-problems":
+    case "settings-command-saved-found":
+    case "settings-command-not-found":
+    case "settings-command-exposed":
+    case "settings-command-examples":
+    case "settings-command-values": {
+      // "Start your agent with a command" in each of its states; the shots filter Settings to it
+      // (`@input[type=search]|herdr`), or open its Examples menu or All values.
+      const scene = COMMAND_SCENES[state];
+      if (scene !== undefined) {
+        seedCommandSettings(scene);
+      }
+      break;
+    }
+    case "queue-command-line":
+    case "queue-run-running":
+    case "queue-run-still-running":
+    case "queue-run-finished":
+    case "queue-run-failed":
+    case "queue-run-not-found":
+      // The queue with a command saved: the line under the heading, the glyphs, and a re-review
+      // pressed on acme/api #91 in each state of its run.
+      seedQueueRun(QUEUE_RUN_SCENES[state] ?? null);
+      break;
+    case "overview-re-review-command":
+      // The moved callout after a fetch, with a command saved: Re-review runs it.
+      seedPullRequestMovedOverview("overview-pr-moved-fetched");
+      useAgentCommandStore.setState({ status: COMMAND_SAVED });
+      break;
+    case "dialog-command-result":
+      // Review Pull Request… after its fetch ran the command: the result, and the run under it.
+      seedPullRequestDialog("prepared");
+      useAgentCommandStore.setState({
+        status: COMMAND_SAVED,
+        runs: {
+          [refetchKey(PREVIEW_PR)]: {
+            ...commandRun({ kind: "running" }),
+            pullRequest: PREVIEW_PR,
+          },
+        },
+      });
+      break;
     default:
       if (!seedPostingScene(state)) {
         console.error(`Unknown preview state: ${state}`);
