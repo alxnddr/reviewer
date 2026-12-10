@@ -367,7 +367,9 @@ function Preview({
     <div className="flex flex-col gap-1.5 rounded-md bg-foreground/[0.04] px-3 py-2">
       <p className="text-xs text-text-muted">{heading}</p>
       <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 font-mono text-[13px] leading-6 text-foreground [font-variant-ligatures:none]">
-        <span className="font-semibold break-all">{reading.program}</span>
+        <span data-command-program className="font-semibold break-all">
+          {reading.program}
+        </span>
         {reading.line.arguments.map((word, index) => (
           // The arguments are the draft's, left to right, redrawn whole on each keystroke: an
           // argument's place is all that names it.
@@ -388,7 +390,11 @@ function Preview({
  * argument is an empty box, still one argument. */
 function ArgumentBox({ pieces }: { pieces: readonly PreviewPiece[] }): ReactElement {
   return (
-    <span className="inline-flex min-h-6 max-w-full min-w-4 flex-wrap items-center gap-y-0.5 rounded border border-border bg-background px-1 leading-5 whitespace-pre-wrap">
+    // `data-command-argument` is the driver's handle on a box (`scripts/app-drive-command.mjs`).
+    <span
+      data-command-argument
+      className="inline-flex min-h-6 max-w-full min-w-4 flex-wrap items-center gap-y-0.5 rounded border border-border bg-background px-1 leading-5 whitespace-pre-wrap"
+    >
       {pieces.map((piece, index) =>
         piece.kind === "text" ? (
           <span key={index} className="break-all">
