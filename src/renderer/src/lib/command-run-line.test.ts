@@ -17,7 +17,6 @@ function run(state: CommandRunState): CommandRun {
   return {
     pullRequest: PR,
     program: "review-in-herdr",
-    startedAs: "review-in-herdr",
     shell: "/bin/zsh",
     startedAt: STARTED,
     state,
@@ -79,13 +78,13 @@ describe("runLine, for a run", () => {
     ).toEqual(said("review-in-herdr finished."));
   });
 
-  it("sends the reader to Settings when env could not find the program (127)", () => {
+  it("sends the reader to Settings when env found no program of the name (127)", () => {
     expect(
       runLine({
         run: run({
-          kind: "exited",
+          kind: "envStartedNothing",
           code: 127,
-          tail: "env: review-in-herdr: No such file or directory",
+          reason: "No such file or directory",
           ...ENDED,
         }),
         press: null,
@@ -101,29 +100,26 @@ describe("runLine, for a run", () => {
     );
   });
 
-  it("says env found a file of the name it could not run (126)", () => {
-    expect(
-      runLine({
-        run: run({
-          kind: "exited",
-          code: 126,
-          tail: "env: review-in-herdr: Permission denied",
-          ...ENDED,
+  it("gives env's own reason when it could not start the file for any other (126)", () => {
+    for (const reason of ["Permission denied", "Not a directory", "Bad CPU type in executable"]) {
+      expect(
+        runLine({
+          run: run({ kind: "envStartedNothing", code: 126, reason, ...ENDED }),
+          press: null,
+          onClipboard: false,
+          name: HERDR,
+          now: AT,
         }),
-        press: null,
-        onClipboard: false,
-        name: HERDR,
-        now: AT,
-      }),
-    ).toEqual(
-      said(
-        "review-in-herdr didn't start: the file of that name can't be run. Settings ▸ Pull requests says why.",
-        { settingsLink: true },
-      ),
-    );
+      ).toEqual(
+        said(
+          `review-in-herdr didn't start. The system said "${reason}". Settings ▸ Pull requests says what Reviewer finds.`,
+          { settingsLink: true },
+        ),
+      );
+    }
   });
 
-  it("reads 127 and 126 from the program itself as its own exit, with its last lines", () => {
+  it("reads every exit main reports as exited as the program's own, with its last lines", () => {
     // A script whose own command was not found exits 127 too; that is not env's word.
     for (const code of [127, 126]) {
       const tail = "review-in-herdr: line 4: herdr: command not found";
@@ -139,11 +135,13 @@ describe("runLine, for a run", () => {
     }
   });
 
-  it("reads env's words about another name as the program's own: a script whose interpreter is missing", () => {
-    // `#!/usr/bin/env python` with no python: the script started, and its own env answered.
+  it("reads env's words in a tail as the program's own, even env's line about the program itself", () => {
+    // `#!/usr/bin/env python` with no python: the script started, and its own env answered. Main
+    // alone decides that env started nothing, from its whole line (`envStartedNothing`).
     for (const [code, tail] of [
       [127, "env: python: No such file or directory"],
       [126, "env: node: Permission denied"],
+      [127, "env: review-in-herdr: No such file or directory"],
     ] as const) {
       expect(
         runLine({
@@ -155,32 +153,6 @@ describe("runLine, for a run", () => {
         }),
       ).toEqual(said(`review-in-herdr stopped with exit code ${code}.`, { tail }));
     }
-  });
-
-  it("knows env's words about a program written from the home folder, which env names by its full path", () => {
-    expect(
-      runLine({
-        run: {
-          ...run({
-            kind: "exited",
-            code: 127,
-            tail: "env: /Users/me/bin/review: No such file or directory",
-            ...ENDED,
-          }),
-          program: "~/bin/review",
-          startedAs: "/Users/me/bin/review",
-        },
-        press: null,
-        onClipboard: false,
-        name: { program: "~/bin/review" },
-        now: AT,
-      }),
-    ).toEqual(
-      said(
-        "There was no program named ~/bin/review to start. Settings ▸ Pull requests says what Reviewer finds.",
-        { settingsLink: true },
-      ),
-    );
   });
 
   it("gives any other exit code with the program's last lines", () => {

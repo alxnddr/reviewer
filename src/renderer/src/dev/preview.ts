@@ -1497,7 +1497,6 @@ function commandRun(state: CommandRunState, startedSecondsAgo = 2): CommandRun {
   return {
     pullRequest: QUEUE_PRS.moved,
     program: "review-in-herdr",
-    startedAs: "review-in-herdr",
     shell: "/bin/zsh",
     startedAt: new Date(Date.now() - startedSecondsAgo * 1000).toISOString(),
     state,
@@ -1537,10 +1536,10 @@ const QUEUE_RUN_SCENES: Readonly<Record<string, CommandRun | null>> = {
     tail: 'herdr: no server is listening on /tmp/herdr-501/socket\nStart one with "herdr serve", then try again.',
   }),
   "queue-run-not-found": commandRun({
-    kind: "exited",
+    kind: "envStartedNothing",
     code: 127,
+    reason: "No such file or directory",
     at: RUN_ENDED,
-    tail: "env: review-in-herdr: No such file or directory",
   }),
   "queue-run-unsafe-path": commandRun({
     kind: "unsafePath",

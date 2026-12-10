@@ -1,5 +1,4 @@
-import type { CommandRun } from "../../../shared/agent-command-ipc";
-import { withoutUnshowable } from "../../../shared/unshowable";
+import type { CommandRun, CommandRunState } from "../../../shared/agent-command-ipc";
 import type { PressCommand, RunRefusal } from "../stores/agent-command";
 import {
   named,
@@ -139,6 +138,8 @@ function runStateLine(run: CommandRun, now: number): RunLine {
       return line(`Stopping ${named(name)}…`, null);
     case "exited":
       return exitedLine(run, state.code, state.tail);
+    case "envStartedNothing":
+      return envLine(name, state);
     case "signalled":
       return state.byReader
         ? line(`Stopped ${named(name)}.`, "copyPrompt")
@@ -159,41 +160,32 @@ function runStateLine(run: CommandRun, now: number): RunLine {
   }
 }
 
-/** `env`'s codes when it starts nothing: 127 with no file of the name to start, 126 with one it
- * passed over (a folder, a file that is not executable). A program's own exit may be either, and
- * a script's own `env` writes the same words about another name: a `#!/usr/bin/env python` script
- * with no `python` exits 127 with `env: python: No such file or directory`, after Settings had
- * named the script. So a line reads as `env` starting nothing only when it names the program word
- * the run handed `env` (`CommandRun.startedAs`), exactly; any other is the program's own, shown
- * with its exit code and its lines. */
-const NOT_FOUND = 127;
-const NOT_RUNNABLE = 126;
+/** A run whose program `env` could not start, as main read it from `env`'s own line
+ * (`envStartedNothing`): 127 is no file of that name; any other reason is `env`'s, said as it is.
+ * Every exit code this file reads anywhere else is the program's own. */
+type EnvStartedNothing = Extract<CommandRunState, { kind: "envStartedNothing" }>;
 
-/** Whether the run's last line is `env` saying it could not start `startedAs`, for `reason`. The
- * tail was scrubbed by main (`withoutUnshowable`), so the word is too before the two are compared. */
-function envSaid(tail: string | null, startedAs: string, reason: string): boolean {
-  const last = tail?.split("\n").at(-1);
-  return last === `env: ${withoutUnshowable(startedAs)}: ${reason}`;
+function envLine(name: CommandName, state: EnvStartedNothing): RunLine {
+  switch (state.code) {
+    case 127:
+      return line(
+        `There was no program named ${named(name)} to start. ${PULL_REQUEST_SETTINGS_PLACE} says what Reviewer finds.`,
+        "copyPrompt",
+        { settingsLink: true },
+      );
+    case 126:
+      return line(
+        `${namedFirst(name)} didn't start. The system said "${state.reason}". ${PULL_REQUEST_SETTINGS_PLACE} says what Reviewer finds.`,
+        "copyPrompt",
+        { settingsLink: true },
+      );
+  }
 }
 
 function exitedLine(run: CommandRun, code: number, tail: string | null): RunLine {
   const name: CommandName = { program: run.program };
   if (code === 0) {
     return line(`${namedFirst(name)} finished.`, "copyPrompt");
-  }
-  if (code === NOT_FOUND && envSaid(tail, run.startedAs, "No such file or directory")) {
-    return line(
-      `There was no program named ${named(name)} to start. ${PULL_REQUEST_SETTINGS_PLACE} says what Reviewer finds.`,
-      "copyPrompt",
-      { settingsLink: true },
-    );
-  }
-  if (code === NOT_RUNNABLE && envSaid(tail, run.startedAs, "Permission denied")) {
-    return line(
-      `${namedFirst(name)} didn't start: the file of that name can't be run. ${PULL_REQUEST_SETTINGS_PLACE} says why.`,
-      "copyPrompt",
-      { settingsLink: true },
-    );
   }
   return line(`${namedFirst(name)} stopped with exit code ${code}.`, "copyPrompt", { tail });
 }

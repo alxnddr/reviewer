@@ -36,7 +36,6 @@ const STATUS: AgentCommandStatus = {
 const RUN: CommandRun = {
   pullRequest: PR,
   program: "review-in-herdr",
-  startedAs: "review-in-herdr",
   shell: "/bin/zsh",
   startedAt: AT,
   state: { kind: "exited", code: 3, at: AT, tail: "herdr: no server" },

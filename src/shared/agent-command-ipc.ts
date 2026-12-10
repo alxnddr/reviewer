@@ -230,8 +230,19 @@ export type CommandRunRefusal = z.infer<typeof CommandRunRefusal>;
 
 const Instant = z.iso.datetime({ offset: true });
 
-/** Where a run is. `exited` carries the exit code and, for a non-zero one, the last lines the
- * program wrote (`tail`, scrubbed and capped by main), or null when it wrote none. `signalled`
+/** The most of `env`'s reason a run carries: its error strings are a few words long. */
+export const ENV_REASON_MAX = 200;
+
+/** `env`'s exit when it starts nothing: 127 when there is no file of the name, 126 for any other
+ * reason (macOS's `env` exits so on a failed `execvp`). */
+export const EnvExit = z.union([z.literal(126), z.literal(127)]);
+export type EnvExit = z.infer<typeof EnvExit>;
+
+/** Where a run is. `exited` carries the program's exit code and, for a non-zero one, the last
+ * lines the program wrote (`tail`, scrubbed and capped by main), or null when it wrote none.
+ * `envStartedNothing`: the program never ran, because `env` could not start it, with `env`'s code
+ * and its own reason (scrubbed and capped by main); main decides it from `env`'s whole last line,
+ * never the window from the tail, which is cut to a length a long program path fills. `signalled`
  * says whether the signal was the reader's Stop. `didNotStart`: the login shell could not be
  * spawned at all. `unsafePath`: the login shell started and the run script started nothing,
  * because the PATH it had in the worktree held a folder that is not a full path or one inside the
@@ -246,6 +257,12 @@ export const CommandRunState = z.discriminatedUnion("kind", [
     tail: z.string().nullable(),
   }),
   z.object({
+    kind: z.literal("envStartedNothing"),
+    code: EnvExit,
+    reason: z.string().min(1).max(ENV_REASON_MAX),
+    at: Instant,
+  }),
+  z.object({
     kind: z.literal("signalled"),
     signal: z.string(),
     byReader: z.boolean(),
@@ -257,14 +274,11 @@ export const CommandRunState = z.discriminatedUnion("kind", [
 export type CommandRunState = z.infer<typeof CommandRunState>;
 
 /** One run: the latest for its pull request this launch. `program` is the line's program as
- * `readCommand` reads it, for the sentences; `startedAs` the program word as the run handed it to
- * `env` (`programOf`: `~` is the home's path), which `env` names when it starts nothing, so the
- * window can tell `env`'s own refusal from a program's last line that looks like one; `shell` the
- * login shell's path, for "couldn't start". */
+ * `readCommand` reads it, for the sentences; `shell` the login shell's path, for "couldn't
+ * start". */
 export const CommandRun = z.object({
   pullRequest: PullRequest,
   program: z.string(),
-  startedAs: z.string(),
   shell: z.string(),
   startedAt: Instant,
   state: CommandRunState,

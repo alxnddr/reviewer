@@ -14,11 +14,12 @@ import { spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMMAND_VALUES, readCommand, variableOf } from "../../shared/agent-command";
-import type {
-  CommandCheck,
-  CommandRun,
-  CommandRunRequest,
-  CommandRunState,
+import {
+  ENV_REASON_MAX,
+  type CommandCheck,
+  type CommandRun,
+  type CommandRunRequest,
+  type CommandRunState,
 } from "../../shared/agent-command-ipc";
 import type { PullRequest } from "../../shared/pull-request";
 import { historyLocation } from "../pull-request/history";
@@ -38,6 +39,7 @@ import {
   checkFrom,
   checkOutputOf,
   createCommandRunner,
+  envRefusal,
   outputStart,
   refusedPath,
   tailOf,
@@ -123,6 +125,45 @@ describe("tailOf", () => {
     ]) {
       expect(tailOf(`${line}\n`)).toBe(line);
     }
+  });
+});
+
+describe("envRefusal", () => {
+  const HOME_PATH = "/Users/reader";
+
+  it("reads env's line whole when the program is longer than the tail keeps (the sixth verifier's M17)", () => {
+    const program = `${HOME_PATH}/${Array.from({ length: 12 }, () => "d".repeat(50)).join("/")}/t`;
+    const stderr = `env: ${program}: No such file or directory\n`;
+    expect(program.length).toBeGreaterThan(600);
+    // The tail the window shows has lost `env: `, which is why the window does not decide this.
+    expect(tailOf(stderr)?.startsWith("env: ")).toBe(false);
+    expect(envRefusal(stderr, program)).toBe("No such file or directory");
+  });
+
+  it("keeps env's reason, whatever it is (the sixth verifier's F2)", () => {
+    const program = `${HOME_PATH}/t/.`;
+    expect(envRefusal(`env: ${program}: Not a directory\n`, program)).toBe("Not a directory");
+    expect(envRefusal(`env: tool: Bad CPU type in executable\n`, "tool")).toBe(
+      "Bad CPU type in executable",
+    );
+  });
+
+  it("answers null for env's words about any other name, the typed spelling among them", () => {
+    expect(envRefusal("env: python: No such file or directory\n", `${HOME_PATH}/t`)).toBeNull();
+    expect(envRefusal("env: ~/t: No such file or directory\n", `${HOME_PATH}/t`)).toBeNull();
+    expect(envRefusal(`env: ${HOME_PATH}/t: \n`, `${HOME_PATH}/t`)).toBeNull();
+  });
+
+  it("reads only the last line, so a line after env's is the program's", () => {
+    expect(envRefusal("env: tool: No such file or directory\nmore\n", "tool")).toBeNull();
+    expect(envRefusal("started\nenv: tool: No such file or directory\n", "tool")).toBe(
+      "No such file or directory",
+    );
+  });
+
+  it("scrubs the reason and caps it", () => {
+    expect(envRefusal("env: tool: No \u001B[31msuch\u202E\n", "tool")).toBe("No [31msuch");
+    expect(envRefusal(`env: tool: ${"x".repeat(500)}`, "tool")).toBe("x".repeat(ENV_REASON_MAX));
   });
 });
 
@@ -359,7 +400,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       run: {
         pullRequest: PR,
         program: "review-recorder",
-        startedAs: "review-recorder",
         shell,
         startedAt: AT.toISOString(),
         state: { kind: "running" },
@@ -436,16 +476,16 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     });
   });
 
-  it("reports 127 for a program env cannot find, with env's words and none of the shell's", async () => {
+  it("reports that env started nothing for a program it cannot find, with env's reason", async () => {
     worktreeFor(PR);
     command = "no-such-tool-for-reviewer {worktree} {prompt_file}";
     await runner.run(request(PR));
     const run = await ended(PR);
     expect(run.state).toEqual({
-      kind: "exited",
+      kind: "envStartedNothing",
       code: 127,
+      reason: "No such file or directory",
       at: AT.toISOString(),
-      tail: "env: no-such-tool-for-reviewer: No such file or directory",
     });
   });
 
@@ -456,10 +496,10 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       await runner.run(request(PR));
       const run = await ended(PR);
       expect(run.state).toEqual({
-        kind: "exited",
+        kind: "envStartedNothing",
         code: 127,
+        reason: "No such file or directory",
         at: AT.toISOString(),
-        tail: `env: ${name}: No such file or directory`,
       });
     }
     expect(rig.recordings()).toEqual([]);
@@ -584,7 +624,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       run: {
         pullRequest: PR,
         program: "review-recorder",
-        startedAs: "review-recorder",
         shell: missing,
         startedAt: AT.toISOString(),
         state: { kind: "didNotStart" },
@@ -900,7 +939,11 @@ describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
               );
               // A run that did not start never ends; say so now, with every state.
               expect(states.filter((state) => state.endsWith(": didNotStart"))).toEqual([]);
-              expect(states.filter((state) => !state.endsWith(": exited"))).toEqual([]);
+              expect(
+                states.filter(
+                  (state) => !state.endsWith(": exited") && !state.endsWith(": envStartedNothing"),
+                ),
+              ).toEqual([]);
             },
             { timeout: PROGRAM_SLOT_MS / 2, interval: 50 },
           );
@@ -910,14 +953,9 @@ describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
           }
         }
         // 127: no file of the name on the PATH; 126: a name such as `.` that is a folder there.
-        // The last line is env's: what came before is the startup files'.
+        // Either way env's own line named the word (`envRefusal`).
         const startedByTheShell = outcomes.filter(
-          ({ word, state }) =>
-            state?.kind !== "exited" ||
-            !(
-              (state.code === 127 || state.code === 126) &&
-              state.tail?.split("\n").at(-1)?.startsWith(`env: ${word}: `) === true
-            ),
+          ({ state }) => state?.kind !== "envStartedNothing",
         );
         expect(startedByTheShell).toEqual([]);
         expect(rig.recordings()).toEqual([]);
@@ -1413,10 +1451,10 @@ describe.each(PROGRAM_SHELLS)("what the check names is what env starts, under %s
       });
       const check = await runner.check();
       await runner.run({ ...request(PR), title: "QQ" });
-      await vi.waitFor(() => expect(runner.runs()[0]?.state.kind).toBe("exited"), {
-        timeout: 30_000,
-        interval: 50,
-      });
+      await vi.waitFor(
+        () => expect(["exited", "envStartedNothing"]).toContain(runner.runs()[0]?.state.kind),
+        { timeout: 30_000, interval: 50 },
+      );
       const state = runner.runs()[0]?.state;
       // The kernel's own reading of each path (`realpath(3)`), which follows a link before a `..`;
       // the JavaScript `realpathSync` resolves the text first.
@@ -1436,7 +1474,10 @@ describe.each(PROGRAM_SHELLS)("what the check names is what env starts, under %s
         case "notFound": {
           expect(started).toEqual([]);
           const denied = check.passedOver !== null && check.passedOver.why !== "interpreterMissing";
-          expect(state).toMatchObject({ kind: "exited", code: walk.exit ?? (denied ? 126 : 127) });
+          expect(state).toMatchObject({
+            kind: "envStartedNothing",
+            code: walk.exit ?? (denied ? 126 : 127),
+          });
           break;
         }
         default:
@@ -1445,6 +1486,74 @@ describe.each(PROGRAM_SHELLS)("what the check names is what env starts, under %s
     } finally {
       rig.dispose();
     }
+  });
+});
+
+// --- env starting nothing, read from its whole line ----------------------------------------------
+
+/** One run of `line` under `shell`, after `arrange` puts files in the rig's home; its end state. */
+async function envRun(
+  shell: string,
+  line: string,
+  arrange: (home: string) => void,
+): Promise<{ state: CommandRunState | undefined; recorded: number }> {
+  const { rig, runner, setCommand, prs } = manyRuns(shell, "prepend");
+  try {
+    arrange(rig.home);
+    const [pr] = prs(1);
+    setCommand(line);
+    await runner.run({ ...request(pr ?? PR), title: "QQ" });
+    await vi.waitFor(
+      () => expect(["running", "stopping"]).not.toContain(runner.runs()[0]?.state.kind),
+      { timeout: 30_000, interval: 50 },
+    );
+    return { state: runner.runs()[0]?.state, recorded: rig.recordings().length };
+  } finally {
+    rig.dispose();
+  }
+}
+
+describe("a run env starts nothing for", () => {
+  it("a program path of 700 characters that is not there, under zsh", async () => {
+    const path = `~/${Array.from({ length: 14 }, () => "d".repeat(49)).join("/")}/t`;
+    expect(path.length).toBeGreaterThanOrEqual(700);
+    expect(await envRun("/bin/zsh", `${path} {title}`, () => {})).toEqual({
+      state: {
+        kind: "envStartedNothing",
+        code: 127,
+        reason: "No such file or directory",
+        at: AT.toISOString(),
+      },
+      recorded: 0,
+    });
+  });
+
+  it("~/t/. where t is a file, under bash", async () => {
+    expect(
+      await envRun("/bin/bash", "~/t/. {title}", (home) => put(home, "t", 0o755, SH_RECORDER)),
+    ).toEqual({
+      state: {
+        kind: "envStartedNothing",
+        code: 126,
+        reason: "Not a directory",
+        at: AT.toISOString(),
+      },
+      recorded: 0,
+    });
+  });
+
+  // env names the path it was handed, the home put in, so the run compares env's line with that
+  // and not with the spelling the reader typed.
+  it("a ~/ program that is not there, under sh", async () => {
+    expect(await envRun("/bin/sh", "~/none-for-reviewer {title}", () => {})).toEqual({
+      state: {
+        kind: "envStartedNothing",
+        code: 127,
+        reason: "No such file or directory",
+        at: AT.toISOString(),
+      },
+      recorded: 0,
+    });
   });
 });
 

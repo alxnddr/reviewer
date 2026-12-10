@@ -26,6 +26,7 @@ import {
   type CommandVariable,
 } from "../../shared/agent-command";
 import {
+  ENV_REASON_MAX,
   ShellMeaning,
   type CommandCheck,
   type CommandRun,
@@ -33,6 +34,7 @@ import {
   type CommandRunResponse,
   type CommandRunState,
   type CommandStopResponse,
+  type EnvExit,
   type UnsafePathEntry,
 } from "../../shared/agent-command-ipc";
 import {
@@ -112,6 +114,17 @@ import {
 // run whose script started nothing because of the PATH ends with exit `UNSAFE_PATH_EXIT`,
 // `UNSAFE_PATH_LINE` and its PATH between two NULs before any such line, and is reported as that,
 // with the folders named, not as an exit with a tail.
+//
+// **`env` starting nothing is told apart here, not in the window.** When `env` cannot start the
+// program it writes one line, `env: <program>: <reason>`, naming the word it was handed, and exits
+// 127 (no file of that name) or 126 (any other reason: a folder, a file that is not executable,
+// `Not a directory`, `File name too long`, a binary for another CPU). The run reads the last line
+// of stderr whole and compares it with the run's own first argument, `argvOf`'s, exactly
+// (`envRefusal`), and reports `envStartedNothing` with `env`'s reason. The window once decided it
+// from the tail, which is cut to `TAIL_MAX` characters, so a program path of a few hundred
+// characters lost `env: ` and read as the program's own exit, and only two reasons were known. A
+// program of the reader's that prints that exact line about itself as its last and exits 126 or
+// 127 reads as not started: that is the reader's own program's doing.
 
 /** How much of an output file the tail is read from. */
 const TAIL_READ_BYTES = 8 * 1024;
@@ -211,11 +224,31 @@ async function readRunOutput(path: string): Promise<RunOutput> {
   }
 }
 
-/** How a run's output ends: the tail the window shows, or the run script's PATH refusal with the
- * PATH it read. */
+/** How a run's output ends: the tail the window shows, the run script's PATH refusal with the
+ * PATH it read, or `env` saying it started nothing, with its code and reason. */
 type OutputEnd =
   | { kind: "tail"; tail: string | null }
-  | { kind: "unsafePath"; path: string | null };
+  | { kind: "unsafePath"; path: string | null }
+  | { kind: "envStartedNothing"; code: EnvExit; reason: string };
+
+/** `env`'s codes when it starts nothing (`EnvExit`). */
+const ENV_NOT_FOUND = 127;
+const ENV_CANNOT_START = 126;
+
+/** `env`'s reason for starting nothing, when the last line of `stderr` is exactly
+ * `env: <program>: <reason>`, `program` being the word the run handed `env`; else null. Read whole,
+ * so a long `program` is compared in full (see the header). The reason is someone's text on the
+ * reader's screen, so it is scrubbed (`withoutUnshowable`) and capped. */
+export function envRefusal(stderr: string, program: string): string | null {
+  const body = stderr.endsWith("\n") ? stderr.slice(0, -1) : stderr;
+  const last = body.slice(body.lastIndexOf("\n") + 1);
+  const opening = `env: ${program}: `;
+  if (!last.startsWith(opening)) {
+    return null;
+  }
+  const reason = withoutUnshowable(last.slice(opening.length)).slice(0, ENV_REASON_MAX);
+  return reason === "" ? null : reason;
+}
 
 /** The PATH the run script printed after `UNSAFE_PATH_LINE`, from stderr that holds no program
  * output, or null when it is not there. */
@@ -230,10 +263,17 @@ export function refusedPath(stderr: string): string | null {
   return end === -1 ? null : stderr.slice(start, end);
 }
 
-async function readOutputEnd(files: RunFiles, code: number): Promise<OutputEnd> {
+/** `program` is the run's first argument, the word `env` was handed. */
+async function readOutputEnd(files: RunFiles, code: number, program: string): Promise<OutputEnd> {
   const stderr = await readRunOutput(files.stderrLog);
   if (code === UNSAFE_PATH_EXIT && !stderr.started && stderr.text.includes(UNSAFE_PATH_LINE)) {
     return { kind: "unsafePath", path: refusedPath(stderr.text) };
+  }
+  if (code === ENV_NOT_FOUND || code === ENV_CANNOT_START) {
+    const reason = envRefusal(stderr.text, program);
+    if (reason !== null) {
+      return { kind: "envStartedNothing", code, reason };
+    }
   }
   const errors = tailOf(stderr.text);
   if (errors !== null) {
@@ -296,6 +336,8 @@ function endedState(
           at,
           entries: end.path === null ? [] : unsafePathEntries(end.path, worktree),
         };
+      case "envStartedNothing":
+        return { kind: "envStartedNothing", code: end.code, reason: end.reason, at };
       case "tail":
         return { kind: "exited", code, at, tail: end.tail };
     }
@@ -591,6 +633,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     exit: Promise<Exit>,
     files: RunFiles,
     worktree: string,
+    program: string,
   ): void => {
     void exit.then(({ code, signal }) => {
       watched.cancelGrace?.();
@@ -600,7 +643,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
         signal,
         watched.stopRequested,
         at(),
-        (exitCode) => readOutputEnd(files, exitCode),
+        (exitCode) => readOutputEnd(files, exitCode, program),
         worktree,
       ).then((state) => settle(watched, state));
     });
@@ -641,7 +684,6 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       run: {
         pullRequest: pr,
         program: reading.program,
-        startedAs: argv[0],
         shell: deps.account.shell,
         startedAt: at(),
         state: { kind: "running" },
@@ -674,7 +716,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       watched.child = child;
       // Not waited on by this process: the run outlives the app if it needs to.
       child.unref();
-      watch(watched, exit, files, worktree);
+      watch(watched, exit, files, worktree, argv[0]);
     }
     latest.set(pullRequestKey(pr), watched);
     deps.changed();
