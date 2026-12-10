@@ -1,6 +1,6 @@
 {
   "name": "reviewer",
-  "version": "0.7.0-preview.1",
+  "version": "0.7.0-preview.2",
   "private": true,
   "description": "Local-first desktop diff viewer with high-fidelity rendering, agent-authored reviews, and semantic layers",
   "license": "MIT",
