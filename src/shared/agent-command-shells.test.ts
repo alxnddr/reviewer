@@ -299,7 +299,7 @@ describe("the program word, as /usr/bin/env reads it", () => {
 
 describe("readCommand against the real shells", () => {
   it("accepts enough lines, in every position class, for the property to say something", () => {
-    // Measured at the time of writing: about 1,300 of 5,100 lines.
+    // A floor, not a count of the family: prose that states a count no test holds drifts.
     expect(CASES.length).toBeGreaterThan(900);
     for (const position of POSITIONS.filter((each) => each.startsWith("rec"))) {
       const accepted = CHARACTERS.filter((character) =>
