@@ -731,58 +731,69 @@ function manyRuns(
   };
 }
 
+/** The program-slot test's own budget. It starts a login shell per word, a hundred and more for
+ * zsh: about a second alone, but it ran past the file's 60s once under a full parallel
+ * `bun run test` (2026-12-10), with no spawn failing, so it is given the room the shells need
+ * when every other suite is spawning too. */
+const PROGRAM_SLOT_MS = 240_000;
+
 describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
-  it("starts no builtin, reserved word, function or alias of the shell's: each is refused at Save, or env finds no file of the name", async () => {
-    const words = [...new Set([...wordsOf(shell), RIG_FUNCTION, RIG_ALIAS])];
-    // The lists are the shell's own, so a short one is a listing that failed.
-    expect(words.length).toBeGreaterThan(40);
-    const { rig, runner, setCommand, prs } = manyRuns(shell, "only");
-    try {
-      const accepted = words.filter((word) => readCommand(`${word} {title}`).kind === "accepted");
-      const outcomes: { word: string; state: CommandRunState | undefined }[] = [];
-      // One run at a time per pull request; several pull requests at once.
-      const lanes = prs(12);
-      for (let at = 0; at < accepted.length; at += lanes.length) {
-        const batch = accepted.slice(at, at + lanes.length);
-        await Promise.all(
-          batch.map(async (word, index) => {
-            const pr = lanes[index] ?? PR;
-            setCommand(`${word} {title}`);
-            await runner.run({ ...request(pr), title: "QQ" });
-          }),
-        );
-        await vi.waitFor(
-          () => {
-            const kinds = batch.map((_, index) =>
-              runner.runs().find((run) => run.pullRequest.number === index + 1),
-            );
-            expect(kinds.every((run) => run !== undefined && run.state.kind === "exited")).toBe(
-              true,
-            );
-          },
-          { timeout: 60_000, interval: 50 },
-        );
-        for (const [index, word] of batch.entries()) {
-          const run = runner.runs().find((each) => each.pullRequest.number === index + 1);
-          outcomes.push({ word, state: run?.state });
+  it(
+    "starts no builtin, reserved word, function or alias of the shell's: each is refused at Save, or env finds no file of the name",
+    { timeout: PROGRAM_SLOT_MS },
+    async () => {
+      const words = [...new Set([...wordsOf(shell), RIG_FUNCTION, RIG_ALIAS])];
+      // The lists are the shell's own, so a short one is a listing that failed.
+      expect(words.length).toBeGreaterThan(40);
+      const { rig, runner, setCommand, prs } = manyRuns(shell, "only");
+      try {
+        const accepted = words.filter((word) => readCommand(`${word} {title}`).kind === "accepted");
+        const outcomes: { word: string; state: CommandRunState | undefined }[] = [];
+        // One run at a time per pull request; several pull requests at once.
+        const lanes = prs(12);
+        for (let at = 0; at < accepted.length; at += lanes.length) {
+          const batch = accepted.slice(at, at + lanes.length);
+          await Promise.all(
+            batch.map(async (word, index) => {
+              const pr = lanes[index] ?? PR;
+              setCommand(`${word} {title}`);
+              await runner.run({ ...request(pr), title: "QQ" });
+            }),
+          );
+          await vi.waitFor(
+            () => {
+              const states = batch.map(
+                (word, index) =>
+                  `${word}: ${runner.runs().find((run) => run.pullRequest.number === index + 1)?.state.kind ?? "none"}`,
+              );
+              // A run that did not start never ends; say so now, with every state.
+              expect(states.filter((state) => state.endsWith(": didNotStart"))).toEqual([]);
+              expect(states.filter((state) => !state.endsWith(": exited"))).toEqual([]);
+            },
+            { timeout: PROGRAM_SLOT_MS / 2, interval: 50 },
+          );
+          for (const [index, word] of batch.entries()) {
+            const run = runner.runs().find((each) => each.pullRequest.number === index + 1);
+            outcomes.push({ word, state: run?.state });
+          }
         }
+        // 127: no file of the name on the PATH; 126: a name such as `.` that is a folder there.
+        // The last line is env's: what came before is the startup files'.
+        const startedByTheShell = outcomes.filter(
+          ({ word, state }) =>
+            state?.kind !== "exited" ||
+            !(
+              (state.code === 127 || state.code === 126) &&
+              state.tail?.split("\n").at(-1)?.startsWith(`env: ${word}: `) === true
+            ),
+        );
+        expect(startedByTheShell).toEqual([]);
+        expect(rig.recordings()).toEqual([]);
+      } finally {
+        rig.dispose();
       }
-      // 127: no file of the name on the PATH; 126: a name such as `.` that is a folder there.
-      // The last line is env's: what came before is the startup files'.
-      const startedByTheShell = outcomes.filter(
-        ({ word, state }) =>
-          state?.kind !== "exited" ||
-          !(
-            (state.code === 127 || state.code === 126) &&
-            state.tail?.split("\n").at(-1)?.startsWith(`env: ${word}: `) === true
-          ),
-      );
-      expect(startedByTheShell).toEqual([]);
-      expect(rig.recordings()).toEqual([]);
-    } finally {
-      rig.dispose();
-    }
-  });
+    },
+  );
 
   it("evaluates nothing in a value handed to test -eq or printf %d, which ksh's own builtins would", async () => {
     const { rig, runner, setCommand, prs } = manyRuns(shell, "prepend");
