@@ -3,6 +3,8 @@ import type { Comment, ReviewLayer } from "../../../shared/review";
 import { CommentsPanel } from "@/components/CommentsPanel";
 import { FileTreePanel } from "@/components/FileTreePanel";
 import { LayerList } from "@/components/LayerList";
+import { LeftOutLine } from "@/components/LeftOutLine";
+import { leftOutAt } from "@/lib/left-out";
 import { OverviewRow } from "@/components/OverviewRow";
 import { RailNote } from "@/components/rail";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -77,6 +79,9 @@ export function ReviewRail({
   // scan on each of them.
   const soloed = useReviewStore(selectSoloedDiff);
   const hasOverview = useReviewStore((state) => selectActiveSlice(state)?.overview != null);
+  const leftOut = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.leftOut ?? null,
+  );
   const overviewOpen = useReviewStore((state) => selectActiveSlice(state)?.overviewOpen ?? false);
   const openOverview = useReviewStore((state) => state.openOverview);
   const activeSessionId = useReviewStore((state) => state.activeSessionId);
@@ -131,11 +136,18 @@ export function ReviewRail({
     />
   );
   // The doc's own row, above the Layers section rather than inside it — it is a
-  // sibling of that section, not one of its layers. Absent on a review that carries
-  // no doc, in which case the rail simply starts at Layers.
-  const overviewRow = hasOverview ? (
+  // sibling of that section, not one of its layers. A review that carries no doc has no
+  // row; when this build left the doc out of the file, or anything else, the slot holds the
+  // line that says so (`lib/left-out.ts` has the argument for the place), and otherwise the
+  // rail simply starts at Layers.
+  const railLeftOut = leftOutAt("rail", leftOut, hasOverview);
+  const leftOutLine =
+    railLeftOut === null ? null : <LeftOutLine leftOut={railLeftOut} place="rail" />;
+  const railHead = hasOverview ? (
     <OverviewRow selected={overviewOpen} onOpen={() => openOverview()} />
-  ) : null;
+  ) : (
+    leftOutLine
+  );
   const renderComments = (fill: boolean): ReactElement | null => (
     <CommentsPanel
       expanded={commentsExpanded}
@@ -172,9 +184,9 @@ export function ReviewRail({
         {tree}
       </div>
     );
-  // The doc's row is a fixed-height item above everything, never inside the
-  // resizable stack: it is one row and always one row, so there is nothing about it
-  // to size. Only the layer list is a panel, and only while it is open.
+  // The doc's row (or the left-out line in its slot) is a fixed-height item above
+  // everything, never inside the resizable stack: there is nothing about it to size.
+  // Only the layer list is a panel, and only while it is open.
   //
   // Open, the layer list is a resizable panel over the rest, seam and all.
   // Collapsed — or on a diff with no layers at all — it's the bare bar (or nothing)
@@ -204,12 +216,12 @@ export function ReviewRail({
         {restStack}
       </div>
     );
-  if (overviewRow === null) {
+  if (railHead === null) {
     return stack;
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {overviewRow}
+      {railHead}
       {stack}
     </div>
   );

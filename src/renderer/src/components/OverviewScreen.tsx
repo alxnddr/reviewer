@@ -34,6 +34,7 @@ import { usePullRequestMoved } from "@/lib/use-pull-request-moved";
 import { useGitHubStore } from "@/stores/github";
 import { VerdictChip } from "@/components/VerdictChip";
 import { LeftOutLine } from "@/components/LeftOutLine";
+import { leftOutAt } from "@/lib/left-out";
 import { cn } from "@/lib/utils";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
@@ -240,6 +241,9 @@ export function OverviewScreen(): ReactElement | null {
   if (overview === null) {
     return null;
   }
+  // The line's place is `lib/left-out.ts`'s to decide: here for a review with an overview, which
+  // this one is; the rail draws it for a review without one (`ReviewRail`).
+  const leftOutHere = leftOutAt("overview", leftOut, true);
   const loaded = files !== null;
   // The branch line says less than the moved callout once that shows — GitHub's head is the pull
   // request's own, and the callout counts from it — so the page says it once. It waits until
@@ -396,7 +400,7 @@ export function OverviewScreen(): ReactElement | null {
               branch line above, a sentence about where the file came from and not a warning the
               reader has to act on, since there is nothing here to act with. The field names are
               code because they are the file's own words. */}
-          {leftOut !== null && <LeftOutLine leftOut={leftOut} />}
+          {leftOutHere !== null && <LeftOutLine leftOut={leftOutHere} place="overview" />}
 
           <Markdown
             text={overview.body}

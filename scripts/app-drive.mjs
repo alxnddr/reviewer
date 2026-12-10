@@ -108,7 +108,10 @@ import {
 //               from there with its chapters, its lede and its two comments drawn, the overview
 //               says in one line what this build left out of it, the whole-file ranges' files are
 //               under Not covered, and the line is still there after the app is quit and started
-//               again. No gh, and the file names no pull request, so nothing asks GitHub.
+//               again. Beside it the guided build's bare-title file (`title-only`), whose overview
+//               this build leaves out whole: it opens on the diff, and the line is at the head of
+//               the rail instead, before and after a second relaunch. No gh, and neither file
+//               names a pull request, so nothing asks GitHub.
 //   keys-and-menus
 //               File ▸ Open Pull Request on GitHub disabled on the start screen and on a review
 //               that names no pull request (where `g` opens nothing), `⇧G` on a file of a pull
@@ -193,6 +196,18 @@ const GUIDED_TITLE = "Clients hold one socket instead of polling";
 /** The line `components/LeftOutLine.tsx` draws for it, as `innerText` reads it. */
 const GUIDED_LINE =
   "Written by another version of rvw. Not shown here: visual, focus, 2 ranges that cover a whole file.";
+/** The guided build's file with a bare-title overview, which this build leaves out whole, and
+ * the line the rail draws for it in the overview row's place. Listed by its range, having no
+ * title left. */
+const GUIDED_TITLE_ONLY = join(
+  ROOT,
+  "src",
+  "tools",
+  "guided-artifacts",
+  "title-only.reviewer.json",
+);
+const TITLE_ONLY_ROW = /^main → feature/u;
+const TITLE_ONLY_LINE = "Written by another version of rvw. Not shown here: overview.";
 /** Its chapters, the lede read into the overview's body, and its two comments. */
 const GUIDED_CHAPTERS = [
   "Number events per stream",
@@ -221,9 +236,10 @@ async function textsShown(page, texts) {
   return shown;
 }
 
-/** The overview's left-out line once it is drawn, or null. */
-function leftOutLine(page) {
-  const line = page.locator("#overview-left-out");
+/** The left-out line once it is drawn, or null: `#overview-left-out` under the overview's title,
+ * `#rail-left-out` at the head of the rail (`components/LeftOutLine.tsx`). */
+function leftOutLine(page, id = "overview-left-out") {
+  const line = page.locator(`#${id}`);
   return until(async () => ((await line.count()) > 0 ? (await line.innerText()).trim() : null));
 }
 
@@ -811,6 +827,10 @@ const SCENARIOS = {
         join(reviews, "guided-everything.reviewer.json"),
         readFileSync(GUIDED_ARTIFACT, "utf8"),
       );
+      writeFileSync(
+        join(reviews, "guided-title-only.reviewer.json"),
+        readFileSync(GUIDED_TITLE_ONLY, "utf8"),
+      );
     },
     rvwHome: guidedRvwHome,
     settings: () => ({ ghPath: "" }),
@@ -879,6 +899,38 @@ const SCENARIOS = {
         reopened,
       );
       await run.shot("after-relaunch");
+
+      // The bare-title file: its overview is left out whole, so it opens on the diff, and the
+      // line has to be on screen without an overview to hold it.
+      await run.page.getByRole("button", { name: "New tab", exact: true }).click();
+      const titleOnlyRow = run.page.getByRole("button", { name: TITLE_ONLY_ROW });
+      const titleOnlyListed = await until(async () =>
+        (await titleOnlyRow.count()) === 1 ? true : null,
+      );
+      run.check(
+        "the start screen lists the bare-title file by its range",
+        titleOnlyListed === true,
+      );
+      await titleOnlyRow.click();
+      const onRail = await leftOutLine(run.page, "rail-left-out");
+      const onOverview = await run.page.locator("#overview-left-out").count();
+      run.observe("titleOnlyRailLine", onRail);
+      run.check(
+        "a file whose overview was left out says so at the head of the rail, and only there",
+        onRail === TITLE_ONLY_LINE && onOverview === 0,
+        { onRail, onOverview },
+      );
+      await run.shot("title-only");
+
+      await run.relaunch();
+      const onRailAgain = await leftOutLine(run.page, "rail-left-out");
+      run.observe("titleOnlyRailLineAfterRelaunch", onRailAgain);
+      run.check(
+        "after the app is quit and started again, the rail still says what was left out",
+        onRailAgain === TITLE_ONLY_LINE,
+        onRailAgain,
+      );
+      await run.shot("title-only-after-relaunch");
     },
   },
 

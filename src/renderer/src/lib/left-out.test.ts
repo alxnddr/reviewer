@@ -1,5 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { leftOutList } from "./left-out";
+import { leftOutAt, leftOutList, type LeftOutPlace } from "./left-out";
+
+describe("leftOutAt", () => {
+  const LEFT_OUT = { fields: ["overview"], moreFields: 0, wholeFileRanges: 0 };
+  const PLACES: LeftOutPlace[] = ["overview", "rail"];
+  const drawnAt = (leftOut: typeof LEFT_OUT | null, hasOverview: boolean): LeftOutPlace[] =>
+    PLACES.filter((place) => leftOutAt(place, leftOut, hasOverview) !== null);
+
+  it("draws the line under the overview's title for a review that has an overview", () => {
+    expect(drawnAt(LEFT_OUT, true)).toEqual(["overview"]);
+    expect(leftOutAt("overview", LEFT_OUT, true)).toBe(LEFT_OUT);
+  });
+
+  it("draws it at the head of the rail for a review with no overview, a left-out one among them", () => {
+    expect(drawnAt(LEFT_OUT, false)).toEqual(["rail"]);
+    expect(leftOutAt("rail", LEFT_OUT, false)).toBe(LEFT_OUT);
+  });
+
+  it("draws it nowhere when nothing was left out", () => {
+    expect(drawnAt(null, true)).toEqual([]);
+    expect(drawnAt(null, false)).toEqual([]);
+  });
+});
 
 describe("leftOutList", () => {
   it("lists the field names as they are", () => {

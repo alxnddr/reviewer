@@ -1,9 +1,26 @@
 import type { ReviewLeftOut } from "../../../shared/review-left-out";
 import { countLabel } from "../../../shared/plural";
 
-// The words for the overview's line about a file another build of rvw wrote: what this build
-// opened it without (`shared/review-left-out.ts`). Pure, so the sentence is a test rather than a
-// screen someone has to look at; `OverviewScreen` draws it.
+// The line about a file another build of rvw wrote: what this build opened it without
+// (`shared/review-left-out.ts`), in words, and where it is drawn. Pure, so the sentence and the
+// place are tests rather than a screen someone has to look at; `LeftOutLine` lays it out.
+//
+// Where. The reader has to meet the line on opening the review, because a drop nobody is told
+// about is the failure the tolerant read exists to avoid. A review with an overview opens on it,
+// so the line is under the overview's title. A review without one opens on the diff, and that
+// includes a file whose overview this build left out whole (the guided build's bare title), which
+// is the case where the line matters most. There the line takes the head of the rail, the slot the
+// overview's own row holds for a review that has one: it says what is missing where the missing
+// thing would have been, the rail is beside the diff the review opens on, and it costs the diff
+// no height. Rejected: an overview made up for the review (a body in the agent's name it never
+// wrote, and a review that now opens on a document, with the doc trip and `o` to answer for); a
+// band over the diff (the diff's height on every scroll, for a sentence read once); the shell's
+// notice slot (`CliBanner`'s, for facts about the app, not about one review). Not covered: a rail
+// the reader has put away, and a diff that failed to load, where the picker takes the rail.
+//
+// One place per review, decided here (`leftOutAt`), and every surface that could draw the line
+// asks: so it is never drawn twice, and a surface added later cannot leave it out by not knowing
+// the rule.
 
 /** The line's list, in the order it is read: the field names, which are drawn as code because
  * they are the file's own words and the only way to say what is missing, then the counts, which
@@ -14,6 +31,20 @@ export type LeftOutList = { fields: string[]; counts: string[] };
 /** The one sentence before the list, the same for every file. "rvw", not "Reviewer": the CLI
  * wrote the file, and the reader may well have two of them installed. */
 export const LEFT_OUT_LEAD = "Written by another version of rvw. Not shown here:";
+
+/** The surfaces that can draw the line: under the overview's title, or at the head of the rail. */
+export type LeftOutPlace = "overview" | "rail";
+
+/** What `place` draws for a review: its record when the line belongs there, else null. A review
+ * with an overview has the line on the overview; one without has it on the rail. */
+export function leftOutAt(
+  place: LeftOutPlace,
+  leftOut: ReviewLeftOut | null,
+  hasOverview: boolean,
+): ReviewLeftOut | null {
+  const home: LeftOutPlace = hasOverview ? "overview" : "rail";
+  return place === home ? leftOut : null;
+}
 
 export function leftOutList(leftOut: ReviewLeftOut): LeftOutList {
   const counts: string[] = [];
