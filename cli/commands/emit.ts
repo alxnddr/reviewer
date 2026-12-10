@@ -9,13 +9,17 @@ import {
   unlinkedPostableLine,
 } from "../../src/tools/review-emit";
 import { pullRequestUrl, type PullRequest } from "../../src/shared/pull-request";
-import { describeProblem, type ValidationProblem } from "../../src/tools/review-validator";
+import {
+  describeProblem,
+  problemOfIssue,
+  type ValidationProblem,
+} from "../../src/tools/review-validator";
 import {
   coverageOfPatch,
   layerExtentsOf,
   type CoverageReport,
 } from "../../src/tools/review-coverage";
-import type { ReviewArtifact } from "../../src/shared/review";
+import { parseJsonDocument, type ReviewArtifact } from "../../src/shared/review";
 import {
   emitCoverageLines,
   emitCoverageSummary,
@@ -270,10 +274,15 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
     }
 
     // The draft is read before git runs, because "you gave me nothing to present" is a fact
-    // about the call and costs no spawn to establish.
+    // about the call and costs no spawn to establish. So is a draft too deep to read, and
+    // nothing after this could read it.
     const draft = readDraft(this, flags.draft);
-    if (!draft.ok) {
+    if (draft.kind === "unreadable") {
       writeCannotRun(this, flags.json, draft.error);
+      return;
+    }
+    if (draft.kind === "refused") {
+      writeRefusal(this, flags.json, draft.label, draft.problems);
       return;
     }
 
@@ -316,21 +325,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
       ? [...draft.keyProblems]
       : withoutDuplicates(draft.keyProblems, result.problems);
     if (!result.ok || problems.length > 0) {
-      if (flags.json === true) {
-        const outcome: EmitOutcome = { ok: false, problems };
-        writeJson(this, outcome);
-      } else {
-        // Name the *draft*. The output path is not a candidate here — nothing was written, and
-        // an earlier version of this message printed a timestamped path that never existed,
-        // sending the agent to look for a file no run had ever created.
-        this.process.stderr.write(
-          `${draft.label} refused: ${problems.length} problem(s) — nothing written\n`,
-        );
-        for (const problem of problems) {
-          this.process.stderr.write(`  - ${describeProblem(problem)}\n`);
-        }
-      }
-      this.process.exitCode = EXIT_PROBLEMS;
+      writeRefusal(this, flags.json, draft.label, problems);
       return;
     }
 
@@ -421,6 +416,30 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
   },
 });
 
+/** A draft the gate refused, or one too deep to read: every problem, nothing written, exit 1. */
+function writeRefusal(
+  context: LocalContext,
+  json: boolean | undefined,
+  label: string,
+  problems: readonly ValidationProblem[],
+): void {
+  if (json === true) {
+    const outcome: EmitOutcome = { ok: false, problems };
+    writeJson(context, outcome);
+  } else {
+    // Name the *draft*. The output path is not a candidate here — nothing was written, and
+    // an earlier version of this message printed a timestamped path that never existed,
+    // sending the agent to look for a file no run had ever created.
+    context.process.stderr.write(
+      `${label} refused: ${problems.length} problem(s) — nothing written\n`,
+    );
+    for (const problem of problems) {
+      context.process.stderr.write(`  - ${describeProblem(problem)}\n`);
+    }
+  }
+  context.process.exitCode = EXIT_PROBLEMS;
+}
+
 /** The layers' coverage of the captured diff, or null for a review with no layers — which has
  * no walkthrough to be incomplete — and for a patch coverage cannot read, which the gate has
  * already refused as `missingPatch` by the time a clean write reaches here. */
@@ -455,27 +474,41 @@ export function outPathFor(
   );
 }
 
-/** A draft that parsed, with the label an error message should call it by — the file's path,
- * or `stdin`, so a refusal names what the caller actually handed over. */
+/** What reading the draft came to. Each arm that names the draft carries the label an error
+ * message should call it by — the file's path, or `stdin`, so a refusal names what the caller
+ * actually handed over.
+ *
+ * - `read`: a draft that parsed, for the key check and the gate.
+ * - `refused`: a JSON document nested deeper than any review (the shared bound,
+ *   `parseJsonDocument`). It is a review problem, exit 1, like the same file handed to `rvw
+ *   check`; and it is refused here, alone, because everything after this reads the draft by
+ *   recursion — the key walk, the artifact's `JSON.stringify`, zod — and a draft 100000 deep
+ *   threw `RangeError` out of the command from the first of them it reached.
+ * - `unreadable`: no draft to judge, a cannot-run (exit 2). */
 type DraftRead =
   | {
-      readonly ok: true;
+      readonly kind: "read";
       readonly label: string;
       readonly content: EmitDraft;
       /** Keys the draft carries that the review has no place for, reported with the gate's
        * problems rather than on their own: an author fixing a draft wants every reason at once. */
       readonly keyProblems: readonly ValidationProblem[];
     }
-  | { readonly ok: false; readonly error: CliError };
+  | { readonly kind: "refused"; readonly label: string; readonly problems: ValidationProblem[] }
+  | Unreadable;
 
-type DraftBytes =
-  | { readonly ok: true; readonly bytes: string }
-  | { readonly ok: false; readonly error: CliError };
+type Unreadable = { readonly kind: "unreadable"; readonly error: CliError };
+
+/** The one seam of the process the draft is read through, so a test hands a draft in without a
+ * process to capture. */
+type DraftSource = Pick<LocalContext, "readStdin">;
+
+type DraftBytes = { readonly kind: "bytes"; readonly bytes: string } | Unreadable;
 
 /** The failure arm both draft steps share: reading the bytes and understanding them fail the
  * same way to a caller, so they carry the same code and only the sentence differs. */
-function unreadable(message: string): { readonly ok: false; readonly error: CliError } {
-  return { ok: false, error: { code: "draftUnreadable", message } };
+function unreadable(message: string): Unreadable {
+  return { kind: "unreadable", error: { code: "draftUnreadable", message } };
 }
 
 /** The draft's bytes, from the file `--draft` names or from the context's stdin when it names
@@ -487,10 +520,10 @@ function unreadable(message: string): { readonly ok: false; readonly error: CliE
  * complete. Naming both ways in is more useful than blocking. It is the reading of fd 0 that
  * lives in the context (`cli/context.ts`), not this decision: the two failures arrive
  * distinguished and this is where each becomes the sentence the caller reads. */
-function readDraftBytes(context: LocalContext, source: string | undefined): DraftBytes {
+function readDraftBytes(context: DraftSource, source: string | undefined): DraftBytes {
   if (source !== undefined && source !== STDIN) {
     try {
-      return { ok: true, bytes: readFileSync(source, "utf8") };
+      return { kind: "bytes", bytes: readFileSync(source, "utf8") };
     } catch (error) {
       return unreadable(`cannot read draft ${source}: ${errorMessage(error)}`);
     }
@@ -498,7 +531,7 @@ function readDraftBytes(context: LocalContext, source: string | undefined): Draf
 
   const read = context.readStdin();
   if (read.ok) {
-    return { ok: true, bytes: read.bytes };
+    return { kind: "bytes", bytes: read.bytes };
   }
   return unreadable(
     read.reason === "tty"
@@ -512,19 +545,22 @@ function readDraftBytes(context: LocalContext, source: string | undefined): Draf
  * `draftEmpty` means it parsed perfectly and said nothing — a well-formed `{}` is a caller
  * asking to present a review it did not write, and silently emitting an empty artifact would
  * open a window with nothing in it. */
-function readDraft(context: LocalContext, source: string | undefined): DraftRead {
+export function readDraft(context: DraftSource, source: string | undefined): DraftRead {
   const read = readDraftBytes(context, source);
-  if (!read.ok) {
+  if (read.kind === "unreadable") {
     return read;
   }
   const label = source === undefined || source === STDIN ? "stdin" : source;
 
-  let json: unknown;
-  try {
-    json = JSON.parse(read.bytes);
-  } catch (error) {
-    return unreadable(`draft ${label} is not valid JSON: ${errorMessage(error)}`);
+  const parsed = parseJsonDocument(read.bytes);
+  if (!parsed.ok) {
+    const problems = parsed.issues.map(problemOfIssue);
+    const notJson = problems.find((problem) => problem.kind === "invalidJson");
+    return notJson?.kind === "invalidJson"
+      ? unreadable(`draft ${label} is not valid JSON: ${notJson.message}`)
+      : { kind: "refused", label: `draft ${label}`, problems };
   }
+  const json = parsed.document;
   if (typeof json !== "object" || json === null || Array.isArray(json)) {
     return unreadable(
       `draft ${label} must be a JSON object with "overview", "comments", and/or "layers"`,
@@ -535,7 +571,7 @@ function readDraft(context: LocalContext, source: string | undefined): DraftRead
   const { comments, layers, overview } = record as EmitDraft;
   if (comments === undefined && layers === undefined && overview === undefined) {
     return {
-      ok: false,
+      kind: "unreadable",
       error: {
         code: "draftEmpty",
         message: `draft ${label} presents nothing: it needs an "overview", "comments", or "layers" — \`rvw skills present-review\` prints the authoring guide's path`,
@@ -543,7 +579,7 @@ function readDraft(context: LocalContext, source: string | undefined): DraftRead
     };
   }
   return {
-    ok: true,
+    kind: "read",
     label: `draft ${label}`,
     content: { comments, layers, overview },
     keyProblems: unknownDraftKeys(record),

@@ -432,6 +432,25 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
     expect(existsSync(join(repo.path, out))).toBe(false);
   });
 
+  it("refuses a draft nested deeper than any review at emit — exit 1, the sentence, nothing written", () => {
+    // 100000 arrays under a comment's unknown key, as text: `JSON.stringify` cannot write it, and
+    // the draft's key walk and the artifact's assembly could not read it. It threw `RangeError`
+    // out of the bundle (exit 2) until the draft's read held it to the shared bound.
+    const out = "deep.reviewer.json";
+    const levels = 100_000;
+    const draft = JSON.stringify({
+      comments: [{ ...MIS_ANCHOR, body: "b", deep: "DEEP" }],
+    }).replace('"DEEP"', `${"[".repeat(levels)}${"]".repeat(levels)}`);
+    const result = rvw(cli, repo, ["emit", ...range(), "--no-open", "--out", out], draft);
+    expect(result).toEqual({
+      status: 1,
+      stdout: "",
+      stderr:
+        "draft stdin refused: 1 problem(s) — nothing written\n  - schema: (root) — The file nests more than 100 levels deep, and no review does.\n",
+    });
+    expect(existsSync(join(repo.path, out))).toBe(false);
+  });
+
   it("refuses a draft that presents nothing, and says so as a code under --json", () => {
     const result = rvw(cli, repo, ["emit", ...range(), "--no-open", "--json"], "{}");
     expect(result.status, output(result)).toBe(2);

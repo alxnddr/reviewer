@@ -136,7 +136,8 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
     }
 
     // Keys need no diff, so they are refused here, beside the parse, before git is asked for
-    // anything. The bytes parsed a moment ago, so this `JSON.parse` cannot throw; the schema
+    // anything. The bytes parsed a moment ago, within the shared depth bound, so this
+    // `JSON.parse` cannot throw and the key walk cannot run out of stack; the schema
     // has stripped the keys this looks for from `parsed.artifact`, which is why it reads them.
     const keyProblems = unknownArtifactKeys(JSON.parse(bytes) as Record<string, unknown>);
     if (keyProblems.length > 0) {

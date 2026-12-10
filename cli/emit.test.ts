@@ -11,8 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { errorMessage } from "../src/shared/errors";
 import type { ReviewArtifact } from "../src/shared/review";
 import { emitReviewArtifact } from "../src/tools/review-emit";
+import { readDraft } from "./commands/emit";
 import { capturePatch } from "./git";
 import { FIXTURE_ENV, fixtureGit, minimalRepo, runCli, type ForeignRepo } from "./fixtures";
 
@@ -614,6 +616,116 @@ describe("rvw emit — the draft", () => {
       "schema",
       "commentAnchorOutdated",
     ]);
+  });
+});
+
+describe("rvw emit — a draft nested deeper than any review", () => {
+  // The draft's own read is the first thing in `rvw emit` that holds the whole document, and the
+  // key walk and the artifact's assembly after it both recurse as deep as it goes: a draft 100000
+  // levels deep threw `RangeError` out of the command (exit 2, a stack trace) where one 101 deep
+  // was refused with a sentence. Written as text, because `JSON.stringify` cannot write them.
+
+  /** `count` arrays, each inside the last, as JSON text. */
+  const nestedArrays = (count: number): string => `${"[".repeat(count)}${"]".repeat(count)}`;
+  /** A draft's text with `marker`'s JSON string replaced by `json`. */
+  const withJsonAt = (draft: Draft, marker: string, json: string): string =>
+    JSON.stringify(draft).replace(JSON.stringify(marker), json);
+  /** A comment with a key the review has no place for, holding `marker`. */
+  const commentWith = (marker: string): Draft => ({
+    comments: [{ ...(VALID_DRAFT.comments as object[])[0], deep: marker }],
+  });
+  /** The draft handed in on stdin, the way an agent hands it. */
+  const piped = (bytes: string) => ({ readStdin: () => ({ ok: true as const, bytes }) });
+  const TOO_DEEP = {
+    kind: "refused",
+    label: "draft stdin",
+    problems: [
+      {
+        kind: "schema",
+        path: "",
+        message: "The file nests more than 100 levels deep, and no review does.",
+      },
+    ],
+  };
+  const LEVELS = 100_000;
+  /** What `JSON.parse` itself says about `text`, which the refusal quotes. */
+  const jsonParseMessage = (text: string): string => {
+    try {
+      JSON.parse(text);
+    } catch (error) {
+      return errorMessage(error);
+    }
+    throw new Error(`${text} parsed`);
+  };
+
+  it("refuses 100000 levels under a comment's unknown key as a problem, without recursing", () => {
+    expect(
+      readDraft(piped(withJsonAt(commentWith("DEEP"), "DEEP", nestedArrays(LEVELS))), "-"),
+    ).toEqual(TOO_DEEP);
+  });
+
+  it("refuses 100000 levels under the overview's unknown key as a problem", () => {
+    const draft: Draft = { overview: { title: "T", body: "B", deep: "DEEP" } };
+    expect(readDraft(piped(withJsonAt(draft, "DEEP", nestedArrays(LEVELS))), "-")).toEqual(
+      TOO_DEEP,
+    );
+  });
+
+  it("refuses an outline of layer children 100000 levels deep as a problem", () => {
+    const groups = LEVELS / 2;
+    const outline = `[${'{"label":"Group","children":['.repeat(groups)}{"label":"Leaf"}${"]}".repeat(groups)}]`;
+    expect(readDraft(piped(withJsonAt({ layers: "OUTLINE" }, "OUTLINE", outline)), "-")).toEqual(
+      TOO_DEEP,
+    );
+  });
+
+  it("reads a draft exactly at the bound and leaves it to the key check and the gate", () => {
+    // The draft is 1 + comments 2 + comment 3; 97 arrays more makes 100 levels, and 98 is one past.
+    const at = (count: number): string =>
+      withJsonAt(commentWith("DEEP"), "DEEP", nestedArrays(count));
+    expect(readDraft(piped(at(97)), "-")).toMatchObject({
+      kind: "read",
+      keyProblems: [{ kind: "schema", path: "comments[0].deep" }],
+    });
+    expect(readDraft(piped(at(98)), "-")).toEqual(TOO_DEEP);
+  });
+
+  it("keeps a draft that is not JSON a cannot-run, in the words it always had", () => {
+    expect(readDraft(piped("{"), "-")).toEqual({
+      kind: "unreadable",
+      error: {
+        code: "draftUnreadable",
+        message: `draft stdin is not valid JSON: ${jsonParseMessage("{")}`,
+      },
+    });
+  });
+
+  it("refuses it through the command with exit 1 and the sentence, writing nothing", async () => {
+    // Not through `explicit`, which writes its draft with `JSON.stringify`.
+    const out = outPath("deep.reviewer.json");
+    const dir = mkdtempSync(join(tmpdir(), "reviewer-emit-deep-"));
+    const draft = join(dir, "draft.json");
+    writeFileSync(draft, withJsonAt(commentWith("DEEP"), "DEEP", nestedArrays(LEVELS)));
+    const deep = await runCli([
+      "emit",
+      "--repo",
+      repo,
+      "--base",
+      baseSha,
+      "--head",
+      headSha,
+      "--draft",
+      draft,
+      "--no-open",
+      "--out",
+      out,
+    ]);
+    expect(deep).toEqual({
+      code: 1,
+      stdout: "",
+      stderr: `draft ${draft} refused: 1 problem(s) — nothing written\n  - schema: (root) — The file nests more than 100 levels deep, and no review does.\n`,
+    });
+    expect(existsSync(out)).toBe(false);
   });
 });
 

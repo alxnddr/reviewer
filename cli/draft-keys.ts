@@ -23,6 +23,12 @@ import type { ValidationProblem } from "../src/tools/review-validator";
 // Pure, and only about keys. A value of the wrong *type* is the schema's to report (the gate runs
 // it right after), so the walk descends only through values shaped like what it expects and says
 // nothing about the rest — one problem, from one checker, per mistake.
+//
+// The outline's walk recurses with `children`, which is safe only because nothing reaches it that
+// has not passed the shared depth bound: `rvw emit` reads its draft through `parseJsonDocument`
+// and `rvw check` its artifact through `parseReviewArtifact`, both in `shared/review.ts`'s JSON
+// step. A caller that hands this a document from its own `JSON.parse` brings back the
+// `RangeError` a draft 100000 levels deep once threw.
 
 /** The keys a draft may carry at its top level. `repo`/`base`/`head` are not among them: `rvw
  * emit` resolves the range itself, and a draft that names one is carrying a decision it does not

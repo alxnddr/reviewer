@@ -737,7 +737,7 @@ export const ARTIFACT_JSON_FORMAT = "json";
  * caller that cares reads the distinction off the issue (`ARTIFACT_JSON_FORMAT`), and the ones
  * that only want a sentence get one list to render whichever way the parse failed. */
 export function parseArtifactBytes(bytes: string): ParsedArtifactBytes {
-  const parsedJson = parseJson(bytes);
+  const parsedJson = parseJsonDocument(bytes);
   if (!parsedJson.ok) {
     return parsedJson;
   }
@@ -760,8 +760,11 @@ type ParsedJson = { ok: true; document: unknown } | { ok: false; issues: z.core.
  * the tolerant read's walks in `review-left-out.ts`. A recursion in a library cannot be made a
  * loop from here, so the depth is checked once, with a loop, before any of them runs, and a file
  * deeper than this is refused with a sentence instead of throwing out of an open. It sits in the
- * JSON step both parses share, so `rvw check` refuses such a file as a problem rather than
- * crashing too. */
+ * JSON step both parses share (`parseJsonDocument`), so `rvw check` refuses such a file as a
+ * problem rather than crashing too. `rvw emit` reads its draft through the same step, because its
+ * key walk (`cli/draft-keys.ts`) and the artifact's assembly (`JSON.stringify` in
+ * `tools/review-emit.ts`) recurse over the draft before the artifact's parse is reached: a draft
+ * 100000 deep threw out of emit while one 101 deep was refused. */
 const MAX_DOCUMENT_DEPTH = 100;
 
 /** The sentence a file deeper than `MAX_DOCUMENT_DEPTH` is refused with. */
@@ -787,8 +790,10 @@ function nestsDeeperThan(document: unknown, limit: number): boolean {
 }
 
 /** Bytes → a JSON document no deeper than `MAX_DOCUMENT_DEPTH`, or the one issue that says they
- * were never one or nest too deep to read. */
-function parseJson(bytes: string): ParsedJson {
+ * were never one (`ARTIFACT_JSON_FORMAT`) or nest too deep to read. Every untrusted review
+ * document is parsed here first: by both artifact parses, and as `rvw emit`'s draft, which is not
+ * an artifact yet. */
+export function parseJsonDocument(bytes: string): ParsedJson {
   const parsed = parseJsonText(bytes);
   if (parsed.ok && nestsDeeperThan(parsed.document, MAX_DOCUMENT_DEPTH)) {
     return { ok: false, issues: [{ code: "custom", path: [], message: TOO_DEEP_MESSAGE }] };
@@ -851,7 +856,7 @@ export type ReadArtifactBytes =
  * as before for a file with no unknown key, and for one with both, the problem that is still
  * there rather than a key that is no longer one. */
 export function parseArtifactTolerantly(bytes: string): ReadArtifactBytes {
-  const parsedJson = parseJson(bytes);
+  const parsedJson = parseJsonDocument(bytes);
   if (!parsedJson.ok) {
     return parsedJson;
   }

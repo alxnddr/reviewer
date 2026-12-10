@@ -158,8 +158,10 @@ export function parseReviewArtifact(bytes: string): ParsedArtifact {
  *
  * The locator is zod's own `toDotPath` rather than a `join(".")`: it brackets array indices
  * (`comments[0].side`) and escapes a key that contains a dot, so the path an authoring agent
- * reads back names exactly one place in the document. */
-function problemOfIssue(issue: z.core.$ZodIssue): ValidationProblem {
+ * reads back names exactly one place in the document. `rvw emit` reads its draft's JSON step
+ * (`parseJsonDocument`) through this too, so a draft too deep to read is refused in the words
+ * `rvw check` uses for an artifact. */
+export function problemOfIssue(issue: z.core.$ZodIssue): ValidationProblem {
   return issue.code === "invalid_format" && issue.format === ARTIFACT_JSON_FORMAT
     ? { kind: "invalidJson", message: issue.message }
     : { kind: "schema", path: z.core.toDotPath(issue.path), message: issue.message };

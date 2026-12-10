@@ -22,7 +22,9 @@ import { parseReviewArtifact, validatePlacement, type ValidationProblem } from "
  * written into the artifact. `comments`/`layers` stay `unknown` because they are untrusted
  * draft content the agent hand-authored — the single validation authority below schema-checks
  * them (parse-don't-trust); a second shape check here would be a drifting duplicate of
- * `ReviewArtifact`. */
+ * `ReviewArtifact`. Untrusted in shape but not in depth: the assembly's `JSON.stringify` recurses
+ * as deep as they go, so they must come out of a document `parseJsonDocument` (`shared/review.ts`)
+ * already held to its bound, as `rvw emit`'s draft does. */
 export type EmitInput = {
   repo: string;
   base: string;
