@@ -61,6 +61,9 @@ import type { CommandVariable, ShellFamily } from "../../shared/agent-command";
 // pattern: measured in all five shells with a worktree path holding `[`, `*`, `?` and a space, and
 // under zsh's and bash's glob options; bash's `nocasematch` makes the comparison ignore case, which
 // on a case-insensitive disk refuses the same folder spelled otherwise, and refuses nothing less.
+// A startup file that spells the worktree otherwise than main does (a leading `//`, through a
+// linked parent, in another case, without `/private`) is not refused: the comparison is of text,
+// and that spelling is the reader's own file's.
 // `export PATH` first, so the PATH the script reads is the one `env` gets: a startup file that
 // un-exports it would otherwise leave `env` on its built-in `/usr/bin:/bin`.
 //

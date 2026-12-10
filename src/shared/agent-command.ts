@@ -363,7 +363,9 @@ function programRefusals(word: CommandWord, typed: string): CommandRefusal[] {
  * argument holds at most one unquoted `=`, and never as its first character (where zsh looks the
  * word up with no option set), so there is no later `=` for the option to read. A second `=` goes
  * in quotes. So a `'` that opens right where another closed is refused, and so is an unquoted `=`
- * that starts a word or follows the word's first one. */
+ * that starts a word or follows the word's first one. Every leading `=` is refused, which is wider
+ * than zsh needs (it looks up only `=` and a name it finds), so the rule is one a reader can know
+ * without knowing which names those are. */
 export function readCommand(text: string): CommandReading {
   const refusals = new Map<string, CommandRefusal>();
   const notes = new Map<string, CommandNote>();

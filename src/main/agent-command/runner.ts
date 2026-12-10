@@ -104,7 +104,10 @@ import {
 // script's `PROGRAM_STARTS_LINE` in the file (`shell.ts`), found in the file's first
 // `MARKER_SEARCH_BYTES`; so nothing of the shell's is shown (dash's job-control line, a startup
 // file's chatter) and nothing of the program's is dropped, which a filter of the shell's known
-// lines, the shape this replaced, did to a program whose first line matched one. With no such line
+// lines, the shape this replaced, did to a program whose first line matched one. A startup file
+// that writes more than `MARKER_SEARCH_BYTES` before the line hides it, and the tail is then the
+// end of the file, the startup file's last lines with the program's: the reader's own file's doing,
+// left as it is. With no such line
 // the program never started, and the file is the shell's own account of why, shown as it is. A
 // run whose script started nothing because of the PATH ends with exit `UNSAFE_PATH_EXIT`,
 // `UNSAFE_PATH_LINE` and its PATH between two NULs before any such line, and is reported as that,
@@ -478,7 +481,10 @@ async function fileAnswer(path: string): Promise<ExecAnswer> {
 const SHEBANG_READ = 512;
 
 /** The interpreter a file's `#!` line names, or null when it names none: then `execve` answers
- * `ENOEXEC` and `execvp` runs the file with `/bin/sh`, which starts it. */
+ * `ENOEXEC` and `execvp` runs the file with `/bin/sh`, which starts it. Two shapes of the reader's
+ * own script are read otherwise than the kernel reads them, and left so: a relative interpreter
+ * (`#!relsh`), which this reads from main's folder and the kernel from the worktree, and a `#!`
+ * line longer than `SHEBANG_READ` with no line break in it. */
 async function interpreterOf(path: string): Promise<string | null> {
   let handle: FileHandle | null = null;
   try {

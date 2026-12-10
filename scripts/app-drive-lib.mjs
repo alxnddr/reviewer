@@ -45,6 +45,10 @@ const STAND_IN_VERSION = "2.106.1";
 export const PR = { host: "github.com", owner: "acme", repo: "widget", number: 42 };
 
 export const STEP_TIMEOUT_MS = 15_000;
+/** How long a quit may take before the driver forces it and fails the scenario. On a machine under
+ * heavy load (a load average of 67 to 138, measured by the fifth verifier) an app whose every check
+ * passed has outlived it, so a scenario that fails only on this is run again before it is read as
+ * a defect. */
 const QUIT_TIMEOUT_MS = 10_000;
 const POLL_MS = 100;
 
