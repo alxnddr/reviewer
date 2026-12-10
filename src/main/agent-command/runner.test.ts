@@ -15,6 +15,7 @@ import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMMAND_VALUES, readCommand, variableOf } from "../../shared/agent-command";
 import type {
+  CommandCheck,
   CommandRun,
   CommandRunRequest,
   CommandRunState,
@@ -1039,6 +1040,42 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
     }
   });
 
+  it("starts nothing when a startup file moves to another folder after putting the worktree's on the PATH", async () => {
+    // The guard compares main's own path of the worktree, not the folder the shell is in by then.
+    const rig = createCommandRig({ login: `${PWD_BIN}cd "$HOME"\n` });
+    try {
+      const worktrees = join(rig.scratch, "userData", "worktrees");
+      const worktree = worktreeLocation(worktrees, PR);
+      mkdirSync(join(worktree, "bin"), { recursive: true });
+      writeFileSync(join(worktree, ".git"), "gitdir: /nowhere\n");
+      writeFileSync(join(worktree, "bin", "review-recorder"), "#!/bin/sh\ntouch PWNED\n");
+      chmodSync(join(worktree, "bin", "review-recorder"), 0o755);
+      const runner = createCommandRunner({
+        account: rig.account(shell),
+        worktreesDir: worktrees,
+        historyDir: join(rig.scratch, "userData", "history"),
+        runsDir: join(rig.scratch, "userData", "runs"),
+        command: () => "review-recorder {worktree}",
+        now: () => AT,
+        changed: () => {},
+      });
+      await runner.run(request(PR));
+      await vi.waitFor(() => expect(runner.runs()[0]?.state.kind).not.toBe("running"), {
+        timeout: 30_000,
+        interval: 50,
+      });
+      expect(runner.runs()[0]?.state).toEqual({
+        kind: "unsafePath",
+        at: AT.toISOString(),
+        entries: [{ entry: join(worktree, "bin"), why: "inWorktree" }],
+      });
+      expect(filesUnder(rig.scratch).filter((name) => name === "PWNED")).toEqual([]);
+      expect(rig.recordings()).toEqual([]);
+    } finally {
+      rig.dispose();
+    }
+  });
+
   it("refuses no folder that only a pattern made of the worktree's path would match", async () => {
     // `[d]*?` as a pattern matches `d--`, so the worktree's path as a pattern matches a folder
     // inside `user d-- ata/worktrees/acme/api-91`; as text it matches only itself.
@@ -1076,6 +1113,54 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
       expect(rig.recordings().map((recording) => recording.file)).toEqual([
         join(near, "review-recorder"),
       ]);
+    } finally {
+      rig.dispose();
+    }
+  });
+});
+
+// --- the check reads a program word as data, and answers for any of them ----------------------------
+
+describe.each(PROGRAM_SHELLS)("the first-word check of an odd name under %s", (shell) => {
+  /** A runner over a fresh rig, checking `line`. */
+  function checkOf(rig: CommandRig, line: string): Promise<CommandCheck> {
+    return createCommandRunner({
+      account: rig.account(shell),
+      worktreesDir: join(rig.scratch, "userData", "worktrees"),
+      historyDir: join(rig.scratch, "userData", "history"),
+      runsDir: join(rig.scratch, "userData", "runs"),
+      command: () => line,
+      now: () => AT,
+      changed: () => {},
+    }).check();
+  }
+
+  it("runs nothing a program word holds: a substitution, backticks or a ;", async () => {
+    const rig = createCommandRig();
+    try {
+      const program = "tool$(touch MARK1)`touch MARK2`;touch MARK3";
+      expect(await checkOf(rig, `'${program}' {title}`)).toEqual({
+        kind: "notFound",
+        program,
+        shellMeaning: null,
+        passedOver: null,
+      });
+      expect(filesUnder(rig.scratch).filter((name) => name.startsWith("MARK"))).toEqual([]);
+    } finally {
+      rig.dispose();
+    }
+  });
+
+  it("answers for a name an alias cannot hold, which ends ksh when its alias is asked outside a subshell", async () => {
+    const rig = createCommandRig();
+    try {
+      put(rig.bin, "tool x", 0o755);
+      expect(await checkOf(rig, "'tool x' {title}")).toEqual({
+        kind: "found",
+        program: "tool x",
+        path: join(rig.bin, "tool x"),
+        shellMeaning: null,
+      });
     } finally {
       rig.dispose();
     }
