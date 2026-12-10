@@ -436,6 +436,19 @@ export function checkAnswer(
   }
 }
 
+/** How the child ended: Node's `exit` event, listened for from the moment of the spawn. A
+ * listener attached after an await misses the event of a child that ended during it, and the run
+ * then read as running forever, with Review held and Stop aimed at a process long gone: a program
+ * that ends at once (`env` answering 127) did, under a full parallel test run, after `started` and
+ * the closing of the output handles had yielded (the program-slot test in `runner.test.ts`). */
+type Exit = { code: number | null; signal: NodeJS.Signals | null };
+
+function exitOf(child: ChildProcess): Promise<Exit> {
+  return new Promise((resolve) => {
+    child.once("exit", (code, signal) => resolve({ code, signal }));
+  });
+}
+
 /** Resolves once the child has started or failed to: Node's `spawn` and `error` events. */
 function started(child: ChildProcess): Promise<boolean> {
   return new Promise((resolve) => {
@@ -462,8 +475,8 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     deps.changed();
   };
 
-  const watch = (watched: Watched, child: ChildProcess, files: RunFiles): void => {
-    child.once("exit", (code, signal) => {
+  const watch = (watched: Watched, exit: Promise<Exit>, files: RunFiles): void => {
+    void exit.then(({ code, signal }) => {
       watched.cancelGrace?.();
       watched.child = null;
       void endedState(code, signal, watched.stopRequested, at(), () =>
@@ -531,16 +544,18 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     } catch (error) {
       console.error("The reader's login shell could not be started:", error);
     }
+    // Both listened for before the first await (`exitOf` says why).
+    const exit = child === null ? null : exitOf(child);
     const running = child !== null && (await started(child));
     // The child holds its own copies of the descriptors; these are ours, and nothing reads them.
     await Promise.all([outputs.stdout.close(), outputs.stderr.close()]);
-    if (child === null || !running) {
+    if (child === null || exit === null || !running) {
       watched.run = { ...watched.run, state: { kind: "didNotStart" } };
     } else {
       watched.child = child;
       // Not waited on by this process: the run outlives the app if it needs to.
       child.unref();
-      watch(watched, child, files);
+      watch(watched, exit, files);
     }
     latest.set(pullRequestKey(pr), watched);
     deps.changed();
