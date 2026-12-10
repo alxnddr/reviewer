@@ -238,7 +238,7 @@ export function AgentCommandRow({ label, description }: AgentCommandRowProps): R
         state.reading.kind === "accepted" && (
           <Preview heading={preview} reading={state.reading} values={values} />
         )}
-      {state.kind === "editing" && <Problems reading={state.reading} />}
+      {state.kind === "editing" && <Problems reading={state.reading} line={state.text} />}
       <RowFoot state={state} onSave={save} onDiscard={() => setDraft(null)} />
     </div>
   );
@@ -420,7 +420,13 @@ function ArgumentBox({ pieces }: { pieces: readonly PreviewPiece[] }): ReactElem
 
 /** What the shared reading says of a draft: what it refuses in the destructive ink, or the notes
  * on a line it accepts in the muted one. */
-function Problems({ reading }: { reading: CommandReading }): ReactElement | null {
+function Problems({
+  reading,
+  line,
+}: {
+  reading: CommandReading;
+  line: string;
+}): ReactElement | null {
   switch (reading.kind) {
     case "empty":
       return null;
@@ -429,7 +435,7 @@ function Problems({ reading }: { reading: CommandReading }): ReactElement | null
         <ul className="flex flex-col gap-0.5 text-sm leading-snug">
           {reading.refusals.map((refusal) => (
             <li key={JSON.stringify(refusal)} className="text-destructive">
-              {refusalSentence(refusal)}
+              {refusalSentence(refusal, line)}
             </li>
           ))}
         </ul>
@@ -603,8 +609,8 @@ function StoredRefusal({
 }): ReactElement {
   const reasons =
     state.why.code === "invalid"
-      ? state.why.refusals.map((refusal) => refusalSentence(refusal))
-      : [lineRefusalSentence(state.why)];
+      ? state.why.refusals.map((refusal) => refusalSentence(refusal, state.text))
+      : [lineRefusalSentence(state.why, state.text)];
   return (
     <div
       role="status"
@@ -632,7 +638,7 @@ function noticeSentence(
 ): string {
   switch (notice.kind) {
     case "refused":
-      return proposeRefusalSentence(notice.refusal, state.shell);
+      return proposeRefusalSentence(notice.refusal, state.shell, state.text);
     case "notSavedYet":
       return "Not saved yet.";
   }

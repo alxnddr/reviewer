@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AGENT_COMMAND_MAX,
   argvOf,
   COMMAND_VALUES,
   readCommand,
@@ -46,7 +47,7 @@ const HERDR = { program: "review-in-herdr" } as const;
 describe("refusalSentence", () => {
   it("gives the commonest constructs words of their own, each with the way out", () => {
     const special = (construct: SpecialConstruct, text: string): string =>
-      refusalSentence({ kind: "special", construct, text });
+      refusalSentence({ kind: "special", construct, text }, "x");
     expect(special("and", "&&")).toBe(
       "&& runs a second command, and Reviewer runs one program. Put both commands in a script and name the script here.",
     );
@@ -71,14 +72,14 @@ describe("refusalSentence", () => {
     expect(special("braces", "{")).toBe(
       "Braces expand into several words in your shell. To pass them as text, put them in quotes.",
     );
-    expect(refusalSentence({ kind: "assignment", text: "A=b" })).toBe(
+    expect(refusalSentence({ kind: "assignment", text: "A=b" }, "x")).toBe(
       "A=b sets a variable in a shell, and Reviewer reads no shell line. To set one for your program, start with env: env A=b your-program …",
     );
   });
 
   it("words every construct, naming what the reader typed", () => {
     for (const construct of SPECIAL_CONSTRUCTS) {
-      const sentence = refusalSentence({ kind: "special", construct, text: "§" });
+      const sentence = refusalSentence({ kind: "special", construct, text: "§" }, "x");
       expect(sentence.length, construct).toBeGreaterThan(30);
     }
     for (const construct of [
@@ -90,38 +91,50 @@ describe("refusalSentence", () => {
       "substitution",
       "glob",
     ] as const) {
-      expect(refusalSentence({ kind: "special", construct, text: "§" }), construct).toContain("§");
+      expect(refusalSentence({ kind: "special", construct, text: "§" }, "x"), construct).toContain(
+        "§",
+      );
     }
   });
 
   it("words every other refusal", () => {
-    expect(refusalSentence({ kind: "multiline" })).toBe(
+    expect(refusalSentence({ kind: "multiline" }, "x")).toBe(
       "One line only. Put a longer script in a file and name the file here.",
     );
-    expect(refusalSentence({ kind: "tooLong" })).toBe("2000 characters at most.");
-    expect(refusalSentence({ kind: "unclosed", quote: '"' })).toBe(
+    expect(refusalSentence({ kind: "tooLong" }, "x")).toBe("2000 characters at most.");
+    expect(refusalSentence({ kind: "unclosed", quote: '"' }, "x")).toBe(
       `A " is opened and never closed. Close it; to pass a " itself, put it in single quotes, as in 'say "hi"'.`,
     );
-    expect(refusalSentence({ kind: "unknownPlaceholder", name: "worktre" })).toBe(
+    expect(refusalSentence({ kind: "unknownPlaceholder", name: "worktre" }, "x")).toBe(
       "{worktre} isn't one of Reviewer's values; All values lists them. To pass the braces as text, put them in quotes.",
     );
-    expect(refusalSentence({ kind: "assignment", text: "a.b=c" })).toBe(
+    expect(refusalSentence({ kind: "assignment", text: "a.b=c" }, "x")).toBe(
       "The line has to start with a program, and a program's name can't hold =.",
     );
-    expect(refusalSentence({ kind: "assignment", text: "-a=b" })).toBe(
+    expect(refusalSentence({ kind: "assignment", text: "-a=b" }, "x")).toBe(
       "The line has to start with a program, and a program's name can't hold =.",
     );
-    expect(refusalSentence({ kind: "relativeProgram", word: "tools/review" })).toBe(
+    expect(refusalSentence({ kind: "relativeProgram", word: "tools/review" }, "x")).toBe(
       "Your command starts in the pull request's folder, so tools/review would be the pull request author's file of that name. Name a program on your PATH, or give its full path, starting with / or ~/.",
     );
-    expect(refusalSentence({ kind: "programDash", word: "-x" })).toBe(
-      "The line has to start with a program, and -x starts with -.",
+    expect(refusalSentence({ kind: "programDash", word: "-x" }, "x")).toBe(
+      "The line has to start with a program, and -x starts with -. Put your program first and -x after it; for a program whose own name starts with -, give its full path, starting with / or ~/.",
     );
-    expect(refusalSentence({ kind: "valueInProgram", name: "worktree" })).toBe(
+    expect(refusalSentence({ kind: "valueInProgram", name: "worktree" }, "x")).toBe(
       "The line has to start with a program of yours, not {worktree}. Name your program first and pass {worktree} to it.",
     );
-    expect(refusalSentence({ kind: "emptyProgram" })).toBe(
-      "The line has to start with a program, and the first argument is empty.",
+    expect(refusalSentence({ kind: "emptyProgram" }, "x")).toBe(
+      "The line has to start with a program, and the first argument is empty. Take out the empty quotes, or put your program's name inside them.",
+    );
+    expect(refusalSentence({ kind: "equals", word: "--set=a=b", at: "again" }, "x")).toBe(
+      'An argument can hold one = outside quotes, because some zsh setups read a later one as a program to look up. Put everything after the first = in quotes: --set="a=b".',
+    );
+    expect(refusalSentence({ kind: "equals", word: "=ls", at: "start" }, "x")).toBe(
+      'zsh reads an argument that starts with = as a program to look up, so =ls is /bin/ls. Put it in quotes: "=ls".',
+    );
+    // The reader's text holds quotes already: an example, not a rewrite that would guess.
+    expect(refusalSentence({ kind: "equals", word: '--a=""=b', at: "again" }, "x")).toBe(
+      'An argument can hold one = outside quotes, because some zsh setups read a later one as a program to look up. Put everything after the first = in quotes, as in --set="a=b".',
     );
   });
 
@@ -137,27 +150,31 @@ describe("refusalSentence", () => {
 
 describe("proposeRefusalSentence", () => {
   it("words every refusal of a save", () => {
-    expect(proposeRefusalSentence({ code: "cancelled" }, ZSH)).toBe(
+    expect(proposeRefusalSentence({ code: "cancelled" }, ZSH, "x")).toBe(
       "Not saved. Change it or save again.",
     );
-    expect(proposeRefusalSentence({ code: "exposed" }, ZSH)).toBe(
+    expect(proposeRefusalSentence({ code: "exposed" }, ZSH, "x")).toBe(
       "Not saved: commands are off for this run of Reviewer. Settings ▸ GitHub says why.",
     );
     expect(
-      proposeRefusalSentence({ code: "shellUnsupported" }, { name: "tcsh", family: "unsupported" }),
+      proposeRefusalSentence(
+        { code: "shellUnsupported" },
+        { name: "tcsh", family: "unsupported" },
+        "x",
+      ),
     ).toBe(
       "Reviewer runs commands in zsh, bash, fish or a POSIX shell such as sh or ksh, and your login shell is tcsh. Review copies the prompt.",
     );
     expect(
-      proposeRefusalSentence({ code: "invalid", refusals: [{ kind: "multiline" }] }, ZSH),
+      proposeRefusalSentence({ code: "invalid", refusals: [{ kind: "multiline" }] }, ZSH, "x"),
     ).toBe("Not saved. One line only. Put a longer script in a file and name the file here.");
-    expect(proposeRefusalSentence({ code: "empty" }, ZSH)).toBe(
+    expect(proposeRefusalSentence({ code: "empty" }, ZSH, "x")).toBe(
       "Not saved: the line is empty. To stop running a command, press Remove.",
     );
-    expect(proposeRefusalSentence({ code: "unshowable" }, ZSH)).toBe(
+    expect(proposeRefusalSentence({ code: "unshowable" }, ZSH, "x")).toBe(
       "Not saved. The line holds a character the confirmation can't show as itself, such as a control character, or a zero-width space or joiner outside an emoji. Type the line again by hand.",
     );
-    expect(proposeRefusalSentence({ code: "unexpected" }, ZSH)).toBe(
+    expect(proposeRefusalSentence({ code: "unexpected" }, ZSH, "x")).toBe(
       "Not saved: Reviewer couldn't ask you to confirm it. Save again.",
     );
   });
@@ -167,10 +184,13 @@ describe("proposeRefusalSentence", () => {
       "Reviewer no longer runs this saved command, so Review copies the prompt instead. Change the line and save it again, or remove it.",
     );
     expect(
-      lineRefusalSentence({
-        code: "invalid",
-        refusals: [{ kind: "special", construct: "and", text: "&&" }],
-      }),
+      lineRefusalSentence(
+        {
+          code: "invalid",
+          refusals: [{ kind: "special", construct: "and", text: "&&" }],
+        },
+        "x && y",
+      ),
     ).toBe(
       "&& runs a second command, and Reviewer runs one program. Put both commands in a script and name the script here.",
     );
@@ -244,8 +264,26 @@ describe("each refusal's advice, applied", () => {
       rewrite: "x 'a b'",
       argv: ["x", "a b"],
     },
-    { line: "x a==b", advice: "Put that = in quotes", rewrite: "x a='='b", argv: ["x", "a==b"] },
-    { line: "x =ls", advice: "Put that = in quotes", rewrite: "x '=ls'", argv: ["x", "=ls"] },
+    { line: "x a==b", advice: 'quotes: a="=b"', rewrite: 'x a="=b"', argv: ["x", "a==b"] },
+    { line: "x =ls", advice: 'quotes: "=ls"', rewrite: 'x "=ls"', argv: ["x", "=ls"] },
+    {
+      line: "x --set=a=b",
+      advice: 'quotes: --set="a=b"',
+      rewrite: 'x --set="a=b"',
+      argv: ["x", "--set=a=b"],
+    },
+    {
+      line: "x x=a:=ls",
+      advice: 'quotes: x="a:=ls"',
+      rewrite: 'x x="a:=ls"',
+      argv: ["x", "x=a:=ls"],
+    },
+    {
+      line: "x --a={title}=b",
+      advice: 'quotes: --a="{title}=b"',
+      rewrite: 'x --a="{title}=b"',
+      argv: ["x", "--a=<title>=b"],
+    },
     { line: "x a#b", advice: "put it in quotes", rewrite: "x 'a#b'", argv: ["x", "a#b"] },
     { line: "x *.md", advice: "put it in quotes", rewrite: "x '*.md'", argv: ["x", "*.md"] },
     { line: "x {a,b}", advice: "put them in quotes", rewrite: "x '{a,b}'", argv: ["x", "{a,b}"] },
@@ -287,19 +325,479 @@ describe("each refusal's advice, applied", () => {
       rewrite: "x {prompt}",
       argv: ["x", "<prompt>"],
     },
-  ])("$line", ({ line, advice, rewrite, argv }) => {
-    const refused = readCommand(line);
-    if (refused.kind !== "refused") {
-      throw new Error(`accepted: ${line}`);
-    }
-    const [first] = refused.refusals;
-    expect(first === undefined ? "" : refusalSentence(first)).toContain(advice);
-    const taken = readCommand(rewrite);
-    if (taken.kind !== "accepted") {
-      throw new Error(`the advice for ${line} is refused too: ${JSON.stringify(taken)}`);
-    }
-    expect(argvOf(taken.line, VALUES, HOME)).toEqual(argv);
-  });
+    // The fourth verifier's three: a ' and a $ in one argument, a backslash-escaped space after
+    // ~/, and a program starting with -.
+    {
+      line: 'claude -p "It\'s $5"',
+      advice: `"It's "'$5'`,
+      rewrite: `claude -p "It's "'$5'`,
+      argv: ["claude", "-p", "It's $5"],
+    },
+    {
+      line: "claude -p 'It's $5'",
+      advice: `"It's "'$5'`,
+      rewrite: `claude -p "It's "'$5'`,
+      argv: ["claude", "-p", "It's $5"],
+    },
+    {
+      line: "review ~/Library/Application\\ Support/x {worktree}",
+      advice: '~/"Library/Application Support"',
+      rewrite: 'review ~/"Library/Application Support/x" {worktree}',
+      argv: ["review", "/Users/reader/Library/Application Support/x", "<worktree>"],
+    },
+    {
+      line: "-x {title}",
+      advice: "Put your program first and -x after it",
+      rewrite: "review -x {title}",
+      argv: ["review", "-x", "<title>"],
+    },
+    {
+      line: "-x {title}",
+      advice: "give its full path, starting with / or ~/",
+      rewrite: "~/bin/-x {title}",
+      argv: ["/Users/reader/bin/-x", "<title>"],
+    },
+  ])("$line", adviceWorks);
+});
+
+type AdviceRow = { line: string; advice: string; rewrite: string; argv: readonly string[] };
+
+function adviceWorks({ line, advice, rewrite, argv }: AdviceRow): void {
+  const refused = readCommand(line);
+  if (refused.kind !== "refused") {
+    throw new Error(`accepted: ${line}`);
+  }
+  const [first] = refused.refusals;
+  expect(first === undefined ? "" : refusalSentence(first, line)).toContain(advice);
+  const taken = readCommand(rewrite);
+  if (taken.kind !== "accepted") {
+    throw new Error(`the advice for ${line} is refused too: ${JSON.stringify(taken)}`);
+  }
+  expect(argvOf(taken.line, VALUES, HOME)).toEqual(argv);
+}
+
+const KEEP_HOME = "Keep a leading ~/ outside the quotes";
+const IN_PARTS = "quote each part on its own";
+const LONG = "a".repeat(AGENT_COMMAND_MAX);
+
+// Each refusal kind again, beside the two neighbours that broke advice written for the simplest
+// line: a ' in the same argument, and an argument that starts with ~/. A way out that quotes text
+// must say how to keep both; one that names a script or a program must still be a line the reading
+// takes with them in it.
+describe("each refusal's advice, applied beside a ' and a leading ~/", () => {
+  it.each<AdviceRow & { kind: string }>([
+    // Unclosed quotes.
+    {
+      kind: "unclosed '",
+      line: "x it's $5",
+      advice: IN_PARTS,
+      rewrite: `x "it's "'$5'`,
+      argv: ["x", "it's $5"],
+    },
+    {
+      kind: "unclosed '",
+      line: "x ~/it's",
+      advice: KEEP_HOME,
+      rewrite: `x ~/"it's"`,
+      argv: ["x", `${HOME}/it's`],
+    },
+    {
+      kind: 'unclosed "',
+      line: `x "it's`,
+      advice: "Close it",
+      rewrite: `x "it's"`,
+      argv: ["x", "it's"],
+    },
+    {
+      kind: 'unclosed "',
+      line: `x ~/"a b`,
+      advice: "Close it",
+      rewrite: `x ~/"a b"`,
+      argv: ["x", `${HOME}/a b`],
+    },
+    // The = rule.
+    {
+      kind: "= at the start",
+      line: `x ="it's"`,
+      advice: 'as in "=ls"',
+      rewrite: `x "=it's"`,
+      argv: ["x", "=it's"],
+    },
+    {
+      kind: "= at the start",
+      line: "x ~/a =b",
+      advice: KEEP_HOME,
+      rewrite: 'x ~/a "=b"',
+      argv: ["x", `${HOME}/a`, "=b"],
+    },
+    {
+      kind: "a second =",
+      line: `x --msg="it's"=ok`,
+      advice: 'as in --set="a=b"',
+      rewrite: `x --msg="it's=ok"`,
+      argv: ["x", "--msg=it's=ok"],
+    },
+    {
+      kind: "a second =",
+      line: "x ~/a=b=c",
+      advice: 'quotes: ~/a="b=c"',
+      rewrite: 'x ~/a="b=c"',
+      argv: ["x", `${HOME}/a=b=c`],
+    },
+    // What quotes keep as text.
+    {
+      kind: "variable",
+      line: `x "it's $dir"`,
+      advice: IN_PARTS,
+      rewrite: `x "it's "'$dir'`,
+      argv: ["x", "it's $dir"],
+    },
+    {
+      kind: "variable",
+      line: "x ~/$dir",
+      advice: KEEP_HOME,
+      rewrite: "x ~/'$dir'",
+      argv: ["x", `${HOME}/$dir`],
+    },
+    {
+      kind: "history",
+      line: `x "it's done!"`,
+      advice: IN_PARTS,
+      rewrite: `x "it's done"'!'`,
+      argv: ["x", "it's done!"],
+    },
+    {
+      kind: "history",
+      line: "x ~/wow!",
+      advice: KEEP_HOME,
+      rewrite: "x ~/wow'!'",
+      argv: ["x", `${HOME}/wow!`],
+    },
+    {
+      kind: "doubledQuote",
+      line: "x 'a''$b'",
+      advice: IN_PARTS,
+      rewrite: `x "a'"'$b'`,
+      argv: ["x", "a'$b"],
+    },
+    {
+      kind: "doubledQuote",
+      line: "x ~/'a''b'",
+      advice: KEEP_HOME,
+      rewrite: `x ~/"a'b"`,
+      argv: ["x", `${HOME}/a'b`],
+    },
+    {
+      kind: "subshell",
+      line: `x "it's"(a)`,
+      advice: "put them in quotes",
+      rewrite: `x "it's(a)"`,
+      argv: ["x", "it's(a)"],
+    },
+    {
+      kind: "subshell",
+      line: "x ~/(a)",
+      advice: KEEP_HOME,
+      rewrite: 'x ~/"(a)"',
+      argv: ["x", `${HOME}/(a)`],
+    },
+    {
+      kind: "backslash",
+      line: "x it\\'s",
+      advice: "a ' inside double quotes",
+      rewrite: `x "it's"`,
+      argv: ["x", "it's"],
+    },
+    {
+      kind: "backslash",
+      line: "x ~/a\\ b",
+      advice: KEEP_HOME,
+      rewrite: 'x ~/"a b"',
+      argv: ["x", `${HOME}/a b`],
+    },
+    {
+      kind: "glob",
+      line: `x "it's"*`,
+      advice: "put it in quotes",
+      rewrite: `x "it's*"`,
+      argv: ["x", "it's*"],
+    },
+    {
+      kind: "glob",
+      line: "x ~/*.md",
+      advice: KEEP_HOME,
+      rewrite: 'x ~/"*.md"',
+      argv: ["x", `${HOME}/*.md`],
+    },
+    {
+      kind: "comment",
+      line: `x "it's"#1`,
+      advice: "put it in quotes",
+      rewrite: `x "it's#1"`,
+      argv: ["x", "it's#1"],
+    },
+    {
+      kind: "comment",
+      line: "x ~/#notes",
+      advice: KEEP_HOME,
+      rewrite: 'x ~/"#notes"',
+      argv: ["x", `${HOME}/#notes`],
+    },
+    {
+      kind: "tilde",
+      line: `x "it's"~`,
+      advice: "put it in quotes",
+      rewrite: `x "it's~"`,
+      argv: ["x", "it's~"],
+    },
+    {
+      kind: "tilde",
+      line: "x ~/a~b",
+      advice: KEEP_HOME,
+      rewrite: 'x ~/"a~b"',
+      argv: ["x", `${HOME}/a~b`],
+    },
+    {
+      kind: "braces",
+      line: `x "it's"{a,b}`,
+      advice: "put them in quotes",
+      rewrite: `x "it's{a,b}"`,
+      argv: ["x", "it's{a,b}"],
+    },
+    {
+      kind: "braces",
+      line: "x ~/{a,b}",
+      advice: KEEP_HOME,
+      rewrite: 'x ~/"{a,b}"',
+      argv: ["x", `${HOME}/{a,b}`],
+    },
+    {
+      kind: "unknownPlaceholder",
+      line: `x "it's"{titel}`,
+      advice: "put them in quotes",
+      rewrite: `x "it's{titel}"`,
+      argv: ["x", "it's{titel}"],
+    },
+    {
+      kind: "unknownPlaceholder",
+      line: "x ~/{titel}",
+      advice: KEEP_HOME,
+      rewrite: 'x ~/"{titel}"',
+      argv: ["x", `${HOME}/{titel}`],
+    },
+    // What a script, or another line, is the way out of.
+    {
+      kind: "and",
+      line: `x "it's" && y`,
+      advice: "Put both commands in a script",
+      rewrite: `my-script "it's"`,
+      argv: ["my-script", "it's"],
+    },
+    {
+      kind: "and",
+      line: "x ~/a && y",
+      advice: "Put both commands in a script",
+      rewrite: "my-script ~/a",
+      argv: ["my-script", `${HOME}/a`],
+    },
+    {
+      kind: "or",
+      line: `x "it's" || y`,
+      advice: "Put both commands in a script",
+      rewrite: `my-script "it's"`,
+      argv: ["my-script", "it's"],
+    },
+    {
+      kind: "or",
+      line: "x ~/a || y",
+      advice: "Put both commands in a script",
+      rewrite: "my-script ~/a",
+      argv: ["my-script", `${HOME}/a`],
+    },
+    {
+      kind: "sequence",
+      line: `x "it's"; y`,
+      advice: "Put both commands in a script",
+      rewrite: `my-script "it's"`,
+      argv: ["my-script", "it's"],
+    },
+    {
+      kind: "sequence",
+      line: "x ~/a; y",
+      advice: "Put both commands in a script",
+      rewrite: "my-script ~/a",
+      argv: ["my-script", `${HOME}/a`],
+    },
+    {
+      kind: "pipe",
+      line: `x "it's" | y`,
+      advice: "Put the pipeline in a script",
+      rewrite: `my-script "it's"`,
+      argv: ["my-script", "it's"],
+    },
+    {
+      kind: "pipe",
+      line: "x ~/a | y",
+      advice: "Put the pipeline in a script",
+      rewrite: "my-script ~/a",
+      argv: ["my-script", `${HOME}/a`],
+    },
+    {
+      kind: "background",
+      line: `x "it's" &`,
+      advice: "leave the & out",
+      rewrite: `x "it's"`,
+      argv: ["x", "it's"],
+    },
+    {
+      kind: "background",
+      line: "x ~/a &",
+      advice: "leave the & out",
+      rewrite: "x ~/a",
+      argv: ["x", `${HOME}/a`],
+    },
+    {
+      kind: "redirect",
+      line: `x "it's" > out`,
+      advice: "use a script",
+      rewrite: `my-script "it's"`,
+      argv: ["my-script", "it's"],
+    },
+    {
+      kind: "redirect",
+      line: "x ~/a > out",
+      advice: "use a script",
+      rewrite: "my-script ~/a",
+      argv: ["my-script", `${HOME}/a`],
+    },
+    {
+      kind: "substitution",
+      line: `x "it's" $(date)`,
+      advice: "Do that in a script",
+      rewrite: `my-script "it's"`,
+      argv: ["my-script", "it's"],
+    },
+    {
+      kind: "substitution",
+      line: "x ~/a `date`",
+      advice: "Do that in a script",
+      rewrite: "my-script ~/a",
+      argv: ["my-script", `${HOME}/a`],
+    },
+    {
+      kind: "control",
+      line: `x "it's"\u0001`,
+      advice: "Type the line again by hand",
+      rewrite: `x "it's"`,
+      argv: ["x", "it's"],
+    },
+    {
+      kind: "control",
+      line: "x ~/a\u0001",
+      advice: "Type the line again by hand",
+      rewrite: "x ~/a",
+      argv: ["x", `${HOME}/a`],
+    },
+    {
+      kind: "multiline",
+      line: `x "it's"\ny`,
+      advice: "name the file here",
+      rewrite: `my-script "it's"`,
+      argv: ["my-script", "it's"],
+    },
+    {
+      kind: "multiline",
+      line: "x ~/a\ny",
+      advice: "name the file here",
+      rewrite: "my-script ~/a",
+      argv: ["my-script", `${HOME}/a`],
+    },
+    {
+      kind: "tooLong",
+      line: `x "it's" ${LONG}`,
+      advice: "2000 characters at most",
+      rewrite: `x "it's"`,
+      argv: ["x", "it's"],
+    },
+    {
+      kind: "tooLong",
+      line: `x ~/a ${LONG}`,
+      advice: "2000 characters at most",
+      rewrite: "x ~/a",
+      argv: ["x", `${HOME}/a`],
+    },
+    // The program word.
+    {
+      kind: "assignment",
+      line: `A="it's" review`,
+      advice: `env A="it's" your-program`,
+      rewrite: `env A="it's" review`,
+      argv: ["env", "A=it's", "review"],
+    },
+    {
+      kind: "assignment",
+      line: "A=b ~/review",
+      advice: "env A=b your-program",
+      rewrite: "env A=b ~/review",
+      argv: ["env", "A=b", `${HOME}/review`],
+    },
+    {
+      kind: "relativeProgram",
+      line: `tools/review "it's"`,
+      advice: "starting with / or ~/",
+      rewrite: `~/tools/review "it's"`,
+      argv: [`${HOME}/tools/review`, "it's"],
+    },
+    {
+      kind: "relativeProgram",
+      line: "tools/review ~/x",
+      advice: "starting with / or ~/",
+      rewrite: "~/tools/review ~/x",
+      argv: [`${HOME}/tools/review`, `${HOME}/x`],
+    },
+    {
+      kind: "programDash",
+      line: `-x "it's"`,
+      advice: "Put your program first",
+      rewrite: `review -x "it's"`,
+      argv: ["review", "-x", "it's"],
+    },
+    {
+      kind: "programDash",
+      line: "-x ~/a",
+      advice: "Put your program first",
+      rewrite: "review -x ~/a",
+      argv: ["review", "-x", `${HOME}/a`],
+    },
+    {
+      kind: "valueInProgram",
+      line: `{worktree}/run.sh "it's"`,
+      advice: "Name your program first",
+      rewrite: `run {worktree} "it's"`,
+      argv: ["run", "<worktree>", "it's"],
+    },
+    {
+      kind: "valueInProgram",
+      line: "{worktree}/run.sh ~/a",
+      advice: "Name your program first",
+      rewrite: "run {worktree} ~/a",
+      argv: ["run", "<worktree>", `${HOME}/a`],
+    },
+    {
+      kind: "emptyProgram",
+      line: `'' "it's"`,
+      advice: "Take out the empty quotes",
+      rewrite: `review "it's"`,
+      argv: ["review", "it's"],
+    },
+    {
+      kind: "emptyProgram",
+      line: `"" ~/a`,
+      advice: "Take out the empty quotes",
+      rewrite: "review ~/a",
+      argv: ["review", `${HOME}/a`],
+    },
+  ])("$kind: $line", adviceWorks);
 });
 
 describe("checkLine", () => {

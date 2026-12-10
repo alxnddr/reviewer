@@ -25,7 +25,9 @@ import { argvOf, COMMAND_VALUES, readCommand, type CommandValueName } from "./ag
 // line's end), then a seeded random family of lines built from the same pieces: quoted and unquoted
 // runs, placeholders, empty quotes, `~`, `~/x`, `a~b`, `=x`, `x=y`, `--flag={title}`, tabs. Most
 // random lines are refused, which is the grammar working; the count of accepted ones is asserted, so
-// the property is never met by lines that never ran.
+// the property is never met by lines that never ran. The pieces with `:` and repeated `=` around
+// `ls` are the fourth verifier's: with the one-`=` rule taken out, zsh with `magic_equal_subst`
+// reads some of the lines they make differently and this test fails (run 2026-12-10).
 //
 // **The oracle.** One shell per shell kind and chunk of lines, `-i -c`, as the runner's `-ilc` but
 // with no login files: the scratch `HOME` holds none, so no file of the developer's changes the
@@ -163,6 +165,15 @@ const PIECES: ReadonlyArray<(pick: <T>(items: readonly T[]) => T) => string> = [
       "=x",
       "x=y",
       "x==y",
+      // zsh's magic_equal_subst reads an = after the first one, at a value's start or after a :,
+      // as a program to look up; `ls` is one there is.
+      "=ls",
+      ":=ls",
+      "x=a:=ls",
+      "x=:=ls",
+      "a=b=c",
+      "--opt=a:b",
+      "==",
       "--flag={title}",
       "''",
       '""',
@@ -303,7 +314,7 @@ describe("readCommand against the real shells", () => {
   });
 
   // Two options a reader may set that change what accepted text means; `readCommand` refuses the
-  // two shapes they read differently (`''` inside single quotes, `=` right after the first `=`).
+  // shapes they read differently (`''` inside single quotes; an `=` after an argument's first).
   it.skipIf(!SHELLS.includes("/bin/zsh"))(
     "zsh with rc_quotes and magic_equal_subst set reads every accepted line as the app does",
     async () => {

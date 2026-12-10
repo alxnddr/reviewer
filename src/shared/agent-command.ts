@@ -12,7 +12,7 @@ import type { PullRequest } from "./pull-request";
 // fills in. Nothing else is special, and **anything a shell would treat specially is refused**,
 // never passed through and never interpreted: outside quotes `| & ; < > ( ) $ \` \\ * ? [ ] # ! ^`
 // and `~` anywhere but the start, braces that are not a placeholder, `=` starting an argument (zsh
-// looks such a word up as a program) or right after its first `=`, and `''` closing one single
+// looks such a word up as a program) or a second `=` in one argument, and `''` closing one single
 // quote and opening the next (zsh's `rc_quotes`; `readCommand` says both); inside double quotes `$`,
 // a backtick, a backslash and `!` (history expansion in a terminal's bash 3.2 and zsh, even as the
 // last character: `"Don't panic!"` is "event not found" in both, measured); inside single quotes a
@@ -151,7 +151,6 @@ export const SPECIAL_CONSTRUCTS = [
   "history",
   "tilde",
   "braces",
-  "equals",
   "doubledQuote",
   "control",
 ] as const;
@@ -164,13 +163,21 @@ export type CommandRefusal =
   | { kind: "unclosed"; quote: "'" | '"' }
   | { kind: "special"; construct: SpecialConstruct; text: string }
   | { kind: "unknownPlaceholder"; name: string }
-  /** A program word holding `=`: a leading `NAME=value`, or any other `=`. */
+  /** An unquoted `=` that zsh may read as a program to look up: the argument's first character
+   * (`start`), or a second unquoted `=` in it (`again`). `word` is the argument as typed, quotes
+   * and all, so the sentence can rewrite it. */
+  | { kind: "equals"; word: string; at: EqualsPlace }
+  /** A program word holding `=`: a leading `NAME=value`, or any other `=`. `text` is the word as
+   * typed, quotes and all, so the sentence's `env text program` is a line the reading takes. */
   | { kind: "assignment"; text: string }
   /** A program named by a path that is neither `/…` nor `~/…`. */
   | { kind: "relativeProgram"; word: string }
   | { kind: "programDash"; word: string }
   | { kind: "valueInProgram"; name: CommandValueName }
   | { kind: "emptyProgram" };
+
+/** Where an `=` the reading refuses sits in its argument; see `readCommand`. */
+export type EqualsPlace = "start" | "again";
 
 /** What the window says about an accepted line without stopping Save. */
 export type CommandNote =
@@ -276,30 +283,31 @@ function dollarText(text: string, at: number): { construct: SpecialConstruct; te
   return { construct: "variable", text: text.slice(at, end) };
 }
 
-/** The word a scan is building: its parts, whether a quote opened it (so an empty one is still an
- * argument), whether anything but a quote has been seen in it, for `=` and `~`, whether an
- * unquoted `=` has been, and whether nothing has been added since that first `=`, for zsh's
- * `magic_equal_subst` (see `readCommand`). */
+/** The word a scan is building: where it starts in the line, its parts, whether a quote opened it
+ * (so an empty one is still an argument), whether anything but a quote has been seen in it, for
+ * `=` and `~`, whether an unquoted `=` has been, and the first `=` refused in it, named once the
+ * word ends (see `readCommand`). */
 type OpenWord = {
+  start: number;
   parts: CommandPart[];
   quoted: boolean;
   unquotedSeen: boolean;
   equalsSeen: boolean;
-  afterEqualsEmpty: boolean;
+  refusedEquals: EqualsPlace | null;
 };
 
-function freshWord(): OpenWord {
+function freshWord(start: number): OpenWord {
   return {
+    start,
     parts: [],
     quoted: false,
     unquotedSeen: false,
     equalsSeen: false,
-    afterEqualsEmpty: false,
+    refusedEquals: null,
   };
 }
 
 function pushText(word: OpenWord, piece: string): void {
-  word.afterEqualsEmpty = false;
   const last = word.parts.at(-1);
   if (last?.kind === "text") {
     word.parts[word.parts.length - 1] = { kind: "text", text: last.text + piece };
@@ -316,8 +324,8 @@ function programText(word: CommandWord): string {
 }
 
 /** The program word's own refusals: what `env` would read as something other than a program, and a
- * relative path (see the header). */
-function programRefusals(word: CommandWord): CommandRefusal[] {
+ * relative path (see the header). `typed` is the word as the line holds it. */
+function programRefusals(word: CommandWord, typed: string): CommandRefusal[] {
   const refusals: CommandRefusal[] = [];
   for (const part of word) {
     if (part.kind === "value") {
@@ -329,7 +337,7 @@ function programRefusals(word: CommandWord): CommandRefusal[] {
     return [...refusals, { kind: "emptyProgram" }];
   }
   if (text.includes("=")) {
-    refusals.push({ kind: "assignment", text });
+    refusals.push({ kind: "assignment", text: typed });
   }
   if (text.startsWith("-")) {
     refusals.push({ kind: "programDash", word: text });
@@ -345,14 +353,20 @@ function programRefusals(word: CommandWord): CommandRefusal[] {
  * Two shapes are refused for options a reader may set in zsh, which would read accepted text
  * otherwise (measured; `agent-command-shells.test.ts` runs zsh with both set): with `rc_quotes`,
  * `''` inside single quotes is one `'`, so `'it''s'` is `it's` to that zsh and `its` to every
- * other shell; and with `magic_equal_subst`, the text after an argument's first `=` is read as a
- * word's start, so `a==ls` is `a=/bin/ls`. So a `'` that opens right where another closed, and an
- * unquoted `=` with nothing but quotes between it and the word's first `=`, are refused like the
- * `=` that starts a word. */
+ * other shell; and with `magic_equal_subst`, the text after an argument's first `=` is read as an
+ * assignment's value, where an `=` starting the value or following any `:` in it is a program to
+ * look up, so `a==ls` and `x=a:=ls` are `a=/bin/ls` and `x=a:/bin/ls`. A rule naming those
+ * positions was tried and a verifier found the third (`:=`); the rule now is structural: an
+ * argument holds at most one unquoted `=`, and never as its first character (where zsh looks the
+ * word up with no option set), so there is no later `=` for the option to read. A second `=` goes
+ * in quotes. So a `'` that opens right where another closed is refused, and so is an unquoted `=`
+ * that starts a word or follows the word's first one. */
 export function readCommand(text: string): CommandReading {
   const refusals = new Map<string, CommandRefusal>();
   const notes = new Map<string, CommandNote>();
   const words: CommandWord[] = [];
+  /** The first word as typed, quotes and all. */
+  let firstTyped = "";
   const uses = new Set<CommandValueName>();
   let word: OpenWord | null = null;
   let quote: "'" | '"' | null = null;
@@ -367,11 +381,17 @@ export function readCommand(text: string): CommandReading {
     refuse({ kind: "special", construct, text: piece });
   };
   const open = (): OpenWord => {
-    word ??= freshWord();
+    word ??= freshWord(at);
     return word;
   };
   const endWord = (): void => {
+    if (word !== null && word.refusedEquals !== null) {
+      refuse({ kind: "equals", word: text.slice(word.start, at), at: word.refusedEquals });
+    }
     if (word !== null && (word.parts.length > 0 || word.quoted)) {
+      if (words.length === 0) {
+        firstTyped = text.slice(word.start, at);
+      }
       words.push(word.parts);
     }
     word = null;
@@ -387,7 +407,6 @@ export function readCommand(text: string): CommandReading {
     const name = valueNamed(braced.name);
     if (name !== null) {
       current.parts.push({ kind: "value", name });
-      current.afterEqualsEmpty = false;
       uses.add(name);
     } else if (quote === null) {
       refuse({ kind: "unknownPlaceholder", name: braced.name });
@@ -444,8 +463,8 @@ export function readCommand(text: string): CommandReading {
       } else {
         special("tilde", "~");
       }
-    } else if (character === "=" && (!current.unquotedSeen || current.afterEqualsEmpty)) {
-      special("equals", "=");
+    } else if (character === "=" && (!current.unquotedSeen || current.equalsSeen)) {
+      current.refusedEquals ??= current.unquotedSeen ? "again" : "start";
     } else if (character === "{" || character === "}") {
       special("braces", character);
     } else if (CONTROL.test(character)) {
@@ -459,9 +478,8 @@ export function readCommand(text: string): CommandReading {
       }
     }
     current.unquotedSeen = true;
-    if (character === "=" && !current.equalsSeen) {
+    if (character === "=") {
       current.equalsSeen = true;
-      current.afterEqualsEmpty = true;
     }
     at += 1;
   };
@@ -515,7 +533,7 @@ export function readCommand(text: string): CommandReading {
 
   const first = words[0];
   if (first !== undefined) {
-    for (const refusal of programRefusals(first)) {
+    for (const refusal of programRefusals(first, firstTyped)) {
       refuse(refusal);
     }
   }

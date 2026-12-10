@@ -5,6 +5,7 @@ import {
   type CommandNote,
   type CommandRefusal,
   type CommandValueName,
+  type EqualsPlace,
   type SpecialConstruct,
 } from "../../../shared/agent-command";
 import type {
@@ -116,8 +117,15 @@ export function valueMeaning(name: CommandValueName): string {
   }
 }
 
-/** Why the shared reading refuses a line, in the reader's words: the thing, and what to type. */
-export function refusalSentence(refusal: CommandRefusal): string {
+/** Why the shared reading refuses a line, in the reader's words: the thing, and what to type. The
+ * line is the one refused: a way out that quotes text must still work beside what else the line
+ * holds (`neighbourAdvice`). */
+export function refusalSentence(refusal: CommandRefusal, line: string): string {
+  const advice = neighbourAdvice(quotesAdvised(refusal), line);
+  return advice === "" ? bareSentence(refusal) : `${bareSentence(refusal)} ${advice}`;
+}
+
+function bareSentence(refusal: CommandRefusal): string {
   switch (refusal.kind) {
     case "multiline":
       return "One line only. Put a longer script in a file and name the file here.";
@@ -131,6 +139,8 @@ export function refusalSentence(refusal: CommandRefusal): string {
       return specialSentence(refusal.construct, refusal.text);
     case "unknownPlaceholder":
       return `{${refusal.name}} isn't one of Reviewer's values; All values lists them. To pass the braces as text, put them in quotes.`;
+    case "equals":
+      return equalsSentence(refusal.word, refusal.at);
     case "assignment":
       return /^[A-Za-z_][A-Za-z0-9_]*=/u.test(refusal.text)
         ? `${refusal.text} sets a variable in a shell, and Reviewer reads no shell line. To set one for your program, start with env: env ${refusal.text} your-program …`
@@ -138,11 +148,11 @@ export function refusalSentence(refusal: CommandRefusal): string {
     case "relativeProgram":
       return `Your command starts in the pull request's folder, so ${refusal.word} would be the pull request author's file of that name. Name a program on your PATH, or give its full path, starting with / or ~/.`;
     case "programDash":
-      return `The line has to start with a program, and ${refusal.word} starts with -.`;
+      return `The line has to start with a program, and ${refusal.word} starts with -. Put your program first and ${refusal.word} after it; for a program whose own name starts with -, give its full path, starting with / or ~/.`;
     case "valueInProgram":
       return `The line has to start with a program of yours, not {${refusal.name}}. Name your program first and pass {${refusal.name}} to it.`;
     case "emptyProgram":
-      return "The line has to start with a program, and the first argument is empty.";
+      return "The line has to start with a program, and the first argument is empty. Take out the empty quotes, or put your program's name inside them.";
   }
 }
 
@@ -193,13 +203,116 @@ function specialSentence(construct: SpecialConstruct, text: string): string {
       return "~ is your home folder only at the start of an argument, as ~/ or alone. For a folder in your home anywhere else, write its full path, starting with /; for the character itself, put it in quotes.";
     case "braces":
       return "Braces expand into several words in your shell. To pass them as text, put them in quotes.";
-    case "equals":
-      return "zsh can read an = at the start of an argument, or right after the argument's first =, as a program to look up. Put that = in quotes.";
     case "doubledQuote":
       return "Two single quotes in a row are one ' in zsh with rc_quotes set, and nothing in other shells. To pass a ', put it in double quotes, as in \"it's\"; to join two quoted parts, leave out the '' between them.";
     case "control":
       return "The line holds an invisible control character. Type the line again by hand.";
   }
+}
+
+/** The argument rewritten so its refused `=` is quoted, or null when the reader's text holds quotes
+ * already (where the rewrite would have to guess) or the rewrite would be refused for something
+ * else. An `=` at the start: the whole argument in double quotes. A second one: everything after
+ * the first `=`. */
+function equalsRewrite(word: string, at: EqualsPlace): string | null {
+  if (word.includes("'") || word.includes('"')) {
+    return null;
+  }
+  const split = at === "start" ? 0 : word.indexOf("=") + 1;
+  const rewrite = `${word.slice(0, split)}"${word.slice(split)}"`;
+  return readCommand(`x ${rewrite}`).kind === "accepted" ? rewrite : null;
+}
+
+function equalsSentence(word: string, at: EqualsPlace): string {
+  const rewrite = equalsRewrite(word, at);
+  switch (at) {
+    case "start":
+      return rewrite === null
+        ? 'zsh reads an argument that starts with = as a program to look up, so =ls is /bin/ls. Put the = in quotes, as in "=ls".'
+        : `zsh reads an argument that starts with = as a program to look up, so =ls is /bin/ls. Put it in quotes: ${rewrite}.`;
+    case "again":
+      return rewrite === null
+        ? 'An argument can hold one = outside quotes, because some zsh setups read a later one as a program to look up. Put everything after the first = in quotes, as in --set="a=b".'
+        : `An argument can hold one = outside quotes, because some zsh setups read a later one as a program to look up. Put everything after the first = in quotes: ${rewrite}.`;
+  }
+}
+
+/** Which quotes a refusal's way out tells the reader to use, so `neighbourAdvice` can say what
+ * those quotes cannot hold. */
+type QuotesAdvised = "single" | "double" | "either" | "none";
+
+function quotesAdvised(refusal: CommandRefusal): QuotesAdvised {
+  switch (refusal.kind) {
+    case "unclosed":
+      return refusal.quote === "'" ? "double" : "single";
+    case "unknownPlaceholder":
+      return "either";
+    case "equals":
+      return "double";
+    case "special":
+      return constructQuotes(refusal.construct);
+    case "multiline":
+    case "tooLong":
+    case "assignment":
+    case "relativeProgram":
+    case "programDash":
+    case "valueInProgram":
+    case "emptyProgram":
+      return "none";
+  }
+}
+
+function constructQuotes(construct: SpecialConstruct): QuotesAdvised {
+  switch (construct) {
+    case "variable":
+    case "history":
+      return "single";
+    case "doubledQuote":
+      return "double";
+    case "subshell":
+    case "backslash":
+    case "glob":
+    case "comment":
+    case "tilde":
+    case "braces":
+      return "either";
+    case "and":
+    case "or":
+    case "pipe":
+    case "background":
+    case "sequence":
+    case "redirect":
+    case "substitution":
+    case "control":
+      return "none";
+  }
+}
+
+/** An argument starting with `~/`, which quotes around the whole of it would turn into a literal
+ * `~`. */
+const HOME_ARGUMENT = /(?:^|[ \t])~\//u;
+/** What double quotes do not keep as it is, and the grammar refuses inside them. */
+const NOT_IN_DOUBLE = /[$!`]/u;
+
+const MIXED_QUOTES = `A ' can't go inside single quotes, and a $ or ! can't go inside double quotes; quote each part on its own, side by side, as in "It's "'$5'.`;
+
+/** What a way out that quotes text must add for what else the line holds: a leading `~/` stays
+ * outside the quotes, and text holding both a `'` and a `$` is quoted in parts. Without it the
+ * advice worked only for the simplest line that triggers it (`"It's $5"` told to use single
+ * quotes, `~/Library/Application\ Support` told to quote the text, both measured). */
+function neighbourAdvice(quotes: QuotesAdvised, line: string): string {
+  if (quotes === "none") {
+    return "";
+  }
+  const home = HOME_ARGUMENT.test(line)
+    ? 'Keep a leading ~/ outside the quotes, as in ~/"Library/Application Support".'
+    : "";
+  const mixed =
+    ((quotes === "single" || quotes === "either") && line.includes("'")) ||
+    ((quotes === "double" || quotes === "either") && NOT_IN_DOUBLE.test(line))
+      ? MIXED_QUOTES
+      : "";
+  return [home, mixed].filter((sentence) => sentence !== "").join(" ");
 }
 
 /** What the shared reading notes in a line it accepts. */
@@ -212,12 +325,12 @@ export function noteSentence(note: CommandNote): string {
   }
 }
 
-/** Why main will not run a line, as one sentence: the first refusal, or the unseen character. */
-export function lineRefusalSentence(why: LineRefusal): string {
+/** Why main will not run `line`, as one sentence: the first refusal, or the unseen character. */
+export function lineRefusalSentence(why: LineRefusal, line: string): string {
   switch (why.code) {
     case "invalid": {
       const [first] = why.refusals;
-      return first === undefined ? "" : refusalSentence(first);
+      return first === undefined ? "" : refusalSentence(first, line);
     }
     case "unshowable":
       return "The line holds a character the confirmation can't show as itself, such as a control character, or a zero-width space or joiner outside an emoji. Type the line again by hand.";
@@ -228,11 +341,12 @@ export function lineRefusalSentence(why: LineRefusal): string {
 export const STORED_REFUSED_SENTENCE =
   "Reviewer no longer runs this saved command, so Review copies the prompt instead. Change the line and save it again, or remove it.";
 
-/** Why main did not keep a proposed line, said under the field. `unexpected` is an IPC call
+/** Why main did not keep the proposed `line`, said under the field. `unexpected` is an IPC call
  * that rejected instead of answering. */
 export function proposeRefusalSentence(
   refusal: ProposeRefusal | { code: "unexpected" },
   shell: LoginShell,
+  line: string,
 ): string {
   switch (refusal.code) {
     case "cancelled":
@@ -243,7 +357,7 @@ export function proposeRefusalSentence(
       return unsupportedShellSentence(shell);
     case "invalid":
     case "unshowable":
-      return `Not saved. ${lineRefusalSentence(refusal)}`;
+      return `Not saved. ${lineRefusalSentence(refusal, line)}`;
     case "empty":
       return "Not saved: the line is empty. To stop running a command, press Remove.";
     case "unexpected":

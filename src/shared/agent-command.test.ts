@@ -121,7 +121,7 @@ describe("readCommand: what it accepts, and the arguments it makes", () => {
 describe("readCommand: the program word, as env reads it", () => {
   it("holds no =, because env sets NAME=value as a variable even after --", () => {
     expect(refusals("A=b review")).toEqual([{ kind: "assignment", text: "A=b" }]);
-    expect(refusals("'a=b' review")).toEqual([{ kind: "assignment", text: "a=b" }]);
+    expect(refusals("'a=b' review")).toEqual([{ kind: "assignment", text: "'a=b'" }]);
     expect(refusals("review=1 x")).toEqual([{ kind: "assignment", text: "review=1" }]);
   });
 
@@ -185,14 +185,17 @@ describe("readCommand: what it refuses, by name", () => {
     // zsh's rc_quotes and magic_equal_subst: see readCommand.
     ["x 'it''s'", { kind: "special", construct: "doubledQuote", text: "''" }],
     [`x ''''`, { kind: "special", construct: "doubledQuote", text: "''" }],
-    ["x a==ls", { kind: "special", construct: "equals", text: "=" }],
-    ['x --a=""=ls', { kind: "special", construct: "equals", text: "=" }],
-    ["x =ls", { kind: "special", construct: "equals", text: "=" }],
-    ['x ""=ls', { kind: "special", construct: "equals", text: "=" }],
+    ["x a==ls", { kind: "equals", word: "a==ls", at: "again" }],
+    ['x --a=""=ls', { kind: "equals", word: '--a=""=ls', at: "again" }],
+    ["x x=a:=ls", { kind: "equals", word: "x=a:=ls", at: "again" }],
+    ["x --set=a=b", { kind: "equals", word: "--set=a=b", at: "again" }],
+    ["x =ls", { kind: "equals", word: "=ls", at: "start" }],
+    ['x ""=ls', { kind: "equals", word: '""=ls', at: "start" }],
+    ["x =a=b", { kind: "equals", word: "=a=b", at: "start" }],
     ["x a\u0001b", { kind: "special", construct: "control", text: "\u0001" }],
     ["x {titel}", { kind: "unknownPlaceholder", name: "titel" }],
     ["A=b x", { kind: "assignment", text: "A=b" }],
-    ['"a=b" x', { kind: "assignment", text: "a=b" }],
+    ['"a=b" x', { kind: "assignment", text: '"a=b"' }],
     ["tools/review x", { kind: "relativeProgram", word: "tools/review" }],
     ["./review x", { kind: "relativeProgram", word: "./review" }],
     ['"bin/x" y', { kind: "relativeProgram", word: "bin/x" }],
@@ -204,6 +207,47 @@ describe("readCommand: what it refuses, by name", () => {
   ])("%s", (line, refusal) => {
     // The first refusal; a pair such as `(` and `)` names both.
     expect(refusals(line)[0]).toEqual(refusal);
+  });
+
+  // The fourth verifier's lines, each accepted at e54084d and handed differently by zsh with
+  // magic_equal_subst set (`x=a:=ls` is `x=a:/bin/ls` there): 28 from its 5,000-line run and the
+  // 5 of its targeted one. Each holds a second unquoted =, so each is refused now.
+  it.each([
+    "rec  {pr}'a'a=b:=ls",
+    "rec \"b\"日'='=日:=ls%",
+    "rec ~/x=a: =﻿:=ls",
+    'rec .=ls:=ls {pr}"""b"',
+    "rec x=a:a:=ls-",
+    "rec x=a:a:=ls:-",
+    "rec :x=a:=+",
+    "rec  @+.,:=ls:=ls",
+    "rec lsx=a:+x=a::=ls,",
+    "rec --=:=ls",
+    "rec  x=a:​'a':=ls",
+    "rec ---='a':=ls",
+    "rec :=ls:=ls",
+    "rec x=a::=ls",
+    "rec %=　:x:=ls",
+    "rec a=:=ls",
+    'rec :=ls:=ls""',
+    "rec --x''=:=ls",
+    "rec %x=a:=a=b ",
+    "rec --a=b:=ls",
+    "rec a=b:=ls",
+    "rec a=b'a'{title}x=a:=:",
+    "rec {pr}﻿--=:=ls",
+    "rec ­=:=ls %='a'",
+    "rec x=a:=ls\"\"/:=ls''",
+    "rec ﻿=:=ls--a'a' ",
+    "rec . :=ls=ls:=ls",
+    'rec 日a=b"":=ls',
+    "rec 　:=ls%:=ls",
+    "rec x=a:=ls",
+    "rec x=:=ls",
+    "rec --opt=a:=ls",
+    'rec x="a":=ls',
+  ])("refuses %j, which zsh with magic_equal_subst reads differently", (line) => {
+    expect(refusals(line).some((refusal) => refusal.kind === "equals")).toBe(true);
   });
 
   it("refuses both braces of a find -exec {}, once each", () => {

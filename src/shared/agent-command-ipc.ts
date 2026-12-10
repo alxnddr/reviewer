@@ -95,6 +95,7 @@ const CommandRefusalSchema = z.discriminatedUnion("kind", [
     text: z.string(),
   }),
   z.object({ kind: z.literal("unknownPlaceholder"), name: z.string() }),
+  z.object({ kind: z.literal("equals"), word: z.string(), at: z.enum(["start", "again"]) }),
   z.object({ kind: z.literal("assignment"), text: z.string() }),
   z.object({ kind: z.literal("relativeProgram"), word: z.string() }),
   z.object({ kind: z.literal("programDash"), word: z.string() }),
