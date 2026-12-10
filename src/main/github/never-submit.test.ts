@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, extname, join, relative } from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { assertNever } from "../../shared/assert";
 import { GH_AUTH_STATUS, GH_VERSION, ghArgv, ghCallFor, ghStdin, type GhCall } from "./gh/call";
 import type { GhVersion } from "../../shared/github-posting";
@@ -147,6 +147,17 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 // (`loadURL` with `postData`), which reaches GitHub only as nobody; and a string built at run time
 // and handed to an allowed program in an allowed argv slot — the shapes fix where a value goes,
 // not every value.
+
+// A budget of its own, not vitest's 5s default, which is a budget for unit tests: the scans of
+// "the source" read every file under `src/` on the TypeScript AST, so they are CPU-bound and their
+// cost grows with the tree. Alone, five runs each at a load average near 20, the slowest took
+// 1.3–1.9s (the request shapes) and 1.3–1.8s (the gh shapes); in full parallel runs of `bun run
+// test`, queued behind every other worker on a 10-core machine at load 15 to 60, they took
+// 2.9–16.5s, and failed the default in most full runs while passing alone. 60s is over three times
+// the worst seen, for slower CI runners and a larger tree. Per file rather than the global default
+// for the reason `cli/fixtures.ts`'s `SPAWN_SUITE_TIMEOUT_MS` gives: a hang elsewhere still fails
+// in 5s. `cli/no-github-credentials.test.ts` sets the same for the same reason.
+vi.setConfig({ testTimeout: 60_000 });
 
 /** Real paths throughout, so a file named by a resolved import and a file found on disk are one
  * key. */

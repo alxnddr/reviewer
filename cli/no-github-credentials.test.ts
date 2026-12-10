@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { isBuiltin } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CLI_GIT_SUBCOMMANDS, git, type CliGitSubcommand } from "./git";
 
 // `rvw` never holds, reads or forwards a GitHub credential, and has no way to reach GitHub at all
@@ -81,6 +81,16 @@ import { CLI_GIT_SUBCOMMANDS, git, type CliGitSubcommand } from "./git";
 // A member read by a computed key off a local alias of a global (`const p = process; p[name]`) is
 // not refused; `process[name]` and `Reflect` are. Dependencies' own `.constructor` uses are not counted: zod and yaml use it to tell plain
 // objects apart, too often to list.
+
+// A budget of its own, not vitest's 5s default, which is a budget for unit tests: these rules
+// read `rvw`'s whole import graph, and the shipped bundle, on the TypeScript AST, so they are
+// CPU-bound and their cost grows with the tree and the bundle. Alone, five runs at a load average
+// near 20, the slowest (the bundle's modules and globals) took 0.5–0.9s; in full parallel runs of
+// `bun run test`, queued behind every other worker on a 10-core machine at load 15 to 60, it took
+// 1.2–7.9s and failed the default while passing alone. 60s leaves room for slower CI runners and a
+// larger graph. Per file rather than the global default, so a hang elsewhere still fails in 5s —
+// `SPAWN_SUITE_TIMEOUT_MS`'s reasoning, and `src/main/github/never-submit.test.ts`'s budget.
+vi.setConfig({ testTimeout: 60_000 });
 
 const CLI_ROOT = realpathSync.native(__dirname);
 const THIS_FILE = realpathSync.native(__filename);

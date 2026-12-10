@@ -639,6 +639,7 @@ GitHub with a local bare repository and `url.<base>.insteadOf`. `cli/bundle.setu
 spawns real processes sets its own budget per file (`vi.setConfig`, `SPAWN_SUITE_TIMEOUT_MS` in
 `cli/fixtures.ts`, or per test like `flow.test.ts`'s `SLOW_MS`) rather than raising the global 5s
 default: macOS scans a newly written executable on its first run, which alone has taken 38s.
+So does a suite that scans the whole source: `main/github/never-submit.test.ts` and `cli/no-github-credentials.test.ts` each set 60s with `vi.setConfig`, because their reads of every file (or `rvw`'s graph and bundle) on the TypeScript AST are CPU-bound, grow with the tree, and took up to 16.5s under a full parallel run on a loaded machine while taking under 2s alone; each file's comment holds the measurements.
 `src/renderer/src/dev/preview.ts` is the hand-driven preview harness that seeds the stores for
 eyeballing screens, and `scripts/preview-shots.mjs` screenshots its scenes from a running preview
 server.
