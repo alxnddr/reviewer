@@ -251,13 +251,20 @@ async function openOutputs(files: RunFiles): Promise<OpenedOutputs> {
   }
 }
 
-/** The worktree main made for `pr`, when it is a directory and not a link, or null. */
+/** The worktree main made for `pr`, or null. It must resolve to its own path under the resolved
+ * worktrees directory, so neither the owner's directory nor the worktree is a link that would
+ * start the command somewhere else: the rule Remove worktree and the worktree listing keep
+ * (`realPath(path) !== path`, `pull-request/flow.ts`, `pull-request/worktrees.ts`). Review Pull
+ * Request… makes both as directories, never as links. */
 async function worktreeOf(worktreesDir: string, pr: PullRequest): Promise<string | null> {
   const root = await realPath(worktreesDir);
   if (root === null) {
     return null;
   }
   const path = worktreeLocation(root, pr);
+  if ((await realPath(path)) !== path) {
+    return null;
+  }
   try {
     return (await lstat(path)).isDirectory() ? path : null;
   } catch {

@@ -1,5 +1,14 @@
-import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMMAND_VALUES, variableOf } from "../../shared/agent-command";
 import type { CommandRun, CommandRunRequest } from "../../shared/agent-command-ipc";
@@ -336,6 +345,22 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       ok: false,
       code: "promptNotWritten",
     });
+    expect(rig.recordings()).toEqual([]);
+    expect(changes.count).toBe(0);
+  });
+
+  it("refuses a worktree reached through a link, at the owner's directory or its own", async () => {
+    const worktree = worktreeLocation(dirs().worktrees, PR);
+    const owner = dirname(worktree);
+    const outside = join(rig.scratch, "outside");
+    mkdirSync(join(outside, basename(worktree)), { recursive: true });
+    mkdirSync(dirname(owner), { recursive: true });
+    symlinkSync(outside, owner);
+    expect(await runner.run(request(PR))).toEqual({ ok: false, code: "noWorktree" });
+    unlinkSync(owner);
+    mkdirSync(owner);
+    symlinkSync(join(outside, basename(worktree)), worktree);
+    expect(await runner.run(request(PR))).toEqual({ ok: false, code: "noWorktree" });
     expect(rig.recordings()).toEqual([]);
     expect(changes.count).toBe(0);
   });
