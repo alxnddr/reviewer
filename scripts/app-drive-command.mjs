@@ -57,7 +57,7 @@ import {
 //                        ⏎ on the recorder's line asks main. Main's dialog answered Cancel:
 //                        its detail begins with the typed line byte for byte, the row says it was
 //                        not saved, and `settings.json` holds no `agentCommand`. Answered Use This
-//                        Command: the row says saved and that the shell finds the program, and the
+//                        Command: the row says saved and names the file Review will start, and the
 //                        file holds the line. Then `settings:set` from the page with an
 //                        `agentCommand` key leaves main's key as it was; Esc after an edit puts the
 //                        saved line back; a relaunch shows it saved again; Remove takes it away and
@@ -76,10 +76,13 @@ import {
 //                        again with `REVIEWER_KIND` re-review and `REVIEWER_SINCE` the old head.
 //   command-fail         A program that writes to stderr and exits 3: the row gives the code and
 //                        the program's lines. An alias the scratch startup files define: Settings
-//                        says the shell knows it only as an alias, which Review can't run, and
-//                        the queue's heading warns too. A program that does not exist: Settings says so at
-//                        save, as a warning; the queue's heading says so too, and its Review's
-//                        tooltip; and the row says the shell could not find it. Then two refusals
+//                        says it is an alias, which Review starts no run of, and the queue's
+//                        heading warns too. A function they define beside it: Settings says it is
+//                        part of the shell, the heading warns, and Review runs nothing of it (no
+//                        recording) and says no program of that name was found. A program that
+//                        does not exist: Settings says so at save, as a warning; the queue's
+//                        heading says so too, and its Review's tooltip; and the row says Reviewer
+//                        could not find it. Then two refusals
 //                        staged honestly, each falling back to the copy: the line removed through
 //                        main while the window still has it (another window's Remove), and a file
 //                        planted where the run's directory goes, so the prompt file cannot be
@@ -115,13 +118,24 @@ const COMMAND_LABEL = sourceConstant(
   /export const COMMAND_LABEL = "([^"]+)";/u,
 );
 
-/** The alias the fixture's startup files define, and what the row says of it after a save
- * (`lib/agent-command-words.ts`'s `checkLine`). */
+/** The alias and the function the fixture's startup files define, and what the row says of each
+ * after a save (`lib/agent-command-words.ts`'s `checkLine`). */
 const RIG_ALIAS = sourceConstant(
   "src/main/agent-command/fixture.ts",
   /export const RIG_ALIAS = "([^"]+)";/u,
 );
-const ALIAS_SENTENCE = `Your shell knows ${RIG_ALIAS} only as an alias, and Reviewer starts programs and functions, not aliases, so Review's run would fail. Use the command the alias stands for, or put it in a script.`;
+const ALIAS_SENTENCE = `${RIG_ALIAS} is an alias in your shell, and Review starts only programs, so its run would fail. Use the command the alias stands for, or put it in a script and name the script here.`;
+const RIG_FUNCTION = sourceConstant(
+  "src/main/agent-command/fixture.ts",
+  /export const RIG_FUNCTION = "([^"]+)";/u,
+);
+const FUNCTION_SENTENCE = `${RIG_FUNCTION} is part of your shell, a function or one of the shell's own commands, and Review starts only programs, so it won't run your shell's ${RIG_FUNCTION}. Put what it does in a script and name the script here.`;
+
+/** What the row says once the login shell names the file `program` is: its path, cut in the
+ * middle when long, ending in the program's name. */
+function foundSentence(program) {
+  return new RegExp(`Saved\\. Review will start /\\S*/${program}\\.`, "u");
+}
 
 /** What the fixture's `review-fails` writes to stderr before it exits 3. */
 const FAILS_LINES = ["warming up", "herdr: no server", "is herdr running?"];
@@ -237,11 +251,15 @@ function rowText(page) {
   }, COMMAND_LABEL);
 }
 
-/** The row's words once they include `words`, or null when they never do. */
+/** The row's words once they include `words` (a string, or a pattern they match), or null when
+ * they never do. */
 function rowSays(page, words, timeoutMs) {
   return until(async () => {
     const text = await rowText(page);
-    return text?.includes(words) === true ? text : null;
+    if (text === null) {
+      return null;
+    }
+    return (typeof words === "string" ? text.includes(words) : words.test(text)) ? text : null;
   }, timeoutMs);
 }
 
@@ -504,10 +522,10 @@ export const COMMAND_SCENARIOS = {
       // ⏎ again, confirmed.
       await answerDialogs(run.app, 0);
       await field.press("Enter");
-      const saved = await rowSays(page, "Saved. Your shell finds review-recorder.", 30_000);
+      const saved = await rowSays(page, foundSentence("review-recorder"), 30_000);
       run.observe("rowSaved", saved);
       run.check(
-        "confirmed, the row says it is saved and that the login shell finds review-recorder",
+        "confirmed, the row says it is saved and names the review-recorder file Review will start",
         saved !== null,
         saved ?? (await rowText(page)),
       );
@@ -547,7 +565,7 @@ export const COMMAND_SCENARIOS = {
       await run.relaunch();
       const again = await openCommandRow(run);
       // `page` is the first launch's, closed by the relaunch.
-      const reopened = await rowSays(run.page, "Saved. Your shell finds review-recorder.", 30_000);
+      const reopened = await rowSays(run.page, foundSentence("review-recorder"), 30_000);
       run.check(
         "after a relaunch the row shows the saved line, checked again",
         (await again.inputValue()) === RECORDER_LINE && reopened !== null,
@@ -733,7 +751,7 @@ export const COMMAND_SCENARIOS = {
       const saved = await saveThroughSettings(
         run,
         "review-fails {worktree} {prompt_file}",
-        "Saved. Your shell finds review-fails.",
+        foundSentence("review-fails"),
       );
       run.check("review-fails is saved and found", saved !== null, saved);
       await closeSettings(page);
@@ -759,7 +777,7 @@ export const COMMAND_SCENARIOS = {
       );
       run.observe("settingsSaidAlias", aliased);
       run.check(
-        `Settings says the shell knows ${RIG_ALIAS} only as an alias, which Review can't run`,
+        `Settings says ${RIG_ALIAS} is an alias in the shell, which Review starts no run of`,
         aliased !== null,
         aliased ?? (await rowText(page)),
       );
@@ -768,7 +786,7 @@ export const COMMAND_SCENARIOS = {
       const aliasHeading = await until(async () => {
         const text = await queue.innerText();
         return text.includes(
-          `Review and Re-review run ${RIG_ALIAS}, but your shell knows it only as an alias, which Review can't run.`,
+          `Review and Re-review run ${RIG_ALIAS}, but it is an alias in your shell, which Review can't run.`,
         )
           ? text
           : null;
@@ -780,10 +798,52 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("queue-alias");
 
+      // A function, which the same startup files define: part of the shell, warned of, and a press
+      // starts nothing of it, because the run hands the name to env, which finds no file.
+      const functioned = await saveThroughSettings(
+        run,
+        `${RIG_FUNCTION} {worktree} {prompt_file}`,
+        FUNCTION_SENTENCE,
+      );
+      run.observe("settingsSaidFunction", functioned);
+      run.check(
+        `Settings says ${RIG_FUNCTION} is part of the shell, which Review starts no run of`,
+        functioned !== null,
+        functioned ?? (await rowText(page)),
+      );
+      await run.shot("settings-function");
+      await closeSettings(page);
+      const functionHeading = await until(async () => {
+        const text = await queue.innerText();
+        return text.includes(
+          `Review and Re-review run ${RIG_FUNCTION}, but it is part of your shell, which Review can't run.`,
+        )
+          ? text
+          : null;
+      });
+      run.check(
+        "the queue's heading warns of the function too",
+        functionHeading !== null,
+        (functionHeading ?? (await queue.innerText())).split("\n").slice(0, 4),
+      );
+      const recordedBefore = recordings(run.appHome).length;
+      await pressRow(run, queue, "Review");
+      const notAFile = await rowIncludes(
+        queue,
+        `Reviewer couldn't find a program named ${RIG_FUNCTION}.`,
+      );
+      run.observe("rowSaidFunctionNotFound", notAFile);
+      run.check(
+        `Review runs nothing of ${RIG_FUNCTION}: no recording, and the row says no program of that name was found`,
+        notAFile !== null && recordings(run.appHome).length === recordedBefore,
+        { row: notAFile, recordings: recordings(run.appHome).length, before: recordedBefore },
+      );
+      await run.shot("function-not-run");
+
       const notFound = await saveThroughSettings(
         run,
         "no-such-tool {worktree} {prompt_file}",
-        "Your shell couldn't find no-such-tool when Reviewer last checked. Review still runs the line, which fails while no-such-tool is missing.",
+        "Your shell couldn't find a program named no-such-tool when Reviewer last checked. Review still runs the line, which fails while no-such-tool is missing.",
       );
       run.observe("settingsSaidNotFound", notFound);
       run.check("Settings says the shell couldn't find no-such-tool", notFound !== null, notFound);
@@ -819,10 +879,13 @@ export const COMMAND_SCENARIOS = {
       await run.shot("queue-not-found");
       await page.mouse.move(0, 0);
       await pressRow(run, queue, "Review");
-      const missing = await rowIncludes(queue, "Your shell couldn't find no-such-tool.");
+      const missing = await rowIncludes(
+        queue,
+        "Reviewer couldn't find a program named no-such-tool.",
+      );
       run.observe("rowSaidNotFound", missing);
       run.check(
-        "the row says the shell couldn't find no-such-tool, pointing at Settings ▸ Pull requests",
+        "the row says Reviewer couldn't find no-such-tool, pointing at Settings ▸ Pull requests",
         missing?.includes("Check the command in Settings ▸ Pull requests.") === true,
         missing,
       );
@@ -854,7 +917,7 @@ export const COMMAND_SCENARIOS = {
       const resaved = await saveThroughSettings(
         run,
         "review-recorder {worktree}",
-        "Saved. Your shell finds review-recorder.",
+        foundSentence("review-recorder"),
       );
       run.observe("resavedRecorder", resaved !== null);
       await closeSettings(page);
