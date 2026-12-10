@@ -121,6 +121,19 @@ describe("shownValue", () => {
     });
   });
 
+  it("shows one … and the pull request's folders for a path no worktree has placed yet", () => {
+    const widget = githubPullRequestOf({ owner: "acme", repo: "widget" }, 42);
+    const values = previewValues(
+      { kind: "queue", pr: widget, title: "Retry", author: null, base: "main", head: HEAD },
+      null,
+      "{pr}",
+    );
+    expect(shownValue("worktree", values.worktree).shown).toBe("…/worktrees/acme/widget-42");
+    expect(shownValue("prompt_file", values.prompt_file).shown).toBe(
+      "…/runs/acme/widget-42/prompt.md",
+    );
+  });
+
   it("cuts text at the end, on one line", () => {
     expect(
       shownValue("prompt", "Review the pull request\nhttps://github.com/acme/api/pull/91 now"),

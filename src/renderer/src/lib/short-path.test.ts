@@ -16,6 +16,10 @@ describe("shortPath", () => {
     expect(shortPath(worktree, 44)).toBe("/private/…/userData/worktrees/acme/widget-42");
   });
 
+  it("adds no second … to a path that already starts with one", () => {
+    expect(shortPath("…/Reviewer/worktrees/acme/widget-42", 32)).toBe("…/worktrees/acme/widget-42");
+  });
+
   it("cuts into the last folder only when it alone is too long", () => {
     const shown = shortPath(`/Users/you/${"very-long-name-".repeat(6)}end`, 30);
     expect(shown).toBe("…-long-name-very-long-name-end");
