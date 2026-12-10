@@ -15,7 +15,7 @@ import type { Gh } from "./gh/gh";
 import { createPoster } from "./posting";
 import { createPullRequestReader, getComparison, listReviewRequests, wireInfo } from "./rest";
 import { answerActivity, createActivityReader } from "./activity";
-import { answerQueue, createQueueReader } from "./queue";
+import { answerQueue, createQueueReader, type QueueReads } from "./queue";
 import { readConversation } from "./conversation";
 import type { ConversationRead } from "../../shared/pull-request-history";
 import type { PullRequest } from "../../shared/pull-request";
@@ -38,10 +38,12 @@ import type { PullRequest } from "../../shared/pull-request";
 // queue is asked only as the reader's `gh`, for the inbox's reason and because it is GraphQL,
 // which answers nobody anonymously.
 //
-// **One read is handed out rather than bound to a channel**: a pull request's conversation, for
-// the history file (`main/pull-request/history.ts`), which `pr:history` writes. It is asked as
-// `authFor` names, like the activity, and the connection stays here: nothing outside this
-// directory decides who a GitHub call is made as.
+// **Two reads are handed out rather than bound to a channel**: a pull request's conversation, for
+// the history file (`main/pull-request/history.ts`), which `pr:history` writes, asked as `authFor`
+// names, like the activity; and the review queue, for main's background check
+// (`main/queue-watch/`), asked through the same reader and memo as `github:review-queue`, so a
+// check and the window's ask a moment later are one request, and only as `queueAsk` says. The
+// connection stays here: nothing outside this directory decides who a GitHub call is made as.
 
 /** An unexpected throw — a bug, not an answer GitHub gave — as a typed failure, so no rejected
  * promise crosses the bridge. The log line names the channel and the error, and nothing a
@@ -81,6 +83,8 @@ export type GitHubHandlerDeps = {
 export type GitHubReads = {
   /** A pull request's conversation, asked as the owner's credential, or why it was not. */
   conversation: (pr: PullRequest) => Promise<ConversationRead>;
+  /** The review queue, for main's background check. */
+  queue: QueueReads;
 };
 
 export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads {
@@ -219,13 +223,33 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads 
     ),
   );
   // Only as the reader's gh: with none ready, `noToken` and no request (`queue.ts`).
-  const readQueue = createQueueReader(client);
+  const queue = createQueueReader(client);
   registerIpcHandler(IpcChannel.githubReviewQueue, (request) =>
     settled(IpcChannel.githubReviewQueue, () =>
-      answerQueue(request, connection.queueAsk, readQueue),
+      answerQueue(request, connection.queueAsk, queue.read),
     ),
   );
   return {
     conversation: (pr) => readConversation(client, connection.authFor, pr, Date.now()),
+    queue: {
+      ask: async (fresh) => {
+        const asked = await connection.queueAsk();
+        switch (asked.kind) {
+          case "nobody":
+            return { kind: "nobody" };
+          case "me":
+            return {
+              kind: "asked",
+              login: asked.login,
+              answer: await queue.read(
+                { auth: asked.auth, login: asked.login },
+                fresh ? { fresh } : {},
+              ),
+            };
+        }
+      },
+      // The key `queueAsk` reads under: the login's own gh sign-in.
+      peek: (login) => queue.peek({ auth: { kind: "gh", login }, login }),
+    },
   };
 }

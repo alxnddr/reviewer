@@ -12,6 +12,7 @@ import {
   type GitHubResult,
 } from "../../shared/github-ipc";
 import { GitHubOwner, parsePullRequestArg } from "../../shared/pull-request";
+import type { QueueAnswer } from "../../shared/queue-watch";
 import { authScope, type GitHubAuth, type GitHubClient } from "./client";
 import { failureForErrors, runGraphql } from "./graphql";
 import { GRAPHQL } from "./graphql-documents";
@@ -234,27 +235,64 @@ export async function answerQueue(
   }
 }
 
+/** The newest answer the reader has had for an ask, without a request, or null for none. */
+export type QueuePeek = (ask: { auth: GitHubAuth; login: QueueLogin }) => QueueAnswer | null;
+
+/** The queue's reader, and a look at what it last answered. */
+export type QueueReaders = { read: QueueReader; peek: QueuePeek };
+
+/** One ask of the review queue for main's background check: nobody to ask as (no `gh` ready, or an
+ * exposed run), or the login asked about and GitHub's answer. */
+export type QueueCheck =
+  | { kind: "nobody" }
+  | { kind: "asked"; login: QueueLogin; answer: GitHubResult<GitHubQueue> };
+
+/** The review queue as main's background check reads it (`handlers.ts` binds it). */
+export type QueueReads = {
+  /** Asks as `connection.ts`'s `queueAsk` says, past the memo when `fresh`. */
+  ask: (fresh: boolean) => Promise<QueueCheck>;
+  /** The newest answer the reader holds for `login`, asked as that login's `gh`, without a request. */
+  peek: (login: QueueLogin) => QueueAnswer | null;
+};
+
 /** `getReviewQueue`, an answer reused for `QUEUE_MEMO_MS` and a concurrent second ask waiting on
  * the first. Keyed by who asked (`authScope`) and the login, case-folded, as `activity.ts`'s
  * reader is and for its reason: one sign-in's answer is never served to another, so a
  * `gh auth switch` gets the new account's queue. Only answers are kept; a failure is asked again.
- * A `fresh` read asks GitHub regardless and keeps what it answers. */
+ * A `fresh` read asks GitHub regardless and keeps what it answers.
+ *
+ * `peek` is for main's background check (`main/queue-watch/`): when the reader looks at the start
+ * screen, the answer the window drew is part of what they saw, and the check takes it as seen
+ * without asking GitHub again. So beside the memo, each key keeps its newest successful answer
+ * with the time it arrived, never swept with the memo: an answer an hour old is still what the
+ * reader may have on screen, and the check compares its time with its own last check before it
+ * uses it. One entry per sign-in and login, so it stays as small as the accounts on the machine. */
 export function createQueueReader(
   client: GitHubClient,
   options: { now?: () => number; memoMs?: number } = {},
-): QueueReader {
+): QueueReaders {
   const now = options.now ?? Date.now;
   const memoMs = options.memoMs ?? QUEUE_MEMO_MS;
   const answers = new Map<string, { at: number; answer: Promise<GitHubResult<GitHubQueue>> }>();
-  return (ask, read) => {
-    const key = `${authScope(ask.auth)}|${ask.login.toLowerCase()}`;
+  const newest = new Map<string, QueueAnswer>();
+  const keyOf = (ask: { auth: GitHubAuth; login: QueueLogin }): string =>
+    `${authScope(ask.auth)}|${ask.login.toLowerCase()}`;
+  const read: QueueReader = (ask, how) => {
+    const key = keyOf(ask);
     const kept = answers.get(key);
-    if (read.fresh !== true && kept !== undefined && now() - kept.at < memoMs) {
+    if (how.fresh !== true && kept !== undefined && now() - kept.at < memoMs) {
       return kept.answer;
     }
     const answer = getReviewQueue(client, ask.auth, ask.login, now()).then((result) => {
       if (!result.ok && answers.get(key)?.answer === answer) {
         answers.delete(key);
+      }
+      if (result.ok) {
+        const at = now();
+        // Two asks out at once may answer out of order; the later arrival is the newer answer.
+        if ((newest.get(key)?.at ?? -Infinity) <= at) {
+          newest.set(key, { queue: result.value, at });
+        }
       }
       return result;
     });
@@ -266,4 +304,5 @@ export function createQueueReader(
     }
     return answer;
   };
+  return { read, peek: (ask) => newest.get(keyOf(ask)) ?? null };
 }

@@ -200,7 +200,7 @@ describe("answerQueue", () => {
     const answer = await answerQueue(
       {},
       () => Promise.resolve({ kind: "nobody" }),
-      createQueueReader(client),
+      createQueueReader(client).read,
     );
     expect(answer).toEqual({ ok: false, failure: { code: "noToken" } });
     expect(fake.calls).toHaveLength(0);
@@ -226,7 +226,7 @@ describe("createQueueReader", () => {
   it("reuses an answer for a minute, per sign-in, and asks again when fresh", async () => {
     let clock = NOW;
     const { fake, client } = answering(graphqlAnswer(queueSearch(queueNodes())));
-    const reader = createQueueReader(client, { now: () => clock });
+    const { read: reader } = createQueueReader(client, { now: () => clock });
     await reader({ auth: GH, login: SAM }, {});
     await reader({ auth: { kind: "gh", login: "SAM" }, login: QueueLogin.parse("SAM") }, {});
     expect(fake.calls).toHaveLength(1);
@@ -243,9 +243,30 @@ describe("createQueueReader", () => {
     const { fake, client } = answering(
       graphqlAnswer(null, [{ type: "RATE_LIMITED", path: ["search"] }]),
     );
-    const reader = createQueueReader(client, { now: () => NOW });
+    const { read: reader, peek } = createQueueReader(client, { now: () => NOW });
     await reader({ auth: GH, login: SAM }, {});
     await reader({ auth: GH, login: SAM }, {});
+    expect(fake.calls).toHaveLength(2);
+    expect(peek({ auth: GH, login: SAM })).toBeNull();
+  });
+
+  it("lets the background check peek at the newest answer, with when it arrived, past the memo", async () => {
+    let clock = NOW;
+    const { fake, client } = answering(graphqlAnswer(queueSearch(queueNodes())));
+    const { read: reader, peek } = createQueueReader(client, { now: () => clock });
+    expect(peek({ auth: GH, login: SAM })).toBeNull();
+    await reader({ auth: GH, login: SAM }, {});
+    clock += 120_000;
+    // Past the memo, and asked by nobody since: still what the window last drew.
+    expect(peek({ auth: GH, login: SAM })).toEqual({ queue: FULL, at: NOW });
+    expect(peek({ auth: { kind: "gh", login: "SAM" }, login: QueueLogin.parse("SAM") })).toEqual({
+      queue: FULL,
+      at: NOW,
+    });
+    // Another sign-in's answer is never this one's.
+    expect(peek({ auth: { kind: "gh", login: "kim" }, login: QueueLogin.parse("kim") })).toBeNull();
+    await reader({ auth: GH, login: SAM }, {});
+    expect(peek({ auth: GH, login: SAM })).toEqual({ queue: FULL, at: NOW + 120_000 });
     expect(fake.calls).toHaveLength(2);
   });
 });
@@ -281,7 +302,7 @@ describe("the queue through the reader's gh", () => {
           exposedBy: () => [],
           changed: () => {},
         });
-        const answer = await answerQueue({}, connection.queueAsk, createQueueReader(client));
+        const answer = await answerQueue({}, connection.queueAsk, createQueueReader(client).read);
         expect(answer).toEqual({ ok: true, value: FULL });
 
         const apis = made.calls().filter((call) => call.argv[0] === "api");
