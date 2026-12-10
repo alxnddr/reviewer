@@ -102,10 +102,10 @@ describe("readCommand: the context table (A.4)", () => {
   });
 
   it("plain: $( opens a substitution closed by its matching ), parentheses counted", () => {
-    expect(script("x $(echo $((1 + (2))) {title}) {label}")).toBe(
-      'x $(echo $((1 + (2))) "$REVIEWER_TITLE") "$REVIEWER_LABEL"',
+    expect(script("x $(f() (echo 1); f {title}) {label}")).toBe(
+      'x $(f() (echo 1); f "$REVIEWER_TITLE") "$REVIEWER_LABEL"',
     );
-    expect(problems("x $(echo $((1 + (2))) {prompt})")).toEqual([]);
+    expect(problems("x $(f() (echo 1); f {prompt})")).toEqual([]);
   });
 
   it("plain: a known {name} becomes a quoted reference", () => {
@@ -153,13 +153,17 @@ describe("readCommand: the cases the table did not settle", () => {
     );
   });
 
-  it("$'…' is a $ and a single-quoted string to a posix shell, where dash reads no ANSI-C", () => {
+  it("$'…' ends the reading for a posix shell, where dash reads none and sh may be dash or bash", () => {
     expect(problems("x $'it\\'s {title}'", "posix")).toEqual([
-      { kind: "unclosed", opener: "'" },
+      { kind: "unfollowed", construct: "ansiC", name: "title" },
       { kind: "noPrompt" },
     ]);
-    // A $ before the quote keeps the quote: dropping it would turn `$''` into `$"`.
-    expect(script("x $'{title}'", "posix")).toBe("x $''\"$REVIEWER_TITLE\"");
+    expect(readCommand("x {prompt} $'a'", "posix").problems).toEqual([]);
+    expect(readCommand("x {prompt} $'a'", "posix").script).toBe("x \"$REVIEWER_PROMPT\" $'a'");
+  });
+
+  it('keeps the quote after a $, because $"…" is a string of its own in bash', () => {
+    expect(script('x $"{title}"')).toBe('x $"""$REVIEWER_TITLE"');
   });
 
   it("a # that starts a word comments out the rest, quotes and placeholders included", () => {
@@ -193,10 +197,14 @@ describe("readCommand: the cases the table did not settle", () => {
     expect(script('x "`printf %s "{title}"`"')).toBe('x "`printf %s "$REVIEWER_TITLE"`"');
   });
 
-  it("puts a reference inside ${…} like any other text of its context", () => {
-    expect(script('x "${UNSET:-{title}}" ${UNSET:-{label}}')).toBe(
-      'x "${UNSET:-""$REVIEWER_TITLE""}" ${UNSET:-"$REVIEWER_LABEL"}',
+  it("reads ${name} as typed, and stops at any other ${…}", () => {
+    expect(script('x ${HOME}{title} "a${1}{label}"')).toBe(
+      'x ${HOME}"$REVIEWER_TITLE" "a${1}""$REVIEWER_LABEL"',
     );
+    expect(problems('x "${UNSET:-{title}}" {prompt}')).toEqual([
+      { kind: "unfollowed", construct: "parameter", name: "title" },
+      { kind: "noPrompt" },
+    ]);
   });
 
   it("cuts the line into text and values for the preview, the reader's quotes kept", () => {
@@ -213,6 +221,76 @@ describe("readCommand: the cases the table did not settle", () => {
     expect(readCommand("x {prompt_file} {title} {title} ${label} \\{base}", "zsh").uses).toEqual(
       new Set(["prompt_file", "title"]),
     );
+  });
+});
+
+describe("readCommand: where it stops following the line (the header's invariant)", () => {
+  it.each([
+    ['x "$(case a in a) printf %s {title};; esac)"', "zsh", "case"],
+    ["x $(case a in (a) y {title};; esac)", "bash", "case"],
+    ['x "$(printf x # )" {title}', "zsh", "comment"],
+    ["x `printf x #` {title}", "posix", "comment"],
+    ["x $(( {title} ))", "zsh", "arithmetic"],
+    ['x "$((1))"{title}', "bash", "arithmetic"],
+    ["((1)) && x {title}", "zsh", "arithmetic"],
+    ["x $[1] {title}", "bash", "arithmetic"],
+    ["x ${UNSET:-{title}}", "zsh", "parameter"],
+    ['x "${#HOME}" {title}', "posix", "parameter"],
+    ["x <<EOF {title}", "zsh", "hereDocument"],
+    ["x \\<<<{title}", "zsh", "hereDocument"],
+    ["x <<< {title}", "posix", "hereString"],
+    ["x <<< {title}", "fish", "hereString"],
+    ["x $'a' {title}", "posix", "ansiC"],
+    ["x $'a' {title}", "fish", "ansiC"],
+    ['x "`printf %s \\"{title}\\"`"', "zsh", "backtickEscape"],
+    ["x `y \\\\{title}`", "bash", "backtickEscape"],
+    ["x `y '`' {title}`", "zsh", "nestedBacktick"],
+    ["x `y $(z `w`) {title}`", "bash", "nestedBacktick"],
+    ["x 'a\\{title}'", "fish", "fishSingleQuoteEscape"],
+  ] as const)("%s (%s) stops at %s", (line, family, construct) => {
+    expect(problems(line, family).filter((problem) => refusesSave(problem))).toEqual([
+      { kind: "unfollowed", construct, name: "title" },
+    ]);
+  });
+
+  it("copies the rest of the line as typed, and accepts it when no placeholder is in it", () => {
+    const reading = readCommand('x {prompt} "$(case a in a) printf %s y;; esac)"', "zsh");
+    expect(reading.problems).toEqual([]);
+    expect(reading.script).toBe('x "$REVIEWER_PROMPT" "$(case a in a) printf %s y;; esac)"');
+    expect(reading.uses).toEqual(new Set(["prompt"]));
+  });
+
+  it("names the first placeholder after the stop, and is never fooled by a ${name}", () => {
+    expect(problems("x {prompt} $((1)) ${title} {label} {base}")).toEqual([
+      { kind: "unfollowed", construct: "arithmetic", name: "label" },
+    ]);
+  });
+
+  it("goes on through what it models: a subshell in $( ), and $'…' and <<< in zsh and bash", () => {
+    expect(problems("x {prompt} $( (y {title}) ) $'a' <<< {label}", "bash")).toEqual([]);
+    expect(problems('x {prompt} "`printf \'%s\' "{title}"`"', "zsh")).toEqual([]);
+  });
+});
+
+describe("readCommand: a value in a word an expansion reads whole", () => {
+  it.each([
+    ["x ~{title}", "tilde"],
+    ['x ~"{title}"', "tilde"],
+    ['X=~{title}; y "$X"', "tilde"],
+    ["x =a{title}", "equals"],
+    ["x {a,{title}}", "braces"],
+    ["x {title}a,b}", "braces"],
+    ["x $(y {x}{title})", "braces"],
+  ] as const)("%s is refused for %s", (line, expansion) => {
+    expect(problems(line).filter((problem) => refusesSave(problem))).toEqual([
+      { kind: "sharesWord", expansion, name: "title" },
+    ]);
+  });
+
+  it("takes a value in a word of its own, after a /, and after an = that does not start the word", () => {
+    expect(
+      problems("x {prompt} ~/{title} ~ {title} --opt={label} {a,b} {title} '{'{title}"),
+    ).toEqual([]);
   });
 });
 
@@ -287,7 +365,7 @@ describe("readCommand: problems", () => {
 
   it("notes a backslash fish would read as an escape inside single quotes, for fish only", () => {
     expect(problems("x 'a\\\\b' {prompt}", "fish")).toEqual([{ kind: "fishSingleQuoteBackslash" }]);
-    expect(problems("x 'a\\{title}' {prompt}", "fish")).toEqual([
+    expect(problems("x {prompt} 'a\\\\b' 'a\\'b'", "fish")).toEqual([
       { kind: "fishSingleQuoteBackslash" },
     ]);
     expect(problems("x 'a\\nb' {prompt}", "fish")).toEqual([]);
@@ -456,7 +534,6 @@ type ShellCase = {
   line: string;
   argv: (values: Values) => string[];
   ansiC?: true;
-  posixOnly?: true;
   /** fish expands `{x}` with no comma to `x`, where the others leave it. */
   notFish?: true;
 };
@@ -485,10 +562,6 @@ const SHELL_CASES: readonly ShellCase[] = [
   {
     line: "x=`printf '%s' {prompt}`; rec \"$x\"",
     argv: (v) => [substituted(v.prompt)],
-  },
-  {
-    line: 'rec "${UNSET_NAME:-{title}}" ${UNSET_NAME:-{worktree}}',
-    argv: (v) => [v.title, v.worktree],
   },
   {
     line: "rec 'it''s {title}' \"say \\\"{label}\\\"\"",
@@ -520,11 +593,6 @@ const SHELL_CASES: readonly ShellCase[] = [
     line: "rec $'it\\'s {title}' $'{label}' $'a\\tb{base}'",
     argv: (v) => [`it's ${v.title}`, v.label, `a\tb${v.base}`],
     ansiC: true,
-  },
-  {
-    line: "rec $'{title}'",
-    argv: (v) => [`$${v.title}`],
-    posixOnly: true,
   },
 ];
 
@@ -715,9 +783,6 @@ function readsAnsiC(family: ShellFamily): boolean {
 
 function applies(shell: RealShell, testCase: ShellCase): boolean {
   if (testCase.ansiC === true && !readsAnsiC(shell.family)) {
-    return false;
-  }
-  if (testCase.posixOnly === true && shell.family !== "posix") {
     return false;
   }
   return shell.family !== "fish" || (testCase.notFish !== true && fishReads(testCase.line));

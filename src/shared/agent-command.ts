@@ -15,12 +15,46 @@ import type { PullRequest } from "./pull-request";
 //
 // **Safety comes from the reference, not from the quoting.** A placeholder becomes a reference to
 // an environment variable, `"$REVIEWER_TITLE"`, never the value: main sets the variable, and a
-// variable's value is never read as shell syntax by zsh, bash or fish, whatever it holds. The
-// script is the reader's own text and those references, nothing else. The quoting buys only that
-// each reference is exactly one argument, never split at spaces or globbed. What this cannot hold:
-// a line that itself hands a value to something that evaluates text evaluates it, as it would any
-// variable, and that is the reader's line: `eval {title}`, `sh -c {title}`, and bash's
-// `[[ {title} -eq 1 ]]`, whose arithmetic runs a `$(…)` inside the value (measured, bash 3.2).
+// variable's value is never read as shell syntax by zsh, bash, fish or a POSIX sh, whatever it
+// holds. The script is the reader's own text and those references, nothing else. The quoting buys
+// only that each reference is exactly one argument, never split at spaces or globbed. What this
+// cannot hold: a line that itself hands a value to something that evaluates text evaluates it, as
+// it would any variable, and that is the reader's line: `eval {title}`, `sh -c {title}`, and any
+// arithmetic context, which runs a `$(…)` written in a value's `a[$(…)]`. bash's
+// `[[ {title} -eq 1 ]]` is one (measured, bash 3.2); ksh's `printf %d {title}` and
+// `[ {title} -eq 1 ]` are two more (measured, ksh93); `let` and `declare -i` are others.
+//
+// **The invariant: a reference is emitted only where the scan knows how every one of the reader's
+// shells reads that spot.** The scan follows the line through the contexts in the table further
+// down, which it models the way zsh, bash, dash, ksh and sh read them, held against those shells
+// by `agent-command-shells.test.ts`: for every line of a generated family the scan accepts, each
+// value reaches its command as exactly its bytes, with hostile values, and nothing in a value
+// runs. At the first construct it does not model, or models differently from one of the shells,
+// it stops following: the rest of the line is copied as typed, and a placeholder in it is a
+// problem that stops Save (`unfollowed`), whose sentence says to move that part into a script and
+// pass the value to it as an argument. A refusal the reader can act on is the price of never
+// guessing. A scan that is almost right emits a reference into a context it misjudged, where the
+// value is split and globbed: a `case` pattern's `)` inside `$(…)` once ended the scan's
+// substitution early, and dash turned a title of `/*` into the root directory's listing.
+//
+// | Where the scan stops following | Why |
+// |---|---|
+// | `case` starting a word inside `$(…)` | its pattern's `)` closes nothing, where the scan counts parentheses |
+// | `#` starting a word inside `$(…)` or backticks | a comment there runs to the end of the line, the closing `)` or backtick included |
+// | `$((`, `((`, `$[` | arithmetic, which evaluates a value; and `$((` may be `$(` and a subshell |
+// | `${` that is not `${name}`, `${1}` or `${@}` | quoting inside `${…}` differs by operator and by shell |
+// | `<<` | a here-document, whose body would be the next lines, and there are none |
+// | `<<<` and `$'`, outside zsh and bash | dash and fish read them as other things, and `sh` may be dash or bash |
+// | inside backticks, `\` before `\`, `` ` ``, `$` or `"`; a backtick inside a quote or a `$(…)` there | the shell finds the end of backtick text and unescapes it before it parses it, so these mean one thing to the scan and another to the shell |
+// | in fish, `\` right before a placeholder inside single quotes | fish would read the quote the scan closes there as escaped |
+//
+// **Words that read a value's text.** Three expansions take a whole word, its quoted parts
+// included, so a value in that word is read as more than text even though its quoting is known. A
+// placeholder that shares a word with one is a problem that stops Save too (`sharesWord`): an
+// unquoted `~` before it with no `/` between (zsh and ksh read `~"$V"` as the home of the user the
+// value names), an unquoted `=` starting the word (zsh looks the word up as a program), and an
+// unquoted `{` or `}` anywhere in the word (ksh brace-expands after the value is in, so a value's
+// braces and commas change the expansion). All three measured.
 //
 // **One left-to-right scan with a stack of quoting contexts.** The top of the stack decides what a
 // character does; the bottom is plain, the top level of the line.
@@ -28,13 +62,16 @@ import type { PullRequest } from "./pull-request";
 // | Context | Character(s) | Does |
 // |---|---|---|
 // | plain-like (plain, `` `…` ``, `$(…)`) | `\` and the next character | copies both; an escaped `{` starts nothing, and `\{name}` gets its `}` escaped too |
-// | plain-like | `'`, `"` | pushes single, double |
+// | plain-like | `'`, `"`, `$"` | pushes single, double, double |
 // | plain-like | `` ` `` | pops a backtick context, else pushes one |
 // | plain-like | `$(` | pushes a substitution, closed by its matching `)`, parentheses counted |
 // | plain-like | `$'` (zsh, bash) | pushes ANSI-C quoting, where `\'` does not close |
+// | plain-like | `<<<` (zsh, bash) | one operator, a here-string |
 // | plain, top level | `#` starting a word | the rest of the line is a comment, copied as typed |
 // | plain-like | `{name}` | `"$REVIEWER_NAME"` |
+// | plain-like, double | `${name}`, `${1}`, `${@}` | copied as typed |
 // | single | `'` | pops; nothing else is special (POSIX: no escapes) |
+// | single, fish | `\\`, `\'` | copies both: fish's two escapes inside single quotes |
 // | ANSI-C | `\` and the next character, `'` | copies both; pops |
 // | single, ANSI-C | `{name}` | closes the quote, the reference, reopens it |
 // | double | `\` and the next character | copies both |
@@ -50,16 +87,14 @@ import type { PullRequest } from "./pull-request";
 // the value is empty. A quote preceded by `$` is never dropped: `$''` and `$"…"` mean other things.
 // A stack not back to plain at the end of the line is refused, because the shell would refuse it.
 //
-// **Why the script is valid in zsh, bash and fish.** `"$VAR"` is one word, neither split nor
-// globbed, in all three; adjacent quoted strings join into one word in all three. The scan never
-// emits `${VAR}`, which fish lacks, and never a bare `$VAR`, after which zsh and fish would read a
-// `[` as a subscript. fish 3.4 and later reads `$(…)` as a substitution in and out of double
+// **Why the script is valid in zsh, bash, fish and sh.** `"$VAR"` is one word, neither split nor
+// globbed, in all of them; adjacent quoted strings join into one word in all of them. The scan
+// never emits `${VAR}`, which fish lacks, and never a bare `$VAR`, after which zsh and fish would
+// read a `[` as a subscript. fish 3.4 and later reads `$(…)` as a substitution in and out of double
 // quotes, as the scan does, and reads `(…)` unquoted as one, where a placeholder gets the plain
-// form, which is right there too. Where fish differs and the scan does not follow it: a backslash
-// inside single quotes escapes `\` and `'` in fish, which is the `fishSingleQuoteBackslash` note;
-// backticks are ordinary characters to fish, where a reference between them is still one word; and
-// fish has no `$'…'`, which the scan reads as ANSI-C quoting only for zsh and bash, because dash
-// has none either (measured: dash reads `$'a\'b'` as `$`, `'a\'`, `b'…` and fails).
+// form, which is right there too. fish's backticks are ordinary characters, where a reference
+// between them is still one word. The fish rows are written from fish's documentation and not run:
+// this machine has no fish (the property test skips it).
 //
 // **What is left as typed.** `${worktree}` is the shell's own variable syntax, and stays so, with
 // a note, because the reader may mean a variable of their own. A `\{title}` outside quotes is the
@@ -71,13 +106,12 @@ import type { PullRequest } from "./pull-request";
 // escape, so `'\{title}'` is a backslash and the value; and a jq object shorthand `'{title}'` is
 // the value too, which the preview shows boxed.
 //
-// **Not modelled.** A `case` pattern's `)` inside `$(…)` closes the substitution early for the
-// scan; a backtick inside a double-quoted string inside backticks closes the backticks for the
-// shell and opens new ones for the scan; a `#` inside `$(…)` or backticks is a character to the
-// scan; zsh with
-// `interactive_comments` off reads `#` as a character (zsh 5.9 reads it as a comment under `-ic`,
-// measured). Each of these can only misplace where a reference stands; none puts a value in the
-// script.
+// **Outside the model.** The scan reads the line as the shells' default grammar reads it. An alias
+// is expanded before the shell reads the rest of its line, and the scan sees only the line, so an
+// alias whose text leaves a quote open is the reader's own. zsh with `interactive_comments` off
+// reads a top-level `#` as a character where the scan reads a comment; the scan copies the rest of
+// the line as typed, so no reference is emitted there either way (zsh 5.9 reads a comment under
+// `-ic`, measured).
 //
 // The words that explain each value live in the renderer (`lib/agent-command-words.ts`), not here:
 // `never-submit.test.ts` reads every string literal under `src/shared/`, and help sentences have no
@@ -150,10 +184,34 @@ export type CommandSegment =
  * quote. */
 export type CommandOpener = "'" | '"' | "`" | "$(";
 
+/** Where the scan stops following the line: the header's table, in order. */
+export const UNFOLLOWED_CONSTRUCTS = [
+  "case",
+  "comment",
+  "arithmetic",
+  "parameter",
+  "hereDocument",
+  "hereString",
+  "ansiC",
+  "backtickEscape",
+  "nestedBacktick",
+  "fishSingleQuoteEscape",
+] as const;
+export type UnfollowedConstruct = (typeof UNFOLLOWED_CONSTRUCTS)[number];
+
+/** The expansions that read a whole word, a value in it included: the header's "Words that read a
+ * value's text". */
+export const WORD_EXPANSIONS = ["tilde", "equals", "braces"] as const;
+export type WordExpansion = (typeof WORD_EXPANSIONS)[number];
+
 export type CommandProblem =
   | { kind: "multiline" }
   | { kind: "tooLong" }
   | { kind: "unclosed"; opener: CommandOpener }
+  /** The first placeholder after the spot where the scan stopped following the line. */
+  | { kind: "unfollowed"; construct: UnfollowedConstruct; name: CommandValueName }
+  /** The first placeholder in a word that `expansion` reads whole. */
+  | { kind: "sharesWord"; expansion: WordExpansion; name: CommandValueName }
   | { kind: "unknownPlaceholder"; name: string }
   | { kind: "shellVariable"; name: CommandValueName }
   | { kind: "noPrompt" }
@@ -164,7 +222,9 @@ export function refusesSave(problem: CommandProblem): boolean {
   switch (problem.kind) {
     case "multiline":
     case "tooLong":
-    case "unclosed": {
+    case "unclosed":
+    case "unfollowed":
+    case "sharesWord": {
       return true;
     }
     case "unknownPlaceholder":
@@ -190,12 +250,24 @@ export type CommandReading = {
   problems: readonly CommandProblem[];
 };
 
+/** The word a plain-like context is in, for the header's "Words that read a value's text": whether
+ * the next character starts a word, which of the three expansions the word holds so far, and its
+ * first placeholder. */
+type WordState = {
+  atStart: boolean;
+  tilde: boolean;
+  equals: boolean;
+  braces: boolean;
+  placeholder: CommandValueName | null;
+};
+
 /** A string the scan is inside: where its text began in the script, and the opener the first
  * tidy-up may drop (empty when it must stay, as after a `$`). */
 type QuoteFrame = { kind: "single" | "ansiC" | "double"; contentStart: number; opener: string };
-type SubstitutionFrame = { kind: "substitution"; depth: number };
-type BacktickFrame = { kind: "backtick" };
-type Frame = QuoteFrame | SubstitutionFrame | BacktickFrame;
+type SubstitutionFrame = { kind: "substitution"; depth: number; word: WordState };
+type BacktickFrame = { kind: "backtick"; word: WordState };
+type PlainFrame = SubstitutionFrame | BacktickFrame;
+type Frame = QuoteFrame | PlainFrame;
 
 /** A top-level word or run of operator characters, for finding the program. */
 type Token = { kind: "word"; text: string; plain: boolean } | { kind: "operator"; text: string };
@@ -209,9 +281,19 @@ const PROGRAM_CHARACTER = /^[A-Za-z0-9._/+@%:,~-]$/u;
 const NAME_START = /^[A-Za-z_]$/u;
 const NAME_CHARACTER = /^[A-Za-z0-9_]$/u;
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
+/** `${name}`, `${12}` and the one-character special parameters: the `${…}` forms the scan reads,
+ * because nothing inside them is quoting. */
+const PLAIN_PARAMETER = /^\$\{(?:([A-Za-z_][A-Za-z0-9_]*)|[0-9]+|[-@*#?$!])\}/u;
 const BLANKS: ReadonlySet<string> = new Set([" ", "\t"]);
 const OPERATOR_CHARACTERS: ReadonlySet<string> = new Set([";", "&", "|", "<", ">", "(", ")"]);
+/** What a backslash inside backticks escapes for the shell's first pass over them. */
+const BACKTICK_ESCAPED: ReadonlySet<string> = new Set(["\\", "`", "$", '"']);
 const LINE_BREAK = /[\n\r]/u;
+const CASE_KEYWORD = "case";
+
+function freshWord(): WordState {
+  return { atStart: true, tilde: false, equals: false, braces: false, placeholder: null };
+}
 
 function closeOf(frame: QuoteFrame): string {
   switch (frame.kind) {
@@ -257,6 +339,10 @@ function openerOf(frame: Frame): CommandOpener {
   }
 }
 
+function isPlainFrame(frame: Frame | undefined): frame is PlainFrame {
+  return frame?.kind === "substitution" || frame?.kind === "backtick";
+}
+
 /** `{identifier}` at `at`, whatever the name: the caller decides whether it is a value. */
 function bracedNameAt(text: string, at: number): BracedName | null {
   if (text[at] !== "{" || !NAME_START.test(text[at + 1] ?? "")) {
@@ -271,6 +357,23 @@ function bracedNameAt(text: string, at: number): BracedName | null {
 
 function valueNamed(name: string): CommandValueName | null {
   return COMMAND_VALUES.find((value) => value === name) ?? null;
+}
+
+/** The value a placeholder at `at` names, or null when there is none there. */
+function valueAt(text: string, at: number): CommandValueName | null {
+  const braced = bracedNameAt(text, at);
+  return braced === null ? null : valueNamed(braced.name);
+}
+
+/** The first placeholder in `text` from `from` on, a `${name}` aside, or null. */
+function firstValueFrom(text: string, from: number): CommandValueName | null {
+  for (let at = from; at < text.length; at += 1) {
+    const name = text[at - 1] === "$" ? null : valueAt(text, at);
+    if (name !== null) {
+      return name;
+    }
+  }
+  return null;
 }
 
 /** The program a line's top-level tokens start, per `CommandReading.program`. */
@@ -306,12 +409,19 @@ export function readCommand(text: string, shell: ShellFamily): CommandReading {
   const segments: CommandSegment[] = [];
   const tokens: Token[] = [];
   const uses = new Set<CommandValueName>();
+  const refusals = new Map<string, CommandProblem>();
   const notes = new Map<string, CommandProblem>();
-  const readsAnsiC = shell === "zsh" || shell === "bash";
+  const readsBashQuoting = shell === "zsh" || shell === "bash";
+  const topWord = freshWord();
   let script = "";
   let word: OpenWord | null = null;
   let afterDollar = false;
+  let stopped = false;
   let at = 0;
+
+  const refuse = (problem: CommandProblem): void => {
+    refusals.set(problemKey(problem), problem);
+  };
 
   const note = (problem: CommandProblem): void => {
     notes.set(problemKey(problem), problem);
@@ -342,6 +452,49 @@ export function readCommand(text: string, shell: ShellFamily): CommandReading {
     }
   };
 
+  /** The word a placeholder at the top of the stack belongs to: the innermost plain-like
+   * context's, since a quote is part of the word it sits in. */
+  const wordOfTop = (): WordState => {
+    for (let index = stack.length - 1; index >= 0; index -= 1) {
+      const frame = stack[index];
+      if (isPlainFrame(frame)) {
+        return frame.word;
+      }
+    }
+    return topWord;
+  };
+
+  /** A word ends: a placeholder in it beside a brace is refused; the next character starts the
+   * next word. */
+  const closeWord = (state: WordState): void => {
+    if (state.braces && state.placeholder !== null) {
+      refuse({ kind: "sharesWord", expansion: "braces", name: state.placeholder });
+    }
+    Object.assign(state, freshWord());
+  };
+
+  const inBackticks = (): boolean => stack.some((frame) => frame.kind === "backtick");
+
+  /** The scan stops following the line at `at`: see the header's invariant. */
+  const stop = (construct: UnfollowedConstruct): void => {
+    for (const frame of stack) {
+      if (isPlainFrame(frame)) {
+        closeWord(frame.word);
+      }
+    }
+    closeWord(topWord);
+    if (word !== null) {
+      word.plain = false;
+    }
+    endWord(at);
+    const name = firstValueFrom(text, at);
+    if (name !== null) {
+      refuse({ kind: "unfollowed", construct, name });
+    }
+    copy(text.length - at);
+    stopped = true;
+  };
+
   /** A placeholder at `at`, emitted for the context on top; false when there is none there. */
   const placeholder = (top: Frame | undefined): boolean => {
     const braced = bracedNameAt(text, at);
@@ -359,12 +512,20 @@ export function readCommand(text: string, shell: ShellFamily): CommandReading {
       note({ kind: "unknownPlaceholder", name: braced.name });
       return false;
     }
+    const owner = wordOfTop();
+    if (owner.tilde) {
+      refuse({ kind: "sharesWord", expansion: "tilde", name });
+    }
+    if (owner.equals) {
+      refuse({ kind: "sharesWord", expansion: "equals", name });
+    }
+    owner.placeholder ??= name;
     const reference = `"$${variableOf(name)}"`;
     uses.add(name);
     segments.push({ kind: "value", name });
     at = braced.end;
     afterDollar = false;
-    if (top === undefined || top.kind === "backtick" || top.kind === "substitution") {
+    if (top === undefined || isPlainFrame(top)) {
       script += reference;
       return true;
     }
@@ -410,36 +571,132 @@ export function readCommand(text: string, shell: ShellFamily): CommandReading {
     stack.push({ kind, contentStart: script.length, opener });
   };
 
+  /** `${name}` and its kin at `at`, copied whole, with a note for a value's name. Any other `${`
+   * has stopped the scan before it gets here (`expansionStop`); were one to arrive, its `$` alone
+   * is copied and the scan goes on as before. */
+  const plainParameter = (): void => {
+    const found = PLAIN_PARAMETER.exec(text.slice(at));
+    if (found === null) {
+      copy(1);
+      return;
+    }
+    const name = valueNamed(found[1] ?? "");
+    if (name !== null) {
+      note({ kind: "shellVariable", name });
+    }
+    copy(found[0].length);
+  };
+
+  /** Where the scan stops following, for a character in a context where `$((`, `$[` and `${`
+   * work (plain-like and double), or null. */
+  const expansionStop = (): UnfollowedConstruct | null => {
+    if (text.startsWith("$((", at) || text.startsWith("$[", at)) {
+      return "arithmetic";
+    }
+    if (text.startsWith("${", at) && PLAIN_PARAMETER.exec(text.slice(at)) === null) {
+      return "parameter";
+    }
+    return null;
+  };
+
+  /** Where the scan stops following inside backticks, for any context there, or null. */
+  const backtickStop = (top: Frame | undefined): UnfollowedConstruct | null => {
+    if (!inBackticks()) {
+      return null;
+    }
+    const character = text[at] ?? "";
+    if (character === "\\" && BACKTICK_ESCAPED.has(text[at + 1] ?? "")) {
+      return "backtickEscape";
+    }
+    return character === "`" && top?.kind !== "backtick" ? "nestedBacktick" : null;
+  };
+
+  /** Where the scan stops following, for the character at `at` in a plain-like context. */
+  const plainStop = (top: PlainFrame | undefined, state: WordState): UnfollowedConstruct | null => {
+    const character = text[at] ?? "";
+    if (text.startsWith("((", at)) {
+      return "arithmetic";
+    }
+    if (text.startsWith("<<<", at)) {
+      return readsBashQuoting ? null : "hereString";
+    }
+    if (text.startsWith("<<", at)) {
+      return "hereDocument";
+    }
+    if (text.startsWith("$'", at) && !readsBashQuoting) {
+      return "ansiC";
+    }
+    if (top !== undefined && state.atStart && character === "#") {
+      return "comment";
+    }
+    const caseEnd = text[at + CASE_KEYWORD.length];
+    if (
+      top?.kind === "substitution" &&
+      state.atStart &&
+      text.startsWith(CASE_KEYWORD, at) &&
+      (caseEnd === undefined || BLANKS.has(caseEnd))
+    ) {
+      return "case";
+    }
+    return expansionStop() ?? backtickStop(top);
+  };
+
+  /** A blank or an operator character: the end of a word, in any plain-like context. A
+   * here-string's `<<<` is one operator. */
+  const boundaryStep = (top: PlainFrame | undefined, state: WordState): void => {
+    const character = text[at] ?? "";
+    closeWord(state);
+    if (top === undefined) {
+      endWord(at);
+    }
+    if (BLANKS.has(character)) {
+      copy(1);
+      return;
+    }
+    const length = text.startsWith("<<<", at) ? 3 : 1;
+    if (top === undefined) {
+      const last = tokens.at(-1);
+      const joins = last?.kind === "operator" && OPERATOR_CHARACTERS.has(text[at - 1] ?? "");
+      const operator = text.slice(at, at + length);
+      if (joins) {
+        last.text += operator;
+      } else {
+        tokens.push({ kind: "operator", text: operator });
+      }
+    }
+    if (top?.kind === "substitution" && character === "(") {
+      top.depth += 1;
+    } else if (top?.kind === "substitution" && character === ")") {
+      if (top.depth === 0) {
+        stack.pop();
+      } else {
+        top.depth -= 1;
+      }
+    }
+    copy(length);
+  };
+
   /** One step in plain, a backtick substitution or a `$(…)`; the three differ only in what
    * closes them. */
-  const plainStep = (top: BacktickFrame | SubstitutionFrame | undefined): void => {
+  const plainStep = (top: PlainFrame | undefined): void => {
+    const state = top?.word ?? topWord;
+    const construct = plainStop(top, state);
+    if (construct !== null) {
+      stop(construct);
+      return;
+    }
     const character = text[at] ?? "";
     const next = text[at + 1] ?? "";
+    if (BLANKS.has(character) || OPERATOR_CHARACTERS.has(character)) {
+      boundaryStep(top, state);
+      return;
+    }
     if (top === undefined) {
-      if (BLANKS.has(character)) {
-        endWord(at);
-        copy(1);
-        return;
-      }
-      if (OPERATOR_CHARACTERS.has(character)) {
-        endWord(at);
-        const last = tokens.at(-1);
-        const joins = last?.kind === "operator" && OPERATOR_CHARACTERS.has(text[at - 1] ?? "");
-        if (joins) {
-          last.text += character;
-        } else {
-          tokens.push({ kind: "operator", text: character });
-        }
-        copy(1);
-        return;
-      }
-      if (character === "#" && word === null) {
+      if (character === "#" && state.atStart) {
         copy(text.length - at);
         return;
       }
-      if (word === null) {
-        word = { start: at, plain: true };
-      }
+      word ??= { start: at, plain: true };
       // Only the top level is looked at: every way into a quote or a substitution starts with a
       // character outside the set (`'`, `"`, `` ` ``, `$`), so a word that enters one is already
       // not plain.
@@ -447,6 +704,14 @@ export function readCommand(text: string, shell: ShellFamily): CommandReading {
         word.plain = false;
       }
     }
+    if (character === "=" && state.atStart) {
+      state.equals = true;
+    } else if (character === "~") {
+      state.tilde = true;
+    } else if (character === "/") {
+      state.tilde = false;
+    }
+    state.atStart = false;
     if (character === "\\") {
       escape();
     } else if (character === "'") {
@@ -455,32 +720,50 @@ export function readCommand(text: string, shell: ShellFamily): CommandReading {
       pushQuote("double", 1);
     } else if (character === "`") {
       if (top?.kind === "backtick") {
+        closeWord(top.word);
         stack.pop();
       } else {
-        stack.push({ kind: "backtick" });
+        stack.push({ kind: "backtick", word: freshWord() });
       }
       copy(1);
     } else if (character === "$" && next === "(") {
       copy(2);
-      stack.push({ kind: "substitution", depth: 0 });
-    } else if (character === "$" && next === "'" && readsAnsiC) {
+      stack.push({ kind: "substitution", depth: 0, word: freshWord() });
+    } else if (character === "$" && next === "'") {
       pushQuote("ansiC", 2);
-    } else if (top?.kind === "substitution" && character === "(") {
-      top.depth += 1;
-      copy(1);
-    } else if (top?.kind === "substitution" && character === ")") {
-      if (top.depth === 0) {
-        stack.pop();
-      } else {
-        top.depth -= 1;
-      }
-      copy(1);
+    } else if (character === "$" && next === "{") {
+      plainParameter();
     } else if (!placeholder(top)) {
+      if (character === "{" || character === "}") {
+        state.braces = true;
+      }
       copy(1);
     }
   };
 
+  /** Where the scan stops following, for the character at `at` inside a quote. */
+  const quoteStop = (top: QuoteFrame): UnfollowedConstruct | null => {
+    const inBacktick = backtickStop(top);
+    if (inBacktick !== null) {
+      return inBacktick;
+    }
+    if (top.kind === "double") {
+      return expansionStop();
+    }
+    const fishEscape =
+      shell === "fish" &&
+      top.kind === "single" &&
+      text[at] === "\\" &&
+      valueAt(text, at + 1) !== null;
+    return fishEscape ? "fishSingleQuoteEscape" : null;
+  };
+
   const quoteStep = (top: QuoteFrame): void => {
+    const construct = quoteStop(top);
+    if (construct !== null) {
+      stop(construct);
+      return;
+    }
     const character = text[at] ?? "";
     const next = text[at + 1] ?? "";
     if (top.kind === "single") {
@@ -489,14 +772,10 @@ export function readCommand(text: string, shell: ShellFamily): CommandReading {
         copy(1);
         return;
       }
-      if (
-        shell === "fish" &&
-        character === "\\" &&
-        (next === "\\" ||
-          next === "'" ||
-          valueNamed(bracedNameAt(text, at + 1)?.name ?? "") !== null)
-      ) {
+      if (shell === "fish" && character === "\\" && (next === "\\" || next === "'")) {
         note({ kind: "fishSingleQuoteBackslash" });
+        copy(2);
+        return;
       }
       if (!placeholder(top)) {
         copy(1);
@@ -509,11 +788,13 @@ export function readCommand(text: string, shell: ShellFamily): CommandReading {
       stack.pop();
       copy(1);
     } else if (top.kind === "double" && character === "`") {
-      stack.push({ kind: "backtick" });
+      stack.push({ kind: "backtick", word: freshWord() });
       copy(1);
     } else if (top.kind === "double" && character === "$" && next === "(") {
       copy(2);
-      stack.push({ kind: "substitution", depth: 0 });
+      stack.push({ kind: "substitution", depth: 0, word: freshWord() });
+    } else if (top.kind === "double" && character === "$" && next === "{") {
+      plainParameter();
     } else if (!placeholder(top)) {
       copy(1);
     }
@@ -521,24 +802,25 @@ export function readCommand(text: string, shell: ShellFamily): CommandReading {
 
   while (at < text.length) {
     const top = stack.at(-1);
-    if (top === undefined || top.kind === "backtick" || top.kind === "substitution") {
+    if (top === undefined || isPlainFrame(top)) {
       plainStep(top);
     } else {
       quoteStep(top);
     }
   }
   endWord(text.length);
+  closeWord(topWord);
 
-  const refusals: CommandProblem[] = [];
+  const problems: CommandProblem[] = [];
   if (LINE_BREAK.test(text)) {
-    refusals.push({ kind: "multiline" });
+    problems.push({ kind: "multiline" });
   }
   if (text.length > AGENT_COMMAND_MAX) {
-    refusals.push({ kind: "tooLong" });
+    problems.push({ kind: "tooLong" });
   }
   const unclosed = stack.at(-1);
-  if (unclosed !== undefined) {
-    refusals.push({ kind: "unclosed", opener: openerOf(unclosed) });
+  if (!stopped && unclosed !== undefined) {
+    problems.push({ kind: "unclosed", opener: openerOf(unclosed) });
   }
   const handsOverPrompt =
     uses.has("prompt") || uses.has("prompt_file") || text.includes("REVIEWER_PROMPT");
@@ -551,7 +833,7 @@ export function readCommand(text: string, shell: ShellFamily): CommandReading {
     script,
     program: programOf(tokens),
     uses,
-    problems: [...refusals, ...notes.values()],
+    problems: [...problems, ...refusals.values(), ...notes.values()],
   };
 }
 

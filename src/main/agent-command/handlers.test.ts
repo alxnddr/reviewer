@@ -219,6 +219,16 @@ describe("remove, check and run", () => {
     expect(stored()).toBeNull();
   });
 
+  it("drops a stored line an earlier build kept, whose placeholder this reading will not place", () => {
+    // An earlier scan took the `case` pattern's `)` for the end of the `$(…)` and left the
+    // reference unquoted, where dash split and globbed the title. The runner reads the command
+    // through this store (`index.ts`), so such a line never runs.
+    const earlier = 'x {prompt_file} "$(case a in a) printf %s {title};; esac)"';
+    const { deps, stored } = rig({ stored: earlier });
+    expect(createAgentCommandHandlers(deps).status().command).toBeNull();
+    expect(stored()).toBeNull();
+  });
+
   it("drops the answer of a check a Remove overtook", async () => {
     const { deps, runner } = rig({ stored: LINE });
     let answer: (check: CommandCheck) => void = () => {};

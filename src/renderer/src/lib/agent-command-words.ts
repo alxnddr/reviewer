@@ -3,6 +3,8 @@ import {
   readCommand,
   type CommandProblem,
   type CommandValueName,
+  type UnfollowedConstruct,
+  type WordExpansion,
 } from "../../../shared/agent-command";
 import type {
   AgentCommandStatus,
@@ -104,6 +106,10 @@ export function problemSentence(problem: CommandProblem): string {
       return `${AGENT_COMMAND_MAX} characters at most.`;
     case "unclosed":
       return `A ${problem.opener} is opened and never closed.`;
+    case "unfollowed":
+      return `Reviewer can't tell how your shell reads {${problem.name}} after ${constructPhrase(problem.construct)}, so it won't put the value there. Move that part into a script and pass {${problem.name}} to the script as an argument.`;
+    case "sharesWord":
+      return sharesWordSentence(problem.expansion, problem.name);
     case "unknownPlaceholder":
       return `{${problem.name}} isn't one of Reviewer's values, so it stays as typed.`;
     case "shellVariable":
@@ -112,6 +118,45 @@ export function problemSentence(problem: CommandProblem): string {
       return "This line doesn't use the prompt, so your agent won't get it.";
     case "fishSingleQuoteBackslash":
       return "fish reads a backslash inside single quotes differently from what the preview shows. Use double quotes.";
+  }
+}
+
+/** Where the reading stopped following the line, as the middle of a sentence names it. */
+function constructPhrase(construct: UnfollowedConstruct): string {
+  switch (construct) {
+    case "case":
+      return "a case inside $(…)";
+    case "comment":
+      return "a # inside $(…) or backticks";
+    case "arithmetic":
+      return "arithmetic such as $((…)), ((…)) or $[…]";
+    case "parameter":
+      return "a ${…} that holds more than a name";
+    case "hereDocument":
+      return "a here-document (<<)";
+    case "hereString":
+      return "<<<, which your shell may not read";
+    case "ansiC":
+      return "$'…', which your shell may not read";
+    case "backtickEscape":
+      return 'a backslash before \\, `, $ or " inside backticks';
+    case "nestedBacktick":
+      return "a backtick inside quotes or $(…) inside backticks";
+    case "fishSingleQuoteEscape":
+      return "a backslash inside single quotes, which fish reads as an escape";
+  }
+}
+
+/** A value in a word that an expansion reads whole: what the shell does, and how to keep them
+ * apart. */
+function sharesWordSentence(expansion: WordExpansion, name: CommandValueName): string {
+  switch (expansion) {
+    case "tilde":
+      return `Your shell can read {${name}} after ~ as a user's name. Put a / right after the ~, or put {${name}} in a word of its own.`;
+    case "equals":
+      return `zsh reads a word that starts with = as a program to look up, {${name}} included. Quote the =, or put {${name}} in a word of its own.`;
+    case "braces":
+      return `Your shell can expand the braces in this word together with {${name}}. Quote the braces, or put {${name}} in a word of its own.`;
   }
 }
 

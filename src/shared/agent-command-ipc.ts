@@ -2,6 +2,8 @@ import * as z from "zod";
 import {
   AGENT_COMMAND_MAX,
   COMMAND_VALUES,
+  UNFOLLOWED_CONSTRUCTS,
+  WORD_EXPANSIONS,
   type CommandProblem,
   type ShellFamily,
 } from "./agent-command";
@@ -86,6 +88,16 @@ const CommandProblemSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("multiline") }),
   z.object({ kind: z.literal("tooLong") }),
   z.object({ kind: z.literal("unclosed"), opener: z.enum(["'", '"', "`", "$("]) }),
+  z.object({
+    kind: z.literal("unfollowed"),
+    construct: z.enum(UNFOLLOWED_CONSTRUCTS),
+    name: z.enum(COMMAND_VALUES),
+  }),
+  z.object({
+    kind: z.literal("sharesWord"),
+    expansion: z.enum(WORD_EXPANSIONS),
+    name: z.enum(COMMAND_VALUES),
+  }),
   z.object({ kind: z.literal("unknownPlaceholder"), name: z.string() }),
   z.object({ kind: z.literal("shellVariable"), name: z.enum(COMMAND_VALUES) }),
   z.object({ kind: z.literal("noPrompt") }),

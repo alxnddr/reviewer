@@ -68,6 +68,16 @@ describe("commandRowState", () => {
     expect(state.kind === "editing" && state.canSave).toBe(false);
   });
 
+  it("refuses Save for a placeholder where the reading stopped following the line", () => {
+    const state = commandRowState(
+      input({ draft: 'x {prompt_file} "$(case a in a) printf %s {title};; esac)"' }),
+    );
+    expect(state.kind === "editing" && state.refusals).toEqual([
+      { kind: "unfollowed", construct: "case", name: "title" },
+    ]);
+    expect(state.kind === "editing" && state.canSave).toBe(false);
+  });
+
   it("offers no Save for a line of blanks", () => {
     const state = commandRowState(input({ status: SAVED, draft: "   " }));
     expect(state.kind === "editing" && [state.canSave, state.saved]).toEqual([false, true]);

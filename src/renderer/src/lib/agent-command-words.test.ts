@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COMMAND_VALUES } from "../../../shared/agent-command";
+import { COMMAND_VALUES, UNFOLLOWED_CONSTRUCTS } from "../../../shared/agent-command";
 import type { AgentCommandStatus } from "../../../shared/agent-command-ipc";
 import {
   calloutRunHint,
@@ -52,6 +52,41 @@ describe("problemSentence", () => {
     );
     expect(problemSentence({ kind: "fishSingleQuoteBackslash" })).toBe(
       "fish reads a backslash inside single quotes differently from what the preview shows. Use double quotes.",
+    );
+  });
+
+  it("says where the reading stopped following the line, and what to do instead", () => {
+    expect(problemSentence({ kind: "unfollowed", construct: "case", name: "title" })).toBe(
+      "Reviewer can't tell how your shell reads {title} after a case inside $(…), so it won't put the value there. Move that part into a script and pass {title} to the script as an argument.",
+    );
+    const phrases = UNFOLLOWED_CONSTRUCTS.map((construct) =>
+      problemSentence({ kind: "unfollowed", construct, name: "base" }),
+    );
+    expect(phrases).toEqual([
+      expect.stringContaining("{base} after a case inside $(…), so"),
+      expect.stringContaining("{base} after a # inside $(…) or backticks, so"),
+      expect.stringContaining("{base} after arithmetic such as $((…)), ((…)) or $[…], so"),
+      expect.stringContaining("{base} after a ${…} that holds more than a name, so"),
+      expect.stringContaining("{base} after a here-document (<<), so"),
+      expect.stringContaining("{base} after <<<, which your shell may not read, so"),
+      expect.stringContaining("{base} after $'…', which your shell may not read, so"),
+      expect.stringContaining('{base} after a backslash before \\, `, $ or " inside backticks, so'),
+      expect.stringContaining("{base} after a backtick inside quotes or $(…) inside backticks, so"),
+      expect.stringContaining(
+        "{base} after a backslash inside single quotes, which fish reads as an escape, so",
+      ),
+    ]);
+  });
+
+  it("says which expansion would read a value with its word, and how to keep them apart", () => {
+    expect(problemSentence({ kind: "sharesWord", expansion: "tilde", name: "title" })).toBe(
+      "Your shell can read {title} after ~ as a user's name. Put a / right after the ~, or put {title} in a word of its own.",
+    );
+    expect(problemSentence({ kind: "sharesWord", expansion: "equals", name: "title" })).toBe(
+      "zsh reads a word that starts with = as a program to look up, {title} included. Quote the =, or put {title} in a word of its own.",
+    );
+    expect(problemSentence({ kind: "sharesWord", expansion: "braces", name: "title" })).toBe(
+      "Your shell can expand the braces in this word together with {title}. Quote the braces, or put {title} in a word of its own.",
     );
   });
 });
