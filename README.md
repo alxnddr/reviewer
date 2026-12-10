@@ -53,14 +53,16 @@ Without a command, **Review** and **Re-review** copy a prompt for you to paste i
 
 The command is a program and its arguments, not a shell line. Reviewer reads the line itself: spaces separate the arguments, single or double quotes keep spaces inside one argument, and a value such as `{worktree}` is put into the argument it sits in. A line that starts with `~/` starts in your home folder. For `&&`, a pipe, a redirect or a shell variable, write a script and name the script here.
 
+The program is a file: one on your PATH, such as `claude`, or a full path that starts with `/` or `~/`. Never an alias, a shell function or one of your shell's own commands, because Reviewer hands your shell no line in which to expand them. A path such as `tools/review` is refused, because your command starts in the pull request's folder, where that path would be the author's file.
+
 ### Set the command
 
 1. Open **Settings ▸ Pull requests** and go to **Start your agent with a command**. A search for "herdr", "shell" or "command" in Settings finds it.
 2. Type the program and its arguments. Put `{worktree}`, `{prompt_file}` or another value from the table below where your program expects it. **Examples** fills the field with a line to start from.
-3. Read the preview under the field. It shows the program and then one box for each argument, filled in for the first pull request in your queue, with each value marked inside its box. The boxes are exactly what your program gets.
+3. Read the preview under the field. It shows the program and then one box for each argument, filled in for the first pull request in your queue, with each value marked inside its box. Each box is one argument your program gets. A long value is cut short to fit its box; point at it to see all of it.
 4. Press **Save…**, or Return. A macOS dialog shows your exact line and asks **Run this command when you press Review?** Choose **Use This Command**.
 
-Reviewer then asks your login shell whether it finds the program, and says so under the field: **Saved. Your shell finds review-in-herdr.** It asks again each time you open Settings, and when you press **Check again**. On the start screen, a line under the queue's heading says **Review and Re-review run review-in-herdr.**, with **Change** to come back here.
+Reviewer then asks your login shell which file the program is, and names it under the field: **Saved. Review will start /Users/you/.local/bin/review-in-herdr.**, with a long path cut in the middle. It asks again each time you open Settings, and when you press **Check again**. On the start screen, a line under the queue's heading says **Review and Re-review run review-in-herdr.**, with **Change** to come back here.
 
 To stop running the command, press **Remove** beside the row's label. Review then copies the prompt again.
 
@@ -148,9 +150,11 @@ Each pull request has a folder for its runs, `~/Library/Application Support/Revi
 
 ### When the command does not run
 
-If your login shell can't find the program, Settings says **Your shell couldn't find review-in-herdr when Reviewer last checked. Review still runs the line, which fails while review-in-herdr is missing.**, and the line under the queue's heading warns too. Review runs the line anyway, because you may have installed the program since the last check. If the program is still missing, the line under the pull request says **Your shell couldn't find review-in-herdr. Check the command in Settings ▸ Pull requests.**
+If your login shell can't find the program, Settings says **Your shell couldn't find a program named review-in-herdr when Reviewer last checked. Review still runs the line, which fails while review-in-herdr is missing. Check the name, and that it is on the PATH your terminal uses.**, and the line under the queue's heading warns too. Review runs the line anyway, because you may have installed the program since the last check. If the program is still missing, the line under the pull request says **Reviewer couldn't find a program named review-in-herdr. Check the command in Settings ▸ Pull requests.**
 
-If the name is an alias in your shell, Settings warns that Reviewer starts programs and shell functions but not aliases: your shell expands an alias only in a line it reads, and Reviewer hands it no line to read. Use the command the alias stands for, make it a shell function, or put it in a script.
+If the name is an alias in your shell, Settings says **review-in-herdr is an alias in your shell, and Review starts only programs, so its run would fail. Use the command the alias stands for, or put it in a script and name the script here.** If it is a shell function, or one of the shell's own commands such as `cd`, Settings says it is part of your shell and to put what it does in a script. Your shell expands an alias or calls a function only in a line it reads, and Reviewer hands it no line to read. Review runs the line anyway, and the run fails as a missing program.
+
+If your PATH holds a folder that is not a full path, such as `.` or an empty entry (two colons in a row, or one at either end), Review does not run the command at all. It copies the prompt, and Settings says **Your PATH holds ".", a folder that isn't a full path.** and why: your command starts in the pull request's folder, where such an entry would find the author's files before your own programs. Take the entry out of your PATH in your shell's startup files, then press **Check again**. The cost is that while your PATH holds such an entry, Review only copies the prompt.
 
 The usual cause is a PATH that your login shell never sets. Reviewer starts your login shell with `-ilc`, as a login shell and an interactive one, and the shell reads these startup files:
 
@@ -165,6 +169,7 @@ In these cases Review does not run the command. It copies the prompt, as it does
 - The pull request's worktree is gone.
 - Reviewer couldn't write the prompt file.
 - The pull request's last run, started from another place, is still running.
+- The last check found a folder in your PATH that is not a full path.
 
 Reviewer writes the clipboard only while the screen or dialog where you pressed Review is still open. If you left it, the line says the prompt is ready and offers **Copy**.
 
@@ -179,7 +184,7 @@ Two things turn commands off. Review then copies the prompt, and the command's r
 
 A pull request's title, branch names and author are written by other people. Reviewer passes each value to your program as an argument, and your shell never reads an argument as a command, so no value can run, split into several arguments, or match file names. Reviewer starts your login shell with a fixed script that runs the program and arguments it is given, and your line is never shell text.
 
-That is also why Settings refuses a line with anything a shell would read differently, such as `&&`, `|`, `>`, `$`, a backslash, `*`, `~` in the middle of a word, or braces that are not a value. Each refusal says what to type instead, usually quotes around the character or a script. A line Reviewer takes means the same in a terminal.
+That is also why Settings refuses a line with anything a shell would read differently, such as `&&`, `|`, `>`, `$`, a backslash, `*`, `~` in the middle of a word, or braces that are not a value. Each refusal says what to type instead, usually quotes around the character, a full path, or a script. A line Reviewer takes hands your program the same arguments a terminal would: a test runs every line it takes in zsh (with and without `rc_quotes` and `magic_equal_subst`), bash, sh, dash and ksh and compares.
 
 One limit remains, and it is your program's. If it runs its arguments as commands, a value in those arguments runs too. `sh -c "echo {title}"` hands `sh` a command with the title inside, and `sh` runs it. A tmux command string, `eval` and `osascript -e` do the same. The preview shows the value inside that argument's box, so you can see it. Pass values as arguments of their own, and quote them where your script uses them, as in `"$3"`.
 
