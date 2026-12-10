@@ -1310,6 +1310,7 @@ const COMMAND_SCENES: Readonly<
     status: { ...COMMAND_SAVED, off: { kind: "exposed" } },
     draft: null,
   },
+  "settings-command-no-worktree": { status: COMMAND_NONE, draft: COMMAND_LINE },
   "settings-command-examples": { status: COMMAND_NONE, draft: null },
   "settings-command-values": { status: COMMAND_NONE, draft: null },
 };
@@ -1318,22 +1319,27 @@ const COMMAND_SCENES: Readonly<
  * preview takes its values from the reader's first queued pull request. The draft is typed a
  * moment after the row mounts, as a reader types it: one in the store at mount is a draft left
  * from before, which the row says is not saved yet. */
-function seedCommandSettings(scene: { status: AgentCommandStatus; draft: string | null }): void {
+function seedCommandSettings(
+  scene: { status: AgentCommandStatus; draft: string | null },
+  worktreeMade = true,
+): void {
   seedQueueScene(loadedQueue());
   usePullRequestStore.setState({
     worktrees: {
       phase: "loaded",
-      rows: [
-        {
-          path: "/Users/sam/Library/Application Support/Reviewer/worktrees/acme/widget-482",
-          pullRequest: PREVIEW_PR,
-          checkout: "/Users/sam/code/widget",
-          head: commitOf("1"),
-          changes: "none",
-          branch: null,
-          locked: null,
-        },
-      ],
+      rows: worktreeMade
+        ? [
+            {
+              path: "/Users/sam/Library/Application Support/Reviewer/worktrees/acme/widget-482",
+              pullRequest: PREVIEW_PR,
+              checkout: "/Users/sam/code/widget",
+              head: commitOf("1"),
+              changes: "none",
+              branch: null,
+              locked: null,
+            },
+          ]
+        : [],
     },
   });
   useAgentCommandStore.setState({ status: scene.status, draft: null });
@@ -1357,10 +1363,10 @@ function commandRun(state: CommandRunState, startedSecondsAgo = 2): CommandRun {
 
 /** The queue with a command saved, and the re-review of acme/api #91 pressed: the run in `state`
  * (none drawn for `queue-command-line`). */
-function seedQueueRun(run: CommandRun | null): void {
+function seedQueueRun(run: CommandRun | null, status: AgentCommandStatus = COMMAND_SAVED): void {
   seedQueueScene(loadedQueue());
   useAgentCommandStore.setState({
-    status: COMMAND_SAVED,
+    status,
     runs: run === null ? {} : { [refetchKey(run.pullRequest)]: run },
   });
   if (run !== null) {
@@ -2488,13 +2494,16 @@ export function applyPreviewState(): void {
     case "settings-command-saved-found":
     case "settings-command-not-found":
     case "settings-command-exposed":
+    case "settings-command-no-worktree":
     case "settings-command-examples":
     case "settings-command-values": {
       // "Start your agent with a command" in each of its states; the shots filter Settings to it
-      // (`@input[type=search]|herdr`), or open its Examples menu or All values.
+      // (`@input[type=search]|herdr`), or open its Examples menu or All values. `no-worktree` is
+      // the preview before Review Pull Request… has made any worktree, so its paths start at
+      // `…/Reviewer`.
       const scene = COMMAND_SCENES[state];
       if (scene !== undefined) {
-        seedCommandSettings(scene);
+        seedCommandSettings(scene, state !== "settings-command-no-worktree");
       }
       break;
     }
@@ -2507,6 +2516,13 @@ export function applyPreviewState(): void {
       // The queue with a command saved: the line under the heading, the glyphs, and a re-review
       // pressed on acme/api #91 in each state of its run.
       seedQueueRun(QUEUE_RUN_SCENES[state] ?? null);
+      break;
+    case "queue-command-not-found":
+      // The queue with a saved command whose program the login shell last said it can't find.
+      seedQueueRun(null, {
+        ...COMMAND_SAVED,
+        check: { kind: "notFound", program: "review-in-herdr" },
+      });
       break;
     case "overview-re-review-command":
       // The moved callout after a fetch, with a command saved: Re-review runs it.
