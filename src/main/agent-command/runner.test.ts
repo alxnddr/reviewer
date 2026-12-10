@@ -85,7 +85,10 @@ describe("tailOf", () => {
 describe.each(SHELLS)("the reader's command under %s", (shell) => {
   let rig: CommandRig;
   let command: string | null;
-  let changes: number;
+  /** This test's count of `changed` calls. A runner counts into the one that was current when it
+   * was made: a run an earlier test left lingering ("leaves a run running…") ends during a later
+   * test, and its exit must not count there. */
+  let changes: { count: number };
   let runner: CommandRunner;
   const started: number[] = [];
 
@@ -95,8 +98,9 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     runs: join(rig.scratch, "userData", "runs"),
   });
 
-  const makeRunner = (overrides: { shell?: string; runsDir?: string } = {}): CommandRunner =>
-    createCommandRunner({
+  const makeRunner = (overrides: { shell?: string; runsDir?: string } = {}): CommandRunner => {
+    const counted = changes;
+    return createCommandRunner({
       account: rig.account(overrides.shell ?? shell),
       worktreesDir: dirs().worktrees,
       historyDir: dirs().history,
@@ -104,11 +108,12 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       command: () => command,
       now: () => AT,
       changed: () => {
-        changes += 1;
+        counted.count += 1;
       },
       killGraceMs: GRACE_MS,
       checkTimeoutMs: GRACE_MS,
     });
+  };
 
   const worktreeFor = (pr: PullRequest): string => {
     const path = worktreeLocation(dirs().worktrees, pr);
@@ -152,7 +157,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
   beforeEach(() => {
     rig = createCommandRig();
     command = "review-recorder {worktree} {prompt_file} {title} {base} {label}";
-    changes = 0;
+    changes = { count: 0 };
     runner = makeRunner();
     // A variable of this process's own: a built environment never carries it to the command.
     vi.stubEnv("RVW_TEST_SENTINEL", "from-the-test-process");
@@ -226,7 +231,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     expect(readFileSync(promptFile, "utf8")).toBe(request(PR).prompt);
     expect(statSync(promptFile).mode & 0o777).toBe(0o600);
     expect(statSync(worktreeLocation(dirs().runs, PR)).mode & 0o777).toBe(0o700);
-    expect(changes).toBe(2);
+    expect(changes.count).toBe(2);
   });
 
   it("hands a re-review its commit, and the history file main wrote for the pull request", async () => {
@@ -332,7 +337,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       code: "promptNotWritten",
     });
     expect(rig.recordings()).toEqual([]);
-    expect(changes).toBe(0);
+    expect(changes.count).toBe(0);
   });
 
   it("says the shell did not start when there is no such shell", async () => {
