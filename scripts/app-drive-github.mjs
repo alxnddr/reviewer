@@ -2267,7 +2267,7 @@ const MENU_CLOSE_TAB = sourceConstant("src/shared/ipc.ts", /menuCloseTab: "([^"]
  * emulates, said true), so the item's click reached no window and the tab stayed open. Then the
  * driver sends the window the same event the item would have, and says which way it went under
  * `observeAs`. Closing the tab is a step in those scenarios, not what they prove. */
-async function closeTabFromMenu(run, observeAs) {
+export async function closeTabFromMenu(run, observeAs) {
   const focusedInMain = () =>
     run.app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() !== null);
   const before = await focusedInMain();

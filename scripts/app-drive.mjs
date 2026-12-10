@@ -16,6 +16,7 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { COMMAND_SCENARIOS } from "./app-drive-command.mjs";
 import { GITHUB_SCENARIOS } from "./app-drive-github.mjs";
+import { WATCH_SCENARIOS } from "./app-drive-watch.mjs";
 import {
   clipboardHolds,
   descendants,
@@ -137,7 +138,12 @@ import {
 // post-through-gh's review. The reader's command's are `app-drive-command.mjs`'s
 // (`command-confirm`, `command-run`, `command-fail`, `command-outlives-quit`): saved through main's
 // own dialog, run by Review in the reader's login shell, failing, refused, outliving the app and
-// stopped, on a scratch machine of recorders.
+// stopped, on a scratch machine of recorders. Main's background check of the review queue is
+// `app-drive-watch.mjs`'s (`queue-watch`, `queue-watch-sleep`, `queue-watch-banner`,
+// `queue-watch-paused`): turned on and off, told by the Dock and by a banner, the rows marked
+// New, a click on the notification, sleep and the screen lock, and gh not connected, with main's
+// notification and Dock replaced by recorders, so nothing is shown on the machine, and every check
+// after the first reached by a sleep and a wake, so no product constant is shortened.
 //
 // **Every screenshot is of a still screen.** The shot first moves the pointer to a spot with no
 // control or tooltip trigger under it and waits for every tooltip to close (`app-drive-lib.mjs`'s
@@ -1049,6 +1055,7 @@ const SCENARIOS = {
 
   ...GITHUB_SCENARIOS,
   ...COMMAND_SCENARIOS,
+  ...WATCH_SCENARIOS,
 };
 
 /** How long a process group a scenario let outlive the app is waited for once the app is gone. */
