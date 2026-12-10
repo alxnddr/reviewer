@@ -422,8 +422,16 @@ function asVariables(values: Record<CommandValueName, string>): Record<CommandVa
   };
 }
 
-/** The most of the check's output kept: a PATH, with room for a startup file's chatter before it. */
-const CHECK_OUTPUT_MAX = 64 * 1024;
+/** The most of the check's output kept: the longest PATH a run can hand `env`, with 64 KiB of room
+ * for a startup file's chatter before it. macOS's `ARG_MAX`, 1 MiB, bounds a program's arguments
+ * and environment together, and the run's PATH is in `env`'s environment, so a longer one fails
+ * every run with `E2BIG` whatever the check says. The cap was 64 KiB, and a PATH of a thousand
+ * folders (the fifth verifier's) passed it, so Settings said the shell didn't answer in time when it
+ * had answered at once. What a startup file writes before the PATH beyond the 64 KiB is still read
+ * as no answer: that is the reader's own file talking (the same limit as the run's
+ * `MARKER_SEARCH_BYTES`). */
+const ARG_MAX = 1024 * 1024;
+const CHECK_OUTPUT_MAX = ARG_MAX + 64 * 1024;
 
 /** What the check script printed (`shell.ts`): its PATH, and what the shell itself would run for
  * the name in a terminal. */

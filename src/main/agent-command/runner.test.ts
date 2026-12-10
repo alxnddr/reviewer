@@ -1169,6 +1169,36 @@ describe.each(PROGRAM_SHELLS)("the first-word check of an odd name under %s", (s
   });
 });
 
+describe.each(PROGRAM_SHELLS)("the first-word check of a PATH over 64 KiB, under %s", (shell) => {
+  it("reads the whole PATH and names the file after it", async () => {
+    // 1,100 folders of 74 bytes: about 82 KiB, past what the check once kept of its output.
+    const long = Array.from(
+      { length: 1_100 },
+      (_, index) => `/nowhere/${"f".repeat(60)}-${String(index).padStart(4, "0")}`,
+    ).join(":");
+    const rig = createCommandRig({ login: `export PATH='${long}':"$PATH"\n` });
+    try {
+      const runner = createCommandRunner({
+        account: rig.account(shell),
+        worktreesDir: join(rig.scratch, "userData", "worktrees"),
+        historyDir: join(rig.scratch, "userData", "history"),
+        runsDir: join(rig.scratch, "userData", "runs"),
+        command: () => "review-recorder {title}",
+        now: () => AT,
+        changed: () => {},
+      });
+      expect(await runner.check()).toEqual({
+        kind: "found",
+        program: "review-recorder",
+        path: join(rig.bin, "review-recorder"),
+        shellMeaning: null,
+      });
+    } finally {
+      rig.dispose();
+    }
+  });
+});
+
 // --- the check names the file env starts ------------------------------------------------------------
 
 /** One arrangement of files of a program's name, the PATH the startup files build over them, and
