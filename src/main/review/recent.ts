@@ -59,7 +59,8 @@ export type RecentSources = { progress: ProgressStore; worktreesDir: string };
  * artifact. Pure, and read through the same `parseArtifactTolerantly` seam the open path uses: a
  * file this says is readable is a file that will open, and one it calls unreadable is one the
  * guard would have refused anyway. So a file another build of rvw wrote is a row like any other,
- * and what the open left out of it is said on its overview once it is open, not here. Why a file
+ * and what the open left out of it is said once it is open (on its overview, else on the rail),
+ * not here. Why a file
  * failed is dropped here on purpose — a row has no room for it, and the click that follows lands
  * in the open path, which does say. */
 export function summarizeArtifact(bytes: string, local: LocalFacts): RecentReviewSummary | null {

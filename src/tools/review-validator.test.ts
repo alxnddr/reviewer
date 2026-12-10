@@ -94,6 +94,30 @@ describe("parseReviewArtifact, on a key the review has no place for", () => {
   });
 });
 
+describe("parseReviewArtifact, on a file nested deeper than any review", () => {
+  // zod's parse follows `children` by recursion and ran out of stack on an outline 10000 deep,
+  // so the parse threw where this function promises a problem. The depth is checked first.
+  it("reports the depth as a problem instead of throwing", () => {
+    const levels = 10_000;
+    const outline = `${'{"label":"Group","children":['.repeat(levels)}{"label":"Leaf"}${"]}".repeat(levels)}`;
+    const bytes = JSON.stringify({ ...validArtifact(), layers: "OUTLINE" }).replace(
+      '"OUTLINE"',
+      `[${outline}]`,
+    );
+
+    expect(parseReviewArtifact(bytes)).toEqual({
+      ok: false,
+      problems: [
+        {
+          kind: "schema",
+          path: "",
+          message: "The file nests more than 100 levels deep, and no review does.",
+        },
+      ],
+    });
+  });
+});
+
 describe("parseReviewArtifact + validatePlacement", () => {
   it("returns ok for an artifact whose every anchor places and every link resolves", () => {
     expect(validate(JSON.stringify(validArtifact()))).toEqual({ ok: true });

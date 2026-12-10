@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 import {
   ARTIFACT_JSON_FORMAT,
   Comment,
@@ -543,6 +544,182 @@ describe("importReview of a file another build of rvw wrote", () => {
 
     expect(result.ok && result.review.overview).toBeNull();
     expect(result.ok && result.review.leftOut?.fields).toEqual(["overview"]);
+  });
+
+  it("reads a good lede beside a steps it cannot read, and names the steps", () => {
+    const artifact = validArtifact({
+      overview: { title: "T", lede: "What and why.", steps: { not: "a list" }, body: "Notes." },
+    });
+    const result = importReview(JSON.stringify(artifact), fixedStamp());
+
+    expect(result.ok && result.review.overview).toEqual({
+      title: "T",
+      body: "What and why.\n\nNotes.",
+    });
+    expect(result.ok && result.review.leftOut?.fields).toEqual(["steps"]);
+  });
+
+  it("reads good steps beside a lede it cannot read, and names the lede", () => {
+    const artifact = validArtifact({ overview: { title: "T", lede: 7, steps: ["One", "Two"] } });
+    const result = importReview(JSON.stringify(artifact), fixedStamp());
+
+    expect(result.ok && result.review.overview).toEqual({ title: "T", body: "1. One\n2. Two" });
+    expect(result.ok && result.review.leftOut?.fields).toEqual(["lede"]);
+  });
+
+  it("refuses a body that is not text rather than writing the lede over it", () => {
+    const artifact = validArtifact({ overview: { title: "T", lede: "What and why.", body: 7 } });
+
+    expect(importReview(JSON.stringify(artifact), fixedStamp())).toEqual({
+      ok: false,
+      error: "invalidContent",
+      reason: "overview.body — Invalid input: expected string, received number",
+    });
+  });
+
+  it("drops an unknown key only where it was found, never a known key of the same name elsewhere", () => {
+    // A top-level `summary` is unknown; a layer's `summary` is the layer's own. The layer's
+    // `focus` is unknown too, so the removal passes through the layer on its way to `focus`.
+    const artifact = validArtifact({
+      summary: "not a top-level key",
+      layers: [{ label: "L", summary: "The layer's own", ranges: [], focus: 1 }],
+    });
+    const result = importReview(JSON.stringify(artifact), fixedStamp());
+
+    expect(result.ok && result.review.layers[0]?.summary).toBe("The layer's own");
+    // In the file's order: `validArtifact` has `layers` before the added `summary`.
+    expect(result.ok && result.review.leftOut?.fields).toEqual(["focus", "summary"]);
+  });
+});
+
+describe("importReview of a file nested deeper than any review", () => {
+  /** `count` arrays, each inside the last, as JSON text. */
+  const nestedArrays = (count: number): string => `${"[".repeat(count)}${"]".repeat(count)}`;
+  /** A valid artifact's text with `marker`'s JSON string replaced by `json`. */
+  const withJsonAt = (artifact: Record<string, unknown>, marker: string, json: string): string =>
+    JSON.stringify(artifact).replace(JSON.stringify(marker), json);
+  const TOO_DEEP = {
+    ok: false,
+    error: "invalidContent",
+    reason: "The file nests more than 100 levels deep, and no review does.",
+  };
+
+  it("refuses 100000 levels under an unknown key beside a key the strict schema reports, quickly and without throwing", () => {
+    const artifact = validArtifact({
+      comments: [
+        {
+          file: "src/a.ts",
+          side: "additions",
+          startLine: 1,
+          endLine: 1,
+          body: "b",
+          deep: "DEEP",
+        },
+      ],
+      layers: [{ label: "L", ranges: [], focus: 1 }],
+    });
+    const bytes = withJsonAt(artifact, "DEEP", nestedArrays(100_000));
+    const started = performance.now();
+
+    expect(importReview(bytes, fixedStamp())).toEqual(TOO_DEEP);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("refuses an outline nested deeper than the bound, which zod's own parse cannot follow", () => {
+    // Written as text: `JSON.stringify` recurses too, and cannot write it.
+    const levels = 10_000;
+    const outline = `${'{"label":"Group","children":['.repeat(levels)}{"label":"Leaf"}${"]}".repeat(levels)}`;
+
+    expect(
+      importReview(
+        withJsonAt(validArtifact({ layers: "OUTLINE" }), "OUTLINE", `[${outline}]`),
+        fixedStamp(),
+      ),
+    ).toEqual(TOO_DEEP);
+  });
+
+  it("opens a file just inside the bound, deep under an unknown key, and names the key", () => {
+    // The document is 1 + comments 2 + comment 3; 97 arrays more makes 100 levels.
+    const artifact = validArtifact({
+      comments: [
+        {
+          file: "src/a.ts",
+          side: "additions",
+          startLine: 1,
+          endLine: 1,
+          body: "b",
+          deep: "DEEP",
+        },
+      ],
+      layers: [{ label: "L", ranges: [], focus: 1 }],
+    });
+    const at = (count: number): string => withJsonAt(artifact, "DEEP", nestedArrays(count));
+
+    expect(importReview(at(97), fixedStamp())).toEqual({
+      ok: true,
+      review: expect.objectContaining({
+        leftOut: { fields: ["deep", "focus"], moreFields: 0, wholeFileRanges: 0 },
+      }),
+    });
+    expect(importReview(at(98), fixedStamp())).toEqual(TOO_DEEP);
+  });
+});
+
+describe("the unions in ReviewArtifact", () => {
+  // `parseArtifactTolerantly` removes the unknown keys zod reports as `unrecognized_keys`. Inside
+  // a union arm they would come back folded into an `invalid_union`, never removed, and the file
+  // would be refused for a key this build is meant to drop. So no union may have a strict arm.
+  // Walked over the schema rather than listed, so a union added anywhere is checked.
+  /** One union the walk found: how many arms it has, and how many of them are strict. */
+  type UnionArms = { arms: number; strictArms: number };
+
+  /** Every union reachable from `schema`. */
+  function unionsIn(schema: z.core.$ZodType): UnionArms[] {
+    const seen = new Set<z.core.$ZodType>();
+    const unions: UnionArms[] = [];
+    const visit = (node: z.core.$ZodType): void => {
+      if (seen.has(node)) {
+        return;
+      }
+      seen.add(node);
+      if (node instanceof z.ZodObject) {
+        for (const field of Object.values<z.core.$ZodType>(node.shape)) {
+          visit(field);
+        }
+      } else if (node instanceof z.ZodUnion) {
+        const arms: readonly z.core.$ZodType[] = node.options;
+        unions.push({
+          arms: arms.length,
+          strictArms: arms.filter(
+            (arm) => arm instanceof z.ZodObject && arm.def.catchall instanceof z.ZodNever,
+          ).length,
+        });
+        for (const arm of arms) {
+          visit(arm);
+        }
+      } else if (node instanceof z.ZodOptional || node instanceof z.ZodDefault) {
+        visit(node.unwrap());
+      } else if (node instanceof z.ZodArray) {
+        visit(node.element);
+      }
+    };
+    visit(schema);
+    return unions;
+  }
+
+  it("have no strictObject arm, so an unknown key in one is dropped like any other", () => {
+    const unions = unionsIn(ReviewArtifact);
+
+    // `ReviewRef` (a branch or a sha; `base` and `head` are the one schema) and `pr`: the walk
+    // reached them.
+    expect(unions.length).toBeGreaterThanOrEqual(2);
+    expect(unions.filter((union) => union.strictArms > 0)).toEqual([]);
+  });
+
+  it("would find a strict arm if one were added", () => {
+    const planted = z.object({ pick: z.union([z.strictObject({ a: z.string() }), z.string()]) });
+
+    expect(unionsIn(planted)).toEqual([{ arms: 2, strictArms: 1 }]);
   });
 });
 

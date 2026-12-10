@@ -614,8 +614,9 @@ export const ReviewOrigin = z.object({
    * before the field existed still parses strictly instead of losing its whole origin to the
    * salvage tier. */
   pr: PullRequest.nullable().default(null),
-  /** What the open left out of the file (`ReviewLeftOut`), for the line on the overview that
-   * says so. On the origin because it is a fact about the bytes the session was opened from, and
+  /** What the open left out of the file (`ReviewLeftOut`), for the line that says so: on the
+   * overview, or at the head of the rail for a review without one (`renderer/src/lib/left-out.ts`).
+   * On the origin because it is a fact about the bytes the session was opened from, and
    * the bytes are not read again until the file is opened again: a relaunch reopens the session,
    * and the line has to come back with it. Absent when nothing was left out, never `null` and
    * never an empty record (`leftOutOf` makes none), on the rule `skim` keeps: one spelling of
@@ -748,8 +749,55 @@ export function parseArtifactBytes(bytes: string): ParsedArtifactBytes {
 
 type ParsedJson = { ok: true; document: unknown } | { ok: false; issues: z.core.$ZodIssue[] };
 
-/** Bytes → a JSON document, or the one issue that says they were never one. */
+/** How deep a document may nest, counting each object and array as one level. A review this
+ * format describes is at most 13 deep (a range in a layer at `MAX_LAYER_DEPTH`), and the guided
+ * build's pictures add a few more under an unknown key; 100 leaves room for a hand-made outline
+ * deeper than the gate allows, which the app reads as flat.
+ *
+ * The bound exists because every reader after this one recurses as deep as the document goes:
+ * zod's own parse follows `children` (it ran out of stack between 3,000 and 10,000 nested layers,
+ * measured under bun), and so do `flattenLayers`, `walkLayerInputs`, the start screen's peek and
+ * the tolerant read's walks in `review-left-out.ts`. A recursion in a library cannot be made a
+ * loop from here, so the depth is checked once, with a loop, before any of them runs, and a file
+ * deeper than this is refused with a sentence instead of throwing out of an open. It sits in the
+ * JSON step both parses share, so `rvw check` refuses such a file as a problem rather than
+ * crashing too. */
+const MAX_DOCUMENT_DEPTH = 100;
+
+/** The sentence a file deeper than `MAX_DOCUMENT_DEPTH` is refused with. */
+const TOO_DEEP_MESSAGE = `The file nests more than ${MAX_DOCUMENT_DEPTH} levels deep, and no review does.`;
+
+/** Whether `document` nests deeper than `limit`. A loop over an explicit stack, not a recursion:
+ * it is the check that keeps a deep file away from the recursions. */
+function nestsDeeperThan(document: unknown, limit: number): boolean {
+  const pending: { value: unknown; depth: number }[] = [{ value: document, depth: 0 }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { value, depth } = next;
+    if (typeof value !== "object" || value === null) {
+      continue;
+    }
+    if (depth === limit) {
+      return true;
+    }
+    for (const item of Object.values(value)) {
+      pending.push({ value: item, depth: depth + 1 });
+    }
+  }
+  return false;
+}
+
+/** Bytes → a JSON document no deeper than `MAX_DOCUMENT_DEPTH`, or the one issue that says they
+ * were never one or nest too deep to read. */
 function parseJson(bytes: string): ParsedJson {
+  const parsed = parseJsonText(bytes);
+  if (parsed.ok && nestsDeeperThan(parsed.document, MAX_DOCUMENT_DEPTH)) {
+    return { ok: false, issues: [{ code: "custom", path: [], message: TOO_DEEP_MESSAGE }] };
+  }
+  return parsed;
+}
+
+/** Bytes → a JSON document, or the one issue that says they were never one. */
+function parseJsonText(bytes: string): ParsedJson {
   try {
     return { ok: true, document: JSON.parse(bytes) };
   } catch (error) {
@@ -792,10 +840,12 @@ export type ReadArtifactBytes =
  * made. zod checks a `strictObject`'s known keys whatever else it holds, so the first pass reports
  * every unknown key in the tree at once, and removing a key changes nothing a known key is checked
  * against; a key inside an unknown key is never reported because zod never looks inside one. No
- * union in the artifact holds a `strictObject` (a union arm's issues would come back folded inside
- * an `invalid_union` instead), and `review-left-out.test.ts` holds both. Last, what reached the
- * artifact is compared with what was read (`droppedKeys`), which names every key the parse did not
- * keep, the ones a plain `z.object` drops without a word among them.
+ * union anywhere in `ReviewArtifact` has a `strictObject` arm (an arm's unknown key would come back
+ * folded inside an `invalid_union` and never be removed, so the file would be refused). Both are
+ * held in `review.test.ts`: the one more pass by an outline with unknown keys at two depths, and
+ * the unions by a walk over the schema itself. Last, what reached the artifact is compared with
+ * what was read (`droppedKeys`), which names every key the parse did not keep, the ones a plain
+ * `z.object` drops without a word among them.
  *
  * A file that fails for any reason but unknown keys fails with the second pass's issues: the same
  * as before for a file with no unknown key, and for one with both, the problem that is still
