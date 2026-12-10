@@ -1,0 +1,59 @@
+{
+  "repo": "/nonexistent/guided-build/events",
+  "base": "main",
+  "head": "feature",
+  "reviewedHead": "eaaa61ba132dc87493dc6092df54c1538e161abf",
+  "patch": "diff --git a/README.md b/README.md\nindex d4e7755..ca4a1df 100644\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # events\n+Clients hold one socket.\ndiff --git a/src/client.ts b/src/client.ts\nindex 67f902b..c61342a 100644\n--- a/src/client.ts\n+++ b/src/client.ts\n@@ -2,6 +2,7 @@ export function connect(url: string) {\n   return { url };\n }\n \n-export function pollLoop(url: string) {\n-  setInterval(() => fetch(url), 2000);\n+export function subscribe(url: string, from: number) {\n+  const socket = new WebSocket(`${url}?from=${from}`);\n+  return socket;\n }\ndiff --git a/src/protocol.ts b/src/protocol.ts\nindex 1b25c32..4b22fc3 100644\n--- a/src/protocol.ts\n+++ b/src/protocol.ts\n@@ -1 +1,9 @@\n-export type Event = { stream: string; body: string };\n+export type Event = { stream: string; seq: number; body: string };\n+\n+const counters = new Map<string, number>();\n+\n+export function nextSeq(stream: string): number {\n+  const next = (counters.get(stream) ?? 0) + 1;\n+  counters.set(stream, next);\n+  return next;\n+}\ndiff --git a/src/server.ts b/src/server.ts\nnew file mode 100644\nindex 0000000..6f6ac0a\n--- /dev/null\n+++ b/src/server.ts\n@@ -0,0 +1,5 @@\n+import { nextSeq, type Event } from \"./protocol\";\n+\n+export function publish(stream: string, body: string): Event {\n+  return { stream, seq: nextSeq(stream), body };\n+}\n",
+  "overview": {
+    "title": "Hold one socket"
+  },
+  "layers": [
+    {
+      "label": "Everything",
+      "ranges": [
+        {
+          "file": "src/protocol.ts",
+          "side": "additions",
+          "startLine": 1,
+          "endLine": 9
+        },
+        {
+          "file": "src/protocol.ts",
+          "side": "deletions",
+          "startLine": 1,
+          "endLine": 1
+        },
+        {
+          "file": "src/server.ts",
+          "side": "additions",
+          "startLine": 1,
+          "endLine": 5
+        },
+        {
+          "file": "src/client.ts",
+          "side": "additions",
+          "startLine": 2,
+          "endLine": 8
+        },
+        {
+          "file": "src/client.ts",
+          "side": "deletions",
+          "startLine": 2,
+          "endLine": 7
+        },
+        {
+          "file": "README.md",
+          "side": "additions",
+          "startLine": 1,
+          "endLine": 2
+        },
+        {
+          "file": "README.md",
+          "side": "deletions",
+          "startLine": 1,
+          "endLine": 1
+        }
+      ]
+    }
+  ]
+}

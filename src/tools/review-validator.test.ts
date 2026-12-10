@@ -72,6 +72,28 @@ function validate(bytes: string): ValidationReport {
   return problems.length === 0 ? { ok: true } : { ok: false, problems };
 }
 
+describe("parseReviewArtifact, on a key the review has no place for", () => {
+  // The app opens this artifact and says it left `focus` and `visual` out
+  // (`shared/review.test.ts`); the gate `rvw emit` and `rvw check` run still refuses it, so an
+  // author's typo is an error they see, never a field the reader is told was dropped.
+  it("refuses a layer's unknown keys, as the guided build wrote them", () => {
+    const guidedLayer = {
+      label: "Leaf",
+      ranges: [{ file: "src/bar.ts", side: "additions", startLine: 2, endLine: 2 }],
+      focus: { file: "src/bar.ts", side: "additions", startLine: 2, endLine: 2 },
+      visual: { kind: "flow" },
+    };
+    const artifact = { ...validArtifact(), layers: [guidedLayer] };
+
+    expect(parseReviewArtifact(JSON.stringify(artifact))).toEqual({
+      ok: false,
+      problems: [
+        { kind: "schema", path: "layers[0]", message: 'Unrecognized keys: "focus", "visual"' },
+      ],
+    });
+  });
+});
+
 describe("parseReviewArtifact + validatePlacement", () => {
   it("returns ok for an artifact whose every anchor places and every link resolves", () => {
     expect(validate(JSON.stringify(validArtifact()))).toEqual({ ok: true });

@@ -2,7 +2,11 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { PullRequest } from "../../shared/pull-request";
-import { parseArtifactBytes, repoDisplayName, type ReviewLayerInput } from "../../shared/review";
+import {
+  parseArtifactTolerantly,
+  repoDisplayName,
+  type ReviewLayerInput,
+} from "../../shared/review";
 import { REVIEW_EXTENSION, reviewsDir } from "../../shared/node/reviews-dir";
 import { errnoCode } from "../../shared/errors";
 import type {
@@ -52,12 +56,14 @@ export type LocalFacts = { worktreesRoot: string | null; pending: number };
 export type RecentSources = { progress: ProgressStore; worktreesDir: string };
 
 /** An artifact's bytes → the handful of facts a row shows, or null when those bytes are not an
- * artifact. Pure, and read through the same `parseArtifactBytes` seam the open path uses: a
+ * artifact. Pure, and read through the same `parseArtifactTolerantly` seam the open path uses: a
  * file this says is readable is a file that will open, and one it calls unreadable is one the
- * guard would have refused anyway. Why it failed is dropped here on purpose — a row has no
- * room for it, and the click that follows lands in the open path, which does say. */
+ * guard would have refused anyway. So a file another build of rvw wrote is a row like any other,
+ * and what the open left out of it is said on its overview once it is open, not here. Why a file
+ * failed is dropped here on purpose — a row has no room for it, and the click that follows lands
+ * in the open path, which does say. */
 export function summarizeArtifact(bytes: string, local: LocalFacts): RecentReviewSummary | null {
-  const parsed = parseArtifactBytes(bytes);
+  const parsed = parseArtifactTolerantly(bytes);
   if (!parsed.ok) {
     return null;
   }

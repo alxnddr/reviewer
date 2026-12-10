@@ -6,6 +6,11 @@ design/tokens.json
 design/contrast-report.json
 design/preview.html
 
+# Artifacts another build of rvw wrote, the corpus `src/tools/guided-artifacts.test.ts` opens. They
+# are kept as that build wrote them, whitespace included (only `repo` is replaced; the test's header
+# says why), so the formatter has no say over them either.
+src/tools/guided-artifacts/
+
 # Prose docs are not JS/TS: oxfmt (a code formatter) is non-idempotent on Markdown —
 # it perpetually re-toggles indentation inside wrapped inline-code spans, so fmt:check
 # can never converge on them. History and prose live in Markdown; the code gate leaves it be.

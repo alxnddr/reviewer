@@ -348,17 +348,201 @@ describe("importReview", () => {
     expect(result.reason).toContain("comments[0].side");
   });
 
-  it("bounds the reason — part of it is the untrusted file's own text", () => {
-    // An unrecognized key is echoed back by zod, and an artifact is up to 32 MiB of JSON
-    // somebody else may have written: the banner must not become a 100 KB text node.
+  it("bounds the name of a key it left out — the name is the untrusted file's own text", () => {
+    // An artifact is up to 32 MiB of JSON somebody else may have written: the line on the
+    // overview must not become a 5 KB text node.
     const bloated = validArtifact({ ["k".repeat(5_000)]: 1 });
     const result = importReview(JSON.stringify(bloated), fixedStamp());
 
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      return;
-    }
-    expect(result.reason.length).toBeLessThan(300);
+    expect(result.ok && result.review.leftOut).toEqual({
+      fields: [`${"k".repeat(40)}…`],
+      moreFields: 0,
+      wholeFileRanges: 0,
+    });
+  });
+});
+
+describe("importReview of a file another build of rvw wrote", () => {
+  // The guided build's layer: everything this build knows, plus the two keys it does not. The
+  // same artifact is refused by the gate `rvw emit` runs (`tools/review-validator.test.ts`).
+  const GUIDED_LAYER = {
+    label: "Number events per stream",
+    ranges: [{ file: "src/a.ts", side: "additions", startLine: 10, endLine: 20 }],
+    focus: { file: "src/a.ts", side: "additions", startLine: 12, endLine: 14 },
+    visual: {
+      kind: "skeleton",
+      caption: "What publish() now does",
+      lines: [{ depth: 0, code: "publish(stream)", status: "same" }],
+    },
+  };
+
+  it("opens it without the keys this build does not know, and names them", () => {
+    const result = importReview(
+      JSON.stringify(validArtifact({ comments: [], layers: [GUIDED_LAYER] })),
+      fixedStamp(),
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      review: expect.objectContaining({
+        layers: [
+          {
+            id: "id-1",
+            label: "Number events per stream",
+            ranges: [{ file: "src/a.ts", side: "additions", startLine: 10, endLine: 20 }],
+          },
+        ],
+        leftOut: { fields: ["focus", "visual"], moreFields: 0, wholeFileRanges: 0 },
+      }),
+    });
+  });
+
+  it("reports nothing left out of a file this build wrote", () => {
+    const result = importReview(JSON.stringify(validArtifact()), fixedStamp());
+
+    expect(result.ok && result.review.leftOut).toBeUndefined();
+  });
+
+  it("drops unknown keys at every depth of the outline in one more pass", () => {
+    // A parent and its child both carry unknown keys: zod reports both in the first pass, so
+    // one removal and one more parse are enough.
+    const artifact = validArtifact({
+      comments: [],
+      layers: [{ ...GUIDED_LAYER, children: [{ ...GUIDED_LAYER, label: "Child", hue: 3 }] }],
+    });
+    const result = importReview(JSON.stringify(artifact), fixedStamp());
+
+    expect(result.ok && result.review.layers.map((layer) => layer.label)).toEqual([
+      "Number events per stream",
+      "Child",
+    ]);
+    expect(result.ok && result.review.leftOut).toEqual({
+      fields: ["focus", "visual", "hue"],
+      moreFields: 0,
+      wholeFileRanges: 0,
+    });
+  });
+
+  it("names a key once, never the keys inside it", () => {
+    // `visual` holds `kind`, `caption` and `lines`; only `visual` was left out.
+    const result = importReview(
+      JSON.stringify(validArtifact({ layers: [GUIDED_LAYER, GUIDED_LAYER] })),
+      fixedStamp(),
+    );
+
+    expect(result.ok && result.review.leftOut?.fields).toEqual(["focus", "visual"]);
+  });
+
+  it("names a key a plain object drops without a word: on the overview, a comment, the pull request", () => {
+    const artifact = validArtifact({
+      overview: { title: "T", body: "B", visual: { kind: "flow" } },
+      comments: [
+        { file: "src/a.ts", side: "additions", startLine: 1, endLine: 1, body: "b", mood: "x" },
+      ],
+      // `pr` is a discriminated union, whose one arm is a plain object: the unknown key inside
+      // the arm is dropped by the arm, not reported as an `invalid_union`.
+      pr: { host: "github.com", owner: "acme", repo: "app", number: 4, draft: true },
+    });
+    const result = importReview(JSON.stringify(artifact), fixedStamp());
+
+    // In the order the file has them: `comments` comes before `overview` in `validArtifact`.
+    expect(result.ok && result.review.leftOut?.fields).toEqual(["mood", "visual", "draft"]);
+    expect(result.ok && result.review.pr).toEqual({
+      host: "github.com",
+      owner: "acme",
+      repo: "app",
+      number: 4,
+    });
+  });
+
+  it("drops an own __proto__ key as a key, and leaves the prototype alone", () => {
+    const bytes = JSON.stringify(validArtifact({ comments: [] })).replace(
+      '"layers":[{',
+      '"layers":[{"__proto__":{"polluted":true},',
+    );
+    const result = importReview(bytes, fixedStamp());
+
+    expect(result.ok && result.review.leftOut?.fields).toEqual(["__proto__"]);
+    expect(Object.hasOwn(Object.prototype, "polluted")).toBe(false);
+  });
+
+  it("still refuses a file with a real problem, and names the problem rather than a key", () => {
+    const artifact = validArtifact({ comments: [], layers: [GUIDED_LAYER], repo: "repos/app" });
+
+    expect(importReview(JSON.stringify(artifact), fixedStamp())).toEqual({
+      ok: false,
+      error: "invalidContent",
+      reason: "repo — Repo path must be absolute",
+    });
+  });
+
+  it("still refuses a file that names no repository", () => {
+    const { repo: _repo, ...artifact } = validArtifact();
+
+    expect(importReview(JSON.stringify(artifact), fixedStamp())).toEqual({
+      ok: false,
+      error: "invalidContent",
+      reason: "repo — Invalid input: expected string, received undefined",
+    });
+  });
+
+  it("leaves out and counts a range that names a whole file, at any depth", () => {
+    const line = { file: "src/a.ts", side: "additions", startLine: 1, endLine: 2 };
+    const artifact = validArtifact({
+      comments: [],
+      layers: [
+        {
+          label: "Parent",
+          ranges: [{ file: "src/b.ts" }, line],
+          children: [{ label: "Child", ranges: [{ file: "src/c.ts", note: "all of it" }] }],
+        },
+      ],
+    });
+    const result = importReview(JSON.stringify(artifact), fixedStamp());
+
+    expect(result.ok && result.review.layers.map((layer) => layer.ranges)).toEqual([[line], []]);
+    expect(result.ok && result.review.leftOut).toEqual({
+      fields: [],
+      moreFields: 0,
+      wholeFileRanges: 2,
+    });
+  });
+
+  it("reads the overview's lede and steps into its body, ahead of the notes", () => {
+    const artifact = validArtifact({
+      overview: {
+        title: "Hold one socket",
+        lede: "Clients polled; now they subscribe.",
+        steps: ["Number the events", "Subscribe once"],
+        body: "Checked: the counter.",
+        verdict: "caution",
+      },
+    });
+    const result = importReview(JSON.stringify(artifact), fixedStamp());
+
+    expect(result.ok && result.review.overview).toEqual({
+      title: "Hold one socket",
+      body: "Clients polled; now they subscribe.\n\n1. Number the events\n2. Subscribe once\n\nChecked: the counter.",
+      verdict: "caution",
+    });
+    expect(result.ok && result.review.leftOut).toBeUndefined();
+  });
+
+  it("reads a lede alone as the whole body", () => {
+    const artifact = validArtifact({ overview: { title: "T", lede: "What and why." } });
+    const result = importReview(JSON.stringify(artifact), fixedStamp());
+
+    expect(result.ok && result.review.overview).toEqual({ title: "T", body: "What and why." });
+  });
+
+  it("leaves out an overview with no text under its title, and names it", () => {
+    const result = importReview(
+      JSON.stringify(validArtifact({ overview: { title: "Hold one socket" } })),
+      fixedStamp(),
+    );
+
+    expect(result.ok && result.review.overview).toBeNull();
+    expect(result.ok && result.review.leftOut?.fields).toEqual(["overview"]);
   });
 });
 

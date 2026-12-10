@@ -10,7 +10,7 @@ import {
   type EarlierReviews,
   type PostingRecordRead,
 } from "../../shared/pull-request-history";
-import { parseArtifactBytes } from "../../shared/review";
+import { parseArtifactTolerantly } from "../../shared/review";
 import type { RecentReview, RecentReviewsResponse } from "../../shared/review-ipc";
 import type { Session } from "../../shared/session";
 import { REVIEW_MAX_BYTES, reviewIdentity } from "../review/guard";
@@ -102,7 +102,9 @@ async function earlierReview(
   } catch {
     return null;
   }
-  const parsed = parseArtifactBytes(bytes);
+  // The open path's read, so an earlier review another build of rvw wrote is in the history as
+  // it is in the list, with what this build cannot read of it left out.
+  const parsed = parseArtifactTolerantly(bytes);
   if (!parsed.ok) {
     return null;
   }

@@ -128,9 +128,10 @@ export type ParsedArtifact =
  * untrusted). Placement is not checked here — the caller supplies the diff to place against
  * (`validatePlacement`), which the CLI re-derives from the artifact's own repo/refs.
  *
- * The parse itself is `parseArtifactBytes` (shared), the same seam the app's open path and the
- * recents lister read bytes through; this is the only one of the three that keeps every issue,
- * and projecting them here is what that seam exists for. */
+ * The parse itself is `parseArtifactBytes` (shared), the author's strict parse: a key the review
+ * has no place for is a problem here, where the app's readers drop it and say so
+ * (`parseArtifactTolerantly`). This is the reader of that seam that keeps every issue, and
+ * projecting them here is what it exists for. */
 export function parseReviewArtifact(bytes: string): ParsedArtifact {
   const parsed = parseArtifactBytes(bytes);
   if (!parsed.ok) {

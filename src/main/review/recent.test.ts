@@ -198,6 +198,22 @@ describe("summarizeArtifact", () => {
     // this rejects is one that would not have opened either.
     expect(summarizeArtifact(artifact({ repo: "relative/path" }), NO_LOCAL)).toBeNull();
   });
+
+  it("lists a file another build of rvw wrote, as the open path reads it", () => {
+    // The guided build's layer `focus`: the open path drops it and opens the review, so the
+    // row is a row like any other rather than "not a readable review".
+    const guided = artifact({
+      layers: [
+        {
+          label: "One",
+          ranges: [{ file: "a.ts", side: "additions", startLine: 1, endLine: 1 }],
+          focus: { file: "a.ts", side: "additions", startLine: 1, endLine: 1 },
+        },
+      ],
+    });
+
+    expect(summarizeArtifact(guided, NO_LOCAL)).toMatchObject({ title: "The change", layers: 1 });
+  });
 });
 
 describe("listRecentReviews", () => {
