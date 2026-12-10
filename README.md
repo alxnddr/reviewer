@@ -179,6 +179,32 @@ The prompt is your template from Settings, filled in by Reviewer. With a command
 
 Reviewer keeps a line only after you confirm it in its own macOS dialog, which nothing in Reviewer's window can answer. When Reviewer was started with a switch that lets another program drive its window, it refuses to save, check or run a command, because that program could press Review.
 
+## Hear about new review requests
+
+Reviewer can check your pull requests in the background and tell you when one starts needing your review: someone asks for your review, asks again, or pushes new commits after you reviewed. It needs `gh` (see [Connect to GitHub](#connect-to-github)). It is off until you turn it on.
+
+To turn it on, press **Notify me** in the heading of your pull requests on the start page. Reviewer then checks every 10 minutes, and a line under the heading says how it will tell you, with **Change**. You can also choose an interval under **Settings ▸ Pull requests ▸ Check for new review requests**: every 5, 10 or 30 minutes. A line under that choice says how the check stands: how you will be told, when it last checked, or why it is not checking.
+
+How you are told depends on the copy of Reviewer you run:
+
+- A copy signed by its developer shows a macOS notification, without a sound. The first time, macOS asks you to allow them.
+- Any other copy, such as one you built yourself, can't show notifications, because macOS doesn't show them from an app that isn't signed by its developer. Instead, Reviewer's Dock icon bounces once.
+
+Either way, the pull request's row on the start page is marked **New** until you open a review or press the row's **Review**. Clicking the notification brings the start page forward and scrolls to the first marked row, without closing any review you have open. While a Reviewer window is in front, it doesn't bounce or show a notification, and the rows are only marked.
+
+The first check after you turn it on, after Reviewer starts, or after `gh` signs in as someone else tells you nothing. It notes what already needs your review, and later checks tell you only about what is new. You are told about each pull request once, and again only if it moves out of "Needs your review" and back.
+
+The check asks GitHub nothing new. It reads the same list the start page shows, through `gh`, once per interval and once after a wake. If the start page read that list in the last minute, the check reuses that answer.
+
+Reviewer doesn't check:
+
+- While your Mac is asleep or its screen is locked. It checks once, 10 seconds after the Mac wakes and the screen is unlocked.
+- While `gh` isn't connected. Settings says so and links to **Settings ▸ GitHub**.
+- When Reviewer was started with a debugging, logging or proxy switch. Settings says **Checks are off for this run of Reviewer.**
+- After you quit Reviewer. Closing its window doesn't stop the check.
+
+To turn it off, choose **Off** for **Check for new review requests** in Settings, or press **Reset** on that row.
+
 ## Connect to GitHub
 
 If you have GitHub's [`gh`](https://cli.github.com) 2.81 or later, installed and signed in, Reviewer uses it and you set up nothing. You get:
