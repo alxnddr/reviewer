@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  argvOf,
   COMMAND_VALUES,
+  readCommand,
   SPECIAL_CONSTRUCTS,
+  type CommandValueName,
   type SpecialConstruct,
 } from "../../../shared/agent-command";
 import type { AgentCommandStatus } from "../../../shared/agent-command-ipc";
@@ -54,13 +57,16 @@ describe("refusalSentence", () => {
       "> redirects input or output, which your shell does and Reviewer doesn't. The output already goes to a log file; for anything else, use a script.",
     );
     expect(special("variable", "$HOME")).toBe(
-      "$HOME is a shell variable, and Reviewer reads no shell line. Read it in a script, or put the text in single quotes to pass a $ as it is.",
+      "$HOME is a shell variable, and Reviewer reads no shell line. For your home folder, start the argument with ~/ instead.",
+    );
+    expect(special("variable", "$EDITOR")).toBe(
+      "$EDITOR is a shell variable, and Reviewer reads no shell line. Read it in a script, or put the text in single quotes to pass a $ as it is.",
     );
     expect(special("variable", "${title}")).toBe(
       "${title} is a shell variable, and Reviewer reads no shell line. Did you mean {title}?",
     );
     expect(special("backslash", "\\")).toBe(
-      "Shells read a backslash differently, so Reviewer takes none. Put the text in quotes instead of escaping it.",
+      `Shells read a backslash differently, so Reviewer takes none, even in quotes. Instead of escaping a space or a quote, put the text in quotes: a " inside single quotes, a ' inside double quotes. To pass a backslash itself, use a script.`,
     );
     expect(special("braces", "{")).toBe(
       "Braces expand into several words in your shell. To pass them as text, put them in quotes.",
@@ -94,7 +100,7 @@ describe("refusalSentence", () => {
     );
     expect(refusalSentence({ kind: "tooLong" })).toBe("2000 characters at most.");
     expect(refusalSentence({ kind: "unclosed", quote: '"' })).toBe(
-      'A " is opened and never closed.',
+      `A " is opened and never closed. Close it; to pass a " itself, put it in single quotes, as in 'say "hi"'.`,
     );
     expect(refusalSentence({ kind: "unknownPlaceholder", name: "worktre" })).toBe(
       "{worktre} isn't one of Reviewer's values; All values lists them. To pass the braces as text, put them in quotes.",
@@ -168,6 +174,131 @@ describe("proposeRefusalSentence", () => {
     ).toBe(
       "&& runs a second command, and Reviewer runs one program. Put both commands in a script and name the script here.",
     );
+  });
+});
+
+// Each refusal's way out, applied: the refused line, the rewrite its sentence advises, and that
+// the rewrite is taken with the arguments the reader meant. A sentence whose advice does not work
+// for the line that triggers it fails here, which is how `"Don't panic!"` told to use single quotes
+// and `NAME=~/x` told to use quotes were found.
+const HOME = "/Users/reader";
+const VALUES = Object.fromEntries(COMMAND_VALUES.map((name) => [name, `<${name}>`])) as Record<
+  CommandValueName,
+  string
+>;
+
+describe("each refusal's advice, applied", () => {
+  it.each<{ line: string; advice: string; rewrite: string; argv: readonly string[] }>([
+    {
+      line: "env CLAUDE_CONFIG_DIR=~/.claude-work claude {prompt_file}",
+      advice: "write its full path, starting with /",
+      rewrite: "env CLAUDE_CONFIG_DIR=/Users/reader/.claude-work claude {prompt_file}",
+      argv: ["env", "CLAUDE_CONFIG_DIR=/Users/reader/.claude-work", "claude", "<prompt_file>"],
+    },
+    {
+      line: "x a~b",
+      advice: "for the character itself, put it in quotes",
+      rewrite: "x 'a~b'",
+      argv: ["x", "a~b"],
+    },
+    {
+      line: 'say "Don\'t panic!"',
+      advice: `"Don't panic"'!'`,
+      rewrite: `say "Don't panic"'!'`,
+      argv: ["say", "Don't panic!"],
+    },
+    { line: "x wow!", advice: "Put it in single quotes", rewrite: "x wow'!'", argv: ["x", "wow!"] },
+    {
+      line: "x 'it''s'",
+      advice: `put it in double quotes, as in "it's"`,
+      rewrite: `x "it's"`,
+      argv: ["x", "it's"],
+    },
+    {
+      line: "x 'a''b'",
+      advice: "leave out the '' between them",
+      rewrite: "x 'a'b",
+      argv: ["x", "ab"],
+    },
+    {
+      line: "x it's here",
+      advice: `put it in double quotes, as in "it's"`,
+      rewrite: `x "it's" here`,
+      argv: ["x", "it's", "here"],
+    },
+    {
+      line: 'x "say hi',
+      advice: "Close it",
+      rewrite: 'x "say hi"',
+      argv: ["x", "say hi"],
+    },
+    {
+      line: 'x "say \\"hi\\""',
+      advice: 'a " inside single quotes',
+      rewrite: `x 'say "hi"'`,
+      argv: ["x", 'say "hi"'],
+    },
+    {
+      line: "x a\\ b",
+      advice: "put the text in quotes",
+      rewrite: "x 'a b'",
+      argv: ["x", "a b"],
+    },
+    { line: "x a==b", advice: "Put that = in quotes", rewrite: "x a='='b", argv: ["x", "a==b"] },
+    { line: "x =ls", advice: "Put that = in quotes", rewrite: "x '=ls'", argv: ["x", "=ls"] },
+    { line: "x a#b", advice: "put it in quotes", rewrite: "x 'a#b'", argv: ["x", "a#b"] },
+    { line: "x *.md", advice: "put it in quotes", rewrite: "x '*.md'", argv: ["x", "*.md"] },
+    { line: "x {a,b}", advice: "put them in quotes", rewrite: "x '{a,b}'", argv: ["x", "{a,b}"] },
+    { line: "x (a)", advice: "put them in quotes", rewrite: "x '(a)'", argv: ["x", "(a)"] },
+    {
+      line: "x $PATH",
+      advice: "put the text in single quotes",
+      rewrite: "x '$PATH'",
+      argv: ["x", "$PATH"],
+    },
+    {
+      line: "$HOME/bin/review {prompt_file}",
+      advice: "start the argument with ~/",
+      rewrite: "~/bin/review {prompt_file}",
+      argv: ["/Users/reader/bin/review", "<prompt_file>"],
+    },
+    { line: "x $title", advice: "{title}", rewrite: "x {title}", argv: ["x", "<title>"] },
+    {
+      line: "x {titel}",
+      advice: "put them in quotes",
+      rewrite: "x '{titel}'",
+      argv: ["x", "{titel}"],
+    },
+    {
+      line: "A=b review {prompt}",
+      advice: "env A=b your-program",
+      rewrite: "env A=b review {prompt}",
+      argv: ["env", "A=b", "review", "<prompt>"],
+    },
+    {
+      line: "tools/review {worktree}",
+      advice: "starting with / or ~/",
+      rewrite: "~/tools/review {worktree}",
+      argv: ["/Users/reader/tools/review", "<worktree>"],
+    },
+    {
+      line: "x {prompt} &",
+      advice: "leave the & out",
+      rewrite: "x {prompt}",
+      argv: ["x", "<prompt>"],
+    },
+  ])("$line", ({ line, advice, rewrite, argv }) => {
+    const refused = readCommand(line);
+    if (refused.kind !== "refused") {
+      throw new Error(`accepted: ${line}`);
+    }
+    const [first] = refused.refusals;
+    expect(first === undefined ? "" : refusalSentence(first)).toContain(advice);
+    const taken = readCommand(rewrite);
+    if (taken.kind !== "accepted") {
+      throw new Error(`the advice for ${line} is refused too: ${JSON.stringify(taken)}`);
+    }
+    expect(argvOf(taken.line, VALUES, HOME)).toEqual(argv);
   });
 });
 

@@ -11,11 +11,14 @@ import type { PullRequest } from "./pull-request";
 // inside the argument it sits in. A leading `~/` (or a lone `~`) is the reader's home, which main
 // fills in. Nothing else is special, and **anything a shell would treat specially is refused**,
 // never passed through and never interpreted: outside quotes `| & ; < > ( ) $ \` \\ * ? [ ] # ! ^`
-// and `~` anywhere but the start, braces that are not a placeholder, and `=` starting an argument
-// (zsh looks such a word up as a program); inside double quotes `$`, a backtick, a backslash and
-// `!`; inside single quotes a backslash (fish's escape there). Each refusal is a kind
-// `lib/agent-command-words.ts` turns into one sentence that names the thing and the way out, which
-// is nearly always quotes or a script named here.
+// and `~` anywhere but the start, braces that are not a placeholder, `=` starting an argument (zsh
+// looks such a word up as a program) or right after its first `=`, and `''` closing one single
+// quote and opening the next (zsh's `rc_quotes`; `readCommand` says both); inside double quotes `$`,
+// a backtick, a backslash and `!` (history expansion in a terminal's bash 3.2 and zsh, even as the
+// last character: `"Don't panic!"` is "event not found" in both, measured); inside single quotes a
+// backslash (fish's escape there). Each refusal is a kind `lib/agent-command-words.ts` turns into
+// one sentence that names the thing and a way out that works, which is nearly always quotes or a
+// script named here.
 //
 // **The program word** is what main hands `/usr/bin/env` (`main/agent-command/shell.ts`), so it is
 // held to what `env` reads as a program and nothing else: no `=` (`env` takes a leading
@@ -149,6 +152,7 @@ export const SPECIAL_CONSTRUCTS = [
   "tilde",
   "braces",
   "equals",
+  "doubledQuote",
   "control",
 ] as const;
 export type SpecialConstruct = (typeof SPECIAL_CONSTRUCTS)[number];
@@ -273,14 +277,29 @@ function dollarText(text: string, at: number): { construct: SpecialConstruct; te
 }
 
 /** The word a scan is building: its parts, whether a quote opened it (so an empty one is still an
- * argument), and whether anything but a quote has been seen in it, for `=` and `~`. */
-type OpenWord = { parts: CommandPart[]; quoted: boolean; unquotedSeen: boolean };
+ * argument), whether anything but a quote has been seen in it, for `=` and `~`, whether an
+ * unquoted `=` has been, and whether nothing has been added since that first `=`, for zsh's
+ * `magic_equal_subst` (see `readCommand`). */
+type OpenWord = {
+  parts: CommandPart[];
+  quoted: boolean;
+  unquotedSeen: boolean;
+  equalsSeen: boolean;
+  afterEqualsEmpty: boolean;
+};
 
 function freshWord(): OpenWord {
-  return { parts: [], quoted: false, unquotedSeen: false };
+  return {
+    parts: [],
+    quoted: false,
+    unquotedSeen: false,
+    equalsSeen: false,
+    afterEqualsEmpty: false,
+  };
 }
 
 function pushText(word: OpenWord, piece: string): void {
+  word.afterEqualsEmpty = false;
   const last = word.parts.at(-1);
   if (last?.kind === "text") {
     word.parts[word.parts.length - 1] = { kind: "text", text: last.text + piece };
@@ -321,7 +340,15 @@ function programRefusals(word: CommandWord): CommandRefusal[] {
   return refusals;
 }
 
-/** Reads the reader's line once, left to right; see the header for the grammar. */
+/** Reads the reader's line once, left to right; see the header for the grammar.
+ *
+ * Two shapes are refused for options a reader may set in zsh, which would read accepted text
+ * otherwise (measured; `agent-command-shells.test.ts` runs zsh with both set): with `rc_quotes`,
+ * `''` inside single quotes is one `'`, so `'it''s'` is `it's` to that zsh and `its` to every
+ * other shell; and with `magic_equal_subst`, the text after an argument's first `=` is read as a
+ * word's start, so `a==ls` is `a=/bin/ls`. So a `'` that opens right where another closed, and an
+ * unquoted `=` with nothing but quotes between it and the word's first `=`, are refused like the
+ * `=` that starts a word. */
 export function readCommand(text: string): CommandReading {
   const refusals = new Map<string, CommandRefusal>();
   const notes = new Map<string, CommandNote>();
@@ -330,6 +357,8 @@ export function readCommand(text: string): CommandReading {
   let word: OpenWord | null = null;
   let quote: "'" | '"' | null = null;
   let at = 0;
+  /** Where the last single-quoted text closed, for `rc_quotes`. */
+  let singleClosedAt = -1;
 
   const refuse = (refusal: CommandRefusal): void => {
     refusals.set(JSON.stringify(refusal), refusal);
@@ -358,6 +387,7 @@ export function readCommand(text: string): CommandReading {
     const name = valueNamed(braced.name);
     if (name !== null) {
       current.parts.push({ kind: "value", name });
+      current.afterEqualsEmpty = false;
       uses.add(name);
     } else if (quote === null) {
       refuse({ kind: "unknownPlaceholder", name: braced.name });
@@ -379,6 +409,9 @@ export function readCommand(text: string): CommandReading {
     const current = open();
     const atStart = current.parts.length === 0 && !current.quoted;
     if (character === "'" || character === '"') {
+      if (character === "'" && at === singleClosedAt) {
+        special("doubledQuote", "''");
+      }
       current.quoted = true;
       quote = character;
       at += 1;
@@ -411,7 +444,7 @@ export function readCommand(text: string): CommandReading {
       } else {
         special("tilde", "~");
       }
-    } else if (character === "=" && !current.unquotedSeen) {
+    } else if (character === "=" && (!current.unquotedSeen || current.afterEqualsEmpty)) {
       special("equals", "=");
     } else if (character === "{" || character === "}") {
       special("braces", character);
@@ -426,6 +459,10 @@ export function readCommand(text: string): CommandReading {
       }
     }
     current.unquotedSeen = true;
+    if (character === "=" && !current.equalsSeen) {
+      current.equalsSeen = true;
+      current.afterEqualsEmpty = true;
+    }
     at += 1;
   };
 
@@ -434,6 +471,9 @@ export function readCommand(text: string): CommandReading {
     if (character === inside) {
       quote = null;
       at += 1;
+      if (inside === "'") {
+        singleClosedAt = at;
+      }
       return;
     }
     if (placeholder(current)) {

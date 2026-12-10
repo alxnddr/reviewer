@@ -33,7 +33,13 @@ import { argvOf, COMMAND_VALUES, readCommand, type CommandValueName } from "./ag
 // that prints its argument count and arguments; a function's words are expanded exactly as a
 // program's, and it costs no process, so a few thousand lines take about a second per shell. A
 // `~/bin/rec` program with the same output stands in where the line names it. A chunk whose output
-// disagrees is run again a line at a time to name the line.
+// disagrees is run again a line at a time to name the line. zsh runs a second time with
+// `rc_quotes` and `magic_equal_subst` set, the two options a reader may set that change what
+// accepted text means, which `readCommand` meets by refusing the shapes they read.
+//
+// The function stands in for the reader's program only in the terminal's half: a run starts only a
+// program file (`main/agent-command/shell.ts`), so the claim is the arguments, which a function
+// and a program are handed alike.
 //
 // It may spawn shells with `-c` because `never-submit.test.ts` reads only non-test files.
 
@@ -150,7 +156,20 @@ const PIECES: ReadonlyArray<(pick: <T>(items: readonly T[]) => T) => string> = [
   (pick) => `'${pick(["", "a b", pick(CHARACTERS), `{${pick(COMMAND_VALUES)}}`, "x\ty"])}'`,
   (pick) => `"${pick(["", "a b", pick(CHARACTERS), `{${pick(COMMAND_VALUES)}}`, "x'y"])}"`,
   (pick) =>
-    pick(["~", "~/x", "a~b", "=x", "x=y", "--flag={title}", "''", '""', "{a,b}", "{titel}"]),
+    pick([
+      "~",
+      "~/x",
+      "a~b",
+      "=x",
+      "x=y",
+      "x==y",
+      "--flag={title}",
+      "''",
+      '""',
+      "'a''b'",
+      "{a,b}",
+      "{titel}",
+    ]),
 ];
 
 function randomLines(count: number): string[] {
@@ -209,22 +228,27 @@ function recordsOf(output: string): string[][] {
     });
 }
 
-function scriptOf(shell: string, cases: readonly Case[]): string {
+function scriptOf(shell: string, cases: readonly Case[], options: string): string {
   const preamble = shell === FISH ? FISH_REC : POSIX_REC;
-  return [preamble, ...cases.map((each) => each.shellText)].join("\n");
+  return [options, preamble, ...cases.map((each) => each.shellText)].join("\n");
 }
 
 type Disagreement = { shell: string; line: string; expected: readonly string[]; got: unknown };
 
-/** Runs `cases` under `shell` in chunks, and names each line whose record differs. */
-async function disagreements(shell: string, cases: readonly Case[]): Promise<Disagreement[]> {
+/** Runs `cases` under `shell` in chunks, after `options` (a line that sets the shell's options),
+ * and names each line whose record differs. */
+async function disagreements(
+  shell: string,
+  cases: readonly Case[],
+  options = "",
+): Promise<Disagreement[]> {
   const size = 400;
   const chunks = Array.from({ length: Math.ceil(cases.length / size) }, (_, index) =>
     cases.slice(index * size, (index + 1) * size),
   );
   const found = await Promise.all(
     chunks.map(async (chunk) => {
-      const records = recordsOf(await runShell(shell, scriptOf(shell, chunk)));
+      const records = recordsOf(await runShell(shell, scriptOf(shell, chunk, options)));
       const agrees =
         records.length === chunk.length &&
         chunk.every(
@@ -235,7 +259,7 @@ async function disagreements(shell: string, cases: readonly Case[]): Promise<Dis
       }
       const named: Disagreement[] = [];
       for (const each of chunk) {
-        const got = recordsOf(await runShell(shell, scriptOf(shell, [each])));
+        const got = recordsOf(await runShell(shell, scriptOf(shell, [each], options)));
         if (JSON.stringify(got) !== JSON.stringify([each.expected])) {
           named.push({ shell, line: each.line, expected: each.expected, got });
         }
@@ -247,6 +271,20 @@ async function disagreements(shell: string, cases: readonly Case[]): Promise<Dis
 }
 
 const CASES = acceptedCases([...SYSTEMATIC, ...randomLines(2500)]);
+
+describe("the program word, as /usr/bin/env reads it", () => {
+  it("sets NAME=value as a variable even after --, which is why the program word holds no =", () => {
+    const env = spawnSync(
+      "/usr/bin/env",
+      ["--", "RVW_PROBE=set", "/usr/bin/printenv", "RVW_PROBE"],
+      {
+        encoding: "utf8",
+        env: {},
+      },
+    );
+    expect(env.stdout).toBe("set\n");
+  });
+});
 
 describe("readCommand against the real shells", () => {
   it("accepts enough lines, in every position class, for the property to say something", () => {
@@ -263,6 +301,17 @@ describe("readCommand against the real shells", () => {
   it.each(SHELLS)("%s reads every accepted line as the app does", async (shell) => {
     expect(await disagreements(shell, CASES)).toEqual([]);
   });
+
+  // Two options a reader may set that change what accepted text means; `readCommand` refuses the
+  // two shapes they read differently (`''` inside single quotes, `=` right after the first `=`).
+  it.skipIf(!SHELLS.includes("/bin/zsh"))(
+    "zsh with rc_quotes and magic_equal_subst set reads every accepted line as the app does",
+    async () => {
+      expect(await disagreements("/bin/zsh", CASES, "setopt rc_quotes magic_equal_subst")).toEqual(
+        [],
+      );
+    },
+  );
 
   it.skipIf(FISH === "")("fish reads every accepted line as the app does", async () => {
     expect(await disagreements(FISH, CASES)).toEqual([]);

@@ -124,7 +124,9 @@ export function refusalSentence(refusal: CommandRefusal): string {
     case "tooLong":
       return `${AGENT_COMMAND_MAX} characters at most.`;
     case "unclosed":
-      return `A ${refusal.quote} is opened and never closed.`;
+      return refusal.quote === "'"
+        ? "A ' is opened and never closed. Close it; to pass a ' itself, put it in double quotes, as in \"it's\"."
+        : 'A " is opened and never closed. Close it; to pass a " itself, put it in single quotes, as in \'say "hi"\'.';
     case "special":
       return specialSentence(refusal.construct, refusal.text);
     case "unknownPlaceholder":
@@ -143,6 +145,9 @@ export function refusalSentence(refusal: CommandRefusal): string {
       return "The line has to start with a program, and the first argument is empty.";
   }
 }
+
+/** `$HOME` or `${HOME}`, which the sentence answers with `~/`. */
+const HOME_VARIABLE = /^\$\{?HOME\}?$/u;
 
 /** A value's name when `text` is that value written as a shell variable, `$title` or `${title}`. */
 function valueSpelledAsVariable(text: string): CommandValueName | null {
@@ -167,26 +172,31 @@ function specialSentence(construct: SpecialConstruct, text: string): string {
       return "Parentheses group commands in your shell. To pass them as text, put them in quotes; to group commands, use a script.";
     case "variable": {
       const value = valueSpelledAsVariable(text);
-      return value === null
-        ? `${text} is a shell variable, and Reviewer reads no shell line. Read it in a script, or put the text in single quotes to pass a $ as it is.`
-        : `${text} is a shell variable, and Reviewer reads no shell line. Did you mean {${value}}?`;
+      if (value !== null) {
+        return `${text} is a shell variable, and Reviewer reads no shell line. Did you mean {${value}}?`;
+      }
+      return HOME_VARIABLE.test(text)
+        ? `${text} is a shell variable, and Reviewer reads no shell line. For your home folder, start the argument with ~/ instead.`
+        : `${text} is a shell variable, and Reviewer reads no shell line. Read it in a script, or put the text in single quotes to pass a $ as it is.`;
     }
     case "substitution":
       return `${text} runs a command and puts in its output, which Reviewer doesn't do. Do that in a script and name the script here.`;
     case "backslash":
-      return "Shells read a backslash differently, so Reviewer takes none. Put the text in quotes instead of escaping it.";
+      return "Shells read a backslash differently, so Reviewer takes none, even in quotes. Instead of escaping a space or a quote, put the text in quotes: a \" inside single quotes, a ' inside double quotes. To pass a backslash itself, use a script.";
     case "glob":
       return `${text} matches file names in your shell. To pass it as text, put it in quotes.`;
     case "comment":
-      return "# starts a comment in your shell. To pass it as text, put it in quotes.";
+      return "# starts a comment at the start of a word, and zsh can read it as part of a file-name pattern elsewhere. To pass it as text, put it in quotes.";
     case "history":
-      return "! repeats an earlier command in your shell. To pass it as text, put it in single quotes.";
+      return "! repeats an earlier command in your shell, even inside double quotes. Put it in single quotes; next to other quoted text it stays in the same argument, as in \"Don't panic\"'!'.";
     case "tilde":
-      return "~ is your home folder only at the start of an argument, as ~/ or alone. Anywhere else, put it in quotes.";
+      return "~ is your home folder only at the start of an argument, as ~/ or alone. For a folder in your home anywhere else, write its full path, starting with /; for the character itself, put it in quotes.";
     case "braces":
       return "Braces expand into several words in your shell. To pass them as text, put them in quotes.";
     case "equals":
-      return "zsh reads an argument that starts with = as a program to look up. Put the = in quotes.";
+      return "zsh can read an = at the start of an argument, or right after the argument's first =, as a program to look up. Put that = in quotes.";
+    case "doubledQuote":
+      return "Two single quotes in a row are one ' in zsh with rc_quotes set, and nothing in other shells. To pass a ', put it in double quotes, as in \"it's\"; to join two quoted parts, leave out the '' between them.";
     case "control":
       return "The line holds an invisible control character. Type the line again by hand.";
   }

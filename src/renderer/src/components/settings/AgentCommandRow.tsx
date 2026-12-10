@@ -377,7 +377,7 @@ function Preview({
         ))}
       </p>
       <p className="text-xs leading-snug text-text-muted">
-        {`Each box is one argument, handed to ${reading.program} exactly as shown. Your shell never reads what is inside a box, so a value's quotes, spaces or $ stay as they are.`}
+        {`Each box is one argument, handed to ${reading.program} whole. A long value is cut short here to fit; point at it to see all of it. Your shell never reads what is inside a box, so a value's quotes, spaces or $ stay as they are.`}
       </p>
       <p className="text-xs leading-snug text-text-muted">
         {`For &&, a pipe or a shell variable, write a script and name it here. Reviewer also sets every value as an environment variable, such as ${variableOf("worktree")}, for a script to read.`}
