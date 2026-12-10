@@ -17,11 +17,11 @@ import {
 // are the groups it declares.
 
 describe("SETTING_ENTRIES", () => {
-  it("has exactly one row per key in the schema, and one for where gh is", () => {
+  it("has exactly one row per key in the schema, plus where gh is and the command", () => {
     const rows = SETTING_ENTRIES.map((entry) => entry.key);
-    const keys = SETTING_ENTRIES.filter((entry) => entry.kind !== "ghLocation").map(
-      (entry) => entry.key,
-    );
+    const keys = SETTING_ENTRIES.filter(
+      (entry) => entry.kind !== "ghLocation" && entry.kind !== "agentCommand",
+    ).map((entry) => entry.key);
     expect(keys.toSorted()).toEqual(SETTING_KEYS.toSorted());
     expect(new Set(rows).size).toBe(rows.length);
     // Main keeps the gh it runs; a row for it must never be a key the window could write.
@@ -30,6 +30,18 @@ describe("SETTING_ENTRIES", () => {
     ]);
     expect(SETTING_KEYS).not.toContain("ghPath");
     expect(Settings.safeParse({ ghPath: "/usr/bin/true" }).data).not.toHaveProperty("ghPath");
+    // Main runs the reader's command too, so the window can only propose it, never write it.
+    expect(SETTING_ENTRIES.filter((entry) => entry.kind === "agentCommand")).toEqual([
+      expect.objectContaining({ key: "agentCommand", group: "pullRequests" }),
+    ]);
+    expect(SETTING_KEYS).not.toContain("agentCommand");
+    expect(Settings.safeParse({ agentCommand: "touch x" }).data).not.toHaveProperty("agentCommand");
+  });
+
+  it("lists the command after the two prompts it hands over", () => {
+    expect(
+      SETTING_ENTRIES.filter((entry) => entry.group === "pullRequests").map((entry) => entry.key),
+    ).toEqual(["pullRequestPrompt", "pullRequestReReviewPrompt", "agentCommand"]);
   });
 
   it("leaves no group empty", () => {
@@ -128,6 +140,18 @@ describe("filterSettings", () => {
     const appearance = filterSettings(SETTING_ENTRIES, "appearance").map((entry) => entry.key);
     expect(appearance).toContain("theme");
     expect(appearance).not.toContain("diffTabSize");
+  });
+
+  it("matches a row's keywords, words its sentence does not use", () => {
+    for (const query of ["herdr", "shell", "script", "terminal", "command", "tmux"]) {
+      expect(
+        filterSettings(SETTING_ENTRIES, query).map((entry) => entry.key),
+        query,
+      ).toContain("agentCommand");
+    }
+    expect(filterSettings(SETTING_ENTRIES, "herdr").map((entry) => entry.key)).toEqual([
+      "agentCommand",
+    ]);
   });
 
   it("needs every word, in any order", () => {

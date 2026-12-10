@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { assertNever } from "../../../../shared/assert";
 import type { ResolvedSettings, Settings, SettingsPatch } from "../../../../shared/settings";
 import { settingPatch, type SettingEntry, type SettingKeyEntry } from "@/lib/settings-catalog";
+import { AgentCommandRow } from "@/components/settings/AgentCommandRow";
 import { GhLocationRow } from "@/components/settings/GhLocationRow";
 import {
   BooleanControl,
@@ -112,6 +113,10 @@ export function SettingRow({
   // Not a setting: main keeps it, and the row asks main (`GhLocationRow`).
   if (entry.kind === "ghLocation") {
     return <GhLocationRow label={entry.label} description={entry.description} />;
+  }
+  // Not a setting either: main keeps the line Review runs (`AgentCommandRow`).
+  if (entry.kind === "agentCommand") {
+    return <AgentCommandRow label={entry.label} description={entry.description} />;
   }
   const modified = stored[entry.key] !== undefined;
   // A paragraph of text does not fit the column the other controls sit in: it goes under the

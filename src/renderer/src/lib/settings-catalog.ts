@@ -11,6 +11,7 @@ import {
   type SettingsPatch,
 } from "../../../shared/settings";
 import { THEMES } from "../../../shared/themes";
+import { COMMAND_LABEL } from "./agent-command-words";
 import { PROMPT_PLACEHOLDERS, RE_REVIEW_PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
 
 // What the settings dialog shows, as data: every setting's row — its group, label, the sentence
@@ -52,6 +53,8 @@ type Row<Key extends keyof Settings> = {
   /** One sentence, read cold: what the setting changes and, where it is not obvious, why a
    * reader would want it. */
   readonly description: string;
+  /** Words a reader may search for that the label and sentence do not use. */
+  readonly keywords?: string;
 };
 
 export type SelectOption<Value extends string> = { readonly value: Value; readonly label: string };
@@ -125,9 +128,23 @@ export type GhLocationEntry = {
   readonly group: SettingGroupId;
   readonly label: string;
   readonly description: string;
+  readonly keywords?: string;
 };
 
-export type SettingEntry = SettingKeyEntry | GhLocationEntry;
+/** The reader's command, which Review runs in their login shell. Not a `Settings` key either, by
+ * the same argument: main runs it, so main keeps it, and only once the reader confirms the line in
+ * a dialog main shows itself (`main/agent-command/handlers.ts`). The row edits a draft the window
+ * keeps (`stores/agent-command.ts`) and draws what main reports. */
+export type AgentCommandEntry = {
+  readonly kind: "agentCommand";
+  readonly key: "agentCommand";
+  readonly group: SettingGroupId;
+  readonly label: string;
+  readonly description: string;
+  readonly keywords?: string;
+};
+
+export type SettingEntry = SettingKeyEntry | GhLocationEntry | AgentCommandEntry;
 
 /** A GitHub login as a reader types it: trimmed, with the `@` a mention carries taken off, then
  * held to the schema's own charset (`GitHubOwner`) — the parse the stored value goes through. */
@@ -282,6 +299,15 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     placeholders: RE_REVIEW_PROMPT_PLACEHOLDERS,
     maxLength: PROMPT_TEMPLATE_MAX,
   },
+  {
+    kind: "agentCommand",
+    key: "agentCommand",
+    group: "pullRequests",
+    label: COMMAND_LABEL,
+    description:
+      "Review and Re-review copy a prompt for you to paste. With a command here, they run it instead, in your login shell, inside the pull request's worktree.",
+    keywords: "command shell script terminal run start agent claude herdr tmux",
+  },
 ];
 
 /** A change to one setting, from a row that only knows its key as a union member. The cast
@@ -295,8 +321,8 @@ export function settingPatch<Key extends keyof Settings>(
 }
 
 /** The rows a query leaves standing. Every word typed has to appear somewhere in the row —
- * label, description, or its group's title — so "diff font" finds the font rows and nothing
- * else. Empty (or all spaces) is no filter. */
+ * label, description, its group's title, or its `keywords` — so "diff font" finds the font rows
+ * and nothing else. Empty (or all spaces) is no filter. */
 export function filterSettings(entries: readonly SettingEntry[], query: string): SettingEntry[] {
   const words = query
     .toLowerCase()
@@ -307,7 +333,8 @@ export function filterSettings(entries: readonly SettingEntry[], query: string):
   }
   return entries.filter((entry) => {
     const group = SETTING_GROUPS.find((candidate) => candidate.id === entry.group);
-    const haystack = `${group?.title ?? ""} ${entry.label} ${entry.description}`.toLowerCase();
+    const haystack =
+      `${group?.title ?? ""} ${entry.label} ${entry.description} ${entry.keywords ?? ""}`.toLowerCase();
     return words.every((word) => haystack.includes(word));
   });
 }
