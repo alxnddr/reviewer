@@ -1177,16 +1177,18 @@ export async function releaseClipboard(app, held) {
       if (kept.text !== "") {
         data.text = kept.text;
       }
-      if (kept.html !== "") {
-        data.html = kept.html;
+      // Only a format the clipboard listed is written back. Chromium's macOS `readHTML` falls back
+      // to the plain string when the pasteboard holds no HTML, so a clipboard of plain text read
+      // as non-empty HTML; written back, it gained a `text/html` it never had (measured: a run of
+      // command-run on a plain-text clipboard reported formats `text/plain` before and
+      // `text/html, text/plain` after).
+      if (kept.formats.includes("text/html")) {
+        // The read added a `<meta charset>` in front (`READ_META`); written back as read, every
+        // restore would leave one more on the reader's clipboard. It goes, so the next read adds
+        // it again and the clipboard holds what it held.
+        data.html = kept.htmlAsWritten === "" ? kept.html : kept.htmlAsWritten;
       }
-      // The read added a `<meta charset>` in front (`READ_META`); written back as read, every
-      // restore would leave one more on the reader's clipboard. It goes, so the next read adds it
-      // again and the clipboard holds what it held.
-      if (kept.htmlAsWritten !== "") {
-        data.html = kept.htmlAsWritten;
-      }
-      if (kept.rtf !== "") {
+      if (kept.formats.includes("text/rtf") && kept.rtf !== "") {
         data.rtf = kept.rtf;
       }
       if (kept.bookmark.url !== "") {
