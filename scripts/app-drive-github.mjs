@@ -670,7 +670,7 @@ function pullRequestFlow(fixtures) {
 /** A flow of its own for one queue scenario: its own GitHub, checkout, userData and reviews
  * directory, so what one scenario fetches, writes or plants cannot change what another sees, and
  * each runs alone or in any order. */
-function queueFlow(fixtures, name) {
+export function queueFlow(fixtures, name) {
   const key = `queue-flow:${name}`;
   const kept = fixtures.shared.get(key);
   if (kept !== undefined) {
@@ -780,12 +780,12 @@ function flowEnv(fixtures) {
 
 /** The launched app's git configuration for `flow`: GitHub's address rewritten to its bare
  * repository, and nothing of the reader's. */
-function gitEnvOf(flow) {
+export function gitEnvOf(flow) {
   return { GIT_CONFIG_GLOBAL: flow.gitconfig, GIT_CONFIG_SYSTEM: "/dev/null" };
 }
 
 /** Two more commits on the pull request's head, pushed to GitHub's side. Answers the new head. */
-function pushTwoCommits(flow) {
+export function pushTwoCommits(flow) {
   const seed = flow.seed.path;
   git(seed, "checkout", "-q", "feature");
   for (const file of ["backoff.ts", "jitter.ts"]) {
@@ -799,7 +799,7 @@ function pushTwoCommits(flow) {
   return head;
 }
 
-function worktreeHead(path) {
+export function worktreeHead(path) {
   return existsSync(path) ? git(path, "rev-parse", "HEAD") : null;
 }
 
@@ -1943,13 +1943,13 @@ const NO_EARLIER_REVIEW = sourceConstant(
 );
 
 /** The queue section of the start screen. */
-function queueSection(page) {
+export function queueSection(page) {
   return page.locator('section[aria-labelledby="review-queue-heading"]');
 }
 
 /** What the queue's row says under its facts once `predicate` holds of it (its `role="status"`
  * line), or null when it never does. */
-function rowSaid(queue, predicate, timeoutMs) {
+export function rowSaid(queue, predicate, timeoutMs) {
   return until(async () => {
     const status = queue.locator('[role="status"]');
     const text = (await status.count()) > 0 ? (await status.first().innerText()).trim() : "";
@@ -1958,7 +1958,7 @@ function rowSaid(queue, predicate, timeoutMs) {
 }
 
 /** How many times the stand-in was asked for a pull request's conversation: once per history. */
-function conversationReads(standIn) {
+export function conversationReads(standIn) {
   return auditGhCalls(standIn.calls()).filter(
     (entry) => entry.kind === "graphql" && entry.document === "PULL_REQUEST_CONVERSATION",
   ).length;
@@ -1986,7 +1986,7 @@ function linesOutsideFences(markdown) {
 }
 
 /** A file's text, or null when there is no file. */
-function readIfThere(path) {
+export function readIfThere(path) {
   return existsSync(path) ? readFileSync(path, "utf8") : null;
 }
 
@@ -2031,7 +2031,7 @@ function plantMarks(userData, artifact, marks) {
 }
 
 /** The pull request's title as GitHub's queue answers it in the queue's scenarios. */
-const QUEUED_TITLE = "Retry the widget fetch";
+export const QUEUED_TITLE = "Retry the widget fetch";
 
 /** The earlier review of acme/widget#42 a re-review starts from: two findings, the first one the
  * reader disagreed with. */

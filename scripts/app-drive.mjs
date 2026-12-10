@@ -14,8 +14,13 @@ import {
 } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { COMMAND_SCENARIOS } from "./app-drive-command.mjs";
 import { GITHUB_SCENARIOS } from "./app-drive-github.mjs";
 import {
+  clipboardHolds,
+  descendants,
+  isGroupAlive,
+  stillAlive,
   DRAFT,
   MAIN_ENTRY,
   PR,
@@ -63,7 +68,10 @@ import {
 // the app asked the OS to open, every `gh` command line, any request to GitHub it blocked),
 // `<scenario>.gh-calls.json` (each `gh` run's argv and stdin, nothing of its environment) and
 // `<scenario>.main.log` (main's stdout and stderr), closes the app and checks that neither it nor
-// any `gh` it ran is still alive. Every scenario that ran `gh` also holds each command line to the
+// any `gh` it ran is still alive, and that every process under it just before it quit is gone
+// once its helpers have had a moment to follow it out — except a process group the scenario says
+// is meant to outlive the app (the reader's command in `command-outlives-quit`), which the driver
+// waits for instead and reports whether it ended. Every scenario that ran `gh` also holds each command line to the
 // fixed forms `gh/call.ts` writes and each GraphQL body to `graphql-documents.ts`. A scenario that
 // cannot run says why in its JSON; `passed` is true only for checks it saw pass. Exit 0 when every
 // scenario passed or was skipped (`ssh-alias`, on a machine it cannot run on), 1 when one did not,
@@ -126,7 +134,10 @@ import {
 // `focus-refresh`, `sign-in-lost`, `gh-states`, `review-queue`, `queue-review`, `queue-re-review`,
 // `queue-no-checkout`, `queue-no-history`); its header says what each proves and what
 // stands in for GitHub there. The two `diff-restore` ones are there because the short one needs
-// post-through-gh's review.
+// post-through-gh's review. The reader's command's are `app-drive-command.mjs`'s
+// (`command-confirm`, `command-run`, `command-fail`, `command-outlives-quit`): saved through main's
+// own dialog, run by Review in the reader's login shell, failing, refused, outliving the app and
+// stopped, on a scratch machine of recorders.
 //
 // **Every screenshot is of a still screen.** The shot first moves the pointer to a spot with no
 // control or tooltip trigger under it and waits for every tooltip to close (`app-drive-lib.mjs`'s
@@ -145,7 +156,8 @@ import {
 // github.com and its subdomains to "not found", which holds from the first instruction, for main's
 // `net.request` and the window alike; and once it is up, main's default session cancels and
 // records any request to those hosts, so a scenario that tried one says so in its JSON.
-// `shell.openExternal` is replaced in main by a recorder, so no browser opens either. The
+// `shell.openExternal` is replaced in main by a recorder, so no browser opens either, and so is
+// `dialog.showMessageBox`, answered Cancel unless the scenario queued another press. The
 // scenarios are chosen so none should try: no GitHub username is set where gh is not ready
 // (the inbox would search anonymously), and a review whose comments carry a `postable` (which
 // sends the app to GitHub for its diff check) is opened only with the stand-in gh ready. The one
@@ -1036,7 +1048,11 @@ const SCENARIOS = {
   },
 
   ...GITHUB_SCENARIOS,
+  ...COMMAND_SCENARIOS,
 };
+
+/** How long a process group a scenario let outlive the app is waited for once the app is gone. */
+const OUTLIVE_WAIT_MS = 60_000;
 
 // --- the reader's own state ------------------------------------------------------------------
 
@@ -1149,6 +1165,9 @@ async function runScenario(name, scenario, fixtures, outDir) {
     unexpectedBlocked: [],
     ghCalls: [],
     ghLeftRunning: [],
+    dialogs: [],
+    leftRunning: [],
+    outlived: [],
     consoleErrors: [],
     screenshots: [],
     clipboard: null,
@@ -1172,13 +1191,20 @@ async function runScenario(name, scenario, fixtures, outDir) {
   let standIn = null;
   let current = null;
   let clipboardHeld = null;
+  /** Process groups the scenario said are meant to outlive the app (`letOutlive`): every one
+   * waited for at the end, and each in the report with whether it ended. */
+  const outliving = new Set();
 
   const check = (label, pass, saw) => {
     report.checks.push({ check: label, pass, saw });
   };
+  /** Quit the app, and hold that nothing it started outlives it but the groups `letOutlive`
+   * named: every process under it just before the quit, by `ps`, must be gone once its helpers'
+   * grace is over (`stillAlive`). A process the app starts between that listing and its exit is
+   * not seen. Answers when the app was gone. */
   const close = async () => {
     if (current === null) {
-      return;
+      return null;
     }
     const { app } = current;
     current = null;
@@ -1192,10 +1218,19 @@ async function runScenario(name, scenario, fixtures, outDir) {
       const seen = await recorded(app);
       report.openExternal.push(...seen.opened);
       report.blockedGitHubRequests.push(...seen.blocked);
+      report.dialogs.push(...seen.dialogs);
     } catch {
       // The app is already gone; its recorders went with it, and `reason` says why.
     }
-    report.quits.push(await quit(app));
+    const pid = app.process().pid;
+    const under = pid === undefined ? [] : descendants(pid);
+    const quitted = await quit(app);
+    const exitedAt = Date.now();
+    report.quits.push(quitted);
+    report.leftRunning.push(
+      ...(await stillAlive(under.filter((entry) => !outliving.has(entry.pgid)))),
+    );
+    return exitedAt;
   };
 
   try {
@@ -1279,10 +1314,20 @@ async function runScenario(name, scenario, fixtures, outDir) {
       /** What the app last copied: off the clipboard, or from the window when the clipboard is
        * held untouched (`holdClipboard`). */
       copiedText: () => copiedText(current, clipboardHeld),
+      /** Whether the system clipboard holds `text` now (`clipboardHolds`): null when it is held
+       * untouched. */
+      clipboardHolds: (text) => clipboardHolds(current, clipboardHeld, text),
       /** Quit this app and start it again on the same userData. */
       relaunch: async ({ argv = [], settings } = {}) => {
         await close();
         await open({ settings, argv });
+      },
+      /** Quit this app and leave it quit; `relaunch` starts it again. Answers when it was gone. */
+      quit: () => close(),
+      /** The process group `pgid` is meant to outlive the app: the leak check spares it, and the
+       * driver waits for it to end instead (`OUTLIVE_WAIT_MS`). */
+      letOutlive: (pgid) => {
+        outliving.add(pgid);
       },
     };
     await scenario.run(run);
@@ -1302,6 +1347,11 @@ async function runScenario(name, scenario, fixtures, outDir) {
     }
   } finally {
     await close();
+    for (const pgid of outliving) {
+      const waited = Date.now();
+      const ended = (await until(() => !isGroupAlive(pgid), OUTLIVE_WAIT_MS)) === true;
+      report.outlived.push({ pgid, ended, waitedMs: Date.now() - waited });
+    }
     try {
       scenario.teardown?.(fixtures);
     } catch (error) {
@@ -1344,6 +1394,8 @@ async function runScenario(name, scenario, fixtures, outDir) {
     report.checks.every((entry) => entry.pass) &&
     report.unexpectedBlocked.length === 0 &&
     report.ghLeftRunning.length === 0 &&
+    report.leftRunning.length === 0 &&
+    report.outlived.every((entry) => entry.ended) &&
     report.quits.every((entry) => !entry.forced) &&
     (report.clipboard === null ||
       report.clipboard.mode === "untouched" ||

@@ -192,17 +192,6 @@ export function isAlive(pid) {
   }
 }
 
-/** Whether any process is left in the process group `pgid` leads. main starts gh in a group of
- * its own, so this is gh and everything gh started that did not leave the group. */
-function isGroupAlive(pgid) {
-  try {
-    process.kill(-pgid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** What of the stand-in's runs is still alive: each gh, the child a hanging gh started, and
  * anything left in a gh's process group. One line per survivor, naming what it was. */
 export function survivors(calls) {
@@ -882,12 +871,30 @@ async function prepareLaunched(app, userData) {
     throw new Error(`the app is not on the scratch userData: ${JSON.stringify(where)}`);
   }
 
-  await app.evaluate(({ shell, session }, patterns) => {
-    const rig = { opened: [], blocked: [] };
+  await app.evaluate(({ shell, session, dialog }, patterns) => {
+    const rig = { opened: [], blocked: [], dialogs: [], dialogAnswers: [] };
     globalThis.rig = rig;
     shell.openExternal = (url) => {
       rig.opened.push(url);
       return Promise.resolve();
+    };
+    // Main's own message box (`agent-command/handlers.ts`'s `confirmInDialog`, which reaches it
+    // through the module object at call time for this) is recorded and answered from
+    // `dialogAnswers`, a scenario's queued presses (`answerDialogs`), else with its Cancel: no
+    // sheet is ever drawn on a driven window, and nothing a scenario did not ask for is confirmed.
+    dialog.showMessageBox = (first, second) => {
+      const options = second ?? first;
+      rig.dialogs.push({
+        onWindow: second !== undefined,
+        type: options.type ?? null,
+        message: options.message,
+        detail: options.detail ?? null,
+        buttons: options.buttons ?? [],
+        defaultId: options.defaultId ?? null,
+        cancelId: options.cancelId ?? null,
+      });
+      const response = rig.dialogAnswers.shift() ?? options.cancelId ?? 1;
+      return Promise.resolve({ response, checkboxChecked: false });
     };
     session.defaultSession.webRequest.onBeforeRequest({ urls: patterns }, (details, callback) => {
       rig.blocked.push(details.url);
@@ -909,7 +916,81 @@ export function recorded(app) {
   return app.evaluate(() => ({
     opened: [...globalThis.rig.opened],
     blocked: [...globalThis.rig.blocked],
+    dialogs: [...globalThis.rig.dialogs],
   }));
+}
+
+/** Queue the buttons main's next message boxes are answered with, by index (0 confirms the
+ * command's dialog, 1 cancels it). */
+export function answerDialogs(app, ...responses) {
+  return app.evaluate((_modules, queued) => {
+    globalThis.rig.dialogAnswers.push(...queued);
+  }, responses);
+}
+
+/** The message boxes main has shown this launch, as recorded. */
+export function dialogsShown(app) {
+  return app.evaluate(() => [...globalThis.rig.dialogs]);
+}
+
+// --- what outlives the app ---------------------------------------------------------------------
+
+/** Every process under `root` now, by `ps`: its pid, process group and executable, never its
+ * arguments (a recorder's argv holds a pull request's title). */
+export function descendants(root) {
+  const listed = spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,comm="], { encoding: "utf8" });
+  const rows = listed.stdout
+    .split("\n")
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/u.exec(line))
+    .filter((match) => match !== null)
+    .map((match) => ({
+      pid: Number(match[1]),
+      ppid: Number(match[2]),
+      pgid: Number(match[3]),
+      comm: match[4],
+    }));
+  const found = [];
+  const parents = new Set([root]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const row of rows) {
+      if (parents.has(row.ppid) && !parents.has(row.pid)) {
+        parents.add(row.pid);
+        found.push({ pid: row.pid, pgid: row.pgid, comm: row.comm });
+        grew = true;
+      }
+    }
+  }
+  return found;
+}
+
+/** The process group `pid` is in, or null when it is gone. */
+export function groupOf(pid) {
+  const asked = spawnSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8" });
+  const pgid = Number(asked.stdout.trim());
+  return asked.status === 0 && pgid > 0 ? pgid : null;
+}
+
+/** Whether any process is left in the process group `pgid` leads. main starts gh, and the
+ * reader's command, in a group of its own, so this is the leader and everything it started that
+ * did not leave the group. */
+export function isGroupAlive(pgid) {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** How long the app's own helpers (GPU, renderer, network) are given to follow it out. */
+const HELPERS_EXIT_MS = 10_000;
+
+/** Of `processes`, those still alive once the helpers' grace is over. */
+export async function stillAlive(processes) {
+  const alive = () => processes.filter((entry) => isAlive(entry.pid));
+  await until(() => alive().length === 0, HELPERS_EXIT_MS);
+  return alive();
 }
 
 /** The URLs the app asked the OS to open after the first `since` of them. */
@@ -1141,6 +1222,42 @@ export async function releaseClipboard(app, held) {
     formatsBefore: before.formats,
     formatsAfter: after.formats,
   };
+}
+
+/** Count the window's copies from now on, whichever clipboard they go to: `navigator.clipboard`'s
+ * `writeText` wrapped so each call adds one and then does what it did. `copiesCounted` reads the
+ * count: a press that must copy nothing is held to it, under either hold. */
+export function watchCopies(page) {
+  return page.evaluate(() => {
+    if (globalThis.rigCopyCount !== undefined) {
+      return;
+    }
+    globalThis.rigCopyCount = 0;
+    const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      configurable: true,
+      value: (text) => {
+        globalThis.rigCopyCount += 1;
+        return write(text);
+      },
+    });
+  });
+}
+
+export function copiesCounted(page) {
+  return page.evaluate(() => globalThis.rigCopyCount ?? null);
+}
+
+/** Whether the system clipboard's text is `text` now, read in main: a yes or a no, never the
+ * content. Null under an `untouched` hold, which reads nothing of it. */
+export function clipboardHolds(launched, held, text) {
+  if (held?.mode !== "restore") {
+    return Promise.resolve(null);
+  }
+  return launched.app.evaluate(
+    ({ clipboard }, expected) => clipboard.readText() === expected,
+    text,
+  );
 }
 
 /** The last text the app copied: off the system clipboard, or — for an `untouched` hold — from

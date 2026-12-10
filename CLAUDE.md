@@ -650,13 +650,18 @@ server.
 
 To see the built app itself run — main, IPC, real git, the real spawn path for `gh` — use
 `scripts/app-drive.mjs`: `bun run build && node scripts/app-drive.mjs <outDir> <scenario>...`. Its
-header lists the named scenarios. Each launches its own app under Playwright with scratch userData
-(`--user-data-dir`), a scratch `RVW_HOME`, a scratch `HOME` (so main's probe for `gh`, the
-account's login shell, reads no startup file of the reader's), the stand-in `gh`, Chromium's
-resolver refusing github.com, and `shell.openExternal` replaced by a recorder; it saves
-screenshots, a JSON of what it saw and main's log, checks that no app, no `gh` and nothing in a
-`gh`'s process group outlives it, and exits 0 only when every check it saw passed or the scenario
-was skipped. What it still reads of the reader's: `ssh-alias` reads `~/.ssh/config`, which OpenSSH
+header lists the named scenarios, and the headers of `app-drive-github.mjs` and
+`app-drive-command.mjs` (the reader's command, on `agent-command/fixture.ts`'s recorders) theirs.
+Each launches its own app under Playwright with scratch userData
+(`--user-data-dir`), a scratch `RVW_HOME`, a scratch `HOME` (so main's probe for `gh` and the
+reader's command, both the account's login shell, read no startup file of the reader's), the
+stand-in `gh`, Chromium's resolver refusing github.com, and `shell.openExternal` and
+`dialog.showMessageBox` replaced by recorders (the second answers main's confirmation as the
+scenario says, else Cancel); it saves screenshots, a JSON of what it saw and main's log, checks
+that no app, no `gh`, nothing in a `gh`'s process group and no other process the app started
+outlives it, except the reader's command, which is meant to (`command-outlives-quit` names its
+process group, and the driver waits for it instead), and exits 0 only when every check it saw
+passed or the scenario was skipped. What it still reads of the reader's: `ssh-alias` reads `~/.ssh/config`, which OpenSSH
 takes from the account's home and not from `$HOME`, to find a `Host` that resolves to github.com,
 and is skipped on a machine with none; and the driver stats the reader's userData, logs, `~/.rvw`,
 `~/.gitconfig` and `~/.local/bin/rvw` before and after, to report a change. It writes none of
