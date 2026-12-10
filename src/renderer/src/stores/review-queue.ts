@@ -4,6 +4,7 @@ import type {
   GitHubQueueFailure,
   GitHubQueueResponse,
 } from "../../../shared/github-ipc";
+import type { PressCommand } from "./agent-command";
 import type { Loadable } from "./pull-request-facts";
 import type { RefetchFailure } from "./pull-request";
 
@@ -42,11 +43,13 @@ import type { RefetchFailure } from "./pull-request";
 // means an ask is out.
 //
 // **What a row's action came to** (`outcomes`) is kept in the entry too, by pull request
-// (`refetchKey`): the prompt it copied, or why the fetch did not run. Here rather than in the
-// component so it outlives the screen (a reader who opens a review and comes back still finds Copy
-// again). A press names the login it was made as, and its outcome is written only while the entry
-// is still that login's: a fetch for one account that finishes after gh signed in as another must
-// not draw "Prompt copied" on the new account's row of the same pull request.
+// (`refetchKey`): the prompt it built and whether it was copied or handed to the reader's command
+// (`stores/agent-command.ts` keeps the run itself), or why the fetch did not run. Here rather than
+// in the component so it outlives the screen (a reader who opens a review and comes back still
+// finds Copy again, or how their command ended). A press names the login it was made as, and its
+// outcome is written only while the entry is still that login's: a fetch for one account that
+// finishes after gh signed in as another must not draw "Prompt copied" on the new account's row of
+// the same pull request.
 
 /** How old an answer may be before entering the start screen asks again: one minute, which is
  * main's own memo too, so an earlier ask would be answered from it anyway. Switching between a
@@ -61,12 +64,20 @@ export type QueueEntry = {
 };
 
 /** What a row's Review or Re-review came to: fetched, with the pull request's history being
- * written for its prompt (`preparing`); the prompt, on the clipboard or (when the clipboard
- * refused it) ready to copy, with the sentence to show about its history file, if any
- * (`lib/prompt-history.ts`); or why the fetch did not run. */
+ * written for its prompt (`preparing`); the prompt, with the sentence to show about its history
+ * file, if any (`lib/prompt-history.ts`), and what became of the reader's command on the press
+ * (`command`): none to run, so the prompt was copied (or, when the clipboard refused it, is ready
+ * to copy); started, so nothing was copied; or refused, so the prompt was copied instead. Or why
+ * the fetch did not run. */
 export type RowOutcome =
   | { kind: "preparing" }
-  | { kind: "prompt"; prompt: string; onClipboard: boolean; historyNotice: string | null }
+  | {
+      kind: "prompt";
+      prompt: string;
+      onClipboard: boolean;
+      historyNotice: string | null;
+      command: PressCommand;
+    }
   | { kind: "failed"; failure: RefetchFailure };
 
 type ReviewQueueState = {

@@ -1,17 +1,32 @@
 import { useState, type ReactElement } from "react";
-import { Check, Copy, Download, LoaderCircle, TriangleAlert } from "lucide-react";
+import { Check, Copy, Download, LoaderCircle, SquareTerminal, TriangleAlert } from "lucide-react";
 import type { CommitSha } from "../../../shared/git";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
+import { CommandRunLine } from "@/components/CommandRunLine";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
+import {
+  copiesPrompt,
+  pressCommand,
+  pressPlan,
+  runRequest,
+  type PressPlan,
+} from "@/lib/agent-command-press";
+import { calloutRunHint, stillRunningHint } from "@/lib/agent-command-words";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { refetchFailureWords } from "@/lib/pull-request-failure-message";
 import { fetchWaitsFor, type PullRequestMoved } from "@/lib/pull-request-moved";
 import { reReviewPrompt } from "@/lib/pull-request-prompt";
 import { shortSha } from "@/lib/refs";
 import { cn } from "@/lib/utils";
-import { promptHistoryFor, refetchKey, usePullRequestStore } from "@/stores/pull-request";
+import { runFor, runIsOut, useAgentCommandStore, type PressCommand } from "@/stores/agent-command";
+import {
+  promptHistoryFor,
+  refetchKey,
+  usePullRequestStore,
+  validBase,
+} from "@/stores/pull-request";
 import { useReviewStore } from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
 
@@ -35,6 +50,11 @@ import { useSettingsStore } from "@/stores/settings";
 // Copy re-review prompt writes the pull request's history first (`promptHistoryFor`) and names it
 // in the prompt; the button spins while it is written. When it cannot be written the prompt is
 // copied all the same, saying there is no history, and one muted line under the words says so.
+//
+// With the reader's command saved, the button is Re-review with the terminal glyph and runs the
+// command instead of copying (`lib/agent-command-press.ts`, the queue's and the dialog's rule),
+// because "Copy re-review prompt" would say less than the press does; how the run goes is the line
+// under the callout (`CommandRunLine`), and a run main refuses falls back to the copy.
 
 /** The callout's frame: the held row (`MovedRowHeld`) wears it too, so it is the same height. */
 const CALLOUT_CLASS =
@@ -59,6 +79,9 @@ type PullRequestMovedLineProps = {
   reviewedHead: CommitSha;
   /** The branch GitHub says the pull request targets: `{base}`. */
   base: string | null;
+  /** GitHub's title and author, the values a run of the reader's command is handed. */
+  title: string;
+  author: string | null;
 };
 
 export function PullRequestMovedLine({
@@ -67,6 +90,8 @@ export function PullRequestMovedLine({
   worktree,
   reviewedHead,
   base,
+  title,
+  author,
 }: PullRequestMovedLineProps): ReactElement {
   const about = refetchKey(pr);
   const refetch = usePullRequestStore((state) =>
@@ -83,6 +108,15 @@ export function PullRequestMovedLine({
   const [copying, setCopying] = useState(false);
   // What the last copy's history came to, said under the words when the file could not be written.
   const [historyNotice, setHistoryNotice] = useState<string | null>(null);
+  const plan = useAgentCommandStore((state) => pressPlan(state.status));
+  const runCommand = useAgentCommandStore((state) => state.run);
+  const running = useAgentCommandStore((state) => runIsOut(runFor(state.runs, pr)));
+  // The last press here: what became of the command, the prompt it built, whether it was copied.
+  const [press, setPress] = useState<{
+    command: PressCommand;
+    prompt: string;
+    onClipboard: boolean;
+  } | null>(null);
   const fetching = refetch?.phase === "fetching";
 
   const fetch = (target: PullRequestMoved["fetch"]): void => {
@@ -112,8 +146,37 @@ export function PullRequestMovedLine({
       head: moved.head,
       history: history.value,
     });
+    // The reader's command runs instead of the copy when one is saved, and a refused run falls
+    // back to it (`lib/agent-command-press.ts`). No base GitHub named is no run: main needs one.
+    const branch = validBase(base ?? "");
+    const command =
+      branch === null
+        ? ({ kind: "none" } as const)
+        : await pressCommand(
+            pressPlan(useAgentCommandStore.getState().status),
+            runRequest({
+              pr,
+              action: { kind: "reReview", since: reviewedHead },
+              base: branch,
+              head: moved.head,
+              title,
+              author,
+              prompt,
+            }),
+            runCommand,
+          );
+    setPress({ command, prompt, onClipboard: false });
+    if (!copiesPrompt(command)) {
+      return;
+    }
     // A refused clipboard costs the check, like every copy in the app (`lib/copy-feedback.ts`).
-    navigator.clipboard.writeText(prompt).then(confirm, () => {});
+    navigator.clipboard.writeText(prompt).then(
+      () => {
+        confirm();
+        setPress({ command, prompt, onClipboard: true });
+      },
+      () => {},
+    );
   };
 
   const failure = refetch?.phase === "failed" ? refetchFailureWords(refetch.failure, pr) : null;
@@ -178,22 +241,33 @@ export function PullRequestMovedLine({
         </TooltipHint>
       )}
       {moved.reReview && worktree !== null && (
-        <TooltipHint
-          content="Copies a prompt asking your agent to review what changed since this review. The prompt is yours to edit in Settings."
-          side="bottom"
-          align="start"
-        >
+        <TooltipHint content={reReviewHint(plan, running)} side="bottom" align="start">
           <Button
             variant="outline"
             size="xs"
-            className="ml-auto"
+            // `aria-disabled` while the last run is out, for the tooltip's reason above.
+            className={cn("ml-auto", running && !copying && "cursor-default opacity-50")}
             disabled={copying}
-            onClick={() => void copy()}
+            aria-disabled={running}
+            onClick={() => {
+              if (!running) {
+                void copy();
+              }
+            }}
           >
-            {copyGlyph(copying, copied)}
-            {copied ? "Copied" : "Copy re-review prompt"}
+            {reReviewGlyph(plan, copying || running, copied)}
+            {reReviewLabel(plan, copied, running)}
           </Button>
         </TooltipHint>
+      )}
+      {moved.reReview && (
+        <CommandRunLine
+          pr={pr}
+          press={press?.command ?? null}
+          onClipboard={press?.onClipboard ?? false}
+          prompt={press?.prompt ?? null}
+          className="basis-full"
+        />
       )}
       {historyNotice !== null && moved.reReview && (
         <p role="status" className="basis-full text-xs text-text-muted">
@@ -204,10 +278,33 @@ export function PullRequestMovedLine({
   );
 }
 
-/** The copy button's glyph: busy while the history is written, a check once copied. */
-function copyGlyph(copying: boolean, copied: boolean): ReactElement {
-  if (copying) {
+/** The re-review button's glyph: busy while the history is written or the last run is out, a
+ * check once copied, else the terminal when it runs the reader's command. */
+function reReviewGlyph(plan: PressPlan, busy: boolean, copied: boolean): ReactElement {
+  if (busy) {
     return <LoaderCircle className="animate-spin" />;
   }
-  return copied ? <Check /> : <Copy />;
+  if (copied) {
+    return <Check />;
+  }
+  return plan.kind === "run" ? <SquareTerminal /> : <Copy />;
+}
+
+/** "Re-review" while the press runs the reader's command (the old label would say less than the
+ * press does), else the copy's words. */
+function reReviewLabel(plan: PressPlan, copied: boolean, running: boolean): string {
+  if (running) {
+    return "Running…";
+  }
+  if (copied) {
+    return "Copied";
+  }
+  return plan.kind === "run" ? "Re-review" : "Copy re-review prompt";
+}
+
+function reReviewHint(plan: PressPlan, running: boolean): string {
+  if (plan.kind === "copy") {
+    return "Copies a prompt asking your agent to review what changed since this review. The prompt is yours to edit in Settings.";
+  }
+  return running ? stillRunningHint(plan.name) : calloutRunHint(plan.name);
 }

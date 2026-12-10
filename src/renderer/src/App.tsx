@@ -27,6 +27,7 @@ import { shouldRefreshOnFocus, shouldRefreshQueueOnFocus } from "@/lib/focus-ref
 import { readerFor } from "@/lib/github-connection";
 import { rereadGitHubSignIn } from "@/lib/github-recheck";
 import { shortcutBlocked } from "@/lib/shortcut-guard";
+import { useAgentCommandStore } from "@/stores/agent-command";
 import { useEditorStore } from "@/stores/editor";
 import { useGitHubStore } from "@/stores/github";
 import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
@@ -372,6 +373,20 @@ function useGitHubConnectionChanged(): void {
   );
 }
 
+/** The reader's command as main keeps it, asked once at launch so the queue, the dialog and the
+ * overview know before the first press whether Review runs it; and its runs, asked again whenever
+ * main says one changed state (`command:runs-changed`), the one answer about runs. */
+function useAgentCommand(): void {
+  useEffect(() => {
+    const store = useAgentCommandStore.getState();
+    void store.load();
+    void store.loadRuns();
+    return window.reviewer?.onAgentCommandRunsChanged(() => {
+      void useAgentCommandStore.getState().loadRuns();
+    });
+  }, []);
+}
+
 export function App(): ReactElement {
   const activeSessionId = useReviewStore((state) => state.activeSessionId);
   // The start screen is the shell's content either because there is no review to show, or
@@ -414,6 +429,7 @@ export function App(): ReactElement {
   useSidebarCommand();
   useFocusRefresh();
   useGitHubConnectionChanged();
+  useAgentCommand();
   useOpenRepoInEditorCommand();
   useOpenPullRequestOnGitHubCommand();
 

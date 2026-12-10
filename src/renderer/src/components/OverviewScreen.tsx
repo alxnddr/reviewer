@@ -324,6 +324,8 @@ export function OverviewScreen(): ReactElement | null {
                     worktree={worktree}
                     reviewedHead={reviewedHead}
                     base={prFacts?.info.phase === "loaded" ? prFacts.info.value.base : null}
+                    title={prFacts?.info.phase === "loaded" ? prFacts.info.value.title : ""}
+                    author={prFacts?.info.phase === "loaded" ? prFacts.info.value.author : null}
                   />
                 ) : (
                   // GitHub says the head moved and the compare that words it is on its way: the

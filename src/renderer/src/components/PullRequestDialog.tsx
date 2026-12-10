@@ -31,12 +31,15 @@ import type {
 } from "../../../shared/pull-request-ipc";
 import type { RecentReview } from "../../../shared/review-ipc";
 import { githubLogin } from "../../../shared/settings";
+import { CommandRunLine } from "@/components/CommandRunLine";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { OpenNamedPullRequestButton } from "@/components/OpenOnGitHub";
 import { SettingsPlaceLink, WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { TooltipHint } from "@/components/ui/tooltip";
+import { copiesPrompt, pressCommand, pressPlan, runRequest } from "@/lib/agent-command-press";
+import { dialogRunLine } from "@/lib/agent-command-words";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { inboxWho, readerFor, type GitHubReader } from "@/lib/github-connection";
 import {
@@ -62,6 +65,7 @@ import { shortPath } from "@/lib/short-path";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
 import { useCoarseNow } from "@/lib/use-coarse-now";
 import { cn } from "@/lib/utils";
+import { useAgentCommandStore, type PressCommand } from "@/stores/agent-command";
 import { useGitHubStore } from "@/stores/github";
 import {
   refetchRunsFor,
@@ -84,7 +88,9 @@ import { useSettingsStore } from "@/stores/settings";
 // words name the pull request's history, a file main writes once the worktree is made
 // (`stores/pull-request.ts`'s `promptHistoryFor`); when it cannot be written the prompt says there
 // is none and the result says so in one line. Show prompt draws the text that was copied, the
-// history's path in it.
+// history's path in it. With the reader's command saved, the fetch runs it instead of copying
+// (`lib/agent-command-press.ts`, the queue's and the overview's rule too): a muted line under the
+// button says so before the press, and the result draws how the run went (`CommandRunLine`).
 //
 // **Two ways in, one dialog.** It lives in File and the `?` sheet, and the start screen's queue
 // opens it on a pull request when a row's Review cannot go straight through (no base from
@@ -356,9 +362,13 @@ function PrepareSection(): ReactElement | null {
   const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
   const close = usePullRequestStore((state) => state.close);
   const recents = useRecentReviewsStore((state) => state.reviews);
+  const plan = useAgentCommandStore((state) => pressPlan(state.status));
+  const runCommand = useAgentCommandStore((state) => state.run);
   const { copied, confirm } = useCopyFeedback();
   // Whether the automatic copy landed, so the line over the prompt says so only when it did.
   const [onClipboard, setOnClipboard] = useState(false);
+  // What became of the reader's command on the last fetch here (`lib/agent-command-press.ts`).
+  const [command, setCommand] = useState<PressCommand | null>(null);
   // The prompt is on the clipboard already; reading it is the exception, so it starts folded.
   const [promptShown, setPromptShown] = useState(false);
   const resultBox = useRef<HTMLDivElement>(null);
@@ -398,6 +408,7 @@ function PrepareSection(): ReactElement | null {
       return;
     }
     setOnClipboard(false);
+    setCommand(null);
     // The prompt the queue's row would copy for this pull request (`queueActionFor`): its
     // re-review since the commit an earlier review read, else a first review. From the queue as it
     // stands for the login gh is signed in as, so a queue that is not loaded is a first review.
@@ -409,16 +420,34 @@ function PrepareSection(): ReactElement | null {
         review: reviewTemplate,
         reReview: reReviewTemplate,
       });
-    void prepare(prompt).then((result) => {
+    void prepare(prompt).then(async (result) => {
       if (result === null) {
         return;
       }
       // An open review of this pull request now has a newer head to warn about.
       void refreshPullRequestHeads(target);
+      const title = info.phase === "loaded" ? info.info.title : "";
+      const author = info.phase === "loaded" ? info.info.author : null;
+      // The reader's command runs instead of the copy when one is saved; a refused run falls back
+      // to the copy (`lib/agent-command-press.ts`, the queue's and the callout's rule too).
+      const pressed = await pressCommand(
+        pressPlan(useAgentCommandStore.getState().status),
+        runRequest({
+          pr: target,
+          action,
+          base: validated,
+          head: result.result.head,
+          title,
+          author,
+          prompt: result.prompt,
+        }),
+        runCommand,
+      );
+      setCommand(pressed);
       // Copied only into a dialog that is still up: a fetch left running behind a closed dialog
       // must not overwrite the clipboard minutes later, under whatever the reader copied since.
       // The prompt waits in the dialog, with its Copy, for when they reopen it.
-      if (usePullRequestStore.getState().open) {
+      if (copiesPrompt(pressed) && usePullRequestStore.getState().open) {
         copy(result.prompt);
       }
     });
@@ -485,6 +514,10 @@ function PrepareSection(): ReactElement | null {
           )}
         </div>
         {busy === "preparing" && <CancelNote />}
+        {/* Said before the press, because the press no longer copies once a command runs. */}
+        {plan.kind === "run" && busy !== "preparing" && (
+          <p className="text-xs text-text-muted">{dialogRunLine(plan.name)}</p>
+        )}
         {overviewFetching && (
           <p className="text-xs text-text-muted">
             The overview is fetching this pull request&apos;s new commits. Fetch here once it is
@@ -534,6 +567,17 @@ function PrepareSection(): ReactElement | null {
               </span>
             )}
           </div>
+          {/* What the reader's command came to, when this fetch ran it or fell back from it, or
+              this pull request's run started from the queue. */}
+          {command?.kind !== "none" && (
+            <CommandRunLine
+              pr={target}
+              press={command}
+              onClipboard={onClipboard}
+              // The result's own Copy prompt is beside it already.
+              prompt={null}
+            />
+          )}
           {/* The prompt was still built and copied; this says it names no history file
               (`lib/prompt-history.ts`). */}
           {prepared.historyNotice !== null && (

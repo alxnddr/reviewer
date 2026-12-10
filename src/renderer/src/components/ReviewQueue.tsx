@@ -1,14 +1,30 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { Check, ChevronRight, Copy, ExternalLink, LoaderCircle } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  LoaderCircle,
+  SquareTerminal,
+} from "lucide-react";
 import type { GitHubQueue, GitHubQueueFailure } from "../../../shared/github-ipc";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { PreparedPullRequest, PullRequestBase } from "../../../shared/pull-request-ipc";
 import type { QueueReview, QueueRow } from "../../../shared/review-queue";
-import { WithSettingsLink } from "@/components/GitHubSettingsLink";
+import { CommandRunLine } from "@/components/CommandRunLine";
+import { SettingsPlaceLink, WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { RecentReviewLines } from "@/components/RecentReviewLines";
 import { START_INSET, StartHeading } from "@/components/StartChrome";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
+import {
+  copiesPrompt,
+  pressCommand,
+  pressPlan,
+  runRequest,
+  type PressPlan,
+} from "@/lib/agent-command-press";
+import { queueCommandLine, queueRunHint, stillRunningHint } from "@/lib/agent-command-words";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { queueFailureMessage } from "@/lib/github-failure-message";
 import { refetchFailureWords } from "@/lib/pull-request-failure-message";
@@ -26,6 +42,7 @@ import {
   type QueueAction,
 } from "@/lib/review-queue";
 import { cn } from "@/lib/utils";
+import { runFor, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
 import type { Loadable } from "@/stores/pull-request-facts";
 import {
   promptHistoryFor,
@@ -56,8 +73,18 @@ import { useSettingsStore } from "@/stores/settings";
 // the pull request's history written (`promptHistoryFor`, the button saying "Preparing…" until it
 // is), then the prompt from the one builder per kind (`queuePrompt`), naming that file, copied,
 // and said on the row with a way to copy it again. A history that could not be written does not
-// stop it: the prompt says there is none, and the row says so after its Copy again. The prompt is copied only while the start screen is still up, the dialog's
-// rule: a fetch that finishes after the reader left must not overwrite what they copied since.
+// stop it: the prompt says there is none, and the row says so after its Copy again. The prompt is
+// copied only while the start screen is still up, the dialog's rule: a fetch that finishes after
+// the reader left must not overwrite what they copied since.
+//
+// **With the reader's command saved, the press runs it instead of copying**
+// (`lib/agent-command-press.ts`, the one rule the dialog and the overview's callout follow too).
+// The screen says so before the press: a faint line under the heading names the program, with
+// Change to Settings ▸ Pull requests, and each Review carries a terminal glyph and a tooltip that
+// names it. The line under the row is then `CommandRunLine`'s (running, finished, how it failed,
+// Copy prompt), and while the pull request's run is out its button says "Running…" and asks
+// nothing. A run main refuses falls back to the copy above. A run goes on when the reader leaves
+// the screen mid-fetch: the press asked for it, and a run overwrites nothing of theirs.
 // When there is no base branch to fetch against, or no checkout known, Review Pull Request… opens
 // on that pull request, because it is the place that asks. Any other failure is one quiet sentence
 // on the row, in the overview's words for the same fetch. One fetch runs at a time, so while one
@@ -96,6 +123,7 @@ export function ReviewQueue({ login, queue, rows, now }: ReviewQueueProps): Reac
 
   const loaded = queue?.phase === "loaded" ? queue.value : null;
   const bands = queueBands(rows);
+  const commandLine = useAgentCommandStore((state) => queueCommandLine(state.status));
 
   return (
     <section aria-labelledby="review-queue-heading" className="pb-4">
@@ -118,6 +146,12 @@ export function ReviewQueue({ login, queue, rows, now }: ReviewQueueProps): Reac
           </button>
         </span>
       </div>
+      {/* What Review does, said once for every row rather than on each button's hover. */}
+      {commandLine !== null && (
+        <p className={cn(START_INSET, "pb-1 text-xs text-text-faint")}>
+          {commandLine} <SettingsPlaceLink section="pullRequests" place="Change" />
+        </p>
+      )}
       <QueueBody login={login} queue={queue} rows={rows} />
       {bands.map((band) => (
         <div key={band.kind} className="mt-3 first:mt-0">
@@ -180,6 +214,7 @@ function useRowAction(login: string): (row: QueueRow, action: QueueAction) => vo
   const refreshPullRequestHeads = useReviewStore((state) => state.refreshPullRequestHeads);
   const reviewTemplate = useSettingsStore((state) => state.resolved.pullRequestPrompt);
   const reReviewTemplate = useSettingsStore((state) => state.resolved.pullRequestReReviewPrompt);
+  const runCommand = useAgentCommandStore((state) => state.run);
   // Whether the start screen is still up when a fetch answers (see the header).
   const mounted = useRef(true);
   useEffect(() => {
@@ -214,16 +249,17 @@ function useRowAction(login: string): (row: QueueRow, action: QueueAction) => vo
         case "fetched": {
           // An open review of this pull request now has a newer head to warn about.
           void refreshPullRequestHeads(pr);
-          void copyPrompt(row, action, base, answer.prepared, settle);
+          void handOverPrompt(row, action, base, answer.prepared, settle);
           break;
         }
       }
     });
   };
 
-  /** The fetched pull request's history written, its prompt built with it, kept on the row and
+  /** The fetched pull request's history written, its prompt built with it and kept on the row,
+   * then handed to the reader's command when one runs (`lib/agent-command-press.ts`), else
    * copied. */
-  async function copyPrompt(
+  async function handOverPrompt(
     row: QueueRow,
     action: QueueAction,
     base: PullRequestBase,
@@ -231,16 +267,35 @@ function useRowAction(login: string): (row: QueueRow, action: QueueAction) => vo
     settle: (outcome: RowOutcome | null) => void,
   ): Promise<void> {
     settle({ kind: "preparing" });
-    const history = await promptHistoryFor(row.item.pullRequest);
-    const prompt = queuePrompt(action, row.item.pullRequest, base, prepared, history.value, {
+    const pr = row.item.pullRequest;
+    const history = await promptHistoryFor(pr);
+    const prompt = queuePrompt(action, pr, base, prepared, history.value, {
       review: reviewTemplate,
       reReview: reReviewTemplate,
     });
     const historyNotice = history.notice;
-    settle({ kind: "prompt", prompt, onClipboard: false, historyNotice });
-    if (mounted.current) {
+    // The plan as the press lands, not as the button drew it: a command removed meanwhile is a
+    // copy, as main would refuse it anyway.
+    const command = await pressCommand(
+      pressPlan(useAgentCommandStore.getState().status),
+      runRequest({
+        pr,
+        action,
+        base,
+        head: prepared.head,
+        title: row.item.title,
+        author: row.item.author,
+        prompt,
+      }),
+      runCommand,
+    );
+    const outcome = { kind: "prompt", prompt, onClipboard: false, historyNotice, command } as const;
+    settle(outcome);
+    // A run started copies nothing; a command refused falls back to the copy, under the copy's
+    // own rule (see the header).
+    if (copiesPrompt(command) && mounted.current) {
       navigator.clipboard.writeText(prompt).then(
-        () => settle({ kind: "prompt", prompt, onClipboard: true, historyNotice }),
+        () => settle({ ...outcome, onClipboard: true }),
         () => {},
       );
     }
@@ -279,6 +334,11 @@ function QueueRowView({ row, now, outcome, onAct }: QueueRowViewProps): ReactEle
   // so a second press cannot start another fetch under a prompt not yet built.
   const preparing = outcome?.kind === "preparing";
   const busy = fetching || preparing;
+  const plan = useAgentCommandStore((state) => pressPlan(state.status));
+  // This pull request's last run has not ended: a second press would be refused, so the button
+  // says so and asks nothing (main refuses `running` whatever the window does).
+  const running = useAgentCommandStore((state) => runIsOut(runFor(state.runs, pr)));
+  const holds = waitsFor ?? (running && plan.kind === "run" ? stillRunningHint(plan.name) : null);
   const action = queueAction(standing);
   const phrase = standingPhrase(standing);
   const hint = openPullRequestHint(pr);
@@ -323,16 +383,7 @@ function QueueRowView({ row, now, outcome, onAct }: QueueRowViewProps): ReactEle
             </Fact>
           )}
           {action !== null && (
-            <TooltipHint
-              content={
-                waitsFor ??
-                (action.kind === "review"
-                  ? "Fetches the pull request into its worktree and copies a prompt for your agent to review it."
-                  : "Fetches the new commits into the pull request's worktree and copies a prompt for your agent to review what changed since your review.")
-              }
-              side="top"
-              align="end"
-            >
+            <TooltipHint content={holds ?? actionHint(action, plan)} side="top" align="end">
               <Button
                 variant="outline"
                 size="xs"
@@ -341,38 +392,90 @@ function QueueRowView({ row, now, outcome, onAct }: QueueRowViewProps): ReactEle
                 // (the moved callout's reason).
                 className={cn(
                   "ml-auto shrink-0",
-                  waitsFor !== null && !busy && "cursor-default opacity-50",
+                  holds !== null && !busy && "cursor-default opacity-50",
                 )}
                 disabled={busy}
-                aria-disabled={waitsFor !== null}
+                aria-disabled={holds !== null}
                 onClick={() => {
-                  if (waitsFor === null) {
+                  if (holds === null) {
                     onAct(action);
                   }
                 }}
               >
-                {busy && <LoaderCircle className="animate-spin" />}
-                {busyLabel(fetching, preparing) ?? actionLabel(action)}
+                {busy || running ? (
+                  <LoaderCircle className="animate-spin" />
+                ) : (
+                  plan.kind === "run" && <SquareTerminal aria-hidden="true" />
+                )}
+                {busyLabel(fetching, preparing, running) ?? actionLabel(action)}
               </Button>
             </TooltipHint>
           )}
         </span>
       </div>
-      {outcome !== null && outcome.kind !== "preparing" && (
-        <RowOutcomeLine outcome={outcome} pr={pr} />
-      )}
+      <RowOutcomeView outcome={outcome} pr={pr} />
       {row.reviews.length > 0 && <QueueReviews reviews={row.reviews} now={now} />}
     </div>
   );
 }
 
-/** What a busy row's button says: the fetch, then the prompt being made. Null when it is not
- * busy and says its action. */
-function busyLabel(fetching: boolean, preparing: boolean): string | null {
+/** What a busy row's button says: the fetch, then the prompt being made, then the reader's
+ * command running. Null when it is not busy and says its action. */
+function busyLabel(fetching: boolean, preparing: boolean, running: boolean): string | null {
   if (fetching) {
     return "Fetching…";
   }
-  return preparing ? "Preparing…" : null;
+  if (preparing) {
+    return "Preparing…";
+  }
+  return running ? "Running…" : null;
+}
+
+/** A row button's tooltip: what the press does, by the plan for it. */
+function actionHint(action: QueueAction, plan: PressPlan): string {
+  if (plan.kind === "run") {
+    return queueRunHint(action.kind, plan.name);
+  }
+  switch (action.kind) {
+    case "review":
+      return "Fetches the pull request into its worktree and copies a prompt for your agent to review it.";
+    case "reReview":
+      return "Fetches the new commits into the pull request's worktree and copies a prompt for your agent to review what changed since your review.";
+  }
+}
+
+/** Under a row: the prompt copied, as before a command existed; the line about the command when
+ * the press ran it or fell back from it; or, with no press here, the pull request's run started
+ * from elsewhere (Review Pull Request…), which `CommandRunLine` finds by itself. */
+function RowOutcomeView({
+  outcome,
+  pr,
+}: {
+  outcome: RowOutcome | null;
+  pr: PullRequest;
+}): ReactElement | null {
+  if (outcome?.kind === "preparing") {
+    return null;
+  }
+  if (
+    outcome?.kind === "failed" ||
+    (outcome?.kind === "prompt" && outcome.command.kind === "none")
+  ) {
+    return <RowOutcomeLine outcome={outcome} pr={pr} />;
+  }
+  return (
+    <>
+      <CommandRunLine
+        pr={pr}
+        press={outcome?.command ?? null}
+        onClipboard={outcome?.onClipboard ?? false}
+        prompt={outcome?.prompt ?? null}
+      />
+      {outcome !== null && outcome.historyNotice !== null && (
+        <p className="text-xs text-text-muted">{outcome.historyNotice}</p>
+      )}
+    </>
+  );
 }
 
 type FactProps = {

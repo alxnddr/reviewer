@@ -195,6 +195,7 @@ describe("the review queue store", () => {
       prompt: "review it",
       onClipboard: true,
       historyNotice: null,
+      command: { kind: "none" },
     };
     store.getState().setOutcome("sam", "a", copied);
     store.getState().setOutcome("sam", "b", { kind: "failed", failure: { code: "noCheckout" } });

@@ -2050,6 +2050,7 @@ export function applyPreviewState(): void {
           prompt: "…",
           onClipboard: true,
           historyNotice: state === "start-queue-no-history" ? HISTORY_NOT_WRITTEN : null,
+          command: { kind: "none" },
         });
       } else if (state === "start-queue-row-failed") {
         useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, refetchKey(QUEUE_PRS.moved), {
