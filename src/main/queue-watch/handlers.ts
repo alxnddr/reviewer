@@ -60,7 +60,14 @@ function electronTellSurface(): TellSurface {
       kept = notification;
       notification.show();
     },
+    // Through the kept object as well as by id, and the object read is what keeps it: Rollup
+    // drops a variable that is only ever written, and `kept` was written here and in `release`
+    // and read nowhere else, so the first build shipped with no `kept` at all (measured in
+    // `out/main/index.js`: an empty `release`, no assignment), the notification was collected,
+    // and its click went nowhere (`scripts/app-drive-watch.mjs`'s banner scenario forces a
+    // garbage collection and then clicks).
     removeShown: () => {
+      kept?.close();
       kept = null;
       if (process.platform === "darwin") {
         Notification.remove(NOTIFICATION_ID);
