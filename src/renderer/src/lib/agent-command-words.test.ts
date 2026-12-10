@@ -356,7 +356,7 @@ describe("checkLine", () => {
       checkLine({ kind: "unsafePath", program: "review-in-herdr", entries: ["."] }, HERDR),
     ).toEqual({
       sentence:
-        "Your PATH holds \".\", a folder that isn't a full path. Your command starts in the pull request's folder, where that would find the author's files, so Review copies the prompt instead of running it. Take it out of your PATH in your shell's startup files, then press Check again.",
+        "Your PATH holds \".\", a folder that isn't a full path. Your command starts in the pull request's folder, where that would find the author's files, so Review copies the prompt instead of running it. Take it out of your PATH in your shell's startup files.",
       tone: "missing",
       checkAgain: true,
     });

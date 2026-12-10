@@ -317,7 +317,7 @@ export function checkLine(
       };
     case "unsafePath":
       return {
-        sentence: `Your PATH holds ${pathEntries(check.entries)}, a folder that isn't a full path. Your command starts in the pull request's folder, where that would find the author's files, so Review copies the prompt instead of running it. Take it out of your PATH in your shell's startup files, then press Check again.`,
+        sentence: `Your PATH holds ${pathEntries(check.entries)}, a folder that isn't a full path. Your command starts in the pull request's folder, where that would find the author's files, so Review copies the prompt instead of running it. Take it out of your PATH in your shell's startup files.`,
         tone: "missing",
         checkAgain: true,
       };
