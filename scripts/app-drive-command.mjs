@@ -713,10 +713,10 @@ export const COMMAND_SCENARIOS = {
       const notFound = await saveThroughSettings(
         run,
         "no-such-tool {worktree} {prompt_file}",
-        "Your shell can't find no-such-tool, so Review can't run it.",
+        "Your shell couldn't find no-such-tool when Reviewer last checked. Review still runs the line, which fails while no-such-tool is missing.",
       );
       run.observe("settingsSaidNotFound", notFound);
-      run.check("Settings says the shell can't find no-such-tool", notFound !== null, notFound);
+      run.check("Settings says the shell couldn't find no-such-tool", notFound !== null, notFound);
       await run.shot("settings-not-found");
       await closeSettings(page);
       const warned = await until(async () => {

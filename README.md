@@ -146,7 +146,7 @@ Each pull request has a folder for its runs, `~/Library/Application Support/Revi
 
 ### When the command does not run
 
-If your login shell can't find the program, Settings says **Your shell can't find review-in-herdr, so Review can't run it.**, and the line under the queue's heading warns too. Review still runs the line, because you may have installed the program since the last check. Then the line under the pull request says **Your shell couldn't find review-in-herdr. Check the command in Settings ▸ Pull requests.**
+If your login shell can't find the program, Settings says **Your shell couldn't find review-in-herdr when Reviewer last checked. Review still runs the line, which fails while review-in-herdr is missing.**, and the line under the queue's heading warns too. Review runs the line anyway, because you may have installed the program since the last check. If the program is still missing, the line under the pull request says **Your shell couldn't find review-in-herdr. Check the command in Settings ▸ Pull requests.**
 
 The usual cause is a PATH that your login shell never sets. Reviewer starts your login shell with `-ilc`, as a login shell and an interactive one, and the shell reads these startup files:
 

@@ -191,7 +191,7 @@ function unsupportedShellSentence(shell: LoginShell): string {
 }
 
 /** How the row draws what the login shell said: `found` with a check mark, `missing` as a warning
- * (the one answer the reader must act on before Review can run their line), `plain` as a muted
+ * (the one answer the reader must act on, or Review's run of the line fails), `plain` as a muted
  * note. */
 export type CheckTone = "found" | "missing" | "plain";
 
@@ -221,7 +221,7 @@ export function checkLine(
       };
     case "notFound":
       return {
-        sentence: `Your shell can't find ${check.program}, so Review can't run it. Check the name, and that it is on the PATH your terminal uses.`,
+        sentence: `Your shell couldn't find ${check.program} when Reviewer last checked. Review still runs the line, which fails while ${check.program} is missing. Check the name, and that it is on the PATH your terminal uses.`,
         tone: "missing",
         checkAgain: true,
       };

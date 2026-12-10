@@ -207,7 +207,7 @@ export function AgentCommandRow({ label, description }: AgentCommandRowProps): R
       />
       {/* What the login shell said of the saved line, or why this run runs none, sits under the
           line it is about: at 800×500 the preview pushed it below the sheet's fold, and "your
-          shell can't find it" is the one sentence the reader opened Settings for. */}
+          shell couldn't find it" is the one sentence the reader opened Settings for. */}
       {(state.kind === "saved" || state.kind === "unavailable") && (
         <SavedLine state={state} onCheck={check} />
       )}
@@ -528,8 +528,8 @@ function SavedLine({
 /** What the login shell said of a saved line's program, drawn by its tone.
  *
  * **A program the shell can't find is a warning box**, the overview's moved callout's recipe
- * (`WARNING_CALLOUT`): it is the one answer here the reader must act on before Review can run
- * their line, and drawn as muted text with no mark it read as a neutral note beside the found
+ * (`WARNING_CALLOUT`): it is the one answer here the reader must act on, or Review's run of
+ * their line fails, and drawn as muted text with no mark it read as a neutral note beside the found
  * state's check. Check again follows the sentence as words in the same paragraph rather than an
  * item of its own, so it stays on the sentence's last line whenever that line has room, at
  * 800×500 too, instead of wrapping onto a line of its own. */

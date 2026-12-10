@@ -133,7 +133,7 @@ describe("checkLine", () => {
     });
     expect(checkLine({ kind: "notFound", program: "review-in-herdr" }, HERDR)).toEqual({
       sentence:
-        "Your shell can't find review-in-herdr, so Review can't run it. Check the name, and that it is on the PATH your terminal uses.",
+        "Your shell couldn't find review-in-herdr when Reviewer last checked. Review still runs the line, which fails while review-in-herdr is missing. Check the name, and that it is on the PATH your terminal uses.",
       tone: "missing",
       checkAgain: true,
     });
