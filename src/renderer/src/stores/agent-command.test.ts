@@ -27,6 +27,7 @@ const PR = githubPullRequestOf({ owner: "acme", repo: "api" }, 91);
 const RUN: CommandRun = {
   pullRequest: PR,
   program: "review-in-herdr",
+  startedAs: "review-in-herdr",
   shell: "/bin/zsh",
   startedAt: "2026-12-10T10:00:00.000Z",
   state: { kind: "running" },

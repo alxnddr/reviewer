@@ -622,10 +622,12 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       promptFile: files.promptFile,
       history: await historyOf(deps.historyDir, pr),
     });
+    const argv = argvOf(reading.line, values, deps.account.home);
     const watched: Watched = {
       run: {
         pullRequest: pr,
         program: reading.program,
+        startedAs: argv[0],
         shell: deps.account.shell,
         startedAt: at(),
         state: { kind: "running" },
@@ -639,11 +641,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       child = startShell({
         account: deps.account,
         script: runScript(family),
-        values: {
-          kind: "run",
-          argv: argvOf(reading.line, values, deps.account.home),
-          values: asVariables(values),
-        },
+        values: { kind: "run", argv, values: asVariables(values) },
         cwd: worktree,
         stdout: outputs.stdout.fd,
         stderr: outputs.stderr.fd,

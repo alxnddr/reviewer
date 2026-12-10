@@ -17,6 +17,7 @@ function run(state: CommandRunState): CommandRun {
   return {
     pullRequest: PR,
     program: "review-in-herdr",
+    startedAs: "review-in-herdr",
     shell: "/bin/zsh",
     startedAt: STARTED,
     state,
@@ -136,6 +137,50 @@ describe("runLine, for a run", () => {
         }),
       ).toEqual(said(`review-in-herdr stopped with exit code ${code}.`, { tail }));
     }
+  });
+
+  it("reads env's words about another name as the program's own: a script whose interpreter is missing", () => {
+    // `#!/usr/bin/env python` with no python: the script started, and its own env answered.
+    for (const [code, tail] of [
+      [127, "env: python: No such file or directory"],
+      [126, "env: node: Permission denied"],
+    ] as const) {
+      expect(
+        runLine({
+          run: run({ kind: "exited", code, tail, ...ENDED }),
+          press: null,
+          onClipboard: false,
+          name: HERDR,
+          now: AT,
+        }),
+      ).toEqual(said(`review-in-herdr stopped with exit code ${code}.`, { tail }));
+    }
+  });
+
+  it("knows env's words about a program written from the home folder, which env names by its full path", () => {
+    expect(
+      runLine({
+        run: {
+          ...run({
+            kind: "exited",
+            code: 127,
+            tail: "env: /Users/me/bin/review: No such file or directory",
+            ...ENDED,
+          }),
+          program: "~/bin/review",
+          startedAs: "/Users/me/bin/review",
+        },
+        press: null,
+        onClipboard: false,
+        name: { program: "~/bin/review" },
+        now: AT,
+      }),
+    ).toEqual(
+      said(
+        "There was no program named ~/bin/review to start. Settings ▸ Pull requests says what Reviewer finds.",
+        { settingsLink: true },
+      ),
+    );
   });
 
   it("gives any other exit code with the program's last lines", () => {

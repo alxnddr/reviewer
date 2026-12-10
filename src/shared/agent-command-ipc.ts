@@ -257,10 +257,14 @@ export const CommandRunState = z.discriminatedUnion("kind", [
 export type CommandRunState = z.infer<typeof CommandRunState>;
 
 /** One run: the latest for its pull request this launch. `program` is the line's program as
- * `readCommand` reads it, for the sentences; `shell` the login shell's path, for "couldn't start". */
+ * `readCommand` reads it, for the sentences; `startedAs` the program word as the run handed it to
+ * `env` (`programOf`: `~` is the home's path), which `env` names when it starts nothing, so the
+ * window can tell `env`'s own refusal from a program's last line that looks like one; `shell` the
+ * login shell's path, for "couldn't start". */
 export const CommandRun = z.object({
   pullRequest: PullRequest,
   program: z.string(),
+  startedAs: z.string(),
   shell: z.string(),
   startedAt: Instant,
   state: CommandRunState,

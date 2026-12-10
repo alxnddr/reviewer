@@ -1,4 +1,5 @@
 import type { CommandRun } from "../../../shared/agent-command-ipc";
+import { withoutUnshowable } from "../../../shared/unshowable";
 import type { PressCommand, RunRefusal } from "../stores/agent-command";
 import {
   named,
@@ -137,7 +138,7 @@ function runStateLine(run: CommandRun, now: number): RunLine {
     case "stopping":
       return line(`Stopping ${named(name)}…`, null);
     case "exited":
-      return exitedLine(name, state.code, state.tail);
+      return exitedLine(run, state.code, state.tail);
     case "signalled":
       return state.byReader
         ? line(`Stopped ${named(name)}.`, "copyPrompt")
@@ -159,31 +160,35 @@ function runStateLine(run: CommandRun, now: number): RunLine {
 }
 
 /** `env`'s codes when it starts nothing: 127 with no file of the name to start, 126 with one it
- * passed over (a folder, a file that is not executable). A program's own exit may be either, so
- * the code alone says nothing: `env`'s own last line, which is all the run wrote after the run
- * script's line (`main/agent-command/shell.ts`), is what tells them apart. */
+ * passed over (a folder, a file that is not executable). A program's own exit may be either, and
+ * a script's own `env` writes the same words about another name: a `#!/usr/bin/env python` script
+ * with no `python` exits 127 with `env: python: No such file or directory`, after Settings had
+ * named the script. So a line reads as `env` starting nothing only when it names the program word
+ * the run handed `env` (`CommandRun.startedAs`), exactly; any other is the program's own, shown
+ * with its exit code and its lines. */
 const NOT_FOUND = 127;
 const NOT_RUNNABLE = 126;
-const ENV_NOT_FOUND = /^env: .*: No such file or directory$/u;
-const ENV_NOT_RUNNABLE = /^env: .*: Permission denied$/u;
 
-/** Whether the run's last line is `env` saying it started nothing, as `pattern` words it. */
-function envSaid(tail: string | null, pattern: RegExp): boolean {
-  return tail !== null && pattern.test(tail.split("\n").at(-1) ?? "");
+/** Whether the run's last line is `env` saying it could not start `startedAs`, for `reason`. The
+ * tail was scrubbed by main (`withoutUnshowable`), so the word is too before the two are compared. */
+function envSaid(tail: string | null, startedAs: string, reason: string): boolean {
+  const last = tail?.split("\n").at(-1);
+  return last === `env: ${withoutUnshowable(startedAs)}: ${reason}`;
 }
 
-function exitedLine(name: CommandName, code: number, tail: string | null): RunLine {
+function exitedLine(run: CommandRun, code: number, tail: string | null): RunLine {
+  const name: CommandName = { program: run.program };
   if (code === 0) {
     return line(`${namedFirst(name)} finished.`, "copyPrompt");
   }
-  if (code === NOT_FOUND && envSaid(tail, ENV_NOT_FOUND)) {
+  if (code === NOT_FOUND && envSaid(tail, run.startedAs, "No such file or directory")) {
     return line(
       `There was no program named ${named(name)} to start. ${PULL_REQUEST_SETTINGS_PLACE} says what Reviewer finds.`,
       "copyPrompt",
       { settingsLink: true },
     );
   }
-  if (code === NOT_RUNNABLE && envSaid(tail, ENV_NOT_RUNNABLE)) {
+  if (code === NOT_RUNNABLE && envSaid(tail, run.startedAs, "Permission denied")) {
     return line(
       `${namedFirst(name)} didn't start: the file of that name can't be run. ${PULL_REQUEST_SETTINGS_PLACE} says why.`,
       "copyPrompt",

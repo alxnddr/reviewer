@@ -359,6 +359,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       run: {
         pullRequest: PR,
         program: "review-recorder",
+        startedAs: "review-recorder",
         shell,
         startedAt: AT.toISOString(),
         state: { kind: "running" },
@@ -583,6 +584,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       run: {
         pullRequest: PR,
         program: "review-recorder",
+        startedAs: "review-recorder",
         shell: missing,
         startedAt: AT.toISOString(),
         state: { kind: "didNotStart" },

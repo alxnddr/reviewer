@@ -1497,6 +1497,7 @@ function commandRun(state: CommandRunState, startedSecondsAgo = 2): CommandRun {
   return {
     pullRequest: QUEUE_PRS.moved,
     program: "review-in-herdr",
+    startedAs: "review-in-herdr",
     shell: "/bin/zsh",
     startedAt: new Date(Date.now() - startedSecondsAgo * 1000).toISOString(),
     state,
