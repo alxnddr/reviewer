@@ -41,11 +41,143 @@ Choose **File ▸ Review Pull Request…** (⇧⌘P) and paste the pull request'
 
 Every such prompt also names the pull request's history: a file Reviewer writes at that moment, outside the worktree, with your earlier reviews of the pull request, what you did with each finding, what you posted, and the conversation on GitHub. The agent reads it first, so it does not raise again what was already settled.
 
-With `gh` connected, the start page opens on your pull requests: the ones that request your review, the ones you have reviewed, and under each one the reviews you made of it here. Press **Review** on one to fetch it into its worktree and copy the prompt. When the author pushes after your review, the pull request comes back with **Re-review**, which copies a prompt for only the new commits and asks the agent to say what became of each earlier finding. Reviewer still never submits a review. `rvw`, the part your agent runs, still never talks to GitHub; the app writes the history file for it.
+With `gh` connected, the start page opens on your pull requests: the ones that request your review, the ones you have reviewed, and under each one the reviews you made of it here. Press **Review** on one to fetch it into its worktree and copy the prompt. When the author pushes after your review, the pull request comes back with **Re-review**, which copies a prompt for only the new commits and asks the agent to say what became of each earlier finding. If you set a command of your own, **Review**, **Re-review** and the dialog's **Fetch and make worktree** run it instead of copying the prompt. [Start your agent from Review](#start-your-agent-from-review) says how. Reviewer still never submits a review. `rvw`, the part your agent runs, still never talks to GitHub; the app writes the history file for it.
 
 `rvw emit --pr` records which pull request a review is of. It takes the URL, `owner/repo#123`, or a number. For a pull request, the agent also writes each finding the way it would be posted to the author, and the card shows that text under **For the author**. **Copy** puts it on the clipboard. **Copy & open on GitHub** also opens the pull request's changed files at the comment's lines, where you paste it. The overview opens with the pull request's name and a link to it, and says when the pull request has new commits since the review. Press `G` to open the pull request on GitHub.
 
 You can also let Reviewer post the comments you pick as **pending** review comments, which only you can see, once Reviewer can reach GitHub as you (next section). Reviewer never submits a review: you read the drafts on GitHub and submit them yourself.
+
+## Start your agent from Review
+
+Without a command, **Review** and **Re-review** copy a prompt for you to paste into your agent. With a command, they run it instead, in your login shell, inside the pull request's worktree. So do **Fetch and make worktree** in **File ▸ Review Pull Request…** and **Re-review** on the overview of a pull request with new commits.
+
+### Set the command
+
+1. Open **Settings ▸ Pull requests** and go to **Start your agent with a command**. A search for "herdr", "shell" or "command" in Settings finds it.
+2. Type the line you would type in a terminal. Put `{worktree}`, `{prompt_file}` or another value from the table below where your program expects it. **Examples** fills the field with a line to start from.
+3. Read the preview under the field. It shows what the line runs for the first pull request in your queue, with each value in a box.
+4. Press **Save…**, or Return. A macOS dialog shows your exact line and asks **Run this command when you press Review?** Choose **Use This Command**.
+
+Reviewer then asks your login shell whether it finds the line's program, and says so under the field: **Saved. Your shell finds review-in-herdr.** It asks again each time you open Settings, and when you press **Check again**. On the start screen, a line under the queue's heading says **Review and Re-review run review-in-herdr.**, with **Change** to come back here.
+
+To stop running the command, press **Remove** beside the row's label. Review then copies the prompt again.
+
+### The values your command gets
+
+Each placeholder reaches your command as one argument, holding the value exactly as it is, even when the value holds quotes, spaces or `$`. Inside quotes, a placeholder joins the text around it, so `"PR: {title}"` is one argument. Reviewer also sets every value as an environment variable, so a script can read `$REVIEWER_WORKTREE` instead of taking an argument. Every variable is set on every run, and a value that does not apply is empty.
+
+| Placeholder | Variable | What it holds |
+|---|---|---|
+| `{worktree}` | `REVIEWER_WORKTREE` | The folder the pull request is checked out in. Your command also starts there. |
+| `{prompt_file}` | `REVIEWER_PROMPT_FILE` | A file holding the prompt, written just before your command runs. |
+| `{prompt}` | `REVIEWER_PROMPT` | The prompt itself, the words Review would otherwise copy for you to paste. |
+| `{title}` | `REVIEWER_TITLE` | The pull request's title, without control or text-direction characters. |
+| `{label}` | `REVIEWER_LABEL` | A short name such as `api-91`, from the repository's name and the number. It has only lower-case letters, digits and hyphens, and at most 32 characters, so it works as a herdr agent name or a tmux window name. |
+| `{pr}` | `REVIEWER_PR` | The pull request's address on GitHub. |
+| `{base}` | `REVIEWER_BASE` | The branch it merges into, as GitHub names it. |
+| `{head}` | `REVIEWER_HEAD` | The commit the worktree is on. |
+| `{since}` | `REVIEWER_SINCE` | For a re-review, the commit your last review read. Empty for a first review. |
+| `{history}` | `REVIEWER_HISTORY` | The pull request's history file, with your earlier reviews of it and its conversation on GitHub. Empty when Reviewer couldn't write it. |
+| `{author}` | `REVIEWER_AUTHOR` | The author's GitHub login. Empty when GitHub names none. |
+| `{kind}` | `REVIEWER_KIND` | `review` or `re-review`. |
+
+### Examples
+
+Your command runs without a terminal. Its input is empty and its output goes to two files, so it must start something that runs on its own, such as a background session, a tmux window or a herdr workspace.
+
+To start Claude Code in the background, choose **Examples ▸ Claude Code, in the background**. It fills in this line:
+
+```
+claude --bg --name {label} "Read {prompt_file} and do what it says."
+```
+
+`claude --bg` starts a background session in the worktree and returns at once. Run `claude agents` to see the session.
+
+#### Open a herdr workspace for each pull request
+
+[herdr](https://herdr.dev) is a terminal multiplexer for coding agents. The script below opens a herdr workspace in the pull request's worktree, names it after the pull request's title, and starts Claude Code there with the prompt.
+
+**Untested.** The script is written from herdr's documentation, on a machine without herdr, and has never run. Try it in a terminal before you save the command.
+
+```sh
+#!/bin/sh
+# review-in-herdr <worktree> <prompt file> <title>
+# Untested: written from herdr's documentation, never run.
+set -eu
+worktree=$1
+prompt_file=$2
+title=$3
+# herdr answers in JSON, which names the new workspace's first pane.
+created=$(herdr workspace create --cwd "$worktree" --label "$title" --focus)
+pane=$(printf '%s\n' "$created" | jq -er '.result.root_pane.pane_id')
+# Starts Claude Code in that pane and waits until it is ready, 30 seconds at most by default.
+herdr agent start "review-$(date +%s)" --kind claude --pane "$pane" -- "Read $prompt_file and do what it says."
+```
+
+1. Save the script as `review-in-herdr` in a folder on your PATH, such as `~/.local/bin`, and run `chmod +x ~/.local/bin/review-in-herdr`. It needs `jq`.
+2. Start herdr. Then try the script in a terminal on a folder whose path has a space, because the paths Reviewer passes are under `Application Support`:
+
+   ```sh
+   mkdir -p "/tmp/review test" && echo "Say which folder you are in." > "/tmp/review test/prompt.md"
+   review-in-herdr "/tmp/review test" "/tmp/review test/prompt.md" "Trying review-in-herdr"
+   ```
+
+   A herdr workspace named "Trying review-in-herdr" opens, and Claude Code starts in it on the prompt.
+3. In Settings, save this command:
+
+   ```
+   review-in-herdr {worktree} {prompt_file} {title}
+   ```
+
+If a herdr command fails, for example because herdr's server is not running, the script stops with herdr's exit code, and the line under Review shows that code and herdr's error.
+
+### After you press Review
+
+A line under the pull request says how the command is going. You see the same line on the queue's row, in Review Pull Request…, and under the overview's notice of new commits.
+
+- While the command runs, the line says **Running review-in-herdr.** After 10 seconds it also says how long, for example **review-in-herdr is still running (34 s).**, and offers **Stop**. Reviewer never stops a command on a timer, because an agent can take 30 seconds to start.
+- **Stop** sends SIGTERM to the command's process group, then SIGKILL 3 seconds later if the command is still running.
+- When the command exits with code 0, the line says **review-in-herdr finished.** With another code it says, for example, **review-in-herdr stopped with exit code 3.** Under it are the last lines your program wrote, up to five, from `stderr.log`, or from `stdout.log` when `stderr.log` is empty.
+- Each ended run offers **Copy prompt**, which puts the prompt on the clipboard.
+- While a pull request's command runs, its **Review** button does nothing, and its tooltip says **review-in-herdr from your last press is still running.** Commands for different pull requests run at the same time.
+- The command keeps running when you quit Reviewer, and so does anything it started. The lines under the pull requests last only until you quit.
+
+Each pull request has a folder for its runs, `~/Library/Application Support/Reviewer/runs/<owner>/<repo>-<number>/`, in lower case, for example `runs/acme/api-91/`. It holds `prompt.md`, the prompt your command got, and `stdout.log` and `stderr.log`, the command's output. The next run of the same pull request overwrites all three files.
+
+### When the command does not run
+
+If your login shell can't find the program, Settings says **Your shell can't find review-in-herdr, so Review can't run it.**, and the line under the queue's heading warns too. Review still runs the line, because you may have installed the program since the last check. Then the line under the pull request says **Your shell couldn't find review-in-herdr. Check the command in Settings ▸ Pull requests.**
+
+The usual cause is a PATH that your login shell never sets. Reviewer starts your login shell with `-ilc`, as a login shell and an interactive one, and the shell reads these startup files:
+
+- zsh reads `~/.zshenv`, `~/.zprofile`, `~/.zshrc` and `~/.zlogin`.
+- bash reads `~/.bash_profile`, or `~/.bash_login` or `~/.profile` when there is none. It does not read `~/.bashrc`. If your PATH is set only in `~/.bashrc`, source `~/.bashrc` from `~/.bash_profile`.
+
+The command does not get Reviewer's own environment. It starts from your account's basics, the system PATH (`/usr/bin:/bin:/usr/sbin:/sbin`) and the values above, and your startup files add the rest. After you fix the PATH, press **Check again** in Settings.
+
+In these cases Review does not run the command. It copies the prompt, as it does without a command, and the line under the pull request says why, with **Copy again**:
+
+- You removed the command after you pressed Review.
+- The pull request's worktree is gone.
+- Reviewer couldn't write the prompt file.
+- The pull request's last run, started from another place, is still running.
+
+Reviewer writes the clipboard only while the screen or dialog where you pressed Review is still open. If you left it, the line says the prompt is ready and offers **Copy**.
+
+Two things turn commands off. Review then copies the prompt, and the command's row in Settings says why. With a command saved, the line under the queue's heading says it too.
+
+- Reviewer was started with a debugging, logging or proxy switch, such as `--remote-debugging-port`. Settings says **Commands are off for this run of Reviewer, so Review copies the prompt.** **Settings ▸ GitHub** names the switch. Quit Reviewer and open it the usual way.
+- Your login shell is csh or tcsh. Reviewer runs commands in zsh, bash, fish, or a POSIX shell such as sh or ksh.
+
+### What keeps a pull request's text out of your shell
+
+A pull request's title, branch names and author are written by other people, and none of them becomes part of your command. Each placeholder becomes a quoted reference to its variable, such as `"$REVIEWER_TITLE"`, and the shell does not read a variable's value as shell syntax. **What your shell gets**, under the preview, shows the exact text the shell runs.
+
+The limit is your own line. If it hands a value to something that runs text, such as `eval {title}`, `sh -c {title}` or bash's `[[ {title} -eq 1 ]]`, the shell does what you told it. The same holds for a script that does this with `$REVIEWER_TITLE`.
+
+The prompt is your template from Settings, filled in by Reviewer. With a command, it reaches your agent without passing through your hands, so you no longer see it before your agent does. It names the pull request's history file, which quotes other people's comments.
+
+Reviewer keeps a line only after you confirm it in its own macOS dialog, which nothing in Reviewer's window can answer. When Reviewer was started with a switch that lets another program drive its window, it refuses to save, check or run a command, because that program could press Review.
 
 ## Connect to GitHub
 
