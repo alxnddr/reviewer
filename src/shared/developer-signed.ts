@@ -2,8 +2,9 @@
 // from an app signed so: an ad-hoc signed build, which every build of Reviewer is today, gets
 // Electron's `failed` within milliseconds of `show()`, and there is no API to ask macOS in advance
 // which it will be (`main/queue-watch/tell.ts`). So the build says it, and Settings words the
-// background check's line from it: on this build, "new requests show on the Dock icon"; on a
-// signed one, "the first time, macOS asks".
+// background check's line from it (`lib/queue-watch-words.ts`): on this build, that the Dock icon
+// bounces once and the start page marks the pull request New, because macOS doesn't show
+// notifications from this copy; on a signed one, that macOS asks to allow them the first time.
 //
 // A source constant rather than a value the build injects from the environment, so it is one line
 // a person reads and one a diff shows. Flip it to `true` in the change that makes the release
