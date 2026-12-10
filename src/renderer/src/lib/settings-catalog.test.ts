@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { PROMPT_TEMPLATE_MAX, SETTING_KEYS, Settings } from "../../../shared/settings";
+import {
+  PROMPT_TEMPLATE_MAX,
+  QueueWatchEvery,
+  SETTING_KEYS,
+  Settings,
+} from "../../../shared/settings";
 import { EDITOR_CHOICES } from "../../../shared/editors";
 import { THEME_IDS } from "../../../shared/themes";
 import { PROMPT_PLACEHOLDERS, RE_REVIEW_PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
@@ -58,6 +63,14 @@ describe("SETTING_ENTRIES", () => {
     expect(theme?.kind).toBe("select");
     if (theme?.kind === "select") {
       expect(theme.options.map((option) => option.value)).toEqual([...THEME_IDS]);
+    }
+  });
+
+  it("offers the background check off and at every interval the schema takes, drawn by its own row", () => {
+    const watch = SETTING_ENTRIES.find((entry) => entry.key === "queueWatch");
+    expect(watch?.kind).toBe("watch");
+    if (watch?.kind === "watch") {
+      expect(watch.options.map((option) => option.value)).toEqual([...QueueWatchEvery.options]);
     }
   });
 

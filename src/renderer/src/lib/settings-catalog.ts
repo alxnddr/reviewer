@@ -109,11 +109,20 @@ export type LineEntry = Row<KeysOf<string>> & {
   readonly invalid: string;
 };
 
+/** The background check's interval (`main/queue-watch/`): a choice like a select's, and under it
+ * one line that says how the check stands, which only main knows (paused, when it last checked)
+ * and how this build can tell the reader (a notification, or the Dock). Drawn by
+ * `components/settings/QueueWatchRow.tsx`, which reads main's status itself. */
+export type WatchEntry = Row<"queueWatch"> & {
+  readonly kind: "watch";
+  readonly options: readonly SelectOption<QueueWatchEvery>[];
+};
+
 /** A row for a key of `Settings`: what the dialog stores, through the settings store. */
 export type SettingKeyEntry =
   | SelectEntry<"theme">
   | SelectEntry<"editor">
-  | SelectEntry<"queueWatch">
+  | WatchEntry
   | NumberEntry
   | FontEntry
   | BooleanEntry
@@ -292,7 +301,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
   // First in its tab: the queue is what the tab is about, and the prompts and the command below are
   // what Review does with a pull request this row told the reader about.
   {
-    kind: "select",
+    kind: "watch",
     key: "queueWatch",
     group: "pullRequests",
     label: "Check for new review requests",

@@ -2,9 +2,15 @@ import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { assertNever } from "../../../../shared/assert";
 import type { ResolvedSettings, Settings, SettingsPatch } from "../../../../shared/settings";
-import { settingPatch, type SettingEntry, type SettingKeyEntry } from "@/lib/settings-catalog";
+import {
+  settingPatch,
+  type SettingEntry,
+  type SettingKeyEntry,
+  type WatchEntry,
+} from "@/lib/settings-catalog";
 import { AgentCommandRow } from "@/components/settings/AgentCommandRow";
 import { GhLocationRow } from "@/components/settings/GhLocationRow";
+import { QueueWatchRow } from "@/components/settings/QueueWatchRow";
 import {
   BooleanControl,
   FontControl,
@@ -34,7 +40,7 @@ type SettingRowProps = {
  * switch has no default on purpose: a new kind in the catalog has to be drawn here before the
  * build passes. */
 function control(
-  entry: SettingKeyEntry,
+  entry: Exclude<SettingKeyEntry, WatchEntry>,
   resolved: ResolvedSettings,
   fonts: readonly string[],
   onChange: (patch: SettingsPatch) => void,
@@ -119,6 +125,17 @@ export function SettingRow({
     return <AgentCommandRow label={entry.label} description={entry.description} />;
   }
   const modified = stored[entry.key] !== undefined;
+  // A setting whose row also says how main's check stands (`QueueWatchRow`).
+  if (entry.kind === "watch") {
+    return (
+      <QueueWatchRow
+        entry={entry}
+        value={resolved.queueWatch}
+        modified={modified}
+        onChange={(value) => onChange(settingPatch(entry.key, value))}
+      />
+    );
+  }
   // A paragraph of text does not fit the column the other controls sit in: it goes under the
   // sentence, full width, and the row stacks.
   const stacked = entry.kind === "text";
