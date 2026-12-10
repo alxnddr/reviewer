@@ -1,0 +1,278 @@
+import { describe, expect, it } from "vitest";
+import type { CommandRun, CommandRunState } from "../../../shared/agent-command-ipc";
+import { githubPullRequestOf } from "../../../shared/pull-request";
+import type { PressCommand } from "../stores/agent-command";
+import { elapsed, runLine, STILL_RUNNING_MS, type RunLine } from "./command-run-line";
+
+// The line under a press of Review, one test per row of the design's table (A.5 as amended): what
+// a run says in each state, what a refused press says it did instead, and which copy each offers.
+
+const PR = githubPullRequestOf({ owner: "acme", repo: "api" }, 91);
+const STARTED = "2026-12-10T10:00:00.000Z";
+const AT = Date.parse(STARTED);
+const HERDR = { program: "review-in-herdr" } as const;
+const STARTED_PRESS: PressCommand = { kind: "started" };
+
+function run(state: CommandRunState, program: string | null = "review-in-herdr"): CommandRun {
+  return { pullRequest: PR, program, shell: "/bin/zsh", startedAt: STARTED, state };
+}
+
+function said(sentence: string, extra: Partial<RunLine> = {}): RunLine {
+  return { sentence, settingsLink: false, stop: false, copy: "copyPrompt", tail: null, ...extra };
+}
+
+const ENDED = { at: "2026-12-10T10:00:05.000Z" };
+
+describe("runLine, for a run", () => {
+  it("says it is running, under ten seconds", () => {
+    expect(
+      runLine({
+        run: run({ kind: "running" }),
+        press: STARTED_PRESS,
+        onClipboard: false,
+        name: HERDR,
+        now: AT + STILL_RUNNING_MS - 1,
+      }),
+    ).toEqual(said("Running review-in-herdr.", { copy: null }));
+  });
+
+  it("says how long and offers Stop from ten seconds on", () => {
+    expect(
+      runLine({
+        run: run({ kind: "running" }),
+        press: STARTED_PRESS,
+        onClipboard: false,
+        name: HERDR,
+        now: AT + 34_000,
+      }),
+    ).toEqual(said("review-in-herdr is still running (34 s).", { copy: null, stop: true }));
+  });
+
+  it("says it is stopping", () => {
+    expect(
+      runLine({
+        run: run({ kind: "stopping" }),
+        press: null,
+        onClipboard: false,
+        name: HERDR,
+        now: AT,
+      }),
+    ).toEqual(said("Stopping review-in-herdr…", { copy: null }));
+  });
+
+  it("says it finished, with Copy prompt", () => {
+    expect(
+      runLine({
+        run: run({ kind: "exited", code: 0, tail: null, ...ENDED }),
+        press: STARTED_PRESS,
+        onClipboard: false,
+        name: HERDR,
+        now: AT,
+      }),
+    ).toEqual(said("review-in-herdr finished."));
+  });
+
+  it("sends the reader to Settings when the shell could not find the program (127)", () => {
+    expect(
+      runLine({
+        run: run({ kind: "exited", code: 127, tail: "zsh: command not found", ...ENDED }),
+        press: null,
+        onClipboard: false,
+        name: HERDR,
+        now: AT,
+      }),
+    ).toEqual(
+      said(
+        "Your shell couldn't find review-in-herdr. Check the command in Settings ▸ Pull requests.",
+        { settingsLink: true },
+      ),
+    );
+  });
+
+  it("says the shell found the program but could not run it (126)", () => {
+    expect(
+      runLine({
+        run: run({ kind: "exited", code: 126, tail: null, ...ENDED }),
+        press: null,
+        onClipboard: false,
+        name: HERDR,
+        now: AT,
+      }),
+    ).toEqual(said("Your shell found review-in-herdr but couldn't run it."));
+  });
+
+  it("gives any other exit code with the program's last lines", () => {
+    expect(
+      runLine({
+        run: run({ kind: "exited", code: 3, tail: "herdr: no server", ...ENDED }),
+        press: null,
+        onClipboard: false,
+        name: HERDR,
+        now: AT,
+      }),
+    ).toEqual(said("review-in-herdr stopped with exit code 3.", { tail: "herdr: no server" }));
+  });
+
+  it("says the reader stopped it", () => {
+    expect(
+      runLine({
+        run: run({ kind: "signalled", signal: "SIGTERM", byReader: true, ...ENDED }),
+        press: null,
+        onClipboard: false,
+        name: HERDR,
+        now: AT,
+      }),
+    ).toEqual(said("Stopped review-in-herdr."));
+  });
+
+  it("names a signal the reader did not send", () => {
+    expect(
+      runLine({
+        run: run({ kind: "signalled", signal: "SIGKILL", byReader: false, ...ENDED }),
+        press: null,
+        onClipboard: false,
+        name: HERDR,
+        now: AT,
+      }),
+    ).toEqual(said("review-in-herdr was ended by a signal (SIGKILL)."));
+  });
+
+  it("names the login shell that could not start", () => {
+    expect(
+      runLine({
+        run: run({ kind: "didNotStart" }),
+        press: null,
+        onClipboard: false,
+        name: HERDR,
+        now: AT,
+      }),
+    ).toEqual(said("Reviewer couldn't start your login shell, /bin/zsh."));
+  });
+
+  it("says 'your command' for a line whose start names no program", () => {
+    expect(
+      runLine({
+        run: run({ kind: "exited", code: 0, tail: null, ...ENDED }, null),
+        press: null,
+        onClipboard: false,
+        name: { program: null },
+        now: AT,
+      }),
+    ).toEqual(said("Your command finished."));
+  });
+
+  it("draws nothing with no run and no press, or for a press that only copied", () => {
+    expect(
+      runLine({ run: null, press: null, onClipboard: false, name: HERDR, now: AT }),
+    ).toBeNull();
+    expect(
+      runLine({
+        run: run({ kind: "running" }),
+        press: { kind: "none" },
+        onClipboard: true,
+        name: HERDR,
+        now: AT,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("runLine, for a press main refused", () => {
+  const refused = (code: Extract<PressCommand, { kind: "refused" }>["code"], onClipboard = true) =>
+    runLine({
+      run: null,
+      press: { kind: "refused", code },
+      onClipboard,
+      name: HERDR,
+      now: AT,
+    });
+
+  it("says commands are off on an exposed run, and that it copied the prompt", () => {
+    expect(refused("exposed")).toEqual(
+      said("Commands are off for this run of Reviewer, so Reviewer copied the prompt.", {
+        copy: "copyAgain",
+      }),
+    );
+  });
+
+  it("says the prompt is ready, with Copy, when the copy was skipped", () => {
+    expect(refused("exposed", false)).toEqual(
+      said("Commands are off for this run of Reviewer, so the prompt is ready.", { copy: "copy" }),
+    );
+  });
+
+  it("says the prompt file could not be written", () => {
+    expect(refused("promptNotWritten")).toEqual(
+      said(
+        "Reviewer couldn't write the prompt file, so review-in-herdr didn't run. Reviewer copied the prompt instead.",
+        { copy: "copyAgain" },
+      ),
+    );
+  });
+
+  it("says the command was removed meanwhile", () => {
+    expect(refused("noCommand")).toEqual(
+      said("Your command was removed, so Reviewer copied the prompt.", { copy: "copyAgain" }),
+    );
+  });
+
+  it("says the worktree is gone", () => {
+    expect(refused("noWorktree", false)).toEqual(
+      said(
+        "The pull request's worktree is gone, so review-in-herdr didn't run. The prompt is ready.",
+        {
+          copy: "copy",
+        },
+      ),
+    );
+  });
+
+  it("says the last press's run is still going", () => {
+    expect(refused("running")).toEqual(
+      said(
+        "review-in-herdr from your last press is still running, so Reviewer copied the prompt.",
+        {
+          copy: "copyAgain",
+        },
+      ),
+    );
+  });
+
+  it("says the login shell is one Reviewer does not run commands in", () => {
+    expect(refused("shellUnsupported")).toEqual(
+      said("Reviewer can't run commands in your login shell, so Reviewer copied the prompt.", {
+        copy: "copyAgain",
+      }),
+    );
+  });
+
+  it("says Reviewer could not start it when the call itself failed", () => {
+    expect(refused("unexpected")).toEqual(
+      said("Reviewer couldn't start review-in-herdr, so Reviewer copied the prompt.", {
+        copy: "copyAgain",
+      }),
+    );
+  });
+
+  it("wins over an older run of the same pull request", () => {
+    expect(
+      runLine({
+        run: run({ kind: "exited", code: 0, tail: null, ...ENDED }),
+        press: { kind: "refused", code: "noWorktree" },
+        onClipboard: true,
+        name: HERDR,
+        now: AT,
+      })?.sentence,
+    ).toBe(
+      "The pull request's worktree is gone, so review-in-herdr didn't run. Reviewer copied the prompt instead.",
+    );
+  });
+});
+
+describe("elapsed", () => {
+  it("counts seconds under a minute and minutes after", () => {
+    expect(elapsed(9_999)).toBe("9 s");
+    expect(elapsed(59_999)).toBe("59 s");
+    expect(elapsed(125_000)).toBe("2 min");
+  });
+});

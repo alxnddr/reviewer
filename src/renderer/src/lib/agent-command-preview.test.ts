@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import { readCommand } from "../../../shared/agent-command";
+import type { GitHubQueue } from "../../../shared/github-ipc";
+import { githubPullRequestOf } from "../../../shared/pull-request";
+import {
+  dataFolderOf,
+  previewHeading,
+  previewPieces,
+  previewSource,
+  previewValues,
+  shownValue,
+} from "./agent-command-preview";
+
+// The Settings row's preview values: the reader's first queued pull request, else the invented
+// one; main's paths guessed from a worktree it made; each value cut to its box.
+
+const PR = githubPullRequestOf({ owner: "Acme", repo: "API" }, 91);
+const HEAD = "4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345";
+const DATA = "/Users/sam/Library/Application Support/Reviewer";
+
+const QUEUE: GitHubQueue = {
+  items: [
+    {
+      pullRequest: githubPullRequestOf({ owner: "acme", repo: "web" }, 3),
+      title: "No base",
+      author: "kim",
+      draft: false,
+      updatedAt: "2026-12-10T10:00:00Z",
+      base: null,
+      head: HEAD,
+      requested: true,
+      mine: null,
+    },
+    {
+      pullRequest: PR,
+      title: "Retry uploads with backoff",
+      author: "lee",
+      draft: false,
+      updatedAt: "2026-12-10T09:00:00Z",
+      base: "main",
+      head: HEAD,
+      requested: true,
+      mine: null,
+    },
+  ],
+  total: 2,
+};
+
+describe("previewSource", () => {
+  it("takes the queue's first pull request with a base", () => {
+    const source = previewSource(QUEUE);
+    expect(source).toEqual({
+      kind: "queue",
+      pr: PR,
+      title: "Retry uploads with backoff",
+      author: "lee",
+      base: "main",
+      head: HEAD,
+    });
+    expect(previewHeading(source)).toBe("For Acme/API #91, from your queue, this runs:");
+  });
+
+  it("falls back to the example with no queue, or none to take", () => {
+    expect(previewSource(null)).toEqual({ kind: "example" });
+    expect(previewSource({ items: [], total: 0 })).toEqual({ kind: "example" });
+    expect(previewHeading({ kind: "example" })).toBe("For an example pull request, this runs:");
+  });
+});
+
+describe("dataFolderOf", () => {
+  it("reads main's data folder off a worktree it made", () => {
+    expect(
+      dataFolderOf([
+        {
+          path: `${DATA}/worktrees/acme/api-91`,
+          pullRequest: PR,
+          checkout: "/Users/sam/code/api",
+          head: HEAD,
+          changes: "none",
+          branch: null,
+          locked: null,
+        },
+      ]),
+    ).toBe(DATA);
+    expect(dataFolderOf([])).toBeNull();
+  });
+});
+
+describe("previewValues", () => {
+  it("fills every value for the queue's pull request, paths lower-cased as main makes them", () => {
+    expect(previewValues(previewSource(QUEUE), DATA, "Review {pr} in {worktree}.")).toEqual({
+      worktree: `${DATA}/worktrees/acme/api-91`,
+      prompt_file: `${DATA}/runs/acme/api-91/prompt.md`,
+      prompt: `Review https://github.com/Acme/API/pull/91 in ${DATA}/worktrees/acme/api-91.`,
+      title: "Retry uploads with backoff",
+      label: "api-91",
+      pr: "https://github.com/Acme/API/pull/91",
+      base: "main",
+      head: HEAD,
+      since: "",
+      history: `${DATA}/history/acme/api-91.md`,
+      author: "lee",
+      kind: "review",
+    });
+  });
+
+  it("starts each path at the folder's own name when no worktree says where it is", () => {
+    const values = previewValues({ kind: "example" }, null, "{pr}");
+    expect(values.worktree).toBe("…/Reviewer/worktrees/octo/app-12");
+    expect(values.title).toBe("Add retry to uploads");
+  });
+});
+
+describe("shownValue", () => {
+  it("cuts a path in the middle and keeps the whole for the tooltip", () => {
+    const path = `${DATA}/worktrees/acme/api-91`;
+    expect(shownValue("worktree", path)).toEqual({
+      shown: "/Users/…/worktrees/acme/api-91",
+      whole: path,
+      empty: false,
+    });
+  });
+
+  it("cuts text at the end, on one line", () => {
+    expect(
+      shownValue("prompt", "Review the pull request\nhttps://github.com/acme/api/pull/91 now"),
+    ).toEqual({
+      shown: "Review the pull request https://git…",
+      whole: "Review the pull request\nhttps://github.com/acme/api/pull/91 now",
+      empty: false,
+    });
+    expect(shownValue("title", "Short")).toEqual({ shown: "Short", whole: "Short", empty: false });
+  });
+
+  it("shows a commit by its start, and says when a value is empty", () => {
+    expect(shownValue("head", HEAD).shown).toBe("4f1c2a9…");
+    expect(shownValue("since", "")).toEqual({
+      shown: "empty",
+      whole: "Empty for this pull request",
+      empty: true,
+    });
+  });
+});
+
+describe("previewPieces", () => {
+  it("boxes each value of the draft in order", () => {
+    const values = previewValues(previewSource(QUEUE), DATA, "{pr}");
+    expect(previewPieces(readCommand("run {title} --x", "zsh").segments, values)).toEqual([
+      { kind: "text", text: "run " },
+      {
+        kind: "value",
+        name: "title",
+        value: {
+          shown: "Retry uploads with backoff",
+          whole: "Retry uploads with backoff",
+          empty: false,
+        },
+      },
+      { kind: "text", text: " --x" },
+    ]);
+  });
+});
