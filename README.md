@@ -177,6 +177,8 @@ Reviewer puts a value only where it knows how your shell reads that spot. It doe
 
 The limit is your own line. If it hands a value to something that runs text, such as `eval {title}` or `sh -c {title}`, the shell does what you told it. Reading a value as a number runs text too: bash and ksh evaluate the value as arithmetic, and run a command written inside it, as in `a[$(command)]`. In bash that happens in `[[ {title} -eq 1 ]]`, and in ksh also in `[ {title} -eq 1 ]` and `printf %d {title}`. Don't compare or format a pull request's text as a number. The same holds for a script that does any of this with `$REVIEWER_TITLE`.
 
+The command starts in the pull request's worktree, which holds someone else's code, in an interactive login shell. That is the same as opening a terminal and changing to that folder: zsh reads `.zshenv`, `.zprofile`, `.zshrc` and `.zlogin`, and bash reads `.bash_profile`, and they run inside the worktree. If one of them runs something that acts on the folder it starts in, it acts on the pull request's files.
+
 The prompt is your template from Settings, filled in by Reviewer. With a command, it reaches your agent without passing through your hands, so you no longer see it before your agent does. It names the pull request's history file, which quotes other people's comments.
 
 Reviewer keeps a line only after you confirm it in its own macOS dialog, which nothing in Reviewer's window can answer. When Reviewer was started with a switch that lets another program drive its window, it refuses to save, check or run a command, because that program could press Review.
