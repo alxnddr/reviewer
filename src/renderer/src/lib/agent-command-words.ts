@@ -1,23 +1,27 @@
 import {
   AGENT_COMMAND_MAX,
+  COMMAND_VALUES,
   readCommand,
-  type CommandProblem,
+  type CommandNote,
+  type CommandRefusal,
   type CommandValueName,
-  type UnfollowedConstruct,
-  type WordExpansion,
+  type SpecialConstruct,
 } from "../../../shared/agent-command";
 import type {
   AgentCommandStatus,
   CommandCheck,
+  LineRefusal,
   LoginShell,
   ProposeRefusal,
 } from "../../../shared/agent-command-ipc";
 import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
 
 // Every sentence the window says about the reader's command, in one place: the values a line can
-// name, the problems the shared reading finds in a draft, why main did not keep a line, what the
-// login shell said of its program, and what Review does about it on the three surfaces that offer
-// it. Pure, so each sentence has a test, and so the Settings row, the queue, Review Pull Request…
+// name, what the shared reading refuses or notes in a draft, why main did not keep a line or will
+// not run a saved one, what the login shell said of its program, and what Review does about it on
+// the three surfaces that offer it. A refusal names the character or construct as the reader typed
+// it and the way out, which for anything a shell does (`&&`, a pipe, a variable) is a script named
+// here: the line is a program and its arguments, never a shell line (`shared/agent-command.ts`). Pure, so each sentence has a test, and so the Settings row, the queue, Review Pull Request…
 // and the overview's callout cannot word one thing two ways.
 //
 // The words live here, not in `shared/agent-command.ts` beside the names they explain:
@@ -25,8 +29,8 @@ import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
 // business in that scan.
 //
 // A program's name stands in every sentence as the reader wrote it (`review-in-herdr`), so the
-// line under a press names what they will recognise. When the line's start names no program (a
-// `$(…)`, a quoted word), the sentences say "your command" instead.
+// line under a press names what they will recognise. With no line saved, the sentences say "your
+// command" instead.
 
 /** Where the command row is, as a sentence names it. */
 export const PULL_REQUEST_SETTINGS_PLACE = "Settings ▸ Pull requests";
@@ -39,21 +43,24 @@ export type CommandName = { program: string } | { program: null };
 
 /** The name a saved line's program goes by in sentences, read the way main reads it. */
 export function commandName(status: AgentCommandStatus): CommandName {
-  if (status.command === null) {
-    return { program: null };
-  }
-  return { program: readCommand(status.command, status.shell.family).program };
+  const reading = status.command === null ? null : readCommand(status.command);
+  return { program: reading?.kind === "accepted" ? reading.program : null };
 }
 
-/** What a press would run, as the window knows it before the press: the program's name, and
- * whether the login shell's last answer was that it can't find it. That answer is main's latest
- * check (after each confirmed save, and each time Settings opens), never one asked for the press:
- * the window says what it already knows and leaves the run to find out. */
-export type RunTarget = { name: CommandName; missing: boolean };
+/** What a press would run, as the window knows it before the press: the program's name, and what
+ * the login shell's last answer said is wrong with it: not found, or known only as an alias, which
+ * a run cannot start. That answer is main's latest check (after each confirmed save, and each time
+ * Settings opens), never one asked for the press: the window says what it already knows and leaves
+ * the run to find out. */
+export type RunTarget = { name: CommandName; trouble: "notFound" | "alias" | null };
 
 /** The saved line's run target under `status`. */
 export function runTarget(status: AgentCommandStatus): RunTarget {
-  return { name: commandName(status), missing: status.check.kind === "notFound" };
+  const { kind } = status.check;
+  return {
+    name: commandName(status),
+    trouble: kind === "notFound" || kind === "alias" ? kind : null,
+  };
 }
 
 /** The program's name in the middle of a sentence. */
@@ -97,68 +104,107 @@ export function valueMeaning(name: CommandValueName): string {
   }
 }
 
-/** What the shared reading found in a draft, in the reader's words. */
-export function problemSentence(problem: CommandProblem): string {
-  switch (problem.kind) {
+/** Why the shared reading refuses a line, in the reader's words: the thing, and what to type. */
+export function refusalSentence(refusal: CommandRefusal): string {
+  switch (refusal.kind) {
     case "multiline":
-      return "One line only. Put a longer script in a file and run that.";
+      return "One line only. Put a longer script in a file and name the file here.";
     case "tooLong":
       return `${AGENT_COMMAND_MAX} characters at most.`;
     case "unclosed":
-      return `A ${problem.opener} is opened and never closed.`;
-    case "unfollowed":
-      return `Reviewer can't tell how your shell reads {${problem.name}} after ${constructPhrase(problem.construct)}, so it won't put the value there. Move that part into a script and pass {${problem.name}} to the script as an argument.`;
-    case "sharesWord":
-      return sharesWordSentence(problem.expansion, problem.name);
+      return `A ${refusal.quote} is opened and never closed.`;
+    case "special":
+      return specialSentence(refusal.construct, refusal.text);
     case "unknownPlaceholder":
-      return `{${problem.name}} isn't one of Reviewer's values, so it stays as typed.`;
-    case "shellVariable":
-      return `\${${problem.name}} is your shell's own variable, which Reviewer doesn't set. Did you mean {${problem.name}}?`;
-    case "noPrompt":
-      return "This line doesn't use the prompt, so your agent won't get it.";
-    case "fishSingleQuoteBackslash":
-      return "fish reads a backslash inside single quotes differently from what the preview shows. Use double quotes.";
+      return `{${refusal.name}} isn't one of Reviewer's values; All values lists them. To pass the braces as text, put them in quotes.`;
+    case "assignment":
+      return /^[A-Za-z_][A-Za-z0-9_]*=/u.test(refusal.text)
+        ? `${refusal.text} sets a variable in a shell, and Reviewer reads no shell line. To set one for your program, start with env: env ${refusal.text} your-program …`
+        : `The line has to start with a program, and a program's name can't hold =.`;
+    case "reservedWord":
+      return `${refusal.word} is a word your shell reads before it runs anything, so Reviewer won't start a program by that name. Start the line with the program itself.`;
+    case "programDash":
+      return `The line has to start with a program, and ${refusal.word} starts with -.`;
+    case "valueInProgram":
+      return `The line has to start with a program of yours, not {${refusal.name}}. Name your program first and pass {${refusal.name}} to it.`;
+    case "emptyProgram":
+      return "The line has to start with a program, and the first argument is empty.";
   }
 }
 
-/** Where the reading stopped following the line, as the middle of a sentence names it. */
-function constructPhrase(construct: UnfollowedConstruct): string {
+/** A value's name when `text` is that value written as a shell variable, `$title` or `${title}`. */
+function valueSpelledAsVariable(text: string): CommandValueName | null {
+  const name = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/u.exec(text)?.[1];
+  return COMMAND_VALUES.find((value) => value === name) ?? null;
+}
+
+/** A construct a shell reads specially: what it does there, and the way out. */
+function specialSentence(construct: SpecialConstruct, text: string): string {
   switch (construct) {
-    case "case":
-      return "a case inside $(…)";
+    case "and":
+    case "or":
+    case "sequence":
+      return `${text} runs a second command, and Reviewer runs one program. Put both commands in a script and name the script here.`;
+    case "pipe":
+      return "| sends one program's output to another, and Reviewer runs one program. Put the pipeline in a script and name the script here.";
+    case "background":
+      return "& runs a command in the background, which is your shell's job, not Reviewer's. Your command already runs on its own; leave the & out.";
+    case "redirect":
+      return `${text} redirects input or output, which your shell does and Reviewer doesn't. The output already goes to a log file; for anything else, use a script.`;
+    case "subshell":
+      return "Parentheses group commands in your shell. To pass them as text, put them in quotes; to group commands, use a script.";
+    case "variable": {
+      const value = valueSpelledAsVariable(text);
+      return value === null
+        ? `${text} is a shell variable, and Reviewer reads no shell line. Read it in a script, or put the text in single quotes to pass a $ as it is.`
+        : `${text} is a shell variable, and Reviewer reads no shell line. Did you mean {${value}}?`;
+    }
+    case "substitution":
+      return `${text} runs a command and puts in its output, which Reviewer doesn't do. Do that in a script and name the script here.`;
+    case "backslash":
+      return "Shells read a backslash differently, so Reviewer takes none. Put the text in quotes instead of escaping it.";
+    case "glob":
+      return `${text} matches file names in your shell. To pass it as text, put it in quotes.`;
     case "comment":
-      return "a # inside $(…) or backticks";
-    case "arithmetic":
-      return "arithmetic such as $((…)), ((…)) or $[…]";
-    case "parameter":
-      return "a ${…} that holds more than a name";
-    case "hereDocument":
-      return "a here-document (<<)";
-    case "hereString":
-      return "<<<, which your shell may not read";
-    case "ansiC":
-      return "$'…', which your shell may not read";
-    case "backtickEscape":
-      return 'a backslash before \\, `, $ or " inside backticks';
-    case "nestedBacktick":
-      return "a backtick inside quotes or $(…) inside backticks";
-    case "fishSingleQuoteEscape":
-      return "a backslash inside single quotes, which fish reads as an escape";
+      return "# starts a comment in your shell. To pass it as text, put it in quotes.";
+    case "history":
+      return "! repeats an earlier command in your shell. To pass it as text, put it in single quotes.";
+    case "tilde":
+      return "~ is your home folder only at the start of an argument, as ~/ or alone. Anywhere else, put it in quotes.";
+    case "braces":
+      return "Braces expand into several words in your shell. To pass them as text, put them in quotes.";
+    case "equals":
+      return "zsh reads an argument that starts with = as a program to look up. Put the = in quotes.";
+    case "control":
+      return "The line holds an invisible control character. Type the line again by hand.";
   }
 }
 
-/** A value in a word that an expansion reads whole: what the shell does, and how to keep them
- * apart. */
-function sharesWordSentence(expansion: WordExpansion, name: CommandValueName): string {
-  switch (expansion) {
-    case "tilde":
-      return `Your shell can read {${name}} after ~ as a user's name. Put a / right after the ~, or put {${name}} in a word of its own.`;
-    case "equals":
-      return `zsh reads a word that starts with = as a program to look up, {${name}} included. Quote the =, or put {${name}} in a word of its own.`;
-    case "braces":
-      return `Your shell can expand the braces in this word together with {${name}}. Quote the braces, or put {${name}} in a word of its own.`;
+/** What the shared reading notes in a line it accepts. */
+export function noteSentence(note: CommandNote): string {
+  switch (note.kind) {
+    case "literalBraces":
+      return `{${note.name}} isn't one of Reviewer's values, so it stays as typed.`;
+    case "noPrompt":
+      return "This line passes neither {prompt} nor {prompt_file}, so your agent gets the prompt only if your program reads REVIEWER_PROMPT_FILE.";
   }
 }
+
+/** Why main will not run a line, as one sentence: the first refusal, or the unseen character. */
+export function lineRefusalSentence(why: LineRefusal): string {
+  switch (why.code) {
+    case "invalid": {
+      const [first] = why.refusals;
+      return first === undefined ? "" : refusalSentence(first);
+    }
+    case "unshowable":
+      return "The line holds a character the confirmation can't show as itself, such as a control character, or a zero-width space or joiner outside an emoji. Type the line again by hand.";
+  }
+}
+
+/** The warning over a saved line this build will not run (`AgentCommandStatus.refused`). */
+export const STORED_REFUSED_SENTENCE =
+  "Reviewer no longer runs this saved command, so Review copies the prompt instead. Change the line and save it again, or remove it.";
 
 /** Why main did not keep a proposed line, said under the field. `unexpected` is an IPC call
  * that rejected instead of answering. */
@@ -173,14 +219,11 @@ export function proposeRefusalSentence(
       return `Not saved: commands are off for this run of Reviewer. ${GITHUB_SETTINGS_PLACE} says why.`;
     case "shellUnsupported":
       return unsupportedShellSentence(shell);
-    case "invalid": {
-      const first = refusal.problems[0];
-      return first === undefined ? "Not saved." : `Not saved. ${problemSentence(first)}`;
-    }
+    case "invalid":
+    case "unshowable":
+      return `Not saved. ${lineRefusalSentence(refusal)}`;
     case "empty":
       return "Not saved: the line is empty. To stop running a command, press Remove.";
-    case "unshowable":
-      return "Not saved: the line holds a character the confirmation can't show, such as a control character. Type the line again by hand.";
     case "unexpected":
       return "Not saved: Reviewer couldn't ask you to confirm it. Save again.";
   }
@@ -191,8 +234,8 @@ function unsupportedShellSentence(shell: LoginShell): string {
 }
 
 /** How the row draws what the login shell said: `found` with a check mark, `missing` as a warning
- * (the one answer the reader must act on, or Review's run of the line fails), `plain` as a muted
- * note. */
+ * (an answer the reader must act on, or Review's run of the line fails: not found, or only an
+ * alias), `plain` as a muted note. */
 export type CheckTone = "found" | "missing" | "plain";
 
 /** What the row says once a line is saved: what the login shell said of its program, how it is
@@ -225,12 +268,11 @@ export function checkLine(
         tone: "missing",
         checkAgain: true,
       };
-    case "noProgram":
+    case "alias":
       return {
-        sentence:
-          "Saved. Reviewer can't tell which program this line starts, so it didn't check it.",
-        tone: "plain",
-        checkAgain: false,
+        sentence: `Your shell knows ${check.program} only as an alias, and Reviewer starts programs and functions, not aliases, so Review's run would fail. Use the command the alias stands for, or put it in a script.`,
+        tone: "missing",
+        checkAgain: true,
       };
     case "noAnswer":
       return {
@@ -262,17 +304,26 @@ export function offSentence(
 export type QueueCommandLine = { sentence: string; warning: boolean };
 
 export function queueCommandLine(status: AgentCommandStatus | null): QueueCommandLine | null {
-  if (status === null || status.command === null) {
+  if (status === null) {
+    return null;
+  }
+  if (status.refused !== null) {
+    return {
+      sentence: "Review copies the prompt: Reviewer no longer runs your saved command.",
+      warning: true,
+    };
+  }
+  if (status.command === null) {
     return null;
   }
   if (status.off === null) {
     const target = runTarget(status);
-    return target.missing
-      ? {
-          sentence: `Review and Re-review run ${named(target.name)}, but your shell couldn't find it when Reviewer last checked.`,
+    return target.trouble === null
+      ? { sentence: `Review and Re-review run ${named(target.name)}.`, warning: false }
+      : {
+          sentence: `Review and Re-review run ${named(target.name)},${troubleClause(target)}`,
           warning: true,
-        }
-      : { sentence: `Review and Re-review run ${named(target.name)}.`, warning: false };
+        };
   }
   switch (status.off.kind) {
     case "exposed":
@@ -288,12 +339,29 @@ export function queueCommandLine(status: AgentCommandStatus | null): QueueComman
   }
 }
 
-/** The sentence a press's tooltip or line ends with when the login shell last said it can't find
- * the program, so what the press promises and what Settings says agree. Empty otherwise. */
+/** The end of the queue's line when the login shell's last answer was trouble. */
+function troubleClause(target: RunTarget): string {
+  switch (target.trouble) {
+    case "notFound":
+      return " but your shell couldn't find it when Reviewer last checked.";
+    case "alias":
+      return " but your shell knows it only as an alias, which Review can't run.";
+    case null:
+      return ".";
+  }
+}
+
+/** The sentence a press's tooltip or line ends with when the login shell's last answer was
+ * trouble, so what the press promises and what Settings says agree. Empty otherwise. */
 function missingNote(target: RunTarget): string {
-  return target.missing
-    ? ` Your shell couldn't find ${named(target.name)} when Reviewer last checked.`
-    : "";
+  switch (target.trouble) {
+    case "notFound":
+      return ` Your shell couldn't find ${named(target.name)} when Reviewer last checked.`;
+    case "alias":
+      return ` Your shell knows ${named(target.name)} only as an alias, which Review can't run.`;
+    case null:
+      return "";
+  }
 }
 
 /** A queue row's tooltip for a press that runs the command. */

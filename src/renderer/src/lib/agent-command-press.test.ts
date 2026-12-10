@@ -12,6 +12,7 @@ import { copiesPrompt, pressCommand, pressPlan, runRequest } from "./agent-comma
 const ZSH = { name: "zsh", family: "zsh" } as const;
 const SAVED: AgentCommandStatus = {
   command: "review-in-herdr {worktree} {prompt_file} {title}",
+  refused: null,
   check: { kind: "found", program: "review-in-herdr" },
   shell: ZSH,
   off: null,
@@ -43,14 +44,14 @@ describe("pressPlan", () => {
     expect(pressPlan(SAVED)).toEqual({
       kind: "run",
       name: { program: "review-in-herdr" },
-      missing: false,
+      trouble: null,
     });
   });
 
   it("still runs a line whose program the shell last said it can't find, and says so", () => {
     expect(
       pressPlan({ ...SAVED, check: { kind: "notFound", program: "review-in-herdr" } }),
-    ).toEqual({ kind: "run", name: { program: "review-in-herdr" }, missing: true });
+    ).toEqual({ kind: "run", name: { program: "review-in-herdr" }, trouble: "notFound" });
   });
 });
 

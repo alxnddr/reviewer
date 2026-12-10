@@ -39,12 +39,13 @@ import { setUserSettings } from "../user-settings";
 import {
   confirmationDialog,
   createAgentCommandHandlers,
-  validatedCommandStore,
+  runnableCommand,
+  storedLine,
   type AgentCommandDeps,
   type ConfirmationDialog,
 } from "./handlers";
 
-const LINE = `review-in-herdr {worktree} {prompt_file} "{title}" $'a\\'b'`;
+const LINE = `review-in-herdr {worktree} {prompt_file} "PR: {title}" 'a b'`;
 const PR: PullRequest = { host: "github.com", owner: "acme", repo: "api", number: 91 };
 const RUN_REQUEST: CommandRunRequest = {
   kind: "review",
@@ -87,15 +88,12 @@ function rig(options: {
   return {
     deps: {
       shell,
-      store: validatedCommandStore(
-        {
-          read: () => stored,
-          write: (command) => {
-            stored = command;
-          },
+      store: {
+        read: () => stored,
+        write: (command) => {
+          stored = command;
         },
-        shell,
-      ),
+      },
       runner,
       exposedBy: () => options.exposed ?? [],
       confirm: (dialog) => {
@@ -115,7 +113,13 @@ describe("propose", () => {
     const handlers = createAgentCommandHandlers(deps);
     expect(await handlers.propose(LINE)).toEqual({
       ok: true,
-      status: { command: LINE, check: FOUND, shell: { name: "zsh", family: "zsh" }, off: null },
+      status: {
+        command: LINE,
+        refused: null,
+        check: FOUND,
+        shell: { name: "zsh", family: "zsh" },
+        off: null,
+      },
     });
     expect(stored()).toBe(LINE);
     expect(shown).toHaveLength(1);
@@ -129,7 +133,7 @@ describe("propose", () => {
     expect(shown[0]).toEqual(confirmationDialog(LINE));
     expect(confirmationDialog(LINE)).toEqual({
       message: "Run this command when you press Review?",
-      detail: `${LINE}\n\nReviewer runs it in your login shell, inside the pull request's worktree. The pull request's title, branches and other details reach it only as values, never as part of the command.\n\nReviewer asks in this separate window so that only you can choose a command it runs.`,
+      detail: `${LINE}\n\nReviewer starts the program through your login shell, inside the pull request's worktree. The pull request's title, branches and other details reach it only as arguments, which your shell never reads as a command.\n\nReviewer asks in this separate window so that only you can choose a command it runs.`,
       buttons: ["Use This Command", "Cancel"],
     });
   });
@@ -150,12 +154,17 @@ describe("propose", () => {
     expect(await handlers.propose('echo "{title}')).toEqual({
       ok: false,
       code: "invalid",
-      problems: [{ kind: "unclosed", opener: '"' }],
+      refusals: [{ kind: "unclosed", quote: '"' }],
+    });
+    expect(await handlers.propose("cd {worktree} && claude")).toEqual({
+      ok: false,
+      code: "invalid",
+      refusals: [{ kind: "special", construct: "and", text: "&&" }],
     });
     expect(await handlers.propose("one\ntwo")).toEqual({
       ok: false,
       code: "invalid",
-      problems: [{ kind: "multiline" }],
+      refusals: [{ kind: "multiline" }],
     });
     expect(await handlers.propose("   ")).toEqual({ ok: false, code: "empty" });
     for (const text of ["review\0 {worktree}", "safe‮ {worktree}", "a\u001B[2J {worktree}"]) {
@@ -186,7 +195,22 @@ describe("propose", () => {
     expect(stored()).toBe(line);
   });
 
-  it("refuses on an exposed run, and for a login shell it cannot quote for", async () => {
+  it("keeps an emoji written with its presentation selector or joiner, and no bare one", async () => {
+    const { deps, stored } = rig({ confirm: true });
+    const handlers = createAgentCommandHandlers(deps);
+    // ❤️ (U+2764 U+FE0F), 👩‍💻 (woman, joiner, laptop), 👍🏽 (a skin tone), 🏳️‍🌈 (flag, selector, joiner).
+    const line = "review {worktree} '❤️ 👩‍💻 👍🏽 🏳️‍🌈'";
+    expect(await handlers.propose(line)).toMatchObject({ ok: true });
+    expect(stored()).toBe(line);
+    for (const bare of ["a\u200Db", "a\uFE0F", "🦊\u200D", "\u200D🦊", "1\uFE0F\u20E3"]) {
+      expect(await handlers.propose(`review {worktree} ${bare}`)).toEqual({
+        ok: false,
+        code: "unshowable",
+      });
+    }
+  });
+
+  it("refuses on an exposed run, and for a login shell it has no script for", async () => {
     const exposed = rig({ exposed: ["remote-debugging-port"] });
     expect(await createAgentCommandHandlers(exposed.deps).propose(LINE)).toEqual({
       ok: false,
@@ -209,6 +233,7 @@ describe("exposure", () => {
     expect(await handlers.run(RUN_REQUEST)).toEqual({ ok: false, code: "exposed" });
     expect(await handlers.check()).toEqual({
       command: LINE,
+      refused: null,
       check: { kind: "notChecked" },
       shell: { name: "zsh", family: "zsh" },
       off: { kind: "exposed" },
@@ -226,6 +251,7 @@ describe("remove, check and run", () => {
     expect(handlers.status().check).toEqual(FOUND);
     expect(handlers.remove()).toEqual({
       command: null,
+      refused: null,
       check: { kind: "notChecked" },
       shell: { name: "zsh", family: "zsh" },
       off: null,
@@ -234,20 +260,42 @@ describe("remove, check and run", () => {
     expect(shown).toEqual([]);
   });
 
-  it("drops a stored line that no longer reads as one", () => {
-    const { deps, stored } = rig({ stored: 'echo "never closed' });
-    expect(createAgentCommandHandlers(deps).status().command).toBeNull();
+  it("keeps a stored line this build refuses, reports it with the reason, and never runs it", async () => {
+    // A line an earlier build saved, when lines were shell text.
+    const earlier = "cd {worktree} && claude --bg {prompt}";
+    const { deps, stored, runner } = rig({ stored: earlier });
+    const handlers = createAgentCommandHandlers(deps);
+    expect(handlers.status()).toEqual({
+      command: null,
+      refused: {
+        text: earlier,
+        why: { code: "invalid", refusals: [{ kind: "special", construct: "and", text: "&&" }] },
+      },
+      check: { kind: "notChecked" },
+      shell: { name: "zsh", family: "zsh" },
+      off: null,
+    });
+    // The check reports what the runner says, and the runner reads only a line it runs.
+    await handlers.check();
+    expect(handlers.status().check).toEqual({ kind: "notChecked" });
+    expect(runnableCommand(deps.store)()).toBeNull();
+    expect(stored()).toBe(earlier);
+    expect(runner.run).not.toHaveBeenCalled();
+    // Remove takes it away as it takes any line.
+    expect(handlers.remove()).toMatchObject({ command: null, refused: null });
     expect(stored()).toBeNull();
   });
 
-  it("drops a stored line an earlier build kept, whose placeholder this reading will not place", () => {
-    // An earlier scan took the `case` pattern's `)` for the end of the `$(…)` and left the
-    // reference unquoted, where dash split and globbed the title. The runner reads the command
-    // through this store (`index.ts`), so such a line never runs.
-    const earlier = 'x {prompt_file} "$(case a in a) printf %s {title};; esac)"';
-    const { deps, stored } = rig({ stored: earlier });
-    expect(createAgentCommandHandlers(deps).status().command).toBeNull();
-    expect(stored()).toBeNull();
+  it("reads a stored line as none, runnable, or refused", () => {
+    expect(storedLine(null)).toEqual({ kind: "none" });
+    expect(storedLine("   ")).toEqual({ kind: "none" });
+    expect(storedLine(LINE)).toEqual({ kind: "runnable", text: LINE });
+    expect(storedLine("x\u200B {prompt}")).toEqual({
+      kind: "refused",
+      text: "x\u200B {prompt}",
+      why: { code: "unshowable" },
+    });
+    expect(runnableCommand({ read: () => LINE, write: () => {} })()).toBe(LINE);
   });
 
   it("drops the answer of a check a Remove overtook", async () => {

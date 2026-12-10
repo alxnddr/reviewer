@@ -336,7 +336,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "pullRequests",
     label: COMMAND_LABEL,
     description:
-      "Review and Re-review copy a prompt for you to paste. With a command here, they run it instead, in your login shell, inside the pull request's worktree.",
+      "Review and Re-review copy a prompt for you to paste. With a command here, they start it instead, through your login shell, inside the pull request's worktree. The line is a program and its arguments, not a shell line: for &&, a pipe or a variable, write a script and name it here.",
     keywords: "command shell script terminal run start agent claude herdr tmux",
   },
 ];

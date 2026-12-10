@@ -13,8 +13,14 @@ const AT = Date.parse(STARTED);
 const HERDR = { program: "review-in-herdr" } as const;
 const STARTED_PRESS: PressCommand = { kind: "started" };
 
-function run(state: CommandRunState, program: string | null = "review-in-herdr"): CommandRun {
-  return { pullRequest: PR, program, shell: "/bin/zsh", startedAt: STARTED, state };
+function run(state: CommandRunState): CommandRun {
+  return {
+    pullRequest: PR,
+    program: "review-in-herdr",
+    shell: "/bin/zsh",
+    startedAt: STARTED,
+    state,
+  };
 }
 
 function said(sentence: string, extra: Partial<RunLine> = {}): RunLine {
@@ -147,18 +153,6 @@ describe("runLine, for a run", () => {
         now: AT,
       }),
     ).toEqual(said("Reviewer couldn't start your login shell, /bin/zsh."));
-  });
-
-  it("says 'your command' for a line whose start names no program", () => {
-    expect(
-      runLine({
-        run: run({ kind: "exited", code: 0, tail: null, ...ENDED }, null),
-        press: null,
-        onClipboard: false,
-        name: { program: null },
-        now: AT,
-      }),
-    ).toEqual(said("Your command finished."));
   });
 
   it("draws nothing with no run and no press, or for a press that only copied", () => {

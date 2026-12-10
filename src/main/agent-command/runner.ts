@@ -15,9 +15,11 @@ import {
 import { constants as osConstants } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import {
+  argvOf,
   commandLabel,
   readCommand,
   shellFamily,
+  type CommandValueName,
   type CommandVariable,
 } from "../../shared/agent-command";
 import type {
@@ -38,7 +40,7 @@ import { withoutUnshowable } from "../../shared/unshowable";
 import { KILL_GRACE_MS, killChild, terminateThenKill } from "../process-group";
 import { historyLocation } from "../pull-request/history";
 import { isInside, realPath, worktreeLocation } from "../pull-request/worktrees";
-import { ShellScript, startShell, type ScriptFamily, type ShellAccount } from "./shell";
+import { ALIAS_EXIT, ShellScript, startShell, type ScriptFamily, type ShellAccount } from "./shell";
 
 // Runs the reader's command for a pull request, and the first-word check for the settings row.
 // Electron-free, its places and its clock handed in, so it runs under plain node against a scratch
@@ -46,8 +48,11 @@ import { ShellScript, startShell, type ScriptFamily, type ShellAccount } from ".
 //
 // **The command is main's, read here.** `run` takes a pull request and values and never a line: it
 // reads the line from `command`, which is main's own key (`main/settings.ts`'s `agentCommand`),
-// written only after the reader confirmed the exact text in main's dialog (`handlers.ts`), and
-// dropped when it no longer reads as one. Only this file may start `shell.ts`'s shell.
+// written only after the reader confirmed the exact text in main's dialog (`handlers.ts`), reads
+// it with `readCommand`, and runs nothing for a line that reading refuses. The argument list is
+// `argvOf`'s, from that reading, the run's values and the reader's home, handed to the login shell
+// as arguments of a constant script (`shell.ts`), so no value is ever shell text. Only this file
+// may start `shell.ts`'s shell.
 //
 // **One run per pull request at a time.** The latest run of each pull request is kept for the
 // launch, keyed by `pullRequestKey`, and a second press while one is out is refused (`running`):
@@ -286,25 +291,52 @@ async function historyOf(historyDir: string, pr: PullRequest): Promise<string> {
   }
 }
 
-/** The twelve values, each as its variable: one literal, so the compiler holds every name. */
+/** The twelve values: one literal, so the compiler holds every name. */
 function commandValues(
   request: CommandRunRequest,
   places: { worktree: string; promptFile: string; history: string },
-): Record<CommandVariable, string> {
+): Record<CommandValueName, string> {
   return {
-    REVIEWER_WORKTREE: places.worktree,
-    REVIEWER_PROMPT_FILE: places.promptFile,
-    REVIEWER_PROMPT: request.prompt,
-    REVIEWER_TITLE: withoutUnshowable(request.title),
-    REVIEWER_LABEL: commandLabel(request.pullRequest),
-    REVIEWER_PR: pullRequestUrl(request.pullRequest),
-    REVIEWER_BASE: request.base,
-    REVIEWER_HEAD: request.head,
-    REVIEWER_SINCE: request.kind === "reReview" ? request.since : "",
-    REVIEWER_HISTORY: places.history,
-    REVIEWER_AUTHOR: withoutUnshowable(request.author ?? ""),
-    REVIEWER_KIND: request.kind === "reReview" ? "re-review" : "review",
+    worktree: places.worktree,
+    prompt_file: places.promptFile,
+    prompt: request.prompt,
+    title: withoutUnshowable(request.title),
+    label: commandLabel(request.pullRequest),
+    pr: pullRequestUrl(request.pullRequest),
+    base: request.base,
+    head: request.head,
+    since: request.kind === "reReview" ? request.since : "",
+    history: places.history,
+    author: withoutUnshowable(request.author ?? ""),
+    kind: request.kind === "reReview" ? "re-review" : "review",
   };
+}
+
+/** The same values, each under its variable, for the environment: one literal again, so the
+ * compiler holds every name on both sides. */
+function asVariables(values: Record<CommandValueName, string>): Record<CommandVariable, string> {
+  return {
+    REVIEWER_WORKTREE: values.worktree,
+    REVIEWER_PROMPT_FILE: values.prompt_file,
+    REVIEWER_PROMPT: values.prompt,
+    REVIEWER_TITLE: values.title,
+    REVIEWER_LABEL: values.label,
+    REVIEWER_PR: values.pr,
+    REVIEWER_BASE: values.base,
+    REVIEWER_HEAD: values.head,
+    REVIEWER_SINCE: values.since,
+    REVIEWER_HISTORY: values.history,
+    REVIEWER_AUTHOR: values.author,
+    REVIEWER_KIND: values.kind,
+  };
+}
+
+/** The program a check asks about, `~` read as the home, as `argvOf` reads it for a run. */
+function checkedPath(program: string, home: string): string {
+  if (program === "~") {
+    return home;
+  }
+  return program.startsWith("~/") ? join(home, program.slice(2)) : program;
 }
 
 /** Resolves once the child has started or failed to: Node's `spawn` and `error` events. */
@@ -350,6 +382,10 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     if (family === "unsupported") {
       return { ok: false, code: "shellUnsupported" };
     }
+    const reading = readCommand(command);
+    if (reading.kind !== "accepted") {
+      return { ok: false, code: "noCommand" };
+    }
     const pr = request.pullRequest;
     const worktree = await worktreeOf(deps.worktreesDir, pr);
     if (worktree === null) {
@@ -372,7 +408,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     const watched: Watched = {
       run: {
         pullRequest: pr,
-        program: readCommand(command, family).program,
+        program: reading.program,
         shell: deps.account.shell,
         startedAt: at(),
         state: { kind: "running" },
@@ -385,8 +421,12 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     try {
       child = startShell({
         account: deps.account,
-        script: ShellScript.ofCommand(command, family),
-        values: { kind: "run", values },
+        script: ShellScript.run(family),
+        values: {
+          kind: "run",
+          argv: argvOf(reading.line, values, deps.account.home),
+          values: asVariables(values),
+        },
         cwd: worktree,
         stdout: outputs.stdout.fd,
         stderr: outputs.stderr.fd,
@@ -412,9 +452,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
 
   const probe = (program: string, checkFamily: ScriptFamily): Promise<CommandCheck> =>
     new Promise<CommandCheck>((resolve) => {
-      const expanded = program.startsWith("~/")
-        ? join(deps.account.home, program.slice(2))
-        : program;
+      const expanded = checkedPath(program, deps.account.home);
       let child: ChildProcess;
       try {
         child = startShell({
@@ -458,7 +496,11 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       running.once("exit", (code) => {
         cancelGrace?.();
         checks.delete(stopNow);
-        answer(code === 0 ? { kind: "found", program } : { kind: "notFound", program });
+        if (code === 0) {
+          answer({ kind: "found", program });
+        } else {
+          answer(code === ALIAS_EXIT ? { kind: "alias", program } : { kind: "notFound", program });
+        }
       });
     });
 
@@ -499,8 +541,10 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       if (command === null || family === "unsupported") {
         return Promise.resolve({ kind: "notChecked" });
       }
-      const program = readCommand(command, family).program;
-      return program === null ? Promise.resolve({ kind: "noProgram" }) : probe(program, family);
+      const reading = readCommand(command);
+      return reading.kind === "accepted"
+        ? probe(reading.program, family)
+        : Promise.resolve({ kind: "notChecked" });
     },
     stopChecks: () => {
       for (const stop of checks) {

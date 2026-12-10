@@ -31,7 +31,7 @@ export type PressPlan = { kind: "copy" } | ({ kind: "run" } & RunTarget);
  * app runs it, else copy. A status not answered yet is a copy: nothing is known to run.
  *
  * A line whose program the login shell last said it can't find is still run, and the surfaces
- * say so before the press (`missing`). That answer may be stale (the reader may have installed
+ * say so before the press (`trouble`: not found, or only an alias). That answer may be stale (the reader may have installed
  * the program since), and the run is the honest check: its line under the press says what the
  * shell said and offers the prompt. Copying instead would make a stale answer decide. */
 export function pressPlan(status: AgentCommandStatus | null): PressPlan {

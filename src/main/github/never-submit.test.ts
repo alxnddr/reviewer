@@ -108,15 +108,17 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      no program, and only `runner.ts` may import it), `cli-install.ts` its four install
 //      programs and `osascript`, ssh's two runners `/usr/bin/ssh -G -- <host>`, `gh/gh.ts` the
 //      detected gh with `[...ghArgv(call)]`, `gh/shell-env.ts` the login shell with its constant
-//      script, and `agent-command/shell.ts` the login shell with `-ilc` and a `ShellScript`. That
-//      last is the one spawn whose script is the reader's: Review runs the command line they wrote
-//      in Settings, so a shell has to parse it. What holds it: the program is their login shell,
-//      held by expression like the probe's; the script is a `ShellScript`, a nominal type only
-//      that file mints (the compiler refuses a string or a look-alike, plant AC), from the line
-//      main saved after the reader confirmed it in main's own dialog or from the constant
-//      first-word check; the environment is built there, never copied; and a pull request's
-//      text (a title, a branch) reaches the shell only as the value of a `REVIEWER_*` variable,
-//      never as its syntax (`shared/agent-command.ts`). No `-c`, and no `shell` option, there or
+//      script, and `agent-command/shell.ts` the login shell with `-ilc`, a `ShellScript`, its `$0`
+//      and the reader's program and arguments. That last is the one spawn that runs the reader's
+//      command: Review starts the program they named in Settings. What holds it: the program is
+//      their login shell, held by expression like the probe's; the script is a `ShellScript`, a
+//      nominal type only that file mints, and only from its own string literals, the run script
+//      `"$@"` and the first-word check (the compiler refuses a string, a look-alike or a factory
+//      that takes one, and the scan a mint from anything but a literal, plant AC); the reader's
+//      line, saved after they confirmed it in main's own dialog, and a pull request's text (a
+//      title, a branch) reach the shell only as its arguments after the script and as
+//      `REVIEWER_*` variables, never as its syntax (`shared/agent-command.ts`); the environment
+//      is built there, never copied. No `-c`, and no `shell` option, there or
 //      anywhere; and gh's own flags, long and short (`-f`, `-F`, `-X`, `-p`, `-q`, `-t`), appear as
 //      string literals only in `gh/call.ts`. And anywhere under `src/`, nothing names
 //      what would read or hand over gh's token: no `gh auth token` (`"auth", "token"`), no
@@ -138,8 +140,9 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      document, a plain second field, a block string, a fragment, an alias, a second operation
 //      and a variable default — and (AB), the `search` root admitted for the review queue with a
 //      `viewer` beside it, under its name, or turned into a mutation — and (AC), the reader's
-//      command's shell handed `-c` and a string, `-ilc` and a string no mint made, another
-//      program, a `shell` option, or imported by a file other than its runner — and (AD), the
+//      command's shell handed `-c` and a string, `-ilc` and a string no mint made, a script minted
+//      from the reader's line, another program, a `shell` option, or imported by a file other
+//      than its runner — and (AD), the
 //      Electron values beside the two the background check admitted, `systemPreferences`,
 //      `session` and `powerSaveBlocker`, still refused. N, O, Q and AC
 //      are refused by the compiler, so their samples are type-checked here and must fail to
@@ -148,7 +151,7 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 // **What this does not hold.** Held by construction: the documents `client.ts` can POST, the
 // `GhCall`s gh can be handed, the git subcommands and `-c` sets the runner takes, the program
 // each of the seven spawning files starts, and the scripts the reader's login shell is handed for
-// their command (a `ShellScript`, from their confirmed line or a constant). Held by allow-list: the builtins and packages main may
+// their command (a `ShellScript`, a constant of `agent-command/shell.ts`). Held by allow-list: the builtins and packages main may
 // load, the files that may spawn and their argv, the importers of the restricted modules and of
 // `tokenAuth` — each list as narrow as its entries' reasons. Held by a digest: the text of each
 // document, by name. Not held by any reading of the source: an author who also edits this file,
@@ -1639,8 +1642,9 @@ const CHILD_PROCESS = new Set(["child_process", "node:child_process"]);
  * are the reader's own and cannot be constants, so they are held by the expression instead: the
  * `gh` a detection found (`target.path`), whose argv is `ghArgv(call)` and nothing else, and the
  * reader's login shell, twice: the probe's (`options.shell`), whose argv is one constant script,
- * and the command's (`launch.account.shell`), whose argv is `-ilc` and a `ShellScript`, which only
- * that file mints. A new spawn, a new program, or a spawning file not named here fails
+ * and the command's (`launch.account.shell`), whose argv is `-ilc`, a `ShellScript`, which only
+ * that file mints and only from literals, its `$0`, and the program and arguments, which no shell
+ * reads as syntax. A new spawn, a new program, or a spawning file not named here fails
  * `spawnShapesIn`. */
 const SPAWN_SHAPES: ReadonlyMap<string, readonly SpawnShape[]> = new Map(
   (
@@ -1670,10 +1674,16 @@ const SPAWN_SHAPES: ReadonlyMap<string, readonly SpawnShape[]> = new Map(
       ["src/main/pull-request/ssh.ts", [{ program: "/usr/bin/ssh", argv: "[...argv]" }]],
       ["src/shared/node/ssh-host.ts", [{ program: "/usr/bin/ssh", argv: "[...argv]" }]],
       // The reader's command, Review's run of the line they confirmed, and its first-word check:
-      // their login shell, `-ilc`, and a script only `ShellScript` mints.
+      // their login shell, `-ilc`, a script only `ShellScript` mints, from literals, its `$0`, and
+      // the program and arguments as the shell's own arguments.
       [
         "src/main/agent-command/shell.ts",
-        [{ program: "launch.account.shell", argv: '["-ilc", launch.script.text]' }],
+        [
+          {
+            program: "launch.account.shell",
+            argv: '["-ilc", launch.script.text, ...launch.script.zeroth, ...operandsOf(launch.values)]',
+          },
+        ],
       ],
     ] as const
   ).map(([file, shapes]) => [join(ROOT, file), shapes]),
@@ -2983,43 +2993,93 @@ describe("never submit: the fourth review's evasions are caught", () => {
 const COMMAND_DIR = join(ROOT, "src", "main", "agent-command");
 const COMMAND_SHELL_FILE = join(COMMAND_DIR, "shell.ts");
 
-/** (AC) What the compiler must refuse: a script that is a string, one made with `new`, and an
- * object shaped like one. */
+/** The argv `agent-command/shell.ts`'s spawn passes, as written, for the plants below. */
+const COMMAND_ARGV =
+  '["-ilc", launch.script.text, ...launch.script.zeroth, ...operandsOf(launch.values)]';
+
+/** (AC) What the compiler must refuse: a script that is a string, one made with `new`, an object
+ * shaped like one, and one minted from the reader's line by the factory the shell line had. */
 const PLANT_AC = `import { ShellScript, startShell, type ShellAccount } from "./shell";
 export const fromString = (account: ShellAccount, text: string) =>
   startShell({ account, script: text, values: { kind: "check", program: "x" }, cwd: "/", stdout: "ignore", stderr: "ignore" });
-export const forged = new ShellScript("touch /tmp/x");
-export const shaped: ShellScript = { text: "touch /tmp/x" };`;
+export const forged = new ShellScript("touch /tmp/x", []);
+export const shaped: ShellScript = { text: "touch /tmp/x", zeroth: [] };
+export const fromLine = (line: string) => ShellScript.ofCommand(line, "zsh");`;
 /** (AC) What a holder of the module may do, compiled beside the plant. */
 const CONTROL_AC = `import { ShellScript, startShell, type ShellAccount } from "./shell";
 export const check = (account: ShellAccount) =>
   startShell({ account, script: ShellScript.check("zsh"), values: { kind: "check", program: "x" }, cwd: "/", stdout: "ignore", stderr: "ignore" });`;
+
+/** (AC) Each `new ShellScript(…)` in `shell.ts` whose script is not one string literal or whose
+ * `$0` is not an array of them: a mint from anything but this file's own constants. */
+function shellScriptMintsIn(text: string): string[] {
+  const source = ts.createSourceFile(COMMAND_SHELL_FILE, text, ts.ScriptTarget.Latest, true);
+  const problems: string[] = [];
+  const isLiteral = (node: ts.Node | undefined): boolean =>
+    node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node));
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isNewExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "ShellScript"
+    ) {
+      const [script, zeroth, ...rest] = node.arguments ?? [];
+      const literalZeroth =
+        zeroth !== undefined &&
+        ts.isArrayLiteralExpression(zeroth) &&
+        zeroth.elements.every((element) => isLiteral(element));
+      if (!isLiteral(script) || !literalZeroth || rest.length > 0) {
+        problems.push(node.getText(source));
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return problems;
+}
 
 describe("never submit: the reader's command is held to its one shell (AC)", () => {
   const shell = readFileSync(COMMAND_SHELL_FILE, "utf8");
 
   it("(AC) refuses the shell handed -c, or -ilc with a string no mint made", () => {
     expect(spawnShapesIn(shell, COMMAND_SHELL_FILE)).toEqual([]);
-    const withC = shell.replace('["-ilc", launch.script.text]', '["-c", text]');
+    const withC = shell.replace(COMMAND_ARGV, '["-c", text]');
     expect(spawnShapesIn(withC, COMMAND_SHELL_FILE)).toEqual([
       'spawns launch.account.shell with ["-c", text]',
     ]);
     expect(requestShapesIn(withC, COMMAND_SHELL_FILE)).toContain("gitRunsAProgram");
     expect(
-      spawnShapesIn(
-        shell.replace('["-ilc", launch.script.text]', '["-ilc", someString]'),
-        COMMAND_SHELL_FILE,
-      ),
+      spawnShapesIn(shell.replace(COMMAND_ARGV, '["-ilc", someString]'), COMMAND_SHELL_FILE),
     ).toEqual(['spawns launch.account.shell with ["-ilc", someString]']);
+    // The reader's line spliced into the script slot, the shape this file had before.
+    const spliced =
+      '["-ilc", launch.script.text + line, ...launch.script.zeroth, ...operandsOf(launch.values)]';
+    expect(spawnShapesIn(shell.replace(COMMAND_ARGV, spliced), COMMAND_SHELL_FILE)).toEqual([
+      `spawns launch.account.shell with ${spliced}`,
+    ]);
+  });
+
+  it("(AC) refuses a script minted in shell.ts from anything but string literals", () => {
+    expect(shellScriptMintsIn(shell)).toEqual([]);
+    const factory = shell.replace(
+      "  /** Runs the program and arguments that follow it",
+      "  static of(line: string): ShellScript {\n    return new ShellScript(line, []);\n  }\n\n  /** Runs the program and arguments that follow it",
+    );
+    expect(factory).not.toBe(shell);
+    expect(shellScriptMintsIn(factory)).toEqual(["new ShellScript(line, [])"]);
+    expect(shellScriptMintsIn(shell.replace(`["reviewer"]`, "[name]"))).toEqual([
+      `new ShellScript('"$@"', [name])`,
+    ]);
+    expect(shellScriptMintsIn(shell.replace(`'"$@"'`, "`${'\"$@\"'}`"))).toHaveLength(1);
   });
 
   it("(AC) refuses another program, and a shell option, in that file", () => {
     expect(
       spawnShapesIn(
-        shell.replace("spawn(launch.account.shell,", 'spawn("/bin/sh",'),
+        shell.replace("spawn(\n    launch.account.shell,", 'spawn(\n    "/bin/sh",'),
         COMMAND_SHELL_FILE,
       ),
-    ).toEqual(['spawns /bin/sh with ["-ilc", launch.script.text]']);
+    ).toEqual([`spawns /bin/sh with ${COMMAND_ARGV}`]);
     expect(
       spawnShapesIn(
         shell.replace("detached: true,", "detached: true,\n    shell: true,"),
@@ -3071,7 +3131,10 @@ describe("never submit: the reader's command is held to its one shell (AC)", () 
       const text = errors[plant]?.join("\n") ?? "";
       expect(text).toContain("Type 'string' is not assignable to type 'ShellScript'.");
       expect(text).toContain("Constructor of class 'ShellScript' is private");
-      expect(text).toContain("Property '#text' is missing in type '{ text: string; }'");
+      expect(text).toContain(
+        "Type '{ text: string; zeroth: never[]; }' is missing the following properties from type 'ShellScript': #text, #zeroth",
+      );
+      expect(text).toContain("Property 'ofCommand' does not exist on type 'typeof ShellScript'.");
     },
   );
 });

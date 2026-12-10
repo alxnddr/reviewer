@@ -53,6 +53,7 @@ export const BRANCH_LIST: BranchList = {
 /** The command's status with none saved, the login shell zsh. */
 export const NO_COMMAND: AgentCommandStatus = {
   command: null,
+  refused: null,
   check: { kind: "notChecked" },
   shell: { name: "zsh", family: "zsh" },
   off: null,

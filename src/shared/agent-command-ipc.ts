@@ -2,18 +2,17 @@ import * as z from "zod";
 import {
   AGENT_COMMAND_MAX,
   COMMAND_VALUES,
-  UNFOLLOWED_CONSTRUCTS,
-  WORD_EXPANSIONS,
-  type CommandProblem,
+  SPECIAL_CONSTRUCTS,
+  type CommandRefusal,
   type ShellFamily,
 } from "./agent-command";
 import { BranchName, CommitSha } from "./git";
 import { DISPLAY_NAME_MAX, TITLE_MAX } from "./github-ipc";
 import { PullRequest } from "./pull-request";
 
-// The wire contract for the reader's command (`main/agent-command/`): the line Review runs in the
-// reader's login shell, inside the pull request's worktree. Main keeps the line and runs it; the
-// window edits a draft, proposes it, and draws what main reports.
+// The wire contract for the reader's command (`main/agent-command/`): the program and arguments
+// Review runs through the reader's login shell, inside the pull request's worktree. Main keeps the
+// line and runs it; the window edits a draft, proposes it, and draws what main reports.
 //
 // **The window sends values, never a path or a program.** A run names a pull request and what the
 // prompt and the values hold (its title, its base, the commits). Main computes the worktree from
@@ -48,14 +47,15 @@ const SHELL_FAMILIES = {
 export const ShellFamilySchema = z.enum(SHELL_FAMILIES);
 
 /** What the login shell said about the saved command's program, asked after each confirmed save
- * and on each `command:check`. `notChecked` is "no command, or not asked yet this launch";
- * `noProgram` is a line whose start names no program (`readCommand`'s `program` is null), so there
- * is nothing to ask about; `noAnswer` is a login shell that did not answer in five seconds. */
+ * and on each `command:check`. `notChecked` is "no command, or not asked yet this launch".
+ * `alias` is a name the shell knows only as an alias: found by a terminal, and not by a run, since
+ * a shell expands an alias only in a line it parses and main hands it none (`main/agent-command/
+ * shell.ts`). `noAnswer` is a login shell that did not answer in five seconds. */
 export const CommandCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("notChecked") }),
   z.object({ kind: z.literal("found"), program: z.string() }),
+  z.object({ kind: z.literal("alias"), program: z.string() }),
   z.object({ kind: z.literal("notFound"), program: z.string() }),
-  z.object({ kind: z.literal("noProgram") }),
   z.object({ kind: z.literal("noAnswer") }),
 ]);
 export type CommandCheck = z.infer<typeof CommandCheck>;
@@ -72,37 +72,50 @@ export type CommandOff = z.infer<typeof CommandOff>;
 export const LoginShell = z.object({ name: z.string(), family: ShellFamilySchema });
 export type LoginShell = z.infer<typeof LoginShell>;
 
-/** The command as the window learns it: the saved line verbatim, or null for none. */
-export const AgentCommandStatus = z.object({
-  command: z.string().max(AGENT_COMMAND_MAX).nullable(),
-  check: CommandCheck,
-  shell: LoginShell,
-  off: CommandOff.nullable(),
-});
-export type AgentCommandStatus = z.infer<typeof AgentCommandStatus>;
-
-/** `CommandProblem` on the wire. Only the refusal kinds ever cross (`invalid`), but the schema
- * takes every arm, so the window reads what main read with the reader's own type; `satisfies`
- * holds it to that type, and main handing it `readCommand`'s problems holds the other direction. */
-const CommandProblemSchema = z.discriminatedUnion("kind", [
+/** `CommandRefusal` on the wire, so the window reads what main read with the reader's own type;
+ * `satisfies` holds it to that type, and main handing it `readCommand`'s refusals holds the other
+ * direction. */
+const CommandRefusalSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("multiline") }),
   z.object({ kind: z.literal("tooLong") }),
-  z.object({ kind: z.literal("unclosed"), opener: z.enum(["'", '"', "`", "$("]) }),
+  z.object({ kind: z.literal("unclosed"), quote: z.enum(["'", '"']) }),
   z.object({
-    kind: z.literal("unfollowed"),
-    construct: z.enum(UNFOLLOWED_CONSTRUCTS),
-    name: z.enum(COMMAND_VALUES),
-  }),
-  z.object({
-    kind: z.literal("sharesWord"),
-    expansion: z.enum(WORD_EXPANSIONS),
-    name: z.enum(COMMAND_VALUES),
+    kind: z.literal("special"),
+    construct: z.enum(SPECIAL_CONSTRUCTS),
+    text: z.string(),
   }),
   z.object({ kind: z.literal("unknownPlaceholder"), name: z.string() }),
-  z.object({ kind: z.literal("shellVariable"), name: z.enum(COMMAND_VALUES) }),
-  z.object({ kind: z.literal("noPrompt") }),
-  z.object({ kind: z.literal("fishSingleQuoteBackslash") }),
-]) satisfies z.ZodType<CommandProblem>;
+  z.object({ kind: z.literal("assignment"), text: z.string() }),
+  z.object({ kind: z.literal("reservedWord"), word: z.string() }),
+  z.object({ kind: z.literal("programDash"), word: z.string() }),
+  z.object({ kind: z.literal("valueInProgram"), name: z.enum(COMMAND_VALUES) }),
+  z.object({ kind: z.literal("emptyProgram") }),
+]) satisfies z.ZodType<CommandRefusal>;
+
+/** Why a line main keeps will not run: what `readCommand` refuses in it, or a character the
+ * confirmation could not have shown as itself. Shared by a proposal main turns down and a stored
+ * line this build will not run. */
+const LineRefusal = z.discriminatedUnion("code", [
+  z.object({ code: z.literal("invalid"), refusals: z.array(CommandRefusalSchema).min(1) }),
+  z.object({ code: z.literal("unshowable") }),
+]);
+export type LineRefusal = z.infer<typeof LineRefusal>;
+
+const StatusBase = z.object({ check: CommandCheck, shell: LoginShell, off: CommandOff.nullable() });
+
+/** The command as the window learns it. `command` is the saved line verbatim, or null for none.
+ * `refused` is a line main keeps but will not run, because this build refuses it (hand-edited, or
+ * saved by a build that read lines as shell text): never run, never dropped without a word, so
+ * Settings can show it with the reason and the reader can change it or remove it. At most one of
+ * the two is set. */
+export const AgentCommandStatus = z.union([
+  StatusBase.extend({ command: z.string().max(AGENT_COMMAND_MAX).nullable(), refused: z.null() }),
+  StatusBase.extend({
+    command: z.null(),
+    refused: z.object({ text: z.string().max(AGENT_COMMAND_MAX), why: LineRefusal }),
+  }),
+]);
+export type AgentCommandStatus = z.infer<typeof AgentCommandStatus>;
 
 /** A proposed line, as the window's field holds it. Capped like the field; what else it may not be
  * is main's to answer as a refusal, so the window can say why. */
@@ -110,19 +123,19 @@ export const CommandProposeRequest = z.object({ text: z.string().max(AGENT_COMMA
 export type CommandProposeRequest = z.infer<typeof CommandProposeRequest>;
 
 /** Why main did not keep a proposed line. `cancelled`: the reader pressed Cancel in main's dialog.
- * `exposed`, `shellUnsupported`: as `CommandOff`, before any dialog. `invalid`: the line has a
- * problem that stops Save (`refusesSave`), the same reading the window draws. `empty`: nothing but
- * blanks, which is no command (Remove takes one away). `unshowable`: a character the dialog
- * cannot show as itself (a control character, NUL among them, or a direction override), so the
- * text the reader would confirm and the text that runs could differ; `readCommand` does not report
- * these, so main does, before the dialog. */
-export const ProposeRefusal = z.discriminatedUnion("code", [
-  z.object({ code: z.literal("cancelled") }),
-  z.object({ code: z.literal("exposed") }),
-  z.object({ code: z.literal("shellUnsupported") }),
-  z.object({ code: z.literal("invalid"), problems: z.array(CommandProblemSchema) }),
-  z.object({ code: z.literal("empty") }),
-  z.object({ code: z.literal("unshowable") }),
+ * `exposed`, `shellUnsupported`: as `CommandOff`, before any dialog. `invalid`: `readCommand`
+ * refuses the line, the same reading the window draws. `empty`: nothing but blanks, which is no
+ * command (Remove takes one away). `unshowable`: a character the dialog cannot show as itself (a
+ * control or direction character, or one drawn as nothing or as a line break), so the text the
+ * reader would confirm and the text that runs could differ; main checks these before the dialog. */
+export const ProposeRefusal = z.union([
+  z.discriminatedUnion("code", [
+    z.object({ code: z.literal("cancelled") }),
+    z.object({ code: z.literal("exposed") }),
+    z.object({ code: z.literal("shellUnsupported") }),
+    z.object({ code: z.literal("empty") }),
+  ]),
+  LineRefusal,
 ]);
 export type ProposeRefusal = z.infer<typeof ProposeRefusal>;
 
@@ -202,7 +215,7 @@ export type CommandRunState = z.infer<typeof CommandRunState>;
  * `readCommand` reads it, for the sentences; `shell` the login shell's path, for "couldn't start". */
 export const CommandRun = z.object({
   pullRequest: PullRequest,
-  program: z.string().nullable(),
+  program: z.string(),
   shell: z.string(),
   startedAt: Instant,
   state: CommandRunState,

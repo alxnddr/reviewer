@@ -11,7 +11,7 @@ import {
   confirmInDialog,
   createAgentCommandHandlers,
   registerAgentCommandIpcHandlers,
-  validatedCommandStore,
+  runnableCommand,
 } from "./agent-command/handlers";
 import { createCommandRunner } from "./agent-command/runner";
 import { crashLogPath, installCrashHandlers } from "./crash";
@@ -93,10 +93,7 @@ if (app.requestSingleInstanceLock()) {
   // first-word check is, below.
   const account = userInfo();
   const loginShell = account.shell ?? "";
-  const commandStore = validatedCommandStore(
-    { read: readAgentCommand, write: writeAgentCommand },
-    loginShell,
-  );
+  const commandStore = { read: readAgentCommand, write: writeAgentCommand };
   const commandRunner = createCommandRunner({
     account: { shell: loginShell, home: homedir(), user: account.username, tmpdir: tmpdir() },
     worktreesDir: join(app.getPath("userData"), "worktrees"),
@@ -104,7 +101,7 @@ if (app.requestSingleInstanceLock()) {
     // Beside the worktrees and the histories, for their reason: `~/.rvw` is the CLI's, and a file
     // in the worktree is the reader's work to the flow.
     runsDir: join(app.getPath("userData"), "runs"),
-    command: commandStore.read,
+    command: runnableCommand(commandStore),
     now: () => new Date(),
     // To every window, and with nothing but the channel: each asks again over `command:runs`.
     changed: () => {

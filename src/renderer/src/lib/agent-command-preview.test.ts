@@ -5,7 +5,7 @@ import { githubPullRequestOf } from "../../../shared/pull-request";
 import {
   dataFolderOf,
   previewHeading,
-  previewPieces,
+  previewArgument,
   previewSource,
   previewValues,
   shownValue,
@@ -155,11 +155,16 @@ describe("shownValue", () => {
   });
 });
 
-describe("previewPieces", () => {
-  it("boxes each value of the draft in order", () => {
+describe("previewArgument", () => {
+  it("draws an argument's text as typed, the home as ~, and each value boxed in its place", () => {
     const values = previewValues(previewSource(QUEUE), DATA, "{pr}");
-    expect(previewPieces(readCommand("run {title} --x", "zsh").segments, values)).toEqual([
-      { kind: "text", text: "run " },
+    const reading = readCommand('run "Read {title} now" ~/x');
+    if (reading.kind !== "accepted") {
+      throw new Error("not accepted");
+    }
+    const [sentence, home] = reading.line.arguments;
+    expect(previewArgument(sentence ?? [], values)).toEqual([
+      { kind: "text", text: "Read " },
       {
         kind: "value",
         name: "title",
@@ -169,7 +174,11 @@ describe("previewPieces", () => {
           empty: false,
         },
       },
-      { kind: "text", text: " --x" },
+      { kind: "text", text: " now" },
+    ]);
+    expect(previewArgument(home ?? [], values)).toEqual([
+      { kind: "text", text: "~" },
+      { kind: "text", text: "/x" },
     ]);
   });
 });

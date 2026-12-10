@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readCommand } from "../../../shared/agent-command";
-import type { AgentCommandStatus } from "../../../shared/agent-command-ipc";
-import { commandRowState, insertPlaceholder, type CommandRowInput } from "./agent-command-row";
+import type { AgentCommandStatus, LineRefusal } from "../../../shared/agent-command-ipc";
+import {
+  commandRowState,
+  EXAMPLES,
+  insertPlaceholder,
+  type CommandRowInput,
+} from "./agent-command-row";
 
 // The command row's state, one test per arm, and the chips' insertion at the caret.
 
@@ -10,12 +15,14 @@ const LINE = "review-in-herdr {worktree} {prompt_file} {title}";
 
 const NONE: AgentCommandStatus = {
   command: null,
+  refused: null,
   check: { kind: "notChecked" },
   shell: ZSH,
   off: null,
 };
 const SAVED: AgentCommandStatus = {
   command: LINE,
+  refused: null,
   check: { kind: "found", program: "review-in-herdr" },
   shell: ZSH,
   off: null,
@@ -46,36 +53,28 @@ describe("commandRowState", () => {
       kind: "editing",
       text: LINE,
       shell: ZSH,
-      reading: readCommand(LINE, "zsh"),
-      refusals: [],
-      notes: [],
+      reading: readCommand(LINE),
       canSave: true,
       saved: false,
       notice: null,
     });
   });
 
-  it("refuses Save while a problem stops it, and keeps notes apart", () => {
-    const state = commandRowState(input({ draft: 'echo "{title}\nx {worktre}' }));
-    expect(state.kind === "editing" && state.refusals).toEqual([
-      { kind: "multiline" },
-      { kind: "unclosed", opener: '"' },
-    ]);
-    expect(state.kind === "editing" && state.notes).toEqual([
-      { kind: "unknownPlaceholder", name: "worktre" },
-      { kind: "noPrompt" },
-    ]);
+  it("refuses Save while the reading refuses the line", () => {
+    const state = commandRowState(input({ draft: "cd {worktree} && claude {prompt}" }));
+    expect(state.kind === "editing" && state.reading).toEqual({
+      kind: "refused",
+      refusals: [{ kind: "special", construct: "and", text: "&&" }],
+    });
     expect(state.kind === "editing" && state.canSave).toBe(false);
   });
 
-  it("refuses Save for a placeholder where the reading stopped following the line", () => {
-    const state = commandRowState(
-      input({ draft: 'x {prompt_file} "$(case a in a) printf %s {title};; esac)"' }),
-    );
-    expect(state.kind === "editing" && state.refusals).toEqual([
-      { kind: "unfollowed", construct: "case", name: "title" },
-    ]);
-    expect(state.kind === "editing" && state.canSave).toBe(false);
+  it("offers Save for an accepted line with notes", () => {
+    const state = commandRowState(input({ draft: "x {title} '{worktre}'" }));
+    expect(
+      state.kind === "editing" && state.reading.kind === "accepted" && state.reading.notes,
+    ).toEqual([{ kind: "literalBraces", name: "worktre" }, { kind: "noPrompt" }]);
+    expect(state.kind === "editing" && state.canSave).toBe(true);
   });
 
   it("offers no Save for a line of blanks", () => {
@@ -101,7 +100,7 @@ describe("commandRowState", () => {
       kind: "confirming",
       text: LINE,
       shell: ZSH,
-      reading: readCommand(LINE, "zsh"),
+      reading: readCommand(LINE),
     });
   });
 
@@ -110,8 +109,36 @@ describe("commandRowState", () => {
       kind: "saved",
       text: LINE,
       shell: ZSH,
-      reading: readCommand(LINE, "zsh"),
+      reading: readCommand(LINE),
       check: { kind: "found", program: "review-in-herdr" },
+    });
+  });
+
+  it("is refused for a saved line this build will not run, which it shows with why", () => {
+    const why: LineRefusal = {
+      code: "invalid",
+      refusals: [{ kind: "special", construct: "and", text: "&&" }],
+    };
+    const status: AgentCommandStatus = {
+      ...NONE,
+      command: null,
+      refused: { text: "cd {worktree} && claude", why },
+    };
+    expect(commandRowState(input({ status }))).toEqual({
+      kind: "refused",
+      text: "cd {worktree} && claude",
+      shell: ZSH,
+      why,
+    });
+    // Editing it is a draft like any other, with Remove still offered.
+    const editing = commandRowState(input({ status, draft: "claude {prompt}" }));
+    expect(editing.kind === "editing" && [editing.canSave, editing.saved]).toEqual([true, true]);
+    // On an exposed run it is drawn read-only, as a saved line is.
+    expect(commandRowState(input({ status: { ...status, off: { kind: "exposed" } } }))).toEqual({
+      kind: "unavailable",
+      text: "cd {worktree} && claude",
+      shell: ZSH,
+      off: { kind: "exposed" },
     });
   });
 
@@ -126,13 +153,24 @@ describe("commandRowState", () => {
     ).toEqual({ kind: "unavailable", text: LINE, shell: ZSH, off: { kind: "exposed" } });
   });
 
-  it("is unavailable under a login shell the script is not written for", () => {
+  it("is unavailable under a login shell main has no script for", () => {
     const tcsh = { name: "tcsh", family: "unsupported" } as const;
     expect(
       commandRowState(
         input({ status: { ...NONE, shell: tcsh, off: { kind: "shellUnsupported" } } }),
       ),
     ).toEqual({ kind: "unavailable", text: null, shell: tcsh, off: { kind: "shellUnsupported" } });
+  });
+});
+
+describe("EXAMPLES", () => {
+  it("offers only lines the reading accepts, the Claude Code line unchanged", () => {
+    for (const example of EXAMPLES) {
+      expect(readCommand(example.line).kind, example.name).toBe("accepted");
+    }
+    expect(EXAMPLES.map((example) => example.line)).toContain(
+      'claude --bg --name {label} "Read {prompt_file} and do what it says."',
+    );
   });
 });
 

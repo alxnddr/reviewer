@@ -1,7 +1,8 @@
 import {
   commandLabel,
-  type CommandSegment,
+  type CommandPart,
   type CommandValueName,
+  type CommandWord,
 } from "../../../shared/agent-command";
 import type { GitHubQueue } from "../../../shared/github-ipc";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
@@ -9,10 +10,12 @@ import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import { expandPrompt } from "./pull-request-prompt";
 import { shortPath } from "./short-path";
 
-// The values the Settings row's live preview fills a draft with, so the reader sees what their
-// line will be handed before anything runs: the first pull request in their queue when there is
-// one, so the values are ones they recognise, else an invented one. Pure, with the queue and the
-// worktree list handed in, so the row reads the stores and this reads none.
+// The values the Settings row's live preview fills a draft with, and each argument as its box
+// draws it, so the reader sees what their program will be handed before anything runs: the
+// program, then one box per argument, a value inside an argument boxed again within it. The values
+// are the first pull request in their queue when there is one, so they are ones the reader
+// recognises, else an invented one. Pure, with the queue and the worktree list handed in, so the
+// row reads the stores and this reads none.
 //
 // **Paths are main's, guessed from what the window knows.** Main computes the worktree, the prompt
 // file and the history file from the pull request under its own data folder, which the window is
@@ -147,22 +150,24 @@ export function shownValue(name: CommandValueName, value: string): ShownValue {
   return { shown, whole: value, empty: false };
 }
 
-/** The draft's segments with each value's box decided: what the preview draws, left to right. */
+/** A piece of one argument's box: its text (the home as `~`), or a value with its box decided. */
 export type PreviewPiece =
   | { kind: "text"; text: string }
   | { kind: "value"; name: CommandValueName; value: ShownValue };
 
-export function previewPieces(
-  segments: readonly CommandSegment[],
-  values: PreviewValues,
-): PreviewPiece[] {
-  return segments.map((segment) =>
-    segment.kind === "text"
-      ? segment
-      : {
-          kind: "value",
-          name: segment.name,
-          value: shownValue(segment.name, values[segment.name]),
-        },
-  );
+/** One part of an argument as its box draws it. */
+function previewPiece(part: CommandPart, values: PreviewValues): PreviewPiece {
+  switch (part.kind) {
+    case "text":
+      return part;
+    case "home":
+      return { kind: "text", text: "~" };
+    case "value":
+      return { kind: "value", name: part.name, value: shownValue(part.name, values[part.name]) };
+  }
+}
+
+/** One argument as its box draws it, left to right. */
+export function previewArgument(word: CommandWord, values: PreviewValues): PreviewPiece[] {
+  return word.map((part) => previewPiece(part, values));
 }

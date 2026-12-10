@@ -19,10 +19,14 @@ import type { ShellAccount } from "./shell";
 // a scratch `bin` on PATH, and in that `bin` a few programs that record how they were started.
 //
 // **The scratch `HOME` is what keeps the developer's startup files out.** The command's environment
-// is built (`shell.ts`), so `ZDOTDIR` never reaches the shell, and zsh and bash read their startup
-// files from `HOME`: this directory's `.zshenv`, `.zprofile`, `.zshrc` and `.bash_profile`, and
-// the system's `/etc` ones, never the developer's. Each of those files here sets `RIG_STARTUP`, so a
-// recording that holds it shows the shell read this home and not another.
+// is built (`shell.ts`), so `ZDOTDIR` never reaches the shell, and zsh, bash and the POSIX shells
+// read their startup files from `HOME`: this directory's `.zshenv`, `.zprofile`, `.zshrc`,
+// `.bash_profile` and `.profile`, and the system's `/etc` ones, never the developer's. Each of
+// those files here sets `RIG_STARTUP`, so a recording that holds it shows the shell read this home
+// and not another. Each also defines `review-alias` as an alias of `review-recorder`, which a
+// terminal would find and a run, which parses no line of the reader's, does not; and `zshrc` adds
+// lines of a test's own to `.zshrc`, such as the options a reader might set that change how zsh
+// reads a word.
 //
 // **The programs** are one node script under four names, chosen by the name it was started as:
 // `review-recorder` records and exits 0; `review-fails` records, writes a few lines to stderr and
@@ -97,8 +101,11 @@ if (program === "review-fails") {
 `;
 }
 
-/** A fresh scratch machine. */
-export function createCommandRig(): CommandRig {
+/** The alias each startup file defines. */
+export const RIG_ALIAS = "review-alias";
+
+/** A fresh scratch machine; `zshrc` is appended to its `.zshrc`. */
+export function createCommandRig(options: { zshrc?: string } = {}): CommandRig {
   const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "reviewer-command-")));
   const home = join(scratch, "home");
   const bin = join(scratch, "bin");
@@ -111,13 +118,17 @@ export function createCommandRig(): CommandRig {
     chmodSync(path, 0o755);
   }
   const quoted = `'${bin}'`;
+  const alias = `alias ${RIG_ALIAS}=review-recorder\n`;
+  const login = `export RIG_STARTUP=scratch\nexport PATH=${quoted}:"$PATH"\n${alias}`;
   writeFileSync(join(home, ".zshenv"), "export RIG_STARTUP=scratch\n");
   writeFileSync(join(home, ".zprofile"), `export PATH=${quoted}:"$PATH"\n`);
-  writeFileSync(join(home, ".zshrc"), "export RIG_STARTUP=scratch\n");
   writeFileSync(
-    join(home, ".bash_profile"),
-    `export RIG_STARTUP=scratch\nexport PATH=${quoted}:"$PATH"\n`,
+    join(home, ".zshrc"),
+    `export RIG_STARTUP=scratch\n${alias}${options.zshrc ?? ""}\n`,
   );
+  writeFileSync(join(home, ".bash_profile"), login);
+  // sh, dash and ksh started as login shells.
+  writeFileSync(join(home, ".profile"), login);
   const recorded = join(home, "recorded");
   return {
     home,

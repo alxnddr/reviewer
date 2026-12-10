@@ -1324,6 +1324,7 @@ function loadedQueue(value: GitHubQueue = fixtureQueue()): QueueEntry["queue"] {
 const COMMAND_LINE = "review-in-herdr {worktree} {prompt_file} {title}";
 const COMMAND_SAVED: AgentCommandStatus = {
   command: COMMAND_LINE,
+  refused: null,
   check: { kind: "found", program: "review-in-herdr" },
   shell: { name: "zsh", family: "zsh" },
   off: null,
@@ -1343,6 +1344,35 @@ const COMMAND_SCENES: Readonly<
   "settings-command-problems": {
     status: COMMAND_NONE,
     draft: 'review-in-herdr ${worktree} {worktre} "{title}',
+  },
+  "settings-command-claude": {
+    status: COMMAND_NONE,
+    draft: 'claude --bg --name {label} "Read {prompt_file} and do what it says."',
+  },
+  "settings-command-and": {
+    status: COMMAND_NONE,
+    draft: "cd {worktree} && claude --bg {prompt} > out.log",
+  },
+  "settings-command-stored-refused": {
+    status: {
+      ...COMMAND_NONE,
+      command: null,
+      refused: {
+        text: "cd {worktree} && review-in-herdr {prompt_file} $HOME",
+        why: {
+          code: "invalid",
+          refusals: [
+            { kind: "special", construct: "and", text: "&&" },
+            { kind: "special", construct: "variable", text: "$HOME" },
+          ],
+        },
+      },
+    },
+    draft: null,
+  },
+  "settings-command-alias": {
+    status: { ...COMMAND_SAVED, check: { kind: "alias", program: "review-in-herdr" } },
+    draft: null,
   },
   "settings-command-saved-found": { status: COMMAND_SAVED, draft: null },
   "settings-command-not-found": {
@@ -2534,6 +2564,10 @@ export function applyPreviewState(): void {
     case "settings-command-empty":
     case "settings-command-draft":
     case "settings-command-problems":
+    case "settings-command-claude":
+    case "settings-command-and":
+    case "settings-command-stored-refused":
+    case "settings-command-alias":
     case "settings-command-saved-found":
     case "settings-command-not-found":
     case "settings-command-exposed":

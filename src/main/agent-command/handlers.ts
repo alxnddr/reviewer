@@ -1,11 +1,6 @@
 import { BrowserWindow, dialog, type MessageBoxOptions } from "electron";
 import { basename } from "node:path";
-import {
-  readCommand,
-  refusesSave,
-  shellFamily,
-  type ShellFamily,
-} from "../../shared/agent-command";
+import { readCommand, shellFamily } from "../../shared/agent-command";
 import type {
   AgentCommandStatus,
   CommandCheck,
@@ -15,7 +10,7 @@ import type {
   CommandRunRequest,
   CommandRunResponse,
   CommandStopResponse,
-  ProposeRefusal,
+  LineRefusal,
 } from "../../shared/agent-command-ipc";
 import type { ExposingSwitch } from "../../shared/github-posting";
 import { IpcChannel } from "../../shared/ipc";
@@ -68,7 +63,7 @@ export function confirmationDialog(text: string): ConfirmationDialog {
     message: "Run this command when you press Review?",
     detail: [
       text,
-      "Reviewer runs it in your login shell, inside the pull request's worktree. The pull request's title, branches and other details reach it only as values, never as part of the command.",
+      "Reviewer starts the program through your login shell, inside the pull request's worktree. The pull request's title, branches and other details reach it only as arguments, which your shell never reads as a command.",
       "Reviewer asks in this separate window so that only you can choose a command it runs.",
     ].join("\n\n"),
     buttons: ["Use This Command", "Cancel"],
@@ -99,38 +94,64 @@ export type CommandStore = { read: () => string | null; write: (command: string 
 /** Characters a dialog draws as nothing, or as a line break, that `withoutUnshowable` keeps: the
  * zero-width space, joiners and word joiner, the byte-order mark, the soft hyphen and the rest of
  * Unicode's default-ignorable code points, and the line and paragraph separators. That rule is for
- * showing someone else's text (a remote's error line, the history's quotes), where a zero-width
- * joiner holds an emoji together and must stay; here the text is the reader's own, about to run,
- * and a character they cannot see in the confirmation is text they did not confirm. */
+ * showing someone else's text (a remote's error line, the history's quotes); here the text is the
+ * reader's own, about to run, and a character they cannot see in the confirmation is text they did
+ * not confirm. */
 const UNSEEN_IN_DIALOG = /[\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u;
 
-/** Why main would not keep `text` as the command, or null when it would (the confirmation
- * aside). */
-export function commandRefusal(text: string, family: ShellFamily): ProposeRefusal | null {
-  if (withoutUnshowable(text) !== text || UNSEEN_IN_DIALOG.test(text)) {
+/** An emoji as people type it: a pictograph, each followed by any skin tones and the emoji
+ * presentation selector (U+FE0F), joined to the next by a zero-width joiner (U+200D). The
+ * selector and the joiner are default-ignorable, but inside such a sequence they are part of the
+ * one picture the dialog draws ("❤️", "👩‍💻"), so they are taken out before the unseen check; a
+ * bare joiner or selector anywhere else is still refused. A keycap ("1️⃣") and a subdivision
+ * flag, whose tags are default-ignorable too, are not emoji by this rule and are refused. */
+const EMOJI_SEQUENCE =
+  /\p{Extended_Pictographic}[\p{Emoji_Modifier}\u{FE0F}]*(?:\u{200D}\p{Extended_Pictographic}[\p{Emoji_Modifier}\u{FE0F}]*)*/gu;
+
+/** Why main would not keep `text` as the command: a reason the line cannot run, blanks, or null
+ * when it would keep it (the confirmation aside). */
+export function lineRefusal(text: string): LineRefusal | { code: "empty" } | null {
+  const outsideEmoji = text.replaceAll(EMOJI_SEQUENCE, "");
+  if (withoutUnshowable(text) !== text || UNSEEN_IN_DIALOG.test(outsideEmoji)) {
     return { code: "unshowable" };
   }
-  if (text.trim() === "") {
-    return { code: "empty" };
+  const reading = readCommand(text);
+  switch (reading.kind) {
+    case "empty": {
+      return { code: "empty" };
+    }
+    case "refused": {
+      return { code: "invalid", refusals: [...reading.refusals] };
+    }
+    case "accepted": {
+      return null;
+    }
   }
-  const problems = readCommand(text, family).problems.filter(refusesSave);
-  return problems.length === 0 ? null : { code: "invalid", problems };
 }
 
-/** `raw`, with a stored line that no longer reads as one dropped when it is read. */
-export function validatedCommandStore(raw: CommandStore, shell: string): CommandStore {
-  const family = shellFamily(shell);
-  return {
-    read: () => {
-      const stored = raw.read();
-      if (stored === null || commandRefusal(stored, family) === null) {
-        return stored;
-      }
-      console.error("The saved command no longer reads as one; it is forgotten.");
-      raw.write(null);
-      return null;
-    },
-    write: raw.write,
+/** What main's file holds: no line (a line of blanks, which no build saves, counts as none), a
+ * line this build runs, or one it keeps and refuses to run (see the header). */
+export type StoredLine =
+  | { kind: "none" }
+  | { kind: "runnable"; text: string }
+  | { kind: "refused"; text: string; why: LineRefusal };
+
+export function storedLine(text: string | null): StoredLine {
+  if (text === null) {
+    return { kind: "none" };
+  }
+  const refusal = lineRefusal(text);
+  if (refusal === null) {
+    return { kind: "runnable", text };
+  }
+  return refusal.code === "empty" ? { kind: "none" } : { kind: "refused", text, why: refusal };
+}
+
+/** The runner's read of the store: the saved line when this build runs it, else null. */
+export function runnableCommand(store: CommandStore): () => string | null {
+  return () => {
+    const stored = storedLine(store.read());
+    return stored.kind === "runnable" ? stored.text : null;
   };
 }
 
@@ -169,13 +190,24 @@ export function createAgentCommandHandlers(deps: AgentCommandDeps): AgentCommand
   };
 
   const status = (): AgentCommandStatus => {
-    const command = deps.store.read();
-    return {
-      command,
-      check: command === null ? NOT_CHECKED : check,
-      shell: { name: basename(deps.shell), family },
-      off: off(),
-    };
+    const base = { shell: { name: basename(deps.shell), family }, off: off() };
+    const stored = storedLine(deps.store.read());
+    switch (stored.kind) {
+      case "none": {
+        return { ...base, command: null, refused: null, check: NOT_CHECKED };
+      }
+      case "runnable": {
+        return { ...base, command: stored.text, refused: null, check };
+      }
+      case "refused": {
+        return {
+          ...base,
+          command: null,
+          refused: { text: stored.text, why: stored.why },
+          check: NOT_CHECKED,
+        };
+      }
+    }
   };
 
   const recheck = async (): Promise<void> => {
@@ -199,7 +231,7 @@ export function createAgentCommandHandlers(deps: AgentCommandDeps): AgentCommand
       if (refused !== null) {
         return { ok: false, code: refused.kind };
       }
-      const refusal = commandRefusal(text, family);
+      const refusal = lineRefusal(text);
       if (refusal !== null) {
         return { ok: false, ...refusal };
       }

@@ -14,6 +14,7 @@ import { createAgentCommandStore, runFor, runIsOut } from "./agent-command";
 const LINE = "review-in-herdr {worktree} {prompt_file} {title}";
 const SAVED: AgentCommandStatus = {
   ...NO_COMMAND,
+  refused: null,
   command: LINE,
   check: { kind: "found", program: "review-in-herdr" },
 };

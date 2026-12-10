@@ -22,6 +22,7 @@ const AT = "2026-12-10T09:00:00.000Z";
 
 const STATUS: AgentCommandStatus = {
   command: "review-in-herdr {worktree} {prompt_file} {title}",
+  refused: null,
   check: { kind: "found", program: "review-in-herdr" },
   shell: { name: "zsh", family: "zsh" },
   off: null,
@@ -41,7 +42,22 @@ describe("the command's status", () => {
       STATUS,
       { ...STATUS, command: null, check: { kind: "notChecked" } },
       { ...STATUS, check: { kind: "notFound", program: "x" } },
-      { ...STATUS, check: { kind: "noProgram" } },
+      { ...STATUS, check: { kind: "alias", program: "rv" } },
+      {
+        ...STATUS,
+        command: null,
+        refused: {
+          text: "cd {worktree} && claude",
+          why: { code: "invalid", refusals: [{ kind: "special", construct: "and", text: "&&" }] },
+        },
+        check: { kind: "notChecked" },
+      },
+      {
+        ...STATUS,
+        command: null,
+        refused: { text: "x\u200B", why: { code: "unshowable" } },
+        check: { kind: "notChecked" },
+      },
       { ...STATUS, check: { kind: "noAnswer" } },
       { ...STATUS, off: { kind: "exposed" } },
       {
@@ -54,7 +70,7 @@ describe("the command's status", () => {
     }
   });
 
-  it("refuses a family the reader does not know, a check without its program, a line past the cap", () => {
+  it("refuses a family the reader does not know, a check without its program, a line past the cap, a line both saved and refused", () => {
     expect(
       AgentCommandStatus.safeParse({ ...STATUS, shell: { name: "csh", family: "csh" } }).success,
     ).toBe(false);
@@ -64,6 +80,12 @@ describe("the command's status", () => {
     expect(
       AgentCommandStatus.safeParse({ ...STATUS, command: "x".repeat(AGENT_COMMAND_MAX + 1) })
         .success,
+    ).toBe(false);
+    expect(
+      AgentCommandStatus.safeParse({
+        ...STATUS,
+        refused: { text: "x &", why: { code: "unshowable" } },
+      }).success,
     ).toBe(false);
   });
 });
@@ -84,7 +106,7 @@ describe("propose", () => {
       { ok: false, code: "cancelled" },
       { ok: false, code: "exposed" },
       { ok: false, code: "shellUnsupported" },
-      { ok: false, code: "invalid", problems: [{ kind: "unclosed", opener: '"' }] },
+      { ok: false, code: "invalid", refusals: [{ kind: "unclosed", quote: '"' }] },
       { ok: false, code: "empty" },
       { ok: false, code: "unshowable" },
     ]) {
@@ -92,15 +114,18 @@ describe("propose", () => {
     }
   });
 
-  it("refuses a refusal that claims success, an invalid without its problems, an unknown code", () => {
+  it("refuses a refusal that claims success, an invalid without its refusals, an unknown code", () => {
     expect(CommandProposeResponse.safeParse({ ok: true, code: "cancelled" }).success).toBe(false);
     expect(CommandProposeResponse.safeParse({ ok: false, code: "invalid" }).success).toBe(false);
+    expect(
+      CommandProposeResponse.safeParse({ ok: false, code: "invalid", refusals: [] }).success,
+    ).toBe(false);
     expect(CommandProposeResponse.safeParse({ ok: false, code: "denied" }).success).toBe(false);
     expect(
       CommandProposeResponse.safeParse({
         ok: false,
         code: "invalid",
-        problems: [{ kind: "shellVariable", name: "worktre" }],
+        refusals: [{ kind: "valueInProgram", name: "worktre" }],
       }).success,
     ).toBe(false);
   });

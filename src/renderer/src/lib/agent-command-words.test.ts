@@ -1,14 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { COMMAND_VALUES, UNFOLLOWED_CONSTRUCTS } from "../../../shared/agent-command";
+import {
+  COMMAND_VALUES,
+  SPECIAL_CONSTRUCTS,
+  type SpecialConstruct,
+} from "../../../shared/agent-command";
 import type { AgentCommandStatus } from "../../../shared/agent-command-ipc";
 import {
   calloutRunHint,
   checkLine,
   commandName,
   dialogRunLine,
+  lineRefusalSentence,
+  noteSentence,
   offSentence,
-  problemSentence,
   proposeRefusalSentence,
+  refusalSentence,
+  STORED_REFUSED_SENTENCE,
   queueCommandLine,
   queueRunHint,
   runTarget,
@@ -16,12 +23,13 @@ import {
   valueMeaning,
 } from "./agent-command-words";
 
-// The command's sentences: each problem, each refusal of a save, each answer of the login shell,
-// and what the queue says before a press.
+// The command's sentences: each refusal and note of the reading, each refusal of a save, each
+// answer of the login shell, and what the queue says before a press.
 
 const ZSH = { name: "zsh", family: "zsh" } as const;
 const SAVED: AgentCommandStatus = {
   command: "review-in-herdr {worktree} {prompt_file} {title}",
+  refused: null,
   check: { kind: "notChecked" },
   shell: ZSH,
   off: null,
@@ -32,61 +40,91 @@ const MISSING: AgentCommandStatus = {
 };
 const HERDR = { program: "review-in-herdr" } as const;
 
-describe("problemSentence", () => {
-  it("words every problem the reading can find", () => {
-    expect(problemSentence({ kind: "multiline" })).toBe(
-      "One line only. Put a longer script in a file and run that.",
+describe("refusalSentence", () => {
+  it("gives the commonest constructs words of their own, each with the way out", () => {
+    const special = (construct: SpecialConstruct, text: string): string =>
+      refusalSentence({ kind: "special", construct, text });
+    expect(special("and", "&&")).toBe(
+      "&& runs a second command, and Reviewer runs one program. Put both commands in a script and name the script here.",
     );
-    expect(problemSentence({ kind: "tooLong" })).toBe("2000 characters at most.");
-    expect(problemSentence({ kind: "unclosed", opener: "$(" })).toBe(
-      "A $( is opened and never closed.",
+    expect(special("pipe", "|")).toBe(
+      "| sends one program's output to another, and Reviewer runs one program. Put the pipeline in a script and name the script here.",
     );
-    expect(problemSentence({ kind: "unknownPlaceholder", name: "worktre" })).toBe(
-      "{worktre} isn't one of Reviewer's values, so it stays as typed.",
+    expect(special("redirect", ">")).toBe(
+      "> redirects input or output, which your shell does and Reviewer doesn't. The output already goes to a log file; for anything else, use a script.",
     );
-    expect(problemSentence({ kind: "shellVariable", name: "worktree" })).toBe(
-      "${worktree} is your shell's own variable, which Reviewer doesn't set. Did you mean {worktree}?",
+    expect(special("variable", "$HOME")).toBe(
+      "$HOME is a shell variable, and Reviewer reads no shell line. Read it in a script, or put the text in single quotes to pass a $ as it is.",
     );
-    expect(problemSentence({ kind: "noPrompt" })).toBe(
-      "This line doesn't use the prompt, so your agent won't get it.",
+    expect(special("variable", "${title}")).toBe(
+      "${title} is a shell variable, and Reviewer reads no shell line. Did you mean {title}?",
     );
-    expect(problemSentence({ kind: "fishSingleQuoteBackslash" })).toBe(
-      "fish reads a backslash inside single quotes differently from what the preview shows. Use double quotes.",
+    expect(special("backslash", "\\")).toBe(
+      "Shells read a backslash differently, so Reviewer takes none. Put the text in quotes instead of escaping it.",
+    );
+    expect(special("braces", "{")).toBe(
+      "Braces expand into several words in your shell. To pass them as text, put them in quotes.",
+    );
+    expect(refusalSentence({ kind: "assignment", text: "A=b" })).toBe(
+      "A=b sets a variable in a shell, and Reviewer reads no shell line. To set one for your program, start with env: env A=b your-program …",
     );
   });
 
-  it("says where the reading stopped following the line, and what to do instead", () => {
-    expect(problemSentence({ kind: "unfollowed", construct: "case", name: "title" })).toBe(
-      "Reviewer can't tell how your shell reads {title} after a case inside $(…), so it won't put the value there. Move that part into a script and pass {title} to the script as an argument.",
-    );
-    const phrases = UNFOLLOWED_CONSTRUCTS.map((construct) =>
-      problemSentence({ kind: "unfollowed", construct, name: "base" }),
-    );
-    expect(phrases).toEqual([
-      expect.stringContaining("{base} after a case inside $(…), so"),
-      expect.stringContaining("{base} after a # inside $(…) or backticks, so"),
-      expect.stringContaining("{base} after arithmetic such as $((…)), ((…)) or $[…], so"),
-      expect.stringContaining("{base} after a ${…} that holds more than a name, so"),
-      expect.stringContaining("{base} after a here-document (<<), so"),
-      expect.stringContaining("{base} after <<<, which your shell may not read, so"),
-      expect.stringContaining("{base} after $'…', which your shell may not read, so"),
-      expect.stringContaining('{base} after a backslash before \\, `, $ or " inside backticks, so'),
-      expect.stringContaining("{base} after a backtick inside quotes or $(…) inside backticks, so"),
-      expect.stringContaining(
-        "{base} after a backslash inside single quotes, which fish reads as an escape, so",
-      ),
-    ]);
+  it("words every construct, naming what the reader typed", () => {
+    for (const construct of SPECIAL_CONSTRUCTS) {
+      const sentence = refusalSentence({ kind: "special", construct, text: "§" });
+      expect(sentence.length, construct).toBeGreaterThan(30);
+    }
+    for (const construct of [
+      "and",
+      "or",
+      "sequence",
+      "redirect",
+      "variable",
+      "substitution",
+      "glob",
+    ] as const) {
+      expect(refusalSentence({ kind: "special", construct, text: "§" }), construct).toContain("§");
+    }
   });
 
-  it("says which expansion would read a value with its word, and how to keep them apart", () => {
-    expect(problemSentence({ kind: "sharesWord", expansion: "tilde", name: "title" })).toBe(
-      "Your shell can read {title} after ~ as a user's name. Put a / right after the ~, or put {title} in a word of its own.",
+  it("words every other refusal", () => {
+    expect(refusalSentence({ kind: "multiline" })).toBe(
+      "One line only. Put a longer script in a file and name the file here.",
     );
-    expect(problemSentence({ kind: "sharesWord", expansion: "equals", name: "title" })).toBe(
-      "zsh reads a word that starts with = as a program to look up, {title} included. Quote the =, or put {title} in a word of its own.",
+    expect(refusalSentence({ kind: "tooLong" })).toBe("2000 characters at most.");
+    expect(refusalSentence({ kind: "unclosed", quote: '"' })).toBe(
+      'A " is opened and never closed.',
     );
-    expect(problemSentence({ kind: "sharesWord", expansion: "braces", name: "title" })).toBe(
-      "Your shell can expand the braces in this word together with {title}. Quote the braces, or put {title} in a word of its own.",
+    expect(refusalSentence({ kind: "unknownPlaceholder", name: "worktre" })).toBe(
+      "{worktre} isn't one of Reviewer's values; All values lists them. To pass the braces as text, put them in quotes.",
+    );
+    expect(refusalSentence({ kind: "assignment", text: "a.b=c" })).toBe(
+      "The line has to start with a program, and a program's name can't hold =.",
+    );
+    expect(refusalSentence({ kind: "assignment", text: "-a=b" })).toBe(
+      "The line has to start with a program, and a program's name can't hold =.",
+    );
+    expect(refusalSentence({ kind: "reservedWord", word: "time" })).toBe(
+      "time is a word your shell reads before it runs anything, so Reviewer won't start a program by that name. Start the line with the program itself.",
+    );
+    expect(refusalSentence({ kind: "programDash", word: "-x" })).toBe(
+      "The line has to start with a program, and -x starts with -.",
+    );
+    expect(refusalSentence({ kind: "valueInProgram", name: "worktree" })).toBe(
+      "The line has to start with a program of yours, not {worktree}. Name your program first and pass {worktree} to it.",
+    );
+    expect(refusalSentence({ kind: "emptyProgram" })).toBe(
+      "The line has to start with a program, and the first argument is empty.",
+    );
+  });
+
+  it("words each note", () => {
+    expect(noteSentence({ kind: "literalBraces", name: "titel" })).toBe(
+      "{titel} isn't one of Reviewer's values, so it stays as typed.",
+    );
+    expect(noteSentence({ kind: "noPrompt" })).toBe(
+      "This line passes neither {prompt} nor {prompt_file}, so your agent gets the prompt only if your program reads REVIEWER_PROMPT_FILE.",
     );
   });
 });
@@ -105,16 +143,30 @@ describe("proposeRefusalSentence", () => {
       "Reviewer runs commands in zsh, bash, fish or a POSIX shell such as sh or ksh, and your login shell is tcsh. Review copies the prompt.",
     );
     expect(
-      proposeRefusalSentence({ code: "invalid", problems: [{ kind: "multiline" }] }, ZSH),
-    ).toBe("Not saved. One line only. Put a longer script in a file and run that.");
+      proposeRefusalSentence({ code: "invalid", refusals: [{ kind: "multiline" }] }, ZSH),
+    ).toBe("Not saved. One line only. Put a longer script in a file and name the file here.");
     expect(proposeRefusalSentence({ code: "empty" }, ZSH)).toBe(
       "Not saved: the line is empty. To stop running a command, press Remove.",
     );
     expect(proposeRefusalSentence({ code: "unshowable" }, ZSH)).toBe(
-      "Not saved: the line holds a character the confirmation can't show, such as a control character. Type the line again by hand.",
+      "Not saved. The line holds a character the confirmation can't show as itself, such as a control character, or a zero-width space or joiner outside an emoji. Type the line again by hand.",
     );
     expect(proposeRefusalSentence({ code: "unexpected" }, ZSH)).toBe(
       "Not saved: Reviewer couldn't ask you to confirm it. Save again.",
+    );
+  });
+
+  it("words why a saved line no longer runs", () => {
+    expect(STORED_REFUSED_SENTENCE).toBe(
+      "Reviewer no longer runs this saved command, so Review copies the prompt instead. Change the line and save it again, or remove it.",
+    );
+    expect(
+      lineRefusalSentence({
+        code: "invalid",
+        refusals: [{ kind: "special", construct: "and", text: "&&" }],
+      }),
+    ).toBe(
+      "&& runs a second command, and Reviewer runs one program. Put both commands in a script and name the script here.",
     );
   });
 });
@@ -137,10 +189,11 @@ describe("checkLine", () => {
       tone: "missing",
       checkAgain: true,
     });
-    expect(checkLine({ kind: "noProgram" }, { program: null })).toEqual({
-      sentence: "Saved. Reviewer can't tell which program this line starts, so it didn't check it.",
-      tone: "plain",
-      checkAgain: false,
+    expect(checkLine({ kind: "alias", program: "review-in-herdr" }, HERDR)).toEqual({
+      sentence:
+        "Your shell knows review-in-herdr only as an alias, and Reviewer starts programs and functions, not aliases, so Review's run would fail. Use the command the alias stands for, or put it in a script.",
+      tone: "missing",
+      checkAgain: true,
     });
     expect(checkLine({ kind: "noAnswer" }, HERDR)).toEqual({
       sentence: "Your login shell didn't answer in time when Reviewer asked it.",
@@ -158,13 +211,12 @@ describe("checkLine", () => {
 describe("the queue's words", () => {
   it("names the program the saved line starts, or says 'your command'", () => {
     expect(commandName(SAVED)).toEqual(HERDR);
-    expect(commandName({ ...SAVED, command: '"$(which x)" {prompt}' })).toEqual({ program: null });
+    expect(commandName({ ...SAVED, command: null })).toEqual({ program: null });
+    expect(commandName({ ...SAVED, command: '"my tool" {prompt}' })).toEqual({
+      program: "my tool",
+    });
     expect(queueCommandLine(SAVED)).toEqual({
       sentence: "Review and Re-review run review-in-herdr.",
-      warning: false,
-    });
-    expect(queueCommandLine({ ...SAVED, command: '"$(which x)" {prompt}' })).toEqual({
-      sentence: "Review and Re-review run your command.",
       warning: false,
     });
     expect(
@@ -176,6 +228,29 @@ describe("the queue's words", () => {
     expect(queueCommandLine(MISSING)).toEqual({
       sentence:
         "Review and Re-review run review-in-herdr, but your shell couldn't find it when Reviewer last checked.",
+      warning: true,
+    });
+  });
+
+  it("warns when the login shell last said the program is only an alias", () => {
+    expect(
+      queueCommandLine({ ...SAVED, check: { kind: "alias", program: "review-in-herdr" } }),
+    ).toEqual({
+      sentence:
+        "Review and Re-review run review-in-herdr, but your shell knows it only as an alias, which Review can't run.",
+      warning: true,
+    });
+  });
+
+  it("warns that Review copies when the saved line no longer runs", () => {
+    expect(
+      queueCommandLine({
+        ...SAVED,
+        command: null,
+        refused: { text: "a && b", why: { code: "unshowable" } },
+      }),
+    ).toEqual({
+      sentence: "Review copies the prompt: Reviewer no longer runs your saved command.",
       warning: true,
     });
   });
@@ -223,7 +298,7 @@ describe("the queue's words", () => {
   it("ends every press's words with the shell's last answer when it can't find the program", () => {
     const missing = runTarget(MISSING);
     const note = " Your shell couldn't find review-in-herdr when Reviewer last checked.";
-    expect(missing).toEqual({ name: HERDR, missing: true });
+    expect(missing).toEqual({ name: HERDR, trouble: "notFound" });
     expect(queueRunHint("review", missing)).toBe(
       `Fetches the pull request into its worktree, then runs review-in-herdr.${note}`,
     );
@@ -235,6 +310,10 @@ describe("the queue's words", () => {
       `Runs review-in-herdr with a prompt asking your agent to review what changed since this review.${note}`,
     );
     expect(dialogRunLine(runTarget(SAVED))).toBe("Then Reviewer runs review-in-herdr.");
+    const alias = runTarget({ ...SAVED, check: { kind: "alias", program: "review-in-herdr" } });
+    expect(dialogRunLine(alias)).toBe(
+      "Then Reviewer runs review-in-herdr. Your shell knows review-in-herdr only as an alias, which Review can't run.",
+    );
   });
 
   it("words why this run will not run a command, in the row", () => {

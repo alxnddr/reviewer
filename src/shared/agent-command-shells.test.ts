@@ -1,552 +1,270 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import {
-  COMMAND_VALUES,
-  readCommand,
-  refusesSave,
-  shellFamily,
-  variableOf,
-  type CommandValueName,
-} from "./agent-command";
+import { argvOf, COMMAND_VALUES, readCommand, type CommandValueName } from "./agent-command";
 
-// The scanner's one promise, held against the real shells as a property: for every line
-// `readCommand` accepts, each value reaches the command it was written for as exactly its bytes,
-// and nothing in a value runs. `agent-command.test.ts` holds the scanner to expected strings and
-// a family of lines whose arguments it can predict; this file holds the claim for lines whose
-// arguments nobody predicts, which is the only way to find the constructs the scanner reads
-// differently from a shell (a `case` pattern's `)` inside `$(…)` was one).
+// The grammar's one promise, held against the real shells as a property: for every line
+// `readCommand` accepts, each shell, reading the same line as shell text with a plain token in each
+// placeholder's place, produces exactly the argument list `argvOf` computes. A line the app accepts
+// that a shell reads differently is a failure of the grammar, to be met by refusing more, never by
+// changing this test. The runner's half, that a value handed over as an argument reaches the program
+// as exactly its bytes, is `main/agent-command/runner.test.ts`'s.
 //
-// **The oracle is the shell itself.** Each line is run once with every value a plain token
-// (`QQtitleQQ`: letters, which no shell context treats as anything but themselves) and then once
-// per hostile value set. What the hostile run records must be the plain run's record with each
-// token replaced by its value, byte for byte, the exit status must match, and no `MARK` file may
-// appear. A value split into two arguments, globbed, tilde-expanded, run as a command or read as
-// a redirection makes one of the three differ. A line a shell cannot parse fails both runs alike
-// and tells nothing; the `MUST_RUN` lines make sure the property is not met by lines that never
-// ran.
+// **The lines.** Every printable ASCII character, the blanks, and a few non-ASCII ones, in every
+// position class a word has (its start, inside, its end, each quote kind, beside a placeholder, the
+// line's end), then a seeded random family of lines built from the same pieces: quoted and unquoted
+// runs, placeholders, empty quotes, `~`, `~/x`, `a~b`, `=x`, `x=y`, `--flag={title}`, tabs. Most
+// random lines are refused, which is the grammar working; the count of accepted ones is asserted, so
+// the property is never met by lines that never ran.
 //
-// **What a line may do.** `rec` records its arguments wherever it stands, inside a substitution
-// as well as at the top, so a value is checked at the command it reaches. A line never hands a
-// value to something that evaluates text (`eval`, `sh -c`, arithmetic, `[[ … -eq … ]]`): that is
-// the reader's line doing what it says, which the scanner's header names as its limit. Nor does it
-// let a substitution's output be split unquoted, which is the reader's line too.
+// **The oracle.** One shell per shell kind and chunk of lines, `-i -c`, as the runner's `-ilc` but
+// with no login files: the scratch `HOME` holds none, so no file of the developer's changes the
+// grammar under test, and its working directory holds files a glob would match. `rec` is a function
+// that prints its argument count and arguments; a function's words are expanded exactly as a
+// program's, and it costs no process, so a few thousand lines take about a second per shell. A
+// `~/bin/rec` program with the same output stands in where the line names it. A chunk whose output
+// disagrees is run again a line at a time to name the line.
 //
-// Each shell runs with `-i`, as the runner's `-ilc` does, and with no startup file read: `-l`
-// changes only which files are read, and a file of the developer's could change the grammar under
-// test. It may spawn shells with `-c` because `never-submit.test.ts` reads only non-test files.
+// It may spawn shells with `-c` because `never-submit.test.ts` reads only non-test files.
 
-// Several thousand short shells, run side by side: a few seconds alone, and far longer queued
-// behind a full parallel run; a hang elsewhere still fails in the default 5s.
-vi.setConfig({ testTimeout: 300_000 });
+// A few dozen shells side by side: seconds alone, longer queued behind a full parallel run.
+vi.setConfig({ testTimeout: 120_000 });
 
-type Values = Record<CommandValueName, string>;
+const SHELLS = ["/bin/zsh", "/bin/bash", "/bin/sh", "/bin/dash", "/bin/ksh"].filter((shell) =>
+  existsSync(shell),
+);
+const FISH = spawnSync("/bin/sh", ["-c", "command -v fish"], { encoding: "utf8" }).stdout.trim();
 
-/** Text that has broken a command line somewhere, one hostile idea or a few per value, none
- * ending in a line feed (a substitution drops trailing ones in every shell, which is the shell's
- * rule and not a value reaching its command changed). Twelve, one per placeholder, so the
- * rotation below gives every placeholder every value. */
-const HOSTILE_VALUES: readonly string[] = [
-  "/*  two  words",
-  "; touch MARK & touch MARK | touch MARK",
-  "$(touch MARK) `touch MARK`",
-  "' \" '\"",
-  "line\nnext\n\nlast",
-  "-n",
-  "~ ~root {a,b} !! !$ !",
-  "< /dev/null > MARK",
-  "a[$(touch MARK)]",
-  "*",
-  "\\ \\n \\' \\\\ $HOME ${HOME} %s",
-  "",
-];
-
-/** Every value, each from `valueOf`: one literal, so the compiler holds every name. */
-function valuesBy(valueOf: (name: CommandValueName) => string): Values {
-  return {
-    worktree: valueOf("worktree"),
-    prompt_file: valueOf("prompt_file"),
-    prompt: valueOf("prompt"),
-    title: valueOf("title"),
-    label: valueOf("label"),
-    pr: valueOf("pr"),
-    base: valueOf("base"),
-    head: valueOf("head"),
-    since: valueOf("since"),
-    history: valueOf("history"),
-    author: valueOf("author"),
-    kind: valueOf("kind"),
-  };
+const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "reviewer-grammar-")));
+const HOME = join(scratch, "home");
+const WORK = join(scratch, "work");
+mkdirSync(join(HOME, "bin"), { recursive: true });
+mkdirSync(WORK);
+// What a glob, a brace or a tilde the grammar let through would turn into something else.
+for (const name of ["a", "b", "ab", "rec", "QQtitleQQ1"]) {
+  writeFileSync(join(WORK, name), "");
 }
 
-/** Round `round`: the placeholder at index `i` of `COMMAND_VALUES` holds value `i + round`. */
-function hostileRound(round: number): Values {
-  return valuesBy(
-    (name) => HOSTILE_VALUES[(COMMAND_VALUES.indexOf(name) + round) % HOSTILE_VALUES.length] ?? "",
-  );
-}
+const UNIT = "\u001F";
+const RECORD = "\u001E";
+const POSIX_REC = `rec() { printf '%s' "$#"; printf '\\037%s' "$@"; printf '\\036\\n'; }`;
+const FISH_REC = `function rec; printf '%s' (count $argv); printf '\\037%s' $argv; printf '\\036\\n'; end`;
+writeFileSync(
+  join(HOME, "bin", "rec"),
+  `#!/bin/sh\nprintf '%s' "$#"; printf '\\037%s' "$@"; printf '\\036\\n'\n`,
+);
+chmodSync(join(HOME, "bin", "rec"), 0o755);
+
+afterAll(() => {
+  rmSync(scratch, { recursive: true, force: true });
+});
 
 function tokenOf(name: CommandValueName): string {
   return `QQ${name}QQ`;
 }
 
-const TOKENS = valuesBy(tokenOf);
+const TOKENS: Record<CommandValueName, string> = {
+  worktree: tokenOf("worktree"),
+  prompt_file: tokenOf("prompt_file"),
+  prompt: tokenOf("prompt"),
+  title: tokenOf("title"),
+  label: tokenOf("label"),
+  pr: tokenOf("pr"),
+  base: tokenOf("base"),
+  head: tokenOf("head"),
+  since: tokenOf("since"),
+  history: tokenOf("history"),
+  author: tokenOf("author"),
+  kind: tokenOf("kind"),
+};
 
-/** The plain run's record with each token replaced by its value. */
-function expectedRecord(plain: string, values: Values): string {
-  return COMMAND_VALUES.reduce(
-    (record, name) => record.split(tokenOf(name)).join(values[name]),
-    plain,
-  );
+/** The line as shell text: each `{name}` of a value its token. */
+function asShellText(line: string): string {
+  return COMMAND_VALUES.reduce((text, name) => text.replaceAll(`{${name}}`, TOKENS[name]), line);
 }
 
 // --- the lines -----------------------------------------------------------------------------------
 
-/** Lines by construct: placeholders inside, around and after each. `rec` is the program. */
-const WRITTEN: readonly string[] = [
-  // plain, single and double quotes
-  "rec {title}",
-  "rec x{title}y {base}/z",
-  "rec '{title}'",
-  "rec 'a {title} b'",
-  "rec 'a'{title}'b'",
-  "rec ''{title}''",
-  "rec 'it''s {title}'",
-  'rec "{title}"',
-  'rec "a {title} b"',
-  'rec "a"{title}"b"',
-  'rec ""{title}""',
-  'rec "\\"{title}\\""',
-  'rec "a\\$b{title}"',
-  "rec \"a'{title}'b\"",
-  "rec 'a\"{title}\"b'",
-  "rec '{title}'\"{base}\"{title}",
-  "rec {title}{base}",
-  "rec \"{title}\"'{base}'",
-  // $'…' and $"…"
-  "rec $'{title}'",
-  "rec $'x{title}y'",
-  "rec $'a\\'{title}\\''",
-  "rec $'\\'{title}'",
-  "rec $'\\\\'{title}",
-  "rec $'\\x41{title}'",
-  "rec $'\\c{title}'",
-  "rec \"$'{title}'\"",
-  'rec "$\'"{title}',
-  'rec $"{title}"',
-  'rec $"x"{title}',
-  // backslashes
-  "rec \\{title}",
-  "rec \\\\{title}",
-  "rec \\\\\\{title}",
-  'rec "\\\\{title}"',
-  'rec "\\{title}"',
-  "rec '\\'{title}",
-  "rec \\'{title}\\'",
-  'rec \\"{title}\\"',
-  // backticks
-  'rec "`printf %s {title}`"',
-  "rec \"`printf '%s' {title}`\"",
-  'rec "`printf \'%s\' "{title}"`"',
-  'rec "`printf %s \\"{title}\\"`"',
-  "rec \"`printf '%s' '{title}'`\"",
-  'rec "`printf %s \\\\{title}`"',
-  "rec `rec {title}`",
-  "rec `rec '{title}' \"{base}\"`",
-  "rec `rec \\{title}`",
-  "rec `rec \\\\{title}`",
-  'rec "`printf \'%s\' "\\`"` {title}"',
-  "x=`printf '%s' {title}`; rec \"$x\"",
-  // $( ) nested
-  'rec "$(printf %s {title})"',
-  'rec "$(printf \'%s\' "{title}")"',
-  "rec \"$(printf '%s' '{title}')\"",
-  'rec "$(printf %s "$(printf %s {title})")"',
-  "rec \"$(printf '%s' \"$(printf '%s' '{title}')\")\"",
-  'rec "$( (printf %s {title}) )"',
-  "rec \"$(printf %s ')' {title})\"",
-  'rec "$(printf %s \\) {title})"',
-  'rec $( printf %s "(" >/dev/null ) {title}',
-  "rec $(rec {title})",
-  'rec "$(rec "{title}")" {base}',
-  'rec "$(printf %s "\\"{title}\\"")"',
-  // case, in and out of substitutions
-  'rec "$(case a in a) printf %s {title};; esac)"',
-  'rec "$(case a in (a) printf %s {title};; esac)"',
-  "rec \"$(case a in a) printf '<%s>' {title};; esac)\"",
-  'rec "$(case a in a) printf x;; esac)" {title}',
-  "rec $(case a in a) rec {title};; esac)",
-  'rec {title} "$(case a in a) printf x;; esac)"',
-  "case {title} in *) rec {base};; esac",
-  "case a in a) rec {title};; esac",
-  "case a in (a) rec {title};; esac",
-  'case "{title}" in x) rec no;; *) rec {base};; esac',
-  // here-strings and here-documents
-  'rec "$(cat <<< {title})"',
-  'rec "$(cat <<< "x{title}y")"',
-  "rec {title} <<< {base}",
-  "rec {title} <<EOF",
-  "rec {title} <<'EOF'",
-  "cat <<EOF {title}",
-  "rec <<EOF {title}",
-  "rec \\<<<{title}",
-  // ${…}
-  'rec "${UNSET:-{title}}"',
-  "rec ${UNSET:-{title}}",
-  "rec \"${UNSET:-'{title}'}\"",
-  'rec "${UNSET:-"{title}"}"',
-  'rec "${UNSET#{title}}"',
-  "rec ${HOME}{title}",
-  'rec "${HOME}" {title}',
-  'rec "a${HOME}{title}"',
-  'rec "${#HOME}" {title}',
-  'rec {title} "${UNSET:-x}"',
-  "rec ${title}",
-  // arithmetic
-  "rec $((1+1)) {title}",
-  "rec {title} $((1+1))",
-  'rec "$((1))"{title}',
-  "rec $(( {pr} ))",
-  "((1)) && rec {title}",
-  "rec $[1+1] {title}",
-  "rec {title} $[1+1]",
-  "[ 1 -eq 1 ] && rec {title}",
-  // comments
-  "rec {title} # {base} 'x",
-  "rec a#{title}",
-  'rec "#{title}" #{title}',
-  'rec "$(printf %s {title} # )"',
-  'rec "$(printf %s x # )" {title}',
-  "rec `printf %s x #` {title}",
-  // assignments, subshells, braces, pipelines, lists
-  'X={title}; rec "$X"',
-  'X="a{title}b" Y=\'{base}\'; rec "$X$Y"',
-  'export X={title}; rec "$X"',
-  "X={title} rec {base}",
-  "(rec {title})",
-  '( rec "{title}" ) | cat',
-  "{ rec {title}; }",
-  "rec {a,{title}} {title},x",
-  "rec {title} | cat",
-  "printf %s {title} | rec {base}",
-  "rec {title} && rec {base} || rec x",
-  "f() { rec {title}; }; f",
-  'for v in {title} {base}; do rec "$v"; done',
-  "[ {title} = x ] || rec {base}",
-  "! rec {title}",
-  // tilde, history, equals, process substitution
-  "rec ~{title} ~/{title} x=~{title}",
-  'rec !{title} "!{title}"',
-  "rec ={title}",
-  'rec "$(cat <(printf %s {title}))"',
-  // a placeholder after a $, and zsh's parameter flags
-  "rec $'{title}'",
-  'rec $"{title}"',
-  "rec $={title} $^{title} $#{title} $+{title} $~{title}",
-  // a word an expansion reads whole
-  "rec ~/{title} ~/a/{title}",
-  "rec ~{title}",
-  'rec ~"{title}"',
-  'X=~{title}; rec "$X"',
-  "rec x~{title} a:~{title}",
-  "rec =a{title} x={title} --opt={title}",
-  "rec {title}a,b} {title},b}",
-  "rec {x}{title} {a,b}{title}",
+const PRINTABLE = Array.from({ length: 0x7f - 0x21 }, (_, index) =>
+  String.fromCodePoint(0x21 + index),
+);
+const CHARACTERS = [...PRINTABLE, " ", "\t", "\r", "é", "漢", "🦊", " "];
+
+/** Where a character goes in a line, `C` its place. */
+const POSITIONS = [
+  "rec Ca",
+  "rec aCb",
+  "rec abC",
+  "rec C",
+  "rec x C",
+  "rec CC",
+  "rec 'C'",
+  "rec 'aCb'",
+  'rec "C"',
+  'rec "aCb"',
+  "rec C{title}",
+  "rec {title}C",
+  "rec a{title}Cb",
+  'rec "C{title}"',
+  'rec "{title}C"',
+  "rec 'C{title}'",
+  "rec '{title}C'",
+  "rec --flag=C{title}",
+  "rec ''C",
+  'rec ""C',
+  "rec C''",
+  "C rec x",
 ];
 
-/** Lines that must be accepted and run, in the families named, so the property is not met by a
- * scanner that refuses everything or by lines that never ran. */
-const MUST_RUN: readonly (readonly [line: string, families: readonly string[]])[] = [
-  ["rec {title}", ["zsh", "bash", "posix", "fish"]],
-  ["rec \"PR: {title}\" '{base}'", ["zsh", "bash", "posix", "fish"]],
-  ['rec "$(printf %s {title})"', ["zsh", "bash", "posix", "fish"]],
-  ['rec "`printf %s {title}`"', ["zsh", "bash", "posix"]],
-  ['X={title}; rec "$X"', ["zsh", "bash", "posix"]],
-  ["case {title} in *) rec {base};; esac", ["zsh", "bash", "posix"]],
-  ['rec {title} "${HOME}"', ["zsh", "bash", "posix"]],
-  ["rec $'{title}'", ["zsh", "bash"]],
-  ['rec "$(cat <<< {title})"', ["zsh", "bash"]],
-];
+const SYSTEMATIC = CHARACTERS.flatMap((character) =>
+  POSITIONS.map((position) => position.replaceAll("C", character)),
+);
 
-/** Lines that must be refused, in every family. */
-const MUST_REFUSE: readonly string[] = [
-  'rec "$(case a in a) printf %s {title};; esac)"',
-  'rec "${UNSET:-{title}}"',
-  "rec $(( {pr} ))",
-  'rec "$(printf %s x # )" {title}',
-  "rec <<EOF {title}",
-];
+const PROGRAMS = ["rec", '"rec"', "'rec'", 'r"e"c', "''rec", "rec''", "~/bin/rec"];
 
-/** The Park–Miller generator: every product stays an exact integer in a double. */
-const MODULUS = 2_147_483_647;
-const MULTIPLIER = 48_271;
-
-type Random = () => number;
-
-function generator(seed: number): Random {
-  let state = seed % MODULUS;
+/** A seeded generator, so a failure names a line that comes back on the next run. */
+function generator(seed: number): () => number {
+  let state = seed;
   return () => {
-    state = (state * MULTIPLIER) % MODULUS;
-    return (state - 1) / (MODULUS - 1);
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return state / 2_147_483_648;
   };
 }
 
-function pick<T>(random: Random, from: readonly T[]): T {
-  const item = from[Math.floor(random() * from.length)];
-  if (item === undefined) {
-    throw new Error("pick from an empty list");
-  }
-  return item;
-}
+const SAFE = "abcXYZ019-_.,:/%+@=";
+const PIECES: ReadonlyArray<(pick: <T>(items: readonly T[]) => T) => string> = [
+  (pick) =>
+    Array.from({ length: 1 + Math.floor(pick([0, 1, 2, 3])) }, () => pick([...SAFE])).join(""),
+  (pick) => pick(CHARACTERS),
+  (pick) => `{${pick(COMMAND_VALUES)}}`,
+  (pick) => `'${pick(["", "a b", pick(CHARACTERS), `{${pick(COMMAND_VALUES)}}`, "x\ty"])}'`,
+  (pick) => `"${pick(["", "a b", pick(CHARACTERS), `{${pick(COMMAND_VALUES)}}`, "x'y"])}"`,
+  (pick) =>
+    pick(["~", "~/x", "a~b", "=x", "x=y", "--flag={title}", "''", '""', "{a,b}", "{titel}"]),
+];
 
-/** Text that means nothing to a shell in any context, around a placeholder or alone. */
-const PLAIN = ["", "a", "x/", ".z", "-", "1"];
-
-function leaf(random: Random): string {
-  return `${pick(random, PLAIN)}{${pick(random, COMMAND_VALUES)}}${pick(random, PLAIN)}`;
-}
-
-/** One word of a generated line: placeholders in every quoting context and around every
- * construct the scanner reads or refuses, nested up to `depth`. */
-function generatedWord(random: Random, depth: number): string {
-  const parts = Array.from({ length: 1 + Math.floor(random() * 3) }, () => {
-    const inner = (): string => (depth <= 0 ? leaf(random) : generatedWord(random, depth - 1));
-    const forms: readonly (() => string)[] = [
-      () => leaf(random),
-      () => `'${leaf(random)}'`,
-      () => `'a"$\\${leaf(random)}'`,
-      () => `"${leaf(random)}"`,
-      () => `"a'${leaf(random)}"`,
-      () => `$'${leaf(random)}'`,
-      () => `$'\\'${leaf(random)}'`,
-      () => `\\{${pick(random, COMMAND_VALUES)}}`,
-      () => `\\\\${leaf(random)}`,
-      () => `"$(printf %s ${inner()})"`,
-      () => `"$(printf '%s' "${leaf(random)}")"`,
-      () => `"\`printf %s ${leaf(random)}\`"`,
-      () => `"\`printf '%s' "${leaf(random)}"\`"`,
-      () => `"$(case a in a) printf %s ${inner()};; esac)"`,
-      () => `"\${UNSET:-${inner()}}"`,
-      () => `\${HOME}${leaf(random)}`,
-      () => `"$((1))"${leaf(random)}`,
-      () => `"$(cat <<< ${inner()})"`,
-      () => `"$(printf %s ${leaf(random)} # )"`,
-      () => `$(rec ${inner()})`,
-      () => `{a,${leaf(random)}}`,
-      () => `~${leaf(random)}`,
-    ];
-    return pick(random, forms)();
+function randomLines(count: number): string[] {
+  const random = generator(20_261_210);
+  const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  return Array.from({ length: count }, () => {
+    const words = Array.from({ length: 1 + Math.floor(random() * 4) }, () =>
+      Array.from({ length: 1 + Math.floor(random() * 3) }, () => pick(PIECES)(pick)).join(""),
+    );
+    const blank = pick([" ", " ", "  ", "\t"]);
+    return [pick(PROGRAMS), ...words].join(blank);
   });
-  return parts.join("");
 }
 
-function generatedStatement(random: Random): string {
-  const word = (): string => generatedWord(random, 2);
-  const forms: readonly (() => string)[] = [
-    () => `rec ${word()} ${word()}`,
-    () => `rec ${word()}`,
-    () => `X=${word()}; rec "$X"`,
-    () => `(rec ${word()})`,
-    () => `{ rec ${word()}; }`,
-    () => `case ${word()} in *) rec ${word()};; esac`,
-    () => `rec ${word()} # ${word()}`,
-    () => `rec ${word()} <<< ${word()}`,
-    () => `((1)) && rec ${word()}`,
-    () => `for v in ${word()} ${word()}; do rec "$v"; done`,
-    // A placeholder on one side of a pipeline only: two sides that record would write the record
-    // at once, in either order.
-    () => `rec ${word()} | cat`,
-    () => `: | rec ${word()}`,
-  ];
-  return pick(random, forms)();
+type Case = { line: string; shellText: string; expected: readonly string[] };
+
+/** The accepted lines whose program is `rec`, each with the arguments the app computes. */
+function acceptedCases(lines: readonly string[]): Case[] {
+  return lines.flatMap((line) => {
+    const reading = readCommand(line);
+    if (reading.kind !== "accepted") {
+      return [];
+    }
+    const [program, ...rest] = argvOf(reading.line, TOKENS, HOME);
+    const runs = program === "rec" || program === join(HOME, "bin", "rec");
+    return runs ? [{ line, shellText: asShellText(line), expected: rest }] : [];
+  });
 }
 
-function generatedLine(random: Random): string {
-  const first = generatedStatement(random);
-  return random() < 0.3 ? `${first}; ${generatedStatement(random)}` : first;
-}
+// --- running them --------------------------------------------------------------------------------
 
-const GENERATED_COUNT = 300;
-const GENERATED: readonly string[] = (() => {
-  const random = generator(0x5eed_1e55);
-  return Array.from({ length: GENERATED_COUNT }, () => generatedLine(random));
-})();
-
-// --- the shells ----------------------------------------------------------------------------------
-
-type RealShell = {
-  path: string;
-  flags: readonly string[];
-  /** Defines `rec`, which appends each argument and a NUL to `$RVW_TEST_RECORD`, then `\1` and a
-   * NUL to end the call. */
-  recorder: string;
-};
-
-const POSIX_RECORDER =
-  'rec() { for arg in "$@"; do printf \'%s\\0\' "$arg"; done >> "$RVW_TEST_RECORD"; printf \'\\1\\0\' >> "$RVW_TEST_RECORD"; }';
-
-/** fish, only when one is already installed: nothing here installs a shell. */
-function installedFish(): string | null {
-  const candidates = ["/opt/homebrew/bin/fish", "/usr/local/bin/fish", "/usr/bin/fish"];
-  return candidates.find((path) => existsSync(path)) ?? null;
-}
-
-const FISH = installedFish();
-
-const SHELLS: readonly (RealShell & { found: boolean })[] = [
-  { path: "/bin/zsh", flags: ["-f", "-i"], recorder: POSIX_RECORDER },
-  { path: "/bin/bash", flags: ["--norc", "--noprofile", "-i"], recorder: POSIX_RECORDER },
-  { path: "/bin/sh", flags: ["-i"], recorder: POSIX_RECORDER },
-  { path: "/bin/dash", flags: ["-i"], recorder: POSIX_RECORDER },
-  { path: "/bin/ksh", flags: ["-i"], recorder: POSIX_RECORDER },
-  {
-    // Written without a fish to run it on: this machine has none, and none is installed for it.
-    path: FISH ?? "fish",
-    flags: ["--no-config", "-i"],
-    recorder:
-      "function rec; string join0 -- $argv >> $RVW_TEST_RECORD; printf '\\1\\0' >> $RVW_TEST_RECORD; end",
-  },
-].map((shell) => ({ ...shell, found: existsSync(shell.path) }));
-
-const scratch = mkdtempSync(join(tmpdir(), "rvw-agent-command-shells-"));
-afterAll(() => {
-  rmSync(scratch, { recursive: true, force: true });
-});
-
-type Outcome = { status: number | null; record: string; marked: boolean };
-
-/** Runs `script` under `shell` with `values`, in a directory of its own. */
-function runOnce(shell: RealShell, script: string, values: Values, slot: string): Promise<Outcome> {
-  rmSync(slot, { recursive: true, force: true });
-  mkdirSync(slot, { recursive: true });
-  const record = join(slot, "record");
-  writeFileSync(record, "");
-  const env: Record<string, string> = {
-    HOME: slot,
-    PATH: "/usr/bin:/bin",
-    LC_CTYPE: process.platform === "darwin" ? "UTF-8" : "C.UTF-8",
-    RVW_TEST_RECORD: record,
-    ...Object.fromEntries(COMMAND_VALUES.map((name) => [variableOf(name), values[name]])),
-  };
-  return new Promise((resolve) => {
-    const child = spawn(shell.path, [...shell.flags, "-c", `${shell.recorder}\n${script}`], {
-      cwd: slot,
-      env,
-      stdio: ["ignore", "ignore", "ignore"],
-      timeout: 20_000,
+/** One shell on a script: its standard output, whatever its exit. */
+function runShell(shell: string, script: string): Promise<string> {
+  const fish = shell === FISH;
+  return new Promise((resolve, reject) => {
+    const child = spawn(shell, fish ? ["-i", "-c", script] : ["-i", "-c", script], {
+      cwd: WORK,
+      env: { HOME, PATH: `${join(HOME, "bin")}:/usr/bin:/bin`, LC_CTYPE: "UTF-8" },
+      stdio: ["ignore", "pipe", "ignore"],
     });
-    child.once("close", (status) => {
-      resolve({
-        status,
-        record: readFileSync(record, "utf8"),
-        marked: existsSync(join(slot, "MARK")),
-      });
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.once("error", reject);
+    child.once("close", () => resolve(Buffer.concat(chunks).toString("utf8")));
+  });
+}
+
+/** The records a script printed: each the arguments `rec` was handed. */
+function recordsOf(output: string): string[][] {
+  return output
+    .split(`${RECORD}\n`)
+    .slice(0, -1)
+    .map((record) => {
+      const [count, ...fields] = record.split(UNIT);
+      return Number(count) === 0 ? [] : fields;
     });
-  });
 }
 
-type Finding = { line: string; script: string; round: number; problem: string };
-type LineResult = { line: string; refused: boolean; ran: boolean; findings: Finding[] };
-
-/** How a hostile run differs from what the plain run predicts, or null when it does not. */
-function differenceOf(plain: Outcome, hostile: Outcome, expected: string): string | null {
-  if (hostile.marked) {
-    return "a value ran (MARK was made)";
-  }
-  if (hostile.record !== expected) {
-    return `recorded ${JSON.stringify(hostile.record)}, expected ${JSON.stringify(expected)}`;
-  }
-  if (hostile.status !== plain.status) {
-    return `exit ${hostile.status}, the plain run's ${plain.status}`;
-  }
-  return null;
+function scriptOf(shell: string, cases: readonly Case[]): string {
+  const preamble = shell === FISH ? FISH_REC : POSIX_REC;
+  return [preamble, ...cases.map((each) => each.shellText)].join("\n");
 }
 
-/** Every run of one line: the plain one, then each hostile round against it. */
-async function checkLine(shell: RealShell, line: string, slot: string): Promise<LineResult> {
-  const reading = readCommand(line, shellFamily(shell.path));
-  if (reading.problems.some(refusesSave)) {
-    return { line, refused: true, ran: false, findings: [] };
-  }
-  const plain = await runOnce(shell, reading.script, TOKENS, slot);
-  const findings: Finding[] = [];
-  for (let round = 0; round < HOSTILE_VALUES.length; round += 1) {
-    const values = hostileRound(round);
-    const hostile = await runOnce(shell, reading.script, values, slot);
-    const expected = expectedRecord(plain.record, values);
-    const problem = differenceOf(plain, hostile, expected);
-    if (problem !== null) {
-      findings.push({ line, script: reading.script, round, problem });
-    }
-  }
-  return { line, refused: false, ran: plain.record !== "", findings };
-}
+type Disagreement = { shell: string; line: string; expected: readonly string[]; got: unknown };
 
-/** Runs `work` over `items` with at most `limit` at once, in order of the results. */
-async function eachLimited<T, R>(
-  items: readonly T[],
-  limit: number,
-  work: (item: T, slot: number) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = Array.from({ length: items.length });
-  let next = 0;
-  const lane = async (slot: number): Promise<void> => {
-    while (next < items.length) {
-      const index = next;
-      next += 1;
-      const item = items[index];
-      if (item !== undefined) {
-        results[index] = await work(item, slot);
+/** Runs `cases` under `shell` in chunks, and names each line whose record differs. */
+async function disagreements(shell: string, cases: readonly Case[]): Promise<Disagreement[]> {
+  const size = 400;
+  const chunks = Array.from({ length: Math.ceil(cases.length / size) }, (_, index) =>
+    cases.slice(index * size, (index + 1) * size),
+  );
+  const found = await Promise.all(
+    chunks.map(async (chunk) => {
+      const records = recordsOf(await runShell(shell, scriptOf(shell, chunk)));
+      const agrees =
+        records.length === chunk.length &&
+        chunk.every(
+          (each, index) => JSON.stringify(records[index]) === JSON.stringify(each.expected),
+        );
+      if (agrees) {
+        return [];
       }
-    }
-  };
-  await Promise.all(Array.from({ length: limit }, (_, slot) => lane(slot)));
-  return results;
-}
-
-const LANES = Math.max(2, availableParallelism());
-
-describe("readCommand under the real shells, as a property", () => {
-  it("refuses the lines whose placeholders sit where it cannot follow the shell", () => {
-    for (const family of ["zsh", "bash", "posix", "fish"] as const) {
-      for (const line of MUST_REFUSE) {
-        expect(readCommand(line, family).problems.some(refusesSave), `${family}: ${line}`).toBe(
-          true,
-        );
-      }
-    }
-  });
-
-  for (const shell of SHELLS) {
-    describe.skipIf(!shell.found)(shell.path, () => {
-      it(`hands each value over as itself, for ${WRITTEN.length} written and ${GENERATED_COUNT} generated lines × ${HOSTILE_VALUES.length} hostile rounds`, async () => {
-        const family = shellFamily(shell.path);
-        const lines = [...new Set([...WRITTEN, ...GENERATED, ...MUST_RUN.map(([line]) => line)])];
-        const results = await eachLimited(lines, LANES, (line, slot) =>
-          checkLine(shell, line, join(scratch, `${shell.path.replaceAll("/", "_")}-${slot}`)),
-        );
-        const findings = results.flatMap((result) => result.findings);
-        const ran = results.filter((result) => result.ran).length;
-        const refused = results.filter((result) => result.refused).length;
-        const generatedRan = results.filter(
-          (result) => result.ran && GENERATED.includes(result.line),
-        ).length;
-        const silent = results.filter((result) => !result.refused && !result.ran).length;
-        // The size of what was held, for whoever reads the run: deterministic for one set of
-        // shells, and different on another machine's.
-        console.log(
-          `${shell.path}: ${lines.length} lines, ${refused} refused, ${ran} ran (${generatedRan} of them generated), ${silent} accepted that the shell did not run; ${findings.length} findings`,
-        );
-        for (const [line, families] of MUST_RUN) {
-          if (families.includes(family)) {
-            const result = results.find((each) => each.line === line);
-            expect(result?.ran, `${shell.path} must run: ${line}`).toBe(true);
-          }
+      const named: Disagreement[] = [];
+      for (const each of chunk) {
+        const got = recordsOf(await runShell(shell, scriptOf(shell, [each])));
+        if (JSON.stringify(got) !== JSON.stringify([each.expected])) {
+          named.push({ shell, line: each.line, expected: each.expected, got });
         }
-        expect(findings).toEqual([]);
-      });
-    });
-  }
+      }
+      return named;
+    }),
+  );
+  return found.flat();
+}
+
+const CASES = acceptedCases([...SYSTEMATIC, ...randomLines(2500)]);
+
+describe("readCommand against the real shells", () => {
+  it("accepts enough lines, in every position class, for the property to say something", () => {
+    // Measured at the time of writing: about 1,300 of 5,100 lines.
+    expect(CASES.length).toBeGreaterThan(900);
+    for (const position of POSITIONS.filter((each) => each.startsWith("rec"))) {
+      const accepted = CHARACTERS.filter((character) =>
+        CASES.some((each) => each.line === position.replaceAll("C", character)),
+      );
+      expect({ position, accepted: accepted.length > 0 }).toEqual({ position, accepted: true });
+    }
+  });
+
+  it.each(SHELLS)("%s reads every accepted line as the app does", async (shell) => {
+    expect(await disagreements(shell, CASES)).toEqual([]);
+  });
+
+  it.skipIf(FISH === "")("fish reads every accepted line as the app does", async () => {
+    expect(await disagreements(FISH, CASES)).toEqual([]);
+  });
 });

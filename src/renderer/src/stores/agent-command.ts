@@ -174,7 +174,8 @@ export function createAgentCommandStore(): AgentCommandStore {
       runs: NO_RUNS,
 
       setDraft: (text) => {
-        const saved = get().status?.command ?? "";
+        const status = get().status;
+        const saved = status?.command ?? status?.refused?.text ?? "";
         const draft = text === null || text === saved ? null : text;
         if (draft !== get().draft) {
           set({ draft, refusal: null });

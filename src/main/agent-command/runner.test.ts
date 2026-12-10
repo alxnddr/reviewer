@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -15,11 +16,12 @@ import type { CommandRun, CommandRunRequest } from "../../shared/agent-command-i
 import type { PullRequest } from "../../shared/pull-request";
 import { historyLocation } from "../pull-request/history";
 import { worktreeLocation } from "../pull-request/worktrees";
-import { createCommandRig, FAILS_STDERR, LINGER_MS, type CommandRig } from "./fixture";
+import { createCommandRig, FAILS_STDERR, LINGER_MS, RIG_ALIAS, type CommandRig } from "./fixture";
 import { createCommandRunner, tailOf, type CommandRunner } from "./runner";
 
 // The reader's command, run for real: the runner, `shell.ts`'s one spawn and the reader's login
-// shell, zsh and bash, against `fixture.ts`'s scratch machine. Nothing here reads the developer's
+// shell, zsh and bash, against `fixture.ts`'s scratch machine; and, for the claim the argument
+// list exists for, every POSIX shell here and zsh under options a reader might set. Nothing here reads the developer's
 // startup files: the command's environment is built (`shell.ts`), so neither `ZDOTDIR` nor `HOME`
 // reaches the shell from this process, and the shell is handed the rig's `HOME`, whose every
 // startup file sets `RIG_STARTUP` (asserted below). fish is not run: none is installed here.
@@ -329,10 +331,13 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     });
   });
 
-  it("refuses a run with no worktree, no command, a shell it cannot quote for, or no prompt file", async () => {
+  it("refuses a run with no worktree, no command, a shell it has no script for, or no prompt file", async () => {
     expect(await runner.run(request(PR))).toEqual({ ok: false, code: "noWorktree" });
     worktreeFor(PR);
     command = null;
+    expect(await runner.run(request(PR))).toEqual({ ok: false, code: "noCommand" });
+    // A line this build refuses runs nothing, even handed to the runner.
+    command = "review-recorder {worktree} && touch MARK";
     expect(await runner.run(request(PR))).toEqual({ ok: false, code: "noCommand" });
     command = "review-recorder {worktree}";
     expect(await makeRunner({ shell: "/bin/tcsh" }).run(request(PR))).toEqual({
@@ -401,9 +406,14 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       expect(await runner.check()).toEqual({ kind: "found", program: "~/bin/rvw-tilde" });
     });
 
-    it("asks nothing for a line that names no program, or no line", async () => {
-      command = "{worktree}/review.sh {prompt_file}";
-      expect(await runner.check()).toEqual({ kind: "noProgram" });
+    it("tells an alias from a program: a terminal finds it, a run would not", async () => {
+      command = `${RIG_ALIAS} {worktree}`;
+      expect(await runner.check()).toEqual({ kind: "alias", program: RIG_ALIAS });
+    });
+
+    it("asks nothing for a line this build refuses, or no line", async () => {
+      command = "cd {worktree} && review-recorder {prompt_file}";
+      expect(await runner.check()).toEqual({ kind: "notChecked" });
       command = null;
       expect(await runner.check()).toEqual({ kind: "notChecked" });
     });
@@ -420,5 +430,99 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       started.push(pid);
       await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000, interval: 50 });
     });
+  });
+});
+
+// --- every value one argument, exactly its bytes, in every shell ---------------------------------
+
+/** Text that has broken a command line somewhere, one idea or a few per value. */
+const HOSTILE = [
+  "/*  two  words",
+  "$(touch MARK)",
+  "`touch MARK`",
+  "~root",
+  "=ls",
+  "{a,b}",
+  "a[$(touch MARK)]",
+  "-n",
+  "'single' \"double\"",
+  "line\nnext",
+  "",
+  "; touch MARK & touch MARK | touch MARK > MARK",
+] as const;
+
+/** Options a reader's `.zshrc` may set that change how zsh reads a word it parses. */
+const HOSTILE_ZSHRC =
+  "setopt sh_word_split glob_subst magic_equal_subst ksh_glob brace_ccl rc_expand_param extended_glob rc_quotes";
+
+const EVERY_SHELL = [
+  ...["/bin/zsh", "/bin/bash", "/bin/sh", "/bin/dash", "/bin/ksh"]
+    .filter((shell) => existsSync(shell))
+    .map((shell) => ({ shell, zshrc: "" })),
+  { shell: "/bin/zsh", zshrc: HOSTILE_ZSHRC },
+];
+
+describe.each(EVERY_SHELL)("hostile values under $shell $zshrc", ({ shell, zshrc }) => {
+  it("hand each value to the program as one argument, exactly its bytes, and run none of it", async () => {
+    const rig = createCommandRig({ zshrc });
+    const started: number[] = [];
+    try {
+      const worktrees = join(rig.scratch, "userData", "worktrees");
+      const worktree = worktreeLocation(worktrees, PR);
+      mkdirSync(worktree, { recursive: true });
+      // A glob in a value would match these, were it read as one.
+      for (const name of ["a", "b", "ls"]) {
+        writeFileSync(join(worktree, name), "");
+      }
+      let command = "";
+      const runner = createCommandRunner({
+        account: rig.account(shell),
+        worktreesDir: worktrees,
+        historyDir: join(rig.scratch, "userData", "history"),
+        runsDir: join(rig.scratch, "userData", "runs"),
+        command: () => command,
+        now: () => AT,
+        changed: () => {},
+      });
+      // Three values a run, in the title, the author and the prompt, in every spot a word has.
+      command = `review-recorder {title} x{title}y "{author}" '{prompt}' --a={title} {since}`;
+      for (let at = 0; at < HOSTILE.length; at += 3) {
+        const [title = "", author = "", prompt = ""] = HOSTILE.slice(at, at + 3);
+        const before = rig.recordings().length;
+        await runner.run({
+          ...request(PR),
+          title,
+          author: author === "" ? null : author,
+          prompt: prompt === "" ? "-" : prompt,
+        });
+        await vi.waitFor(() => expect(rig.recordings()).toHaveLength(before + 1), {
+          timeout: 30_000,
+          interval: 50,
+        });
+        await vi.waitFor(() => expect(runner.runs()[0]?.state.kind).toBe("exited"), {
+          timeout: 30_000,
+          interval: 50,
+        });
+        const recording = rig.recordings()[before];
+        started.push(recording?.pid ?? 0);
+        expect(recording?.argv).toEqual([
+          title,
+          `x${title}y`,
+          author,
+          prompt === "" ? "-" : prompt,
+          `--a=${title}`,
+          "",
+        ]);
+        expect(recording?.cwd).toBe(worktree);
+      }
+      expect(filesUnder(rig.scratch).filter((name) => name.includes("MARK"))).toEqual([]);
+    } finally {
+      for (const pid of started) {
+        if (pid > 0 && alive(pid)) {
+          process.kill(pid, "SIGKILL");
+        }
+      }
+      rig.dispose();
+    }
   });
 });

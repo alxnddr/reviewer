@@ -4,7 +4,6 @@ import {
   AGENT_COMMAND_MAX,
   COMMAND_VALUES,
   variableOf,
-  type CommandProblem,
   type CommandReading,
   type CommandValueName,
 } from "../../../../shared/agent-command";
@@ -21,15 +20,17 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import {
   dataFolderOf,
+  previewArgument,
   previewHeading,
-  previewPieces,
   previewSource,
   previewValues,
   shownValue,
+  type PreviewPiece,
   type PreviewValues,
 } from "@/lib/agent-command-preview";
 import {
   commandRowState,
+  EXAMPLES,
   insertPlaceholder,
   type CommandRowState,
   type EditingNotice,
@@ -37,9 +38,12 @@ import {
 import {
   checkLine,
   type CheckLine,
+  lineRefusalSentence,
+  noteSentence,
   offSentence,
-  problemSentence,
   proposeRefusalSentence,
+  refusalSentence,
+  STORED_REFUSED_SENTENCE,
   valueMeaning,
 } from "@/lib/agent-command-words";
 import { cn } from "@/lib/utils";
@@ -62,11 +66,15 @@ import { useSettingsStore } from "@/stores/settings";
 // line that wraps: ⏎ never types a newline, and a pasted one stays visible with the "one line
 // only" problem under it, so the reader can see what to fix.
 //
-// **The preview is the reassurance before the dialog.** The draft is drawn with each placeholder
-// as a boxed value from the reader's own queue (its first pull request), else from an invented one
-// (`lib/agent-command-preview.ts`): a reader who writes `{worktree}` sees the folder, and that it
-// is one argument, before anything runs. A box shows what fits; its tooltip the whole value. What
-// your shell gets is the literal script, for a reader who wants to check the quoting.
+// **The preview is the whole truth, and the reassurance before the dialog.** It draws the argument
+// list exactly as main will hand it over (`shared/agent-command.ts`'s `argvOf`): the program, then
+// one box per argument, and inside a box each value boxed again, filled from the reader's own
+// queue (its first pull request), else from an invented one (`lib/agent-command-preview.ts`). A
+// reader who writes `"Read {prompt_file} and do what it says."` sees one box holding the sentence
+// and the file, so a value sitting inside a string another program will read is in plain sight. A
+// value's box shows what fits; its tooltip the whole value. There is no "what your shell gets"
+// fold any more: no shell reads the line, so the boxes are all there is to check. A line the
+// reading refuses draws no preview, only what it refuses and what to type instead.
 //
 // **No test run.** A real run opens a real workspace and starts a real agent session, which is
 // exactly what pressing Review does, with the same line under it saying how it went. So the row's
@@ -74,22 +82,6 @@ import { useSettingsStore } from "@/stores/settings";
 // and each time Settings opens, and Review is the test.
 
 type AgentCommandRowProps = { label: string; description: string };
-
-/** An example line the menu fills the draft with, never the saved line. */
-type Example = { name: string; line: string; note: string };
-
-const EXAMPLES: readonly Example[] = [
-  {
-    name: "Your own script",
-    line: "my-review {worktree} {prompt_file} {title}",
-    note: "Replace my-review with your script. It gets the folder, a file with the prompt, and the title.",
-  },
-  {
-    name: "Claude Code, in the background",
-    line: 'claude --bg --name {label} "Read {prompt_file} and do what it says."',
-    note: "Starts a background session in the worktree. See it with claude agents.",
-  },
-];
 
 /** The five values a chip adds; the rest are in All values. */
 const CHIPS: readonly CommandValueName[] = ["worktree", "prompt_file", "prompt", "title", "label"];
@@ -134,7 +126,11 @@ export function AgentCommandRow({ label, description }: AgentCommandRowProps): R
 
   const state = commandRowState({ status, draft, busy, refusal, draftFromBefore });
   const text = fieldText(state);
-  const editable = state.kind === "off" || state.kind === "editing" || state.kind === "saved";
+  const editable =
+    state.kind === "off" ||
+    state.kind === "editing" ||
+    state.kind === "saved" ||
+    state.kind === "refused";
   const canSave = state.kind === "editing" && state.canSave;
 
   const save = (): void => {
@@ -160,7 +156,9 @@ export function AgentCommandRow({ label, description }: AgentCommandRowProps): R
       <div>
         <div className="flex items-baseline gap-2">
           <span className="text-base font-medium text-foreground">{label}</span>
-          {state.kind === "saved" || (state.kind === "editing" && state.saved) ? (
+          {state.kind === "saved" ||
+          state.kind === "refused" ||
+          (state.kind === "editing" && state.saved) ? (
             <Button
               variant="ghost"
               size="sm"
@@ -208,7 +206,7 @@ export function AgentCommandRow({ label, description }: AgentCommandRowProps): R
       {/* What the login shell said of the saved line, or why this run runs none, sits under the
           line it is about: at 800×500 the preview pushed it below the sheet's fold, and "your
           shell couldn't find it" is the one sentence the reader opened Settings for. */}
-      {(state.kind === "saved" || state.kind === "unavailable") && (
+      {(state.kind === "saved" || state.kind === "unavailable" || state.kind === "refused") && (
         <SavedLine state={state} onCheck={check} />
       )}
       {editable && (
@@ -237,8 +235,10 @@ export function AgentCommandRow({ label, description }: AgentCommandRowProps): R
       )}
       {valuesOpen && editable && <ValuesTable values={values} />}
       {(state.kind === "editing" || state.kind === "confirming" || state.kind === "saved") &&
-        text.trim() !== "" && <Preview heading={preview} reading={state.reading} values={values} />}
-      {state.kind === "editing" && <Problems refusals={state.refusals} notes={state.notes} />}
+        state.reading.kind === "accepted" && (
+          <Preview heading={preview} reading={state.reading} values={values} />
+        )}
+      {state.kind === "editing" && <Problems reading={state.reading} />}
       <RowFoot state={state} onSave={save} onDiscard={() => setDraft(null)} />
     </div>
   );
@@ -253,6 +253,7 @@ function fieldText(state: CommandRowState): string {
     case "editing":
     case "confirming":
     case "saved":
+    case "refused":
       return state.text;
     case "unavailable":
       return state.text ?? "";
@@ -351,103 +352,93 @@ function ValuesTable({ values }: { values: PreviewValues }): ReactElement {
   );
 }
 
-/** The draft with each value boxed, the sentence that says what a box means, and the literal
- * script behind a fold. */
+/** The argument list as main will hand it over: the program, then one box per argument, each
+ * value boxed again inside its argument; and what a box means. */
 function Preview({
   heading,
   reading,
   values,
 }: {
   heading: string;
-  reading: CommandReading;
+  reading: Extract<CommandReading, { kind: "accepted" }>;
   values: PreviewValues;
 }): ReactElement {
-  const [scriptOpen, setScriptOpen] = useState(false);
-  const used = COMMAND_VALUES.filter((name) => reading.uses.has(name));
   return (
     <div className="flex flex-col gap-1.5 rounded-md bg-foreground/[0.04] px-3 py-2">
       <p className="text-xs text-text-muted">{heading}</p>
-      <p className="font-mono text-[13px] leading-6 break-words text-foreground [font-variant-ligatures:none]">
-        {previewPieces(reading.segments, values).map((piece, index) =>
-          piece.kind === "text" ? (
-            // The pieces are the draft's, left to right, redrawn whole on each keystroke: a
-            // piece's place is all that names it.
-            <span key={index} className="whitespace-pre-wrap">
-              {piece.text}
-            </span>
-          ) : (
-            <TooltipHint key={index} content={piece.value.whole} side="top" align="start">
-              <span
-                className={cn(
-                  // One box never breaks across lines: a box split in two reads as two
-                  // arguments, the one thing the preview is there to rule out.
-                  "inline-block rounded border border-border bg-background px-1 leading-5 whitespace-nowrap",
-                  piece.value.empty && "font-sans text-xs text-text-faint italic",
-                )}
-              >
-                {piece.value.shown}
-              </span>
-            </TooltipHint>
-          ),
-        )}
+      <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 font-mono text-[13px] leading-6 text-foreground [font-variant-ligatures:none]">
+        <span className="font-semibold break-all">{reading.program}</span>
+        {reading.line.arguments.map((word, index) => (
+          // The arguments are the draft's, left to right, redrawn whole on each keystroke: an
+          // argument's place is all that names it.
+          <ArgumentBox key={index} pieces={previewArgument(word, values)} />
+        ))}
       </p>
-      {used.length > 0 && (
-        <p className="text-xs leading-snug text-text-muted">
-          Each boxed value reaches your command as one argument, exactly as it is, even when it
-          holds quotes, spaces or $.
-        </p>
-      )}
-      <button
-        type="button"
-        aria-expanded={scriptOpen}
-        className={cn(FAINT_LINK, "self-start text-xs")}
-        onClick={() => setScriptOpen(!scriptOpen)}
-      >
-        <Chevron open={scriptOpen} />
-        What your shell gets
-      </button>
-      {scriptOpen && (
-        <>
-          <pre className="font-mono text-[12px] leading-5 break-all whitespace-pre-wrap text-foreground [font-variant-ligatures:none] select-text">
-            {reading.script}
-          </pre>
-          <p className="text-xs leading-snug text-text-muted">
-            {used.length > 0
-              ? `Reviewer sets these as environment variables, so a script can also read them by name: ${used.map((name) => variableOf(name)).join(", ")}. All values lists the rest.`
-              : "Reviewer sets every value as an environment variable, so a script can also read them by name. All values lists them."}
-          </p>
-        </>
-      )}
+      <p className="text-xs leading-snug text-text-muted">
+        {`Each box is one argument, handed to ${reading.program} exactly as shown. Your shell never reads what is inside a box, so a value's quotes, spaces or $ stay as they are.`}
+      </p>
+      <p className="text-xs leading-snug text-text-muted">
+        {`For &&, a pipe or a shell variable, write a script and name it here. Reviewer also sets every value as an environment variable, such as ${variableOf("worktree")}, for a script to read.`}
+      </p>
     </div>
   );
 }
 
-/** What the shared reading found: problems that stop Save in the destructive ink, notes in the
- * muted one. */
-function Problems({
-  refusals,
-  notes,
-}: {
-  refusals: readonly CommandProblem[];
-  notes: readonly CommandProblem[];
-}): ReactElement | null {
-  if (refusals.length === 0 && notes.length === 0) {
-    return null;
-  }
+/** One argument: a bordered box, its text as typed and each value a filled box inside it. An empty
+ * argument is an empty box, still one argument. */
+function ArgumentBox({ pieces }: { pieces: readonly PreviewPiece[] }): ReactElement {
   return (
-    <ul className="flex flex-col gap-0.5 text-sm leading-snug">
-      {refusals.map((problem) => (
-        <li key={JSON.stringify(problem)} className="text-destructive">
-          {problemSentence(problem)}
-        </li>
-      ))}
-      {notes.map((problem) => (
-        <li key={JSON.stringify(problem)} className="text-text-muted">
-          {problemSentence(problem)}
-        </li>
-      ))}
-    </ul>
+    <span className="inline-flex min-h-6 max-w-full min-w-4 flex-wrap items-center gap-y-0.5 rounded border border-border bg-background px-1 leading-5 whitespace-pre-wrap">
+      {pieces.map((piece, index) =>
+        piece.kind === "text" ? (
+          <span key={index} className="break-all">
+            {piece.text}
+          </span>
+        ) : (
+          <TooltipHint key={index} content={piece.value.whole} side="top" align="start">
+            <span
+              className={cn(
+                // A value never breaks across lines: split in two it would read as two pieces.
+                "inline-block rounded-sm bg-foreground/[0.08] px-1 whitespace-nowrap text-foreground",
+                piece.value.empty && "font-sans text-xs text-text-faint italic",
+              )}
+            >
+              {piece.value.shown}
+            </span>
+          </TooltipHint>
+        ),
+      )}
+    </span>
   );
+}
+
+/** What the shared reading says of a draft: what it refuses in the destructive ink, or the notes
+ * on a line it accepts in the muted one. */
+function Problems({ reading }: { reading: CommandReading }): ReactElement | null {
+  switch (reading.kind) {
+    case "empty":
+      return null;
+    case "refused":
+      return (
+        <ul className="flex flex-col gap-0.5 text-sm leading-snug">
+          {reading.refusals.map((refusal) => (
+            <li key={JSON.stringify(refusal)} className="text-destructive">
+              {refusalSentence(refusal)}
+            </li>
+          ))}
+        </ul>
+      );
+    case "accepted":
+      return reading.notes.length === 0 ? null : (
+        <ul className="flex flex-col gap-0.5 text-sm leading-snug">
+          {reading.notes.map((note) => (
+            <li key={JSON.stringify(note)} className="text-text-muted">
+              {noteSentence(note)}
+            </li>
+          ))}
+        </ul>
+      );
+  }
 }
 
 /** Under everything: the buttons while editing, and the wait for main's dialog. */
@@ -464,6 +455,7 @@ function RowFoot({
     case "loading":
     case "off":
     case "saved":
+    case "refused":
     case "unavailable":
       return null;
     case "editing":
@@ -499,23 +491,27 @@ function RowFoot({
   }
 }
 
-/** Under a saved line: what the login shell said of its program, or why this run of the app
- * runs none. */
+/** Under a saved line: what the login shell said of its program, why this build will not run
+ * it, or why this run of the app runs none. */
 function SavedLine({
   state,
   onCheck,
 }: {
-  state: Extract<CommandRowState, { kind: "saved" | "unavailable" }>;
+  state: Extract<CommandRowState, { kind: "saved" | "unavailable" | "refused" }>;
   onCheck: () => Promise<void>;
 }): ReactElement {
   switch (state.kind) {
     case "saved":
       return (
         <CheckAnswer
-          words={checkLine(state.check, { program: state.reading.program })}
+          words={checkLine(state.check, {
+            program: state.reading.kind === "accepted" ? state.reading.program : null,
+          })}
           onCheck={onCheck}
         />
       );
+    case "refused":
+      return <StoredRefusal state={state} />;
     case "unavailable":
       return (
         <p role="status" className="text-sm leading-snug text-text-muted">
@@ -590,6 +586,38 @@ function CheckAnswer({
         </p>
       );
   }
+}
+
+/** A saved line this build will not run: a warning in the moved callout's recipe, because Review
+ * now copies the prompt instead and the reader set the command up not to; then each reason. */
+function StoredRefusal({
+  state,
+}: {
+  state: Extract<CommandRowState, { kind: "refused" }>;
+}): ReactElement {
+  const reasons =
+    state.why.code === "invalid"
+      ? state.why.refusals.map((refusal) => refusalSentence(refusal))
+      : [lineRefusalSentence(state.why)];
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex items-start gap-2 rounded-md border px-3 py-2 text-sm leading-5",
+        WARNING_CALLOUT,
+      )}
+    >
+      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+      <div className="flex flex-col gap-1">
+        <p>{STORED_REFUSED_SENTENCE}</p>
+        <ul className="flex flex-col gap-0.5 text-text-muted">
+          {reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
 }
 
 function noticeSentence(
