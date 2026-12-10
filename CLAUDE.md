@@ -208,7 +208,7 @@ it into the token, through a `WeakMap` it does not export, and only `credentials
 `tokenAuth`, which makes one, and only `index.ts` builds a client or the transport over `net`;
 nothing in main writes a member of a global or an import, reaches `Reflect`, `Proxy`, a prototype
 or a descriptor, or imports an Electron value off `ELECTRON_EXPORTS` (no `session`, `protocol`,
-`netLog`) or reaches `webRequest`, a proxy, a certificate handler or a `WebContents`' `session`;
+`netLog`; `Notification` and `powerMonitor` are on it for the background check, each with its reason) or reaches `webRequest`, a proxy, a certificate handler or a `WebContents`' `session`;
 `credentials.test.ts` walks every value the vault and the connection hand out, by reflection,
 serialization, cloning and inspection, and finds no token.
 Its fifth rule holds the `gh` path, where the claim is about command lines: the app can hand `gh`
@@ -530,7 +530,9 @@ Other renderer-wide rules:
   review queue (`queue.ts`, `github:review-queue`) is one GraphQL search,
   `review-involves:<login>` with the login `gh` is signed in as, which keeps a pull request listed
   after the reader reviewed it; only `gh` asks it (`queueAsk`), else `noToken` without a request,
-  and the login enters the search only as a `QueueLogin`. A pasted
+  and the login enters the search only as a `QueueLogin`. Main's background check reads it through
+  the same reader and memo (`QueueReads`, lent out by `handlers.ts` like the conversation), with a
+  `peek` at the newest answer the window drew. A pasted
   token lives in `credentials.ts`'s closure, in main's memory, until quit: **memory-only by design
   until the app is signed**, since an unsigned app's Keychain item is readable by anything that
   gets JavaScript to run as Reviewer. It leaves that closure only behind an opaque handle that
@@ -580,6 +582,7 @@ Other renderer-wide rules:
   GraphQL documents are checked against GitHub's published schema, and the activity read
   (`activity.ts`) and its fixtures were written from that schema without a live answer.
 - **`main/agent-command/` runs the reader's command on Review.** The window proposes a line; main shows its own `dialog.showMessageBox` with the exact text and keeps it only on the reader's confirm (`handlers.ts`, after refusing an exposed run, a line with a problem that stops Save, and a character the dialog cannot show as itself); `shared/agent-command.ts` turns each `{placeholder}` into a quoted reference to a `REVIEWER_*` variable, so a pull request's text is never shell syntax. It runs in the reader's login shell (`-ilc`, `shell.ts`), in the pull request's worktree main computes, in an environment built like `gh/shell-env.ts`'s, output to files under `userData/runs`, `detached` and `unref`ed, never stopped at quit or on a timer; Stop is the reader's (`runner.ts`). A run names a pull request and values, never a path: the worktree and the history file are main's to find. Refused on an exposed run.
+- **`main/queue-watch/` is the one ask made while nobody looks.** Off unless the reader chooses an interval (`queueWatch`, Settings ▸ Pull requests); it asks the queue through the reader `github/handlers.ts` lends out, so only as the reader's `gh`, and never on an exposed run. One check at a time, the next armed one interval after the last ended (`watch.ts`: an injected clock and scheduler, never `setInterval`); nothing armed while the Mac sleeps or its screen is locked, and one check, past the memo, ten seconds after both clear. It tells the reader about pull requests newly in "Needs your review" (`shared/queue-watch.ts`'s `watchStep`, the first check of a launch or a login being the baseline), by a silent banner when macOS shows one and by the Dock, a count and one bounce, when it refuses (`tell.ts`), which it does for every build not signed with a Developer ID (`shared/developer-signed.ts`, held to the bundle's signature by `check:package`). Nothing loud while a Reviewer window is focused. What it remembers is in memory for the launch. The window learns of a change by `queue-watch:changed`, says the reader is looking at the start screen by `queue-watch:seen` (the count clears, and what the window drew becomes the baseline without a request), and a click on the banner sends `queue-watch:show`.
 - Two seams reach the OS through `shell.openExternal`, deliberately separate: `external-links.ts`
   admits https only (a link in a comment must never reach `file:` or a custom scheme;
   `shared/external-url.ts` holds the predicate, so the renderer draws as links exactly what it
