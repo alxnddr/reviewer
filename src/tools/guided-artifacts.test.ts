@@ -11,7 +11,9 @@ import { parseReviewArtifact } from "./review-validator";
 // between them they use everything it could write that this build does not read the same way:
 // the overview's `lede`, `steps` and `visual` (a flow), a body-less and a bare-title overview, a
 // layer's `focus` and `visual` (a skeleton), whole-file ranges with and without a note, and a
-// nested layer's `focus`. `plain` uses none of it.
+// nested layer's `focus`. `plain` uses none of it. None names a pull request (`--pr` writes the
+// same `pr` 0.6.0 does), so `scripts/app-drive.mjs`'s `guided-file` can open `everything` in the
+// built app without the app asking GitHub about it.
 //
 // Only `repo` was changed after the emit, from the scratch repository's path to one that is never
 // a checkout, so every file opens on its embedded patch on any machine. The bytes are otherwise
@@ -58,7 +60,6 @@ describe("a file the guided build wrote", () => {
       ].join("\n\n"),
       verdict: "caution",
     });
-    expect(review.pr).toEqual({ host: "github.com", owner: "acme", repo: "events", number: 12 });
     expect(review.comments.map((comment) => comment.body)).toEqual([
       "Nothing reconnects when the socket drops.",
       "A module-level map survives across tests.",

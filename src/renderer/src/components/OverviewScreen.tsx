@@ -33,6 +33,7 @@ import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
 import { usePullRequestMoved } from "@/lib/use-pull-request-moved";
 import { useGitHubStore } from "@/stores/github";
 import { VerdictChip } from "@/components/VerdictChip";
+import { LeftOutLine } from "@/components/LeftOutLine";
 import { cn } from "@/lib/utils";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
@@ -194,6 +195,11 @@ export function OverviewScreen(): ReactElement | null {
     (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
   );
   const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
+  // What the open left out of a file another build of rvw wrote. On the origin, like
+  // `reviewedHead`, because a relaunch reopens the session without reading the file again.
+  const leftOut = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.leftOut ?? null,
+  );
   // The pull request the review is of, and what the session last heard about the drafts the
   // reader left on it — each a value, so the pull request block repaints only when one changes.
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
@@ -383,6 +389,14 @@ export function OverviewScreen(): ReactElement | null {
               )}
             </p>
           )}
+
+          {/* A file another build of rvw wrote opened without what this build cannot read
+              (`shared/review-left-out.ts`), and this says so: dropping a field without a word was
+              the reason the format used to refuse such a file outright. One quiet line like the
+              branch line above, a sentence about where the file came from and not a warning the
+              reader has to act on, since there is nothing here to act with. The field names are
+              code because they are the file's own words. */}
+          {leftOut !== null && <LeftOutLine leftOut={leftOut} />}
 
           <Markdown
             text={overview.body}

@@ -45,6 +45,7 @@ import {
   recorded,
   releaseClipboard,
   restPointer,
+  ROOT,
   settle,
   signedInTable,
   survivors,
@@ -100,6 +101,14 @@ import {
 //               `Match exec` the reader's configuration names, as every `git fetch` from such a
 //               remote does. On a machine with no such alias the scenario reports `skipped`, which
 //               is neither a pass nor a failure.
+//   guided-file a file the guided build of rvw wrote (`src/tools/guided-artifacts/everything`,
+//               which uses everything that build added: the overview's lede, steps and flow
+//               picture, a layer's focus and skeleton picture, whole-file ranges), alone in a
+//               reviews directory of its own: the start screen lists it by its title, it opens
+//               from there with its chapters, its lede and its two comments drawn, the overview
+//               says in one line what this build left out of it, the whole-file ranges' files are
+//               under Not covered, and the line is still there after the app is quit and started
+//               again. No gh, and the file names no pull request, so nothing asks GitHub.
 //   keys-and-menus
 //               File ▸ Open Pull Request on GitHub disabled on the start screen and on a review
 //               that names no pull request (where `g` opens nothing), `⇧G` on a file of a pull
@@ -176,6 +185,47 @@ import {
 const ALIAS_PR = { host: "github.com", owner: "acme", repo: "aliased", number: 1 };
 /** One no known checkout has a remote for. */
 const CONTROL_PR = { host: "github.com", owner: "acme", repo: "elsewhere", number: 1 };
+
+/** The guided build's artifact guided-file opens: the corpus `src/tools/guided-artifacts.test.ts`
+ * holds, so the file the unit test reads and the one the built app opens are one file. */
+const GUIDED_ARTIFACT = join(ROOT, "src", "tools", "guided-artifacts", "everything.reviewer.json");
+const GUIDED_TITLE = "Clients hold one socket instead of polling";
+/** The line `components/LeftOutLine.tsx` draws for it, as `innerText` reads it. */
+const GUIDED_LINE =
+  "Written by another version of rvw. Not shown here: visual, focus, 2 ranges that cover a whole file.";
+/** Its chapters, the lede read into the overview's body, and its two comments. */
+const GUIDED_CHAPTERS = [
+  "Number events per stream",
+  "Subscribe instead of polling",
+  "Open the socket",
+  "Say so in the readme",
+];
+const GUIDED_LEDE = "Clients polled every 2 s and missed events between polls";
+const GUIDED_COMMENTS = [
+  "Nothing reconnects when the socket drops.",
+  "A module-level map survives across tests.",
+];
+
+/** guided-file's reviews home: the guided artifact and nothing else, so the start screen's one
+ * row is it. */
+function guidedRvwHome(fixtures) {
+  return join(fixtures.scratch, "guided-rvw-home");
+}
+
+/** Whether each of `texts` is on the page somewhere, by name. */
+async function textsShown(page, texts) {
+  const shown = {};
+  for (const text of texts) {
+    shown[text] = (await page.getByText(text, { exact: false }).count()) > 0;
+  }
+  return shown;
+}
+
+/** The overview's left-out line once it is drawn, or null. */
+function leftOutLine(page) {
+  const line = page.locator("#overview-left-out");
+  return until(async () => ((await line.count()) > 0 ? (await line.innerText()).trim() : null));
+}
 
 /** The account's ssh configuration. OpenSSH reads `~/.ssh/config` from the home directory in the
  * password database, not from `$HOME`. */
@@ -750,6 +800,85 @@ const SCENARIOS = {
         control,
       );
       await run.shot("start");
+    },
+  },
+
+  "guided-file": {
+    setup: (fixtures) => {
+      const reviews = join(guidedRvwHome(fixtures), "reviews");
+      mkdirSync(reviews, { recursive: true });
+      writeFileSync(
+        join(reviews, "guided-everything.reviewer.json"),
+        readFileSync(GUIDED_ARTIFACT, "utf8"),
+      );
+    },
+    rvwHome: guidedRvwHome,
+    settings: () => ({ ghPath: "" }),
+    run: async (run) => {
+      const { page } = run;
+      await page.getByText("No review to read?").first().waitFor();
+      const row = page.getByRole("button", { name: new RegExp(GUIDED_TITLE, "u") });
+      const listed = await until(async () => ((await row.count()) > 0 ? true : null));
+      run.check("the start screen lists the guided build's file by its title", listed === true, {
+        title: GUIDED_TITLE,
+      });
+      await run.shot("start");
+      await row.first().click();
+
+      const said = await leftOutLine(page);
+      run.observe("leftOutLine", said);
+      run.check(
+        "the overview says what this build left out of the file",
+        said === GUIDED_LINE,
+        said,
+      );
+      const overview = await textsShown(page, [...GUIDED_CHAPTERS, GUIDED_LEDE, "Not covered"]);
+      run.observe("overviewShows", overview);
+      run.check(
+        "the overview draws every chapter and the lede, read into its body",
+        [...GUIDED_CHAPTERS, GUIDED_LEDE].every((text) => overview[text]),
+        overview,
+      );
+      run.check(
+        "the whole-file ranges' files are under Not covered",
+        overview["Not covered"],
+        overview,
+      );
+      await run.shot("overview");
+
+      await page.getByRole("button", { name: /Start reviewing|Continue reviewing/u }).click();
+      // Start reviewing opens the first chapter alone, and neither comment is on its file: one is
+      // in chapter 2.1, the other on a file only a whole-file range covered, now under Not
+      // covered. View all is the whole diff.
+      await page.getByRole("button", { name: "View all" }).first().click();
+      const comments = await until(async () => {
+        const shown = await textsShown(page, GUIDED_COMMENTS);
+        return Object.values(shown).every(Boolean) ? shown : null;
+      });
+      run.observe("diffShowsComments", comments);
+      run.check("the diff draws both comments", comments !== null, comments);
+      await run.shot("diff");
+
+      // Quit and start again: the tab comes back from the session store, which is where the line
+      // reads what was left out (the file is not read again).
+      await run.relaunch();
+      const reopened = await until(async () => {
+        const line = run.page.locator("#overview-left-out");
+        if ((await line.count()) > 0) {
+          return (await line.innerText()).trim();
+        }
+        // The tab reopens where it was left, on the diff; `o` is the way back to the overview.
+        await run.page.keyboard.press("o");
+        await run.page.waitForTimeout(300);
+        return null;
+      });
+      run.observe("leftOutLineAfterRelaunch", reopened);
+      run.check(
+        "after the app is quit and started again, the overview still says what was left out",
+        reopened === GUIDED_LINE,
+        reopened,
+      );
+      await run.shot("after-relaunch");
     },
   },
 
