@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import { COMMAND_VALUES } from "../../../shared/agent-command";
 import type { AgentCommandStatus } from "../../../shared/agent-command-ipc";
 import {
+  calloutRunHint,
   checkLine,
   commandName,
+  dialogRunLine,
   offSentence,
   problemSentence,
   proposeRefusalSentence,
   queueCommandLine,
   queueRunHint,
+  runTarget,
   stillRunningHint,
   valueMeaning,
 } from "./agent-command-words";
@@ -22,6 +25,10 @@ const SAVED: AgentCommandStatus = {
   check: { kind: "notChecked" },
   shell: ZSH,
   off: null,
+};
+const MISSING: AgentCommandStatus = {
+  ...SAVED,
+  check: { kind: "notFound", program: "review-in-herdr" },
 };
 const HERDR = { program: "review-in-herdr" } as const;
 
@@ -81,33 +88,33 @@ describe("checkLine", () => {
   it("says the shell is being asked, then what it said", () => {
     expect(checkLine({ kind: "checking" }, HERDR)).toEqual({
       sentence: "Saved. Checking that your shell finds review-in-herdr…",
-      found: false,
+      tone: "plain",
       checkAgain: false,
     });
     expect(checkLine({ kind: "found", program: "review-in-herdr" }, HERDR)).toEqual({
       sentence: "Saved. Your shell finds review-in-herdr.",
-      found: true,
+      tone: "found",
       checkAgain: true,
     });
     expect(checkLine({ kind: "notFound", program: "review-in-herdr" }, HERDR)).toEqual({
       sentence:
-        "Your shell can't find review-in-herdr. Check it is installed and on the PATH your terminal uses, then check again.",
-      found: false,
+        "Your shell can't find review-in-herdr, so Review can't run it. Check the name, and that it is on the PATH your terminal uses.",
+      tone: "missing",
       checkAgain: true,
     });
     expect(checkLine({ kind: "noProgram" }, { program: null })).toEqual({
       sentence: "Saved. Reviewer can't tell which program this line starts, so it didn't check it.",
-      found: false,
+      tone: "plain",
       checkAgain: false,
     });
     expect(checkLine({ kind: "noAnswer" }, HERDR)).toEqual({
       sentence: "Your login shell didn't answer in time when Reviewer asked it.",
-      found: false,
+      tone: "plain",
       checkAgain: true,
     });
     expect(checkLine({ kind: "notChecked" }, HERDR)).toEqual({
       sentence: "Saved.",
-      found: false,
+      tone: "plain",
       checkAgain: true,
     });
   });
@@ -117,37 +124,82 @@ describe("the queue's words", () => {
   it("names the program the saved line starts, or says 'your command'", () => {
     expect(commandName(SAVED)).toEqual(HERDR);
     expect(commandName({ ...SAVED, command: '"$(which x)" {prompt}' })).toEqual({ program: null });
-    expect(queueCommandLine(SAVED)).toBe("Review and Re-review run review-in-herdr.");
-    expect(queueCommandLine({ ...SAVED, command: '"$(which x)" {prompt}' })).toBe(
-      "Review and Re-review run your command.",
-    );
+    expect(queueCommandLine(SAVED)).toEqual({
+      sentence: "Review and Re-review run review-in-herdr.",
+      warning: false,
+    });
+    expect(queueCommandLine({ ...SAVED, command: '"$(which x)" {prompt}' })).toEqual({
+      sentence: "Review and Re-review run your command.",
+      warning: false,
+    });
+    expect(
+      queueCommandLine({ ...SAVED, check: { kind: "found", program: "review-in-herdr" } }),
+    ).toEqual({ sentence: "Review and Re-review run review-in-herdr.", warning: false });
+  });
+
+  it("warns when the login shell last said it can't find the program", () => {
+    expect(queueCommandLine(MISSING)).toEqual({
+      sentence:
+        "Review and Re-review run review-in-herdr, but your shell couldn't find it when Reviewer last checked.",
+      warning: true,
+    });
+  });
+
+  it("stays as it is while no check has answered, or the shell did not answer", () => {
+    for (const check of [{ kind: "notChecked" }, { kind: "noAnswer" }] as const) {
+      expect(queueCommandLine({ ...SAVED, check })).toEqual({
+        sentence: "Review and Re-review run review-in-herdr.",
+        warning: false,
+      });
+    }
   });
 
   it("says nothing with no line saved, and why Review copies on a run that will not run it", () => {
     expect(queueCommandLine(null)).toBeNull();
     expect(queueCommandLine({ ...SAVED, command: null })).toBeNull();
-    expect(queueCommandLine({ ...SAVED, off: { kind: "exposed" } })).toBe(
-      "Commands are off for this run of Reviewer, so Review copies the prompt.",
-    );
+    expect(queueCommandLine({ ...SAVED, off: { kind: "exposed" } })).toEqual({
+      sentence: "Commands are off for this run of Reviewer, so Review copies the prompt.",
+      warning: false,
+    });
     expect(
       queueCommandLine({
         ...SAVED,
         shell: { name: "tcsh", family: "unsupported" },
         off: { kind: "shellUnsupported" },
       }),
-    ).toBe("Reviewer can't run commands in tcsh, so Review copies the prompt.");
+    ).toEqual({
+      sentence: "Reviewer can't run commands in tcsh, so Review copies the prompt.",
+      warning: false,
+    });
   });
 
   it("says what a press does in the row's tooltip", () => {
-    expect(queueRunHint("review", HERDR)).toBe(
+    expect(queueRunHint("review", runTarget(SAVED))).toBe(
       "Fetches the pull request into its worktree, then runs review-in-herdr.",
     );
-    expect(queueRunHint("reReview", HERDR)).toBe(
+    expect(queueRunHint("reReview", runTarget(SAVED))).toBe(
       "Fetches the new commits into the pull request's worktree, then runs review-in-herdr with a prompt to review what changed since your review.",
     );
     expect(stillRunningHint({ program: null })).toBe(
       "Your command from your last press is still running.",
     );
+  });
+
+  it("ends every press's words with the shell's last answer when it can't find the program", () => {
+    const missing = runTarget(MISSING);
+    const note = " Your shell couldn't find review-in-herdr when Reviewer last checked.";
+    expect(missing).toEqual({ name: HERDR, missing: true });
+    expect(queueRunHint("review", missing)).toBe(
+      `Fetches the pull request into its worktree, then runs review-in-herdr.${note}`,
+    );
+    expect(queueRunHint("reReview", missing)).toBe(
+      `Fetches the new commits into the pull request's worktree, then runs review-in-herdr with a prompt to review what changed since your review.${note}`,
+    );
+    expect(dialogRunLine(missing)).toBe(`Then Reviewer runs review-in-herdr.${note}`);
+    expect(calloutRunHint(missing)).toBe(
+      `Runs review-in-herdr with a prompt asking your agent to review what changed since this review.${note}`,
+    );
+    expect(dialogRunLine(runTarget(SAVED))).toBe("Then Reviewer runs review-in-herdr.");
   });
 
   it("words why this run will not run a command, in the row", () => {

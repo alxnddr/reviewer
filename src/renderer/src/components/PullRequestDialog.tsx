@@ -519,7 +519,7 @@ function PrepareSection(): ReactElement | null {
         {busy === "preparing" && <CancelNote />}
         {/* Said before the press, because the press no longer copies once a command runs. */}
         {plan.kind === "run" && busy !== "preparing" && (
-          <p className="text-xs text-text-muted">{dialogRunLine(plan.name)}</p>
+          <p className="text-xs text-text-muted">{dialogRunLine(plan)}</p>
         )}
         {overviewFetching && (
           <p className="text-xs text-text-muted">

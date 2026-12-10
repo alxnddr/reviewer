@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { Check, ChevronDownIcon, ChevronRight, LoaderCircle } from "lucide-react";
+import { Check, ChevronDownIcon, ChevronRight, LoaderCircle, TriangleAlert } from "lucide-react";
 import {
   AGENT_COMMAND_MAX,
   COMMAND_VALUES,
@@ -15,6 +15,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { WARNING_CALLOUT } from "@/components/ui/surface";
 import { Textarea } from "@/components/ui/textarea";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
@@ -35,6 +36,7 @@ import {
 } from "@/lib/agent-command-row";
 import {
   checkLine,
+  type CheckLine,
   offSentence,
   problemSentence,
   proposeRefusalSentence,
@@ -507,28 +509,84 @@ function SavedLine({
   onCheck: () => Promise<void>;
 }): ReactElement {
   switch (state.kind) {
-    case "saved": {
-      const words = checkLine(state.check, { program: state.reading.program });
+    case "saved":
       return (
-        <p role="status" className="flex flex-wrap items-center gap-x-2 text-sm text-text-muted">
-          {words.found && <Check aria-hidden="true" className="size-4 text-foreground" />}
-          <span className={words.found ? "text-foreground" : undefined}>{words.sentence}</span>
-          {words.checkAgain && (
-            <button
-              type="button"
-              className={cn(FAINT_LINK, "underline decoration-text-faint underline-offset-2")}
-              onClick={() => void onCheck()}
-            >
-              Check again
-            </button>
-          )}
-        </p>
+        <CheckAnswer
+          words={checkLine(state.check, { program: state.reading.program })}
+          onCheck={onCheck}
+        />
       );
-    }
     case "unavailable":
       return (
         <p role="status" className="text-sm leading-snug text-text-muted">
           <WithSettingsLink text={offSentence(state.off, state.shell)} />
+        </p>
+      );
+  }
+}
+
+/** What the login shell said of a saved line's program, drawn by its tone.
+ *
+ * **A program the shell can't find is a warning box**, the overview's moved callout's recipe
+ * (`WARNING_CALLOUT`): it is the one answer here the reader must act on before Review can run
+ * their line, and drawn as muted text with no mark it read as a neutral note beside the found
+ * state's check. Check again follows the sentence as words in the same paragraph rather than an
+ * item of its own, so it stays on the sentence's last line whenever that line has room, at
+ * 800×500 too, instead of wrapping onto a line of its own. */
+function CheckAnswer({
+  words,
+  onCheck,
+}: {
+  words: CheckLine;
+  onCheck: () => Promise<void>;
+}): ReactElement {
+  const again = words.checkAgain && (
+    <>
+      {" "}
+      <button
+        type="button"
+        className={cn(
+          FAINT_LINK,
+          "whitespace-nowrap underline decoration-text-faint underline-offset-2",
+        )}
+        onClick={() => void onCheck()}
+      >
+        Check again
+      </button>
+    </>
+  );
+  switch (words.tone) {
+    case "found":
+      return (
+        <p role="status" className="flex items-start gap-2 text-sm leading-5 text-foreground">
+          <Check aria-hidden="true" className="size-4 shrink-0 translate-y-0.5" />
+          <span>
+            {words.sentence}
+            {again}
+          </span>
+        </p>
+      );
+    case "missing":
+      return (
+        <div
+          role="status"
+          className={cn(
+            "flex items-start gap-2 rounded-md border px-3 py-2 text-sm leading-5",
+            WARNING_CALLOUT,
+          )}
+        >
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+          <p>
+            {words.sentence}
+            {again}
+          </p>
+        </div>
+      );
+    case "plain":
+      return (
+        <p role="status" className="text-sm leading-5 text-text-muted">
+          {words.sentence}
+          {again}
         </p>
       );
   }

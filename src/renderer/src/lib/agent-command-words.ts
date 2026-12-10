@@ -43,6 +43,17 @@ export function commandName(status: AgentCommandStatus): CommandName {
   return { program: readCommand(status.command, status.shell.family).program };
 }
 
+/** What a press would run, as the window knows it before the press: the program's name, and
+ * whether the login shell's last answer was that it can't find it. That answer is main's latest
+ * check (after each confirmed save, and each time Settings opens), never one asked for the press:
+ * the window says what it already knows and leaves the run to find out. */
+export type RunTarget = { name: CommandName; missing: boolean };
+
+/** The saved line's run target under `status`. */
+export function runTarget(status: AgentCommandStatus): RunTarget {
+  return { name: commandName(status), missing: status.check.kind === "notFound" };
+}
+
 /** The program's name in the middle of a sentence. */
 export function named(name: CommandName): string {
   return name.program ?? "your command";
@@ -134,9 +145,14 @@ function unsupportedShellSentence(shell: LoginShell): string {
   return `Reviewer runs commands in zsh, bash or fish, and your login shell is ${shell.name}. Review copies the prompt.`;
 }
 
-/** What the row says once a line is saved: what the login shell said of its program, and whether
- * Check again is offered. `checking` is a check out now. */
-export type CheckLine = { sentence: string; found: boolean; checkAgain: boolean };
+/** How the row draws what the login shell said: `found` with a check mark, `missing` as a warning
+ * (the one answer the reader must act on before Review can run their line), `plain` as a muted
+ * note. */
+export type CheckTone = "found" | "missing" | "plain";
+
+/** What the row says once a line is saved: what the login shell said of its program, how it is
+ * drawn, and whether Check again is offered. `checking` is a check out now. */
+export type CheckLine = { sentence: string; tone: CheckTone; checkAgain: boolean };
 
 export function checkLine(
   check: CommandCheck | { kind: "checking" },
@@ -149,36 +165,36 @@ export function checkLine(
           name.program === null
             ? "Saved."
             : `Saved. Checking that your shell finds ${name.program}…`,
-        found: false,
+        tone: "plain",
         checkAgain: false,
       };
     case "found":
       return {
         sentence: `Saved. Your shell finds ${check.program}.`,
-        found: true,
+        tone: "found",
         checkAgain: true,
       };
     case "notFound":
       return {
-        sentence: `Your shell can't find ${check.program}. Check it is installed and on the PATH your terminal uses, then check again.`,
-        found: false,
+        sentence: `Your shell can't find ${check.program}, so Review can't run it. Check the name, and that it is on the PATH your terminal uses.`,
+        tone: "missing",
         checkAgain: true,
       };
     case "noProgram":
       return {
         sentence:
           "Saved. Reviewer can't tell which program this line starts, so it didn't check it.",
-        found: false,
+        tone: "plain",
         checkAgain: false,
       };
     case "noAnswer":
       return {
         sentence: "Your login shell didn't answer in time when Reviewer asked it.",
-        found: false,
+        tone: "plain",
         checkAgain: true,
       };
     case "notChecked":
-      return { sentence: "Saved.", found: false, checkAgain: true };
+      return { sentence: "Saved.", tone: "plain", checkAgain: true };
   }
 }
 
@@ -195,41 +211,64 @@ export function offSentence(
   }
 }
 
-/** The faint line under the queue's heading while a line is saved: what Review and Re-review do,
+/** The faint line under the queue's heading while a line is saved, and whether it is a warning:
+ * what Review and Re-review do, that the login shell could not find the program when last asked,
  * or why they copy the prompt this time. Null with no line saved. */
-export function queueCommandLine(status: AgentCommandStatus | null): string | null {
+export type QueueCommandLine = { sentence: string; warning: boolean };
+
+export function queueCommandLine(status: AgentCommandStatus | null): QueueCommandLine | null {
   if (status === null || status.command === null) {
     return null;
   }
   if (status.off === null) {
-    return `Review and Re-review run ${named(commandName(status))}.`;
+    const target = runTarget(status);
+    return target.missing
+      ? {
+          sentence: `Review and Re-review run ${named(target.name)}, but your shell couldn't find it when Reviewer last checked.`,
+          warning: true,
+        }
+      : { sentence: `Review and Re-review run ${named(target.name)}.`, warning: false };
   }
   switch (status.off.kind) {
     case "exposed":
-      return "Commands are off for this run of Reviewer, so Review copies the prompt.";
+      return {
+        sentence: "Commands are off for this run of Reviewer, so Review copies the prompt.",
+        warning: false,
+      };
     case "shellUnsupported":
-      return `Reviewer can't run commands in ${status.shell.name}, so Review copies the prompt.`;
+      return {
+        sentence: `Reviewer can't run commands in ${status.shell.name}, so Review copies the prompt.`,
+        warning: false,
+      };
   }
 }
 
+/** The sentence a press's tooltip or line ends with when the login shell last said it can't find
+ * the program, so what the press promises and what Settings says agree. Empty otherwise. */
+function missingNote(target: RunTarget): string {
+  return target.missing
+    ? ` Your shell couldn't find ${named(target.name)} when Reviewer last checked.`
+    : "";
+}
+
 /** A queue row's tooltip for a press that runs the command. */
-export function queueRunHint(kind: "review" | "reReview", name: CommandName): string {
+export function queueRunHint(kind: "review" | "reReview", target: RunTarget): string {
   switch (kind) {
     case "review":
-      return `Fetches the pull request into its worktree, then runs ${named(name)}.`;
+      return `Fetches the pull request into its worktree, then runs ${named(target.name)}.${missingNote(target)}`;
     case "reReview":
-      return `Fetches the new commits into the pull request's worktree, then runs ${named(name)} with a prompt to review what changed since your review.`;
+      return `Fetches the new commits into the pull request's worktree, then runs ${named(target.name)} with a prompt to review what changed since your review.${missingNote(target)}`;
   }
 }
 
 /** The line under Review Pull Request…'s fetch button while a press would run the command. */
-export function dialogRunLine(name: CommandName): string {
-  return `Then Reviewer runs ${named(name)}.`;
+export function dialogRunLine(target: RunTarget): string {
+  return `Then Reviewer runs ${named(target.name)}.${missingNote(target)}`;
 }
 
 /** The overview callout's tooltip on Re-review while it runs the command. */
-export function calloutRunHint(name: CommandName): string {
-  return `Runs ${named(name)} with a prompt asking your agent to review what changed since this review.`;
+export function calloutRunHint(target: RunTarget): string {
+  return `Runs ${named(target.name)} with a prompt asking your agent to review what changed since this review.${missingNote(target)}`;
 }
 
 /** A button's tooltip while its pull request's last run has not ended. */

@@ -40,7 +40,17 @@ describe("pressPlan", () => {
   });
 
   it("runs a saved line, named by its program", () => {
-    expect(pressPlan(SAVED)).toEqual({ kind: "run", name: { program: "review-in-herdr" } });
+    expect(pressPlan(SAVED)).toEqual({
+      kind: "run",
+      name: { program: "review-in-herdr" },
+      missing: false,
+    });
+  });
+
+  it("still runs a line whose program the shell last said it can't find, and says so", () => {
+    expect(
+      pressPlan({ ...SAVED, check: { kind: "notFound", program: "review-in-herdr" } }),
+    ).toEqual({ kind: "run", name: { program: "review-in-herdr" }, missing: true });
   });
 });
 

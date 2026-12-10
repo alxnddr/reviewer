@@ -13,3 +13,11 @@
  * surfaces actually differ in. */
 export const POPOVER_SURFACE =
   "rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10";
+
+/** The app's warning box, in colour only: a hairline and a wash of `--warning` with the words in
+ * the normal foreground, the warning glyph (`TriangleAlert` in `text-warning`) carrying the
+ * colour. The overview's moved callout (`PullRequestMovedLine`) and the command row's "your shell
+ * can't find it" (`AgentCommandRow`) wear it; each sets its own layout and padding. Words drawn
+ * in amber beside a remedy in the normal colour read as two messages of different weight, which
+ * is why the ink stays the foreground. */
+export const WARNING_CALLOUT = "border-warning/30 bg-warning/10 text-foreground";

@@ -5,7 +5,7 @@ import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestBase } from "../../../shared/pull-request-ipc";
 // Relative, not `@/`, because a store's type is read here (`recent-reviews.ts` says why).
 import type { PressCommand, RunAnswer } from "../stores/agent-command";
-import { commandName, type CommandName } from "./agent-command-words";
+import { runTarget, type RunTarget } from "./agent-command-words";
 import type { QueueAction } from "./review-queue";
 
 // What one press of Review does, given the reader's command: the one decision the start screen
@@ -25,15 +25,20 @@ import type { QueueAction } from "./review-queue";
 // which. So a command never strands the reader without the prompt.
 
 /** What a press will do, decided before it, so the surface can say so on its button. */
-export type PressPlan = { kind: "copy" } | { kind: "run"; name: CommandName };
+export type PressPlan = { kind: "copy" } | ({ kind: "run" } & RunTarget);
 
 /** The plan for a press under `status`: run the saved line when there is one and this run of the
- * app runs it, else copy. A status not answered yet is a copy: nothing is known to run. */
+ * app runs it, else copy. A status not answered yet is a copy: nothing is known to run.
+ *
+ * A line whose program the login shell last said it can't find is still run, and the surfaces
+ * say so before the press (`missing`). That answer may be stale (the reader may have installed
+ * the program since), and the run is the honest check: its line under the press says what the
+ * shell said and offers the prompt. Copying instead would make a stale answer decide. */
 export function pressPlan(status: AgentCommandStatus | null): PressPlan {
   if (status === null || status.command === null || status.off !== null) {
     return { kind: "copy" };
   }
-  return { kind: "run", name: commandName(status) };
+  return { kind: "run", ...runTarget(status) };
 }
 
 /** Carries out `plan` for one press: runs the command when the plan says so, through `run` (the

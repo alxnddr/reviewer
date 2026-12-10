@@ -6,6 +6,7 @@ import {
   ExternalLink,
   LoaderCircle,
   SquareTerminal,
+  TriangleAlert,
 } from "lucide-react";
 import type { GitHubQueue, GitHubQueueFailure } from "../../../shared/github-ipc";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
@@ -123,7 +124,9 @@ export function ReviewQueue({ login, queue, rows, now }: ReviewQueueProps): Reac
 
   const loaded = queue?.phase === "loaded" ? queue.value : null;
   const bands = queueBands(rows);
-  const commandLine = useAgentCommandStore((state) => queueCommandLine(state.status));
+  // The status is selected and the line derived here: a selector that builds an object would hand
+  // React a new snapshot on every read, which loops.
+  const commandLine = queueCommandLine(useAgentCommandStore((state) => state.status));
 
   return (
     <section aria-labelledby="review-queue-heading" className="pb-4">
@@ -146,10 +149,24 @@ export function ReviewQueue({ login, queue, rows, now }: ReviewQueueProps): Reac
           </button>
         </span>
       </div>
-      {/* What Review does, said once for every row rather than on each button's hover. */}
+      {/* What Review does, said once for every row rather than on each button's hover. A
+          program the login shell last said it can't find takes the warning glyph: Review would
+          fail, and this line is where the reader learns it before the press. */}
       {commandLine !== null && (
-        <p className={cn(START_INSET, "pb-1 text-xs text-text-faint")}>
-          {commandLine} <SettingsPlaceLink section="pullRequests" place="Change" />
+        <p
+          className={cn(
+            START_INSET,
+            "pb-1 text-xs",
+            commandLine.warning ? "text-text-muted" : "text-text-faint",
+          )}
+        >
+          {commandLine.warning && (
+            <TriangleAlert
+              aria-hidden="true"
+              className="mr-1 inline size-3.5 -translate-y-px align-middle text-warning"
+            />
+          )}
+          {commandLine.sentence} <SettingsPlaceLink section="pullRequests" place="Change" />
         </p>
       )}
       <QueueBody login={login} queue={queue} rows={rows} />
@@ -436,7 +453,7 @@ function busyLabel(fetching: boolean, preparing: boolean, running: boolean): str
 /** A row button's tooltip: what the press does, by the plan for it. */
 function actionHint(action: QueueAction, plan: PressPlan): string {
   if (plan.kind === "run") {
-    return queueRunHint(action.kind, plan.name);
+    return queueRunHint(action.kind, plan);
   }
   switch (action.kind) {
     case "review":

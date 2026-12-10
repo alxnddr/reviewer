@@ -5,6 +5,7 @@ import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import { CommandRunLine } from "@/components/CommandRunLine";
 import { Button } from "@/components/ui/button";
+import { WARNING_CALLOUT } from "@/components/ui/surface";
 import { TooltipHint } from "@/components/ui/tooltip";
 import {
   copiesPrompt,
@@ -186,7 +187,7 @@ export function PullRequestMovedLine({
   return (
     <div
       role={failure === null ? undefined : "status"}
-      className={cn(CALLOUT_CLASS, "border-warning/30 bg-warning/10 text-foreground")}
+      className={cn(CALLOUT_CLASS, WARNING_CALLOUT)}
     >
       <span className="flex min-w-0 items-start gap-2 py-0.5">
         <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
@@ -308,5 +309,5 @@ function reReviewHint(plan: PressPlan, running: boolean): string {
   if (plan.kind === "copy") {
     return "Copies a prompt asking your agent to review what changed since this review. The prompt is yours to edit in Settings.";
   }
-  return running ? stillRunningHint(plan.name) : calloutRunHint(plan.name);
+  return running ? stillRunningHint(plan.name) : calloutRunHint(plan);
 }
