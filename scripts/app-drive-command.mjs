@@ -443,7 +443,8 @@ export const COMMAND_SCENARIOS = {
 
       await run.relaunch();
       const again = await openCommandRow(run);
-      const reopened = await rowSays(page, "Saved. Your shell finds review-recorder.", 30_000);
+      // `page` is the first launch's, closed by the relaunch.
+      const reopened = await rowSays(run.page, "Saved. Your shell finds review-recorder.", 30_000);
       run.check(
         "after a relaunch the row shows the saved line, checked again",
         (await again.inputValue()) === RECORDER_LINE && reopened !== null,
@@ -682,12 +683,16 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("refused-removed");
 
-      // Refused: a file where the run's directory goes, so the prompt file cannot be written.
-      await answerDialogs(run.app, 0);
-      const proposed = await page.evaluate(() =>
-        window.reviewer.proposeAgentCommand({ text: "review-recorder {worktree}" }),
+      // Refused: a file where the run's directory goes, so the prompt file cannot be written. The
+      // line is saved through Settings, as a reader saves it, so the window knows the program the
+      // refusal names (a save through the bridge left the row naming the removed no-such-tool).
+      const resaved = await saveThroughSettings(
+        run,
+        "review-recorder {worktree}",
+        "Saved. Your shell finds review-recorder.",
       );
-      run.observe("proposedThroughBridge", proposed.ok);
+      run.observe("resavedRecorder", resaved !== null);
+      await closeSettings(page);
       rmSync(runDir(flow.userData), { recursive: true, force: true });
       writeFileSync(runDir(flow.userData), "not a directory\n");
       const before = await copiesCounted(page);
@@ -697,7 +702,7 @@ export const COMMAND_SCENARIOS = {
       run.check(
         "with the run's directory unmakeable, Review copies the prompt and says the command didn't run",
         unwritten !== null &&
-          unwritten.includes("didn't run") &&
+          unwritten.includes("so review-recorder didn't run") &&
           unwritten.includes("copied the prompt") &&
           (await copiesCounted(page)) === before + 1,
         unwritten,
