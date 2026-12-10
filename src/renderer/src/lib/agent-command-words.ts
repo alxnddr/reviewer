@@ -187,7 +187,7 @@ export function proposeRefusalSentence(
 }
 
 function unsupportedShellSentence(shell: LoginShell): string {
-  return `Reviewer runs commands in zsh, bash or fish, and your login shell is ${shell.name}. Review copies the prompt.`;
+  return `Reviewer runs commands in zsh, bash, fish or a POSIX shell such as sh or ksh, and your login shell is ${shell.name}. Review copies the prompt.`;
 }
 
 /** How the row draws what the login shell said: `found` with a check mark, `missing` as a warning

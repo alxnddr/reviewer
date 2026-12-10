@@ -102,7 +102,7 @@ describe("proposeRefusalSentence", () => {
     expect(
       proposeRefusalSentence({ code: "shellUnsupported" }, { name: "tcsh", family: "unsupported" }),
     ).toBe(
-      "Reviewer runs commands in zsh, bash or fish, and your login shell is tcsh. Review copies the prompt.",
+      "Reviewer runs commands in zsh, bash, fish or a POSIX shell such as sh or ksh, and your login shell is tcsh. Review copies the prompt.",
     );
     expect(
       proposeRefusalSentence({ code: "invalid", problems: [{ kind: "multiline" }] }, ZSH),
