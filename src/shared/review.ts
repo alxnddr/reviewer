@@ -736,22 +736,22 @@ export const ARTIFACT_JSON_FORMAT = "json";
  * caller that cares reads the distinction off the issue (`ARTIFACT_JSON_FORMAT`), and the ones
  * that only want a sentence get one list to render whichever way the parse failed. */
 export function parseArtifactBytes(bytes: string): ParsedArtifactBytes {
-  const document = parseJson(bytes);
-  if (!document.ok) {
-    return document;
+  const parsedJson = parseJson(bytes);
+  if (!parsedJson.ok) {
+    return parsedJson;
   }
-  const parsed = ReviewArtifact.safeParse(document.json);
+  const parsed = ReviewArtifact.safeParse(parsedJson.document);
   return parsed.success
     ? { ok: true, artifact: parsed.data }
     : { ok: false, issues: parsed.error.issues };
 }
 
-type ParsedJson = { ok: true; json: unknown } | { ok: false; issues: z.core.$ZodIssue[] };
+type ParsedJson = { ok: true; document: unknown } | { ok: false; issues: z.core.$ZodIssue[] };
 
 /** Bytes → a JSON document, or the one issue that says they were never one. */
 function parseJson(bytes: string): ParsedJson {
   try {
-    return { ok: true, json: JSON.parse(bytes) };
+    return { ok: true, document: JSON.parse(bytes) };
   } catch (error) {
     return {
       ok: false,
@@ -801,12 +801,12 @@ export type ReadArtifactBytes =
  * as before for a file with no unknown key, and for one with both, the problem that is still
  * there rather than a key that is no longer one. */
 export function parseArtifactTolerantly(bytes: string): ReadArtifactBytes {
-  const document = parseJson(bytes);
-  if (!document.ok) {
-    return document;
+  const parsedJson = parseJson(bytes);
+  if (!parsedJson.ok) {
+    return parsedJson;
   }
-  const shapes = readOtherBuildShapes(document.json);
-  let parsed = ReviewArtifact.safeParse(shapes.json);
+  const shapes = readOtherBuildShapes(parsedJson.document);
+  let parsed = ReviewArtifact.safeParse(shapes.document);
   if (!parsed.success) {
     const unknown = parsed.error.issues.filter(
       (issue): issue is z.core.$ZodIssueUnrecognizedKeys => issue.code === "unrecognized_keys",
@@ -814,7 +814,7 @@ export function parseArtifactTolerantly(bytes: string): ReadArtifactBytes {
     if (unknown.length === 0) {
       return { ok: false, issues: parsed.error.issues };
     }
-    parsed = ReviewArtifact.safeParse(withoutUnknownKeys(shapes.json, unknown));
+    parsed = ReviewArtifact.safeParse(withoutUnknownKeys(shapes.document, unknown));
     if (!parsed.success) {
       return { ok: false, issues: parsed.error.issues };
     }
@@ -823,7 +823,7 @@ export function parseArtifactTolerantly(bytes: string): ReadArtifactBytes {
     ok: true,
     artifact: parsed.data,
     leftOut: leftOutOf(
-      [...shapes.fields, ...droppedKeys(shapes.json, parsed.data)],
+      [...shapes.fields, ...droppedKeys(shapes.document, parsed.data)],
       shapes.wholeFileRanges,
     ),
   };

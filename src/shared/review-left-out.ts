@@ -75,7 +75,7 @@ function isWholeFileRange(range: unknown): boolean {
 
 /** A JSON document read as this build reads it, before the schema sees it: the shapes another
  * build wrote that this one reads differently from a dropped key, and what that cost. */
-export type ReadShapes = { json: unknown; fields: string[]; wholeFileRanges: number };
+export type ReadShapes = { document: unknown; fields: string[]; wholeFileRanges: number };
 
 /** The shapes the guided build of rvw wrote (tag `v0.7.0-experimental.1`) that are not an unknown
  * key, each turned into what this build reads. Everything else that build wrote is a key this one
@@ -98,7 +98,7 @@ export type ReadShapes = { json: unknown; fields: string[]; wholeFileRanges: num
  * what it read with what the schema kept. */
 export function readOtherBuildShapes(json: unknown): ReadShapes {
   if (!isRecord(json)) {
-    return { json, fields: [], wholeFileRanges: 0 };
+    return { document: json, fields: [], wholeFileRanges: 0 };
   }
   const fields: string[] = [];
   const counted = { wholeFileRanges: 0 };
@@ -116,7 +116,7 @@ export function readOtherBuildShapes(json: unknown): ReadShapes {
   if (Array.isArray(json.layers)) {
     read.layers = layersRead(json.layers, counted);
   }
-  return { json: read, fields, wholeFileRanges: counted.wholeFileRanges };
+  return { document: read, fields, wholeFileRanges: counted.wholeFileRanges };
 }
 
 /** The overview with `lede` and `steps` written into `body`, the overview unchanged when it has
