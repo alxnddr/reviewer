@@ -359,6 +359,28 @@ describe("a tolerant read", () => {
     });
   });
 
+  it("drops and names an unknown key whatever its value, and refuses it by name when strict", () => {
+    const finding = `---\nat: a.ts:3-4\nzzz: [x: 1]\nyyy: {a: [b]}\n---\nClaim.\n`;
+    const files = withFiles({ [FINDING]: finding });
+    const read = reviewFromFiles(files, "tolerant");
+    expect(read.ok && read.leftOut?.fields).toEqual(["zzz", "yyy"]);
+    const strict = reviewFromFiles(files, "strict");
+    expect(strict.ok ? [] : strict.problems).toEqual([
+      { file: FINDING, line: 3, column: 1, kind: "unknownKey", key: "zzz" },
+      { file: FINDING, line: 4, column: 1, kind: "unknownKey", key: "yyy" },
+    ]);
+  });
+
+  it("still refuses a known key whose value is not text", () => {
+    const read = reviewFromFiles(
+      withFiles({ [FINDING]: "---\nat: {a: b}\n---\nClaim.\n" }),
+      "tolerant",
+    );
+    expect(read.ok ? [] : read.problems).toEqual([
+      { file: FINDING, line: 2, column: 5, kind: "valueNotText", key: "at" },
+    ]);
+  });
+
   it("still refuses what it cannot read past", () => {
     const read = reviewFromFiles(
       withFiles({ [FINDING]: "---\nat: a.ts:3-4\n---\nClaim.\r\n" }),

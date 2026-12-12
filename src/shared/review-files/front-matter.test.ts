@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
-import { readFrontMatter } from "./front-matter";
+import { readFrontMatter, type FrontMatterText } from "./front-matter";
 
 // The front-matter reader on hostile sizes. A review folder arrives from an untrusted zip or
 // folder, read in the app's main process, so a reader that grows faster than its input freezes
@@ -30,13 +30,20 @@ function budgetMs(yaml: string): number {
   return PARSE_MULTIPLE * parse.ms + SLACK_MS;
 }
 
+const LABEL: ReadonlySet<string> = new Set(["label"]);
+
+/** `k0` up to `k<count - 1>`, the keys `keyLines` writes. */
+function numberedKeys(count: number): ReadonlySet<string> {
+  return new Set(Array.from({ length: count }, (_, index) => `k${index}`));
+}
+
 function keyLines(count: number, line: (index: number) => string): string {
   return Array.from({ length: count }, (_, index) => line(index)).join("");
 }
 
 describe("readFrontMatter", () => {
   it("refuses a key set twice at the second, past a value it refused", () => {
-    expect(readFrontMatter("x.md", "a: {b: c}\na: e\n")).toEqual({
+    expect(readFrontMatter("x.md", "a: {b: c}\na: e\n", new Set(["a"]))).toEqual({
       ok: false,
       problems: [
         { file: "x.md", line: 2, column: 4, kind: "valueNotText", key: "a" },
@@ -46,11 +53,11 @@ describe("readFrontMatter", () => {
   });
 
   it("refuses a document marker opening front matter, or the directive that needs one", () => {
-    expect(readFrontMatter("x.md", "--- \nlabel: A\n")).toEqual({
+    expect(readFrontMatter("x.md", "--- \nlabel: A\n", LABEL)).toEqual({
       ok: false,
       problems: [{ file: "x.md", line: 2, column: 1, kind: "frontMatterDocument" }],
     });
-    expect(readFrontMatter("x.md", "%YAML 1.1\n---\nlabel: A\n")).toEqual({
+    expect(readFrontMatter("x.md", "%YAML 1.1\n---\nlabel: A\n", LABEL)).toEqual({
       ok: false,
       problems: [{ file: "x.md", line: 3, column: 1, kind: "frontMatterDocument" }],
     });
@@ -60,7 +67,7 @@ describe("readFrontMatter", () => {
     // yaml's own `uniqueKeys` check took 7.5 s for 40,000 keys (p3-verify/keys-cause.out.txt).
     const yaml = `${keyLines(60_000, (index) => `k${index}: v\n`)}k5: again\n`;
     const budget = budgetMs(yaml);
-    const read = timed(() => readFrontMatter("x.md", yaml));
+    const read = timed(() => readFrontMatter("x.md", yaml, numberedKeys(60_000)));
     expect(read.ms).toBeLessThan(budget);
     expect(read.value).toEqual({
       ok: false,
@@ -72,7 +79,7 @@ describe("readFrontMatter", () => {
     // Splitting the whole front matter once per block took 15.5 s here (p3-verify/block-keys.out.txt).
     const yaml = `${keyLines(20_000, (index) => `k${index}: |\n  v\n`)}`;
     const budget = budgetMs(yaml);
-    const read = timed(() => readFrontMatter("x.md", yaml));
+    const read = timed(() => readFrontMatter("x.md", yaml, numberedKeys(20_000)));
     expect(read.ms).toBeLessThan(budget);
     expect(read.value.ok && read.value.entries.get("k19999")).toEqual({
       key: "k19999",
@@ -97,13 +104,39 @@ describe("readFrontMatter", () => {
       const read = readFrontMatter(
         "x.md",
         `ranges: [${Array.from({ length: count }, () => "a").join(",")}]\n`,
+        new Set(["ranges"]),
       );
       const ranges = read.ok ? read.entries.get("ranges")?.value : undefined;
       expect(ranges?.kind === "list" ? ranges.items.length : null).toBe(count);
     },
     LONG_SEQUENCE_MS,
   );
+
+  it("hands back a key it does not know by name and place, whatever its value", () => {
+    const yaml = "label: A\nzzz: [x: 1]\nyyy:\n  deep: {a: [b]}\n";
+    expect(readFrontMatter("x.md", yaml, LABEL)).toEqual({
+      ok: true,
+      entries: new Map([
+        ["label", { key: "label", at: { line: 2, column: 1 }, value: textAt("A", 2, 8) }],
+      ]),
+      unknownKeys: [
+        { key: "zzz", at: { line: 3, column: 1 } },
+        { key: "yyy", at: { line: 4, column: 1 } },
+      ],
+    });
+  });
+
+  it("still holds an unknown key's value to the document's rules", () => {
+    expect(readFrontMatter("x.md", "zzz: [a, &x b]\n", LABEL)).toEqual({
+      ok: false,
+      problems: [{ file: "x.md", line: 2, column: 13, kind: "frontMatterAlias" }],
+    });
+  });
 });
+
+function textAt(value: string, line: number, column: number): FrontMatterText {
+  return { kind: "text", value, lines: [{ line, column }] };
+}
 
 /** The read takes about 0.6 s alone and has taken several times that inside the full suite. */
 const LONG_SEQUENCE_MS = 30_000;

@@ -40,6 +40,11 @@ import type { LineColumn, ReviewFileProblem } from "./problems";
 // - A value is text, or for `ranges` a list of texts. A list item that reads as a mapping is the
 //   trap the proposal's own example fell into (a note holding `: `), and gets its own advice:
 //   write `ranges: |`, the block form tools always write (`rangesYaml`).
+// - Only a key the caller knows has its value read. Any other key is handed back by name and
+//   position alone (`unknownKeys`), whatever its value is, so a tolerant read can drop it and name
+//   it: a newer build's key holding a mapping must cost the key, not the file. The rules above
+//   that are about the document, not a value (comments, anchors, tags, markers, duplicate keys),
+//   still hold under every key.
 //
 // Tools write front matter that this reader reads back to the same strings, and no comment ever:
 // a value is written plain when YAML reads the plain form back as the same string, and
@@ -64,8 +69,11 @@ export type FrontMatterEntry = { key: string; at: LineColumn; value: FrontMatter
 /** The keys of one file's front matter, in the order written. */
 export type FrontMatter = ReadonlyMap<string, FrontMatterEntry>;
 
+/** A key the caller does not know, where it was written. Its value was never read. */
+export type UnknownKey = { key: string; at: LineColumn };
+
 export type FrontMatterRead =
-  | { ok: true; entries: FrontMatter }
+  | { ok: true; entries: FrontMatter; unknownKeys: readonly UnknownKey[] }
   | { ok: false; problems: ReviewFileProblem[] };
 
 const YAML_OPTIONS = {
@@ -86,8 +94,13 @@ const MULTIPLE_DOCS = "MULTIPLE_DOCS";
 /** What `walk` collects: the problems found, in source order. */
 type Problems = ReviewFileProblem[];
 
-/** One file's front matter, read: `yaml` is the source between the fences of `file`. */
-export function readFrontMatter(file: string, yaml: string): FrontMatterRead {
+/** One file's front matter, read: `yaml` is the source between the fences of `file`, and `known`
+ * the keys whose values are read; every other key comes back in `unknownKeys`. */
+export function readFrontMatter(
+  file: string,
+  yaml: string,
+  known: ReadonlySet<string>,
+): FrontMatterRead {
   const counter = new LineCounter();
   const document = parseDocument(yaml, { ...YAML_OPTIONS, lineCounter: counter });
   const at = (offset: number): LineColumn => {
@@ -100,7 +113,7 @@ export function readFrontMatter(file: string, yaml: string): FrontMatterRead {
   }
   const contents = document.contents;
   if (contents === null) {
-    return { ok: true, entries: new Map() };
+    return { ok: true, entries: new Map(), unknownKeys: [] };
   }
   if (!isMap(contents)) {
     return { ok: false, problems: [{ file, ...at(contents.range[0]), kind: "frontMatterNotMap" }] };
@@ -109,7 +122,8 @@ export function readFrontMatter(file: string, yaml: string): FrontMatterRead {
   // literal-block keys took 15.5 s.
   const sourceLines = yaml.split("\n");
   const entries = new Map<string, FrontMatterEntry>();
-  // Apart from `entries`, which leaves out a key whose value was refused.
+  const unknownKeys: UnknownKey[] = [];
+  // Apart from `entries`, which leaves out a key whose value was refused and every unknown key.
   const seen = new Set<string>();
   for (const pair of contents.items) {
     const keyNode = pair.key;
@@ -124,12 +138,16 @@ export function readFrontMatter(file: string, yaml: string): FrontMatterRead {
       continue;
     }
     seen.add(key);
+    if (!known.has(key)) {
+      unknownKeys.push({ key, at: keyStart });
+      continue;
+    }
     const value = readValue(file, key, pair.value, sourceLines, at, problems);
     if (value !== null) {
       entries.set(key, { key, at: keyStart, value });
     }
   }
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, entries };
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, entries, unknownKeys };
 }
 
 function nodeStart(node: unknown): number {
@@ -272,6 +290,9 @@ function textLines(
   });
 }
 
+/** The one key `readsBackPlain` writes and reads back. */
+const PROBE_KEYS: ReadonlySet<string> = new Set(["k"]);
+
 /** `value` as a YAML scalar this reader reads back as exactly `value`. */
 export function yamlScalar(value: string): string {
   if (readsBackPlain(value)) {
@@ -293,7 +314,7 @@ function readsBackPlain(value: string): boolean {
   if (value === "" || value.includes("\n") || value.includes("\r") || !value.isWellFormed()) {
     return false;
   }
-  const read = readFrontMatter("", `k: ${value}\n`);
+  const read = readFrontMatter("", `k: ${value}\n`, PROBE_KEYS);
   if (!read.ok) {
     return false;
   }

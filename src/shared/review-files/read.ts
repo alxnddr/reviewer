@@ -14,6 +14,7 @@ import {
   readFrontMatter,
   type FrontMatter,
   type FrontMatterEntry,
+  type FrontMatterRead,
   type FrontMatterItem,
 } from "./front-matter";
 import {
@@ -372,12 +373,12 @@ function readMarkdown<S extends z.ZodObject>(
     reading.problems.push(split.problem);
     return null;
   }
-  const frontMatter = readFrontMatter(path, split.split.yaml);
+  const frontMatter = readFrontMatter(path, split.split.yaml, new Set(Object.keys(keys.shape)));
   if (!frontMatter.ok) {
     reading.problems.push(...frontMatter.problems);
     return null;
   }
-  const fields = readKeys(path, frontMatter.entries, keys, reading);
+  const fields = readKeys(path, frontMatter, keys, reading);
   return fields === null
     ? null
     : {
@@ -388,28 +389,26 @@ function readMarkdown<S extends z.ZodObject>(
       };
 }
 
-/** The front matter's keys through `keys`. A key `keys` does not name is refused when strict and
- * dropped and named when tolerant; a value its schema refuses is located at its key. */
+/** The front matter's keys through `keys`, whose values `readFrontMatter` read. A key `keys` does
+ * not name, whatever its value, is refused when strict and dropped and named when tolerant; a value
+ * its schema refuses is located at its key. */
 function readKeys<S extends z.ZodObject>(
   path: string,
-  entries: FrontMatter,
+  frontMatter: Extract<FrontMatterRead, { ok: true }>,
   keys: S,
   reading: Reading,
 ): z.output<S> | null {
-  const known = new Set(Object.keys(keys.shape));
+  const { entries, unknownKeys } = frontMatter;
   const record: Record<string, unknown> = {};
-  let unknownKeys = false;
   for (const entry of entries.values()) {
-    if (known.has(entry.key)) {
-      record[entry.key] =
-        entry.value.kind === "text"
-          ? entry.value.value
-          : entry.value.items.map((item) => item.value);
-    } else if (reading.mode === "strict") {
-      reading.problems.push({ file: path, ...entry.at, kind: "unknownKey", key: entry.key });
-      unknownKeys = true;
+    record[entry.key] =
+      entry.value.kind === "text" ? entry.value.value : entry.value.items.map((item) => item.value);
+  }
+  for (const unknown of unknownKeys) {
+    if (reading.mode === "strict") {
+      reading.problems.push({ file: path, ...unknown.at, kind: "unknownKey", key: unknown.key });
     } else {
-      reading.droppedKeys.push(entry.key);
+      reading.droppedKeys.push(unknown.key);
     }
   }
   const parsed = keys.safeParse(record);
@@ -419,7 +418,7 @@ function readKeys<S extends z.ZodObject>(
     }
     return null;
   }
-  return unknownKeys ? null : parsed.data;
+  return reading.mode === "strict" && unknownKeys.length > 0 ? null : parsed.data;
 }
 
 function keyProblem(
