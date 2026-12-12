@@ -3,7 +3,7 @@ import { changedLineUniverse, changedLineUniverseWithLines } from "../../src/too
 import { capturePatch } from "../git";
 import { resolveRange } from "../range";
 import { EXIT_READY, type LocalContext } from "../context";
-import { writeCannotRun, writeJson } from "../errors";
+import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
 
 // `rvw diff` — the diff the gate will judge against, printed. That is the whole idea, and it
 // exists because the alternative was prose: the authoring instructions used to spell out
@@ -42,11 +42,10 @@ import { writeCannotRun, writeJson } from "../errors";
 // older consumer already parses) and must stay pipeable. Said only when the base was defaulted:
 // a caller who named `--base` already knows.
 
-type DiffFlags = {
+type DiffFlags = JsonFlags & {
   readonly repo?: string;
   readonly base?: string;
   readonly head?: string;
-  readonly json?: boolean;
   readonly lines?: boolean;
 };
 
@@ -105,6 +104,7 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
         brief: "Print per file the changed spans and hunk extents as JSON instead of the patch",
         optional: true,
       },
+      pretty: PRETTY_FLAG,
       lines: {
         kind: "boolean",
         brief: "Also print each hunk's lines with their text and old/new numbers (implies --json)",
@@ -114,17 +114,17 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
     positional: { kind: "tuple", parameters: [] },
   },
   func(this: LocalContext, flags: DiffFlags): void {
-    const json = flags.json === true || flags.lines === true;
+    const layout = jsonLayout(flags) ?? (flags.lines === true ? "compact" : null);
     const resolved = resolveRange(this.env, flags, this.cwd);
     if (!resolved.ok) {
-      writeCannotRun(this, json, resolved.error);
+      writeCannotRun(this, layout, resolved.error);
       return;
     }
     const { repoPath, base, head, baseFrom } = resolved.range;
 
     const capture = capturePatch(this.env, repoPath, base, head);
     if (!capture.ok) {
-      writeCannotRun(this, json, { code: "gitFailed", message: capture.message });
+      writeCannotRun(this, layout, { code: "gitFailed", message: capture.message });
       return;
     }
 
@@ -134,15 +134,15 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
       );
     }
 
-    if (flags.lines === true) {
-      writeJson(this, changedLineUniverseWithLines(capture.patch));
-    } else if (json) {
-      writeJson(this, changedLineUniverse(capture.patch));
-    } else {
+    if (layout !== null && flags.lines === true) {
+      writeJson(this, changedLineUniverseWithLines(capture.patch), layout);
+    } else if (layout === null) {
       // Verbatim, and nothing else on the channel — no header naming the range, because the
       // point of this verb is that its stdout *is* a patch, pipeable into anything that reads
       // one. The range it resolved is `rvw emit --json`'s to report.
       this.process.stdout.write(capture.patch);
+    } else {
+      writeJson(this, changedLineUniverse(capture.patch), layout);
     }
     this.process.exitCode = EXIT_READY;
   },

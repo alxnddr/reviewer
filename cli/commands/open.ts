@@ -6,7 +6,7 @@ import { errorMessage } from "../../src/shared/errors";
 import { git } from "../git";
 import { launchReviewer } from "../launch";
 import { EXIT_READY, type LocalContext } from "../context";
-import { writeCannotRun, writeJson } from "../errors";
+import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
 
 // `rvw open <artifact>` — hand a finished `.reviewer.json` to the installed Reviewer. `rvw
 // emit` already opens what it writes, so this is the verb for everything else: re-opening an
@@ -29,8 +29,7 @@ import { writeCannotRun, writeJson } from "../errors";
 // checks the refs, and remembers the pairing once the review goes live, so later reviews of the
 // same checkout need no flag.
 
-type OpenFlags = {
-  readonly json?: boolean;
+type OpenFlags = JsonFlags & {
   readonly repo?: string;
 };
 
@@ -76,6 +75,7 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
         brief: "On success, emit the launched artifact path as JSON on stdout",
         optional: true,
       },
+      pretty: PRETTY_FLAG,
       repo: {
         kind: "parsed",
         placeholder: "path",
@@ -96,10 +96,11 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
     },
   },
   func(this: LocalContext, flags: OpenFlags, artifact: string): void {
+    const layout = jsonLayout(flags);
     // Extension first, before touching disk — the same order the app's import guard checks:
     // a path that is not a review is refused without a stat, and the message names the rule.
     if (!artifact.endsWith(REVIEW_EXTENSION)) {
-      writeCannotRun(this, flags.json, {
+      writeCannotRun(this, layout, {
         code: "badArtifactPath",
         message: `${artifact} is not a review — the path must end ${REVIEW_EXTENSION}`,
       });
@@ -114,14 +115,14 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
     try {
       stats = statSync(path);
     } catch (error) {
-      writeCannotRun(this, flags.json, {
+      writeCannotRun(this, layout, {
         code: "badArtifactPath",
         message: `cannot open ${path}: ${errorMessage(error)}`,
       });
       return;
     }
     if (!stats.isFile()) {
-      writeCannotRun(this, flags.json, {
+      writeCannotRun(this, layout, {
         code: "badArtifactPath",
         message: `cannot open ${path}: not a file`,
       });
@@ -135,7 +136,7 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
         args: ["--show-toplevel"],
       });
       if (!toplevel.ok) {
-        writeCannotRun(this, flags.json, {
+        writeCannotRun(this, layout, {
           code: "gitFailed",
           message: `--repo ${flags.repo} is not a git work tree: ${toplevel.message}`,
         });
@@ -146,16 +147,16 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
 
     const launched = launchReviewer(this.platform, path, repo);
     if (!launched.ok) {
-      writeCannotRun(this, flags.json, { code: "notInstalled", message: launched.message });
+      writeCannotRun(this, layout, { code: "notInstalled", message: launched.message });
       return;
     }
 
-    if (flags.json === true) {
-      const report: OpenReport = { ok: true, path, repo };
-      writeJson(this, report);
-    } else {
+    if (layout === null) {
       const against = repo === null ? "" : ` against ${repo}`;
       this.process.stdout.write(`opening ${path} in Reviewer${against}\n`);
+    } else {
+      const report: OpenReport = { ok: true, path, repo };
+      writeJson(this, report, layout);
     }
     this.process.exitCode = EXIT_READY;
   },

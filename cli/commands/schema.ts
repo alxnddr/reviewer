@@ -1,16 +1,14 @@
 import { buildCommand } from "@stricli/core";
 import { reviewArtifactJsonSchema } from "../../src/tools/review-schema";
 import { EXIT_READY, type LocalContext } from "../context";
-import { writeJson } from "../errors";
+import { jsonLayout, PRETTY_FLAG, writeJson, type JsonFlags } from "../errors";
 
 // `rvw schema` — the artifact shape an agent authors against, derived from the same
 // `ReviewArtifact` zod contract `rvw emit`/`rvw check` parse with, never hand-written (the
 // hand-written copy is the one that drifts). Read-only and I/O-free apart from stdout, so it
 // cannot fail: there is no input to reject and no file to read. Exit 0, always.
 
-type SchemaFlags = {
-  readonly json?: boolean;
-};
+type SchemaFlags = JsonFlags;
 
 /** The rules JSON Schema structurally cannot carry, restated where a human reading the text
  * output will see them. Not a substitute for the schema's own `description` (an agent
@@ -37,14 +35,15 @@ export const schemaCommand = buildCommand<SchemaFlags, [], LocalContext>({
     fullDescription: [
       "Emits the JSON Schema for the review artifact, derived from the same `ReviewArtifact`",
       "zod schema the validator parses with, so the shape you author against is the shape that",
-      "is enforced. --json emits the schema alone (pipe it to a file or a validator); text mode",
-      "pretty-prints it and appends the rules JSON Schema cannot express. Exit 0.",
+      "is enforced. --json emits the schema alone, on one line (pipe it to a file or a",
+      "validator; --pretty indents it); text mode indents it and appends the rules JSON Schema",
+      "cannot express. Exit 0.",
       "This is the shape of the finished artifact. A draft for `rvw emit` carries only",
       "overview, comments and layers; what to write in them is the authoring guide's —",
       "`rvw skills present-review` prints its path. One draft-only form is not in it: a layer",
       'range may be just { "file": path }, which emit expands into that file\'s hunks.',
     ].join("\n"),
-    customUsage: ["", "--json", "--json > reviewer.schema.json"],
+    customUsage: ["", "--json", "--json > reviewer.schema.json", "--pretty"],
   },
   parameters: {
     flags: {
@@ -53,12 +52,15 @@ export const schemaCommand = buildCommand<SchemaFlags, [], LocalContext>({
         brief: "Emit the JSON Schema alone on stdout, with no trailing note",
         optional: true,
       },
+      pretty: PRETTY_FLAG,
     },
     positional: { kind: "tuple", parameters: [] },
   },
   func(this: LocalContext, flags: SchemaFlags): void {
-    writeJson(this, reviewArtifactJsonSchema());
-    if (!flags.json) {
+    const layout = jsonLayout(flags);
+    // Text mode is the schema for a human to read, with notes under it, so it is indented.
+    writeJson(this, reviewArtifactJsonSchema(), layout ?? "pretty");
+    if (layout === null) {
       for (const line of ENFORCEMENT_NOTE) {
         this.process.stdout.write(`${line}\n`);
       }

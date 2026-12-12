@@ -21,12 +21,19 @@ import { coverageSummaryLines } from "../coverage-report";
 import { unknownArtifactKeys } from "../draft-keys";
 import { artifactDiff } from "../git";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
-import { writeCannotRun, writeJson } from "../errors";
+import {
+  jsonLayout,
+  PRETTY_FLAG,
+  writeCannotRun,
+  writeJson,
+  type CliError,
+  type JsonFlags,
+  type JsonLayout,
+} from "../errors";
 import { writeWarnings } from "../warnings";
 import { diagramDeps, mentionsMermaid } from "../diagrams";
 import { headFailureMessage, headFiles } from "../head-files";
 import { readBodyFile, withOverviewBody } from "../overview-body";
-import type { CliError } from "../errors";
 import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words";
 
 // `rvw check <artifact>` — the one question an agent asks about a review it already has: does
@@ -79,9 +86,8 @@ import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words
 // coverage guard below can only fire if the cores contradict each other, which is a bug, not a
 // review outcome.
 
-type CheckFlags = {
+type CheckFlags = JsonFlags & {
   readonly body?: string;
-  readonly json?: boolean;
   readonly coverage?: boolean;
   readonly requireComplete?: boolean;
 };
@@ -155,6 +161,7 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
         brief: "Emit the structured CheckReport as JSON on stdout for an agent to parse",
         optional: true,
       },
+      pretty: PRETTY_FLAG,
       coverage: {
         kind: "boolean",
         brief: "Also report which changed lines sit in no layer",
@@ -174,11 +181,12 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
     },
   },
   async func(this: LocalContext, flags: CheckFlags, artifact: string): Promise<void> {
+    const layout = jsonLayout(flags);
     let bytes: string;
     try {
       bytes = readFileSync(artifact, "utf8");
     } catch (error) {
-      writeCannotRun(this, flags.json, {
+      writeCannotRun(this, layout, {
         code: "artifactUnreadable",
         message: `cannot read ${artifact}: ${errorMessage(error)}`,
       });
@@ -188,7 +196,7 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
     if (flags.body !== undefined) {
       const withBody = artifactWithBody(bytes, flags.body);
       if (!withBody.ok) {
-        writeCannotRun(this, flags.json, withBody.error);
+        writeCannotRun(this, layout, withBody.error);
         return;
       }
       bytes = withBody.bytes;
@@ -197,7 +205,7 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
     const overviewWords = overviewWordsOf(jsonOrNull(bytes));
     const parsed = parseReviewArtifact(bytes);
     if (!parsed.ok) {
-      writeValidationFailure(this, flags, artifact, parsed.problems, overviewWords);
+      writeValidationFailure(this, layout, artifact, parsed.problems, overviewWords);
       this.process.exitCode = EXIT_PROBLEMS;
       return;
     }
@@ -208,7 +216,7 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
     // has stripped the keys this looks for from `parsed.artifact`, which is why it reads them.
     const keyProblems = unknownArtifactKeys(JSON.parse(bytes) as Record<string, unknown>);
     if (keyProblems.length > 0) {
-      writeValidationFailure(this, flags, artifact, keyProblems, overviewWords);
+      writeValidationFailure(this, layout, artifact, keyProblems, overviewWords);
       this.process.exitCode = EXIT_PROBLEMS;
       return;
     }
@@ -217,7 +225,7 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
     if (!capture.ok) {
       // The diff could not be re-derived (repo/ref gone or oversized): neither stage ran, so
       // it is a shell-cannot-run (exit 2), not a review verdict.
-      writeCannotRun(this, flags.json, { code: "gitFailed", message: capture.message });
+      writeCannotRun(this, layout, { code: "gitFailed", message: capture.message });
       return;
     }
 
@@ -236,7 +244,7 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
       mentionsMermaid([parsed.artifact.overview, parsed.artifact.layers]),
     );
     if (!diagramChecks.ok) {
-      writeCannotRun(this, flags.json, {
+      writeCannotRun(this, layout, {
         code: "diagramCheckUnavailable",
         message: diagramChecks.message,
       });
@@ -247,14 +255,14 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
     // A read the gate could not make leaves its verdict incomplete either way, so it outranks
     // the verdict: exit 2, before any problem is reported as if it were the whole list.
     if (head.failures().length > 0) {
-      writeCannotRun(this, flags.json, {
+      writeCannotRun(this, layout, {
         code: "gitFailed",
         message: headFailureMessage(head.failures()),
       });
       return;
     }
     if (problems.length > 0) {
-      writeValidationFailure(this, flags, artifact, problems, overviewWords);
+      writeValidationFailure(this, layout, artifact, problems, overviewWords);
       this.process.exitCode = EXIT_PROBLEMS;
       return;
     }
@@ -266,14 +274,14 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
     const requireComplete = flags.requireComplete === true;
     if (flags.coverage !== true && !requireComplete) {
       const report: CheckReport = { ok: true, stage: "validate", warnings, overviewWords };
-      if (flags.json === true) {
-        writeJson(this, report);
-      } else {
+      if (layout === null) {
         this.process.stdout.write(
           `${artifact}: valid — every anchor places, every link resolves\n`,
         );
         writeWordsLine(this, overviewWords);
         writeWarnings(this, warnings);
+      } else {
+        writeJson(this, report, layout);
       }
       this.process.exitCode = EXIT_READY;
       return;
@@ -285,7 +293,7 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
     // exit 2 says "could not run" instead of reporting a coverage number nobody computed.
     const coverage = coverageOfPatch(capture.patch, layerExtentsOf(parsed.artifact.layers));
     if (!coverage.ok) {
-      writeCannotRun(this, flags.json, {
+      writeCannotRun(this, layout, {
         code: "internal",
         message: `${artifact}: placed but has no diff to score — this is a bug`,
       });
@@ -304,10 +312,10 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
       overviewWords,
     };
 
-    if (flags.json === true) {
-      writeJson(this, report);
-    } else {
+    if (layout === null) {
       writeCoverageOutcome(this, artifact, report, parsed.artifact.layers.length > 0);
+    } else {
+      writeJson(this, report, layout);
     }
     this.process.exitCode = ok ? EXIT_READY : EXIT_PROBLEMS;
   },
@@ -360,14 +368,14 @@ function writeWordsLine(context: LocalContext, words: number | null): void {
  * rather than guessing. Structured on `--json` under the same `CheckReport` union. */
 function writeValidationFailure(
   context: LocalContext,
-  flags: CheckFlags,
+  layout: JsonLayout | null,
   artifact: string,
   problems: ValidationProblem[],
   overviewWords: number | null,
 ): void {
-  if (flags.json === true) {
+  if (layout !== null) {
     const report: CheckReport = { ok: false, stage: "validate", problems, overviewWords };
-    writeJson(context, report);
+    writeJson(context, report, layout);
     return;
   }
   writeWordsLine(context, overviewWords);

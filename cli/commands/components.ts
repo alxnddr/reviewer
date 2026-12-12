@@ -1,7 +1,7 @@
 import { buildCommand } from "@stricli/core";
 import { componentCatalog, componentCatalogText } from "../../src/tools/review-components";
 import { EXIT_READY, type LocalContext } from "../context";
-import { writeJson } from "../errors";
+import { jsonLayout, PRETTY_FLAG, writeJson, type JsonFlags } from "../errors";
 
 // `rvw components` — the tags an author may write in the overview body and layer descriptions,
 // printed from the same catalog the gate checks them against and the app draws them from
@@ -11,9 +11,7 @@ import { writeJson } from "../errors";
 // enforces it. Like `rvw schema`, read-only and I/O-free apart from stdout: nothing to reject,
 // so it cannot fail. Exit 0, always.
 
-type ComponentsFlags = {
-  readonly json?: boolean;
-};
+type ComponentsFlags = JsonFlags;
 
 export const componentsCommand = buildCommand<ComponentsFlags, [], LocalContext>({
   docs: {
@@ -33,16 +31,18 @@ export const componentsCommand = buildCommand<ComponentsFlags, [], LocalContext>
         brief: "Emit the catalog as JSON on stdout",
         optional: true,
       },
+      pretty: PRETTY_FLAG,
     },
     positional: { kind: "tuple", parameters: [] },
   },
   func(this: LocalContext, flags: ComponentsFlags): void {
-    if (flags.json === true) {
-      writeJson(this, componentCatalog());
-    } else {
+    const layout = jsonLayout(flags);
+    if (layout === null) {
       for (const line of componentCatalogText()) {
         this.process.stdout.write(`${line}\n`);
       }
+    } else {
+      writeJson(this, componentCatalog(), layout);
     }
     this.process.exitCode = EXIT_READY;
   },
