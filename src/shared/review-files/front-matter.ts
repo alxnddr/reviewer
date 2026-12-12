@@ -28,7 +28,10 @@ import type { LineColumn, ReviewFileProblem } from "./problems";
 //   number. So a comment anywhere is refused, with the advice to quote.
 // - **No anchors, aliases or tags.** Each value is written out; nothing expands into something
 //   the file does not say, and no alias bomb gets a chance to.
-// - **Duplicate keys** are YAML's own `DUPLICATE_KEY` error, located.
+// - **Duplicate keys** are refused at the second key, located. Counted here over the top-level map
+//   with a set, not by YAML's `uniqueKeys`, whose check compares every key with every earlier one:
+//   40,000 keys took 7.5 s with it and 0.13 s without (measured on yaml 2.9.0). Only the top
+//   level needs it: a value that is a mapping is refused anyway.
 // - A value is text, or for `ranges` a list of texts. A list item that reads as a mapping is the
 //   trap the proposal's own example fell into (a note holding `: `), and gets its own advice:
 //   write `ranges: |`, the block form tools always write (`rangesYaml`).
@@ -62,15 +65,13 @@ export type FrontMatterRead =
 
 const YAML_OPTIONS = {
   schema: "failsafe",
-  uniqueKeys: true,
+  uniqueKeys: false,
   prettyErrors: false,
   // The node build reports a warning through `process.emitWarning`, onto rvw's stderr; every
   // warning is read off the document and refused here instead.
   logLevel: "silent",
 } as const;
 
-/** Where the YAML parser reports a key it has already seen. */
-const DUPLICATE_KEY = "DUPLICATE_KEY";
 const TAG_RESOLVE_FAILED = "TAG_RESOLVE_FAILED";
 
 /** What `walk` collects: the problems found, in source order. */
@@ -96,6 +97,8 @@ export function readFrontMatter(file: string, yaml: string): FrontMatterRead {
     return { ok: false, problems: [{ file, ...at(contents.range[0]), kind: "frontMatterNotMap" }] };
   }
   const entries = new Map<string, FrontMatterEntry>();
+  // Apart from `entries`, which leaves out a key whose value was refused.
+  const seen = new Set<string>();
   for (const pair of contents.items) {
     const keyNode = pair.key;
     if (!isScalar(keyNode) || typeof keyNode.value !== "string") {
@@ -103,9 +106,15 @@ export function readFrontMatter(file: string, yaml: string): FrontMatterRead {
       continue;
     }
     const key = keyNode.value;
+    const keyStart = at(keyNode.range?.[0] ?? 0);
+    if (seen.has(key)) {
+      problems.push({ file, ...keyStart, kind: "duplicateKey", key });
+      continue;
+    }
+    seen.add(key);
     const value = readValue(file, key, pair.value, yaml, at, problems);
     if (value !== null) {
-      entries.set(key, { key, at: at(keyNode.range?.[0] ?? 0), value });
+      entries.set(key, { key, at: keyStart, value });
     }
   }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, entries };
@@ -125,11 +134,7 @@ function documentProblems(
   const problems: Problems = [];
   for (const error of document.errors) {
     const [start] = error.pos;
-    problems.push(
-      error.code === DUPLICATE_KEY
-        ? { file, ...at(start), kind: "duplicateKey", key: keyAt(document.contents, start) }
-        : { file, ...at(start), kind: "frontMatterInvalid", reason: error.message },
-    );
+    problems.push({ file, ...at(start), kind: "frontMatterInvalid", reason: error.message });
   }
   for (const warning of document.warnings) {
     const [start, end] = warning.pos;
@@ -157,16 +162,6 @@ function documentProblems(
   });
   // The walk goes by a stack; the author reads top down.
   return [...problems, ...nodeProblems.toSorted((a, b) => a.line - b.line || a.column - b.column)];
-}
-
-/** The key whose node starts at `offset`, which is where YAML reports a duplicate: the error's
- * span covers the key's first character only. */
-function keyAt(contents: unknown, offset: number): string {
-  if (!isMap(contents)) {
-    return "";
-  }
-  const pair = contents.items.find((item) => nodeStart(item.key) === offset);
-  return isScalar(pair?.key) ? String(pair.key.value) : "";
 }
 
 /** Every node under `root`, keys included, depth-first. A loop over a stack: front matter is a
