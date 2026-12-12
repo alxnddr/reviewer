@@ -620,6 +620,11 @@ describe("two names one file on a Mac", () => {
     ["the Kelvin sign", "x.reviewer/k.md", "x.reviewer/\u212A.md"],
     ["sharp s and capital sharp s", "x.reviewer/\u00DF.md", "x.reviewer/\u1E9E.md"],
     ["ss and capital sharp s", "x.reviewer/ss.md", "x.reviewer/\u1E9E.md"],
+    [
+      "an iota subscript before a mark below, and its capital iota after it",
+      "x.reviewer/\u1FFC\u0323.md",
+      "x.reviewer/\u03A9\u0323\u0399.md",
+    ],
   ])("refuses %s", (_, first, second) => {
     const read = readZip(
       rawZip([

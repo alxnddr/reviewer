@@ -111,17 +111,24 @@ export function badNameReason(name: string): BadNameReason | null {
  * Coarser is safe, because a key that merges too much only refuses a zip holding two names no
  * review needs; finer is the bug, a zip read as one review and extracted as another.
  *
- * NFKC first, because it covers both of APFS's normalization (NFC and NFD are canonically
- * equivalent, and NFKC folds that equivalence) and compatibility letters like `ſ` (U+017F), which
- * APFS folds to `s` and `toLowerCase` keeps. Then lower, upper, lower: `toLowerCase` alone keeps
- * `ſ`, `ß` and `ẞ` apart, and one upper-lower round trip still maps `ẞ` to `ß` but `ß` to `ss`,
- * while case folding takes all three to one; a second lowering of the uppercased text lands both
- * on `ss`. NFKC once more, because a case mapping can produce text that is not normalized. Checked
- * once against a case-insensitive APFS volume for every code point with a case or a decomposition,
- * all of the BMP, and each one's image under those mappings: no two names it calls distinct were
- * one file there. `hostile.test.ts` holds a few thousand of them against the volume it runs on. */
+ * NFKD first, because it covers both of APFS's normalization (NFC and NFD are canonically
+ * equivalent, and NFKD folds that equivalence) and compatibility letters like `ſ` (U+017F), which
+ * APFS folds to `s` and `toLowerCase` keeps. Decomposed rather than composed, the way APFS
+ * normalizes before it folds case: NFKC first left `ῼ̣` (U+1FFC U+0323) whole, the case steps
+ * then turned its iota subscript into an iota standing before the dot below, while `Ω̣Ι` keeps the
+ * iota after it, so one file there got two keys. Decomposing first puts the subscript after the
+ * dot below by canonical order, and the case steps leave it there. Then lower, upper, lower: `toLowerCase` alone keeps `ſ`, `ß` and `ẞ` apart,
+ * and one upper-lower round trip still maps `ẞ` to `ß` but `ß` to `ss`, while case folding takes
+ * all three to one; a second lowering of the uppercased text lands both on `ss`. NFKC last,
+ * because a case mapping can produce text that is not normalized. Checked against a
+ * case-insensitive APFS volume, with no two names it calls distinct one file there, for every code
+ * point with a case or a decomposition, all of the BMP, and each one's image under those
+ * mappings; and for three samples of 30,000 random names of up to four code points drawn from the
+ * letters and marks where these mappings disagree, each in five forms. A sample, not a proof, for
+ * longer names. `hostile.test.ts` holds a few thousand single code points against the volume it
+ * runs on. */
 export function sameFileKey(path: string): string {
-  return path.normalize("NFKC").toLowerCase().toUpperCase().toLowerCase().normalize("NFKC");
+  return path.normalize("NFKD").toLowerCase().toUpperCase().toLowerCase().normalize("NFKC");
 }
 
 /** Why a writer refuses files: its own reader would refuse what it wrote. */
