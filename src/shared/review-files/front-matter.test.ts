@@ -88,14 +88,22 @@ describe("readFrontMatter", () => {
     });
   });
 
-  it("walks a flow sequence of 300,000 items without running out of stack", () => {
-    // Pushed as one spread, the items were 300,000 arguments to one call, and the read threw.
-    const count = 300_000;
-    const read = readFrontMatter(
-      "x.md",
-      `ranges: [${Array.from({ length: count }, () => "a").join(",")}]\n`,
-    );
-    const ranges = read.ok ? read.entries.get("ranges")?.value : undefined;
-    expect(ranges?.kind === "list" ? ranges.items.length : null).toBe(count);
-  });
+  it(
+    "walks a flow sequence of 150,000 items without running out of stack",
+    () => {
+      // Pushed as one spread, the items were that many arguments to one call, and the read threw a
+      // RangeError from 125,000 items up (measured under vitest on node 22 at 61d9893).
+      const count = 150_000;
+      const read = readFrontMatter(
+        "x.md",
+        `ranges: [${Array.from({ length: count }, () => "a").join(",")}]\n`,
+      );
+      const ranges = read.ok ? read.entries.get("ranges")?.value : undefined;
+      expect(ranges?.kind === "list" ? ranges.items.length : null).toBe(count);
+    },
+    LONG_SEQUENCE_MS,
+  );
 });
+
+/** The read takes about 0.6 s alone and has taken several times that inside the full suite. */
+const LONG_SEQUENCE_MS = 30_000;
