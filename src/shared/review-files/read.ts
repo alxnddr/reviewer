@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { assertNever } from "../assert";
 import { readPlace, readRangeItem } from "../markdown";
 import {
   ReviewArtifact,
@@ -280,6 +281,9 @@ function sortFiles(files: ReviewFiles, reading: Reading): Sorted {
       case "unknown":
         unknownFile(path, reading);
         break;
+      default:
+        // A new kind of path fails the build here instead of being neither read nor named.
+        assertNever(name);
     }
   }
   return sorted;
