@@ -454,6 +454,12 @@ const ALLOWED_PACKAGES: ReadonlyMap<string, string> = new Map([
   ["remark-gfm", "markdown, as above"],
   ["unist-util-visit", "markdown, as above"],
   ["mdast-util-to-string", "markdown, as above"],
+  [
+    "micromark-extension-mdx-jsx",
+    "the document tier's component tags, parsed by `shared/document.ts` for the gate and the " +
+      "renderer; a grammar, with no expressions and no I/O",
+  ],
+  ["mdast-util-mdx-jsx", "the document tier's tags, as above"],
 ]);
 
 /** Files under `src/main` that only tests import (`RESTRICTED_MODULES` gives them no product

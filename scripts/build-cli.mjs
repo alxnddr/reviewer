@@ -1,5 +1,5 @@
 import { chmodSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // `bun run build:cli`: bundles `cli/index.ts` into the single-file `dist/rvw.js` and writes the
@@ -32,6 +32,11 @@ import { fileURLToPath } from "node:url";
 // fails the build here, by size, rather than quietly doubling what every `rvw` run parses.
 // `cli/diagrams.test.ts` runs the shipped bundle over every diagram kind, so a stub a parse does
 // reach fails a test, not an author.
+//
+// **No module of the app's main process is bundled.** `cli/no-github-credentials.test.ts` holds the
+// shipped bundle to that, and once read it off `bun build`'s `// <path>` markers; minifying erases
+// them, so the build reads its own inputs instead (`metafile`) and refuses a bundle that took one
+// from `src/main/` — the one place `rvw` would find a GitHub transport or a token.
 //
 // The shebang must stay `#!/usr/bin/env node` (CLAUDE.md, The CLI): the entry's own first line is
 // carried into the bundle, and a `bun` one would make it a bun-only artifact.
@@ -99,7 +104,14 @@ const result = await Bun.build({
   naming: "rvw.js",
   plugins: [withoutIconTags, withoutLayoutEngines],
   minify: { whitespace: true, syntax: true, identifiers: false },
+  metafile: true,
 });
+
+/** The directory no input may come from: the app's main process. */
+const APP_MAIN = join("src", "main") + sep;
+const appInputs = Object.keys(result.metafile?.inputs ?? {}).filter((input) =>
+  relative(REPO_ROOT, resolve(input)).startsWith(APP_MAIN),
+);
 
 const missedEngines = LAYOUT_ENGINES.filter((name) => !enginesStubbed.has(name));
 const size = result.outputs[0]?.size ?? 0;
@@ -112,7 +124,11 @@ function refuse(message) {
   process.exitCode = 1;
 }
 
-if (result.success && !iconTagsStubbed) {
+if (result.success && result.metafile === undefined) {
+  refuse("Bun.build wrote no metafile, so the bundle's inputs cannot be checked for src/main/.");
+} else if (result.success && appInputs.length > 0) {
+  refuse(`the bundle takes modules of the app's main process: ${appInputs.join(", ")}`);
+} else if (result.success && !iconTagsStubbed) {
   refuse(
     "reladraw's icon tag list (node_modules/reladraw/dist/lucide-tags.js) was not found to stub — " +
       "did a reladraw bump move it? Update LUCIDE_TAGS in scripts/build-cli.mjs; the bundle would otherwise carry the whole list.",

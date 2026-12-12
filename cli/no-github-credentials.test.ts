@@ -62,9 +62,10 @@ import { CLI_GIT_SUBCOMMANDS, git, type CliGitSubcommand } from "./git";
 //      not the global. Both survive minification: a module specifier is a string a minifier
 //      cannot change, and a free name is one it cannot rename. Beside those, the words: no
 //      `api.github.com`, token variable, `Authorization`, `gh auth token`, `hosts.yml`, `graphql`,
-//      a string that is `gh` or a `gh` command line, no `src/main/` module (`bun build`'s
-//      `// <path>` markers — the one rule here a `--minify` would erase), and no more
-//      `child_process` than the graph imports.
+//      a string that is `gh` or a `gh` command line, and no more `child_process` than the graph
+//      imports. No `src/main/` module either: the bundle is minified, which erases the `// <path>`
+//      markers this once read that off, so `scripts/build-cli.mjs` refuses a bundle whose own
+//      inputs (`Bun.build`'s metafile) hold one; `appModule` still refuses the words.
 //   5. **The words, under `cli/`** — tests included, since a helper that read a token would be the
 //      same leak one step removed: no `api.github.com`, `GITHUB_TOKEN` or `GH_TOKEN`.
 //
@@ -522,6 +523,14 @@ const CLI_PACKAGES: ReadonlyMap<string, string> = new Map([
   ["mdast-util-to-string", "as above"],
   ["yaml", "the skills' front matter"],
   ["@pierre/diffs", "the diff parse the app shares"],
+  ["micromark-extension-mdx-jsx", "the document tier's component tags (`shared/document.ts`)"],
+  ["mdast-util-mdx-jsx", "as above"],
+  ["mermaid", "`mermaid.parse`, the gate's check of a ```mermaid fence — parsed, never drawn"],
+  [
+    "dompurify",
+    "given a no-op `addHook` and an identity `sanitize` for that parse (`cli/diagrams.ts`)",
+  ],
+  ["reladraw", "the gate's draw of a ```reladraw fence, and `emit --diagrams`' SVG previews"],
 ]);
 
 /** The globals that reach the network by themselves, refused by any spelling — an identifier, a
@@ -813,21 +822,61 @@ const BUNDLE_MODULES: ReadonlyMap<string, string> = new Map([
  * a free name (bound nowhere in the bundle, which is what a scope-aware read of the parse tells
  * apart from the 260 locals named `self`), counted by what is read off it. */
 const BUNDLE_GLOBALS: ReadonlyMap<string, number> = new Map([
-  // zod keeps its configuration and its registry on the global object, under its own names.
-  ["globalThis.(value)", 2],
+  // The bare global object, read where each library finds it: zod keeps its configuration and its
+  // registry there under its own names; lodash-es (mermaid's copy, dagre-d3-es's, and two inlined
+  // in mermaid's parser), es-toolkit, dayjs and four of its plugins, and d3-sankey's d3s probe
+  // `globalThis`, `global`, `self` or `window` to find it; mermaid looks for its own names on it
+  // (below).
+  ["globalThis.(value)", 11],
+  ["globalThis.(typeof)", 8],
   ["globalThis.__zod_globalConfig", 1],
   ["globalThis.__zod_globalRegistry", 1],
+  ["global.(value)", 9],
+  ["global.(typeof)", 5],
+  ["self.(value)", 18],
+  ["self.(typeof)", 5],
+  // lodash's `freeGlobal` check, `global.Object === Object`, and the same for `self`.
+  ["global.Object", 4],
+  ["self.Object", 4],
+  // mermaid's own: a profiler hook, a test hook and its label-size capture, each a name of its own
+  // read off the global object, none of them set by anything `rvw` runs.
+  ["globalThis.__mermaidProfiler", 1],
+  ["globalThis.injected", 1],
+  ["globalThis.mermaidCaptureSizes", 1],
   // zod's JIT: it probes whether `new Function` is allowed, and compiles an object schema's
   // parser from the schema's own keys — never from input. (`z.config({ jitless: true })` would
-  // stop it running; the code would still be here.)
-  ["Function.(value)", 2],
-  // `debug`'s browser half and zod's Cloudflare probe read the user agent; Node has one.
-  ["navigator.(typeof)", 4],
-  ["navigator.userAgent", 7],
-  // `debug`'s browser half, which never runs under node: `window` is undefined there.
-  ["window.(typeof)", 2],
+  // stop it running; the code would still be here.) The other eight: lodash's
+  // `Function("return this")()` ×4, the fallback when neither `global` nor `self` is an object,
+  // which under node one always is; and DOMPurify's `instanceof Function` ×4.
+  ["Function.(value)", 10],
+  // lodash's native-function test and `isPlainObject`, read off `Function.prototype.toString`.
+  ["Function.prototype", 9],
+  // chevrotain's `toFastProperties` (in mermaid's parser, and its own copy): `(0, eval)(x)` after an
+  // unconditional `return`, there only so V8 keeps the object it was handed in fast mode. Dead.
+  ["eval.(value)", 2],
+  // `debug`'s browser half, zod's Cloudflare probe and vscode-uri's platform check (in mermaid's
+  // parser) read the user agent; Node has one.
+  ["navigator.(typeof)", 5],
+  ["navigator.userAgent", 8],
+  // Browser code that never runs under node, where `window` is undefined: `debug`'s browser half,
+  // DOMPurify's, d3's timer and axis, roughjs, and mermaid's renderers — a click on a gantt task
+  // (`window.open`), the page's URL for an arrow marker (`window.location`), styles, scroll
+  // offsets and layout. `rvw` parses mermaid and never renders it (`cli/diagrams.ts`).
+  ["window.(typeof)", 7],
+  ["window.(value)", 5],
   ["window.console", 4],
   ["window.process", 3],
+  ["window.CSS", 2],
+  ["window.MathMLElement", 1],
+  ["window.addEventListener", 1],
+  ["window.devicePixelRatio", 1],
+  ["window.document", 1],
+  ["window.getComputedStyle", 3],
+  ["window.location", 8],
+  ["window.open", 1],
+  ["window.requestAnimationFrame", 2],
+  ["window.scrollX", 4],
+  ["window.scrollY", 4],
 ]);
 
 /** The names `BUNDLE_GLOBALS` is about: every global that reaches the network, the runtime, the
