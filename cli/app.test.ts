@@ -107,13 +107,31 @@ describe("rvw dispatch surface", () => {
   });
 
   it("exits 2 when a required positional argument is missing", async () => {
-    const result = await runCli(["check"]);
+    const result = await runCli(["pack"]);
     expect(result.code).toBe(2);
   });
 
-  it("routes all seven review verbs — no verb is left an unimplemented seam", async () => {
+  it("reads the draft folder when check is given no path, and says where it looked when none is there", async () => {
+    // `runCli`'s cwd is the temp dir, outside any checkout: no `.rvw/review/`, so nothing to read.
+    const result = await runCli(["check", "--json"]);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, error: { code: "noDraft" } });
+  });
+
+  it("routes all ten review verbs — no verb is left an unimplemented seam", async () => {
     const help = await runCli(["--help"]);
-    for (const verb of ["emit", "check", "diff", "open", "schema", "components", "skills"]) {
+    for (const verb of [
+      "init",
+      "check",
+      "diff",
+      "emit",
+      "open",
+      "unpack",
+      "pack",
+      "schema",
+      "components",
+      "skills",
+    ]) {
       expect(help.stdout).toContain(`rvw ${verb}`);
     }
     expect(help.stdout).not.toContain("not yet implemented");
