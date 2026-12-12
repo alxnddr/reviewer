@@ -95,4 +95,18 @@ describe("leftOutOf", () => {
 
     expect(ReviewLeftOut.safeParse(record).success).toBe(true);
   });
+
+  it("names a review folder's files apart from its keys, bounded the same way", () => {
+    const files = Array.from({ length: 13 }, (_, index) => `layers/${index}-${"x".repeat(90)}.md`);
+    const record = leftOutOf([], 0, ["notes.txt", "notes.txt", ...files]);
+
+    expect(record).toEqual({
+      fields: [],
+      moreFields: 0,
+      wholeFileRanges: 0,
+      files: ["notes.txt", ...files.slice(0, 11).map((path) => `${path.slice(0, 80)}…`)],
+      moreFiles: 2,
+    });
+    expect(ReviewLeftOut.safeParse(record).success).toBe(true);
+  });
 });

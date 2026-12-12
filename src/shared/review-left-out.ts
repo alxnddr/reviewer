@@ -34,6 +34,10 @@ const MAX_FIELDS_NAMED = 12;
  * one unbreakable text node on the overview. No real field name comes close. */
 const MAX_FIELD_NAME_LENGTH = 40;
 
+/** The longest file path the line shows, for the same reason as `MAX_FIELD_NAME_LENGTH`, and longer
+ * because a path in a review folder (`layers/020-callers/010-setup.md`) is longer than a key. */
+const MAX_FILE_PATH_LENGTH = 80;
+
 /** What a read left out of an artifact, by kind:
  *
  * - `fields`: the names of the keys dropped, each once and in the order the file first has them,
@@ -46,6 +50,11 @@ const MAX_FIELD_NAME_LENGTH = 40;
  *   diff that would turn a whole file into lines is not loaded when the file is read, so the range
  *   is left out and its file shows under the app's "Not covered by layers" chapter. Counted apart
  *   from `fields` because no key was dropped: a whole element was.
+ * - `files` and `moreFiles`: the files of a review folder (`shared/review-files/`) this build has
+ *   no place for, by their path in the folder, named and counted as `fields` are. Optional, and
+ *   absent when no file was left out, so a record a JSON read made, and every record persisted
+ *   before folders existed, is the same as it was; a build from before them drops the two keys
+ *   when it parses the origin, which costs the line its file names and nothing else.
  *
  * Persisted on the session's `ReviewOrigin`, so it is parsed back from disk with these bounds. */
 export const ReviewLeftOut = z.object({
@@ -59,6 +68,16 @@ export const ReviewLeftOut = z.object({
     .max(MAX_FIELDS_NAMED),
   moreFields: z.number().int().nonnegative(),
   wholeFileRanges: z.number().int().nonnegative(),
+  files: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(MAX_FILE_PATH_LENGTH + 1),
+    )
+    .max(MAX_FIELDS_NAMED)
+    .optional(),
+  moreFiles: z.number().int().nonnegative().optional(),
 });
 export type ReviewLeftOut = z.infer<typeof ReviewLeftOut>;
 
@@ -277,27 +296,47 @@ export function droppedKeys(read: unknown, kept: unknown): string[] {
   return names;
 }
 
-/** The record of what a read left out, or null when it left out nothing. Names are cleaned the way
- * every other piece of someone else's text the app shows is (`unshowable.ts`), bounded, and listed
- * once each in first-seen order. */
-export function leftOutOf(names: readonly string[], wholeFileRanges: number): ReviewLeftOut | null {
+/** Names as the line shows them: each cleaned the way every other piece of someone else's text the
+ * app shows is (`unshowable.ts`), bounded to `maxLength`, and listed once in first-seen order, at
+ * most `MAX_FIELDS_NAMED` of them; the rest, and a name that was nothing but unshowable
+ * characters, counted in `more`. */
+function shownNames(names: readonly string[], maxLength: number): ShownNames {
   const shown = new Set<string>();
-  let moreFields = 0;
+  let more = 0;
   for (const name of new Set(names)) {
     const clean = withoutUnshowable(name).trim();
-    const bounded =
-      clean.length > MAX_FIELD_NAME_LENGTH ? `${clean.slice(0, MAX_FIELD_NAME_LENGTH)}…` : clean;
+    const bounded = clean.length > maxLength ? `${clean.slice(0, maxLength)}…` : clean;
     if (shown.has(bounded)) {
       continue;
     }
     if (bounded.length === 0 || shown.size === MAX_FIELDS_NAMED) {
-      moreFields += 1;
+      more += 1;
     } else {
       shown.add(bounded);
     }
   }
-  if (shown.size === 0 && moreFields === 0 && wholeFileRanges === 0) {
+  return { shown: [...shown], more };
+}
+
+type ShownNames = { shown: string[]; more: number };
+
+/** The record of what a read left out, or null when it left out nothing: the keys dropped
+ * (`names`), the whole-file ranges, and for a review folder the files it had no place for. */
+export function leftOutOf(
+  names: readonly string[],
+  wholeFileRanges: number,
+  files: readonly string[] = [],
+): ReviewLeftOut | null {
+  const fields = shownNames(names, MAX_FIELD_NAME_LENGTH);
+  const paths = shownNames(files, MAX_FILE_PATH_LENGTH);
+  const nothing = fields.shown.length === 0 && fields.more === 0 && wholeFileRanges === 0;
+  if (nothing && files.length === 0) {
     return null;
   }
-  return { fields: [...shown], moreFields, wholeFileRanges };
+  return {
+    fields: fields.shown,
+    moreFields: fields.more,
+    wholeFileRanges,
+    ...(files.length === 0 ? {} : { files: paths.shown, moreFiles: paths.more }),
+  };
 }
