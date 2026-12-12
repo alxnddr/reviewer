@@ -3,11 +3,13 @@ import { classifyPath, type ReviewFiles } from "../../review-files/names";
 import {
   badNameReason,
   byPath,
+  sameFileKey,
   MAX_FOLDER_DEPTH,
   MAX_REVIEW_ENTRIES,
   REVIEW_MAX_BYTES,
   shownName,
   type BadNameReason,
+  type CorruptReason,
   type ReviewSourceFailure,
 } from "./limits";
 
@@ -19,15 +21,26 @@ import {
 //
 // The container is parsed here, by hand, from the central directory; `fflate` only inflates and,
 // on the way out, writes. Parsing it here is what lets every check happen before a byte is
-// inflated: the entry count from the end record, each entry's name, flags, method and Unix mode
-// from its directory record, and the sum of declared sizes. fflate's `unzipSync` would not do: it
-// returns an object keyed by name, so a second entry of one name silently replaces the first; it
-// inflates each entry whole, with no count to stop at; and its filter sees neither the encryption
-// flag nor the host that says whether the attributes are a Unix mode. Inflating runs through
-// fflate's streaming `Inflate` in small pushes with a running count instead, because a declared
-// size is whatever the zip's writer chose to put there: a push of `INFLATE_CHUNK` compressed bytes
-// inflates to at most about a thousand times that (deflate's ceiling), so the count stops a bomb
-// within a few MiB of the cap.
+// inflated: the entry count from the end record, each entry's name, flags, method and mode from
+// its directory record, each entry's local header against that record, and the sum of declared
+// sizes. fflate's `unzipSync` would not do: it returns an object keyed by name, so a second entry
+// of one name silently replaces the first; it inflates each entry whole, with no count to stop at;
+// and its filter sees neither the encryption flag nor the mode.
+//
+// The work is bounded by the input. Every entry's local region (header, name, extra, data, data
+// descriptor) must lie before the central directory and overlap no other entry's, so the
+// compressed bytes inflated sum to at most the file's size; without that, entries whose data runs
+// on through one shared stretch (David Fifield's overlapping zip bomb) make one 31 MiB file cost
+// minutes of inflating. Each entry is inflated through fflate's streaming `Inflate` in pushes of
+// `INFLATE_CHUNK` and stopped as soon as it passes its own declared size, so the output sums to at
+// most the declared sizes, which are capped before anything is inflated. A push inflates to at
+// most about a thousand times its input (deflate's ceiling), so a lying entry costs a few MiB.
+//
+// What a tool that extracts the zip would make of it must be what is read here. So the local
+// header must agree with the directory record (Archive Utility's `ditto`, `unzip` and `bsdtar`
+// take sizes from one or the other), the inflated bytes must have the declared CRC-32, two names
+// one file on a Mac's volume are refused, and so is any entry whose mode is not a plain file or
+// folder, whatever host the zip says made it (`ditto` makes a symlink from the mode alone).
 //
 // fflate is imported as `fflate/browser`, the same code as its node build without the
 // `worker_threads` its node build loads for the asynchronous API (which nothing here calls, and
@@ -52,16 +65,26 @@ const MAX_COMMENT_BYTES = 0xff_ff;
 const ESCAPE_16 = 0xff_ff;
 const ESCAPE_32 = 0xff_ff_ff_ff;
 
+const DESCRIPTOR_SIGNATURE = 0x08_07_4b_50;
+/** A data descriptor's CRC, compressed size and size, after its optional signature. */
+const DESCRIPTOR_FIELDS_BYTES = 12;
+const SIGNATURE_BYTES = 4;
+
 const FLAG_ENCRYPTED = 0x1;
+/** The sizes and CRC follow the data, in a data descriptor, and the local header may hold zeros. */
+const FLAG_DESCRIPTOR = 0x8;
 const METHOD_STORED = 0;
 const METHOD_DEFLATE = 8;
-/** Hosts in the "version made by" field whose external attributes carry a Unix mode. */
+/** The "version made by" host every entry `zipReview` writes carries. */
 const HOST_UNIX = 3;
-const HOST_DARWIN = 19;
 const MODE_TYPE_MASK = 0o170_000;
-const MODE_SYMLINK = 0o120_000;
-const MODE_FILE = 0o100_644;
-const MODE_DIRECTORY = 0o040_755;
+const TYPE_SYMLINK = 0o120_000;
+const TYPE_FILE = 0o100_000;
+const TYPE_DIRECTORY = 0o040_000;
+/** No type at all: what a zip from a host that keeps no Unix mode has in the high half. */
+const TYPE_NONE = 0;
+const MODE_FILE = TYPE_FILE | 0o644;
+const MODE_DIRECTORY = TYPE_DIRECTORY | 0o755;
 /** The MS-DOS directory attribute, set beside the Unix mode on a directory entry. */
 const DOS_DIRECTORY = 0x10;
 
@@ -74,6 +97,7 @@ type Entry = {
   path: string;
   nameBytes: Uint8Array;
   directory: boolean;
+  flags: number;
   method: number;
   crc: number;
   compressedSize: number;
@@ -81,8 +105,11 @@ type Entry = {
   localOffset: number;
 };
 
+/** An entry whose local header agrees with its record, and where its compressed bytes start. */
+type Located = Entry & { dataStart: number };
+
 /** A file entry and the root-relative path it is read as. */
-type Placed = { entry: Entry; path: string };
+type Placed = { entry: Located; path: string };
 
 export type ZipRead = { ok: true; files: ReviewFiles } | ReviewSourceFailure;
 
@@ -102,11 +129,15 @@ export function readZip(bytes: Uint8Array): ZipRead {
   if (!directory.ok) {
     return directory;
   }
-  const placed = placeEntries(directory.entries);
+  const located = locateEntries(bytes, view, directory.entries, directory.start);
+  if (!located.ok) {
+    return located;
+  }
+  const placed = placeEntries(located.entries);
   if (!placed.ok) {
     return placed;
   }
-  return inflateEntries(bytes, view, placed.files, directory.start);
+  return inflateEntries(bytes, placed.files);
 }
 
 /** The offset of the end-of-central-directory record: the last one whose comment runs exactly to
@@ -179,7 +210,6 @@ function readRecord(
   ) {
     return { ok: false, code: "notAZip", reason: "truncated" };
   }
-  const madeBy = view.getUint16(offset + 4, true);
   const flags = view.getUint16(offset + 8, true);
   const method = view.getUint16(offset + 10, true);
   const crc = view.getUint32(offset + 16, true);
@@ -225,17 +255,21 @@ function readRecord(
   if ((flags & FLAG_ENCRYPTED) !== 0) {
     return { ok: false, code: "encryptedEntry", name: shown };
   }
-  const host = madeBy >>> 8;
-  const mode = external >>> 16;
-  if ((host === HOST_UNIX || host === HOST_DARWIN) && (mode & MODE_TYPE_MASK) === MODE_SYMLINK) {
+  // The type is read whatever the host byte says: `ditto` makes a symlink from a link mode under
+  // hosts that keep no Unix mode (MS-DOS, NTFS, BeOS…) as readily as under Unix.
+  const type = (external >>> 16) & MODE_TYPE_MASK;
+  if (type === TYPE_SYMLINK) {
     return { ok: false, code: "symlinkInside", name: shown };
+  }
+  if (type !== TYPE_NONE && type !== TYPE_FILE && type !== TYPE_DIRECTORY) {
+    return { ok: false, code: "specialFile", name: shown };
   }
   if (!directory && method !== METHOD_STORED && method !== METHOD_DEFLATE) {
     return { ok: false, code: "unsupportedMethod", name: shown, method };
   }
   return {
     ok: true,
-    entry: { path, nameBytes, directory, method, crc, compressedSize, size, localOffset },
+    entry: { path, nameBytes, directory, flags, method, crc, compressedSize, size, localOffset },
     next,
   };
 }
@@ -253,14 +287,15 @@ type Placement = { ok: true; files: Placed[] } | ReviewSourceFailure;
 /** Each file entry's root-relative path: duplicates refused, what Finder adds left out, and the
  * one top folder taken off when every entry sits under it.
  *
- * Duplicates are compared without a directory's slash and without case. The grammar is all lower
- * case, so no two names it reads differ only in case; but on the file system a Mac formats by
- * default they are one file, so a zip holding both reads here as a different review from the
- * folder Archive Utility extracts from it, and the same goes for a file and a folder of one name. */
-function placeEntries(entries: readonly Entry[]): Placement {
+ * Duplicates are compared without a directory's slash and by `sameFileKey`. The grammar is all
+ * lower-case ASCII, so no two names it reads are one file on a Mac; but a zip holding both of two
+ * such names (`findings/` and `findingſ/`) reads here as a different review from the folder Archive
+ * Utility extracts from it, which keeps one of them, and the same goes for a file and a folder of
+ * one name. */
+function placeEntries(entries: readonly Located[]): Placement {
   const seen = new Set<string>();
   for (const entry of entries) {
-    const key = entry.path.toLowerCase();
+    const key = sameFileKey(entry.path);
     if (seen.has(key)) {
       return { ok: false, code: "duplicateEntry", name: shownName(entry.path) };
     }
@@ -312,82 +347,150 @@ function topFolder(kept: readonly Entry[]): string | ReviewSourceFailure {
   };
 }
 
-function inflateEntries(
+type Location = { ok: true; entries: Located[] } | ReviewSourceFailure;
+
+/** Every entry's local header checked against its record, and its local region against the
+ * others': regions may not overlap, and all of them lie before the central directory. Directory
+ * entries and the ones Finder adds are never inflated, but they are checked too, because they are
+ * in the file whatever this reader skips. */
+function locateEntries(
   bytes: Uint8Array,
   view: DataView,
-  placed: readonly Placed[],
+  entries: readonly Entry[],
   directoryStart: number,
-): ZipRead {
-  const declared = placed.reduce((sum, { entry }) => sum + entry.size, 0);
-  if (declared > REVIEW_MAX_BYTES) {
-    return { ok: false, code: "tooLarge", measure: "declared" };
-  }
-  const files = new Map<string, Uint8Array>();
-  let total = 0;
-  for (const { entry, path } of placed) {
-    const shown = shownName(path);
-    const data = entryData(bytes, view, entry, directoryStart);
-    if (data === "truncated") {
+): Location {
+  const located: Located[] = [];
+  const regions: Region[] = [];
+  for (const entry of entries) {
+    const local = localRegion(bytes, view, entry, directoryStart);
+    if (local === "truncated") {
       return { ok: false, code: "notAZip", reason: "truncated" };
     }
-    if (data === "mismatch") {
-      return { ok: false, code: "corruptEntry", name: shown, reason: "headerMismatch" };
+    if (local === "mismatch") {
+      return corrupt(entry.path, "headerMismatch");
     }
-    const content =
-      entry.method === METHOD_STORED ? data.slice() : inflateCapped(data, REVIEW_MAX_BYTES - total);
-    if (content === "tooLarge") {
-      return { ok: false, code: "tooLarge", measure: "inflated" };
-    }
-    if (content === "corrupt") {
-      return { ok: false, code: "corruptEntry", name: shown, reason: "inflate" };
-    }
-    if (content.length !== entry.size) {
-      return { ok: false, code: "corruptEntry", name: shown, reason: "size" };
-    }
-    if (crc32(content) !== entry.crc) {
-      return { ok: false, code: "corruptEntry", name: shown, reason: "crc" };
-    }
-    total += content.length;
-    files.set(path, content);
+    located.push({ ...entry, dataStart: local.dataStart });
+    regions.push({ path: entry.path, start: entry.localOffset, end: local.end });
   }
-  return { ok: true, files };
+  const ordered = regions.toSorted((a, b) => a.start - b.start);
+  for (let index = 1; index < ordered.length; index += 1) {
+    const before = ordered[index - 1];
+    const region = ordered[index];
+    if (before !== undefined && region !== undefined && region.start < before.end) {
+      return corrupt(region.path, "overlap");
+    }
+  }
+  return { ok: true, entries: located };
 }
 
-/** An entry's compressed bytes, found through its local header, which must name the same file
- * with the same method as its directory record: a tool that streams local headers (and some
- * extract that way) would otherwise see a different file from the one read here. */
-function entryData(
+/** Where one entry's local region runs, from its header's offset to `end`, past the data and any
+ * data descriptor. */
+type Region = { path: string; start: number; end: number };
+
+type LocalRegion = { dataStart: number; end: number } | "truncated" | "mismatch";
+
+/** An entry's local region, which must lie before the central directory and name the same file,
+ * with the same flags, method, CRC and sizes, as its directory record: a tool that reads the local
+ * header (`ditto`, `unzip`, `bsdtar` on a pipe) would otherwise extract a different file from the
+ * one read here. With a data descriptor the header may hold zeros instead, and the descriptor after
+ * the data must then hold the record's values. */
+function localRegion(
   bytes: Uint8Array,
   view: DataView,
   entry: Entry,
   directoryStart: number,
-): Uint8Array | "truncated" | "mismatch" {
+): LocalRegion {
   const offset = entry.localOffset;
   if (offset + LOCAL_RECORD_BYTES > directoryStart) {
     return "truncated";
   }
-  if (view.getUint32(offset, true) !== LOCAL_SIGNATURE) {
-    return "mismatch";
-  }
-  const method = view.getUint16(offset + 8, true);
   const nameLength = view.getUint16(offset + 26, true);
   const extraLength = view.getUint16(offset + 28, true);
   const nameStart = offset + LOCAL_RECORD_BYTES;
-  const start = nameStart + nameLength + extraLength;
-  const end = start + entry.compressedSize;
-  if (end > directoryStart) {
+  const dataStart = nameStart + nameLength + extraLength;
+  const dataEnd = dataStart + entry.compressedSize;
+  if (dataEnd > directoryStart) {
     return "truncated";
   }
-  const sameName = bytesEqual(bytes.subarray(nameStart, nameStart + nameLength), entry.nameBytes);
-  return method === entry.method && sameName ? bytes.subarray(start, end) : "mismatch";
+  const sameHeader =
+    view.getUint32(offset, true) === LOCAL_SIGNATURE &&
+    view.getUint16(offset + 6, true) === entry.flags &&
+    view.getUint16(offset + 8, true) === entry.method &&
+    bytesEqual(bytes.subarray(nameStart, nameStart + nameLength), entry.nameBytes);
+  if (!sameHeader) {
+    return "mismatch";
+  }
+  const sums = [entry.crc, entry.compressedSize, entry.size];
+  const local = [14, 18, 22].map((at) => view.getUint32(offset + at, true));
+  if ((entry.flags & FLAG_DESCRIPTOR) === 0) {
+    return valuesEqual(local, sums) ? { dataStart, end: dataEnd } : "mismatch";
+  }
+  if (!valuesEqual(local, sums) && !local.every((value) => value === 0)) {
+    return "mismatch";
+  }
+  const descriptor = descriptorBytes(view, dataEnd, directoryStart, sums);
+  return descriptor === null ? "mismatch" : { dataStart, end: dataEnd + descriptor };
+}
+
+/** The length of the data descriptor at `at` holding `sums`, with or without its signature; null
+ * when there is none that fits before the central directory. */
+function descriptorBytes(
+  view: DataView,
+  at: number,
+  directoryStart: number,
+  sums: readonly number[],
+): number | null {
+  const fieldsAt = (start: number): number[] | null =>
+    start + DESCRIPTOR_FIELDS_BYTES > directoryStart
+      ? null
+      : [0, 4, 8].map((field) => view.getUint32(start + field, true));
+  const signed =
+    at + SIGNATURE_BYTES <= directoryStart && view.getUint32(at, true) === DESCRIPTOR_SIGNATURE;
+  const afterSignature = signed ? fieldsAt(at + SIGNATURE_BYTES) : null;
+  if (afterSignature !== null && valuesEqual(afterSignature, sums)) {
+    return SIGNATURE_BYTES + DESCRIPTOR_FIELDS_BYTES;
+  }
+  const bare = fieldsAt(at);
+  return bare !== null && valuesEqual(bare, sums) ? DESCRIPTOR_FIELDS_BYTES : null;
+}
+
+function valuesEqual(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }
 
+function corrupt(path: string, reason: CorruptReason): ReviewSourceFailure {
+  return { ok: false, code: "corruptEntry", name: shownName(path), reason };
+}
+
+function inflateEntries(bytes: Uint8Array, placed: readonly Placed[]): ZipRead {
+  const declared = placed.reduce((sum, { entry }) => sum + entry.size, 0);
+  if (declared > REVIEW_MAX_BYTES) {
+    return { ok: false, code: "tooLarge", measure: "declared" };
+  }
+  const files = new Map<string, Uint8Array>();
+  for (const { entry, path } of placed) {
+    const data = bytes.subarray(entry.dataStart, entry.dataStart + entry.compressedSize);
+    const content = entry.method === METHOD_STORED ? data.slice() : inflateCapped(data, entry.size);
+    if (content === "corrupt") {
+      return corrupt(path, "inflate");
+    }
+    if (content === "tooLarge" || content.length !== entry.size) {
+      return corrupt(path, "size");
+    }
+    if (crc32(content) !== entry.crc) {
+      return corrupt(path, "crc");
+    }
+    files.set(path, content);
+  }
+  return { ok: true, files };
+}
+
 /** A raw deflate stream inflated in pushes of `INFLATE_CHUNK`, stopping as soon as the output
- * passes `limit`. */
+ * passes `limit`, the entry's declared size. */
 function inflateCapped(data: Uint8Array, limit: number): Uint8Array | "tooLarge" | "corrupt" {
   const chunks: Uint8Array[] = [];
   // Written by the inflater's callback, which runs inside each `push`.

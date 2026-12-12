@@ -13,7 +13,8 @@ import { withoutUnshowable } from "../../unshowable";
 // what is not text and bounded (`shownName`).
 
 /** The byte cap on a review, as the app has always held a `.reviewer.json` to it: the sum of a
- * folder's files, a zip's own size, the sum of a zip's declared sizes and what it inflates to. */
+ * folder's files, a zip's own size, and the sum of a zip's declared sizes (each entry is stopped
+ * once it inflates past its own, so that bounds what it inflates to). */
 export const REVIEW_MAX_BYTES = 32 * 1024 * 1024;
 
 /** The most entries a folder walk or a zip may hold, counted as they are met (files, folders, and
@@ -40,9 +41,9 @@ export function shownName(name: string): string {
 }
 
 /** Which cap a size broke: the bytes on disk (a folder's `lstat` sizes, a zip's or a JSON's own
- * size), a zip's declared uncompressed sizes, or what its entries inflated to, which is counted
- * while inflating because a declared size can lie. */
-export type SizeMeasure = "onDisk" | "declared" | "inflated";
+ * size) or a zip's declared uncompressed sizes. An entry that inflates past what it declared is
+ * `corruptEntry`, not a size: it lied. */
+export type SizeMeasure = "onDisk" | "declared";
 
 /** Why an entry's name is refused before it is looked up: names are only ever looked up in the
  * folder grammar, never joined to a path, and these are the shapes that would mean something else
@@ -52,10 +53,11 @@ export type BadNameReason = "absolute" | "parent" | "backslash" | "nul" | "malfo
 /** Why a zip is not one this reader takes as a whole. */
 export type ZipShapeReason = "noEndRecord" | "truncated" | "zip64" | "multiDisk";
 
-/** Why one entry's bytes are refused: its local header disagrees with the central directory (a
- * tool reading one and a tool reading the other would see different files), it would not inflate,
- * or what it inflated to is not the size or the CRC it declared. */
-export type CorruptReason = "headerMismatch" | "inflate" | "size" | "crc";
+/** Why one entry is refused: its local header (or data descriptor) disagrees with the central
+ * directory, so a tool reading one and a tool reading the other would see different files; its
+ * local region overlaps another entry's, so its bytes are inflated more than once; it would not
+ * inflate; or what it inflated to is not the size or the CRC it declared. */
+export type CorruptReason = "headerMismatch" | "overlap" | "inflate" | "size" | "crc";
 
 /** Every way reading a review off disk can fail before the core reads it. `name` is shown text
  * (`shownName`), root-relative where the entry is inside the review. */
@@ -71,7 +73,8 @@ export type ReviewSourceFailure =
   /** A symbolic link inside a folder, or a zip entry whose Unix mode says it is one. The review's
    * own path may be a link and is followed; nothing inside it is. */
   | { ok: false; code: "symlinkInside"; name: string }
-  /** A FIFO, socket or device inside a folder, which a read could block on. */
+  /** A FIFO, socket or device inside a folder, which a read could block on, or a zip entry whose
+   * mode says it is one. */
   | { ok: false; code: "specialFile"; name: string }
   /** A file that grew between the walk's `lstat` and its read. */
   | { ok: false; code: "changedWhileReading"; name: string }
@@ -101,6 +104,24 @@ export function badNameReason(name: string): BadNameReason | null {
     return "parent";
   }
   return segments.some((segment) => segment === "" || segment === ".") ? "malformed" : null;
+}
+
+/** The name a Mac's default volume (APFS, case-insensitive and normalization-insensitive) would
+ * store `path` under, or a coarser one: two paths with different keys are always two files there.
+ * Coarser is safe, because a key that merges too much only refuses a zip holding two names no
+ * review needs; finer is the bug, a zip read as one review and extracted as another.
+ *
+ * NFKC first, because it covers both of APFS's normalization (NFC and NFD are canonically
+ * equivalent, and NFKC folds that equivalence) and compatibility letters like `ſ` (U+017F), which
+ * APFS folds to `s` and `toLowerCase` keeps. Then lower, upper, lower: `toLowerCase` alone keeps
+ * `ſ`, `ß` and `ẞ` apart, and one upper-lower round trip still maps `ẞ` to `ß` but `ß` to `ss`,
+ * while case folding takes all three to one; a second lowering of the uppercased text lands both
+ * on `ss`. NFKC once more, because a case mapping can produce text that is not normalized. Checked
+ * once against a case-insensitive APFS volume for every code point with a case or a decomposition,
+ * all of the BMP, and each one's image under those mappings: no two names it calls distinct were
+ * one file there. `hostile.test.ts` holds a few thousand of them against the volume it runs on. */
+export function sameFileKey(path: string): string {
+  return path.normalize("NFKC").toLowerCase().toUpperCase().toLowerCase().normalize("NFKC");
 }
 
 /** The order both shells hand the core its files in: by path, so what a read names as left out is

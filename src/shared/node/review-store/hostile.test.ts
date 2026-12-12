@@ -1,20 +1,23 @@
 import { spawnSync } from "node:child_process";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   realpathSync,
   symlinkSync,
   truncateSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { deflateSync } from "fflate/browser";
 import { afterAll, describe, expect, it } from "vitest";
 import { EDGES_ARTIFACT } from "../../review-files/fixtures";
 import { filesOfArtifact } from "../../review-files/write";
-import { MAX_REVIEW_ENTRIES, REVIEW_MAX_BYTES } from "./limits";
+import { errnoCode } from "../../errors";
+import { MAX_REVIEW_ENTRIES, REVIEW_MAX_BYTES, sameFileKey } from "./limits";
 import { readReviewSource } from "./read";
 import { sealedFiles, writeReviewFolder } from "./write";
 import { crc32, readZip } from "./zip";
@@ -59,7 +62,19 @@ type RawEntry = {
   crc?: number;
   size?: number;
   localName?: string;
+  /** Local header fields that differ from the directory record's. */
+  local?: LocalLie;
+  /** A data descriptor after the data (flag bit 3 is set for it): with or without its signature,
+   * holding `descriptorSize` as the size when given. The local header then holds zeros. */
+  descriptor?: "signed" | "bare";
+  descriptorSize?: number;
+  /** Where the directory record says the local header is, when it lies about that. */
+  at?: number;
+  /** Write the directory record only, for a record pointing into another entry's region. */
+  noLocal?: boolean;
 };
+
+type LocalLie = { flags?: number; crc?: number; compressedSize?: number; size?: number };
 
 type RawEnd = { disk?: number; total?: number };
 
@@ -80,18 +95,29 @@ function rawZip(entries: readonly RawEntry[], end: RawEnd = {}): Uint8Array {
     const crc = entry.crc ?? crc32(content);
     const size = entry.size ?? content.length;
     const method = entry.method ?? 0;
-    const flags = entry.flags ?? 0;
+    const flags = (entry.flags ?? 0) | (entry.descriptor === undefined ? 0 : 0x8);
+    const lie = entry.local ?? {};
+    const sums = entry.descriptor === undefined ? [crc, data.length, size] : [0, 0, 0];
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04_03_4b_50, true);
     local.setUint16(4, 20, true);
-    local.setUint16(6, flags, true);
+    local.setUint16(6, lie.flags ?? flags, true);
     local.setUint16(8, method, true);
     local.setUint16(12, 0x21, true);
-    local.setUint32(14, crc, true);
-    local.setUint32(18, data.length, true);
-    local.setUint32(22, size, true);
+    local.setUint32(14, lie.crc ?? sums[0] ?? 0, true);
+    local.setUint32(18, lie.compressedSize ?? sums[1] ?? 0, true);
+    local.setUint32(22, lie.size ?? sums[2] ?? 0, true);
     local.setUint16(26, localName.length, true);
-    parts.push(new Uint8Array(local.buffer), localName, data);
+    const descriptor = descriptorOf(entry.descriptor, [
+      crc,
+      data.length,
+      entry.descriptorSize ?? size,
+    ]);
+    const here = offset;
+    if (entry.noLocal !== true) {
+      parts.push(new Uint8Array(local.buffer), localName, data, descriptor);
+      offset += 30 + localName.length + data.length + descriptor.length;
+    }
     const record = new DataView(new ArrayBuffer(46));
     record.setUint32(0, 0x02_01_4b_50, true);
     record.setUint16(4, entry.madeBy ?? UNIX_HOST | 20, true);
@@ -104,9 +130,8 @@ function rawZip(entries: readonly RawEntry[], end: RawEnd = {}): Uint8Array {
     record.setUint32(24, size, true);
     record.setUint16(28, name.length, true);
     record.setUint32(38, entry.external ?? unixMode(0o100_644), true);
-    record.setUint32(42, offset, true);
+    record.setUint32(42, entry.at ?? here, true);
     central.push(new Uint8Array(record.buffer), name);
-    offset += 30 + localName.length + data.length;
   }
   const directorySize = central.reduce((sum, part) => sum + part.length, 0);
   const tail = new DataView(new ArrayBuffer(22));
@@ -126,6 +151,18 @@ function rawZip(entries: readonly RawEntry[], end: RawEnd = {}): Uint8Array {
   return out;
 }
 
+/** A data descriptor holding `sums` (CRC, compressed size, size), empty when there is none. */
+function descriptorOf(form: RawEntry["descriptor"], sums: readonly number[]): Uint8Array {
+  if (form === undefined) {
+    return new Uint8Array();
+  }
+  const signature = form === "signed" ? [0x08_07_4b_50] : [];
+  const fields = [...signature, ...sums];
+  const view = new DataView(new ArrayBuffer(fields.length * 4));
+  fields.forEach((value, index) => view.setUint32(index * 4, value, true));
+  return new Uint8Array(view.buffer);
+}
+
 const REVIEW_JSON_ENTRY: RawEntry = { name: "review.json", content: encoder.encode("{}") };
 
 function code(read: ReturnType<typeof readZip>): string | null {
@@ -138,14 +175,14 @@ describe("a hostile zip", () => {
     expect(read.ok && [...read.files.keys()]).toEqual(["review.json"]);
   });
 
-  it("stops inflating a bomb whose declared size lies, at the cap", () => {
+  it("stops inflating a bomb at its own declared size, and refuses it as corrupt", () => {
     const zeros = new Uint8Array(REVIEW_MAX_BYTES + 1024 * 1024);
     const bomb = deflateSync(zeros, { level: 9 });
     expect(bomb.length).toBeLessThan(200_000);
     const read = readZip(
       rawZip([REVIEW_JSON_ENTRY, { name: "review.md", data: bomb, method: 8, size: 100 }]),
     );
-    expect(read).toEqual({ ok: false, code: "tooLarge", measure: "inflated" });
+    expect(read).toEqual({ ok: false, code: "corruptEntry", name: "review.md", reason: "size" });
   });
 
   it("refuses declared sizes past the cap before inflating anything", () => {
@@ -275,6 +312,299 @@ describe("a hostile zip", () => {
       name: "review.json",
       reason,
     });
+  });
+});
+
+/** A little-endian field of `bytes` bytes. */
+function field(value: number, bytes: 2 | 4): Uint8Array {
+  const view = new DataView(new ArrayBuffer(bytes));
+  if (bytes === 2) {
+    view.setUint16(0, value, true);
+  } else {
+    view.setUint32(0, value, true);
+  }
+  return new Uint8Array(view.buffer);
+}
+
+function joined(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
+/** David Fifield's overlapping zip bomb, cut down: `count` entries with their own names and local
+ * headers, where each entry's deflate data quotes the next entry's local header in a stored block
+ * and then runs on into the next entry's data, so every entry ends in one shared kernel of
+ * `kernelBytes`. The kernel is empty stored blocks, so every declared size is honest and small and
+ * no size cap fires; read naively, the kernel is inflated once per entry. */
+function overlappingBomb(count: number, kernelBytes: number): Uint8Array {
+  const emptyBlock = [0x00, 0x00, 0x00, 0xff, 0xff];
+  const finalBlock = [0x01, 0x00, 0x00, 0xff, 0xff];
+  const blocks = Math.floor(kernelBytes / emptyBlock.length);
+  const kernel = new Uint8Array([
+    ...Array.from({ length: blocks }, () => emptyBlock).flat(),
+    ...finalBlock,
+  ]);
+  const names = Array.from({ length: count }, (_, index) => encoder.encode(`f${index}.md`));
+  const headers: Uint8Array[] = [];
+  const records: Uint8Array[] = [];
+  // Built from the last entry back: entry i inflates to every header after it.
+  let compressed = kernel.length;
+  let content: Uint8Array<ArrayBuffer> = new Uint8Array();
+  for (let index = count - 1; index >= 0; index -= 1) {
+    const name = names[index] ?? new Uint8Array();
+    const sums = [field(crc32(content), 4), field(compressed, 4), field(content.length, 4)];
+    const header = joined([
+      field(0x04_03_4b_50, 4),
+      field(20, 2),
+      field(0, 2),
+      field(8, 2),
+      field(0, 2),
+      field(0x21, 2),
+      ...sums,
+      field(name.length, 2),
+      field(0, 2),
+      name,
+    ]);
+    headers.unshift(header);
+    records.unshift(
+      joined([
+        field(0x02_01_4b_50, 4),
+        field(UNIX_HOST | 20, 2),
+        field(20, 2),
+        field(0, 2),
+        field(8, 2),
+        field(0, 2),
+        field(0x21, 2),
+        ...sums,
+        field(name.length, 2),
+        new Uint8Array(8),
+        field(unixMode(0o100_644), 4),
+        new Uint8Array(4),
+        name,
+      ]),
+    );
+    compressed += 5 + header.length;
+    content = joined([header, content]);
+  }
+  // Each record's local offset (its last four bytes before the name) is written once the headers
+  // are laid out: header, then the stored block quoting the next header, then that header.
+  const local: Uint8Array[] = [];
+  let offset = 0;
+  headers.forEach((header, index) => {
+    const record = records[index] ?? new Uint8Array();
+    new DataView(record.buffer).setUint32(42, offset, true);
+    local.push(header);
+    offset += header.length;
+    const next = headers[index + 1];
+    if (next !== undefined) {
+      local.push(
+        joined([new Uint8Array([0]), field(next.length, 2), field(~next.length & 0xff_ff, 2)]),
+      );
+      offset += 5;
+    }
+  });
+  local.push(kernel);
+  offset += kernel.length;
+  const directory = joined(records);
+  return joined([
+    ...local,
+    directory,
+    field(0x06_05_4b_50, 4),
+    new Uint8Array(4),
+    field(count, 2),
+    field(count, 2),
+    field(directory.length, 4),
+    field(offset, 4),
+    field(0, 2),
+  ]);
+}
+
+describe("a zip whose entries overlap", () => {
+  it("refuses an overlapping zip bomb, whose entries run on through one shared kernel", () => {
+    expect(readZip(overlappingBomb(40, 1024 * 1024))).toEqual({
+      ok: false,
+      code: "corruptEntry",
+      name: "f1.md",
+      reason: "overlap",
+    });
+  });
+
+  it("refuses an entry whose record points at a local header quoted inside another's data", () => {
+    const inner: RawEntry = { name: "patch.diff", content: encoder.encode("quoted") };
+    const quoted = rawZip([inner]).subarray(0, 30 + "patch.diff".length + "quoted".length);
+    const outerStart = 30 + "review.json".length + 2;
+    const read = readZip(
+      rawZip([
+        REVIEW_JSON_ENTRY,
+        { name: "review.md", content: quoted },
+        { ...inner, noLocal: true, at: outerStart + 30 + "review.md".length },
+      ]),
+    );
+    expect(read).toEqual({
+      ok: false,
+      code: "corruptEntry",
+      name: "patch.diff",
+      reason: "overlap",
+    });
+  });
+
+  it("refuses two records that share one local header", () => {
+    const read = readZip(
+      rawZip([REVIEW_JSON_ENTRY, { ...REVIEW_JSON_ENTRY, noLocal: true, at: 0 }]),
+    );
+    expect(read).toEqual({
+      ok: false,
+      code: "corruptEntry",
+      name: "review.json",
+      reason: "overlap",
+    });
+  });
+});
+
+describe("a local header that disagrees with its directory record", () => {
+  const content = encoder.encode("hello world");
+  const entry: RawEntry = { name: "patch.diff", content };
+
+  it.each([
+    ["CRC", { crc: 1 }],
+    ["compressed size", { compressedSize: 5 }],
+    ["size", { size: 5 }],
+    ["flags", { flags: 0x8_00 }],
+  ])("refuses a local %s that is not the record's", (_, lie) => {
+    expect(readZip(rawZip([REVIEW_JSON_ENTRY, { ...entry, local: lie }]))).toEqual({
+      ok: false,
+      code: "corruptEntry",
+      name: "patch.diff",
+      reason: "headerMismatch",
+    });
+  });
+
+  it.each(["signed", "bare"] as const)(
+    "reads an entry whose sums follow its data in a %s data descriptor",
+    (descriptor) => {
+      const read = readZip(rawZip([REVIEW_JSON_ENTRY, { ...entry, descriptor }]));
+      expect(read.ok && read.files.get("patch.diff")).toEqual(content);
+    },
+  );
+
+  it("reads a data-descriptor entry whose local header holds the sums too", () => {
+    const sums = { crc: crc32(content), compressedSize: content.length, size: content.length };
+    const read = readZip(
+      rawZip([REVIEW_JSON_ENTRY, { ...entry, descriptor: "signed", local: sums }]),
+    );
+    expect(read.ok && read.files.get("patch.diff")).toEqual(content);
+  });
+
+  it("refuses a data descriptor that disagrees with the record", () => {
+    expect(
+      readZip(rawZip([REVIEW_JSON_ENTRY, { ...entry, descriptor: "signed", descriptorSize: 5 }])),
+    ).toEqual({ ok: false, code: "corruptEntry", name: "patch.diff", reason: "headerMismatch" });
+  });
+
+  it("refuses the data-descriptor flag with no descriptor after the data", () => {
+    expect(readZip(rawZip([REVIEW_JSON_ENTRY, { ...entry, flags: 0x8 }]))).toEqual({
+      ok: false,
+      code: "corruptEntry",
+      name: "patch.diff",
+      reason: "headerMismatch",
+    });
+  });
+});
+
+describe("an entry's mode", () => {
+  const link: RawEntry = {
+    name: "patch.diff",
+    content: encoder.encode("/etc/hosts"),
+    external: unixMode(0o120_777),
+  };
+
+  it.each([0, 3, 5, 10, 16, 19, 30])(
+    "refuses a symlink whatever host made it (host %i)",
+    (host) => {
+      expect(readZip(rawZip([REVIEW_JSON_ENTRY, { ...link, madeBy: (host << 8) | 20 }]))).toEqual({
+        ok: false,
+        code: "symlinkInside",
+        name: "patch.diff",
+      });
+    },
+  );
+
+  it.each([
+    ["a FIFO", 0o010_644],
+    ["a character device", 0o020_644],
+    ["a block device", 0o060_644],
+    ["a socket", 0o140_644],
+  ])("refuses %s", (_, mode) => {
+    expect(readZip(rawZip([REVIEW_JSON_ENTRY, { ...link, external: unixMode(mode) }]))).toEqual({
+      ok: false,
+      code: "specialFile",
+      name: "patch.diff",
+    });
+  });
+
+  it("reads an entry from a host that keeps no Unix mode", () => {
+    const read = readZip(rawZip([{ ...REVIEW_JSON_ENTRY, madeBy: 20, external: 0x20 }]));
+    expect(read.ok && [...read.files.keys()]).toEqual(["review.json"]);
+  });
+});
+
+/** Code point ranges where case and compatibility mappings crowd: Latin, Greek, Cyrillic,
+ * Armenian, Latin Extended Additional, Greek Extended, letterlike symbols and number forms,
+ * alphabetic presentation forms, and the halfwidth and fullwidth forms. */
+const FOLDING_RANGES: readonly [number, number][] = [
+  [0x00_20, 0x05_ff],
+  [0x1e_00, 0x1f_ff],
+  [0x21_00, 0x21_8f],
+  [0xfb_00, 0xfb_4f],
+  [0xff_00, 0xff_ef],
+];
+
+describe("two names one file on a Mac", () => {
+  it("calls two names one whenever the volume the test runs on stores them as one", () => {
+    const folder = scratch();
+    const misses: string[] = [];
+    for (const [first, last] of FOLDING_RANGES) {
+      for (let point = first; point <= last; point += 1) {
+        const name = `x${String.fromCodePoint(point)}`;
+        if (name.includes("/")) {
+          continue;
+        }
+        try {
+          closeSync(openSync(join(folder, name), "wx"));
+        } catch (error) {
+          if (errnoCode(error) !== "EEXIST") {
+            continue;
+          }
+          const stored = basename(realpathSync.native(join(folder, name)));
+          if (sameFileKey(stored) !== sameFileKey(name)) {
+            misses.push(`${name} is ${stored}`);
+          }
+        }
+      }
+    }
+    expect(misses).toEqual([]);
+  });
+
+  it.each([
+    ["a long s (U+017F)", "x.reviewer/findings/001-a.md", "x.reviewer/findingſ/001-a.md"],
+    ["composed and decomposed", "x.reviewer/caf\u00E9.md", "x.reviewer/cafe\u0301.md"],
+    ["the Kelvin sign", "x.reviewer/k.md", "x.reviewer/\u212A.md"],
+    ["sharp s and capital sharp s", "x.reviewer/\u00DF.md", "x.reviewer/\u1E9E.md"],
+    ["ss and capital sharp s", "x.reviewer/ss.md", "x.reviewer/\u1E9E.md"],
+  ])("refuses %s", (_, first, second) => {
+    const read = readZip(
+      rawZip([
+        { ...REVIEW_JSON_ENTRY, name: "x.reviewer/review.json" },
+        { name: first },
+        { name: second },
+      ]),
+    );
+    expect(read).toEqual({ ok: false, code: "duplicateEntry", name: second });
   });
 });
 
