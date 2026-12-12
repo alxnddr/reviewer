@@ -63,37 +63,45 @@ describe("readFrontMatter", () => {
     });
   });
 
-  it("reads 60,000 keys in linear time, a duplicate among them", () => {
-    // yaml's own `uniqueKeys` check took 7.5 s for 40,000 keys (p3-verify/keys-cause.out.txt).
-    const yaml = `${keyLines(60_000, (index) => `k${index}: v\n`)}k5: again\n`;
-    const budget = budgetMs(yaml);
-    const read = timed(() => readFrontMatter("x.md", yaml, numberedKeys(60_000)));
-    expect(read.ms).toBeLessThan(budget);
-    expect(read.value).toEqual({
-      ok: false,
-      problems: [{ file: "x.md", line: 60_002, column: 1, kind: "duplicateKey", key: "k5" }],
-    });
-  });
+  it(
+    "reads 60,000 keys in linear time, a duplicate among them",
+    () => {
+      // yaml's own `uniqueKeys` check took 7.5 s for 40,000 keys (p3-verify/keys-cause.out.txt).
+      const yaml = `${keyLines(60_000, (index) => `k${index}: v\n`)}k5: again\n`;
+      const budget = budgetMs(yaml);
+      const read = timed(() => readFrontMatter("x.md", yaml, numberedKeys(60_000)));
+      expect(read.ms).toBeLessThan(budget);
+      expect(read.value).toEqual({
+        ok: false,
+        problems: [{ file: "x.md", line: 60_002, column: 1, kind: "duplicateKey", key: "k5" }],
+      });
+    },
+    HOSTILE_SIZE_MS,
+  );
 
-  it("locates 20,000 literal blocks in linear time", () => {
-    // Splitting the whole front matter once per block took 15.5 s here (p3-verify/block-keys.out.txt).
-    const yaml = `${keyLines(20_000, (index) => `k${index}: |\n  v\n`)}`;
-    const budget = budgetMs(yaml);
-    const read = timed(() => readFrontMatter("x.md", yaml, numberedKeys(20_000)));
-    expect(read.ms).toBeLessThan(budget);
-    expect(read.value.ok && read.value.entries.get("k19999")).toEqual({
-      key: "k19999",
-      at: { line: 40_000, column: 1 },
-      value: {
-        kind: "text",
-        value: "v\n",
-        lines: [
-          { line: 40_001, column: 3 },
-          { line: 40_002, column: 1 },
-        ],
-      },
-    });
-  });
+  it(
+    "locates 20,000 literal blocks in linear time",
+    () => {
+      // Splitting the whole front matter once per block took 15.5 s here (p3-verify/block-keys.out.txt).
+      const yaml = `${keyLines(20_000, (index) => `k${index}: |\n  v\n`)}`;
+      const budget = budgetMs(yaml);
+      const read = timed(() => readFrontMatter("x.md", yaml, numberedKeys(20_000)));
+      expect(read.ms).toBeLessThan(budget);
+      expect(read.value.ok && read.value.entries.get("k19999")).toEqual({
+        key: "k19999",
+        at: { line: 40_000, column: 1 },
+        value: {
+          kind: "text",
+          value: "v\n",
+          lines: [
+            { line: 40_001, column: 3 },
+            { line: 40_002, column: 1 },
+          ],
+        },
+      });
+    },
+    HOSTILE_SIZE_MS,
+  );
 
   it(
     "walks a flow sequence of 150,000 items without running out of stack",
@@ -109,7 +117,7 @@ describe("readFrontMatter", () => {
       const ranges = read.ok ? read.entries.get("ranges")?.value : undefined;
       expect(ranges?.kind === "list" ? ranges.items.length : null).toBe(count);
     },
-    LONG_SEQUENCE_MS,
+    HOSTILE_SIZE_MS,
   );
 
   it("hands back a key it does not know by name and place, whatever its value", () => {
@@ -138,5 +146,8 @@ function textAt(value: string, line: number, column: number): FrontMatterText {
   return { kind: "text", value, lines: [{ line, column }] };
 }
 
-/** The read takes about 0.6 s alone and has taken several times that inside the full suite. */
-const LONG_SEQUENCE_MS = 30_000;
+/** The vitest timeout for each hostile-size test, a backstop and not the check: the budgets above are
+ * relative to the parse. Each read takes about a second alone, and inside the full suite, sharing
+ * the machine with the spawning suites, the 60,000-key read took 4,956 ms at fe48e17 and 9,645 ms
+ * once, past vitest's default 5 s. */
+const HOSTILE_SIZE_MS = 30_000;
