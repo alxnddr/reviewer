@@ -35,7 +35,15 @@ import { resolveRange, type ResolvedRange } from "../range";
 import { readPullRequestArg, resolvePullRequest } from "../pull-request";
 import { REVIEW_EXTENSION, reviewFileName, reviewsDir } from "../../src/shared/node/reviews-dir";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
-import { writeCannotRun, writeJson, type CliError } from "../errors";
+import {
+  jsonLayout,
+  PRETTY_FLAG,
+  writeCannotRun,
+  writeJson,
+  type CliError,
+  type JsonFlags,
+  type JsonLayout,
+} from "../errors";
 import { writeWarnings } from "../warnings";
 import {
   diagramDeps,
@@ -195,7 +203,7 @@ type EmitOutcome =
       readonly diagrams: DiagramPreviewsOutcome | null;
     };
 
-type EmitFlags = {
+type EmitFlags = JsonFlags & {
   readonly repo?: string;
   readonly base?: string;
   readonly head?: string;
@@ -205,7 +213,6 @@ type EmitFlags = {
   readonly open: boolean;
   readonly embedPatch?: boolean;
   readonly pr?: string;
-  readonly json?: boolean;
   readonly dryRun?: boolean;
   readonly diagrams?: string;
 };
@@ -364,6 +371,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
         brief: "Emit the outcome as JSON on stdout for an agent to parse",
         optional: true,
       },
+      pretty: PRETTY_FLAG,
       dryRun: {
         kind: "boolean",
         brief: "Gate and report exactly as emit would, but write nothing and open nothing",
@@ -380,13 +388,14 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
     positional: { kind: "tuple", parameters: [] },
   },
   async func(this: LocalContext, flags: EmitFlags): Promise<void> {
+    const layout = jsonLayout(flags);
     const dryRun = flags.dryRun === true;
     // A given --out is checked before anything else: an artifact the app cannot open is a usage
     // error, not work to do — surface it before reading a draft or capturing a diff we would
     // discard. An omitted --out needs no check: the default path is derived correct by
     // construction.
     if (flags.out !== undefined && !flags.out.endsWith(REVIEW_EXTENSION)) {
-      writeCannotRun(this, flags.json, {
+      writeCannotRun(this, layout, {
         code: "badArtifactPath",
         message: `--out must end with ${REVIEW_EXTENSION} so the artifact can be opened`,
       });
@@ -397,7 +406,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
     // Completing a bare number from `origin` has to wait for the range to say which repo.
     const prArg = flags.pr === undefined ? null : readPullRequestArg(flags.pr);
     if (prArg !== null && !prArg.ok) {
-      writeCannotRun(this, flags.json, prArg.error);
+      writeCannotRun(this, layout, prArg.error);
       return;
     }
 
@@ -406,14 +415,14 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
     // nothing after this could read it.
     const draft = readDraft(this, flags.draft);
     if (draft.kind === "unreadable") {
-      writeCannotRun(this, flags.json, draft.error);
+      writeCannotRun(this, layout, draft.error);
       return;
     }
     // A draft too deep to read is refused before `--body` is folded in or anything else walks
     // it: nothing about it can be counted or drawn, so the refusal carries no word count and no
     // previews.
     if (draft.kind === "refused") {
-      writeRefusal(this, flags.json, {
+      writeRefusal(this, layout, {
         label: draft.label,
         dryRun,
         problems: draft.problems,
@@ -427,7 +436,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
       const body = readBodyFile(flags.body);
       const merged = body.ok ? withOverviewBody(overview, body.body, flags.body, "refuse") : body;
       if (!merged.ok) {
-        writeCannotRun(this, flags.json, merged.error);
+        writeCannotRun(this, layout, merged.error);
         return;
       }
       overview = merged.overview;
@@ -435,21 +444,21 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
 
     const resolved = resolveRange(this.env, flags, this.cwd);
     if (!resolved.ok) {
-      writeCannotRun(this, flags.json, resolved.error);
+      writeCannotRun(this, layout, resolved.error);
       return;
     }
     const { repoPath, base, head, headSha, baseFrom } = resolved.range;
 
     const prResolved = prArg === null ? null : resolvePullRequest(this.env, repoPath, prArg.arg);
     if (prResolved !== null && !prResolved.ok) {
-      writeCannotRun(this, flags.json, prResolved.error);
+      writeCannotRun(this, layout, prResolved.error);
       return;
     }
     const pr = prResolved === null ? null : prResolved.pr;
 
     const capture = capturePatch(this.env, repoPath, base, head);
     if (!capture.ok) {
-      writeCannotRun(this, flags.json, { code: "gitFailed", message: capture.message });
+      writeCannotRun(this, layout, { code: "gitFailed", message: capture.message });
       return;
     }
 
@@ -478,7 +487,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
       mentionsMermaid([overview, draft.content.layers]),
     );
     if (!diagramChecks.ok) {
-      writeCannotRun(this, flags.json, {
+      writeCannotRun(this, layout, {
         code: "diagramCheckUnavailable",
         message: diagramChecks.message,
       });
@@ -489,7 +498,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
     // A file the gate could not read leaves its verdict incomplete, so nothing is written and
     // nothing is reported as if it were the whole answer.
     if (headReads.failures().length > 0) {
-      writeCannotRun(this, flags.json, {
+      writeCannotRun(this, layout, {
         code: "gitFailed",
         message: headFailureMessage(headReads.failures()),
       });
@@ -529,7 +538,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
     if (!result.ok || problems.length > 0) {
       writeRefusal(
         this,
-        flags.json,
+        layout,
         { label: draft.label, dryRun, problems, overviewWords, diagrams },
         writePreviews,
       );
@@ -563,27 +572,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
     const unlinked = pr === null ? postableGap(result.artifact) : null;
     const coverage = layerCoverage(result.artifact.layers, capture.patch);
 
-    if (flags.json === true) {
-      const outcome: EmitOutcome = {
-        ok: true,
-        out,
-        dryRun,
-        repo: repoPath,
-        base,
-        baseFrom,
-        head,
-        opened,
-        embedded,
-        pr,
-        withoutPostable: gap === null ? null : gap.missing,
-        postableWithoutPr: unlinked === null ? null : unlinked.total - unlinked.missing,
-        coverage: coverage === null ? null : emitCoverageSummary(coverage),
-        warnings: result.warnings,
-        overviewWords: overviewWords ?? 0,
-        diagrams,
-      };
-      writeJson(this, outcome);
-    } else {
+    if (layout === null) {
       // The range first: it is the one thing this command may have decided on the caller's
       // behalf, so a defaulted `--base` is never a surprise discovered later in the app.
       this.process.stdout.write(`${repoPath}: ${base}...${head}\n`);
@@ -625,6 +614,26 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
       if (opened) {
         this.process.stdout.write(`opening ${out} in Reviewer\n`);
       }
+    } else {
+      const outcome: EmitOutcome = {
+        ok: true,
+        out,
+        dryRun,
+        repo: repoPath,
+        base,
+        baseFrom,
+        head,
+        opened,
+        embedded,
+        pr,
+        withoutPostable: gap === null ? null : gap.missing,
+        postableWithoutPr: unlinked === null ? null : unlinked.total - unlinked.missing,
+        coverage: coverage === null ? null : emitCoverageSummary(coverage),
+        warnings: result.warnings,
+        overviewWords: overviewWords ?? 0,
+        diagrams,
+      };
+      writeJson(this, outcome, layout);
     }
     this.process.exitCode = EXIT_READY;
   },
@@ -646,7 +655,7 @@ function writeArtifact(
     writeFileSync(out, bytes);
     return true;
   } catch (error) {
-    writeCannotRun(context, flags.json, {
+    writeCannotRun(context, jsonLayout(flags), {
       code: "writeFailed",
       message: `cannot write ${out}: ${errorMessage(error)}`,
     });
@@ -663,15 +672,12 @@ type Refusal = Omit<Extract<EmitOutcome, { ok: false }>, "ok"> & { readonly labe
  * finding the problems below say anyway rather than repeating it), then the refusal on stderr. */
 function writeRefusal(
   context: LocalContext,
-  json: boolean | undefined,
+  layout: JsonLayout | null,
   refusal: Refusal,
   writePreviews?: (saidElsewhere: readonly string[]) => void,
 ): void {
   const { label, problems, dryRun, overviewWords, diagrams } = refusal;
-  if (json === true) {
-    const outcome: EmitOutcome = { ok: false, dryRun, problems, overviewWords, diagrams };
-    writeJson(context, outcome);
-  } else {
+  if (layout === null) {
     if (overviewWords !== null) {
       context.process.stdout.write(`${overviewWordsLine(overviewWords)}\n`);
     }
@@ -685,6 +691,9 @@ function writeRefusal(
     for (const problem of problems) {
       context.process.stderr.write(`  - ${describeProblem(problem)}\n`);
     }
+  } else {
+    const outcome: EmitOutcome = { ok: false, dryRun, problems, overviewWords, diagrams };
+    writeJson(context, outcome, layout);
   }
   context.process.exitCode = EXIT_PROBLEMS;
 }

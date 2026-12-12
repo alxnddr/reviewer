@@ -22,6 +22,8 @@ import { EXIT_CANNOT_RUN, type LocalContext } from "./context";
  * - `badRef` — a `--base`/`--head` this repo cannot resolve: fix the revision.
  * - `noBase` — nothing to default `--base` to: pass one.
  * - `gitFailed` — git ran and refused (absent repo, oversized diff): fix the range or the cwd.
+ * - `flagConflict` — two flags that ask for different outputs (`rvw diff --numbered --json`): drop one.
+ * - `fileNotInDiff` — a `rvw diff --file` that names no file in the range: fix the path.
  * - `draftUnreadable` — the draft could not be read or is not a JSON object: fix the input.
  * - `draftEmpty` — the draft is well-formed and presents nothing: there is no review to show.
  * - `bodyUnreadable` — the `--body` file could not be read: fix the path.
@@ -41,6 +43,8 @@ export type CliErrorCode =
   | "badRef"
   | "noBase"
   | "gitFailed"
+  | "flagConflict"
+  | "fileNotInDiff"
   | "draftUnreadable"
   | "draftEmpty"
   | "bodyUnreadable"
@@ -64,12 +68,45 @@ export type CliError = { readonly code: CliErrorCode; readonly message: string }
  * shapes, so one field decides whether to read the rest. */
 export type CliErrorEnvelope = { readonly ok: false; readonly error: CliError };
 
-/** The CLI's one `--json` rendering: pretty-printed on stdout with a trailing newline, so
- * every document a caller may pipe — a report, a resolved range, a skill, this module's error
- * envelope — arrives in the same shape. Two spaces because the output is read by agents *and*
- * by the humans watching them, and a single-line blob is neither. */
-export function writeJson(context: LocalContext, value: unknown): void {
-  context.process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+/** How a JSON document is laid out: on one line, or indented by two spaces. */
+export type JsonLayout = "compact" | "pretty";
+
+/** The two flags every verb with a JSON form declares, read only by `jsonLayout`. */
+export type JsonFlags = { readonly json?: boolean; readonly pretty?: boolean };
+
+/** `--pretty`, declared once so every verb offers it with the same words. Compact is the
+ * default because the reader of `--json` is almost always an agent paying for each byte: the
+ * indentation of `JSON.stringify(value, null, 2)` was 20–30% of most documents, and 45% of `rvw
+ * diff --lines` (7.3 MB of spaces on a 404-file range). A human watching gets the indented form back by
+ * asking for it.
+ *
+ * A separate boolean rather than `--json=pretty`, because Stricli can only give `--json` an
+ * optional value through a parsed flag with `inferEmpty`, and such a flag takes the next bare
+ * word as its value: `rvw check --json change.reviewer.json` would read the artifact path as
+ * the layout and refuse it. Implies `--json`, the way `rvw diff --lines` does, so a lone
+ * `--pretty` is never a flag that silently does nothing. */
+export const PRETTY_FLAG = {
+  kind: "boolean",
+  brief: "Indent the JSON document for a human to read (implies --json)",
+  optional: true,
+} as const;
+
+/** Whether the caller asked for JSON, and in which layout: null means prose. Every verb reads
+ * its flags through this one function, so `--pretty` cannot imply `--json` in one verb and be
+ * ignored in another. */
+export function jsonLayout(flags: JsonFlags): JsonLayout | null {
+  if (flags.pretty === true) {
+    return "pretty";
+  }
+  return flags.json === true ? "compact" : null;
+}
+
+/** The CLI's one JSON rendering, on stdout with a trailing newline, so every document a caller
+ * may pipe — a report, a resolved range, a skill, this module's error envelope — arrives in
+ * the same shape for the same flags. */
+export function writeJson(context: LocalContext, value: unknown, layout: JsonLayout): void {
+  const text = layout === "pretty" ? JSON.stringify(value, null, 2) : JSON.stringify(value);
+  context.process.stdout.write(`${text}\n`);
 }
 
 /** Report a cannot-run on the channel the caller opted into, and set exit 2. The single
@@ -77,14 +114,14 @@ export function writeJson(context: LocalContext, value: unknown): void {
  * here, so `--json` can never degrade to a bare stderr line. */
 export function writeCannotRun(
   context: LocalContext,
-  json: boolean | undefined,
+  layout: JsonLayout | null,
   error: CliError,
 ): void {
-  if (json === true) {
-    const envelope: CliErrorEnvelope = { ok: false, error };
-    writeJson(context, envelope);
-  } else {
+  if (layout === null) {
     context.process.stderr.write(`${error.message}\n`);
+  } else {
+    const envelope: CliErrorEnvelope = { ok: false, error };
+    writeJson(context, envelope, layout);
   }
   context.process.exitCode = EXIT_CANNOT_RUN;
 }
