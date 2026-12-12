@@ -472,7 +472,13 @@ function outlineOf(entries: readonly LayerEntry[]): Outline {
     if (entry.stem === null) {
       outline.indexes.set(folder, entry);
     } else {
-      outline.files.set(folder, [...(outline.files.get(folder) ?? []), entry]);
+      // Pushed, not copied: a copy per file was quadratic in a folder's files, 6.5 s for 80,000.
+      const files = outline.files.get(folder);
+      if (files === undefined) {
+        outline.files.set(folder, [entry]);
+      } else {
+        files.push(entry);
+      }
     }
     entry.folders.forEach((name, depth) => {
       const parent = entry.folders.slice(0, depth).join("/");

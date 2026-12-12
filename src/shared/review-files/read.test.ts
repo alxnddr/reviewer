@@ -388,6 +388,29 @@ describe("the location map", () => {
   });
 });
 
+describe("many layer files in one folder", () => {
+  // A folder arrives from an untrusted zip, read in the app's main process. 80,000 layer files in
+  // one folder took 6 s when each file copied its folder's list; a linear read takes about 50 ms.
+  // A timing test with a fixed budget, because the cost was array copies no counter here can see,
+  // and the gap is two orders of magnitude. The files are empty so the budget times the outline,
+  // not 80,000 front-matter parses: each is refused, after the outline is built.
+  const LINEAR_BUDGET_MS = 1000;
+
+  it("are grouped in linear time", () => {
+    const count = 80_000;
+    const files = new Map(BASE);
+    for (let index = 0; index < count; index += 1) {
+      files.set(`layers/${String(index).padStart(6, "0")}-a.md`, new Uint8Array());
+    }
+    const start = performance.now();
+    const read = readReviewFiles(files, "strict");
+    expect(performance.now() - start).toBeLessThan(LINEAR_BUDGET_MS);
+    expect(read.ok ? 0 : read.problems.filter((p) => p.kind === "frontMatterMissing").length).toBe(
+      count,
+    );
+  });
+});
+
 describe("a lone surrogate", () => {
   it("is refused on the way back rather than read as U+FFFD", () => {
     const [comment] = ARTIFACT.comments;
