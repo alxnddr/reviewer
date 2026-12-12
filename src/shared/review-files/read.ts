@@ -28,7 +28,7 @@ import {
   type ReviewFiles,
 } from "./names";
 import type { ReadMode, ReviewFileProblem, TextField } from "./problems";
-import { isDraft, readReviewJson, type ReviewJson } from "./review-json";
+import { isDraft, readReviewJson, type ReviewJson, type SealedReviewJson } from "./review-json";
 import { decodeText, splitFrontMatter, withoutFinalNewline } from "./text";
 
 // The one importer: a review folder's files → the review they spell. Pure and node-free, so main,
@@ -172,7 +172,15 @@ export function readReviewFiles(files: ReviewFiles, mode: ReadMode): ReviewFiles
 }
 
 export type ReviewFromFiles =
-  | { ok: true; artifact: ReviewArtifact; locations: FileLocations; leftOut: ReviewLeftOut | null }
+  | {
+      ok: true;
+      artifact: ReviewArtifact;
+      /** The sealed `review.json` as read, for its `digest`, which is no field of the artifact:
+       * the node shells compare it with the folder's own (`shared/node/review-store/`). */
+      reviewJson: SealedReviewJson;
+      locations: FileLocations;
+      leftOut: ReviewLeftOut | null;
+    }
   | { ok: false; problems: readonly ReviewFileProblem[] };
 
 /** A sealed review folder → the artifact, as `importReview` and `rvw check` take it. A draft is
@@ -221,7 +229,13 @@ export function reviewFromFiles(files: ReviewFiles, mode: ReadMode): ReviewFromF
       }),
     };
   }
-  return { ok: true, artifact: parsed.data, locations: read.locations, leftOut: read.leftOut };
+  return {
+    ok: true,
+    artifact: parsed.data,
+    reviewJson: json,
+    locations: read.locations,
+    leftOut: read.leftOut,
+  };
 }
 
 /** Where the field at `path` starts, or its nearest located ancestor's, or null. */

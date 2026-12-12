@@ -11,7 +11,7 @@ import {
   REVIEW_MD,
   type ReviewFiles,
 } from "./names";
-import { REVIEW_FORMAT } from "./review-json";
+import { REVIEW_FORMAT, type SealedReviewJson } from "./review-json";
 import { encodeText, markdownFile, wholeTextFile } from "./text";
 
 // A review → the files of its folder: the inverse of `reviewFromFiles`, and the one writer behind
@@ -44,7 +44,18 @@ export function filesOfArtifact(artifact: ReviewArtifact): ReviewFiles {
   const put = (path: string, text: string): void => {
     files.set(path, encodeText(text));
   };
-  put(REVIEW_JSON, reviewJsonText(artifact));
+  const { repo, base, head, reviewedHead, pr } = artifact;
+  put(
+    REVIEW_JSON,
+    sealedReviewJsonText({
+      format: REVIEW_FORMAT,
+      repo,
+      base,
+      head,
+      ...(reviewedHead === undefined ? {} : { reviewedHead }),
+      ...(pr === undefined ? {} : { pr }),
+    }),
+  );
   const { overview } = artifact;
   if (overview !== undefined) {
     const yaml = yamlLines([
@@ -66,11 +77,13 @@ export function filesOfArtifact(artifact: ReviewArtifact): ReviewFiles {
 
 type Put = (path: string, text: string) => void;
 
-/** The sealed `review.json`, keys in one order. `pr`'s keys are sorted, so two equal pull requests
- * built in a different key order write the same bytes. */
-function reviewJsonText(artifact: ReviewArtifact): string {
-  const { repo, base, head, reviewedHead, pr } = artifact;
-  const json = {
+/** A sealed `review.json`, keys in one order, the digest last. `pr`'s keys are sorted, so two
+ * equal pull requests built in a different key order write the same bytes. The one writer of the
+ * file: `filesOfArtifact` writes it without a digest, and the node shell that seals a folder
+ * (`shared/node/review-store/write.ts`) writes it again with one. */
+export function sealedReviewJsonText(json: SealedReviewJson): string {
+  const { repo, base, head, reviewedHead, pr, digest } = json;
+  const ordered = {
     format: REVIEW_FORMAT,
     repo,
     base,
@@ -79,8 +92,9 @@ function reviewJsonText(artifact: ReviewArtifact): string {
     ...(pr === undefined
       ? {}
       : { pr: Object.fromEntries(Object.entries(pr).toSorted(([a], [b]) => (a < b ? -1 : 1))) }),
+    ...(digest === undefined ? {} : { digest }),
   };
-  return `${JSON.stringify(json, null, 2)}\n`;
+  return `${JSON.stringify(ordered, null, 2)}\n`;
 }
 
 function writeLayers(layers: readonly ReviewLayerInput[], folder: string, put: Put): void {
