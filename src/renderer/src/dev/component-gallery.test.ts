@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { MULTI_STATUS_PATCH } from "../../../shared/diff/fixtures";
 import { TAG_NAMES } from "../../../shared/document-components";
 import { DIAGRAM_LANGUAGES } from "../../../shared/diagrams";
+import { parseArtifactBytes } from "../../../shared/review";
+import { reviewFromFiles } from "../../../shared/review-files/read";
+import { filesOfArtifact } from "../../../shared/review-files/write";
 import { checkReladraw, drawReladraw } from "../../../shared/reladraw";
 import {
   parseReviewArtifact,
@@ -36,24 +39,25 @@ const OVERVIEW_COLUMN_PX = 768 - 2 * 24;
 
 const overview = galleryOverview();
 
+/** The gallery as the artifact a review would carry. */
+const GALLERY_ARTIFACT = JSON.stringify({
+  repo: "/preview/fixture",
+  base: "main",
+  head: "feature",
+  patch: MULTI_STATUS_PATCH,
+  overview,
+  // Wire comments: the app's ids are dropped by the parse, as an artifact never carries one.
+  comments: galleryComments(),
+  layers: [
+    {
+      label: GALLERY_CHAPTER,
+      ranges: [{ file: "greet.ts", side: "additions", startLine: 4, endLine: 6 }],
+    },
+  ],
+});
+
 async function gate(): Promise<{ problems: ValidationProblem[]; warnings: ValidationWarning[] }> {
-  const parsed = parseReviewArtifact(
-    JSON.stringify({
-      repo: "/preview/fixture",
-      base: "main",
-      head: "feature",
-      patch: MULTI_STATUS_PATCH,
-      overview,
-      // Wire comments: the app's ids are dropped by the parse, as an artifact never carries one.
-      comments: galleryComments(),
-      layers: [
-        {
-          label: GALLERY_CHAPTER,
-          ranges: [{ file: "greet.ts", side: "additions", startLine: 4, endLine: 6 }],
-        },
-      ],
-    }),
-  );
+  const parsed = parseReviewArtifact(GALLERY_ARTIFACT);
   if (!parsed.ok) {
     throw new Error(`gallery artifact must parse: ${JSON.stringify(parsed.problems)}`);
   }
@@ -99,5 +103,14 @@ describe("the component gallery", () => {
     if (natural !== null) {
       expect(inlineScale(natural, OVERVIEW_COLUMN_PX, INLINE_MAX_HEIGHT)).toBeLessThan(0.75);
     }
+  });
+
+  it("reads back from a review folder as the artifact it is, every tag and fence byte for byte", () => {
+    const parsed = parseArtifactBytes(GALLERY_ARTIFACT);
+    if (!parsed.ok) {
+      throw new Error(`gallery artifact must parse: ${JSON.stringify(parsed.issues)}`);
+    }
+    const read = reviewFromFiles(filesOfArtifact(parsed.artifact), "strict");
+    expect(read.ok && read.artifact).toEqual(parsed.artifact);
   });
 });

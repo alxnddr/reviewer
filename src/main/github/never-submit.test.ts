@@ -460,6 +460,11 @@ const ALLOWED_PACKAGES: ReadonlyMap<string, string> = new Map([
       "renderer; a grammar, with no expressions and no I/O",
   ],
   ["mdast-util-mdx-jsx", "the document tier's tags, as above"],
+  [
+    "yaml",
+    "a review folder's front matter, parsed by `shared/review-files/front-matter.ts` under the " +
+      "failsafe schema and walked node by node; a grammar, with no I/O",
+  ],
 ]);
 
 /** Files under `src/main` that only tests import (`RESTRICTED_MODULES` gives them no product
