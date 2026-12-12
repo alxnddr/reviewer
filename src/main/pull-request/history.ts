@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { pullRequestLabel, samePullRequest, type PullRequest } from "../../shared/pull-request";
 import type { PullRequestHistoryResponse } from "../../shared/pull-request-ipc";
@@ -10,10 +10,9 @@ import {
   type EarlierReviews,
   type PostingRecordRead,
 } from "../../shared/pull-request-history";
-import { parseArtifactTolerantly } from "../../shared/review";
+import { loadReview } from "../../shared/node/review-store/read";
 import type { RecentReview, RecentReviewsResponse } from "../../shared/review-ipc";
 import type { Session } from "../../shared/session";
-import { REVIEW_MAX_BYTES, reviewIdentity } from "../review/guard";
 import type { ProgressStore } from "../review/progress";
 import { createKeyedQueue } from "./queue";
 import { isInside, worktreeLocation } from "./worktrees";
@@ -86,33 +85,25 @@ function isOf(pr: PullRequest, review: RecentReview): boolean {
   return named !== null && samePullRequest(named, pr);
 }
 
-/** One earlier review, read whole, or null when its file is no longer one (gone, over the cap,
- * not an artifact) — it is left out, like an unreadable row in the list. */
+/** One earlier review — a `.reviewer` folder, a `.reviewer.zip` or a `.reviewer.json` — read
+ * whole, or null when it is no longer one (gone, over a cap, not a review): it is left out, like
+ * an unreadable row in the list. */
 async function earlierReview(
   deps: HistoryDeps,
   review: RecentReview,
 ): Promise<EarlierReview | null> {
-  let bytes: string;
-  try {
-    // The size check before the read, as the guard and the listing do it.
-    if ((await stat(review.path)).size > REVIEW_MAX_BYTES) {
-      return null;
-    }
-    bytes = await readFile(review.path, "utf8");
-  } catch {
+  // The open path's read, under the same caps, so an earlier review another build of rvw wrote is
+  // in the history as it is in the list, with what this build cannot read of it left out.
+  const loaded = await loadReview(review.path, "tolerant");
+  if (!loaded.ok) {
     return null;
   }
-  // The open path's read, so an earlier review another build of rvw wrote is in the history as
-  // it is in the list, with what this build cannot read of it left out.
-  const parsed = parseArtifactTolerantly(bytes);
-  if (!parsed.ok) {
-    return null;
-  }
-  const artifact = parsed.artifact;
-  // A session keeps the review's identity (`Session.reviewPath`, the guard's); the listing names
-  // it under the reviews directory as found, through any link. The progress store resolves what
-  // it is handed the same way, so the marks and the posting record below are found either way.
-  const identity = await reviewIdentity(review.path);
+  const artifact = loaded.artifact;
+  // A session keeps the review's identity (`Session.reviewPath`, the guard's: the shell's real
+  // path); the listing names it under the reviews directory as found, through any link. The
+  // progress store resolves what it is handed the same way, so the marks and the posting record
+  // below are found either way.
+  const identity = loaded.realPath;
   const open = deps.openReviews().find((session) => session.reviewPath === identity);
   const [marks, posted] = await Promise.all([
     open === undefined

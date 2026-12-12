@@ -11,6 +11,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitHubPostRecord } from "../../shared/github-posting";
+import { parseArtifactTolerantly, ReviewArtifact } from "../../shared/review";
+import { filesOfArtifact } from "../../shared/review-files/write";
+import {
+  sealedFiles,
+  writeReviewFolder,
+  writeReviewZip,
+} from "../../shared/node/review-store/write";
 import { NO_PROGRESS } from "../../shared/review-progress";
 import { reviewsDir } from "../../shared/node/reviews-dir";
 import { createProgressStore, type ProgressStore } from "./progress";
@@ -110,9 +117,50 @@ function write(dir: string, name: string, content: string, secondsAgo = 0): stri
   return path;
 }
 
+/** An artifact's text, read as the open reads a `.reviewer.json`, then summarized. */
+function summarized(text: string, local: LocalFacts): ReturnType<typeof summarizeArtifact> | null {
+  const parsed = parseArtifactTolerantly(text);
+  return parsed.ok ? summarizeArtifact(parsed.artifact, local) : null;
+}
+
+/** `text` written as `rvw emit` writes a sealed folder or zip, every entry dated `secondsAgo`
+ * (and the folder itself `folderSecondsAgo`, when it differs: Finder and the shell leave a
+ * folder's own mtime behind an in-place edit). */
+async function writeSealed(
+  dir: string,
+  name: string,
+  text: string,
+  secondsAgo: number,
+  folderSecondsAgo = secondsAgo,
+): Promise<string> {
+  const sealed = sealedFiles(filesOfArtifact(ReviewArtifact.parse(JSON.parse(text))));
+  if (!sealed.ok) {
+    throw new Error("the fixture did not seal");
+  }
+  const path = join(dir, name);
+  const files = new Map(sealed.files);
+  const written = name.endsWith(".zip")
+    ? await writeReviewZip(path, files)
+    : await writeReviewFolder(path, files);
+  if (!written.ok) {
+    throw new Error(`the fixture was not written: ${written.code}`);
+  }
+  const at = (seconds: number): Date => new Date(Date.now() - seconds * 1000);
+  if (!name.endsWith(".zip")) {
+    for (const entry of files.keys()) {
+      utimesSync(join(path, entry), at(secondsAgo), at(secondsAgo));
+    }
+    for (const folder of ["layers", "findings"]) {
+      utimesSync(join(path, folder), at(folderSecondsAgo), at(folderSecondsAgo));
+    }
+  }
+  utimesSync(path, at(folderSecondsAgo), at(folderSecondsAgo));
+  return path;
+}
+
 describe("summarizeArtifact", () => {
   it("reads the handful of facts a row shows, counting nested layers as layers", () => {
-    const summary = summarizeArtifact(
+    const summary = summarized(
       artifact({
         layers: [
           {
@@ -149,7 +197,7 @@ describe("summarizeArtifact", () => {
 
   it("says which commit the review read, from the artifact's reviewedHead", () => {
     const sha = "7044a8a032e85b6ab611033b2ac8af7ce85805b2";
-    expect(summarizeArtifact(artifact({ reviewedHead: sha }), NO_LOCAL)?.reviewedHead).toBe(sha);
+    expect(summarized(artifact({ reviewedHead: sha }), NO_LOCAL)?.reviewedHead).toBe(sha);
   });
 
   it("names the artifact's pull request, else the worktree's, and carries the pending drafts", () => {
@@ -157,20 +205,20 @@ describe("summarizeArtifact", () => {
     const local: LocalFacts = { worktreesRoot: "/data/worktrees", pending: 3 };
     const inWorktree = artifact({ repo: "/data/worktrees/acme/widget-12" });
 
-    expect(summarizeArtifact(artifact({ pr: named }), local)).toMatchObject({
+    expect(summarized(artifact({ pr: named }), local)).toMatchObject({
       pr: named,
       pending: 3,
     });
-    expect(summarizeArtifact(inWorktree, local)?.pr).toEqual({ ...named, number: 12 });
+    expect(summarized(inWorktree, local)?.pr).toEqual({ ...named, number: 12 });
     expect(
-      summarizeArtifact(artifact({ repo: "/data/worktrees/acme/widget-12", pr: named }), local)?.pr,
+      summarized(artifact({ repo: "/data/worktrees/acme/widget-12", pr: named }), local)?.pr,
     ).toEqual(named);
-    expect(summarizeArtifact(inWorktree, NO_LOCAL)?.pr).toBeNull();
-    expect(summarizeArtifact(artifact(), local)?.pr).toBeNull();
+    expect(summarized(inWorktree, NO_LOCAL)?.pr).toBeNull();
+    expect(summarized(artifact(), local)?.pr).toBeNull();
   });
 
   it("has no title for an artifact that carries no tour doc, rather than inventing one", () => {
-    expect(summarizeArtifact(artifact({ overview: undefined }), NO_LOCAL)?.title).toBeNull();
+    expect(summarized(artifact({ overview: undefined }), NO_LOCAL)?.title).toBeNull();
   });
 
   it("carries the author's verdict onto the row, and null when the doc states none", () => {
@@ -179,24 +227,14 @@ describe("summarizeArtifact", () => {
     const decided = artifact({
       overview: { title: "The change", body: "why", verdict: "blocked" },
     });
-    expect(summarizeArtifact(decided, NO_LOCAL)?.verdict).toBe("blocked");
-    expect(summarizeArtifact(artifact(), NO_LOCAL)?.verdict).toBeNull();
-    expect(summarizeArtifact(artifact({ overview: undefined }), NO_LOCAL)?.verdict).toBeNull();
+    expect(summarized(decided, NO_LOCAL)?.verdict).toBe("blocked");
+    expect(summarized(artifact(), NO_LOCAL)?.verdict).toBeNull();
+    expect(summarized(artifact({ overview: undefined }), NO_LOCAL)?.verdict).toBeNull();
   });
 
   it("calls an artifact portable exactly when it carries a diff of its own", () => {
-    expect(summarizeArtifact(artifact({ patch: "diff --git a/a b/a\n" }), NO_LOCAL)?.portable).toBe(
-      true,
-    );
-    expect(summarizeArtifact(artifact(), NO_LOCAL)?.portable).toBe(false);
-  });
-
-  it("refuses anything that is not an artifact, rather than throwing on it", () => {
-    expect(summarizeArtifact("}{ not json", NO_LOCAL)).toBeNull();
-    expect(summarizeArtifact("{}", NO_LOCAL)).toBeNull();
-    // A relative repo path fails `RepoPath` — the same parse the open path runs, so a file
-    // this rejects is one that would not have opened either.
-    expect(summarizeArtifact(artifact({ repo: "relative/path" }), NO_LOCAL)).toBeNull();
+    expect(summarized(artifact({ patch: "diff --git a/a b/a\n" }), NO_LOCAL)?.portable).toBe(true);
+    expect(summarized(artifact(), NO_LOCAL)?.portable).toBe(false);
   });
 
   it("lists a file another build of rvw wrote, as the open path reads it", () => {
@@ -212,7 +250,7 @@ describe("summarizeArtifact", () => {
       ],
     });
 
-    expect(summarizeArtifact(guided, NO_LOCAL)).toMatchObject({ title: "The change", layers: 1 });
+    expect(summarized(guided, NO_LOCAL)).toMatchObject({ title: "The change", layers: 1 });
   });
 });
 
@@ -240,6 +278,16 @@ describe("listRecentReviews", () => {
 
     const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews.map((review) => review.path)).toEqual([join(dir, "real.reviewer.json")]);
+  });
+
+  it("lists a review the open would refuse as unreadable, the same parse the open runs", async () => {
+    // A relative repo path fails `RepoPath` in the open's own read, so the row says the file
+    // will not open rather than promising a review the click then refuses.
+    const { env, home, dir } = makeHome();
+    write(dir, "relative.reviewer.json", artifact({ repo: "relative/path" }));
+
+    const result = await listRecentReviews(sourcesIn(home), env, home);
+    expect(result.reviews.map((review) => review.summary)).toEqual([null]);
   });
 
   it("lists a file that is named like an artifact and is not one, marked unreadable", async () => {
@@ -438,6 +486,53 @@ describe("listRecentReviews", () => {
     await vi.waitFor(async () => {
       expect((await progress.read(dropped)).readTotal).toBe(3);
     });
+  });
+
+  it("lists a .reviewer folder and a .reviewer.zip beside a .reviewer.json, each read whole", async () => {
+    const { env, home, dir } = makeHome();
+    write(dir, "c.reviewer.json", artifact({ overview: { title: "Json", body: "b" } }), 30);
+    await writeSealed(
+      dir,
+      "b.reviewer.zip",
+      artifact({ overview: { title: "Zip", body: "b" } }),
+      20,
+    );
+    await writeSealed(
+      dir,
+      "a.reviewer",
+      artifact({ overview: { title: "Folder", body: "b" } }),
+      10,
+    );
+
+    const result = await listRecentReviews(sourcesIn(home), env, home);
+    expect(result.reviews.map((review) => [review.path, review.summary?.title])).toEqual([
+      [join(dir, "a.reviewer"), "Folder"],
+      [join(dir, "b.reviewer.zip"), "Zip"],
+      [join(dir, "c.reviewer.json"), "Json"],
+    ]);
+  });
+
+  it("dates a folder by its newest entry, not by the folder's own mtime", async () => {
+    // Editing `review.md` in place leaves the folder's own mtime where it was; the row moves up
+    // because the read sees the newer file.
+    const { env, home, dir } = makeHome();
+    write(dir, "middle.reviewer.json", artifact(), 300);
+    await writeSealed(dir, "edited.reviewer", artifact(), 10, 600);
+
+    const result = await listRecentReviews(sourcesIn(home), env, home);
+    expect(result.reviews.map((review) => review.path)).toEqual([
+      join(dir, "edited.reviewer"),
+      join(dir, "middle.reviewer.json"),
+    ]);
+  });
+
+  it("lists a folder review the open would refuse as unreadable, rather than hiding it", async () => {
+    const { env, home, dir } = makeHome();
+    const path = await writeSealed(dir, "broken.reviewer", artifact(), 10);
+    writeFileSync(join(path, "review.md"), "no front matter\n");
+
+    const result = await listRecentReviews(sourcesIn(home), env, home);
+    expect(result.reviews.map((review) => [review.path, review.summary])).toEqual([[path, null]]);
   });
 
   it("caps the list at the newest RECENT_MAX and reports what it dropped", async () => {

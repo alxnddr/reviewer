@@ -21,21 +21,51 @@ import { SessionId } from "./session";
 // and a file path, from a renderer drop or from argv, is untrusted until main has validated it.
 // Every bad input lands in one of these typed failures rather than a throw across IPC.
 
+/** Why the reading shell (`shared/node/review-store/`) refused one entry of a folder or a zip,
+ * which the failure names: nested past what a review holds, a link or a FIFO/device where a file
+ * goes, a name that would mean another place to the tool that extracts the zip, two names one file
+ * on a Mac, an encrypted entry, a compression the reader does not take, an entry whose bytes
+ * disagree with what the zip declares, or a file that changed while it was read. */
+export const RefusedEntryReason = z.enum([
+  "tooDeep",
+  "link",
+  "special",
+  "badName",
+  "duplicate",
+  "encrypted",
+  "unsupportedMethod",
+  "corrupt",
+  "changed",
+]);
+export type RefusedEntryReason = z.infer<typeof RefusedEntryReason>;
+
 /** Why a path could not become an open review. Ordered as the open path checks
- * them: extension → existence/kind → size → readability → content → the repo the
- * artifact names → its refs → (Locate Repository… only) its diff. Each is a distinct
- * visible state, never a crash. */
+ * them: extension → existence/kind → size → readability → (a folder or zip) its entries →
+ * content → the repo the artifact names → its refs → (Locate Repository… only) its diff. Each is
+ * a distinct visible state, never a crash. */
 export const ReviewOpenFailure = z.discriminatedUnion("code", [
   z.object({ code: z.literal("wrongExtension") }),
   z.object({ code: z.literal("fileNotFound") }),
+  /** The name says one kind and the disk another: a `.reviewer` that is not a folder, or a
+   * `.reviewer.zip` / `.reviewer.json` that is not a file. `expected` is what the name called for. */
+  z.object({ code: z.literal("wrongType"), expected: z.enum(["folder", "file"]) }),
   z.object({ code: z.literal("tooLarge") }),
   z.object({ code: z.literal("unreadable") }),
+  /** A folder or zip with more entries than any review holds (`MAX_REVIEW_ENTRIES`). */
+  z.object({ code: z.literal("tooManyEntries") }),
+  /** One entry of a folder or zip the shell will not read. `name` is the entry's path inside the
+   * review, cleaned of what is not text and cut to a line by the shell (`shownName`). */
+  z.object({ code: z.literal("refusedEntry"), name: z.string(), reason: RefusedEntryReason }),
+  /** A `.reviewer.zip` the reader cannot take as one review: not a zip it reads (truncated, zip64,
+   * split), or one holding more than one top folder. */
+  z.object({ code: z.literal("notAZip"), reason: z.enum(["unreadable", "manyFolders"]) }),
   /** The file was read and is not a review. `reason` is the first thing the schema objected
-   * to (`importReview`), carried so the banner over a hand-edited artifact names the field
-   * that is wrong instead of saying only that the file will not open — the same reason
-   * `repoUnavailable` carries the git layer's own answer. Not the same class of leak as a
-   * subprocess's stderr, which `GitFailure` deliberately drops: this sentence is about the
-   * reader's own file, checked against the app's own schema. */
+   * to (`firstIssueReason`), or for a folder or zip the first problem the folder grammar found,
+   * located as `file:line:column` (`describeReviewFileProblem`), carried so the banner over a
+   * hand-edited artifact names the field or the file that is wrong instead of saying only that it
+   * will not open — the same reason `repoUnavailable` carries the git layer's own answer. Not the
+   * same class of leak as a subprocess's stderr, which `GitFailure` deliberately drops: this
+   * sentence is about the reader's own file, checked against the app's own schema. */
   z.object({ code: z.literal("invalidContent"), reason: z.string() }),
   /** The artifact parsed, but the repo *it* chose is not a git work tree this
    * machine can open, and it carries no patch to open frozen from instead. Carries the

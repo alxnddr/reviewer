@@ -587,7 +587,18 @@ export type ImportedReview = {
    * Absent when it left out nothing, the spelling `ReviewOrigin` persists it in, so the review
    * hands it to the origin as it is. */
   leftOut?: ReviewLeftOut;
+  /** Whether a sealed folder or zip is still what `rvw emit` wrote (`ReviewDigest`). Absent for a
+   * `.reviewer.json`, which nothing seals, the spelling `ReviewOrigin` persists it in. */
+  digest?: ReviewDigest;
 };
+
+/** Whether a `.reviewer` folder or a `.reviewer.zip` still holds what `rvw emit` sealed: its
+ * `review.json` digest against the digest of its other files (`shared/node/review-store/read.ts`
+ * reads it). `absent` for one sealed without a digest (converted by hand, or written by another
+ * tool). `differs` is the one the reader is told about: someone edited a file after the gate
+ * passed it, so the review on screen is not the one the gate checked. */
+export const ReviewDigest = z.enum(["matches", "differs", "absent"]);
+export type ReviewDigest = z.infer<typeof ReviewDigest>;
 
 /** The authored artifact provenance a review session carries so it can re-emit the
  * same `.reviewer.json` it opened: the repo and refs its diff came from, and the
@@ -628,6 +639,13 @@ export const ReviewOrigin = z.object({
    * parse strictly as they are. Never exported: the round trip writes this build's format, which
    * has no place for what it left out. */
   leftOut: ReviewLeftOut.optional(),
+  /** The digest status of the folder or zip the session was opened from (`ReviewDigest`), for the
+   * overview's line saying it was edited since rvw wrote it. On the origin for `leftOut`'s reason:
+   * a fact about the bytes opened, which a relaunch does not read again. Absent for a
+   * `.reviewer.json` and for every session persisted before folders existed, so those parse
+   * strictly as they are; a build from before this key drops it when it parses the origin. Never
+   * exported, like `leftOut`. */
+  digest: ReviewDigest.optional(),
 });
 export type ReviewOrigin = z.infer<typeof ReviewOrigin>;
 
@@ -653,6 +671,7 @@ export function reviewOriginFor(
     reviewedHead: review.reviewedHead,
     pr: review.pr ?? worktreePullRequest,
     ...(review.leftOut === undefined ? {} : { leftOut: review.leftOut }),
+    ...(review.digest === undefined ? {} : { digest: review.digest }),
   };
 }
 
@@ -905,7 +924,7 @@ const MAX_REASON_LENGTH = 200;
  * The locator is zod's own `toDotPath` rather than a `join(".")`, for the reason the validator
  * uses it: it brackets array indices (`comments[2].endLine`) and escapes a key containing a
  * dot, so the path names exactly one place in the file the reader has open. */
-function firstIssueReason(issues: readonly z.core.$ZodIssue[]): string {
+export function firstIssueReason(issues: readonly z.core.$ZodIssue[]): string {
   const issue = issues[0];
   if (issue === undefined) {
     // Unreachable: a failed parse reports at least one issue, and the JSON arm above builds
@@ -917,36 +936,50 @@ function firstIssueReason(issues: readonly z.core.$ZodIssue[]): string {
   return reason.length > MAX_REASON_LENGTH ? `${reason.slice(0, MAX_REASON_LENGTH)}…` : reason;
 }
 
-/** Untrusted artifact text → a validated review, or a typed failure — never a
- * throw. The single seam the open paths call: it parses (`parseArtifactTolerantly`, never trusts
- * disk/CLI bytes, and says what it left out), stamps app-assigned identity onto each comment and
- * each layer, and derives what the artifact deliberately does not carry — the repo's name from
- * its path, the flat layer array from the nested one. */
+/** What an open knows about a review beyond its artifact: what the tolerant read left out of it,
+ * and, for a folder or a zip, its digest status. */
+export type ImportFacts = { leftOut: ReviewLeftOut | null; digest: ReviewDigest | null };
+
+/** Untrusted artifact text → a validated review, or a typed failure — never a throw. Parses with
+ * `parseArtifactTolerantly` (never trusts disk/CLI bytes, and says what it left out), then
+ * `importArtifact`. The app's open reads every kind through `shared/node/review-store/` and calls
+ * `importArtifact` itself; this is the same import for a JSON text in hand. */
 export function importReview(bytes: string, stamp: ReviewStamp): ImportReviewResult {
   const parsed = parseArtifactTolerantly(bytes);
   if (!parsed.ok) {
     return { ok: false, error: "invalidContent", reason: firstIssueReason(parsed.issues) };
   }
+  return {
+    ok: true,
+    review: importArtifact(parsed.artifact, { leftOut: parsed.leftOut, digest: null }, stamp),
+  };
+}
 
-  const artifact = parsed.artifact;
+/** A parsed artifact → the review a session is made from. Stamps app-assigned identity onto each
+ * comment and each layer, and derives what the artifact deliberately does not carry: the repo's
+ * name from its path, the flat layer array from the nested one. Separate from any parse, so a
+ * folder, a zip and a `.reviewer.json` are stamped by one function whichever read made the
+ * artifact. */
+export function importArtifact(
+  artifact: ReviewArtifact,
+  facts: ImportFacts,
+  stamp: ReviewStamp,
+): ImportedReview {
   const comments: Comment[] = artifact.comments.map((comment) => ({
     ...comment,
     id: stamp.newId(),
   }));
-
   return {
-    ok: true,
-    review: {
-      repo: { path: artifact.repo, name: repoDisplayName(artifact.repo) },
-      base: artifact.base,
-      head: artifact.head,
-      patch: artifact.patch ?? null,
-      reviewedHead: artifact.reviewedHead ?? null,
-      pr: artifact.pr ?? null,
-      overview: artifact.overview ?? null,
-      comments,
-      layers: flattenLayers(artifact.layers, stamp),
-      ...(parsed.leftOut === null ? {} : { leftOut: parsed.leftOut }),
-    },
+    repo: { path: artifact.repo, name: repoDisplayName(artifact.repo) },
+    base: artifact.base,
+    head: artifact.head,
+    patch: artifact.patch ?? null,
+    reviewedHead: artifact.reviewedHead ?? null,
+    pr: artifact.pr ?? null,
+    overview: artifact.overview ?? null,
+    comments,
+    layers: flattenLayers(artifact.layers, stamp),
+    ...(facts.leftOut === null ? {} : { leftOut: facts.leftOut }),
+    ...(facts.digest === null ? {} : { digest: facts.digest }),
   };
 }
