@@ -287,7 +287,54 @@ describe("zips other tools make", () => {
       expect(read.kind !== "json" && read.digest).toBe("matches");
     },
   );
+
+  const infoZip = "/usr/bin/zip";
+  it.skipIf(!existsSync(infoZip))(
+    "reads what Info-ZIP's `zip -r -` streams to a pipe, sizes after the data (needs /usr/bin/zip, which macOS ships)",
+    async () => {
+      const paths = await threeForms("{}", filesOfArtifact(EDGES_ARTIFACT));
+      const run = spawnSync(infoZip, ["-q", "-r", "-", "a.reviewer"], {
+        cwd: dirname(paths.folder),
+        maxBuffer: REVIEW_MAX_BYTES,
+      });
+      expect(run.status).toBe(0);
+      // The shape this test exists for: on a pipe, Info-ZIP sets the descriptor flag and writes
+      // the size into the local header but zeros for the CRC and the compressed size.
+      expect(localSums(run.stdout, "a.reviewer/review.json")).toMatchObject({
+        descriptor: true,
+        crc: 0,
+        compressedSize: 0,
+      });
+      expect(localSums(run.stdout, "a.reviewer/review.json")?.size).toBeGreaterThan(0);
+      const made = join(dirname(paths.folder), "streamed.reviewer.zip");
+      writeFileSync(made, run.stdout);
+      const read = loaded(await loadReview(made, "strict"));
+      expect(read.artifact).toEqual(EDGES_ARTIFACT);
+      expect(read.kind !== "json" && read.digest).toBe("matches");
+    },
+  );
 });
+
+/** The descriptor flag and the three values in the local header of the entry named `name`, found
+ * by scanning for its signature; null when no header names it. */
+function localSums(
+  zip: Buffer,
+  name: string,
+): { descriptor: boolean; crc: number; compressedSize: number; size: number } | null {
+  const signature = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+  for (let at = zip.indexOf(signature); at !== -1; at = zip.indexOf(signature, at + 1)) {
+    const nameLength = zip.readUInt16LE(at + 26);
+    if (zip.toString("utf8", at + 30, at + 30 + nameLength) === name) {
+      return {
+        descriptor: (zip.readUInt16LE(at + 6) & 0x8) !== 0,
+        crc: zip.readUInt32LE(at + 14),
+        compressedSize: zip.readUInt32LE(at + 18),
+        size: zip.readUInt32LE(at + 22),
+      };
+    }
+  }
+  return null;
+}
 
 describe("the review's own path", () => {
   it("follows a link to a folder and answers the folder's real path", async () => {

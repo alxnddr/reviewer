@@ -500,6 +500,30 @@ describe("a local header that disagrees with its directory record", () => {
     expect(read.ok && read.files.get("patch.diff")).toEqual(content);
   });
 
+  it("reads a data-descriptor entry whose local header holds the size and zeros, as Info-ZIP streams one", () => {
+    const deflated: RawEntry = { ...entry, method: 8, data: deflateSync(content) };
+    const read = readZip(
+      rawZip([
+        REVIEW_JSON_ENTRY,
+        { ...deflated, descriptor: "signed", local: { size: content.length } },
+      ]),
+    );
+    expect(read.ok && read.files.get("patch.diff")).toEqual(content);
+  });
+
+  it.each([
+    ["CRC", { crc: 1 }],
+    ["compressed size", { compressedSize: 5 }],
+    ["size", { size: 5 }],
+  ])(
+    "refuses a data-descriptor entry whose local %s is neither zero nor the record's",
+    (_, lie) => {
+      expect(
+        readZip(rawZip([REVIEW_JSON_ENTRY, { ...entry, descriptor: "signed", local: lie }])),
+      ).toEqual({ ok: false, code: "corruptEntry", name: "patch.diff", reason: "headerMismatch" });
+    },
+  );
+
   it("refuses a data descriptor that disagrees with the record", () => {
     expect(
       readZip(rawZip([REVIEW_JSON_ENTRY, { ...entry, descriptor: "signed", descriptorSize: 5 }])),

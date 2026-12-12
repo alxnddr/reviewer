@@ -55,6 +55,12 @@ import {
 // (`__MACOSX/`, `.DS_Store`), which is never inflated. Zip64 and multi-disk archives are refused
 // rather than supported: a review is capped far below the sizes that need zip64, and no tool makes
 // either from a folder this small.
+//
+// One zip a Mac extracts is refused, knowingly: bsdtar writing to a pipe (`bsdtar -cf - --format
+// zip … | cat > x.zip`) pads the file past its end record to a 10,240-byte block, and the end
+// record is only looked for where its comment reaches the last byte (`endRecordAt`). It answers
+// `notAZip/noEndRecord`. Nobody makes a review zip that way, and accepting trailing bytes would
+// bring back the ambiguity the exact fit settles: a comment holding the end signature.
 
 const END_SIGNATURE = 0x06_05_4b_50;
 const CENTRAL_SIGNATURE = 0x02_01_4b_50;
@@ -395,8 +401,8 @@ type LocalRegion = { dataStart: number; end: number } | "truncated" | "mismatch"
 /** An entry's local region, which must lie before the central directory and name the same file,
  * with the same flags, method, CRC and sizes, as its directory record: a tool that reads the local
  * header (`ditto`, `unzip`, `bsdtar` on a pipe) would otherwise extract a different file from the
- * one read here. With a data descriptor the header may hold zeros instead, and the descriptor after
- * the data must then hold the record's values. */
+ * one read here. With a data descriptor any of the header's three values may be zero instead, and
+ * the descriptor after the data must then hold the record's values exactly. */
 function localRegion(
   bytes: Uint8Array,
   view: DataView,
@@ -428,7 +434,9 @@ function localRegion(
   if ((entry.flags & FLAG_DESCRIPTOR) === 0) {
     return valuesEqual(local, sums) ? { dataStart, end: dataEnd } : "mismatch";
   }
-  if (!valuesEqual(local, sums) && !local.every((value) => value === 0)) {
+  // Each field on its own: Info-ZIP writing to a pipe (`zip -r - x.reviewer | cat > x.zip`) fills
+  // in the size and leaves the CRC and compressed size zero, and every extractor reads that.
+  if (!local.every((value, index) => value === 0 || value === sums[index])) {
     return "mismatch";
   }
   const descriptor = descriptorBytes(view, dataEnd, directoryStart, sums);
