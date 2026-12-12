@@ -340,26 +340,3 @@ export function leftOutOf(
     ...(files.length === 0 ? {} : { files: paths.shown, moreFiles: paths.more }),
   };
 }
-
-/** Two records of what reads left out, as one: a legacy `.reviewer.json` is read twice, by the
- * tolerant JSON parse and then as the folder it converts to (`shared/node/review-store/read.ts`),
- * and the reader is owed both losses on one line. The names are shown once and bounded again,
- * which leaves an already bounded name as it was; the counts add. */
-export function mergeLeftOut(
-  a: ReviewLeftOut | null,
-  b: ReviewLeftOut | null,
-): ReviewLeftOut | null {
-  if (a === null || b === null) {
-    return a ?? b;
-  }
-  const fields = shownNames([...a.fields, ...b.fields], MAX_FIELD_NAME_LENGTH);
-  const files = [...(a.files ?? []), ...(b.files ?? [])];
-  const paths = shownNames(files, MAX_FILE_PATH_LENGTH);
-  const moreFiles = paths.more + (a.moreFiles ?? 0) + (b.moreFiles ?? 0);
-  return {
-    fields: fields.shown,
-    moreFields: fields.more + a.moreFields + b.moreFields,
-    wholeFileRanges: a.wholeFileRanges + b.wholeFileRanges,
-    ...(files.length === 0 && moreFiles === 0 ? {} : { files: paths.shown, moreFiles }),
-  };
-}

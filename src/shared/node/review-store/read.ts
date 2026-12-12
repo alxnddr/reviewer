@@ -3,12 +3,11 @@ import { basename, resolve } from "node:path";
 import type * as z from "zod";
 import { errnoCode } from "../../errors";
 import { parseArtifactBytes, parseArtifactTolerantly, type ReviewArtifact } from "../../review";
-import { filesOfLegacyArtifact } from "../../review-files/legacy";
 import type { ReviewFiles } from "../../review-files/names";
 import type { ReadMode, ReviewFileProblem } from "../../review-files/problems";
 import { reviewFromFiles, type FileLocations } from "../../review-files/read";
 import { reviewKindOf } from "../../review-kind";
-import { mergeLeftOut, type ReviewLeftOut } from "../../review-left-out";
+import type { ReviewLeftOut } from "../../review-left-out";
 import { readCapped, readFolder } from "./folder";
 import { REVIEW_MAX_BYTES, shownName, type ReviewSourceFailure } from "./limits";
 import { digestOf } from "./write";
@@ -21,10 +20,11 @@ import { readZip } from "./zip";
 // to the pure core and answers the artifact, by mode: `strict` for `rvw check` and `emit`,
 // `tolerant` for the app.
 //
-// A `.reviewer.json` is read as it always was (strict: `parseArtifactBytes`; tolerant:
-// `parseArtifactTolerantly`) and then, tolerantly, through the folder it converts to
-// (`filesOfLegacyArtifact` → `reviewFromFiles`), so every reader after this sees one shape
-// whatever the input was. The two reads each say what they left out; the reader is owed both.
+// A `.reviewer.json` is read by the JSON read alone, as it always was: strict `parseArtifactBytes`,
+// tolerant `parseArtifactTolerantly` with what it left out. It is not converted to a folder and
+// read again: a second read could refuse a file the app opens today (a body holding a CR, which
+// the folder grammar refuses) and would name two sets of losses for one file. `rvw unpack` and
+// Export convert one on purpose, through `filesOfLegacyArtifact`.
 //
 // Asynchronous, so main's listing of up to two hundred reviews never blocks a window; the CLI's
 // `check` and `emit` are async verbs already, and nothing here spawns a child.
@@ -110,8 +110,8 @@ export type LoadedReview = Loaded &
 
 export type ReviewLoadFailure =
   | ReviewSourceFailure
-  /** The core refused the files. Each problem's `file` is shown text (`shownName`). For a
-   * `.reviewer.json` read tolerantly these name files of the folder it converts to. */
+  /** The core refused a folder's or a zip's files. Each problem's `file` is shown text
+   * (`shownName`). */
   | { ok: false; code: "invalidFiles"; problems: readonly ReviewFileProblem[] }
   /** The JSON parse refused a `.reviewer.json`, with zod's issues as `review.ts` reports them. */
   | { ok: false; code: "invalidArtifact"; issues: readonly z.core.$ZodIssue[] };
@@ -163,18 +163,9 @@ function jsonArtifact(bytes: Uint8Array, mode: ReadMode): JsonArtifact {
       : { ok: false, code: "invalidArtifact", issues: parsed.issues };
   }
   const parsed = parseArtifactTolerantly(text);
-  if (!parsed.ok) {
-    return { ok: false, code: "invalidArtifact", issues: parsed.issues };
-  }
-  const converted = reviewFromFiles(filesOfLegacyArtifact(parsed.artifact), "tolerant");
-  if (!converted.ok) {
-    return invalidFiles(converted.problems);
-  }
-  return {
-    ok: true,
-    artifact: converted.artifact,
-    leftOut: mergeLeftOut(parsed.leftOut, converted.leftOut),
-  };
+  return parsed.ok
+    ? { ok: true, artifact: parsed.artifact, leftOut: parsed.leftOut }
+    : { ok: false, code: "invalidArtifact", issues: parsed.issues };
 }
 
 function invalidFiles(problems: readonly ReviewFileProblem[]): ReviewLoadFailure {
