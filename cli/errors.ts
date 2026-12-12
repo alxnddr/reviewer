@@ -76,8 +76,8 @@ export type JsonFlags = { readonly json?: boolean; readonly pretty?: boolean };
 
 /** `--pretty`, declared once so every verb offers it with the same words. Compact is the
  * default because the reader of `--json` is almost always an agent paying for each byte: the
- * indentation of `JSON.stringify(value, null, 2)` was 20–30% of a document, and on `rvw diff
- * --lines` a few hundred kilobytes of spaces. A human watching gets the indented form back by
+ * indentation of `JSON.stringify(value, null, 2)` was 20–30% of most documents, and 45% of `rvw
+ * diff --lines` (7.3 MB of spaces on a 404-file range). A human watching gets the indented form back by
  * asking for it.
  *
  * A separate boolean rather than `--json=pretty`, because Stricli can only give `--json` an

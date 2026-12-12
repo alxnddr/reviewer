@@ -21,7 +21,7 @@ import { describeReason } from "./coverage-report";
 // parse, and returns text or data, so the command owns the stream and the exit code.
 //
 // They exist because the forms that came before were expensive in the one currency an agent
-// pays: `--lines` puts every line of the diff in a JSON object with four keys, 3.6 times the
+// pays: `--lines` puts every line of the diff in a JSON object with four keys, about twice the
 // bytes of the patch, to tell the author the numbers a place is written in. The gutter says the
 // same numbers for the cost of a few columns per line. Every number here comes from the shared
 // walk, through `hunkLines` (`tools/review-coverage.ts`) — the reading `--lines` prints and
