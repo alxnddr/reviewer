@@ -135,7 +135,7 @@ When the prompt names a history file, the pull request was reviewed in Reviewer 
 - An author's reply that says a finding is fixed is a claim. Check the code, not the reply.
 - Do not raise a finding the reader disagreed with again unless the code under it changed since.
 - A finding the reader held back was never posted, so the author has not seen it.
-- A review of only what changed since the last one (`--base` at the commit the last one read) has a diff without the earlier findings' lines. A finding that still stands on a line outside this diff goes in the overview, because an anchor there is refused.
+- A review of only what changed since the last one (`--base` at the commit the last one read) has a diff without the earlier findings' lines. A finding that still stands on a line outside this diff goes in the overview, because an anchor there is refused; show the lines it stands on with a `<Code at='src/acks.ts:20-34' />`, which reads them at the reviewed commit.
 
 ## Layers
 
