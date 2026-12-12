@@ -465,6 +465,11 @@ const ALLOWED_PACKAGES: ReadonlyMap<string, string> = new Map([
     "a review folder's front matter, parsed by `shared/review-files/front-matter.ts` under the " +
       "failsafe schema and walked node by node; a grammar, with no I/O",
   ],
+  [
+    "fflate",
+    "a zipped review, inflated and written in memory by `shared/node/review-store/zip.ts` " +
+      "(`fflate/browser`: no `worker_threads`); bytes in, bytes out, no I/O",
+  ],
 ]);
 
 /** Files under `src/main` that only tests import (`RESTRICTED_MODULES` gives them no product

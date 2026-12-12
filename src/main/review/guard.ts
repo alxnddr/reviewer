@@ -1,5 +1,6 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
+import { REVIEW_MAX_BYTES } from "../../shared/node/review-store/limits";
 import { REVIEW_EXTENSION, REVIEW_REPO_SWITCH } from "../../shared/node/reviews-dir";
 import { importReview, type ImportedReview, type ReviewStamp } from "../../shared/review";
 import { errnoCode } from "../../shared/errors";
@@ -12,8 +13,10 @@ import type { ReviewOpenFailure } from "../../shared/review-ipc";
 // typed failure, never a throw.
 
 /** Byte cap checked against `stat.size`, so an over-cap artifact is rejected
- * before its bytes ever load. */
-export const REVIEW_MAX_BYTES = 32 * 1024 * 1024;
+ * before its bytes ever load. Defined beside the folder and zip readers' caps, which hold a
+ * review of every kind to it; re-exported here for the readers that still import it from the
+ * guard. */
+export { REVIEW_MAX_BYTES };
 
 export type ReviewImportResult =
   /** `path` is the artifact as this module resolved it — absolute, and with symlinks
