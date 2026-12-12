@@ -37,17 +37,22 @@ function layersAsOutlined(inputs: readonly ReviewLayerInput[]): ReviewLayerInput
   );
   const outline = layerOutline(flat);
   const entries = new Map(outline.map((entry) => [entry.layer.id, entry]));
-  // Bounded by the cap: the outline honours no chain deeper than `MAX_LAYER_DEPTH`.
-  const nest = (entry: LayerOutlineEntry): ReviewLayerInput[] => {
+  // Bounded by the cap: the outline honours no chain deeper than `MAX_LAYER_DEPTH`. Every id it
+  // names was stamped above and is in its own rows, so a miss is a broken invariant, and it throws
+  // rather than drop a layer from the converted review without a word.
+  const nest = (entry: LayerOutlineEntry): ReviewLayerInput => {
     const input = authored.get(entry.layer.id);
     if (input === undefined) {
-      return [];
+      throw new Error(`layer outline names a layer the walk did not stamp: ${entry.layer.id}`);
     }
-    const children = entry.children.flatMap((child) => {
+    const children = entry.children.map((child) => {
       const childEntry = entries.get(child.id);
-      return childEntry === undefined ? [] : nest(childEntry);
+      if (childEntry === undefined) {
+        throw new Error(`layer outline names a child it has no row for: ${child.id}`);
+      }
+      return nest(childEntry);
     });
-    return [{ ...input, children }];
+    return { ...input, children };
   };
-  return outline.filter((entry) => entry.parent === null).flatMap((entry) => nest(entry));
+  return outline.filter((entry) => entry.parent === null).map((entry) => nest(entry));
 }
