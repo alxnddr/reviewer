@@ -1,4 +1,5 @@
 import { basename, join } from "node:path";
+import { reviewSuffix } from "../review-kind";
 
 // Where `rvw emit` writes a review when it is given no `--out`, and — because it is the same
 // place — where the app looks to list what has been reviewed before. A refs-only artifact
@@ -24,8 +25,12 @@ import { basename, join } from "node:path";
  * is asked to open a non-review) — so the string lives here once and cannot drift between the
  * two sides. It sits in this module rather than one of its own because a file's extension and
  * its name are the same subject: `reviewFileName` below is what puts it there in the first
- * place, and every program that reads the constant is one of the two that read this file. */
-export const REVIEW_EXTENSION = ".reviewer.json";
+ * place, and every program that reads the constant is one of the two that read this file.
+ *
+ * Now the legacy kind of three (`shared/review-kind.ts` spells every suffix): the readers that
+ * dispatch on the kind move to `reviewKindOf`, and this name stays until the last caller that
+ * means only a `.reviewer.json` has moved. */
+export const REVIEW_EXTENSION = reviewSuffix("json");
 
 /** The switch that carries a local checkout for the artifact beside it on the app's argv — `rvw
  * open --repo`. Here for the reason the extension is: the CLI writes it and main's
