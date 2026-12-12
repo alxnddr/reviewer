@@ -19,6 +19,7 @@ import {
 } from "../shared/diff/patch";
 import {
   parseMarkdown,
+  placeSpelling,
   proseReferences,
   treeReferences,
   type MalformedForm,
@@ -1181,7 +1182,7 @@ function findingHint(
       place.startLine >= only.startLine && place.endLine <= only.endLine
         ? "it is inside"
         : "it overlaps";
-    return `is no comment's anchor — ${relation} the comment at ${spans(overlapping)}; write at='${tagSpelling(only)}', the comment's own first and last line`;
+    return `is no comment's anchor — ${relation} the comment at ${spans(overlapping)}; write at='${placeSpelling(only)}', the comment's own first and last line`;
   }
   if (overlapping.length > 1) {
     return `is no comment's anchor — it overlaps the comments at ${spans(overlapping)}; write the anchor of the one you mean exactly, its first and last line`;
@@ -1189,16 +1190,6 @@ function findingHint(
   return onFile.length === 0
     ? "matches no comment — no comment is anchored on that file and side; a <Finding> names one of this review's comments by its anchor (file, side, lines)"
     : `matches no comment — the comments on that file and side are at ${spans(onFile)}; write one's anchor exactly, its first and last line`;
-}
-
-/** An anchor as a location attribute takes it — `path:12`, `path:12-14`, `@deletions` for the
- * old side — so the hint hands the author a value to paste, not a sentence to translate. */
-function tagSpelling(anchor: AnchorSpan): string {
-  const lines =
-    anchor.startLine === anchor.endLine
-      ? `${anchor.startLine}`
-      : `${anchor.startLine}-${anchor.endLine}`;
-  return `${anchor.file}:${lines}${anchor.side === "deletions" ? "@deletions" : ""}`;
 }
 
 /** Why the lines are not at the head, and the fix — one arm per `HeadMiss`. */

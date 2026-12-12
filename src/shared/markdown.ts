@@ -36,7 +36,7 @@ import { unified, type Plugin, type PluggableList } from "unified";
 import { visit } from "unist-util-visit";
 import { toString } from "mdast-util-to-string";
 import type { Definition, Link, Nodes, Root } from "mdast";
-import type { ReviewSide } from "./review";
+import type { AnchorSpan, ReviewLayerRange, ReviewSide } from "./review";
 
 /** The two tiers the header describes, named for the surfaces that choose one. */
 export type ProseTier = "comment" | "document";
@@ -130,9 +130,11 @@ function readLineSpec(spec: string): ReferenceSpan | null {
  * URL). Past that the reading is unchanged: a scheme is the web, and a schemeless target
  * with no colon at all is a path. */
 export function readLinkTarget(url: string): LinkTarget {
-  // The *first* colon is the suffix marker, because a path in a diff can carry none: git
-  // quotes a path that would need one and Windows forbids it outright. That is what makes
-  // `src/app.ts:abc` diagnosable rather than a filename nobody wrote.
+  // The *first* colon is the suffix marker. That is what makes `src/app.ts:abc` diagnosable
+  // rather than a filename nobody wrote, and what keeps `http://host/p:12` the web. Its cost:
+  // a path holding a `:` (legal in git, which leaves it unquoted under `core.quotepath=false`)
+  // cannot be named from prose. A review folder's front matter can name one, because it reads
+  // with `readPlace` below, which has no URL to tell apart.
   const colon = url.indexOf(":");
   if (colon === -1) {
     return isExternalUrl(url) ? { kind: "external" } : { kind: "reference", path: url, span: null };
@@ -145,6 +147,86 @@ export function readLinkTarget(url: string): LinkTarget {
   // A bad suffix behind a real scheme is still the web (`mailto:a@b.co`), and the app has
   // never read those; only a schemeless target is this app's to diagnose.
   return isExternalUrl(url) ? { kind: "external" } : { kind: "malformed" };
+}
+
+/** A place with lines, as a review folder writes one: a finding's `at:`, a range item's place. */
+export type Place = { file: string; span: ReferenceSpan };
+
+/** One item of a layer's `ranges`: a place, or a whole file (`span: null`, draft sugar that
+ * `rvw emit` expands), and the note after ` | `, or null when the item has none. */
+export type RangeItem = { file: string; span: ReferenceSpan | null; note: string | null };
+
+/** What sits between a range item's place and its note. */
+const NOTE_SEPARATOR = " | ";
+
+/** A place read from its **last** colon: everything before it is the file, everything after it
+ * the line spec `readLinkTarget` reads. Not the first colon, as prose reads, because here the
+ * file is any string the artifact schema allows, which includes `:` (`dir/a:b.ts:12` is the file
+ * `dir/a:b.ts`), and there is no URL to tell apart. A line spec holds no colon, so the last one is
+ * always the spec's. Null when the text does not end in a line spec or names no file. */
+export function readPlace(text: string): Place | null {
+  const colon = text.lastIndexOf(":");
+  if (colon <= 0) {
+    return null;
+  }
+  const span = readLineSpec(text.slice(colon + 1));
+  return span === null ? null : { file: text.slice(0, colon), span };
+}
+
+/** A whole-file item that reached for lines and missed (`a.ts:12-x`, `a.ts:0`): a colon, then a
+ * digit, in the last path segment. Refused rather than read as a file of that name, for the
+ * reason `readLinkTarget` has `malformed`: the fix is a typo, not a missing file. */
+const MISSED_LINES = /:\d[^/]*$/u;
+
+/** One range item, or null when it is neither a place nor a file.
+ *
+ * The place is found first: the leftmost ` | ` whose text before it is a place, else the whole
+ * item. So a note may hold ` | ` and places of its own (`a.ts:1-2 | see b.ts:3-4` is `a.ts` with
+ * a note), and a path may hold ` | ` when the item names lines. Only a whole-file item is split at
+ * the first ` | ` with no place before it, so a path holding ` | ` must be written with lines.
+ *
+ * One reading is left ambiguous on purpose: a path that itself holds `:<lines> | ` (`a:1 | b.ts`)
+ * reads as the shorter path with a note. Telling it apart would need quoting in the item, and git
+ * paths shaped like that are not worth a second spelling for every author. */
+export function readRangeItem(item: string): RangeItem | null {
+  for (
+    let cut = item.indexOf(NOTE_SEPARATOR);
+    cut !== -1;
+    cut = item.indexOf(NOTE_SEPARATOR, cut + 1)
+  ) {
+    const place = readPlace(item.slice(0, cut));
+    if (place !== null) {
+      return { ...place, note: item.slice(cut + NOTE_SEPARATOR.length) };
+    }
+  }
+  const place = readPlace(item);
+  if (place !== null) {
+    return { ...place, note: null };
+  }
+  const cut = item.indexOf(NOTE_SEPARATOR);
+  const file = cut === -1 ? item : item.slice(0, cut);
+  if (file === "" || MISSED_LINES.test(file)) {
+    return null;
+  }
+  return { file, span: null, note: cut === -1 ? null : item.slice(cut + NOTE_SEPARATOR.length) };
+}
+
+/** An anchor spelled as a place: `path:12`, `path:12-14`, `@deletions` for the old side. The one
+ * writer of the spelling `readPlace`, `readLinkTarget` and every location attribute read, so what
+ * a tool prints is what the readers take: the gate's hints (`tools/review-validator.ts`) and a
+ * review folder's front matter (`shared/review-files/`). */
+export function placeSpelling(anchor: AnchorSpan): string {
+  const lines =
+    anchor.startLine === anchor.endLine
+      ? `${anchor.startLine}`
+      : `${anchor.startLine}-${anchor.endLine}`;
+  return `${anchor.file}:${lines}${anchor.side === "deletions" ? "@deletions" : ""}`;
+}
+
+/** A layer range spelled as a range item: its place, then ` | ` and its note when it has one. */
+export function rangeItemSpelling(range: ReviewLayerRange): string {
+  const place = placeSpelling(range);
+  return range.note === undefined ? place : `${place}${NOTE_SEPARATOR}${range.note}`;
 }
 
 /** Why a link that meant to be a reference is not one:

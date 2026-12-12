@@ -7,8 +7,12 @@ import {
   isExternalUrl,
   parseMarkdown,
   placedReferences,
+  placeSpelling,
   proseReferences,
+  rangeItemSpelling,
   readLinkTarget,
+  readPlace,
+  readRangeItem,
   remarkFileReferences,
 } from "./markdown";
 
@@ -89,6 +93,86 @@ describe("readLinkTarget", () => {
     expect(readLinkTarget("src/a.ts:0")).toEqual({ kind: "malformed" });
     expect(readLinkTarget("src/a.ts:20-10")).toEqual({ kind: "malformed" });
     expect(readLinkTarget("src/a.ts:99999999999999999999")).toEqual({ kind: "malformed" });
+  });
+});
+
+describe("readPlace", () => {
+  it("reads the file before the last colon, so a path may hold one", () => {
+    expect(readPlace("dir/a:b.ts:12-30@deletions")).toEqual({
+      file: "dir/a:b.ts",
+      span: { side: "deletions", startLine: 12, endLine: 30 },
+    });
+    expect(readPlace("a.ts:7")).toEqual({
+      file: "a.ts",
+      span: { side: "additions", startLine: 7, endLine: 7 },
+    });
+  });
+
+  it("refuses text that names no lines, or lines no anchor could be", () => {
+    expect(readPlace("a.ts")).toBeNull();
+    expect(readPlace(":12")).toBeNull();
+    expect(readPlace("a.ts:0")).toBeNull();
+    expect(readPlace("a.ts:30-12")).toBeNull();
+    expect(readPlace("a.ts:12 ")).toBeNull();
+  });
+});
+
+describe("readRangeItem", () => {
+  it("takes the leftmost place before a ' | ', so a note may hold separators and places", () => {
+    expect(readRangeItem("a.ts:1-2 | see b.ts:3-4 | and more")).toEqual({
+      file: "a.ts",
+      span: { side: "additions", startLine: 1, endLine: 2 },
+      note: "see b.ts:3-4 | and more",
+    });
+  });
+
+  it("reads a path holding ' | ' when the item names lines", () => {
+    expect(readRangeItem("a | b.ts:3")).toEqual({
+      file: "a | b.ts",
+      span: { side: "additions", startLine: 3, endLine: 3 },
+      note: null,
+    });
+  });
+
+  it("reads a whole file, with a note after the first ' | '", () => {
+    expect(readRangeItem("docs/a:b.md | gone whole")).toEqual({
+      file: "docs/a:b.md",
+      span: null,
+      note: "gone whole",
+    });
+  });
+
+  it("refuses a whole-file item that reached for lines and missed", () => {
+    expect(readRangeItem("a.ts:12-x")).toBeNull();
+    expect(readRangeItem("a.ts:0 | note")).toBeNull();
+    expect(readRangeItem(" | note")).toBeNull();
+  });
+
+  it("reads back what rangeItemSpelling writes", () => {
+    const range = {
+      file: "x:y/a | b",
+      side: "deletions",
+      startLine: 2,
+      endLine: 9,
+      note: "n: #1",
+    } as const;
+    expect(rangeItemSpelling(range)).toBe("x:y/a | b:2-9@deletions | n: #1");
+    expect(readRangeItem(rangeItemSpelling(range))).toEqual({
+      file: range.file,
+      span: { side: "deletions", startLine: 2, endLine: 9 },
+      note: range.note,
+    });
+  });
+});
+
+describe("placeSpelling", () => {
+  it("writes one line without a range and the additions side without a suffix", () => {
+    expect(placeSpelling({ file: "a.ts", side: "additions", startLine: 4, endLine: 4 })).toBe(
+      "a.ts:4",
+    );
+    expect(placeSpelling({ file: "a.ts", side: "deletions", startLine: 4, endLine: 6 })).toBe(
+      "a.ts:4-6@deletions",
+    );
   });
 });
 
