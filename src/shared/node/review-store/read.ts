@@ -60,7 +60,7 @@ export async function readReviewSource(path: string): Promise<ReviewSourceRead> 
     return { ok: false, code: "wrongType" };
   }
   if (kind === "folder") {
-    const folder = await readFolder(realPath, stats.mtimeMs);
+    const folder = await readFolder(realPath);
     return folder.ok
       ? { ok: true, kind, files: folder.files, realPath, modifiedMs: folder.modifiedMs }
       : folder;
@@ -68,11 +68,12 @@ export async function readReviewSource(path: string): Promise<ReviewSourceRead> 
   if (stats.size > REVIEW_MAX_BYTES) {
     return { ok: false, code: "tooLarge", measure: "onDisk" };
   }
-  const bytes = await readCapped(realPath, stats.size, "top");
+  const bytes = await readCapped(realPath, stats.size, { kind: "top" });
   if (!(bytes instanceof Uint8Array)) {
     const name = shownName(basename(realPath));
     switch (bytes.kind) {
       case "grew":
+      case "swapped":
         return { ok: false, code: "changedWhileReading", name };
       case "special":
       case "link":
