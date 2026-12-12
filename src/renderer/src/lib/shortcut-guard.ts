@@ -28,11 +28,20 @@ export function modalOpen(root: ParentNode = document): boolean {
   return root.querySelector('[role="dialog"][data-open], [role="alertdialog"][data-open]') !== null;
 }
 
-/** The whole guard for a plain letter shortcut: not a chord, not typing, not behind a sheet.
- *
- * Shift is deliberately *not* rejected — a shortcut whose key is only reachable with shift
- * (`?`) would never fire — so a handler that must not collide with a shifted character checks
- * `event.shiftKey` itself. */
+/** A key that is part of a chord, or typed into a field — never a single-key shortcut, whoever
+ * is listening. Shift is deliberately *not* rejected — a shortcut whose key is only reachable
+ * with shift (`?`, `+`) would never fire — so a handler that must not collide with a shifted
+ * character checks `event.shiftKey` itself. */
+export function chordOrTyping(
+  event: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey" | "target">,
+): boolean {
+  return event.metaKey || event.ctrlKey || event.altKey || isEditable(event.target);
+}
+
+/** The whole guard for a plain letter shortcut on `window`: not a chord, not typing, not behind a
+ * sheet. A sheet's *own* keys (the full-window diagram view's + − 0 f) are read by a handler on
+ * the sheet, which is under the modal by definition, so that handler takes `chordOrTyping`
+ * alone. */
 export function shortcutBlocked(event: KeyboardEvent): boolean {
-  return event.metaKey || event.ctrlKey || event.altKey || isEditable(event.target) || modalOpen();
+  return chordOrTyping(event) || modalOpen();
 }

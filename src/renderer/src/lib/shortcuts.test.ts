@@ -49,11 +49,12 @@ describe("SHORTCUT_SHEET", () => {
       "commits",
       "recents",
       "editor",
+      "diagram",
     ]);
   });
 
   it("names every group that only answers while something holds focus", () => {
-    for (const id of ["layers", "tabs", "commits", "recents", "editor"]) {
+    for (const id of ["layers", "tabs", "commits", "recents", "editor", "diagram"]) {
       const group = SHORTCUT_SHEET.find((entry) => entry.id === id);
       expect(group?.note).toBeTypeOf("string");
     }

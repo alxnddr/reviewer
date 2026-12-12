@@ -4,12 +4,16 @@ import { clamp } from "../../../shared/clamp";
 import { countLabel } from "../../../shared/plural";
 import { chapterCommentLabel, type OverviewChapter, type OverviewFileEntry } from "@/lib/overview";
 import type { ReadTally } from "@/lib/read-progress";
+import type { FigureFiles } from "@/lib/document-figures";
+import type { HeadSource } from "@/lib/head-files";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { ReadRing } from "@/components/ReadRing";
 import { Markdown, type ProseLinks } from "@/components/Markdown";
+import type { ChapterLinks } from "@/lib/chapter-link";
+import type { FindingLinks } from "@/lib/finding-link";
 
 // One layer as a section of the overview document: its number and title, its own prose in
 // full, the files it covers, and the way into the diff. The doc is read top to bottom, so
@@ -121,11 +125,11 @@ function FileNote({ note }: { note: string | null }): ReactElement {
   }
   return (
     <TooltipHint content={note} whenTruncated side="top" align="start">
-      <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-text-faint">
-        {/* The boundary between the path and the note, said with the app's own separator
-            rather than with ink alone — the two greys are a step apart, and without it a
-            note reads as a continuation of the filename. */}
-        <span aria-hidden="true">·</span>
+      {/* The boundary between the path and the note is a wider gap plus a step down in size
+          and ink (the path is text-sm muted, the note text-xs faint). It was a `·`, which the
+          reader called a mark of weak UI; the gap is wide enough that the note does not read
+          as a continuation of the filename. */}
+      <span className="ml-1.5 flex min-w-0 flex-1 items-center text-xs text-text-faint">
         <span className="min-w-0 truncate">{note}</span>
       </span>
     </TooltipHint>
@@ -226,6 +230,17 @@ type OverviewLayerSectionProps = {
    * resolve to. The whole diff, not the layer's own files: the prose is read here, on the
    * doc, where the whole change is navigable. */
   filePaths: string[];
+  /** The whole loaded diff, which a `<Diff>` in this layer's prose is cut from. */
+  figures: FigureFiles;
+  /** Where this layer's prose reads code outside the diff — null on a review with no
+   * repository behind it. */
+  head: HeadSource | null;
+  /** The review's chapters and the way into one — what a `<Chapter>` in this layer's prose
+   * opens. */
+  chapters: ChapterLinks;
+  /** The review's comments and the way into one — what a `<Finding>` in this layer's prose
+   * opens. */
+  findings: FindingLinks;
   /** Open this layer in the diff — the section's primary action. On a group that means its
    * whole extent, which is exactly what the section describes. */
   onOpen: () => void;
@@ -245,6 +260,10 @@ type OverviewLayerSectionProps = {
 export function OverviewLayerSection({
   chapter,
   filePaths,
+  figures,
+  head,
+  chapters,
+  findings,
   onOpen,
   onOpenFile,
   onSelectReference,
@@ -313,7 +332,11 @@ export function OverviewLayerSection({
         <Markdown
           text={layer.description}
           links={{ paths: filePaths, onSelect: onSelectReference }}
-          diagrams
+          tier="document"
+          figures={figures}
+          head={head}
+          chapters={chapters}
+          findings={findings}
           className="mt-3 space-y-3 text-base leading-relaxed text-foreground"
         />
       )}

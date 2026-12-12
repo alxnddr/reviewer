@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReviewAnchor, ReviewArtifact, ReviewLayerInput } from "../shared/review";
-import { ONE_HUNK_PATCH } from "../shared/diff/fixtures";
+import { MULTI_STATUS_PATCH, ONE_HUNK_PATCH } from "../shared/diff/fixtures";
 import { resolveAnchor } from "../shared/diff/anchor";
 import { ANALYSIS_CACHE_KEY, parsePatch } from "../shared/diff/patch";
 import {
   changedLineUniverse,
+  changedLineUniverseWithLines,
   coverageOfPatch,
   isFullyCovered,
   layerExtentsOf,
@@ -425,3 +426,37 @@ describe("changedLineUniverse", () => {
 function patchedGapArtifact(layers: ReviewLayerInput[]): ReviewArtifact {
   return artifact(patch(ONE_HUNK_PATCH, BAR_HUNK), layers);
 }
+
+describe("changedLineUniverseWithLines", () => {
+  it("prints each hunk's lines in reading order, a context row carrying both numbers", () => {
+    const [file] = changedLineUniverseWithLines(ONE_HUNK_PATCH);
+    expect(file?.hunkLines).toEqual([
+      {
+        deletions: { startLine: 8, endLine: 14 },
+        additions: { startLine: 8, endLine: 16 },
+        lines: [
+          { kind: "context", old: 8, new: 8, text: "ctx8" },
+          { kind: "context", old: 9, new: 9, text: "ctx9" },
+          { kind: "context", old: 10, new: 10, text: "ctx10" },
+          { kind: "deletion", old: 11, new: null, text: "old11" },
+          { kind: "addition", old: null, new: 11, text: "new11" },
+          { kind: "addition", old: null, new: 12, text: "new12" },
+          { kind: "addition", old: null, new: 13, text: "new13" },
+          { kind: "context", old: 12, new: 14, text: "ctx12" },
+          { kind: "context", old: 13, new: 15, text: "ctx13" },
+          { kind: "context", old: 14, new: 16, text: "ctx14" },
+        ],
+      },
+    ]);
+  });
+
+  it("is the default listing plus hunkLines, empty for a file with no hunks", () => {
+    const withLines = changedLineUniverseWithLines(MULTI_STATUS_PATCH);
+    expect(withLines.map(({ hunkLines: _lines, ...rest }) => rest)).toEqual(
+      changedLineUniverse(MULTI_STATUS_PATCH),
+    );
+    expect(withLines.find((file) => file.file === "img.png")?.hunkLines).toEqual([]);
+    // A pure addition has no old side.
+    expect(withLines.find((file) => file.file === "added.txt")?.hunkLines[0]?.deletions).toBeNull();
+  });
+});

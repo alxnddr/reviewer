@@ -5,14 +5,21 @@ import { checkCommand } from "./commands/check";
 import { diffCommand } from "./commands/diff";
 import { openCommand } from "./commands/open";
 import { schemaCommand } from "./commands/schema";
+import { componentsCommand } from "./commands/components";
 import { skillsCommand } from "./commands/skills";
 import { versionLine } from "./version";
 
-// The `rvw` application: one route map over the six review verbs, all live. The surface is
+// The `rvw` application: one route map over the seven review verbs, all live. The surface is
 // ordered the way it is used — `emit` presents a review, `check` and `diff` support authoring
-// one, `open` re-opens it, `schema` and `skills` say what the shapes and the instructions are.
+// one, `open` re-opens it, `schema`, `components` and `skills` say what the shapes, the tags the
+// prose may carry, and the instructions are.
 //
-// Six rather than eight, because three of the old verbs were the same work under other names:
+// `components` is the one verb added since the fold below, and it overlaps none: `schema` is
+// the artifact's JSON shape, which cannot say what is legal *inside* a prose string, and the
+// skill is instructions an agent reads once, where a catalog that grows with the app would go
+// stale.
+//
+// Seven rather than nine, because three of the old verbs were the same work under other names:
 // `validate` was `check` without its second half, `coverage` was `check --coverage` plus a
 // second copy of `emit`'s capture path, and `anchors` existed so an agent could hand-author
 // against a diff `rvw diff` now simply prints. Every verb an agent has to choose between is a
@@ -24,7 +31,7 @@ import { versionLine } from "./version";
 // bind it to capturing streams.
 
 const routes = buildRouteMap<
-  "emit" | "check" | "diff" | "open" | "schema" | "skills",
+  "emit" | "check" | "diff" | "open" | "schema" | "components" | "skills",
   LocalContext
 >({
   routes: {
@@ -33,6 +40,7 @@ const routes = buildRouteMap<
     diff: diffCommand,
     open: openCommand,
     schema: schemaCommand,
+    components: componentsCommand,
     skills: skillsCommand,
   },
   docs: {

@@ -4,7 +4,7 @@ import type { LocalContext } from "./context";
 //
 // No human ever types this command: it is run by a coding agent that was told to present its
 // findings and given the tool's name, nothing more. That agent's next move is decided by the
-// first lines it reads — and Stricli's help opens with a usage block listing six verbs, which
+// first lines it reads — and Stricli's help opens with a usage block listing seven verbs, which
 // invites picking one and guessing at the draft format instead of reading the one file that
 // describes it. So the pointer goes above the help, not inside it.
 //

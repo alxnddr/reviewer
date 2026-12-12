@@ -3,8 +3,11 @@ import { buildCommand } from "@stricli/core";
 import {
   describeProblem,
   parseReviewArtifact,
+  reviewWarnings,
   validatePlacement,
+  type ValidationDeps,
   type ValidationProblem,
+  type ValidationWarning,
 } from "../../src/tools/review-validator";
 import {
   coverageOfPatch,
@@ -18,6 +21,12 @@ import { unknownArtifactKeys } from "../draft-keys";
 import { artifactDiff } from "../git";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
 import { writeCannotRun, writeJson } from "../errors";
+import { writeWarnings } from "../warnings";
+import { diagramDeps, mentionsMermaid } from "../diagrams";
+import { headFailureMessage, headFiles } from "../head-files";
+import { readBodyFile, withOverviewBody } from "../overview-body";
+import type { CliError } from "../errors";
+import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words";
 
 // `rvw check <artifact>` — the one question an agent asks about a review it already has: does
 // this open clean? It is the whole of the old `validate` (parse + placement, hard-fail) with
@@ -39,6 +48,28 @@ import { writeCannotRun, writeJson } from "../errors";
 // `emit` would never have written it. It is a check on the *file*, not on opening it: `rvw open`
 // and the app still open such an artifact, minus the key.
 //
+// A warning (`reviewWarnings` — an overview past its word budget, a diagram finding) is reported
+// on a valid artifact only, and never moves the exit code: it is advice about a review that opens
+// clean, and beside a refusal it would only lengthen the list of things that must be fixed. The
+// diagram drawers the gate needs are the CLI's to hand in (`cli/diagrams.ts`).
+//
+// So is the read of a file at the review's head (`cli/head-files.ts`), which a reference or a
+// `<Code>` naming code outside the diff is checked against — at `reviewedHead` when the artifact
+// records it, else at its `head`, the commit its lines were written against. Read lazily, so an
+// embedded review that names nothing outside its diff still checks with no repository at all;
+// one that does, where the head cannot be read, exits 2: the check could not be made, which is
+// neither a pass nor the review's fault.
+//
+// `--body <file>` checks the artifact as if its overview's body were that markdown file — the
+// merge `rvw emit --body` makes (`cli/overview-body.ts`), except that it replaces the body every
+// artifact carries — so a rewritten body can be checked against a written review, located by the
+// file's own lines, before it is emitted into a new one. Nothing is written.
+//
+// Every run that reads the artifact as JSON also prints how many words of running prose its
+// overview has (`tools/review-words.ts`), refused or not — the same line `rvw emit` prints, so an
+// author trimming an overview sees the number move without waiting for the warning;
+// `overviewWords` on every arm of the `--json` report.
+//
 // Validation runs first and short-circuits: an artifact that does not parse, or whose anchors
 // do not place, has nothing sound to measure, so it reports validation problems and no coverage
 // — the shape `CheckReport` makes explicit. A diff that will not re-derive is a
@@ -48,6 +79,7 @@ import { writeCannotRun, writeJson } from "../errors";
 // review outcome.
 
 type CheckFlags = {
+  readonly body?: string;
   readonly json?: boolean;
   readonly coverage?: boolean;
   readonly requireComplete?: boolean;
@@ -58,16 +90,22 @@ type CheckFlags = {
  * always carries the report it was read from. The plain `stage: "validate"` pass is the
  * default run's answer: valid, and coverage was never asked for. `ok` is the exit-0 predicate
  * in every arm. */
-export type CheckReport =
+export type CheckReport = (
   | { readonly ok: false; readonly stage: "validate"; readonly problems: ValidationProblem[] }
-  | { readonly ok: true; readonly stage: "validate" }
+  | { readonly ok: true; readonly stage: "validate"; readonly warnings: ValidationWarning[] }
   | {
       readonly ok: boolean;
       readonly stage: "coverage";
       readonly complete: boolean;
       readonly requireComplete: boolean;
       readonly coverage: CoverageReport;
-    };
+      readonly warnings: ValidationWarning[];
+    }
+) & {
+  /** Words of running prose in the overview body (`tools/review-words.ts`), 0 with no
+   * overview; null when the file is not JSON, or its overview has no readable body. */
+  readonly overviewWords: number | null;
+};
 
 export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
   docs: {
@@ -76,23 +114,41 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
       "Runs the same parse and placement check the app anchors with, over one diff re-derived",
       "from the artifact's own branch (so the repo must be present; a rare embedded/frozen",
       "artifact supplies it directly). An anchor that does not place, a description link that",
-      "does not resolve, a key the review has no place for (the same rule `rvw emit` holds a",
-      "draft to), or a range with no changes is a hard failure: exit 1, each problem with",
-      "its exact locator. --coverage adds which changed lines sit in no layer — a headline and a",
+      "does not resolve (a link to a file outside the diff, and a <Code>, are read at the review's",
+      "head: the file must be there and the lines inside it), a component tag the app cannot draw",
+      "(`rvw components` lists them), a ```mermaid or ```reladraw diagram that does not parse or",
+      "draw, a key the review has no place for (the same rule `rvw emit` holds a draft to), or a",
+      "range with no changes is a hard failure: exit 1, each problem with its exact locator.",
+      "Advice — an overview body past its word budget, a reladraw layout finding — is a warning",
+      "on a valid artifact and exits 0.",
+      "Every run prints `overview prose: N words`: paragraphs, list items and callout text, not",
+      "headings, tables, code or tag attributes (overviewWords under --json).",
+      "--coverage adds which changed lines sit in no layer — a headline and a",
       "per-file rollup in text, the whole report under --json. A gap warns and still exits 0",
       "(and does not even warn when the review has no layers), unless --require-complete",
       "promotes it to exit 1. Exit 2 when the artifact cannot be read or its diff cannot be",
-      "re-derived.",
+      "re-derived, when a file outside the diff it names cannot be read at its head, or when",
+      "mermaid cannot be loaded to check a diagram.",
+      "--body <file> checks it as if overview.body were that markdown file, in place of the body it",
+      "carries; problems in it are located by the file's own lines. Nothing is written.",
     ].join("\n"),
     customUsage: [
       "change.reviewer.json",
       "change.reviewer.json --coverage",
       "change.reviewer.json --require-complete",
       "change.reviewer.json --json",
+      "change.reviewer.json --body overview.md",
     ],
   },
   parameters: {
     flags: {
+      body: {
+        kind: "parsed",
+        placeholder: "file",
+        parse: String,
+        brief: "Check as if overview.body were this markdown file",
+        optional: true,
+      },
       json: {
         kind: "boolean",
         brief: "Emit the structured CheckReport as JSON on stdout for an agent to parse",
@@ -116,7 +172,7 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
       ],
     },
   },
-  func(this: LocalContext, flags: CheckFlags, artifact: string): void {
+  async func(this: LocalContext, flags: CheckFlags, artifact: string): Promise<void> {
     let bytes: string;
     try {
       bytes = readFileSync(artifact, "utf8");
@@ -128,9 +184,19 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
       return;
     }
 
+    if (flags.body !== undefined) {
+      const withBody = artifactWithBody(bytes, flags.body);
+      if (!withBody.ok) {
+        writeCannotRun(this, flags.json, withBody.error);
+        return;
+      }
+      bytes = withBody.bytes;
+    }
+
+    const overviewWords = overviewWordsOf(jsonOrNull(bytes));
     const parsed = parseReviewArtifact(bytes);
     if (!parsed.ok) {
-      writeValidationFailure(this, flags, artifact, parsed.problems);
+      writeValidationFailure(this, flags, artifact, parsed.problems, overviewWords);
       this.process.exitCode = EXIT_PROBLEMS;
       return;
     }
@@ -140,7 +206,7 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
     // has stripped the keys this looks for from `parsed.artifact`, which is why it reads them.
     const keyProblems = unknownArtifactKeys(JSON.parse(bytes) as Record<string, unknown>);
     if (keyProblems.length > 0) {
-      writeValidationFailure(this, flags, artifact, keyProblems);
+      writeValidationFailure(this, flags, artifact, keyProblems, overviewWords);
       this.process.exitCode = EXIT_PROBLEMS;
       return;
     }
@@ -153,24 +219,59 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
       return;
     }
 
-    const problems = validatePlacement(parsed.artifact, capture.patch);
+    // The diagram drawers the pure gate may not import (`cli/diagrams.ts`) and the head read it
+    // may not make (`cli/head-files.ts`) — one table for both passes below, so each diagram is
+    // drawn once and each file read once.
+    const head = headFiles(
+      this.env,
+      parsed.artifact.repo,
+      parsed.artifact.reviewedHead ?? parsed.artifact.head,
+    );
+    const placement = (diagrams: ValidationDeps): ValidationProblem[] =>
+      validatePlacement(parsed.artifact, capture.patch, { ...diagrams, ...head.deps });
+    const diagramChecks = await diagramDeps(
+      placement,
+      mentionsMermaid([parsed.artifact.overview, parsed.artifact.layers]),
+    );
+    if (!diagramChecks.ok) {
+      writeCannotRun(this, flags.json, {
+        code: "diagramCheckUnavailable",
+        message: diagramChecks.message,
+      });
+      return;
+    }
+    const deps = { ...diagramChecks.deps, ...head.deps };
+    const problems = validatePlacement(parsed.artifact, capture.patch, deps);
+    // A read the gate could not make leaves its verdict incomplete either way, so it outranks
+    // the verdict: exit 2, before any problem is reported as if it were the whole list.
+    if (head.failures().length > 0) {
+      writeCannotRun(this, flags.json, {
+        code: "gitFailed",
+        message: headFailureMessage(head.failures()),
+      });
+      return;
+    }
     if (problems.length > 0) {
-      writeValidationFailure(this, flags, artifact, problems);
+      writeValidationFailure(this, flags, artifact, problems, overviewWords);
       this.process.exitCode = EXIT_PROBLEMS;
       return;
     }
+
+    const warnings = reviewWarnings(parsed.artifact, deps);
 
     // `--require-complete` is a stronger statement of the same request, so asking for the gate
     // implies asking for the report — a caller should never have to pass both.
     const requireComplete = flags.requireComplete === true;
     if (flags.coverage !== true && !requireComplete) {
-      const report: CheckReport = { ok: true, stage: "validate" };
+      const report: CheckReport = { ok: true, stage: "validate", warnings, overviewWords };
       if (flags.json === true) {
         writeJson(this, report);
       } else {
         this.process.stdout.write(
           `${artifact}: valid — every anchor places, every link resolves\n`,
         );
+        writeWordsLine(this, overviewWords);
+        writeWarnings(this, warnings);
       }
       this.process.exitCode = EXIT_READY;
       return;
@@ -197,6 +298,8 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
       complete,
       requireComplete,
       coverage: coverage.report,
+      warnings,
+      overviewWords,
     };
 
     if (flags.json === true) {
@@ -208,6 +311,49 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
   },
 });
 
+/** The artifact's bytes with its overview's body set from `--body`. Bytes that are not a JSON
+ * object pass through untouched, for the parse below to refuse in its own words. */
+function artifactWithBody(
+  bytes: string,
+  path: string,
+): { ok: true; bytes: string } | { ok: false; error: CliError } {
+  const body = readBodyFile(path);
+  if (!body.ok) {
+    return body;
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(bytes);
+  } catch {
+    return { ok: true, bytes };
+  }
+  if (typeof json !== "object" || json === null || Array.isArray(json)) {
+    return { ok: true, bytes };
+  }
+  const record = json as Record<string, unknown>;
+  const merged = withOverviewBody(record["overview"], body.body, path, "replace");
+  return merged.ok
+    ? { ok: true, bytes: JSON.stringify({ ...record, overview: merged.overview }) }
+    : merged;
+}
+
+/** The bytes as JSON, or null when they are not — the word count's input, which must not throw
+ * on a file the parse below is about to refuse in its own words. */
+function jsonOrNull(bytes: string): unknown {
+  try {
+    return JSON.parse(bytes) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** The overview word line, when there is a body to count. */
+function writeWordsLine(context: LocalContext, words: number | null): void {
+  if (words !== null) {
+    context.process.stdout.write(`${overviewWordsLine(words)}\n`);
+  }
+}
+
 /** The hard-fail arm: each problem with its exact locator, so the agent edits the draft
  * rather than guessing. Structured on `--json` under the same `CheckReport` union. */
 function writeValidationFailure(
@@ -215,12 +361,14 @@ function writeValidationFailure(
   flags: CheckFlags,
   artifact: string,
   problems: ValidationProblem[],
+  overviewWords: number | null,
 ): void {
   if (flags.json === true) {
-    const report: CheckReport = { ok: false, stage: "validate", problems };
+    const report: CheckReport = { ok: false, stage: "validate", problems, overviewWords };
     writeJson(context, report);
     return;
   }
+  writeWordsLine(context, overviewWords);
   context.process.stderr.write(`${artifact}: ${problems.length} problem(s) — not ready\n`);
   for (const problem of problems) {
     context.process.stderr.write(`  - ${describeProblem(problem)}\n`);
@@ -238,6 +386,8 @@ function writeCoverageOutcome(
   hasLayers: boolean,
 ): void {
   context.process.stdout.write(`${artifact}: valid — every anchor places, every link resolves\n`);
+  writeWordsLine(context, report.overviewWords);
+  writeWarnings(context, report.warnings);
   for (const line of coverageSummaryLines(report.coverage)) {
     context.process.stdout.write(`${line}\n`);
   }

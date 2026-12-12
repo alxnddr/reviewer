@@ -1,5 +1,5 @@
 import { buildCommand } from "@stricli/core";
-import { changedLineUniverse } from "../../src/tools/review-coverage";
+import { changedLineUniverse, changedLineUniverseWithLines } from "../../src/tools/review-coverage";
 import { capturePatch } from "../git";
 import { resolveRange } from "../range";
 import { EXIT_READY, type LocalContext } from "../context";
@@ -24,6 +24,14 @@ import { writeCannotRun, writeJson } from "../errors";
 // such. The extents came second: an author used to learn a hunk's boundary from the refusal's
 // "nearest on that side", which meant failing once to find out where it could have succeeded.
 //
+// `--lines` adds the third: each hunk's lines, with their text and their number on each side
+// (`hunkLines`). Authors placing anchors were reading line numbers off `git show <head>:<file>
+// | nl` — a second command, against the file rather than the patch, and no help at all on the
+// old side. Opt-in and additive (the default `--json` is unchanged, since a large diff's text
+// is most of its bytes), and it implies `--json`, the way `check --require-complete` implies
+// `--coverage`: lines with numbers are only useful as data, and the plain patch already *is*
+// the text.
+//
 // Read-only: nothing is written (that is `rvw emit`), and the range flags default exactly as
 // `emit`'s do, so what you read here is what you are about to author against.
 //
@@ -39,6 +47,7 @@ type DiffFlags = {
   readonly base?: string;
   readonly head?: string;
   readonly json?: boolean;
+  readonly lines?: boolean;
 };
 
 export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
@@ -54,10 +63,19 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
       "contiguous changed lines per side, which layers must cover; and `hunks`: each hunk's",
       "extent per side, context lines included, which is where an anchor may sit (inside one",
       "hunk, never across two). Binaries and pure renames are named non-coverable, with no",
-      "hunks. Exit 0 on a captured range; 2 when the range cannot be resolved or git cannot",
-      "produce the diff.",
+      "hunks. --lines (implies --json) adds `hunkLines` per file: each hunk's extent per side and",
+      "its lines in reading order, each with its kind (context, addition, deletion), its `old` and",
+      "`new` line numbers (null on the side it is not on) and its text — the numbers an anchor is",
+      "written in, so there is no need to number the file by hand. Exit 0 on a captured range; 2",
+      "when the range cannot be resolved or git cannot produce the diff.",
     ].join("\n"),
-    customUsage: ["", "--json", "--base main", "--repo . --base main --head feature --json"],
+    customUsage: [
+      "",
+      "--json",
+      "--lines",
+      "--base main",
+      "--repo . --base main --head feature --json",
+    ],
   },
   parameters: {
     flags: {
@@ -87,20 +105,26 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
         brief: "Print per file the changed spans and hunk extents as JSON instead of the patch",
         optional: true,
       },
+      lines: {
+        kind: "boolean",
+        brief: "Also print each hunk's lines with their text and old/new numbers (implies --json)",
+        optional: true,
+      },
     },
     positional: { kind: "tuple", parameters: [] },
   },
   func(this: LocalContext, flags: DiffFlags): void {
+    const json = flags.json === true || flags.lines === true;
     const resolved = resolveRange(this.env, flags, this.cwd);
     if (!resolved.ok) {
-      writeCannotRun(this, flags.json, resolved.error);
+      writeCannotRun(this, json, resolved.error);
       return;
     }
     const { repoPath, base, head, baseFrom } = resolved.range;
 
     const capture = capturePatch(this.env, repoPath, base, head);
     if (!capture.ok) {
-      writeCannotRun(this, flags.json, { code: "gitFailed", message: capture.message });
+      writeCannotRun(this, json, { code: "gitFailed", message: capture.message });
       return;
     }
 
@@ -110,7 +134,9 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
       );
     }
 
-    if (flags.json === true) {
+    if (flags.lines === true) {
+      writeJson(this, changedLineUniverseWithLines(capture.patch));
+    } else if (json) {
       writeJson(this, changedLineUniverse(capture.patch));
     } else {
       // Verbatim, and nothing else on the channel — no header naming the range, because the

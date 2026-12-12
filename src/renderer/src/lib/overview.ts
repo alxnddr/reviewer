@@ -316,7 +316,7 @@ export function buildOverview({
   };
 }
 
-/** A chapter's comment count as the doc prints it: `5 comments`, or `2 blocking · 3 others`
+/** A chapter's comment count as the doc prints it: `5 comments`, or `2 blocking, 3 others`
  * once one of them carries the level that changes what the reader does next.
  *
  * Only `blocking` breaks out. A three-way split would spend a row's remaining width
@@ -334,5 +334,5 @@ export function chapterCommentLabel(comments: number, blocking: number): string 
   const others = comments - blocking;
   return others <= 0
     ? `${blocking} blocking`
-    : `${blocking} blocking · ${countLabel(others, "other")}`;
+    : `${blocking} blocking, ${countLabel(others, "other")}`;
 }

@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import type { Mermaid } from "mermaid";
+import { DiagramFrame } from "@/components/DiagramViewer";
 import { appliedDark, appliedThemeId, readPalette } from "@/lib/apply-settings";
+import { svgSize } from "@/lib/diagram-view";
 import {
   createDrawnDiagrams,
   DIAGRAM_TOKENS,
@@ -20,11 +22,13 @@ import { useSettingsStore } from "@/stores/settings";
 // of a hole the prose jumps around, and no path through here ends in an empty box.
 //
 // ── The raw-markup site ─────────────────────────────────────────────────────────────────
-// The `dangerouslySetInnerHTML` below is the only place in the renderer where markup derived
-// from **artifact-authored text** is inserted as markup. (`FileTypeIcon.tsx` sets
+// The `dangerouslySetInnerHTML` below (in `MermaidSvg`) is the only place in the renderer where
+// markup derived from **artifact-authored text** is inserted as markup. (`FileTypeIcon.tsx` sets
 // `innerHTML` too, but to a build-time constant out of `@pierre/trees`; nothing a review says
 // can reach it.) Everything else an artifact carries goes through react-markdown as React
-// elements, and `Markdown.tsx` deliberately has no `rehype-raw` — this component must not
+// elements — a reladraw diagram's SVG included, which `document/ReladrawDiagram.tsx` draws as an
+// `<img>` from a `data:` URL precisely so that it is not a second site of this kind — and
+// `Markdown.tsx` deliberately has no `rehype-raw` — this component must not
 // become that escape hatch by another door, which is why it accepts a mermaid *source* and
 // never markup, and why `MermaidDiagram.test.ts` asserts the attribute appears in this file
 // and no other.
@@ -56,6 +60,20 @@ import { useSettingsStore } from "@/stores/settings";
 //
 // If you upgrade mermaid across a major version, re-read `mermaidAPI.render`'s sanitize
 // branch and the default `secure` list before trusting (1) and (2) again.
+//
+// The full-window view a double-click opens (`DiagramViewer.tsx`) shows the same drawing through
+// the same `MermaidSvg`, the same string — it is this site rendered twice while the view is open,
+// not a second one. Serializing the SVG to an `<img>` data URL for the view (reladraw's way) was
+// the alternative and was refused: mermaid writes its labels as HTML inside `<foreignObject>` and
+// sets them in the page's own font, which an image cannot load, so the view would have shown a
+// diagram whose labels overflow their boxes in a fallback face.
+//
+// ── Size ────────────────────────────────────────────────────────────────────────────────
+// Drawn into `DiagramFrame`, at the size its viewBox states (`svgSize`): fitted to the column by
+// CSS, never scaled up, held under a height cap, and its final height in the render that mounts
+// it — which, with `createDrawnDiagrams`' recall below, is what the overview's scroll return
+// stands on. Mermaid's own `max-width` style on the root is overridden so a zoom, in the column or
+// the full view, can draw it larger than natural size.
 //
 // ── Loading ─────────────────────────────────────────────────────────────────────────────
 // `import("mermaid")` and nothing else: the library is the largest dependency in the
@@ -213,6 +231,9 @@ export function MermaidDiagram({ source, fence }: MermaidDiagramProps): ReactEle
       : drawn?.source === source
         ? drawn.outcome
         : null;
+  const svg = outcome?.kind === "drawn" ? outcome.svg : null;
+  // Kept by the string, so the frame's viewer sees one size object for one drawing.
+  const natural = useMemo(() => (svg === null ? null : svgSize(svg)), [svg]);
 
   if (outcome === null) {
     return fence;
@@ -227,13 +248,33 @@ export function MermaidDiagram({ source, fence }: MermaidDiagramProps): ReactEle
       </div>
     );
   }
+  if (natural === null) {
+    // A root with no size to read (no viewBox) cannot be fitted by arithmetic: it scrolls
+    // sideways like the fence it replaces, sizing itself (`width: 100%` up to its `max-width`).
+    return (
+      <div className="overflow-x-auto">
+        <MermaidSvg svg={outcome.svg} className="block" />
+      </div>
+    );
+  }
   return (
-    // Scrolls sideways like the fence it replaces: a wide sequence diagram must not widen
-    // the reading column. The SVG sizes itself (`width: 100%` up to its own `max-width`).
-    <div
-      className="overflow-x-auto"
+    <DiagramFrame natural={natural}>
+      <MermaidSvg
+        svg={outcome.svg}
+        className="block size-full [&>svg]:block [&>svg]:size-full [&>svg]:max-w-none!"
+      />
+    </DiagramFrame>
+  );
+}
+
+/** A drawn mermaid SVG, inserted. Its own component so the inline figure and the viewer insert
+ * through one site — the header's — and never two. */
+function MermaidSvg({ svg, className }: { svg: string; className: string }): ReactElement {
+  return (
+    <span
+      className={className}
       // The one sanctioned raw-markup insertion in the renderer — the header says why.
-      dangerouslySetInnerHTML={{ __html: outcome.svg }}
+      dangerouslySetInnerHTML={{ __html: svg }}
     />
   );
 }

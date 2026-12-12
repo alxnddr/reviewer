@@ -93,7 +93,12 @@ describe("rvw dispatch surface", () => {
     // --json is accepted on check without being mistaken for the positional artifact.
     const json = await runCli(["check", artifactFile(VALID), "--json"]);
     expect(json.code).toBe(0);
-    expect(JSON.parse(json.stdout)).toEqual({ ok: true, stage: "validate" });
+    expect(JSON.parse(json.stdout)).toEqual({
+      ok: true,
+      stage: "validate",
+      warnings: [],
+      overviewWords: 0,
+    });
   });
 
   it("exits 2 on an unknown verb rather than routing it", async () => {
@@ -106,9 +111,9 @@ describe("rvw dispatch surface", () => {
     expect(result.code).toBe(2);
   });
 
-  it("routes all six review verbs — no verb is left an unimplemented seam", async () => {
+  it("routes all seven review verbs — no verb is left an unimplemented seam", async () => {
     const help = await runCli(["--help"]);
-    for (const verb of ["emit", "check", "diff", "open", "schema", "skills"]) {
+    for (const verb of ["emit", "check", "diff", "open", "schema", "components", "skills"]) {
       expect(help.stdout).toContain(`rvw ${verb}`);
     }
     expect(help.stdout).not.toContain("not yet implemented");
@@ -249,6 +254,61 @@ describe("rvw check — the validation half", () => {
     const result = await runCli(["check", artifactFile(MIS_ANCHORED), "--json"]);
     expect(result.code).toBe(1);
     expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, stage: "validate" });
+  });
+
+  it("exits 1 on a document-tier tag the app cannot draw, located inside its field", async () => {
+    const tagged: ReviewArtifact = {
+      ...VALID,
+      overview: { title: "Tour", body: "Intro.\n\n<Callout tone='danger'>\nx\n</Callout>" },
+    };
+    const result = await runCli(["check", artifactFile(tagged)]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("overview body 3:1 <Callout> tone: ");
+  });
+
+  it("warns about an over-long overview and still exits 0 — a warning is not a verdict", async () => {
+    const long: ReviewArtifact = {
+      ...VALID,
+      overview: { title: "Tour", body: Array.from({ length: 450 }, () => "word").join(" ") },
+    };
+    const text = await runCli(["check", artifactFile(long)]);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain("valid — every anchor places");
+    expect(text.stderr).toMatch(/^warning: the overview body is 450 words/mu);
+
+    const json = await runCli(["check", artifactFile(long), "--json"]);
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      ok: true,
+      warnings: [{ kind: "overviewLong", words: 450 }],
+    });
+    const coverage = await runCli(["check", artifactFile(long), "--coverage", "--json"]);
+    expect(JSON.parse(coverage.stdout)).toMatchObject({
+      stage: "coverage",
+      warnings: [{ kind: "overviewLong" }],
+    });
+  });
+
+  it("prints the overview's prose word count on every run that reads the file, refused or not", async () => {
+    const counted: ReviewArtifact = {
+      ...VALID,
+      overview: { title: "Tour", body: "## Not counted\n\nOne two three." },
+    };
+    const text = await runCli(["check", artifactFile(counted)]);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain("overview prose: 3 words\n");
+    const json = await runCli(["check", artifactFile(counted), "--coverage", "--json"]);
+    expect(JSON.parse(json.stdout)).toMatchObject({ stage: "coverage", overviewWords: 3 });
+
+    const refused = await runCli([
+      "check",
+      artifactFile({ ...MIS_ANCHORED, overview: counted.overview }),
+    ]);
+    expect(refused.code).toBe(1);
+    expect(refused.stdout).toContain("overview prose: 3 words\n");
+    // Bytes that are not JSON have nothing to count, and say nothing about it.
+    const garbage = await runCli(["check", artifactFile("}{ not json"), "--json"]);
+    expect(JSON.parse(garbage.stdout)).toMatchObject({ ok: false, overviewWords: null });
   });
 
   it("refuses a content-free artifact whose patch is not a diff, never `ready to hand over`", async () => {
@@ -461,6 +521,38 @@ describe("rvw schema", () => {
     // --json must stay a clean document: a trailing note would break `rvw schema --json > f`.
     const json = await runCli(["schema", "--json"]);
     expect(() => JSON.parse(json.stdout) as unknown).not.toThrow();
+  });
+});
+
+describe("rvw components", () => {
+  it("prints the catalog and the rules every tag follows, exit 0", async () => {
+    const result = await runCli(["components"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("<Callout>  block · holds markdown");
+    expect(result.stdout).toContain(
+      "tone  note | risk | decision | question  (optional, default note)",
+    );
+    expect(result.stdout).toContain("<Diff>  block · self-closing");
+    expect(result.stdout).toContain("<Code>  block · self-closing");
+    expect(result.stdout).toContain("    at  string  (required)");
+    expect(result.stdout).toContain("single quotes");
+    expect(result.stderr).toBe("");
+  });
+
+  it("emits the same catalog as one JSON document on --json", async () => {
+    const result = await runCli(["components", "--json"]);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      fields: ["overview.body", "layers[].description"],
+      components: [
+        { name: "Callout", placement: "block", children: "markdown" },
+        { name: "Diff", placement: "block", children: "none" },
+        { name: "Code", placement: "block", children: "none" },
+        { name: "Compare", placement: "block", children: "none" },
+        { name: "Chapter", placement: "inline", children: "markdown" },
+        { name: "Finding", placement: "block", children: "none" },
+      ],
+    });
   });
 });
 

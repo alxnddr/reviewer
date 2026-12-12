@@ -1,17 +1,34 @@
-// The app's one prose tier — a layer's chapter-intro description, the overview body,
-// and a comment body — is **CommonMark + GFM, parsed by remark**. Markdown is a solved
-// problem with a spec and a maintained implementation; a bespoke grammar only drifts
-// from what an author actually types, and every gap in it (a table, a nested list, a
-// hard break) reads to them as a bug in this app.
+// The app's prose is **CommonMark + GFM, parsed by remark**, read in two tiers. Markdown is a
+// solved problem with a spec and a maintained implementation; a bespoke grammar only drifts
+// from what an author actually types, and every gap in it (a table, a nested list, a hard
+// break) reads to them as a bug in this app.
+//
+// The two tiers, and which prose is in each:
+//
+//   - The **comment tier** — a comment's `body`, its `evidence` and its `postable` — is plain
+//     CommonMark + GFM, this module's `MARKDOWN_PLUGINS` and nothing else. It stays plain on
+//     purpose: `postable` is posted to GitHub, which renders markdown and not this app's tags,
+//     and is rewritten by byte offset on the way (`shared/postable-comment.ts`); `evidence` is
+//     verbatim tool output, where a `<T>` is a type parameter, not a tag; and a comment is read
+//     beside the code, where a figure that unfolds has stopped being a comment.
+//   - The **document tier** — the overview `body` and a layer `description` — is the same
+//     grammar plus the component tags in `shared/document-components.ts`, parsed by
+//     `shared/document.ts`'s `DOCUMENT_PLUGINS`. It is the prose a reader reads *as a
+//     document*, and the only place the artifact's author may ask the app to draw something.
+//
+// Each tier is parsed one way everywhere: the gate (`tools/review-validator.ts`) and the
+// renderer (`components/Markdown.tsx`'s `tier`) take their plugin list from here or from
+// `shared/document.ts`, never a list of their own, so a field cannot pass the gate in one
+// grammar and render in another.
 //
 // What is left here is the part no library can know: the plugin set the app reads prose
-// with — shared, so the React renderer and the CLI gate can never disagree about the
-// language — and the app's own reading of a *reference*, which is the one thing this
-// markdown means beyond markdown: a schemeless link path names a file in the diff, and
+// with, and the app's own reading of a *reference*, which is the one thing this markdown
+// means beyond markdown — in both tiers: a schemeless link path names a file in the diff, and
 // resolves to a chip that navigates there. A reference may also name a line
 // (`path:12`, `path:12-20`, `path:12-20@deletions`), which is what lets a finding about a
 // path through the code — a value produced here, misused there — name both ends instead of
-// landing the reader on a file header to scroll from.
+// landing the reader on a file header to scroll from. The same spelling is the one location
+// attribute every component tag takes (`TagLocation`).
 
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -21,17 +38,21 @@ import { toString } from "mdast-util-to-string";
 import type { Definition, Link, Nodes, Root } from "mdast";
 import type { ReviewSide } from "./review";
 
-/** The grammar every surface reads: CommonMark plus GFM — tables, task lists,
- * strikethrough, autolinks. One list, so `Markdown` (which parses inside react-markdown)
- * and the tree-walking callers below parse the same language; a plugin added here
- * reaches the renderer, the gate, and the sidebar preview together. */
+/** The two tiers the header describes, named for the surfaces that choose one. */
+export type ProseTier = "comment" | "document";
+
+/** The comment tier's grammar, and the base of the document tier's: CommonMark plus GFM —
+ * tables, task lists, strikethrough, autolinks. One list, so `Markdown` (which parses inside
+ * react-markdown) and the tree-walking callers below parse the same language; a plugin added
+ * here reaches the renderer, the gate, the sidebar preview, and the document tier together. */
 export const MARKDOWN_PLUGINS: PluggableList = [remarkGfm];
 
 const processor = unified().use(remarkParse).use(MARKDOWN_PLUGINS);
 
-/** Prose → mdast, for the callers that walk the tree instead of rendering it: the gate's
- * dead-reference rule and the sidebar's flattened preview. Pure and I/O-free, so the CLI
- * shares it with the app. */
+/** Comment-tier prose → mdast, for the callers that walk the tree instead of rendering it: the
+ * gate's dead-reference rule and the sidebar's flattened preview. Pure and I/O-free, so the CLI
+ * shares it with the app. Document-tier prose is parsed by `shared/document.ts`'s
+ * `parseDocument`, which can fail where this cannot. */
 export function parseMarkdown(text: string): Root {
   return processor.parse(text);
 }
@@ -149,10 +170,10 @@ export type MalformedReference = { label: string; url: string; why: MalformedFor
  * target — the walk both callers below go through, so the gate's references and the ones the
  * postable text rewrites are the same links read the same way. */
 function visitTargets(
-  text: string,
+  tree: Root,
   onTarget: (node: Link | Definition, target: LinkTarget) => void,
 ): void {
-  visit(parseMarkdown(text), ["link", "definition"], (node) => {
+  visit(tree, ["link", "definition"], (node) => {
     if (node.type === "link" || node.type === "definition") {
       onTarget(node, readLinkTarget(node.url));
     }
@@ -165,13 +186,20 @@ function visitTargets(
  * External links are not references and are left alone, and so is a definition of one. One
  * walk for both answers: they are two outcomes of the same reading, and a caller that
  * reported only the first would pass a draft whose chips are dead. */
-export function proseReferences(text: string): {
-  references: FileReference[];
-  malformed: MalformedReference[];
-} {
+export function proseReferences(text: string): ProseReferences {
+  return treeReferences(parseMarkdown(text));
+}
+
+/** What `proseReferences` answers: the references, and the links that missed being one. */
+export type ProseReferences = { references: FileReference[]; malformed: MalformedReference[] };
+
+/** `proseReferences` over a tree already parsed — the document tier's, which only
+ * `shared/document.ts` can build, and whose references sit inside tags as well as between
+ * them. The reading of each link is the same in both tiers. */
+export function treeReferences(tree: Root): ProseReferences {
   const references: FileReference[] = [];
   const malformed: MalformedReference[] = [];
-  visitTargets(text, (node, target) => {
+  visitTargets(tree, (node, target) => {
     if (node.type === "definition") {
       // A path behind a definition, readable or not, is refused as a form (`MalformedForm`).
       if (target.kind !== "external") {
@@ -214,7 +242,7 @@ export type PlacedReference = FileReference & {
  * authored draft. */
 export function placedReferences(text: string): PlacedReference[] {
   const placed: PlacedReference[] = [];
-  visitTargets(text, (node, target) => {
+  visitTargets(parseMarkdown(text), (node, target) => {
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
     // A definition is never placed: the form is refused (`MalformedForm`), so there is no

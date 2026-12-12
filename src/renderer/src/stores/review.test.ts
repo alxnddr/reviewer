@@ -24,6 +24,7 @@ import { resolutionOf } from "../../../shared/comment-resolution";
 import { resolveLayerScroll, stepLayer } from "../../../shared/layers";
 import { UNCOVERED_LAYER_ID } from "../lib/coverage";
 import { tallyRead } from "../lib/read-progress";
+import { figureFiles, planSlice } from "../lib/document-figures";
 import { createScrollCapture, SCROLL_CAPTURE_DEBOUNCE_MS } from "../lib/scroll";
 import {
   BRANCH_LIST,
@@ -680,6 +681,28 @@ describe("review-pinned diff", () => {
     expect(slice(ID_A).selection).toBeNull();
     expect(slice(ID_A).reviewDiff).toEqual({ kind: "frozenPatch", patch: MULTI_STATUS_PATCH });
     expect(bridge.getDiff).not.toHaveBeenCalled();
+  });
+
+  it("cuts a document's <Diff> slice from a frozen review's own patch, with no git", async () => {
+    // The overview hands its figures the session's loaded diff (`figureFiles`), which for a
+    // frozen review is the embedded patch — so a slice draws on a machine where the repo the
+    // artifact names does not exist.
+    const bridge = makeBridge({});
+    await hydrateWith(bridge, {
+      sessions: [frozenReviewSession(ID_A, "/nonexistent/ci/workspace", MULTI_STATUS_PATCH)],
+      activeSessionId: ID_A,
+    });
+    await vi.waitFor(() => {
+      expect(slice(ID_A).diff.phase).toBe("loaded");
+    });
+    const plan = planSlice(figureFiles(slice(ID_A).diff, false), "greet.ts", {
+      side: "additions",
+      startLine: 2,
+      endLine: 3,
+    });
+    expect(plan.kind).toBe("drawn");
+    expect(bridge.getDiff).not.toHaveBeenCalled();
+    expect(bridge.getFileContents).not.toHaveBeenCalled();
   });
 
   it("asks git nothing at all for a frozen review — not even its log or branches", async () => {

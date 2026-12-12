@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
@@ -45,11 +46,13 @@ import {
 // switch-on-move), so keyboard handling lives on the tablist; ⌘1…9 / ⌃Tab / ⌘W arrive
 // through the native menu, not DOM handlers.
 //
-// Crowding is absorbed by the tabs, not by the strip: each claims the same
-// preferred width and they shrink together toward a floor, so the strip only
-// scrolls once even the floor won't fit. The geometry that can't be utilities
-// (separators, the clipped-name fade, the per-tab container query) is the
-// `[data-tab]` block in index.css.
+// A tab is as wide as its name, up to a cap: a strip of short names stays short instead of
+// every tab padding out to one fixed width, and a long name stops at the cap and fades.
+// Crowding is absorbed by the tabs, not by the strip: they shrink together toward a floor,
+// so the strip only scrolls once even the floor won't fit. Because widths differ, the drag
+// reads each tab's own width rather than one pitch for all (`DragState.widths`). The
+// geometry that can't be utilities (separators, the clipped-name fade, the narrow tab that
+// drops its close button) is the `[data-tab]` block in index.css.
 //
 // A tab is named after what is inside it, not after the folder it came from — see
 // `lib/tab-name.ts` for why, and for how two tabs that would say the same thing are told
@@ -64,6 +67,14 @@ import {
 /** Slop before a press becomes a drag, so a click with an unsteady hand still
  * reads as a click. */
 const DRAG_THRESHOLD_PX = 4;
+
+/** Below this a tab drops its close button: past it the button costs more of the name than it
+ * returns — the name is the tab's only identity, and ⌘W and middle-click still close. */
+const NARROW_TAB_PX = 76;
+
+/** Everything in a resting tab's width but its name: pl-2.5 (10px), pr-7.5 (30px, which holds
+ * the close button) and a 1px border either side. Kept beside the class list it mirrors. */
+const TAB_CHROME_PX = 42;
 
 /** The element id a stop's tab carries. Kept apart by kind so a start tab and a session can
  * never collide, and always looked up with `getElementById` — a session id is a uuid and a
@@ -202,6 +213,7 @@ function TabShell({
   // so a comfortable strip shows hard-edged names. Re-measured on every resize, which
   // is what shrinking tabs produce as siblings open and close.
   const clipped = useOverflowing(nameRef, name);
+  const narrow = useNarrowTab(nameRef, name);
 
   return (
     // The hover delay rides on the trigger, not a shared provider: a provider
@@ -224,6 +236,7 @@ function TabShell({
             // see React state — a tab has to know whether the tab *before* it is
             // filled.
             data-active={active}
+            data-narrow={narrow}
             aria-selected={active}
             // Every tab controls the same region: the "panel" a tab switches is the whole
             // app surface driven by activeSessionId, not a pane of its own (see the module
@@ -246,18 +259,20 @@ function TabShell({
                   { transform: `translateX(${dragOffset}px)`, zIndex: 1 }
             }
             className={cn(
-              // w-48 is the width a tab *wants*; min-w-14 is the floor it will
-              // shrink to before the strip gives up and scrolls. Both matter:
-              // without the floor tabs crush to nothing, without the preferred
-              // width two tabs would split the whole title bar between them. One
-              // width for both kinds, which is also what keeps the drag honest —
-              // it reads the pitch off two adjacent tabs and applies it to every
-              // slot.
+              // A tab is its content's width (w-auto: the name plus padding), capped at
+              // max-w-48, and min-w-14 is the floor it will shrink to before the strip
+              // gives up and scrolls. Without the cap two tabs with long names would split
+              // the whole title bar between them; without the floor tabs crush to nothing.
+              // The right padding always holds the close button's room (pr-7.5 = px-2.5 +
+              // the button), so a tab is the same width hovered or not — reserving it only
+              // on hover would make a content-sized tab grow under the pointer and shove
+              // its neighbours. A narrow tab, which has dropped the button, gives it back
+              // (index.css).
               // border+bg-clip-padding mirror the shared Button's fill geometry so
               // a filled tab and the adjacent plus button paint the same
               // 30px-in-32px region — without it the tab's full-bleed fill reads
               // ~2px taller.
-              "group relative flex h-8 w-48 max-w-48 min-w-14 shrink items-center rounded-md border border-transparent bg-clip-padding px-2.5 outline-none select-none",
+              "group relative flex h-8 w-auto max-w-48 min-w-14 shrink items-center rounded-md border border-transparent bg-clip-padding pr-7.5 pl-2.5 outline-none select-none",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               // Active tab wears the one shared selection fill (bg-selected); hover
               // sits a neutral step below so a hovered tab never reads as the active
@@ -299,10 +314,9 @@ function TabShell({
             onClose();
           }}
           className={cn(
-            // Lifted out of the flow so the name is laid out against the tab's full
-            // width — in-flow it would levy its own width on every tab, including
-            // the ones too narrow to spare it. The name yields the space back (a
-            // margin in index.css) only while this is actually shown.
+            // Lifted out of the flow into the tab's reserved right padding, so it
+            // never moves the name; a narrow tab hides it and takes the padding back
+            // (index.css).
             "absolute right-1 size-5",
             // The dark: twin is required: the ghost variant's dark:hover:bg-muted/50
             // is a separate tailwind-merge group, so hover:bg-border alone loses
@@ -335,9 +349,52 @@ type DragState = {
   pointerId: number;
   originX: number;
   index: number;
-  /** Distance between adjacent slots — every tab shares one width, so one number does. */
-  step: number;
+  /** Each tab's width in the strip's current order, read once when the press lands. Tabs are
+   * as wide as their names, so the distance the dragged tab moves when it swaps is its
+   * neighbour's width, not one shared pitch; reordering does not change any tab's width
+   * (flex shrinks each by its own basis, whatever the order), so the list is permuted with
+   * the tabs rather than re-measured mid-drag. */
+  widths: number[];
+  /** The strip's gap between tabs, read off the first two. */
+  gap: number;
 };
+
+/** True while the tab holding `nameRef` has been squeezed too narrow to spare its close
+ * button — squeezed being the operative word. A tab with a short name (a start tab) is under
+ * `NARROW_TAB_PX` at its natural width, and reading the width alone dropped its close button in
+ * an uncrowded strip; so a tab is narrow only when crowding has shrunk it below the width its
+ * name asks for *and* below the threshold. The name's own width is read off a Range over its
+ * text, because the span is `flex-1` and its box is whatever the tab gave it.
+ *
+ * Measured, not a container query: a query container's width is computed without its content
+ * (`container-type: inline-size` is size containment), so a content-sized tab that was one would
+ * collapse to its floor. It cannot flip back and forth at the threshold: the width asked for is
+ * always counted with the button's room, and dropping the button only shrinks the tab's basis,
+ * so a narrow tab stays narrower than what it asks for. */
+function useNarrowTab(nameRef: RefObject<HTMLSpanElement | null>, name: string): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const title = nameRef.current;
+    const tab = title?.parentElement;
+    if (title === null || title === undefined || tab === null || tab === undefined) {
+      return;
+    }
+    const text = document.createRange();
+    text.selectNodeContents(title);
+    const measure = (): void => {
+      const width = tab.getBoundingClientRect().width;
+      // The tab's preferred width with the close button's room: the name, the left padding,
+      // the right padding that holds the button, and the 1px border either side.
+      const asked = text.getBoundingClientRect().width + TAB_CHROME_PX;
+      setNarrow(width < NARROW_TAB_PX && width < asked - 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(tab);
+    return () => observer.disconnect();
+  }, [nameRef, name]);
+  return narrow;
+}
 
 /** One tab per stop in the title-bar chrome — a session, or a start screen. Switching only
  * moves `activeSessionId` / `activeStartTabId`, so per-session state survives untouched. The
@@ -487,17 +544,24 @@ export function TabBar(): ReactElement {
     if (index === -1 || elements.length < 2) {
       return;
     }
-    // Slot pitch straight off the laid-out strip, so it stays honest however far
-    // the tabs have compressed or whatever the gap is set to. Every tab shares one
-    // width, so two adjacent ones give the pitch for all of them.
-    const first = elements[0]?.getBoundingClientRect();
-    const second = elements[1]?.getBoundingClientRect();
-    const step = first !== undefined && second !== undefined ? second.left - first.left : 0;
-    if (step <= 0) {
+    // Widths and gap straight off the laid-out strip, so they stay honest however far
+    // the tabs have compressed or whatever the gap is set to.
+    const rects = elements.map((tab) => tab.getBoundingClientRect());
+    const first = rects[0];
+    const second = rects[1];
+    const gap = first !== undefined && second !== undefined ? second.left - first.right : -1;
+    if (gap < 0) {
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { stop, pointerId: event.pointerId, originX: event.clientX, index, step };
+    dragRef.current = {
+      stop,
+      pointerId: event.pointerId,
+      originX: event.clientX,
+      index,
+      widths: rects.map((rect) => rect.width),
+      gap,
+    };
   };
 
   const onTabPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
@@ -509,17 +573,34 @@ export function TabBar(): ReactElement {
     if (drag === null && Math.abs(offset) < DRAG_THRESHOLD_PX) {
       return;
     }
-    const stops = useReviewStore.getState().tabs;
-    const shift = Math.round(offset / state.step);
-    if (shift !== 0) {
-      const target = clamp(state.index + shift, 0, stops.length - 1);
-      if (target !== state.index) {
-        reorderTabs(moved(stops, state.index, target));
-        // Re-base onto the new slot so the tab keeps tracking the pointer rather
-        // than jumping by a slot's width the moment it swaps.
-        state.originX += (target - state.index) * state.step;
-        state.index = target;
+    // Swap with a neighbour once the tab has travelled past half of that neighbour's
+    // width — as many times as one move carries it, for a fast flick. Each swap
+    // re-bases onto the new slot, which sits one neighbour-width (plus the gap) along,
+    // so the tab keeps tracking the pointer rather than jumping the moment it swaps.
+    let index = state.index;
+    let widths = state.widths;
+    let travelled = offset;
+    for (;;) {
+      const next = widths[index + 1];
+      const previous = widths[index - 1];
+      if (next !== undefined && travelled > (next + state.gap) / 2) {
+        widths = moved(widths, index, index + 1);
+        travelled -= next + state.gap;
+        index += 1;
+      } else if (previous !== undefined && travelled < -(previous + state.gap) / 2) {
+        widths = moved(widths, index, index - 1);
+        travelled += previous + state.gap;
+        index -= 1;
+      } else {
+        break;
       }
+    }
+    if (index !== state.index) {
+      const stops = useReviewStore.getState().tabs;
+      reorderTabs(moved(stops, state.index, clamp(index, 0, stops.length - 1)));
+      state.originX = event.clientX - travelled;
+      state.index = index;
+      state.widths = widths;
     }
     setDrag({ stop: state.stop, offset: event.clientX - state.originX });
   };

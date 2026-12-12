@@ -1,6 +1,9 @@
 import type { Element } from "hast";
 import type { MermaidConfig } from "mermaid";
 import { errorMessage } from "../../../shared/errors";
+import { diagramLanguage } from "../../../shared/diagrams";
+import { MERMAID_CONFIG, refuseMermaid } from "../../../shared/mermaid";
+import { plainColor } from "../../../shared/palette";
 
 // The decisions behind a ```mermaid fence, with no mermaid in them. `MermaidDiagram.tsx` is
 // the effectful half — the lazy load of the library, the `initialize` per theme, the SVG
@@ -11,6 +14,13 @@ import { errorMessage } from "../../../shared/errors";
 // erases an `import type` entirely — which matters, because `MermaidDiagram.test.ts` asserts
 // that no module in `src/` reaches mermaid's *code* except through `import(`. The dependency
 // is the largest thing in the renderer, and a review without a diagram must never pay for it.
+//
+// The hardened `MERMAID_CONFIG` and the refusal of an empty or over-long source are not here but
+// in `shared/mermaid.ts`, because `rvw`'s gate parses every fence under the same config before
+// the window ever sees it (`cli/diagrams.ts`): a source the gate passed and the window refused, or
+// the other way round, would be a gate that does not mean what it says. The palette arithmetic
+// (`plainColor`) moved to `shared/palette.ts` for the same reason — `rvw emit --diagrams` draws
+// reladraw previews in the app's palette with it.
 
 /** A fenced block as its author wrote it: the info string's first word, and the text. */
 export type Fence = { language: string | null; text: string };
@@ -41,62 +51,13 @@ export function readFence(pre: Element | undefined): Fence | null {
   return { language, text };
 }
 
-/** The source of a mermaid fence, or null for every other block. Lower-cased because the
- * class is the author's info string verbatim and ```` ```Mermaid ```` is the same request. */
+/** The source of a mermaid fence, or null for every other block — read through `diagramLanguage`
+ * (`shared/diagrams.ts`), the one reading of an info string the gate shares, which lower-cases it
+ * because ```` ```Mermaid ```` is the same request. */
 export function mermaidSource(pre: Element | undefined): string | null {
   const fence = readFence(pre);
-  return fence?.language?.toLowerCase() === "mermaid" ? fence.text : null;
+  return diagramLanguage(fence?.language) === "mermaid" ? (fence?.text ?? null) : null;
 }
-
-/** Far past anything a review's diagram legitimately is — a sequence across four processes is
- * a few hundred characters — and well under mermaid's own 50 000 default, because the text
- * is artifact data and the layout it drives runs on the renderer's main thread. */
-export const MERMAID_MAX_TEXT_SIZE = 10_000;
-
-/** The hardening mermaid is initialized with, every time it is. One exported constant so it is
- * a value a test can pin (`mermaid.test.ts`) rather than an argument literal that a later
- * edit can thin out unnoticed.
- *
- * The threat: a diagram's text is **artifact data**, written by whatever agent authored the
- * review, and mermaid lets a diagram reconfigure its own renderer from inside that text —
- * `%%{init: {"securityLevel": "loose"}}%%` on the first line is a directive, and under
- * `loose` a node may carry a click handler and raw HTML labels. That is the
- * directive-override attack, and two keys close it together:
- *
- *   - `securityLevel: "strict"` is mermaid's default. It is written down anyway so that the
- *     safe value is a line someone has to delete rather than a default someone has to know.
- *   - `secure` is the list of keys a directive may **not** set. It is mermaid 12's whole
- *     default list restated: the four keys the feature was specified with, plus the two the
- *     library has added since (`suppressErrorRendering`, `maxEdges`). Mermaid 12 happens to
- *     *union* a caller's list into its default (probed: `initialize({ secure: ["x"] })`
- *     answers all six plus `x`), so four would have been enough today — but that merge is
- *     undocumented behaviour of one major version, and the list is spelled out in full so
- *     the hardening rests on what this file says rather than on it.
- *
- * `suppressErrorRendering` is what makes the failure path this app's and not the library's:
- * without it a diagram that does not parse is drawn as mermaid's own "Syntax error in text"
- * bomb, *and* the scratch element it was measured in is left behind in `document.body` (the
- * render throws before its cleanup). With it, the render just throws, and `MermaidDiagram`
- * shows the fence. It is in `secure` for that reason — a directive turning it back off would
- * be a diagram choosing to litter the page.
- *
- * No `theme` here on purpose: theming is driven from the resolved settings
- * (`themedMermaidConfig` below lays it over this), and is not part of the hardening this
- * constant exists to pin. */
-export const MERMAID_CONFIG = {
-  startOnLoad: false,
-  securityLevel: "strict",
-  secure: [
-    "secure",
-    "securityLevel",
-    "startOnLoad",
-    "maxTextSize",
-    "suppressErrorRendering",
-    "maxEdges",
-  ],
-  maxTextSize: MERMAID_MAX_TEXT_SIZE,
-  suppressErrorRendering: true,
-} satisfies MermaidConfig;
 
 // ── Theme ───────────────────────────────────────────────────────────────────────────────
 // A diagram is drawn in the app's palette, not in one of mermaid's. The colours are the
@@ -179,17 +140,6 @@ const VARIABLE_TOKENS = {
   noteBorderColor: "border-strong",
 } as const satisfies Record<string, DiagramToken>;
 
-const PLAIN_COLOR = /^#[\da-f]{6}$/iu;
-
-/** A colour mermaid can be trusted with: `#rrggbb` and nothing else. That is the only form
- * `readPalette` produces, it is the form khroma cannot fail on, and it sits inside the
- * `[\d "#%(),.;A-Za-z]` pattern mermaid's own directive sanitizer holds a theme variable to —
- * which these never meet, arriving by `initialize`, but a value that would not survive the
- * library's own filter has no business going in by the door beside it. */
-export function plainColor(value: string | undefined): string | null {
-  return value !== undefined && PLAIN_COLOR.test(value) ? value.toLowerCase() : null;
-}
-
 /** mermaid's `themeVariables` for a palette. A token that did not resolve to a plain colour
  * costs the variables that wanted it — mermaid derives those, as it would have unthemed —
  * and never the diagram. */
@@ -225,22 +175,14 @@ export function themedMermaidConfig(palette: DiagramPalette): MermaidConfig {
 /** Whether a fence is worth loading mermaid for at all. */
 export type DiagramPlan = { kind: "draw" } | { kind: "refuse"; reason: string };
 
-/** Decided before the library is touched, for the two sources it would mishandle. An
- * over-long text does not throw inside mermaid — it is silently swapped for a diagram *of the
- * words* "Maximum text size in diagram exceeded", which is an error dressed as a result and
- * would be inserted as one. An empty fence is simply not a diagram. Both are the author's
- * typo, and should look like one. */
+/** Decided before the library is touched, by `refuseMermaid` (`shared/mermaid.ts`) — the rule
+ * the gate refuses by too, so a fence `rvw` passed is never refused here. Said as a sentence,
+ * since it is shown under the fence. */
 export function planDiagram(source: string): DiagramPlan {
-  if (source.trim() === "") {
-    return { kind: "refuse", reason: "The fence is empty." };
-  }
-  if (source.length > MERMAID_MAX_TEXT_SIZE) {
-    return {
-      kind: "refuse",
-      reason: `The source is ${source.length} characters; a diagram may be at most ${MERMAID_MAX_TEXT_SIZE}.`,
-    };
-  }
-  return { kind: "draw" };
+  const refused = refuseMermaid(source);
+  return refused === null
+    ? { kind: "draw" }
+    : { kind: "refuse", reason: `${refused.charAt(0).toUpperCase()}${refused.slice(1)}.` };
 }
 
 /** What became of a fence: the markup to insert, or the one line that says why there is

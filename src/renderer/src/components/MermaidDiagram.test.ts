@@ -15,8 +15,10 @@ import { describe, expect, it } from "vitest";
 //   2. `dangerouslySetInnerHTML` appears in `MermaidDiagram.tsx` and no other file. That
 //      file's header is the argument for why its one insertion is safe; a second site would
 //      be markup nobody argued for.
-//   3. The comment surfaces do not ask for diagrams. `Markdown`'s `diagrams` is opt-in, so
-//      this holds by default — the assertion is for the day someone adds the prop to a card.
+//   3. The comment surfaces do not ask for diagrams. Diagrams are drawn in `Markdown`'s
+//      document tier (`tier="document"`), which is opt-in, so this holds by default — the
+//      assertion is for the day someone adds the prop to a card. The same prop turns on
+//      component tags, which a comment must not draw either (`shared/markdown.ts`'s header).
 //
 // All of `src/` is walked rather than the renderer alone: `src/shared/` and `src/tools/` are
 // bundled into the window too, and a directory added later is covered without anyone having
@@ -111,15 +113,15 @@ describe("comment surfaces keep a mermaid fence a fence", () => {
     }
   });
 
-  it("does not pass `diagrams` from any of them", () => {
+  it("does not pass `tier` from any of them", () => {
     for (const name of COMMENT_SURFACES) {
-      expect(sources.get(name) ?? "").not.toMatch(/\bdiagrams\b/u);
+      expect(sources.get(name) ?? "").not.toMatch(/\btier\b/u);
     }
   });
 
-  it("is opt-in at the source: Markdown defaults `diagrams` to false", () => {
+  it("is opt-in at the source: Markdown defaults `tier` to the comment tier", () => {
     expect(sources.get("renderer/src/components/Markdown.tsx") ?? "").toContain(
-      "diagrams = false,",
+      'tier = "comment",',
     );
   });
 });

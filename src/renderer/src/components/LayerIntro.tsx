@@ -2,11 +2,16 @@ import type { ReactElement } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReviewLayer } from "../../../shared/review";
 import type { FitToContentRefs } from "@/lib/fit-panel";
+import { layerBandProse } from "@/lib/layer-prose";
+import type { FigureFiles } from "@/lib/document-figures";
+import type { HeadSource } from "@/lib/head-files";
 import { isFullyRead, type ReadTally } from "@/lib/read-progress";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { ReadRing, readLabel } from "@/components/ReadRing";
 import { Markdown, type ProseLinks } from "@/components/Markdown";
+import type { ChapterLinks } from "@/lib/chapter-link";
+import type { FindingLinks } from "@/lib/finding-link";
 import { cn } from "@/lib/utils";
 
 // A layer's long-form description read at reading width above the diff, not
@@ -43,6 +48,17 @@ type LayerIntroProps = {
   /** The files currently rendered in the diff (the soloed subset): both the link
    * resolution set and the navigation targets. */
   filePaths: string[];
+  /** The whole loaded diff — not the soloed subset `filePaths` names — which a `<Diff>` in the
+   * description is cut from: a chapter's prose may show lines of another chapter's file, and
+   * the gate placed them against the whole diff. */
+  figures: FigureFiles;
+  /** Where the description reads code outside the diff — null on a review with no repository
+   * behind it. */
+  head: HeadSource | null;
+  /** The review's chapters and the way into one — what a `<Chapter>` in the prose opens. */
+  chapters: ChapterLinks;
+  /** The review's comments and the way into one — what a `<Finding>` in the prose opens. */
+  findings: FindingLinks;
   /** Where a reference in the prose goes: the same focus move the tree's own rows make, at
    * the line when the author named one. */
   onSelectReference: ProseLinks["onSelect"];
@@ -69,6 +85,10 @@ export function LayerIntro({
   readTally,
   onToggleRead,
   filePaths,
+  figures,
+  head,
+  chapters,
+  findings,
   onSelectReference,
   collapsed,
   onToggleCollapsed,
@@ -76,9 +96,11 @@ export function LayerIntro({
   fit,
 }: LayerIntroProps): ReactElement {
   // Falls back to the one-line summary when a layer carries no long-form prose — the
-  // inferred not-covered layer is exactly that shape (coverage.ts). A layer that carries
-  // neither is a bare label: the band is then its heading bar and nothing under it.
-  const content = layer.description ?? layer.summary ?? null;
+  // inferred not-covered layer is exactly that shape (coverage.ts) — and reads that fallback
+  // in the comment tier, since the gate never checks a summary for tags (`layer-prose.ts`).
+  // A layer that carries neither is a bare label: the band is then its heading bar and
+  // nothing under it.
+  const content = layerBandProse(layer);
   const complete = isFullyRead(readTally);
 
   return (
@@ -210,9 +232,13 @@ export function LayerIntro({
           >
             <Markdown
               ref={fit?.contentRef}
-              text={content}
+              text={content.text}
               links={{ paths: filePaths, onSelect: onSelectReference }}
-              diagrams
+              tier={content.tier}
+              figures={figures}
+              head={head}
+              chapters={chapters}
+              findings={findings}
               className="max-w-3xl space-y-2 px-6 text-base leading-relaxed text-foreground select-text"
             />
           </div>

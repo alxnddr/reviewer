@@ -3,14 +3,13 @@ import { fileURLToPath } from "node:url";
 import type { Element } from "hast";
 import { describe, expect, it } from "vitest";
 import { THEME_IDS } from "../../../shared/themes";
+import { MERMAID_CONFIG, MERMAID_MAX_TEXT_SIZE } from "../../../shared/mermaid";
+import { plainColor } from "../../../shared/palette";
 import {
   DIAGRAM_TOKENS,
-  MERMAID_CONFIG,
-  MERMAID_MAX_TEXT_SIZE,
   diagramThemeVariables,
   failedOutcome,
   mermaidSource,
-  plainColor,
   planDiagram,
   readFence,
   createDrawnDiagrams,

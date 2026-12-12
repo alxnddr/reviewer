@@ -114,8 +114,9 @@ export function reservedTag(tag: string | undefined): ReservedTag | null {
 
 /** A comment as written in the artifact — minimal on the wire; the app stamps
  * identity on import (mirrors `SessionId`, never renderer-chosen). `body` is prose in
- * the same markdown the overview and a layer description take — the app renders one
- * grammar everywhere — though a comment is usually a sentence, not a document.
+ * the same markdown the overview and a layer description take, minus their component tags:
+ * a comment is the *comment tier* (`shared/markdown.ts`), plain CommonMark + GFM, because it
+ * is usually a sentence read beside the code, not a document.
  *
  * `body` is the only required half. The three optional fields beside it are the review
  * vocabulary every shipping reviewer converged on, split by what the app may *do* with
@@ -230,8 +231,10 @@ export type ReviewLayerRange = z.infer<typeof ReviewLayerRange>;
  * to point back at it, no document order to hand-maintain. `label` is the row's name; the
  * optional `summary` is the one-line deck under it; the optional `description` is the
  * long-form prose the app reads both as this layer's section of the overview doc and above
- * the diff — markdown (CommonMark + GFM), with a path reference resolved to a clickable
- * file link at render, absent on a layer that carries only a label.
+ * the diff — the *document tier* of the artifact's prose (`shared/markdown.ts`): markdown
+ * (CommonMark + GFM) plus the component tags `rvw components` lists, carried inside the
+ * string so the schema itself never changed for them, with a path reference resolved to a
+ * clickable file link at render; absent on a layer that carries only a label.
  *
  * A layer's **extent** is its own ranges plus every range under it. One rule, at every
  * level: a parent is not a different kind of node, it is a layer that happens to contain
@@ -358,10 +361,11 @@ export type ReviewVerdict = z.infer<typeof ReviewVerdict>;
 /** The review's front matter — the tour doc the app opens on, before any diff.
  * `title` names the change the way its author would say it out loud; `body` is the
  * long-form "what this does, why it is shaped this way", written in the *same*
- * markdown a layer `description` and a comment take — CommonMark + GFM, parsed by
- * remark, with `` `code` `` and `[label](path)` naming a diff file resolved to a
- * clickable reference — one prose tier for the whole artifact, so the parser, the link
- * gate, and the renderer are shared rather than forked. The walkthrough itself is never authored here: the app derives the chapter
+ * document tier a layer `description` takes — CommonMark + GFM parsed by remark, plus the
+ * component tags in `shared/document-components.ts`, with `` `code` `` and `[label](path)`
+ * naming a diff file resolved to a clickable reference — so the parser, the link gate, and
+ * the renderer are shared rather than forked. The tags ride inside the string: an older build
+ * that predates them opens the artifact unchanged and shows a tag as the text it is. The walkthrough itself is never authored here: the app derives the chapter
  * list, its files, and its counts from `layers` and the loaded diff, so the doc can
  * never drift from the layers it introduces. Optional — an artifact without one opens
  * straight onto the diff.

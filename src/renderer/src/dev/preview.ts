@@ -27,6 +27,7 @@ import { useRecentReviewsStore } from "../stores/recent-reviews";
 import { useGitHubStore } from "../stores/github";
 import { NO_POSTING } from "../lib/github-posting";
 import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores/review";
+import { galleryComments, galleryOverview } from "./component-gallery";
 
 const HOUR_MS = 3600 * 1000;
 
@@ -930,6 +931,22 @@ export function applyPreviewState(): void {
         comments: fixtureComments(),
         layers: fixtureLayers(),
         overview: fixtureOverview(),
+        overviewOpen: true,
+      });
+      break;
+    }
+    case "overview-components": {
+      // Every component tag, fence and fallback the document tier draws, on one page
+      // (`dev/component-gallery.ts`) — over the same fixture as `overview`, so its `<Chapter>`
+      // opens the greeting layer, its `<Finding>` the gallery's comment, and its figures cut
+      // from the greeting hunk. Its two wide diagrams are the ones to open in the viewer.
+      const files = parsePatch(MULTI_STATUS_PATCH, "preview:overview-components");
+      seedSession({
+        diff: { phase: "loaded", loadId: 1, files },
+        selectedFilePath: files[0]?.path ?? null,
+        comments: galleryComments(),
+        layers: fixtureLayers(),
+        overview: galleryOverview(),
         overviewOpen: true,
       });
       break;

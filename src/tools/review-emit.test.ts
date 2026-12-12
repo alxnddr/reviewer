@@ -211,6 +211,28 @@ describe("emitReviewArtifact", () => {
       path: "does/not/exist.ts",
     });
   });
+
+  it("refuses handoff on a component tag the app cannot draw", () => {
+    const result = emitReviewArtifact(
+      input({ overview: { title: "Tour", body: "<Callout tone='danger'>\nx\n</Callout>" } }),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.problems).toEqual([
+      expect.objectContaining({ kind: "documentTag", site: { at: "overview" }, line: 1 }),
+    ]);
+  });
+
+  it("writes an over-long overview, handing its warning back beside the bytes", () => {
+    const body = Array.from({ length: 500 }, () => "word").join(" ");
+    const result = emitReviewArtifact(input({ overview: { title: "Tour", body } }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.warnings).toEqual([
+      expect.objectContaining({ kind: "overviewLong", words: 500 }),
+    ]);
+    expect(emitReviewArtifact(input())).toMatchObject({ ok: true, warnings: [] });
+  });
 });
 
 describe("emitReviewArtifact — carrying the diff", () => {
@@ -326,11 +348,20 @@ describe("postableGapLine", () => {
 describe("unlinkedPostableLine", () => {
   it("counts the comments that do carry postable text, the verb agreeing with that count", () => {
     expect(unlinkedPostableLine({ missing: 1, total: 3 })).toBe(
-      "2 of 3 comments have postable text, but no --pr names the pull request — pass --pr so the app can link and post it",
+      "2 of 3 comments have postable text, which is for copying or for posting to a pull request — if this review is of a pull request, pass --pr so the app can link and post it; otherwise it is fine to keep",
     );
     expect(unlinkedPostableLine({ missing: 2, total: 3 })).toMatch(
       /^1 of 3 comments has postable/u,
     );
+  });
+
+  it("names --pr only as the fix for a pull request, and never suggests removing the text", () => {
+    // Read as an error, the earlier wording sent agents reviewing their own branch to delete
+    // text the reader wanted to copy.
+    const line = unlinkedPostableLine({ missing: 0, total: 1 }) ?? "";
+    expect(line).toContain("if this review is of a pull request, pass --pr");
+    expect(line).toContain("otherwise it is fine to keep");
+    expect(line).not.toMatch(/remove|delete|drop/u);
   });
 
   it("says nothing when no comment carries any", () => {

@@ -8,7 +8,7 @@ Your agent can already review code. You have a review skill, rules in `CLAUDE.md
 
 Reviewer keeps your agent and your prompt. It changes only where you read the review. You get:
 
-- A summary of what the change does and why.
+- A summary of what the change does and why. It can show the lines it is talking about with the ones that matter emphasised, the code the change relies on, a moved or rewritten function beside its old copy, a finding as a card that opens it, diagrams, and boxed risks and decisions, all drawn in the app's own style. A diagram fits the page and zooms in place with a pinch; double-click it to open it full window.
 - The diff split into chapters that you read in order. The schema comes before the code that uses it, and the fix comes before its tests.
 - Each finding on the lines it is about. `rvw`, the CLI that comes with the app, checks every finding against the real diff before it saves the review, so a comment cannot point at the wrong code.
 - A mark for each finding (addressed, skipped, or disagree), and a button that copies the open findings back to your agent as a fix prompt.
@@ -25,7 +25,7 @@ Ask for the review the way you already do, and add one clause that says where th
 
 `/code-review` is Claude Code's built-in review skill. Replace it with your own. Any agent that can run a shell command works.
 
-`rvw` ships with a skill that teaches the agent the review format and how to build the walkthrough, so none of that goes in your prompt. `rvw` works out the commit range, writes the review to `~/.rvw/reviews/`, and opens the app.
+`rvw` ships with a skill that teaches the agent the review format and how to build the walkthrough, so none of that goes in your prompt. The skill has a default shape for the summary and two others: problems first, and a tour of the code the change plugs into for when you are new to it. Ask for one, or describe your own, in the same prompt: "lead with the risks", "teach me this part of the codebase", "keep the summary to three sentences". `rvw components` lists the figures the agent can use. `rvw` checks every one that points at code against the repository, like a finding, so a figure showing the wrong lines never reaches you. Diagrams are checked too: `rvw` refuses a mermaid or reladraw diagram that does not parse, at its line. `rvw` works out the commit range, writes the review to `~/.rvw/reviews/`, and opens the app.
 
 The start screen lists your recent reviews. **File ▸ Recent Reviews** (⇧⌘R) searches all of them.
 

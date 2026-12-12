@@ -495,6 +495,22 @@ describe("reviewToMarkdown", () => {
     `);
   });
 
+  it("exports the body's component tags as written, leaving the author's prose untouched", () => {
+    // The decision is in `reviewToMarkdown`'s doc comment: unwrapping would mean
+    // re-serializing every line around the tag.
+    const body =
+      "Polling, every 2 s.\n\n<Callout tone='risk'>\nResumes from the last *acked* one.\n</Callout>";
+    const markdown = reviewToMarkdown({
+      repo: REPO,
+      base: "main",
+      head: HEAD,
+      overview: { title: "Push", body },
+      layers: [],
+      comments: [],
+    });
+    expect(markdown).toContain(`\n${body}\n`);
+  });
+
   it("states the verdict above the prose, where the app draws its chip", () => {
     // The portable record has to carry the author's conclusion, not only their argument —
     // the same rule that puts severity and tag on every comment bullet. A review that states

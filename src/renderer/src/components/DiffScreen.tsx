@@ -5,6 +5,10 @@ import type { Comment, ReviewLayer } from "../../../shared/review";
 import type { SessionId } from "../../../shared/session";
 import { emptySoloReason, layerOutline } from "../../../shared/layers";
 import { useFitToContent } from "@/lib/fit-panel";
+import { figureFiles } from "@/lib/document-figures";
+import { headSource } from "@/lib/head-files";
+import type { ChapterLinks } from "@/lib/chapter-link";
+import type { FindingLinks } from "@/lib/finding-link";
 import { unplaceableComments } from "../../../shared/diff/comment-annotations";
 import { isFullyRead, NO_COLLAPSED_FILES, NO_READ_FILES, tallyRead } from "@/lib/read-progress";
 import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
@@ -159,6 +163,8 @@ export function DiffScreen(): ReactElement | null {
   const reviewSubrange = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewSubrange ?? null,
   );
+  // What the review was written against — where its prose reads code outside the diff.
+  const reviewOrigin = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin ?? null);
   const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
   const collapsedPaths = useReviewStore(
     (state) => selectActiveSlice(state)?.collapsedFiles ?? NO_COLLAPSED_FILES,
@@ -184,6 +190,7 @@ export function DiffScreen(): ReactElement | null {
   const clearActiveComment = useReviewStore((state) => state.clearActiveComment);
   const scrollServed = useReviewStore((state) => state.scrollServed);
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
+  const focusComment = useReviewStore((state) => state.focusComment);
   // The chapter band's own two verbs, resolved here rather than there: the band is a
   // presentational band like `DiffView` beside it, and this screen is what reads the store
   // for both of them (the data rule, `ReviewRail.tsx`).
@@ -243,6 +250,31 @@ export function DiffScreen(): ReactElement | null {
   // subset so LayerIntro's own derived state (the diff-file Set, the parsed
   // description) holds across renders instead of rebuilding every time.
   const visibleFilePaths = useMemo(() => visibleFiles.map((file) => file.path), [visibleFiles]);
+  // What the description's code figures are cut from: the whole loaded diff, never the soloed
+  // subset, in the three states a figure reads it in (`lib/document-figures.ts`).
+  const figures = useMemo(() => figureFiles(diff, reviewSubrange !== null), [diff, reviewSubrange]);
+  // Where the description reads code outside the diff (`lib/head-files.ts`): this checkout, at
+  // the commit the review was written against — nothing at all for a frozen review.
+  // What a `<Chapter>` in the band's prose opens: another layer, by the rail's own navigation.
+  const chapters = useMemo(
+    (): ChapterLinks => ({ layers, onOpen: setActiveLayer }),
+    [layers, setActiveLayer],
+  );
+  // What a `<Finding>` in the band's prose opens: a comment, by the rail row's own verb.
+  const findings = useMemo(
+    (): FindingLinks => ({ comments, onOpen: focusComment }),
+    [comments, focusComment],
+  );
+  const head = useMemo(
+    () =>
+      headSource({
+        frozen,
+        repoPath,
+        reviewedHead: reviewOrigin?.reviewedHead ?? null,
+        head: reviewOrigin?.head ?? null,
+      }),
+    [frozen, repoPath, reviewOrigin],
+  );
   // Context expansion: a loader only when a live repo backs a two-ref
   // selection, else null so the expander is absent and no git read can fire. Stable
   // across expands (Pierre hydrates the diff in place), so the diff never rebuilds
@@ -382,6 +414,10 @@ export function DiffScreen(): ReactElement | null {
             readTally={layerTally}
             onToggleRead={() => setLayerRead(activeLayer.id, !isFullyRead(layerTally))}
             filePaths={visibleFilePaths}
+            figures={figures}
+            head={head}
+            chapters={chapters}
+            findings={findings}
             onSelectReference={onSelectReference}
             collapsed={layerIntroCollapsed}
             onToggleCollapsed={() => setLayerIntroCollapsed((value) => !value)}

@@ -24,6 +24,8 @@ import { EXIT_CANNOT_RUN, type LocalContext } from "./context";
  * - `gitFailed` — git ran and refused (absent repo, oversized diff): fix the range or the cwd.
  * - `draftUnreadable` — the draft could not be read or is not a JSON object: fix the input.
  * - `draftEmpty` — the draft is well-formed and presents nothing: there is no review to show.
+ * - `bodyUnreadable` — the `--body` file could not be read: fix the path.
+ * - `bodyConflict` — `rvw emit --body` was given and the draft's overview has a body too: drop one.
  * - `badPullRequest` — a `--pr` that names no github.com pull request, or a bare number whose
  *   `origin` remote cannot say which repository it is in: pass the PR's URL or `owner/repo#n`.
  * - `badArtifactPath` — a path that is not a usable `.reviewer.json`.
@@ -31,6 +33,8 @@ import { EXIT_CANNOT_RUN, type LocalContext } from "./context";
  * - `writeFailed` — the gate passed but the bytes could not land.
  * - `notInstalled` — the app could not be launched (usually: it is not installed).
  * - `noSuchSkill` / `skillsUnreadable` — the bundled skills could not be named or listed.
+ * - `diagramCheckUnavailable` — the review has a mermaid diagram and mermaid could not be loaded
+ *   to check it: a broken install or bundle, so reinstall `rvw` (or rerun `bun run build:cli`).
  * - `internal` — the cores contradicted each other; a bug, reported rather than asserted away.
  */
 export type CliErrorCode =
@@ -39,6 +43,8 @@ export type CliErrorCode =
   | "gitFailed"
   | "draftUnreadable"
   | "draftEmpty"
+  | "bodyUnreadable"
+  | "bodyConflict"
   | "badPullRequest"
   | "badArtifactPath"
   | "artifactUnreadable"
@@ -46,6 +52,7 @@ export type CliErrorCode =
   | "notInstalled"
   | "noSuchSkill"
   | "skillsUnreadable"
+  | "diagramCheckUnavailable"
   | "internal";
 
 /** One cannot-run failure: the machine-readable reason and the human sentence. Carried as a

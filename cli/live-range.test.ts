@@ -131,6 +131,36 @@ describe("rvw diff", () => {
     expect(result.code).toBe(0);
   });
 
+  it("--lines adds each hunk's lines with their numbers, leaving the default --json alone", async () => {
+    // The numbers an author writes an anchor in, read off the patch the gate places against
+    // rather than off `git show | nl` of the file.
+    const withLines = await runCli(["diff", ...range(), "--lines"]);
+    expect(withLines.code).toBe(0);
+    const files = JSON.parse(withLines.stdout) as (FileUniverse & {
+      hunkLines: {
+        lines: { kind: string; old: number | null; new: number | null; text: string }[];
+      }[];
+    })[];
+    const alpha = files.find((file) => file.file === "alpha.ts");
+    expect(alpha?.hunkLines[0]?.lines).toContainEqual({
+      kind: "addition",
+      old: null,
+      new: 2,
+      text: "a2 changed",
+    });
+    expect(alpha?.hunkLines[0]?.lines).toContainEqual({
+      kind: "deletion",
+      old: 2,
+      new: null,
+      text: "a2",
+    });
+    // Additive: stripped of `hunkLines`, it is exactly the default listing.
+    expect(files.map(({ hunkLines: _lines, ...rest }) => rest)).toEqual(await universe());
+    expect(await universe()).not.toContainEqual(
+      expect.objectContaining({ hunkLines: expect.anything() }),
+    );
+  });
+
   it("defaults the whole range to the repo the caller is standing in", async () => {
     // Where the caller is standing is a context field, so this is the repo the run is *given*
     // rather than a `process.chdir` the whole worker would have shared.

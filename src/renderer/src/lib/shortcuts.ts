@@ -44,6 +44,13 @@ const GROUPS = [
   { id: "commits", title: "Commits", note: "While the commit picker has focus" },
   { id: "recents", title: "Recent reviews", note: "While the picker is open" },
   { id: "editor", title: "Writing a comment", note: "While the editor is open" },
+  // A diagram, in the column or open full window (`components/DiagramViewer.tsx`). Its keys are
+  // read by a handler on the diagram itself, so like the groups above they answer only while it
+  // has focus — and in the column that is the only way they can share the page with `o` and
+  // j/k, whose keys none of these is. One group rather than two: the zoom keys are the same keys
+  // in both places, and two headings repeating four rows would be the longest stretch of the
+  // sheet; the few keys that belong to one place say which in their sentence.
+  { id: "diagram", title: "Diagrams", note: "While a diagram has focus, or is open full window" },
 ] as const satisfies readonly ShortcutGroup[];
 
 type GroupId = (typeof GROUPS)[number]["id"];
@@ -178,6 +185,51 @@ const SHORTCUTS = {
 
   "draft.save": { group: "editor", keys: ["⌘⏎"], label: "Save the comment" },
   "draft.cancel": { group: "editor", keys: ["Esc"], label: "Discard the draft" },
+
+  // `+` is typed with shift on most layouts, and `=` (the same key unshifted) zooms too; the
+  // sheet names the one printed on the key's face.
+  "diagram.zoomIn": { group: "diagram", keys: ["+"], label: "Zoom in", short: "Zoom in" },
+  "diagram.zoomOut": { group: "diagram", keys: ["-"], label: "Zoom out", short: "Zoom out" },
+  "diagram.fit": {
+    group: "diagram",
+    keys: ["0"],
+    label: "Fit the whole diagram",
+    short: "Fit",
+  },
+  "diagram.actualSize": {
+    group: "diagram",
+    keys: ["1"],
+    label: "Show the diagram at its actual size",
+    short: "Actual size",
+  },
+  // The keyboard's way to do what dragging does; wheel and pinch zoom about the pointer. In the
+  // column the arrows are the page's until the diagram is zoomed, and a scroll is always the
+  // page's (`wheelIntent`), which is why "scroll" is said of the full view only.
+  "diagram.pan": {
+    group: "diagram",
+    keys: ["←", "↑", "→", "↓"],
+    label: "Pan once zoomed (or drag; scroll pans full window)",
+  },
+  // Double-click is the pointer's way; a single click is not, because it would fight the drag.
+  "diagram.open": {
+    group: "diagram",
+    keys: ["⏎"],
+    label: "Open the diagram full window (or double-click it)",
+    short: "Full window",
+  },
+  "diagram.fullscreen": {
+    group: "diagram",
+    keys: ["F"],
+    label: "Enter or leave macOS full screen, from the full-window view",
+    short: "Full screen",
+  },
+  // The order is `escapeIntent`'s, in `lib/diagram-view.ts`.
+  "diagram.close": {
+    group: "diagram",
+    keys: ["Esc"],
+    label: "Leave macOS full screen, then go back",
+    short: "Back",
+  },
 } as const satisfies Record<string, Shortcut>;
 
 /** Every registered shortcut, as a type. A hint that names an id which is not in the table

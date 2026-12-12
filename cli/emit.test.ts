@@ -41,6 +41,9 @@ beforeAll(() => {
   fixtureGit(repo, "init", "-b", "main");
 
   writeFileSync(join(repo, "alpha.ts"), "a1\na2\na3\n");
+  // Never touched by the head commit, so it is outside the diff: the file a reference or a
+  // `<Code>` reads at the head.
+  writeFileSync(join(repo, "gamma.ts"), "g1\ng2\ng3\n");
   fixtureGit(repo, "add", ".");
   fixtureGit(repo, "commit", "-m", "base");
   baseSha = fixtureGit(repo, "rev-parse", "HEAD").trim();
@@ -209,6 +212,188 @@ describe("rvw emit", () => {
     expect(existsSync(dead)).toBe(false);
   });
 
+  it("reads the overview body from --body, gating it with problems at the file's own lines", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "reviewer-emit-body-"));
+    const body = join(dir, "overview.md");
+    const text =
+      "Rewrites \"line 2\" in [alpha](alpha.ts:2).\n\n<Callout tone='risk'>\nNothing else moves.\n</Callout>\n";
+    writeFileSync(body, text);
+    const draft: Draft = { ...VALID_DRAFT, overview: { title: "Rewrite line 2" } };
+    const out = outPath("body.reviewer.json");
+    const written = await runCli(explicit(draft, "--out", out, "--body", body));
+    expect(written.code).toBe(0);
+    expect(readArtifact(out).overview).toEqual({ title: "Rewrite line 2", body: text });
+
+    // A problem in the file is located in the file: line 3, where the bad tag opens.
+    const broken = join(dir, "broken.md");
+    writeFileSync(broken, "Intro.\n\n<Callout tone='loud'>\nx\n</Callout>\n");
+    const refused = await runCli(
+      explicit(draft, "--out", outPath("broken.reviewer.json"), "--body", broken),
+    );
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("overview body 3:1 <Callout> tone:");
+
+    // The same file, checked against the written artifact in place of the body it carries.
+    const checked = await runCli(["check", out, "--body", broken]);
+    expect(checked.code).toBe(1);
+    expect(checked.stderr).toContain("overview body 3:1 <Callout> tone:");
+    expect((await runCli(["check", out, "--body", body])).code).toBe(0);
+  });
+
+  it("refuses --body beside a draft body, and an unreadable --body, as cannot-run", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "reviewer-emit-body-"));
+    const body = join(dir, "overview.md");
+    writeFileSync(body, "Body.\n");
+    const both: Draft = { ...VALID_DRAFT, overview: { title: "T", body: "Inline." } };
+    const conflict = await runCli(
+      explicit(both, "--out", outPath("both.reviewer.json"), "--body", body, "--json"),
+    );
+    expect(conflict.code).toBe(2);
+    expect(JSON.parse(conflict.stdout)).toMatchObject({
+      ok: false,
+      error: { code: "bodyConflict" },
+    });
+
+    const missing = await runCli(
+      explicit(
+        VALID_DRAFT,
+        "--out",
+        outPath("missing.reviewer.json"),
+        "--body",
+        join(dir, "no.md"),
+      ),
+    );
+    expect(missing.code).toBe(2);
+    expect(missing.stderr).toContain("cannot read --body");
+  });
+
+  it("writes an over-long overview, exits 0, and says so as a warning — text and --json", async () => {
+    const long: Draft = {
+      ...VALID_DRAFT,
+      overview: { title: "Long", body: Array.from({ length: 450 }, () => "word").join(" ") },
+    };
+    const out = outPath("long.reviewer.json");
+    const text = await runCli(explicit(long, "--out", out));
+    expect(text.code).toBe(0);
+    expect(existsSync(out)).toBe(true);
+    expect(text.stderr).toMatch(/^warning: the overview body is 450 words/mu);
+
+    const json = await runCli(explicit(long, "--out", outPath("long2.reviewer.json"), "--json"));
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      ok: true,
+      warnings: [{ kind: "overviewLong", words: 450 }],
+    });
+  });
+
+  it("places a <Diff> slice against the real diff: writes one that places, refuses one that does not", async () => {
+    // alpha.ts line 2 is the rewritten line (VALID_DRAFT's own anchor), so a slice of it
+    // places; line 999 is in no hunk.
+    const slice = (at: string): Draft => ({
+      ...VALID_DRAFT,
+      overview: { title: "T", body: `The rewrite.\n\n<Diff at='${at}' title='Line 2' />` },
+    });
+    const out = outPath("slice.reviewer.json");
+    const placed = await runCli(explicit(slice("alpha.ts:2"), "--out", out));
+    expect(placed.code).toBe(0);
+    expect(readArtifact(out).overview?.body).toContain("<Diff at='alpha.ts:2'");
+
+    const dead = outPath("slice-dead.reviewer.json");
+    const refused = await runCli(explicit(slice("alpha.ts:999"), "--out", dead));
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("overview body 3:1 <Diff> at does not place in the diff");
+    expect(existsSync(dead)).toBe(false);
+  });
+
+  it("reads code outside the diff at the head: writes what is there, refuses what is not", async () => {
+    // gamma.ts is unchanged — not in the diff — and has three lines at the head.
+    const outside = (body: string): Draft => ({ ...VALID_DRAFT, overview: { title: "T", body } });
+    const out = outPath("outside.reviewer.json");
+    const written = await runCli(
+      explicit(
+        outside("Leans on [the helper](gamma.ts:2-3).\n\n<Code at='gamma.ts:1-3' title='Gamma' />"),
+        "--out",
+        out,
+      ),
+    );
+    expect(written.code).toBe(0);
+    expect(written.stderr).toBe("");
+
+    const beyond = outPath("outside-beyond.reviewer.json");
+    const refused = await runCli(
+      explicit(outside("[past the end](gamma.ts:3-9)\n\n<Code at='gone.ts:1' />"), "--out", beyond),
+    );
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain(
+      `overview body links [past the end](gamma.ts:3-9) — gamma.ts is not in the diff, so it is read at the head (${headSha.slice(0, 12)}): the file has 3 lines`,
+    );
+    expect(refused.stderr).toContain("overview body 3:1 <Code> at is read at the head");
+    expect(existsSync(beyond)).toBe(false);
+
+    // The written review checks clean where its repository is — the same head, read again.
+    const checked = await runCli(["check", out]);
+    expect(checked.code).toBe(0);
+  });
+
+  it("will not call a review ready or not on a head it could not read: exit 2", async () => {
+    const out = outPath("outside-unread.reviewer.json");
+    const draft: Draft = {
+      ...VALID_DRAFT,
+      overview: { title: "T", body: "Leans on [the helper](gamma.ts:2)." },
+    };
+    expect((await runCli(explicit(draft, "--out", out))).code).toBe(0);
+    // Hand-edit the recorded head to a commit this repository does not have.
+    const artifact = readArtifact(out);
+    writeFileSync(out, JSON.stringify({ ...artifact, reviewedHead: "0".repeat(40) }));
+    const checked = await runCli(["check", out, "--json"]);
+    expect(checked.code).toBe(2);
+    expect(JSON.parse(checked.stdout)).toMatchObject({
+      ok: false,
+      error: { code: "gitFailed" },
+    });
+  });
+
+  it("draws a reladraw fence before writing: refuses one that does not draw, at its line in the field", async () => {
+    const fenced = (source: string): Draft => ({
+      ...VALID_DRAFT,
+      overview: { title: "T", body: `How it flows.\n\n\`\`\`reladraw\n${source}\n\`\`\`` },
+    });
+    const dead = outPath("reladraw-dead.reviewer.json");
+    // The fence opens on the body's line 3, so reladraw's line 2 is the body's line 5.
+    const refused = await runCli(
+      explicit(fenced('node a "A"\nnode b "B" right of nowhere'), "--out", dead),
+    );
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("overview body 5:1 the reladraw diagram does not draw:");
+    expect(refused.stderr).toContain('"nowhere"');
+    expect(existsSync(dead)).toBe(false);
+
+    // A colour written by hand draws, so it is written — and said, as a warning, in both forms.
+    const out = outPath("reladraw.reviewer.json");
+    const colored = fenced('node a "A" fill: #ff00ff\nnode b "B" right of a\nedge a -> b');
+    const written = await runCli(explicit(colored, "--out", out));
+    expect(written.code).toBe(0);
+    expect(existsSync(out)).toBe(true);
+    expect(written.stderr).toMatch(/^warning: overview body 4:1 reladraw diagram: fill: #ff00ff/mu);
+
+    const json = await runCli(
+      explicit(colored, "--out", outPath("reladraw2.reviewer.json"), "--json"),
+    );
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      ok: true,
+      warnings: [
+        {
+          kind: "diagramFinding",
+          site: { at: "overview" },
+          line: 4,
+          language: "reladraw",
+          finding: { kind: "color", key: "fill", value: "#ff00ff" },
+        },
+      ],
+    });
+  });
+
   it("carries a comment's postable into the artifact, and gates its links too", async () => {
     const comment = {
       file: "alpha.ts",
@@ -356,6 +541,126 @@ describe("rvw emit", () => {
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("cannot read draft");
     expect(result.stderr).not.toContain("at Object.");
+  });
+});
+
+describe("rvw emit --dry-run", () => {
+  it("gates and reports as emit does, writes nothing to the managed dir, and opens nothing", async () => {
+    // Agents iterate on a draft; every iteration used to be a new file in ~/.rvw/reviews and
+    // a new row in Recent Reviews. RVW_HOME points the store at a throwaway dir, and no
+    // `--no-open` is passed: a dry run must not need it.
+    const store = realpathSync(mkdtempSync(join(tmpdir(), "reviewer-rvw-dry-")));
+    try {
+      const args = explicit(VALID_DRAFT, "--dry-run").filter((arg) => arg !== "--no-open");
+      const result = await runCli(args, { env: { ...FIXTURE_ENV, RVW_HOME: store } });
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain("dry run: nothing written — every anchor places");
+      expect(result.stdout).toContain("overview prose: 0 words");
+      expect(result.stdout).not.toContain("opening");
+      expect(existsSync(join(store, "reviews"))).toBe(false);
+
+      const json = await runCli([...args, "--json"], { env: { ...FIXTURE_ENV, RVW_HOME: store } });
+      expect(JSON.parse(json.stdout)).toMatchObject({
+        ok: true,
+        dryRun: true,
+        out: null,
+        opened: false,
+        coverage: expect.anything(),
+      });
+      expect(existsSync(join(store, "reviews"))).toBe(false);
+    } finally {
+      rmSync(store, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves a given --out unwritten, and exits 1 with the problems on a refused draft", async () => {
+    const out = outPath("dry.reviewer.json");
+    const clean = await runCli(explicit(VALID_DRAFT, "--out", out, "--dry-run"));
+    expect(clean.code).toBe(0);
+    expect(existsSync(out)).toBe(false);
+
+    const refused = await runCli(explicit(MIS_ANCHORED_DRAFT, "--out", out, "--dry-run", "--json"));
+    expect(refused.code).toBe(1);
+    expect(JSON.parse(refused.stdout)).toMatchObject({
+      ok: false,
+      dryRun: true,
+      problems: [expect.objectContaining({ kind: "commentAnchorOutdated" })],
+    });
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("keeps emit's cannot-run refusals: a bad --out is still exit 2", async () => {
+    const result = await runCli(explicit(VALID_DRAFT, "--out", outPath("dry.json"), "--dry-run"));
+    expect(result.code).toBe(2);
+  });
+});
+
+describe("rvw emit — the overview word count", () => {
+  it("prints the overview's running prose on every gated run, refused ones included", async () => {
+    const body =
+      "# Heading words here\n\nOne two three.\n\n| not | counted |\n|---|---|\n| x | y |";
+    const tour: Draft = { ...VALID_DRAFT, overview: { title: "T", body } };
+    const written = await runCli(explicit(tour, "--out", outPath("words.reviewer.json")));
+    expect(written.code).toBe(0);
+    expect(written.stdout).toContain("overview prose: 3 words\n");
+    const asJson = await runCli(explicit(tour, "--dry-run", "--json"));
+    expect(JSON.parse(asJson.stdout)).toMatchObject({ overviewWords: 3 });
+
+    const refused = await runCli(
+      explicit({ ...MIS_ANCHORED_DRAFT, overview: { title: "T", body } }, "--dry-run"),
+    );
+    expect(refused.code).toBe(1);
+    expect(refused.stdout).toContain("overview prose: 3 words\n");
+  });
+
+  it("says in the warning what it counted, and that the budget is a default", async () => {
+    const long: Draft = {
+      ...VALID_DRAFT,
+      overview: { title: "Long", body: Array.from({ length: 450 }, () => "word").join(" ") },
+    };
+    const result = await runCli(explicit(long, "--dry-run"));
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain("paragraphs, list items and callout text");
+    expect(result.stderr).toContain("a prompt that asks for a longer overview may exceed it");
+  });
+});
+
+describe("rvw emit — whole-file ranges", () => {
+  it("expands { file } into the file's hunks and writes the expanded form", async () => {
+    const out = outPath("whole.reviewer.json");
+    const draft: Draft = {
+      layers: [
+        { label: "Alpha", ranges: [{ file: "alpha.ts", note: "all of it" }] },
+        { label: "Beta", ranges: [{ file: "beta.ts" }] },
+      ],
+    };
+    const result = await runCli(explicit(draft, "--out", out, "--json"));
+    expect(result.code).toBe(0);
+    // Every changed line is in a layer: the expansion covers the whole file on both sides.
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      coverage: expect.objectContaining({ complete: true, files: [] }),
+    });
+    const written = readArtifact(out);
+    expect(written.layers[0]?.ranges).toEqual([
+      { file: "alpha.ts", note: "all of it", side: "deletions", startLine: 1, endLine: 3 },
+      { file: "alpha.ts", side: "additions", startLine: 1, endLine: 4 },
+    ]);
+    expect(written.layers[1]?.ranges).toEqual([
+      { file: "beta.ts", side: "additions", startLine: 1, endLine: 2 },
+    ]);
+  });
+
+  it("refuses a file not in the diff, naming the layer", async () => {
+    const result = await runCli(
+      explicit(
+        { layers: [{ label: "A", children: [{ label: "B", ranges: [{ file: "gamma.ts" }] }] }] },
+        "--dry-run",
+      ),
+    );
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(
+      "layer 1.1, range 1 names the whole of gamma.ts, which is not in the diff",
+    );
   });
 });
 
@@ -863,7 +1168,7 @@ describe("rvw emit --pr", () => {
     const result = await runCli([...withoutPr, "--out", outPath("unlinked.reviewer.json")]);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(
-      "1 of 3 comments has postable text, but no --pr names the pull request — pass --pr so the app can link and post it\n",
+      "1 of 3 comments has postable text, which is for copying or for posting to a pull request — if this review is of a pull request, pass --pr so the app can link and post it; otherwise it is fine to keep\n",
     );
 
     const asJson = await runCli([

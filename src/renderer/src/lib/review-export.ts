@@ -449,7 +449,17 @@ function commentBullet(comment: MarkdownComment): string {
  * lead paragraphs, which need no conversion — the markdown-lite grammar (paragraphs,
  * code spans, `[label](path)` links) is already Markdown. Machine tokens (paths, refs)
  * render as code spans; the output ends in exactly one newline, deterministic so it is
- * snapshot-testable. */
+ * snapshot-testable.
+ *
+ * The body's component tags (`<Callout tone='risk'>…</Callout>`, `shared/document.ts`) go
+ * out **as written**. Unwrapping each to plain markdown was the alternative and was not
+ * taken: the only general way to do it is to re-stringify the parsed tree, which rewrites
+ * every line of the author's prose into the serializer's spelling (list markers, emphasis,
+ * escapes) to change a handful; and a per-tag source rewrite is a second rendering of each
+ * tag to keep in step with the app's, for a file whose readers — a markdown viewer that
+ * drops an unknown tag and keeps its text, or an agent that reads `rvw components` — lose
+ * little by seeing the tag. The layer descriptions, the other tier that takes tags, are not
+ * exported at all (only the one-line summary is). */
 export function reviewToMarkdown(review: MarkdownReview): string {
   const other: MarkdownComment[] = [];
   const byLayer: MarkdownComment[][] = review.layers.map(() => []);

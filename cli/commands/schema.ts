@@ -25,6 +25,10 @@ const ENFORCEMENT_NOTE = [
   "note: this is the finished artifact. A draft for `rvw emit` carries only overview,",
   "      comments and layers — emit fills in repo, base and head and refuses any other key.",
   "      The authoring guide: `rvw skills present-review` prints its path.",
+  "",
+  'note: a draft\'s layer range may also be just { "file": path } (a note allowed) — every',
+  "      changed line of that file, both sides. This schema does not list that form because",
+  "      the artifact never holds it: `rvw emit` expands it into one range per hunk per changed side.",
 ];
 
 export const schemaCommand = buildCommand<SchemaFlags, [], LocalContext>({
@@ -37,7 +41,8 @@ export const schemaCommand = buildCommand<SchemaFlags, [], LocalContext>({
       "pretty-prints it and appends the rules JSON Schema cannot express. Exit 0.",
       "This is the shape of the finished artifact. A draft for `rvw emit` carries only",
       "overview, comments and layers; what to write in them is the authoring guide's —",
-      "`rvw skills present-review` prints its path.",
+      "`rvw skills present-review` prints its path. One draft-only form is not in it: a layer",
+      'range may be just { "file": path }, which emit expands into that file\'s hunks.',
     ].join("\n"),
     customUsage: ["", "--json", "--json > reviewer.schema.json"],
   },

@@ -28,7 +28,10 @@ const SCHEMA_DESCRIPTION = [
   "of the review's diff. `rvw emit` / `rvw check` check both, so a document that satisfies",
   "this schema is well-formed, not necessarily valid. A draft for `rvw emit` carries only",
   "`overview`, `comments` and `layers`: emit supplies `repo`, `base`, `head` and the rest,",
-  "though this schema of the finished artifact lists them as required.",
+  "though this schema of the finished artifact lists them as required. A draft's layer range",
+  'may also be the whole-file form `{ "file": path }` (with an optional `note`), which this',
+  "schema does not list because no artifact holds it: `rvw emit` expands it into one range per",
+  "hunk per side of that file before writing.",
 ].join(" ");
 
 /** `ReviewArtifact` as a JSON Schema document an agent authors against. Draft 2020-12 is

@@ -1,8 +1,17 @@
+import { ANALYSIS_CACHE_KEY, parsePatch } from "../shared/diff/patch";
 import { countLabel } from "../shared/plural";
 import { hasPostable } from "../shared/postable-comment";
 import type { PullRequest } from "../shared/pull-request";
 import type { ReviewArtifact } from "../shared/review";
-import { parseReviewArtifact, validatePlacement, type ValidationProblem } from "./review-validator";
+import {
+  parseReviewArtifact,
+  reviewWarnings,
+  validatePlacement,
+  type ValidationDeps,
+  type ValidationProblem,
+  type ValidationWarning,
+} from "./review-validator";
+import { expandWholeFileRanges } from "./whole-file-ranges";
 
 // The assembly half of the authoring skill: turn the agent's authored comments/layers into the
 // minimal wire shape and gate every anchor's placement against the captured patch
@@ -14,6 +23,10 @@ import { parseReviewArtifact, validatePlacement, type ValidationProblem } from "
 // The gate lives here (not in the shell) so "a failing artifact is never written" is a property
 // of the returned value, not of prose the agent might skip: only a clean pass yields bytes, so
 // the shell has nothing to write on failure.
+//
+// The draft may say things the artifact cannot, as authoring sugar compiled away here before
+// the gate: a whole-file layer range (`tools/whole-file-ranges.ts`). The schema the file is
+// written in, and every reader of it, never see the sugar.
 
 /** The pieces the shell captures for one artifact. `repo` is the work-tree toplevel, kept
  * loose (a plain string, not the branded `RepoPath`): the gate re-parses it through
@@ -51,20 +64,28 @@ export type EmitInput = {
    * be narrowed to a subrange of its commits, because both read git. */
   embedPatch?: boolean;
   comments: unknown;
+  /** The draft's layers, which may carry whole-file ranges (`{ "file": path }`) — expanded
+   * here against `patch` before anything is gated, and written expanded
+   * (`tools/whole-file-ranges.ts`). */
   layers: unknown;
   /** The authored tour doc, or `undefined` when the draft carries none — untrusted like
    * the rest, and dropped from the assembled JSON when absent (the artifact key is
    * optional, so an absent overview is an absent key, never `null`). */
   overview?: unknown;
+  /** The checks the shell hands the gate (`ValidationDeps`: the diagram drawers this pure module
+   * must not import). Absent, those checks are simply not run — nothing else changes. */
+  deps?: ValidationDeps;
 };
 
 /** Bytes ready to write, or the reasons the artifact is not fit to hand over — never
  * both. Mirrors the validation report so the shell can print problems with `describeProblem`.
  * A clean pass also hands back the artifact those bytes parse to, so what the shell reports
  * about the review (`postableGap`) is read off the validated value rather than off the
- * untrusted draft it came from. */
+ * untrusted draft it came from — and the warnings about it (`reviewWarnings`), which ride only
+ * the clean arm: a warning is advice about an artifact that is otherwise ready, and printed
+ * beside a refusal it would dilute the list of things the author must fix. */
 export type EmitResult =
-  | { ok: true; bytes: string; artifact: ReviewArtifact }
+  | { ok: true; bytes: string; artifact: ReviewArtifact; warnings: ValidationWarning[] }
   | { ok: false; problems: ValidationProblem[] };
 
 /** Assemble the artifact and gate every anchor against the captured diff. Returns the exact
@@ -72,6 +93,15 @@ export type EmitResult =
  * "self-validate before handoff" step, reusing the domain the app anchors with rather than a
  * second checker that could pass what the app fails. */
 export function emitReviewArtifact(input: EmitInput): EmitResult {
+  // Whole-file ranges are draft sugar, compiled into the line ranges the artifact has always
+  // held before the gate sees the draft — so the gate, the bytes and every reader of the file
+  // know only the one shape. What could not be expanded is reported beside the gate's own
+  // problems, which `restore` puts back in the author's range positions.
+  const expansion = expandWholeFileRanges(
+    input.layers,
+    parsePatch(input.patch, ANALYSIS_CACHE_KEY),
+  );
+
   // The minimal wire shape, **refs-only** unless the caller asked for the diff to ride along:
   // with no `patch` the app re-derives `base...head` from git on open. The draft's
   // `comments`/`layers` pass through untouched —
@@ -97,7 +127,7 @@ export function emitReviewArtifact(input: EmitInput): EmitResult {
     // key at all — the optional-absent shape, not an explicit null the schema rejects.
     overview: input.overview,
     comments: input.comments,
-    layers: input.layers,
+    layers: expansion.layers,
   };
   const bytes = JSON.stringify(candidate, null, 2);
 
@@ -106,11 +136,20 @@ export function emitReviewArtifact(input: EmitInput): EmitResult {
   // authority whether or not a copy of it also went into the file.
   const parsed = parseReviewArtifact(bytes);
   if (!parsed.ok) {
-    return { ok: false, problems: parsed.problems };
+    return { ok: false, problems: [...expansion.problems, ...expansion.restore(parsed.problems)] };
   }
-  const problems = validatePlacement(parsed.artifact, input.patch);
+  const deps = input.deps ?? {};
+  const problems = [
+    ...expansion.problems,
+    ...expansion.restore(validatePlacement(parsed.artifact, input.patch, deps)),
+  ];
   return problems.length === 0
-    ? { ok: true, bytes, artifact: parsed.artifact }
+    ? {
+        ok: true,
+        bytes,
+        artifact: parsed.artifact,
+        warnings: reviewWarnings(parsed.artifact, deps),
+      }
     : { ok: false, problems };
 }
 
@@ -132,16 +171,20 @@ export function postableGapLine(gap: { missing: number; total: number }): string
   return `${gap.missing} of ${countLabel(gap.total, "comment")} ${gap.missing === 1 ? "has" : "have"} no postable text`;
 }
 
-/** The opposite gap, said by `rvw emit` *without* `--pr`: comments written for an author, on a
- * review that names no pull request to post them to. The app still shows and copies the text,
- * but its links to the code host and its Post need the pull request, and the commonest way to
- * get here is an agent that wrote `postable` for a PR and forgot the flag. A hint, not a
- * refusal: a reader can want author-ready text on a branch that has no PR yet. Null when no
- * comment carries any, so the caller prints nothing. */
+/** The opposite gap, said by `rvw emit` *without* `--pr`: comments that carry text written for
+ * the change's author, on a review that names no pull request. The app still shows and copies
+ * that text, but its links to the code host and its Post need the pull request, and one way to
+ * get here is an agent that wrote `postable` for a PR and forgot the flag — so the line names
+ * `--pr` as the fix *for that case*. It used to name it as the only fix ("pass --pr so the app
+ * can link and post it"), which agents writing a review of their own branch read as an error to
+ * clear and answered by deleting text the reader wanted to copy. So it now says what the text is
+ * for, the one case `--pr` serves, and that otherwise there is nothing to do. Never a refusal,
+ * and never advice to remove it. Null when no comment carries any, so the caller prints
+ * nothing. */
 export function unlinkedPostableLine(gap: { missing: number; total: number }): string | null {
   const written = gap.total - gap.missing;
   if (written === 0) {
     return null;
   }
-  return `${written} of ${countLabel(gap.total, "comment")} ${written === 1 ? "has" : "have"} postable text, but no --pr names the pull request — pass --pr so the app can link and post it`;
+  return `${written} of ${countLabel(gap.total, "comment")} ${written === 1 ? "has" : "have"} postable text, which is for copying or for posting to a pull request — if this review is of a pull request, pass --pr so the app can link and post it; otherwise it is fine to keep`;
 }

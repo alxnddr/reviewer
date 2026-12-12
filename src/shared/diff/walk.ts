@@ -65,8 +65,12 @@ export function walkFileLines(file: FileDiffMetadata, visit: WalkVisitor): void 
   }
 }
 
-/** One hunk's lines. False once the visitor has asked to stop, which ends the whole walk. */
-function walkHunkLines(hunk: Hunk, visit: WalkVisitor): boolean {
+/** One hunk's lines — `walkFileLines`' step, exported for the one consumer that needs a hunk's
+ * lines *as a hunk* (`rvw diff --json --lines`, which prints them grouped under the hunk they
+ * belong to) rather than re-deriving hunk boundaries from a file-wide walk. Same order, same
+ * coordinates: it is the walk, not a second one. False once the visitor has asked to stop,
+ * which `walkFileLines` reads as the end of the whole walk. */
+export function walkHunkLines(hunk: Hunk, visit: WalkVisitor): boolean {
   let additionLine = hunk.additionStart;
   let deletionLine = hunk.deletionStart;
   /** One block's run of lines on one side: `count` lines numbered from `from`, whose text sits

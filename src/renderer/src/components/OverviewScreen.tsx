@@ -23,6 +23,10 @@ import { OverviewLayerSection, layerSectionDomId } from "@/components/OverviewLa
 import { Markdown } from "@/components/Markdown";
 import { VerdictChip } from "@/components/VerdictChip";
 import { cn } from "@/lib/utils";
+import { figureFiles } from "@/lib/document-figures";
+import { headSource } from "@/lib/head-files";
+import type { ChapterLinks } from "@/lib/chapter-link";
+import type { FindingLinks } from "@/lib/finding-link";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
 // The tour doc: where a review starts, and the one place the whole review can be *read*
@@ -42,7 +46,7 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 const EMPTY_COMMENTS: Comment[] = [];
 const EMPTY_LAYERS: ReviewLayer[] = [];
 
-/** The one `·`-separated fact row under the title — the shape of the change at a glance.
+/** The one fact row under the title — the shape of the change at a glance.
  * Every number is measured against the diff on screen; the ones that need a loaded diff are
  * simply absent until there is one, rather than showing a stale or zero count.
  *
@@ -50,17 +54,17 @@ const EMPTY_LAYERS: ReviewLayer[] = [];
  * made it crowded was never the width — it was having to step over five `·` to find the one
  * number you came for. Two of the six were said twice on the same screen (the layer count
  * *is* the numbered sections below it; the comment count is permanently in the rail), and
- * two more were the same eleven files counted twice, once alone and once as a denominator. */
+ * two more were the same eleven files counted twice, once alone and once as a denominator.
+ *
+ * The items are parted by space alone, not by a `·` between them: the reader called the
+ * interpunct a mark of weak UI — a separator that exists because the layout did not do the
+ * separating — and with two short items a gap says it. Don't put one back here or in the
+ * drift line below, the overview's other `·`. */
 function StatRow({ children }: { children: ReactElement[] }): ReactElement {
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted tabular-nums">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-muted tabular-nums">
       {children.map((child, index) => (
-        <span key={index} className="flex items-center gap-2">
-          {index > 0 && (
-            <span aria-hidden="true" className="text-text-faint">
-              ·
-            </span>
-          )}
+        <span key={index} className="flex items-center">
           {child}
         </span>
       ))}
@@ -182,12 +186,19 @@ export function OverviewScreen(): ReactElement | null {
   const reviewedHead = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
   );
+  // Where the prose reads code outside the diff (`lib/head-files.ts`): the session's own
+  // checkout, at the commit the review was written against.
+  const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
+  const reviewHeadRef = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.head ?? null,
+  );
   const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const setLayerRead = useReviewStore((state) => state.setLayerRead);
   const openLayerFile = useReviewStore((state) => state.openLayerFile);
   const openLayerComment = useReviewStore((state) => state.openLayerComment);
   const focusReference = useReviewStore((state) => state.focusReference);
+  const focusComment = useReviewStore((state) => state.focusComment);
 
   const doc = useDocPosition();
 
@@ -197,6 +208,30 @@ export function OverviewScreen(): ReactElement | null {
     [layers, files, comments, frozen, readFiles],
   );
   const filePaths = useMemo(() => (files ?? []).map((file) => file.path), [files]);
+  // The diff the prose's code figures are cut from (`<Diff>`), in the three states a figure
+  // reads it in — held so the figures are not re-cut on every render of the doc.
+  // Narrowed to some of the review's commits, the loaded diff is not the one the gate checked
+  // "outside the diff" against (`outsideDiffPaths`).
+  const narrowed = useReviewStore(
+    (state) => (selectActiveSlice(state)?.reviewSubrange ?? null) !== null,
+  );
+  const figures = useMemo(() => figureFiles(diff, narrowed), [diff, narrowed]);
+  const head = useMemo(
+    () => headSource({ frozen, repoPath, reviewedHead, head: reviewHeadRef }),
+    [frozen, repoPath, reviewedHead, reviewHeadRef],
+  );
+  // What a `<Chapter>` in the prose opens: a layer, by the store's own navigation — the one a
+  // section heading's click takes, so it leaves the document and starts a trip back the same way.
+  const chapters = useMemo(
+    (): ChapterLinks => ({ layers, onOpen: setActiveLayer }),
+    [layers, setActiveLayer],
+  );
+  // What a `<Finding>` in the prose opens: a comment, by the rail row's own verb — it leaves the
+  // document through `leaveDoc` and starts a trip back, as a reference chip does.
+  const findings = useMemo(
+    (): FindingLinks => ({ comments, onOpen: focusComment }),
+    [comments, focusComment],
+  );
 
   if (overview === null) {
     return null;
@@ -251,7 +286,9 @@ export function OverviewScreen(): ReactElement | null {
         onScroll={doc.onScroll}
         data-overview-doc
         tabIndex={-1}
-        className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        // A size container so the body's diagrams can measure the pane they break out into
+        // (`[data-diagram-room]` in index.css, `inlineBox` in lib/diagram-view.ts).
+        className="@container min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {/* Centred, unlike every other surface in the app: this one is a document, and a
             reading column pinned to the left edge of a wide pane leaves the page looking
@@ -281,14 +318,13 @@ export function OverviewScreen(): ReactElement | null {
               It appears only when the two shas actually differ, so a review read the hour it
               was written says nothing at all. */}
           {drift !== null && (
+            // A sentence, punctuated as one, rather than three fragments strung on `·`.
             <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-text-muted">
               Written at
               <code className="font-mono text-xs text-foreground">
                 {shortSha(drift.reviewedHead)}
               </code>
-              <span aria-hidden="true" className="text-text-faint">
-                ·
-              </span>
+              <span className="-ml-1.5">;</span>
               the branch is now at
               <code className="font-mono text-xs text-foreground">
                 {shortSha(drift.currentHead)}
@@ -298,21 +334,28 @@ export function OverviewScreen(): ReactElement | null {
                   log cannot make. */}
               {drift.since !== null && (
                 <>
-                  <span aria-hidden="true" className="text-text-faint">
-                    ·
-                  </span>
-                  {`${countLabel(drift.since, "commit")} since`}
+                  <span className="-ml-1.5">,</span>
+                  {`${countLabel(drift.since, "commit")} later`}
                 </>
               )}
             </p>
           )}
 
-          <Markdown
-            text={overview.body}
-            links={{ paths: filePaths, onSelect: focusReference }}
-            diagrams
-            className="mt-5 space-y-3 text-base leading-relaxed text-foreground"
-          />
+          {/* The body's diagrams may use the pane's width, not the column's: a wide one is
+              unreadable squeezed to the prose measure. Only here — a layer section's
+              description sits inside a section's own furniture and keeps to its column. */}
+          <div data-diagram-room className="mt-5">
+            <Markdown
+              text={overview.body}
+              links={{ paths: filePaths, onSelect: focusReference }}
+              tier="document"
+              figures={figures}
+              head={head}
+              chapters={chapters}
+              findings={findings}
+              className="space-y-3 text-base leading-relaxed text-foreground"
+            />
+          </div>
 
           {/* No chapter index here. One stood between the prose and the sections — a line
               per chapter with its summary, read ring, file count and line counts — and the
@@ -339,6 +382,10 @@ export function OverviewScreen(): ReactElement | null {
                   key={chapter.layer.id}
                   chapter={chapter}
                   filePaths={filePaths}
+                  figures={figures}
+                  head={head}
+                  chapters={chapters}
+                  findings={findings}
                   onOpen={() => openLayer(chapter.layer.id)}
                   onOpenFile={(path) => openLayerFile(chapter.layer.id, path)}
                   onSelectReference={focusReference}

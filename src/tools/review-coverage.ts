@@ -12,7 +12,8 @@ import {
   type FileChangeStatus,
   type PatchFile,
 } from "../shared/diff/patch";
-import { hunkSpan, walkFileLines } from "../shared/diff/walk";
+import { hunkSpan, walkFileLines, walkHunkLines } from "../shared/diff/walk";
+import { assertNever } from "../shared/assert";
 
 // Do the ordered layers cover the whole diff? The universe is every *changed* line of the
 // range's diff — additions in new-file coordinates, deletions in old-file coordinates, context
@@ -222,21 +223,113 @@ export type FileUniverse =
  * are exactly the universe coverage scores — one derivation, never a parallel parse (the
  * drift `changedLineUniverse` and `coverageOfPatch` sharing these helpers rules out). */
 export function changedLineUniverse(patch: string): FileUniverse[] {
-  return parsePatch(patch, ANALYSIS_CACHE_KEY).map((file) => {
-    const changed = changedLines(file);
-    const reason = nonCoverableReason(file, changed);
-    const hunks = hunkExtents(file);
-    if (reason !== null) {
-      return { file: file.path, status: file.status, coverable: false, reason, hunks };
+  return parsePatch(patch, ANALYSIS_CACHE_KEY).map((file) => fileUniverse(file));
+}
+
+function fileUniverse(file: PatchFile): FileUniverse {
+  const changed = changedLines(file);
+  const reason = nonCoverableReason(file, changed);
+  const hunks = hunkExtents(file);
+  if (reason !== null) {
+    return { file: file.path, status: file.status, coverable: false, reason, hunks };
+  }
+  const spans: ChangedSpan[] = [];
+  for (const side of SIDES) {
+    for (const span of contiguousSpans([...changed[side]])) {
+      spans.push({ side, ...span });
     }
-    const spans: ChangedSpan[] = [];
-    for (const side of SIDES) {
-      for (const span of contiguousSpans([...changed[side]])) {
-        spans.push({ side, ...span });
+  }
+  return { file: file.path, status: file.status, coverable: true, spans, hunks };
+}
+
+/** One line of a hunk as `rvw diff --json --lines` prints it: what it is, its number on each
+ * side it exists on (a context line has both, a change line one — the other is null), and its
+ * text without the line terminator. The numbers are the ones an anchor is written in, so an
+ * author reads `new: 88` and writes `startLine: 88` — what agents were otherwise getting by
+ * running `git show <head>:<file> | nl` beside the diff, against a file that is not the patch. */
+export type HunkLine = {
+  kind: "context" | "addition" | "deletion";
+  old: number | null;
+  new: number | null;
+  text: string;
+};
+
+/** One hunk with its lines: its extent per side (null on a side it has no lines on — the
+ * additions of a pure deletion), and every line in unified reading order. */
+export type HunkLines = {
+  deletions: LineSpan | null;
+  additions: LineSpan | null;
+  lines: HunkLine[];
+};
+
+/** A file's entry with its hunks' lines too — `--lines` is additive, so a consumer of the
+ * default shape reads this one unchanged. A file with no hunks (a binary, a pure rename) has
+ * an empty `hunkLines`. */
+export type FileUniverseWithLines = FileUniverse & { hunkLines: HunkLines[] };
+
+/** `changedLineUniverse` plus each hunk's lines (`rvw diff --json --lines`). A separate entry
+ * rather than an option on the first, so the default output's type cannot grow a field by
+ * accident: the extra lines are opt-in because a large diff's text is most of its bytes. */
+export function changedLineUniverseWithLines(patch: string): FileUniverseWithLines[] {
+  return parsePatch(patch, ANALYSIS_CACHE_KEY).map((file) => ({
+    ...fileUniverse(file),
+    hunkLines: hunkLines(file),
+  }));
+}
+
+/** Each hunk's lines, read through the shared walk (`walkHunkLines`). The walk emits a context
+ * line twice — its old-side copy first, then, once the context block's old side is done, its
+ * new-side copy — so the old numbers are queued and paired, in order, with the new-side copies
+ * that follow: one row per context line, carrying both numbers, which is how a unified diff
+ * prints it. The text is the new side's copy, which is the same bytes. */
+function hunkLines(file: PatchFile): HunkLines[] {
+  const { additionLines, deletionLines } = file.fileDiff;
+  return file.fileDiff.hunks.map((hunk) => {
+    const lines: HunkLine[] = [];
+    const pendingOld: number[] = [];
+    walkHunkLines(hunk, (line) => {
+      if (line.kind === "context") {
+        if (line.side === "deletions") {
+          pendingOld.push(line.lineNumber);
+        } else {
+          const text = lineText(additionLines[line.index]);
+          lines.push({
+            kind: "context",
+            old: pendingOld.shift() ?? null,
+            new: line.lineNumber,
+            text,
+          });
+        }
+      } else if (line.kind === "deletion") {
+        const text = lineText(deletionLines[line.index]);
+        lines.push({ kind: "deletion", old: line.lineNumber, new: null, text });
+      } else if (line.kind === "addition") {
+        const text = lineText(additionLines[line.index]);
+        lines.push({ kind: "addition", old: null, new: line.lineNumber, text });
+      } else {
+        assertNever(line.kind);
       }
-    }
-    return { file: file.path, status: file.status, coverable: true, spans, hunks };
+    });
+    return {
+      deletions: sideExtent(hunk, "deletions"),
+      additions: sideExtent(hunk, "additions"),
+      lines,
+    };
   });
+}
+
+function sideExtent(
+  hunk: PatchFile["fileDiff"]["hunks"][number],
+  side: ReviewSide,
+): LineSpan | null {
+  const span = hunkSpan(hunk, side);
+  return span.end >= span.start ? { startLine: span.start, endLine: span.end } : null;
+}
+
+/** A line's text as the parse holds it, minus its terminator. Out-of-range reads on a malformed
+ * patch degrade to an empty line, as the walk's contract asks of its consumers. */
+function lineText(line: string | undefined): string {
+  return (line ?? "").replace(/\r?\n$/u, "");
 }
 
 /** Every hunk's extent per side, deletions then additions like `spans`, in file order. Read

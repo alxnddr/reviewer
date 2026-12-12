@@ -12,23 +12,44 @@ import {
   MARKDOWN_PLUGINS,
   readLinkTarget,
   remarkFileReferences,
+  type ProseTier,
   type ReferenceSpan,
 } from "../../../shared/markdown";
+import { DOCUMENT_PLUGINS, parseDocument } from "../../../shared/document";
+import { diagramLanguage, fenceSource, type DiagramLanguage } from "../../../shared/diagrams";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { InlineCode } from "@/components/InlineCode";
 import { MermaidDiagram } from "@/components/MermaidDiagram";
-import { mermaidSource } from "@/lib/mermaid";
+import { DocumentTagElement } from "@/components/document/tags";
+import { CodeFence } from "@/components/document/CodeFence";
+import { ReladrawDiagram } from "@/components/document/ReladrawDiagram";
+import {
+  DocumentFiguresContext,
+  InLink,
+  type DocumentFigures,
+} from "@/components/document/context";
+import { OutsideReference } from "@/components/document/OutsideReference";
+import { remarkTagMarks, TAG_MARK } from "@/lib/document-tags";
+import {
+  fenceLanguage,
+  lineMarker,
+  outsideDiffPaths,
+  type FigureFiles,
+} from "@/lib/document-figures";
+import type { HeadSource } from "@/lib/head-files";
+import type { ChapterLinks } from "@/lib/chapter-link";
+import type { FindingLinks } from "@/lib/finding-link";
+import { readFence } from "@/lib/mermaid";
 import { cn } from "@/lib/utils";
 
-// The app's one prose tier, rendered: the markdown a layer `description`, the overview
-// `body`, and a comment body all share. remark parses it (CommonMark + GFM, see
-// `shared/markdown.ts`); everything below is *presentation* — the app's face for each
-// element, and nothing about the grammar. One component so the chapter band, the tour
-// doc, and the comment card can never render the same prose three different ways, and so
-// a surface added later inherits the whole language instead of re-deciding which slice of
-// it to support.
+// The app's prose, rendered: the markdown a layer `description`, the overview `body`, and a
+// comment body all share. remark parses it (CommonMark + GFM, see `shared/markdown.ts`);
+// everything below is *presentation* — the app's face for each element, and nothing about the
+// grammar. One component so the chapter band, the tour doc, and the comment card can never
+// render the same prose three different ways, and so a surface added later inherits the whole
+// language instead of re-deciding which slice of it to support.
 //
 // `links` is what a surface can *navigate*, and it is optional because navigation is the
 // one thing that differs: the artifact's own prose resolves file references against the
@@ -38,12 +59,43 @@ import { cn } from "@/lib/utils";
 // the same prose with every reference inert. Web links work on every surface: the main
 // process hands an outbound navigation to the OS browser, and drops anything not https.
 //
-// `diagrams` is the other thing a surface chooses, and it is opt-in: the overview and a
-// layer description draw a ```mermaid fence as a diagram (`MermaidDiagram`), a comment does
-// not. A comment is read beside the code, and a card that unfolds into a figure has stopped
-// being a comment — so there a mermaid fence stays what every fence is, its source. Off by
-// default rather than on, so a surface added later gets the quiet answer until someone
-// decides otherwise, and `MermaidDiagram.test.ts` holds the two comment surfaces to it.
+// `tier` is the other thing a surface chooses — which of the two prose tiers
+// `shared/markdown.ts` describes it is — and it is opt-in: the overview and a layer
+// description are `tier="document"`, a comment is the default. The document tier draws a
+// ```mermaid or ```reladraw fence as a diagram (`MermaidDiagram`, `document/ReladrawDiagram`) and
+// a component tag with its component (`components/document/tags.tsx`); the comment tier does
+// neither. A comment is read beside
+// the code, and a card that unfolds into a figure has stopped being a comment — so there a
+// mermaid fence stays what every fence is, its source. Comment by default rather than
+// document, so a surface added later gets the quiet answer until someone decides otherwise,
+// and `MermaidDiagram.test.ts` holds the comment surfaces to it.
+//
+// A document-tier field is parsed with `DOCUMENT_PLUGINS` — the gate's own list — and may fail
+// to parse where the comment tier cannot (an unclosed tag, a stray `<`). The gate refuses such
+// a field, but this component reads artifacts nobody gated, so it never throws on one: a field
+// that does not parse is drawn exactly as it was before tags existed, as comment-tier
+// markdown (its mermaid fences still drawn), with any tag in it shown as the text it is.
+//
+// The document tier also draws *code* the way the diff does: a fence that names a language is
+// highlighted by `@pierre/diffs` in the diff pane's worker pool (`components/document/
+// CodeFence.tsx`), and a `<Diff>` tag cuts its lines out of the loaded diff
+// (`components/document/DiffSlice.tsx`). The diff they cut from is `figures` — the one thing a
+// figure needs that its own attributes cannot say — handed down through a context because
+// react-markdown hands a tag's renderer nothing but the element (`components/document/
+// context.ts`).
+//
+// Code *outside* the diff is read at the review's head (`head`, `lib/head-files.ts`): a `<Code>`
+// tag draws its lines as an excerpt, and a reference to a file the diff does not carry — which
+// the gate now checks against the head rather than refusing — opens those lines in a popover
+// over the prose (`components/document/OutsideReference.tsx`) instead of navigating the diff pane
+// to a file that is not in it. Only the document tier does either; a comment's references stay
+// inert, as they always were.
+//
+// A `<Chapter>` names another chapter of the review and opens it (`components/document/
+// ChapterLink.tsx`) through `chapters` — the session's layers and the store's layer navigation,
+// handed in by a surface that navigates, like `links`. Absent, it reads as its words. A
+// `<Finding>` opens one of the review's comments the same way, through `findings` — the
+// session's comments and the rail row's own `focusComment` (`components/document/FindingCard.tsx`).
 
 /** Where a reference may land, on a surface that can navigate; undefined on one that
  * cannot, which is the whole difference between the artifact's prose and a comment body —
@@ -74,17 +126,6 @@ type FileChipProps = {
   span: ReferenceSpan | null;
   onSelect: () => void;
 };
-
-/** The line marker a chip wears: `:12`, `:12-20` — the grammar's own spelling, so what the
- * reader sees is what the author typed and what an editor or a shell would take. The side is
- * deliberately not printed: it steers where the chip lands, and `@deletions` in the middle of
- * a sentence spends four words' worth of room on a distinction the destination shows for
- * itself. */
-function lineMarker(span: ReferenceSpan): string {
-  return span.startLine === span.endLine
-    ? `:${span.startLine}`
-    : `:${span.startLine}-${span.endLine}`;
-}
 
 /** A resolved file reference: a chip that jumps the diff to the file. Set in the prose's
  * own face, not mono — it names a file, it does not quote code, and a mono run inside a
@@ -150,16 +191,56 @@ function InertRef({ label, path }: { label: ReactNode; path: string }): ReactEle
   );
 }
 
+/** The diagram a fence names, drawn — one arm per `DiagramLanguage` and no default, so a language
+ * added to `shared/diagrams.ts` (which the gate then checks) cannot reach the page undrawn. */
+function DiagramFence({
+  language,
+  source,
+  fence,
+}: {
+  language: DiagramLanguage;
+  source: string;
+  fence: ReactElement;
+}): ReactElement {
+  switch (language) {
+    case "mermaid":
+      return <MermaidDiagram source={source} fence={fence} />;
+    case "reladraw":
+      return <ReladrawDiagram source={source} fence={fence} />;
+  }
+}
+
 /** Markers in the faint ink: they structure the text, they are not the text. */
 const LIST_CLASS = "space-y-1 pl-5 marker:text-text-faint";
 
-/** How each element of the grammar is set. Built per surface because two things differ —
- * the anchor (where a reference can go) and whether a mermaid fence is drawn; everything
- * else is the app's fixed face for prose. */
-function proseComponents(links: ProseLinks | undefined, diagrams: boolean): Components {
+/** How each element of the grammar is set. Built per surface because three things differ —
+ * the anchor (where a reference can go), whether a mermaid fence is drawn, and whether
+ * component tags are; everything else is the app's fixed face for prose. */
+function proseComponents(
+  links: ProseLinks | undefined,
+  diagrams: boolean,
+  tags: boolean,
+): Components {
   const diffFiles = new Set(links?.paths ?? []);
 
   return {
+    // A component tag arrives as a `div` (block) or `span` (inline) carrying its mark
+    // (`lib/document-tags.ts`); nothing else in this grammar produces either element, and one
+    // that carries no mark is drawn as the plain element it is.
+    ...(tags
+      ? {
+          div: ({ node, children }) => (
+            <DocumentTagElement mark={node?.properties[TAG_MARK]} placement="block">
+              {children}
+            </DocumentTagElement>
+          ),
+          span: ({ node, children }) => (
+            <DocumentTagElement mark={node?.properties[TAG_MARK]} placement="inline">
+              {children}
+            </DocumentTagElement>
+          ),
+        }
+      : {}),
     p: ({ children }) => <p className="break-words">{children}</p>,
     // Two ranks, both under the section headings the prose already sits beneath: `#`/`##`
     // read at the body size in the medium weight (what a nested overview section takes),
@@ -201,19 +282,37 @@ function proseComponents(links: ProseLinks | undefined, diagrams: boolean): Comp
     // ground, mono a step under the reading size — the diff snippet's own surface. It
     // scrolls sideways rather than wrapping; wrapped code lies about its line breaks.
     //
-    // A mermaid fence is decided here and not in `code`, one element down, where the
-    // language class actually arrives: by then the block is already inside this `<pre>`,
-    // and a diagram is not preformatted text. So the hast node is read for its language
-    // (`mermaidSource`), and the fence built below is handed over whole — it is what the
-    // diagram shows while it loads and what it falls back to when the text does not parse.
+    // A diagram fence (mermaid, reladraw) is decided here and not in `code`, one element
+    // down, where the language class actually arrives: by then the block is already inside
+    // this `<pre>`, and a diagram is not preformatted text. So the hast node is read for its
+    // language (`readFence`, then `diagramLanguage` — the gate's own reading of an info
+    // string), and the fence built below is handed over whole — it is what the diagram shows
+    // while it loads and what it falls back to when the text does not draw.
+    //
+    // A fence naming a language the highlighter knows is the document tier's other figure
+    // (`CodeFence`), decided at the same element for the same reason. The comment tier keeps
+    // every fence plain: a comment is plain CommonMark by rule.
     pre: ({ children, node }) => {
       const fence = (
         <pre className="overflow-x-auto rounded-md border border-border bg-border/20 px-3 py-2 font-mono text-sm leading-6 whitespace-pre">
           <InFence value={true}>{children}</InFence>
         </pre>
       );
-      const source = diagrams ? mermaidSource(node) : null;
-      return source === null ? fence : <MermaidDiagram source={source} fence={fence} />;
+      if (!diagrams) {
+        return fence;
+      }
+      const code = readFence(node);
+      if (code === null) {
+        return fence;
+      }
+      const diagram = diagramLanguage(code.language);
+      if (diagram !== null) {
+        // `fenceSource`: the hast text carries a newline the gate's source does not, and the
+        // drawer must be handed the very string `rvw` checked.
+        return <DiagramFence language={diagram} source={fenceSource(code.text)} fence={fence} />;
+      }
+      const language = fenceLanguage(code.language);
+      return language === null ? fence : <CodeFence language={language} text={code.text} />;
     },
     code: ({ children }) => <CodeSpan>{children}</CodeSpan>,
     // The hairline the doc already draws at its section boundaries.
@@ -285,29 +384,49 @@ type ProseLinkProps = {
  * exists. It is also the one arm the artifact's own prose cannot reach — the gate refuses a
  * draft carrying one — so what it really serves is a comment body, which nothing gates. */
 function ProseLink({ href, links, files, children }: ProseLinkProps): ReactElement {
+  // Read before any return, as a hook must be: what a document surface knows about the whole
+  // diff and the head, for a reference to a file outside it. A comment surface has no provider
+  // and reads the context's empty default.
+  const { diffPaths, head } = useContext(DocumentFiguresContext);
+  const inLink = useContext(InLink);
+  // Inside another link's words — a `<Chapter>`'s, in an artifact nobody gated (the gate
+  // refuses it as `linkInLink`) — the words alone: a chip or an anchor here would be a
+  // control inside that link's button. Everything drawn below holds its own words under
+  // `InLink` for the same reason, the other way round.
+  if (inLink) {
+    return <span>{children}</span>;
+  }
+  const label = <InLink value={true}>{children}</InLink>;
   const target = readLinkTarget(href);
   if (target.kind === "external") {
     return (
       <a href={href} className="underline decoration-text-faint underline-offset-2">
-        {children}
+        {label}
       </a>
     );
   }
   const path = target.kind === "reference" ? target.path : href;
   const span = target.kind === "reference" ? target.span : null;
   if (links === undefined) {
-    return <InertRef label={children} path={href} />;
+    return <InertRef label={label} path={href} />;
   }
   if (!files.has(path)) {
-    return <DeadRef label={children} />;
+    // Outside the *whole* diff, on a surface with a head to read it at: the lines open in a
+    // reader where the reference is. A file another chapter shows is not outside the diff — it is
+    // outside what this soloed surface navigates — and stays dead, as it always was; so does
+    // every reference while the diff is still loading (`diffPaths` null), and every one on a
+    // review with no repository behind it.
+    return target.kind === "reference" &&
+      head !== null &&
+      diffPaths !== null &&
+      !diffPaths.has(path) ? (
+      <OutsideReference label={label} path={path} span={span} />
+    ) : (
+      <DeadRef label={label} />
+    );
   }
   return (
-    <FileChip
-      label={children}
-      path={path}
-      span={span}
-      onSelect={() => links.onSelect(path, span)}
-    />
+    <FileChip label={label} path={path} span={span} onSelect={() => links.onSelect(path, span)} />
   );
 }
 
@@ -317,9 +436,26 @@ type MarkdownProps = {
    * cannot, which renders every reference inert. */
   links?: ProseLinks | undefined;
   className?: string;
-  /** Draw ```mermaid fences as diagrams. The artifact's own prose asks for it; a comment
-   * surface leaves it off and keeps the fence — see the header. */
-  diagrams?: boolean;
+  /** Which prose tier this is. The artifact's own prose (the overview body, a layer
+   * description) is `"document"`: diagram fences drawn as diagrams, component tags drawn by
+   * their components. A comment surface leaves it at `"comment"` — see the header. */
+  tier?: ProseTier;
+  /** The diff a document's code figures are cut from — the *whole* loaded diff, whatever subset
+   * `links` navigates — on a document-tier surface. Omitted, a `<Diff>` draws a quiet line in
+   * place of its lines; a comment surface has no figures to feed. */
+  figures?: FigureFiles | undefined;
+  /** Where code outside the diff is read, on a document-tier surface — a `<Code>`'s lines, and
+   * the reader a reference to a file the diff does not carry opens. Null or omitted, both draw a
+   * quiet unavailable line and such a reference is dead. */
+  head?: HeadSource | null | undefined;
+  /** The review's chapters and the way into one, on a document-tier surface that navigates —
+   * what a `<Chapter>` opens. Omitted, a `<Chapter>` reads as its words. Hold it stable
+   * (`useMemo`): every figure on the surface re-reads the context when it changes. */
+  chapters?: ChapterLinks | undefined;
+  /** The review's comments and the way into one, on a document-tier surface that navigates —
+   * what a `<Finding>` opens. Omitted, its card is drawn without the door. Hold it stable
+   * (`useMemo`), for `chapters`' reason. */
+  findings?: FindingLinks | undefined;
   /** The measured block when a caller fits a panel to the prose's own height
    * (`lib/fit-panel.ts`); absent everywhere the prose just flows. */
   ref?: RefObject<HTMLDivElement | null> | undefined;
@@ -328,30 +464,39 @@ type MarkdownProps = {
 export function Markdown({
   text,
   links,
-  diagrams = false,
+  tier = "comment",
+  figures,
+  head = null,
+  chapters,
+  findings,
   className,
   ref,
 }: MarkdownProps): ReactElement {
   const paths = links?.paths;
   const onSelect = links?.onSelect;
+  const diagrams = tier === "document";
+
+  // Whether this text is read as the document tier, which is a question about the text: one
+  // that does not parse falls back to the comment tier's grammar (see the header). The parse
+  // is the gate's own, run once per text — react-markdown parses again to render, which is
+  // the price of never handing it a text that would throw inside it.
+  const tagged = useMemo(() => diagrams && parseDocument(text).ok, [diagrams, text]);
 
   // Keyed on the file set rather than the `links` object, which callers build inline: a
   // new plugin list re-parses the prose, and prose does not change because its parent
   // re-rendered.
-  const plugins = useMemo<PluggableList>(
-    () =>
-      paths === undefined
-        ? MARKDOWN_PLUGINS
-        : [...MARKDOWN_PLUGINS, remarkFileReferences(new Set(paths))],
-    [paths],
-  );
+  const plugins = useMemo<PluggableList>(() => {
+    const grammar = tagged ? [...DOCUMENT_PLUGINS, remarkTagMarks] : MARKDOWN_PLUGINS;
+    return paths === undefined ? grammar : [...grammar, remarkFileReferences(new Set(paths))];
+  }, [paths, tagged]);
   const components = useMemo(
     () =>
       proseComponents(
         paths === undefined || onSelect === undefined ? undefined : { paths, onSelect },
         diagrams,
+        tagged,
       ),
-    [paths, onSelect, diagrams],
+    [paths, onSelect, diagrams, tagged],
   );
 
   // The pipeline runs on render, and a comment card re-renders with the diff it hangs in —
@@ -370,6 +515,20 @@ export function Markdown({
     [plugins, components, text],
   );
 
+  // What the figures read, held so a figure re-renders only when the diff or the links it reads
+  // change, not whenever the prose's parent does.
+  const figureContext = useMemo((): DocumentFigures => {
+    const files: FigureFiles = figures ?? { phase: "unavailable" };
+    return {
+      files,
+      diffPaths: outsideDiffPaths(files),
+      head,
+      links: paths === undefined || onSelect === undefined ? undefined : { paths, onSelect },
+      chapters,
+      findings,
+    };
+  }, [figures, head, paths, onSelect, chapters, findings]);
+
   return (
     // Prose sets its own whitespace mode wherever it is mounted. A comment card hangs
     // *inside* the diff, which renders `white-space: pre` so a code line keeps its own
@@ -377,7 +536,11 @@ export function Markdown({
     // markdown blocks into a blank line on the card. A fence opts back in (above); it is
     // the only part of prose whose line breaks are the author's.
     <div ref={ref} className={cn("whitespace-normal", className)}>
-      {rendered}
+      {diagrams ? (
+        <DocumentFiguresContext value={figureContext}>{rendered}</DocumentFiguresContext>
+      ) : (
+        rendered
+      )}
     </div>
   );
 }

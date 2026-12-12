@@ -44,9 +44,9 @@ One JSON object with three keys you author: `overview`, `comments`, `layers`. `r
 }
 ```
 
-An anchor (a comment's, or a layer range) is `file`, `side` (`additions` or `deletions`), `startLine`, `endLine`, and it sits inside one hunk of the diff; context lines count. `rvw diff --json` lists each file's hunks and changed lines per side: place anchors from it. `tag` is at most 24 characters, a range `note` at most 120, and layers nest at most 5 deep. If a refusal surprises you, `rvw schema --json` has every field rule.
+An anchor (a comment's, or a layer range) is `file`, `side` (`additions` or `deletions`), `startLine`, `endLine`, and it sits inside one hunk of the diff; context lines count. `rvw diff --json` lists each file's hunks and changed lines per side (`--lines` adds each line's text and numbers): place anchors from it. A layer range may instead be just `{ "file": path }`, meaning every changed line of that file on both sides; `rvw emit` expands it into the file's hunks. `tag` is at most 24 characters, a range `note` at most 120, and layers nest at most 5 deep. If a refusal surprises you, `rvw schema --json` has every field rule.
 
-Prose fields are markdown (CommonMark plus GFM). A link to a path is a file reference, and it can name lines: `[the caller](src/worker.ts:88)`, `[…](src/worker.ts:88-91)`, or the pre-change side with `[…](src/worker.ts:88-91@deletions)`; any other suffix is refused. In the overview body, a layer description and `postable`, a reference takes the reader to the line, and the gate refuses one whose file is not in the diff or whose lines do not place. Write it inline: the gate refuses a reference-style definition (`[label]: path`). In a comment body and in evidence, a reference shows only its label and nothing checks it, so write a location there in backticks: `src/worker.ts:88`. An `https://` link opens in the browser.
+Prose fields are markdown (CommonMark plus GFM); the overview body and layer descriptions also take components (see "Figures"). A link to a path is a file reference, and it can name lines: `[the caller](src/worker.ts:88)`, `[…](src/worker.ts:88-91)`, or the pre-change side with `[…](src/worker.ts:88-91@deletions)`; any other suffix is refused. In the overview body, a layer description and `postable`, a reference takes the reader to the line, and the gate refuses one whose lines do not place. A reference may name a file the diff does not touch: it is read at the reviewed commit, so the file must exist there and the lines must be inside it, with no `@deletions` (an unchanged file has one side), and the app opens those lines over the prose instead of in the diff. Write it inline: the gate refuses a reference-style definition (`[label]: path`). In a comment body and in evidence, a reference shows only its label and nothing checks it, so write a location there in backticks: `src/worker.ts:88`. An `https://` link opens in the browser.
 
 ## Three parts, three jobs
 
@@ -54,9 +54,9 @@ Each part has one job and a length. A part that runs past its length is usually 
 
 | Part | Its job | Length |
 |---|---|---|
-| Overview `body` | Why the change exists and whether it should land | 100–250 words |
+| Overview `body` | Why the change exists and whether it should land | 100–250 words of prose, plus any figures; `rvw` warns past 400 |
 | Layer `summary` | The point of one chapter | one line, about 12 words |
-| Layer `description` | What to know before reading the chapter's code | up to 60 words, or absent |
+| Layer `description` | What to know before reading the chapter's code | up to 60 words, plus any figure, or absent |
 | Range `note` | What one file contributes to its chapter | one line |
 | Comment `body` | One finding: what breaks, and on what | a bold claim plus 20–80 words |
 | Comment `evidence` | Proof the card cannot show | the command and the few output lines that show it, or absent |
@@ -80,15 +80,33 @@ Keep full sentences with their articles and verbs (no arrows standing in for ver
 
 ## The overview
 
-Build the body in this order: one paragraph of answer, a short list of supporting points, what you checked, one sentence of verdict.
+The overview is the page the reader reads before the diff. Whatever its shape:
 
 - Title the review with the change, not a category ("Networking changes").
-- Make the first sentence say what the change does and why it exists: the bug, limit or pressure that forced the work. If you cannot write that sentence, you do not yet know what the change is.
-- Follow with two to four supporting points at one level of abstraction, cause before effect or largest first, picked from what the reader needs before line one of the diff: the approach, the decision that mattered and what it displaced, the invariant now enforced, the consequence for callers, and, if there is one, the tradeoff accepted or the seam where this should have been two changes.
-- List what you checked and found sound, under a short lead-in such as "Checked:": up to six items, each one thing you actually did, including which tests you ran and which you did not. A short true list is how the reader tells clean from unread. Link a test the change touched as a reference; put an unchanged one in backticks, because a reference outside the diff fails the gate.
-- End with the verdict in one sentence: whether this lands as is, and if not, the one thing that stops it.
-- Set `verdict` as shorthand for that sentence: no comments, or only follow-ups that can wait → `ready`; a comment the reader should act on or decide before merging → `caution`; something must change first → `blocked`. Nothing computes it from severities.
+- Open with what the change does and why it exists: the bug, limit or pressure that forced the work. If you cannot write that sentence, you do not yet know what the change is.
+- End with the verdict in one sentence: whether this lands as is, and if not, the one thing that stops it. Set `verdict` as its shorthand: no comments, or only follow-ups that can wait → `ready`; a comment the reader should act on or decide before merging → `caution`; something must change first → `blocked`. Nothing computes it from severities.
 - Do not list the layers, count files, lines, comments or commits, or narrate paths; the app shows those.
+
+Between the first sentence and the verdict, pick one of these shapes. **If the user's prompt asks for a shape, a length or an order, follow the prompt instead**: these are defaults, not rules.
+
+- **Walkthrough** (the default). Two to four supporting points at one level of abstraction, cause before effect or largest first: the approach, the decision that mattered and what it displaced, the invariant now enforced, the consequence for callers, the tradeoff accepted. Then what you checked and found sound, under a lead-in such as "Checked:": up to six items, each one thing you did, including which tests you ran and which you did not; link a test as a reference, changed or not. A short true list is how the reader tells clean from unread.
+- **Findings first**, when the verdict is `caution` or `blocked`, or the user wants the problems up front. For each comment that must change, a sentence on what it costs if it lands and its `<Finding>`; then one short paragraph on the approach, then "Checked:".
+- **Teach me the codebase**, when the user is new to the code or asks to learn it. Before the change, show the code it plugs into: a `<Code>` of the type or function everything else leans on, a diagram of the flow across files if one helps; then the change as a short numbered list, each step with the `<Diff>` that makes it indented under it. Lean on `<Chapter>` to hand the reader on to the layer that covers each step.
+
+## Figures
+
+The overview body and layer descriptions take components: PascalCase tags the app draws in its own style. Nowhere else: a comment's body, evidence and `postable` stay plain markdown, where a fence stays source text. `rvw components` lists every tag with its attributes and an example; read it before using one. In short:
+
+- `<Callout tone='risk'>…</Callout>`: a boxed aside: `note` (a fact, including a choice the change already made), `risk`, `decision` (a call the reader has to make, as the comment tag means), `question`. Use sparingly; a page of callouts is a page with none.
+- `<Diff at='src/protocol.ts:12-30' focus='18-19' />`: lines of the change as the diff pane draws them, old lines among the new. The range sits inside one hunk (`@deletions`: old-side numbers); `focus`, inside it, emphasises the lines that make the point.
+- `<Code at='src/acks.ts:20-34' />`: lines the change did not touch, read at the reviewed commit. Takes `focus` too.
+- `<Compare left='src/old.ts:10-31@deletions' right='src/new.ts:4-27' />`: two ranges diffed against each other, for a moved function or new code modelled on old; `mode='side'` sets them in two uncoloured columns instead, for a rewrite into another shape.
+- `<Finding at='src/queue.ts:88-91' />`: one of your comments as a card that opens it. `at` is the comment's exact anchor (file, side, first and last line), not a line inside it.
+- `<Chapter label='Subscription contract' />`: a link inside a sentence to the layer with exactly that label.
+
+Each figure earns its place by showing what the prose would otherwise describe; keep slices to the lines that make the point (`rvw` warns past 40). A figure belongs in the description of the layer that owns the code, the overview only for what the whole change turns on. Code is a fenced block, never a tag's content: a fence naming a language (```` ```ts ````) is highlighted; pseudocode and traces go in a plain fence. A diagram of a flow across files or processes, about ten nodes, is a ```` ```mermaid ```` fence, or ```` ```reladraw ```` when where each box sits is the point. `rvw` refuses a diagram fence of either kind that does not parse, at its line, and warns about a reladraw layout fault (lines that cross, text on text). `rvw components` includes reladraw on one screen, under Diagrams; look at each reladraw diagram before the reader does (`--diagrams`, under "Emitting"). The app fits a diagram to the reading column and opens it in a zoomable viewer on click, so a large one is not a failure — but one that needs the viewer to be read at all has too much in it. Never diagram the file layout.
+
+Writing tags inside JSON: quote attributes with **single quotes** (`<Diff at='src/a.ts:3-9' />`), so nothing needs escaping; an apostrophe inside one is `&apos;`. In these fields `<` opens a tag, so a generic type or a literal `<` goes in backticks. A block tag (`Callout`, `Diff`, `Code`, `Compare`, `Finding`) stands on lines of its own; under a list item, indent it to the item's text (three spaces under `1. `). HTML is refused. To keep the body out of JSON, write it to a markdown file and pass `rvw emit --body overview.md` (the draft's `overview` then holds `title` and `verdict` only); its problems are located by the file's own lines.
 
 ## Comments
 
@@ -98,16 +116,16 @@ Anchor to the smallest span that carries the point. The app shows comments in di
 - Under it, say why. Name what breaks and on what: the input, state or sequence that reaches this code, and the wrong result. A cleanup that breaks nothing (dead code, a misleading name) qualifies only if you can name its concrete cost to the next reader or change; taste does not. If you can name neither, you have a question; tag it so.
 - A `symbol`, a short list or a fenced snippet of the fix all render. Use one when it is shorter than the sentence it replaces.
 - One comment per issue. Anchor the clearest instance and name the other sites in backticks (`src/worker.ts:88-91`) instead of repeating the paragraph. A finding with two ends, such as where a value is produced and where it is misused, is one comment anchored at one end.
-- A defect the change did not introduce is `pre-existing`, even on a line the change rewrote; tag it so the reader does not blame the change. Anchor it on the nearest changed or context line in the same file. If the file is not in the diff at all, an anchor there is refused: anchor on the changed line that reaches it (the call, the import) and name the file in backticks, or put the finding in the overview.
+- A defect the change did not introduce is `pre-existing`, even on a line the change rewrote; tag it so the reader does not blame the change. Anchor it on the nearest changed or context line in the same file. If the file is not in the diff at all, an anchor there is refused: anchor on the changed line that reaches it (the call, the import) and link the unchanged code from the comment's `postable`, or from the overview, with a reference such as `[the parser](src/parse.ts:40-52)`, or put the finding in the overview.
 
 Four optional fields sharpen a comment. Absent is a real answer for each.
 
 - **`tag`** is a free-form label shown as a pill. Use one only when it changes how the comment is read; a category ("performance", "naming") rarely does. The app knows three: `pre-existing`, `decision` (a call the reader has to make, such as a threshold or a dropped case; nothing is broken yet) and `question` (the answer decides whether this is a finding).
 - **`severity`** is `blocking`, `important` or `minor`, and only if your review already ranks findings: P0, critical, must-fix → `blocking`; P1, major, high → `important`; P2 and below, nit, info → `minor`. Leave it unset rather than guess. Giving every comment the same severity tells the reader nothing.
-- **`evidence`** is proof the reader cannot get from the card: the output of something that ran or searched the code exhaustively (a failing test, a repro script, a build, a search that lists every caller or shows there are none), or lines from outside the diff that the finding depends on, headed by their `path:line`. Paste it verbatim, cut to the lines that show the claim. If it ran a script you wrote, include the script, short, in the evidence; never name a file the reader cannot see. Leave it out when everything the finding rests on is in the diff: the diff's own lines, your reasoning in a code block, or a `cat` of changed code only restate the body, and absent evidence honestly says the finding is reasoned. It renders folded under the body.
+- **`evidence`** is proof the reader cannot get from the card: the output of something that ran or searched the code exhaustively (a failing test, a repro script, a build, a search that lists every caller or shows there are none), or lines from outside the diff that the finding depends on: their `path:line` in backticks on a line of its own, then the lines in a fence under it, never the header inside the fence. Read those lines at the reviewed commit with `git show "${sha}:path"`, braces kept: zsh reads `$sha:src/…` as a modifier and mangles the path. Paste it verbatim, cut to the lines that show the claim. If it ran a script you wrote, include the script, short, in the evidence; never name a file the reader cannot see. Leave it out when everything the finding rests on is in the diff: the diff's own lines, your reasoning in a code block, or a `cat` of changed code only restate the body, and absent evidence honestly says the finding is reasoned. It renders folded under the body.
 - **`postable`** is the comment as it would be posted to the change's author. Write it on every comment the reader might post when the review is of someone else's change (a pull request, emitted with `--pr`) or the user asked for it; leave it out on the user's own branch. The app copies or posts exactly it, never `body`, and the reader can edit or remove it but cannot add one.
   - Write to the author as a careful human reviewer would: the problem, why it matters, what to do, courteous and specific; on a `question`, ask the question. Never say how the finding was reached: no agent, review, tour, evidence or "I ran". Tone rules the user gave for author comments come first.
-  - Point at other sites with a reference such as `[the caller](src/worker.ts:88-91)`: the gate checks it, and the app turns it into a link that works on the code host. A reference to a file outside the diff is refused; link that code with a full https permalink pinned to a commit instead.
+  - Point at other sites with a reference such as `[the caller](src/worker.ts:88-91)`: the gate checks it, and the app turns it into a link that works on the code host. A reference to a file outside the diff is checked against the reviewed commit and becomes a link at that commit, so it works too.
 
 ## Layers
 
@@ -117,16 +135,12 @@ A layer is `{ label, summary?, description?, ranges?, children?, skim? }`; only 
 
 - Group by what changed and why (a capability added, a bug fixed, a migration, a constraint now enforced). Never by folder, file type or filename, and never one layer per file. One layer can span many files, and one file can appear in several layers when it plays several parts.
 - Order the chapters so each is understandable from the ones before it: the contract (a type, schema or config) before its consumers, the behavior change before the call sites it forced, the fix before the tests that pin it.
-- Cover every changed line once, in the chapter whose reasoning it belongs to. A range sits inside one hunk, so a file with three hunks takes three ranges. Coverage counts each side separately: a hunk that removes lines needs a `deletions` range beside its `additions` one, or its removed lines read as uncovered. `rvw diff --json` lists exactly what to cover. `rvw emit` reports what no layer covers, and the app lists it as "Not covered by layers"; leave a gap only on purpose.
+- Cover every changed line once, in the chapter whose reasoning it belongs to. A line range sits inside one hunk, so a file with three hunks takes three ranges, or one `{ "file": path }` range when the whole file belongs to the chapter. Coverage counts each side separately: a hunk that removes lines needs a `deletions` range beside its `additions` one, or its removed lines read as uncovered. `rvw diff --json` lists exactly what to cover. `rvw emit` reports what no layer covers, and the app lists it as "Not covered by layers"; leave a gap only on purpose.
 - Put the mechanical remainder (lockfiles, generated output, a rename sweep, a formatting pass) in one trailing layer marked `"skim": true`. The app opens its files folded and still counts them as covered. It means "nothing here to read", never "a lot here to read".
 - Keep the list flat. Nest only when the parent makes a point of its own and each child is a step in it.
 - Make the `summary` claim something: "Retries now back off per host", not "Updates to client.ts".
 - Use the `description` for what you would say before the reader looks: why the slice exists, what to notice, where it gets subtle. It adds to the summary and must make sense before the diff is open, so no "below" or "as shown". Leave it off when the summary is enough.
 - Put a `note` on a range when the file's part is not obvious from its name: what it contributes, not what changed. It prints beside the file's counts in the overview; only the first note on a file per layer shows. Notes pay off most on the skim layer: `bun.lock`, "axios 1.6 → 1.7, one transitive bump".
-
-## Pseudocode, traces and diagrams
-
-Most reviews need none. Each earns its place by showing what the diff cannot show in one place, in the description of the layer that owns the code (the overview only for behavior the whole change turns on): pseudocode for control flow that is hard to scan; a trace of one small input through the old path and the new, naming where they diverge; a diagram of a flow across files or processes, about ten nodes, as a ```` ```mermaid ```` fence, never the file layout. The app draws diagrams in the overview body and layer descriptions only; in a comment the fence stays source text.
 
 ## Emitting
 
@@ -136,7 +150,9 @@ rvw emit --base main <<'JSON'
 JSON
 ```
 
-The draft goes in on stdin, or with `--draft <file>` if your shell refuses the heredoc, and the app opens on the result (`--no-open` writes without opening).
+The draft goes in on stdin, or with `--draft <file>` if your shell refuses the heredoc, the overview body optionally with `--body <file>`, and the app opens on the result (`--no-open` writes without opening).
+
+Iterate with `rvw emit --dry-run`: the whole gate and every report a real emit prints (problems, warnings, coverage, `overview prose: N words`) and the same exit code, but nothing written or opened, so drafts do not pile up in the reader's Recent Reviews. Add `--diagrams "$(mktemp -d)"` to get each reladraw diagram as SVG, light and dark, and look at them; the directory is relative to where you run, so keep it out of the checkout, where the files would sit untracked in the reader's tree. Drop `--dry-run` for the one run that publishes.
 
 **Name the range you reviewed.** The diff is `base...head`, what `head` adds since it forked from `base`, and holds committed history only: uncommitted edits are never in it. Run from the checkout you reviewed or pass `--repo`, and pass `--base` with what you reviewed against (`main`, or a pull request's base such as `origin/main`); `--head` defaults to the current branch. Without `--base`, `rvw` guesses a fork point and prints the ref it used; check it. `rvw diff` takes the same flags and prints the exact diff the gate checks against.
 

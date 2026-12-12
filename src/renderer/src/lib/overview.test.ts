@@ -427,8 +427,8 @@ describe("chapterCommentLabel", () => {
   });
 
   it("breaks the count down once something in it blocks", () => {
-    expect(chapterCommentLabel(7, 2)).toBe("2 blocking · 5 others");
-    expect(chapterCommentLabel(2, 1)).toBe("1 blocking · 1 other");
+    expect(chapterCommentLabel(7, 2)).toBe("2 blocking, 5 others");
+    expect(chapterCommentLabel(2, 1)).toBe("1 blocking, 1 other");
   });
 
   it("drops the second half when every comment in the chapter blocks", () => {

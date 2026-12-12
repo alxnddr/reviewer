@@ -211,21 +211,17 @@ html[data-theme="nord"] {
 }
 
 /* ── Title-bar tab strip ───────────────────────────────────────────────────────
- * The compression model: every tab claims the same preferred width and they
+ * The compression model: every tab is as wide as its name up to a cap, and they
  * shrink *together* toward a narrow floor, so a crowded strip degrades by
  * narrowing rather than by spilling into a scroll as soon as it runs out of
  * room. Only past the floor does the strip scroll at all.
  *
  * What lives here is what utilities can't express: a separator that depends on
  * the *sibling's* state, a fade that depends on whether the name is clipped,
- * and a query on the tab's own width. */
-
-[data-tab] {
-  /* Each tab is its own query container: the strip's width says nothing about
-   * how much room any one tab ended up with, so a squeezed tab has to decide
-   * what to drop on its own measure. */
-  container-type: inline-size;
-}
+ * and the narrow tab that drops its close button. That last one was a container
+ * query on the tab's own width until tabs became content-sized: a query container
+ * is size-contained, so its width ignores its content and a content-sized tab
+ * collapsed to its floor. `TabBar.tsx` measures it instead (`data-narrow`). */
 
 /* Hairline between resting tabs. Only the active/hovered tab carries a fill, so
  * without this a compressed strip reads as one undifferentiated bar. Dropped on
@@ -253,22 +249,26 @@ html[data-theme="nord"] {
   mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent);
 }
 
-/* The name gives up room only while the close button is actually on screen. */
-[data-tab]:is([data-active="true"], :hover) [data-tab-title] {
-  margin-right: 1.25rem;
+/* ── Diagrams wider than the reading column ─────────────────────────────────────
+ * The overview body lets a diagram take the whole pane (its size container, `@container`
+ * on the scroll box) less the column's px-6 either side, centred on the page; `inlineBox` in
+ * lib/diagram-view.ts reads this as `--diagram-room` and falls back to the column. Inside a
+ * list item, a callout, a quote or a table cell it is the column again: those are boxes, and a
+ * diagram spilling out of the box it sits in reads as a rendering fault. */
+[data-diagram-room] {
+  --diagram-room: calc(100cqw - 3rem);
+}
+[data-diagram-room] :is(li, aside, blockquote, td, th) {
+  --diagram-room: 100%;
 }
 
-/* Past this the close button costs more of the name than it returns — the name is
- * the tab's only identity, and ⌘W and middle-click still close. The query reads
- * the container's CONTENT box, so this is 20px inside the tab's own width (px-2.5
- * either side): 3.5rem here means a tab narrower than ~76px. */
-@container (max-width: 3.5rem) {
-  [data-tab-close] {
-    display: none;
-  }
-  [data-tab]:is([data-active="true"], :hover) [data-tab-title] {
-    margin-right: 0;
-  }
+/* A tab too narrow to spare its close button (`NARROW_TAB_PX` in TabBar.tsx) drops
+ * it and takes back the right padding that held its room. */
+[data-tab][data-narrow="true"] {
+  padding-right: 0.625rem;
+}
+[data-tab][data-narrow="true"] [data-tab-close] {
+  display: none;
 }
 
 @layer components {
