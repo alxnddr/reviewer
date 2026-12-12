@@ -1032,6 +1032,27 @@ describe("rvw emit — a draft nested deeper than any review", () => {
     });
     expect(existsSync(out)).toBe(false);
   });
+
+  it("refuses an artifact as deep through `check --body` as a problem, not a stack trace", async () => {
+    // `--body` folds the body into the artifact and writes it back with `JSON.stringify`, which
+    // recurses: before it read through the shared bound, this threw `RangeError` (exit 2).
+    const dir = mkdtempSync(join(tmpdir(), "reviewer-check-deep-"));
+    const artifact = join(dir, "deep.reviewer.json");
+    const body = join(dir, "overview.md");
+    writeFileSync(
+      artifact,
+      JSON.stringify({ repo, base: baseSha, head: headSha, deep: "DEEP" }).replace(
+        JSON.stringify("DEEP"),
+        nestedArrays(LEVELS),
+      ),
+    );
+    writeFileSync(body, "The overview.\n");
+    expect(await runCli(["check", artifact, "--body", body])).toEqual({
+      code: 1,
+      stdout: "",
+      stderr: `${artifact}: 1 problem(s) — not ready\n  - schema: (root) — The file nests more than 100 levels deep, and no review does.\n`,
+    });
+  });
 });
 
 describe("rvw emit — layer coverage", () => {

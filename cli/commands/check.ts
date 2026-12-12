@@ -16,6 +16,7 @@ import {
   type CoverageReport,
 } from "../../src/tools/review-coverage";
 import { errorMessage } from "../../src/shared/errors";
+import { parseJsonDocument } from "../../src/shared/review";
 import { coverageSummaryLines } from "../coverage-report";
 import { unknownArtifactKeys } from "../draft-keys";
 import { artifactDiff } from "../git";
@@ -313,7 +314,10 @@ export const checkCommand = buildCommand<CheckFlags, [string], LocalContext>({
 });
 
 /** The artifact's bytes with its overview's body set from `--body`. Bytes that are not a JSON
- * object pass through untouched, for the parse below to refuse in its own words. */
+ * object, or nest deeper than any review, pass through untouched, for the parse below to refuse
+ * in its own words — read through the shared bound (`parseJsonDocument`) because the merge writes
+ * the document back with `JSON.stringify`, which recurses, and threw `RangeError` out of the
+ * command on a file 100000 levels deep. */
 function artifactWithBody(
   bytes: string,
   path: string,
@@ -322,12 +326,11 @@ function artifactWithBody(
   if (!body.ok) {
     return body;
   }
-  let json: unknown;
-  try {
-    json = JSON.parse(bytes);
-  } catch {
+  const parsed = parseJsonDocument(bytes);
+  if (!parsed.ok) {
     return { ok: true, bytes };
   }
+  const json = parsed.document;
   if (typeof json !== "object" || json === null || Array.isArray(json)) {
     return { ok: true, bytes };
   }
@@ -338,14 +341,12 @@ function artifactWithBody(
     : merged;
 }
 
-/** The bytes as JSON, or null when they are not — the word count's input, which must not throw
- * on a file the parse below is about to refuse in its own words. */
+/** The bytes as JSON, or null when they are not, or nest deeper than any review — the word
+ * count's input, which must not throw on a file the parse below is about to refuse in its own
+ * words. */
 function jsonOrNull(bytes: string): unknown {
-  try {
-    return JSON.parse(bytes) as unknown;
-  } catch {
-    return null;
-  }
+  const parsed = parseJsonDocument(bytes);
+  return parsed.ok ? parsed.document : null;
 }
 
 /** The overview word line, when there is a body to count. */
