@@ -1,0 +1,172 @@
+import { randomUUID } from "node:crypto";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { errnoCode, errorMessage } from "../src/shared/errors";
+import { REVIEW_FORMAT, type DraftReviewJson } from "../src/shared/review-files/review-json";
+import type { ReviewFiles } from "../src/shared/review-files/names";
+import type { CliError } from "./errors";
+import { git } from "./git";
+
+// The draft folder's effects: its `review.json`, the pins it holds, writing it, and keeping it out
+// of git. `rvw init` and `rvw unpack --draft` write a draft; `rvw check` and `rvw emit` hold one to
+// its pins.
+//
+// This is the one place `rvw` writes inside the repository it reviews. Everything else it writes
+// lands in `~/.rvw/reviews` or where `--out` says. The draft lives in the checkout on purpose: an
+// agent sandbox allows writes there and nowhere else, and the draft is the agent's work in
+// progress, beside the code it is about. It is kept out of git by `/.rvw/` in the repository's
+// `info/exclude` (the common git dir's, so one line covers every worktree), which is why it never
+// shows as untracked work: `git status`, a working-tree diff (`--exclude-standard`) and Review Pull
+// Request…'s "holds work" check all pass over ignored files. The cost is the other side of that:
+// `git worktree remove` deletes ignored files, so a draft not yet emitted goes with its worktree.
+
+/** The line `info/exclude` gets: the draft directory at the top of the work tree, and only there. */
+export const DRAFT_EXCLUDE = "/.rvw/";
+
+/** A draft `review.json` as rvw writes it: keys in one order, two-space indented, one final newline
+ * — the layout `sealedReviewJsonText` gives the sealed form, so the two read alike. */
+export function draftReviewJsonText(json: DraftReviewJson): string {
+  const { repo, base, head, pr, pinned } = json;
+  const ordered = {
+    format: REVIEW_FORMAT,
+    repo,
+    base,
+    head,
+    ...(pr === undefined ? {} : { pr }),
+    pinned: { base: pinned.base, head: pinned.head },
+  };
+  return `${JSON.stringify(ordered, null, 2)}\n`;
+}
+
+/** The commits a draft's refs name now, when they are still the pinned ones. */
+export type PinCheck =
+  | { readonly ok: true; readonly base: string; readonly head: string }
+  | { readonly ok: false; readonly error: CliError };
+
+/** Each ref resolved again and held to its pin. A ref that moved, or no longer resolves, is
+ * `pinMoved`: the range the draft was written against is gone, and reviewing whatever the ref
+ * names now would place the author's lines against a diff they never read. */
+export function checkPins(env: NodeJS.ProcessEnv, draft: DraftReviewJson): PinCheck {
+  const ends = [
+    ["base", draft.base, draft.pinned.base],
+    ["head", draft.head, draft.pinned.head],
+  ] as const;
+  for (const [end, ref, pinned] of ends) {
+    const now = resolveCommit(env, draft.repo, ref);
+    if (now !== pinned) {
+      const where = now === null ? "no longer resolves" : `is now at ${now.slice(0, 12)}`;
+      return {
+        ok: false,
+        error: {
+          code: "pinMoved",
+          message: `the draft pins ${end} ${ref} at ${pinned.slice(0, 12)}, and ${ref} ${where} — run rvw init --repin to review the commit it names now`,
+        },
+      };
+    }
+  }
+  return { ok: true, base: draft.pinned.base, head: draft.pinned.head };
+}
+
+/** The commits a draft's refs name now, for `rvw init --repin`; a ref that resolves to nothing is
+ * `badRef`, since there is no commit to pin it to. */
+export function checkPinsNow(
+  env: NodeJS.ProcessEnv,
+  draft: DraftReviewJson,
+): { ok: true; pinned: DraftReviewJson["pinned"] } | { ok: false; error: CliError } {
+  const base = resolveCommit(env, draft.repo, draft.base);
+  const head = resolveCommit(env, draft.repo, draft.head);
+  if (base === null || head === null) {
+    const [end, ref] = base === null ? ["base", draft.base] : ["head", draft.head];
+    return {
+      ok: false,
+      error: {
+        code: "badRef",
+        message: `the draft's ${end} ${ref} names no commit in ${draft.repo} now — remove .rvw/review and run rvw init with a range that resolves`,
+      },
+    };
+  }
+  return { ok: true, pinned: { base, head } };
+}
+
+/** The commit `ref` names in `repo`, or null when it names none. */
+export function resolveCommit(env: NodeJS.ProcessEnv, repo: string, ref: string): string | null {
+  const resolved = git(env, repo, {
+    subcommand: "rev-parse",
+    args: ["--verify", `${ref}^{commit}`],
+  });
+  return resolved.ok ? resolved.stdout.trim() : null;
+}
+
+/** Adds `DRAFT_EXCLUDE` to the repository's `info/exclude` unless a line already says it. `added`
+ * says whether this run wrote it. `rev-parse --git-path` names the file in the common git dir for a
+ * linked worktree, which is where git reads `info/exclude` from. */
+export function excludeDrafts(
+  env: NodeJS.ProcessEnv,
+  repo: string,
+): { ok: true; added: boolean } | { ok: false; error: CliError } {
+  const located = git(env, repo, { subcommand: "rev-parse", args: ["--git-path", "info/exclude"] });
+  if (!located.ok) {
+    return { ok: false, error: { code: "gitFailed", message: located.message } };
+  }
+  const path = resolve(repo, located.stdout.trim());
+  try {
+    const existing = existsSync(path) ? readFileSync(path, "utf8") : "";
+    if (existing.split("\n").some((line) => line.trim() === DRAFT_EXCLUDE)) {
+      return { ok: true, added: false };
+    }
+    mkdirSync(dirname(path), { recursive: true });
+    const separator = existing === "" || existing.endsWith("\n") ? "" : "\n";
+    appendFileSync(path, `${separator}${DRAFT_EXCLUDE}\n`);
+    return { ok: true, added: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: "writeFailed",
+        message: `cannot add ${DRAFT_EXCLUDE} to ${path}: ${errorMessage(error)}`,
+      },
+    };
+  }
+}
+
+export type DraftWrite =
+  | { ok: true }
+  | { ok: false; code: "exists" }
+  | { ok: false; error: CliError };
+
+/** Writes `files` as the folder `root`, never over anything already there. The files go to a
+ * dot-named sibling first and are renamed into place, so a failed write leaves no half a draft
+ * for the next `rvw check` to report problems in. */
+export function writeDraftFolder(root: string, files: ReviewFiles): DraftWrite {
+  if (existsSync(root)) {
+    return { ok: false, code: "exists" };
+  }
+  const temp = join(dirname(root), `.${basename(root)}-${randomUUID()}`);
+  try {
+    mkdirSync(temp, { recursive: true });
+    for (const [path, bytes] of files) {
+      const file = join(temp, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, bytes, { flag: "wx" });
+    }
+    renameSync(temp, root);
+    return { ok: true };
+  } catch (error) {
+    rmSync(temp, { recursive: true, force: true });
+    const errno = errnoCode(error);
+    return errno === "ENOTEMPTY" || errno === "EEXIST"
+      ? { ok: false, code: "exists" }
+      : {
+          ok: false,
+          error: { code: "writeFailed", message: `cannot write ${root}: ${errorMessage(error)}` },
+        };
+  }
+}

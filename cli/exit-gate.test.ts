@@ -10,12 +10,15 @@ import {
   type ReviewStamp,
 } from "../src/shared/review";
 import { importReviewFromPath, reviewOpenFromArgv } from "../src/main/review/guard";
+import { loadReview } from "../src/shared/node/review-store/read";
+import { importReview } from "../src/shared/review";
 import { parsePatch } from "../src/shared/diff/patch";
 import { buildDiffItems, type CommentUiState } from "../src/shared/diff/comment-annotations";
 import type { FileUniverse } from "../src/tools/review-coverage";
 import { artifactDiff } from "./git";
 import type { CheckReport } from "./commands/check";
 import {
+  deprecationLines,
   installBundle,
   rvw,
   rvwWithPausedStdin,
@@ -446,8 +449,7 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
     expect(result).toEqual({
       status: 1,
       stdout: "",
-      stderr:
-        "draft stdin refused: 1 problem(s) — nothing written\n  - schema: (root) — The file nests more than 100 levels deep, and no review does.\n",
+      stderr: `${deprecationLines("jsonOutput", "jsonDraft")}draft stdin refused: 1 problem(s) — nothing written\n  - schema: (root) — The file nests more than 100 levels deep, and no review does.\n`,
     });
     expect(existsSync(join(repo.path, out))).toBe(false);
   });
@@ -483,7 +485,7 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       pauseMs,
     );
     expect(result.status, output(result)).toBe(0);
-    expect(result.stderr).toBe("");
+    expect(result.stderr).toBe(deprecationLines("jsonOutput", "jsonDraft"));
     expect(readArtifact(out).comments).toHaveLength(count);
   });
 
@@ -572,6 +574,49 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
     // in the sequence the agent authored, changelog last because coverage put it there.
     expect(review.layers.map((layer) => layer.label)).toEqual(["Engine", "Util", "Changelog"]);
   });
+
+  it.each(["folder", "zip"] as const)(
+    "opens the %s rvw emit writes: read by the shared loader, every comment on its authored line",
+    async (kind) => {
+      // The default form and the one to send. The app's guard reads only a `.reviewer.json`
+      // until P6 routes it through `loadReview`, so this drives the loader the guard will use
+      // and the importer the guard already calls, and holds the guard's current refusal as a
+      // tripwire: when P6 lands, the last assertion flips and this test is where it says so.
+      const out = kind === "folder" ? "walkthrough.reviewer" : "walkthrough.reviewer.zip";
+      const result = emit(COMPLETE_DRAFT, "--out", out);
+      expect(result.status, output(result)).toBe(0);
+      const path = join(repo.path, out);
+
+      const loaded = await loadReview(path, "tolerant");
+      expect(loaded).toMatchObject({ ok: true, kind, digest: "matches" });
+      if (!loaded.ok) return;
+      expect(loaded.artifact.reviewedHead).toBe(repo.head);
+      const imported = importReview(JSON.stringify(loaded.artifact), stamp());
+      expect(imported.ok).toBe(true);
+      if (!imported.ok) return;
+
+      const captured = artifactDiff(process.env, loaded.artifact);
+      if (!captured.ok) throw new Error(captured.message);
+      const items = buildDiffItems(
+        parsePatch(captured.patch, `exit-gate-${kind}`),
+        imported.review.comments,
+        UI,
+        false,
+      );
+      expect(annotationFor(items, "src/engine.ts")).toEqual({ lineNumber: 2, outdated: false });
+      expect(annotationFor(items, "src/util.ts")).toEqual({ lineNumber: 2, outdated: false });
+      expect(imported.review.layers.map((layer) => layer.label)).toEqual([
+        "Engine",
+        "Util",
+        "Changelog",
+      ]);
+
+      expect(await importReviewFromPath(path, stamp())).toEqual({
+        ok: false,
+        failure: { code: "wrongExtension" },
+      });
+    },
+  );
 
   it("opens a review emitted with --pr, and keeps the pull request it names", async () => {
     // `pr` is a key the app's strict artifact schema has to know, so this is the claim that the

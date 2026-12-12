@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { buildCommand } from "@stricli/core";
 import { errorMessage } from "../../src/shared/errors";
@@ -23,16 +23,34 @@ import {
   type CoverageReport,
 } from "../../src/tools/review-coverage";
 import { parseJsonDocument, type ReviewArtifact } from "../../src/shared/review";
+import { reviewFromFiles } from "../../src/shared/review-files/read";
+import { filesOfArtifact } from "../../src/shared/review-files/write";
+import { reviewKindOf, reviewSuffix, type ReviewKind } from "../../src/shared/review-kind";
+import {
+  sealedFiles,
+  writeReviewFolder,
+  writeReviewZip,
+  type ReviewWrite,
+} from "../../src/shared/node/review-store/write";
 import {
   emitCoverageLines,
   emitCoverageSummary,
   type EmitCoverageSummary,
 } from "../coverage-report";
 import { unknownDraftKeys, withoutDuplicates } from "../draft-keys";
+import { checkPins } from "../draft";
 import { capturePatch } from "../git";
 import { launchReviewer } from "../launch";
-import { resolveRange, type ResolvedRange } from "../range";
+import {
+  locatedFileProblem,
+  locatedLine,
+  locatedProblem,
+  type FolderMap,
+  type LocatedProblem,
+} from "../located";
+import { resolveRange } from "../range";
 import { readPullRequestArg, resolvePullRequest } from "../pull-request";
+import { defaultReviewPath, readCliReview } from "../review-source";
 import { REVIEW_EXTENSION, reviewFileName, reviewsDir } from "../../src/shared/node/reviews-dir";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
 import {
@@ -44,7 +62,7 @@ import {
   type JsonFlags,
   type JsonLayout,
 } from "../errors";
-import { writeWarnings } from "../warnings";
+import { writeDeprecations, writeWarnings, type Deprecation } from "../warnings";
 import {
   diagramDeps,
   diagramPreviewText,
@@ -60,147 +78,127 @@ import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words
 // agent has already done the review; everything this command asks of it beyond the findings
 // themselves is friction, so everything that can be worked out is worked out:
 //
-//   - `--repo`/`--base`/`--head` default to the range the caller is standing in (`cli/range.ts`),
-//     and the resolved three are echoed back so an auto-detected range is never silent;
-//   - `--draft` defaults to **stdin**, because an agent holds its draft in memory and writing a
-//     temp file into the repo it just reviewed is noise it then has to clean up;
-//   - the artifact is **opened** on a clean write, so presenting a review is one call and there
-//     is no path to capture and thread into a second one. `--no-open` is for a caller that
-//     wants the file and not the window.
+//   - the draft is the folder `rvw init` started at `.rvw/review/` in the checkout, read with no
+//     flag at all; the range comes from its `review.json`, held to the commits it pinned, so the
+//     review is gated against the diff the author wrote it against or not at all (a moved ref is
+//     exit 2, naming `rvw init --repin`);
+//   - the review is written as a `.reviewer` folder in rvw's managed reviews dir, sealed with the
+//     digest of its files, and **opened** on a clean write, so presenting a review is one call.
+//     `--zip` writes the same review as one `.reviewer.zip` file to send; `--no-open` is for a
+//     caller that wants the review and not the window.
+//
+// Draft precedence, which is the one decision the folder added: a positional path or `--draft`
+// naming a folder is that folder; `--draft` naming a file is a JSON draft, and `--draft -` a JSON
+// draft on stdin; with neither, the folder at `.rvw/review/` when there is one, and only then
+// stdin. The folder wins without stdin being read, because an agent's shell often hands a child an
+// open stdin that never closes, and reading it would hang the one call that needs no input. A JSON
+// draft piped while a folder draft exists is taken only as `--draft -`.
+//
+// The JSON forms still work and each says it is deprecated (`cli/warnings.ts`'s `Deprecation`): a
+// JSON draft, `--body`, and a `.reviewer.json` output (`--format json`, or an `--out` naming one).
+// Folder and zip are the forms the app opens and the skill teaches; JSON is for an app too old to
+// open a folder, until nobody has one.
 //
 // What has not moved is the gate: the range's patch is captured through the shared runner, the
 // draft is folded in, and the pure `emitReviewArtifact` proves every anchor places against that
-// diff before a byte reaches disk. A refused draft is not a bad file, it is no file. On a clean
-// pass the artifact is refs-only (no embedded patch) and lands in rvw's managed reviews dir
-// unless `--out` says otherwise — never in the repo being reviewed. `--embed-patch` is the one
-// exception, for the one case refs cannot serve: a review emitted somewhere the reader is not.
-// It costs the reader nothing — the app prefers the checkout whenever it has one and reads the
-// embedded diff only where it does not (`shared/review.ts`, `pinReview`) — so the help text must
-// not warn that an embedded review is frozen; that was true once and is the sentence task 09
-// removed.
+// diff before a byte reaches disk. A refused draft is not a bad file, it is no file. A folder
+// draft's problems are printed where they sit — `findings/020-x.md:3:7 badPlace …` — through the
+// core's location map (`cli/located.ts`); a JSON draft's keep their JSON paths. Before a folder or
+// a zip is written, its files are read back by the same core the app reads them with, so a text the
+// folder form cannot hold (a carriage return in a JSON draft's body) is a located problem here and
+// never a review the app refuses.
+//
+// The review lands in rvw's managed reviews dir unless `--out` says otherwise, refs-only (no
+// embedded patch). The only thing `rvw` writes inside the repository under review is the draft
+// itself (`cli/draft.ts` says why); a written review never goes there. `--embed-patch` is the one
+// exception to refs-only, for the one case refs cannot serve: a review emitted somewhere the reader
+// is not. It costs the reader nothing — the app prefers the checkout whenever it has one and reads
+// the embedded diff only where it does not (`shared/review.ts`, `pinReview`) — so the help text
+// must not warn that an embedded review is frozen.
 //
 // `--pr` says the review is of a pull request, by URL, `owner/repo#123` or bare number (whose
-// owner and repo come from `origin` — `cli/pull-request.ts`). It is recorded on the artifact
-// and echoed back like the range, because a bare number completed from a remote is another
-// decision made on the caller's behalf. It also asks for one informational line: how many
-// comments carry no `postable`, the text the reader would post to the PR. That count is never
-// a problem and never moves the exit code — a reader may not mean to post every finding — so
-// it rides stdout with the other lines that describe what was written, and under `--json` it
-// is a field of the success document rather than prose beside it. Without `--pr` the line
-// turns round: comments that *do* carry `postable` on a review naming no pull request are
-// counted, because the app links and posts that text only for the pull request `--pr` records,
-// and an agent that wrote it for a PR and forgot the flag otherwise hears about it from nobody.
-// That line says `--pr` is the fix only *if* the review is of a pull request, and that the text
-// is otherwise fine to keep (`unlinkedPostableLine` says why it was reworded).
+// owner and repo come from `origin` — `cli/pull-request.ts`); a folder draft records it at `rvw
+// init --pr`, and `--pr` here replaces that. It is echoed back like the range, and asks for one
+// informational line: how many comments carry no `postable`. That count is never a problem and
+// never moves the exit code. Without `--pr` the line turns round: comments that *do* carry
+// `postable` on a review naming no pull request are counted (`unlinkedPostableLine` says why it
+// is worded as it is).
 //
-// The draft is held to its keys before the gate runs (`cli/draft-keys.ts`): a key the review has
-// no place for — a misspelt `"layer"`, a comment's `"suggestion"` — is a review problem located
-// like any other, never a silent drop. And a clean write of a review with layers says how much
-// of the diff those layers cover (`cli/coverage-report.ts`), because emit is the last moment the
-// author can still close a gap. Informational, like the postable count: it never moves the exit.
+// A JSON draft is held to its keys before the gate runs (`cli/draft-keys.ts`); a folder draft's
+// keys are the core's to refuse, file by file. A clean write of a review with layers says how much
+// of the diff those layers cover (`cli/coverage-report.ts`). Informational: it never moves the exit.
 //
-// A clean write also passes on the gate's warnings (`reviewWarnings`: an overview body past its
-// word budget) — on stderr as `warning:` lines, or as `warnings` under `--json`. Like the
-// postable count, they never move the exit code; unlike it they are said only once the draft
-// is otherwise clean, because a refusal is a list of things to fix and advice would dilute it.
+// A clean write also passes on the gate's warnings (`reviewWarnings`) — on stderr as `warning:`
+// lines, or as `warnings` under `--json`. They never move the exit code, and are said only once
+// the draft is otherwise clean, because a refusal is a list of things to fix and advice would
+// dilute it. Deprecations are the exception, said on every run (`Deprecation` says why).
 //
-// Code outside the diff — a reference to an unchanged file, a `<Code>` excerpt — is checked
-// against the head the range resolved to (`cli/head-files.ts`), the commit the artifact records
-// as `reviewedHead`; a read git could not make is exit 2, never a pass.
+// Code outside the diff is checked against the head the range resolved to (`cli/head-files.ts`),
+// the commit the artifact records as `reviewedHead`; a read git could not make is exit 2.
 //
-// `--dry-run` is the whole of the above minus its two effects: the draft is gated exactly as it
-// would be — same flags, same capture, same head reads — and everything said about it is said
-// (problems, coverage, postable counts, warnings), but no artifact is written and the app is not
-// opened. Agents iterate on a draft, and each iteration used to be a real emit: every one a new
-// timestamped file in `~/.rvw/reviews` and a new row in Recent Reviews, until a reader's list
-// was five copies of one review. The exit code is the one the real emit would have given, so a
-// loop can stop on 0; the one thing a dry run cannot promise is the write itself (an unwritable
-// `--out` is found only by writing). What was deliberately *not* done instead is to replace an
-// earlier artifact on re-emit: two reviews of one range in two styles are legitimate, and there
-// is no identity that says which earlier file a new one supersedes. A dry run names no output
-// path — under `--json`, `out` is null — because the default one is timestamped at write, and a
-// path no run ever creates is the failure the refusal message below already learned from.
+// `--dry-run` is the whole of the above minus its two effects: gated and reported exactly as a
+// write would be, no review written, the app not opened, and the exit code the real emit would
+// give, so a loop can stop on 0. Replacing an earlier review on re-emit was rejected: two reviews
+// of one range in two styles are legitimate, and nothing says which earlier one a new one
+// supersedes. A dry run names no output path (`out: null`), because the default is timestamped at
+// write and a path no run creates is a path an agent goes looking for.
 //
-// Every gated run — written, dry, or refused — also prints how many words of running prose the
-// overview has (`tools/review-words.ts` says which words count), so the number is in front of
-// the author before the length warning ever fires; `overviewWords` under `--json`.
+// Every gated run prints how many words of running prose the overview has
+// (`tools/review-words.ts`); `overviewWords` under `--json`.
 //
-// A layer range in the draft may be the whole-file sugar `{ "file": path }`, which the pure gate
-// expands into that file's hunks before validating and writes expanded
-// (`tools/whole-file-ranges.ts`); the shell does nothing for it.
+// A layer range in the draft may name a whole file — `{ "file": path }` in JSON, a bare path in a
+// folder's `ranges:` — which the pure gate expands into that file's hunks (`tools/whole-file-ranges.ts`).
 //
-// `--diagrams <dir>` writes every reladraw diagram in the draft as SVG, in the app's default light
-// and dark palettes, with each one's findings (`tools/diagram-previews.ts` says why and how they
-// are named) — on a refused draft as on a clean one, since that is when an author most wants to
-// look, and under `--dry-run` or not. Like the warnings, the previews never move the exit code:
-// a directory that cannot be written is said on stderr and the run goes on. In text, a finding
-// the report prints anyway (a clean run's `warning:` lines, a refusal's problems) is counted
-// under its preview, not said twice; `--json` keeps both fields whole, since they are data.
-// The directory is resolved against the cwd like every other path flag, and nothing stops it
-// landing inside the checkout under review; the help and the skill name one outside it instead,
-// because SVGs left there are untracked files in the reader's tree, and a Review Pull Request…
-// worktree holding untracked files counts as holding work, so the dialog refuses to remove it.
+// `--diagrams <dir>` writes every reladraw diagram in the draft as SVG (`tools/diagram-previews.ts`)
+// — refused or not, dry or not, never moving the exit code. A relative directory is under the cwd,
+// usually the checkout; the help names one outside it, because SVGs left there are untracked files
+// in the reader's tree, and a Review Pull Request… worktree holding them counts as holding work.
 //
-// `--body <file>` sets the overview's body from a markdown file (`cli/overview-body.ts` says why
-// and how it merges), so the longest prose in the review is never a JSON string; it is read with
-// the draft, before git runs, and a problem in it is located by the file's own lines.
-//
-// Exit 2 = the shell could not run (bad flags, unresolvable ref, git failure, unreadable or
-// empty draft, unwritable out, a mermaid that will not load to check a mermaid fence); exit 1 = it ran and the gate refused (nothing written, each
-// problem located); exit 0 = the artifact is written. A launch that fails *after* a clean write
-// is still exit 0: the artifact is real, the window is not, and the caller is told which.
+// Exit 2 = the shell could not run (bad flags, unresolvable or moved ref, git failure, no draft,
+// an existing destination, an unwritable out, a mermaid that will not load); exit 1 = it ran and
+// the gate refused (nothing written, each problem located); exit 0 = the review is written. A launch
+// that fails *after* a clean write is still exit 0: the review is real, the window is not.
 
 /** What `--json` reports. The success arm carries the resolved range as well as the path,
- * because the range is a decision this command made on the caller's behalf and a caller that
- * opted into JSON should not have to re-derive it. `opened` says whether the app was actually
- * asked to show it — false on `--no-open`, and false when the launch failed. */
+ * because the range is a decision this command made on the caller's behalf. `opened` says
+ * whether the app was actually asked to show it. */
 type EmitOutcome =
   | {
       readonly ok: true;
-      /** Where the artifact was written; null under `--dry-run`, which writes no artifact. */
+      /** Where the review was written; null under `--dry-run`. */
       readonly out: string | null;
-      /** Whether this was a `--dry-run`: gated and reported, never written or opened. */
+      /** Which form it was (or under `--dry-run` would be) written in. */
+      readonly kind: ReviewKind;
       readonly dryRun: boolean;
       readonly repo: string;
       readonly base: string;
       /** The ref a defaulted `base` is the fork point with (`origin/main`); null when `--base`
-       * was given. `base` itself is the sha either way. */
+       * was given, and for a folder draft, whose range `rvw init` reported. */
       readonly baseFrom: string | null;
       readonly head: string;
       readonly opened: boolean;
-      /** Whether the diff rode along, so a CI job can assert it got the portable form
-       * rather than discovering on the reader's machine that it did not. */
       readonly embedded: boolean;
-      /** The pull request recorded, completed from `origin` when `--pr` was a bare number;
-       * null without `--pr`. */
       readonly pr: PullRequest | null;
-      /** How many comments carry no `postable` — counted only for a review of a pull
-       * request, where that text is what the reader would post; null without `--pr`. */
       readonly withoutPostable: number | null;
-      /** How many comments carry `postable` on a review with no `--pr` — text for an author the
-       * app cannot link to or post anywhere; null with `--pr`, where `withoutPostable` reports
-       * the opposite gap instead. */
       readonly postableWithoutPr: number | null;
-      /** How much of the diff the layers cover, and which files have a gap; null for a review
-       * with no layers, which has no coverage story to tell. */
       readonly coverage: EmitCoverageSummary | null;
-      /** Advice about the written review that changed nothing about writing it. */
-      readonly warnings: readonly ValidationWarning[];
-      /** Words of running prose in the overview body (`tools/review-words.ts`); 0 with no
-       * overview. */
+      /** Advice that changed nothing about writing it, deprecations first. */
+      readonly warnings: readonly (Deprecation | ValidationWarning)[];
       readonly overviewWords: number;
-      /** What `--diagrams` wrote; null without it. */
       readonly diagrams: DiagramPreviewsOutcome | null;
     }
   | {
       readonly ok: false;
       readonly dryRun: boolean;
+      /** The gate's problems as it reports them (empty when the folder itself was refused). */
       readonly problems: readonly ValidationProblem[];
-      /** As on success, so an author fixing a refused draft still sees the count; null when the
-       * draft's overview has no readable body to count. */
+      /** For a folder draft: every problem where it sits in the folder, as the text form prints
+       * it. Absent for a JSON draft, whose problems are located by JSON path. */
+      readonly located?: readonly LocatedProblem[];
       readonly overviewWords: number | null;
-      /** What `--diagrams` wrote, refused or not; null without it. */
       readonly diagrams: DiagramPreviewsOutcome | null;
+      /** Deprecations, which are said refused or not. */
+      readonly warnings: readonly Deprecation[];
     };
 
 type EmitFlags = JsonFlags & {
@@ -210,6 +208,8 @@ type EmitFlags = JsonFlags & {
   readonly draft?: string;
   readonly body?: string;
   readonly out?: string;
+  readonly format?: ReviewKind;
+  readonly zip?: boolean;
   readonly open: boolean;
   readonly embedPatch?: boolean;
   readonly pr?: string;
@@ -217,86 +217,100 @@ type EmitFlags = JsonFlags & {
   readonly diagrams?: string;
 };
 
-/** The keys of an authored draft, and the *only* ones: `emit` supplies `repo`/`base`/`head`
- * itself, so a draft that carries them is carrying decisions it does not own. All three stay
- * `unknown` — untrusted hand-authored content the single `emitReviewArtifact` authority
- * schema-checks (parse-don't-trust); a shape check here would be a drifting duplicate of
- * `ReviewArtifact`. `keyProblems` is the one check that *is* here, because it is about what the
- * schema deliberately lets through (`cli/draft-keys.ts`). */
+/** The keys of an authored JSON draft, and the *only* ones. All three stay `unknown` —
+ * untrusted content the single `emitReviewArtifact` authority schema-checks. */
 type EmitDraft = { comments?: unknown; layers?: unknown; overview?: unknown };
 
-/** stdin as a draft source, spelled the way every other tool spells it. Also the value
- * `--draft` takes when the caller wants to be explicit about piping. */
+/** stdin as a draft source, spelled the way every other tool spells it. */
 const STDIN = "-";
 
-export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
+/** A draft ready for the gate, whichever form it came in. */
+type Prepared = {
+  /** How a refusal names the draft: its folder, its file, or `stdin`. */
+  readonly label: string;
+  readonly content: EmitDraft;
+  readonly keyProblems: readonly ValidationProblem[];
+  readonly repoPath: string;
+  readonly base: string;
+  readonly head: string;
+  /** The commits the patch is captured between and `head` is recorded as (`reviewedHead`): a
+   * folder draft's pins, a JSON draft's freshly resolved range. */
+  readonly baseSha: string;
+  readonly headSha: string;
+  readonly baseFrom: string | null;
+  readonly pr: PullRequest | null;
+  /** Where the folder's fields sit, for locating the gate's problems; null for a JSON draft. */
+  readonly map: FolderMap | null;
+};
+
+type Preparation =
+  | { readonly kind: "ready"; readonly prepared: Prepared }
+  | { readonly kind: "cannotRun"; readonly error: CliError }
+  /** The folder itself was refused, before any gate: each problem already located. */
+  | {
+      readonly kind: "refused";
+      readonly label: string;
+      readonly located: readonly LocatedProblem[];
+    }
+  /** A JSON draft too deep to read: problems with no file to place them in. */
+  | { readonly kind: "tooDeep"; readonly label: string; readonly problems: ValidationProblem[] };
+
+export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalContext>({
   docs: {
     brief:
-      "Present a review: gate the draft against the range's diff, write it, open it (--no-open to only write)",
+      "Present a review: gate the draft against its diff, write it, open it (--no-open to only write)",
     fullDescription: [
-      "Resolves the range (each of --repo/--base/--head defaults to the repo you are standing",
-      "in), captures its byte-stable patch, folds in the draft's overview/comments/layers, and",
-      "gates the assembled artifact through the same pure validator the app anchors with —",
-      "every anchor proven to place against that diff, every description link proven to resolve",
-      "— before writing any bytes. On a clean pass it writes a refs-only artifact (no embedded",
-      "patch, so the branch must remain available) and hands it to the installed Reviewer;",
-      "--no-open writes it and stops. --embed-patch carries the diff inside the artifact so it",
-      "opens on a machine without the repo (CI, a remote box); the app still reads from the",
-      "checkout wherever it has one and falls back to the embedded diff only where it does not.",
-      "Name branches on --base/--head: a local branch is recorded as written and the review",
-      "follows it, while a tag, HEAD, a rev expression or a sha is pinned to the commit it named.",
-      "The draft is read from stdin unless --draft names a file, and its only keys are overview,",
-      "comments, and layers — at least one of which must be present, and layers (the reading order",
-      "the app tours the diff in) unless the review was asked for as comments alone.",
-      "--pr records the pull request the review is of — its URL, owner/repo#123, or its number,",
-      "whose owner/repo come from the origin remote — so the app can link each comment to its",
-      "lines on GitHub. Nothing is looked up online. A bare number resolves against origin, so in a",
-      "fork workflow (origin is your fork) pass owner/repo#123 or the URL instead.",
-      "--out is optional and must end .reviewer.json; without it the artifact lands in rvw's",
-      "managed reviews dir (~/.rvw/reviews, or $RVW_HOME/reviews) rather than the repo.",
-      "The default range is committed history only: head is the checked-out branch, and base is",
-      "its fork point with the branch's upstream — skipped when that is the branch's own pushed",
-      "copy (origin/<branch>) — else with the default branch (origin/HEAD, main, master). The ref",
-      "it was measured from is echoed (baseFrom under --json). To review against what you",
-      "reviewed against, pass --base. Uncommitted edits are never in the range.",
-      'A key the draft has no place for (a typo like "layer", an extra comment field) is refused.',
+      "Reads the draft folder rvw init started (.rvw/review/ in the checkout, or the folder a path or",
+      "--draft names), holds its refs to the commits review.json pins (exit 2 when one has moved: rvw",
+      "init --repin), captures the range's byte-stable patch, and gates the review through the same",
+      "pure validator the app anchors with — every anchor proven to place against that diff, every",
+      "description link proven to resolve — before writing anything. A problem is printed where it",
+      "sits: <file>:<line>:<column> <kind> <what is wrong>.",
+      "On a clean pass it writes a refs-only review as a .reviewer folder in rvw's managed reviews dir",
+      "(~/.rvw/reviews, or $RVW_HOME/reviews), sealed with the digest of its files, and hands it to the",
+      "installed Reviewer; --no-open writes it and stops. --zip writes one .reviewer.zip file instead,",
+      "to send. --out names the destination, and its suffix (.reviewer, .reviewer.zip) is the form; an",
+      "existing destination is refused, never replaced. --embed-patch carries the diff inside the",
+      "review so it opens on a machine without the repo (CI, a remote box); the app still reads from",
+      "the checkout wherever it has one.",
+      "--pr records the pull request the review is of — its URL, owner/repo#123, or its number, whose",
+      "owner/repo come from the origin remote — replacing the one rvw init --pr recorded. Nothing is",
+      "looked up online. In a fork workflow (origin is your fork) pass owner/repo#123 or the URL.",
       "The overview body and layer descriptions may carry component tags — `rvw components` lists",
       "them; one the app cannot draw is refused like a dead link, and so is a ```mermaid or",
-      "```reladraw diagram that does not parse or draw. A link to a file outside the",
-      "diff, and a <Code> excerpt, are read at the head: the file must be there, the lines inside it.",
-      "--body <file> reads overview.body from a markdown file instead of the draft, so it need not be a",
-      "JSON-escaped string; the draft's overview then carries its title (and verdict) and no body, and",
-      "a problem in the body is located by the file's own line and column.",
-      "Warnings never refuse.",
-      "With layers, a clean write also reports which changed lines no layer covers.",
-      'A layer range may be just { "file": path } (with a note if wanted): every changed line of',
-      "that file on both sides. emit expands it into one range per hunk per changed side and writes that;",
-      "a file not in the diff, or one with no lines in it (a binary), is refused, named by layer.",
-      "Every run prints `overview prose: N words` — paragraphs, list items and callout text, not",
-      "headings, tables, code or tag attributes; past 400 is a warning, a default a prompt may exceed.",
-      "--dry-run does all of it and writes no artifact and opens nothing (only the previews --diagrams",
-      "asks for) — the exit code is the one the real emit would give — so iterate with it rather than",
-      "filling Recent Reviews with drafts.",
+      "```reladraw diagram that does not parse or draw. A link to a file outside the diff, and a",
+      "<Code> excerpt, are read at the head: the file must be there, the lines inside it.",
+      "A layer range may name a whole file (a bare path in ranges:): emit expands it into one range per",
+      "hunk per changed side; a file not in the diff, or one with no lines in it (a binary), is refused.",
+      "With layers, a clean write also reports which changed lines no layer covers. Warnings never",
+      "refuse. Every run prints `overview prose: N words` — paragraphs, list items and callout text;",
+      "past 400 is a warning, a default a prompt may exceed.",
+      "--dry-run does all of it and writes nothing and opens nothing (only the previews --diagrams asks",
+      "for) — the exit code is the one the real emit would give — so iterate with it, or with rvw check.",
       "--diagrams <dir> writes each reladraw diagram as <field>.<n>.light.svg and .dark.svg, drawn in",
       "the app's palettes, and prints its findings — refused or not; it never changes the exit code.",
       "A relative <dir> is under the cwd, usually the checkout under review: name one outside it, or the",
       "SVGs are left untracked in that tree (and a Review Pull Request… worktree holding them is dirty).",
-      "Exit 0 when written (even if the launch failed — the file is real either way); 1 when the",
-      "gate refused, nothing written and each problem located; 2 when the shell could not run,",
-      "or when mermaid cannot be loaded to check a diagram.",
+      "Deprecated, each with a warning that never changes the exit code: a JSON draft (--draft <file>,",
+      "--draft - or piped stdin when there is no draft folder; its keys are overview, comments and",
+      "layers; the range is then --repo/--base/--head, defaulting to the branch you are on and its fork",
+      "point), --body <file> (overview.body for a JSON draft), and a .reviewer.json output (--format",
+      "json, or an --out ending .reviewer.json).",
+      "Exit 0 when written (even if the launch failed — the review is real either way); 1 when the",
+      "gate refused, nothing written and each problem located; 2 when the shell could not run, or",
+      "when mermaid cannot be loaded to check a diagram.",
       "What to write in the draft: `rvw skills present-review` prints the authoring guide's path.",
     ].join("\n"),
     customUsage: [
-      "< draft.json",
-      "--draft draft.json",
-      "--base main --draft draft.json --json",
-      "--repo . --base main --head feature --draft draft.json --no-open --out change.reviewer.json",
-      "--base main --embed-patch --no-open --out review.reviewer.json",
-      "--pr https://github.com/owner/repo/pull/123 < draft.json",
-      "--pr 123 < draft.json",
+      "",
+      "--dry-run",
+      "--zip",
+      "--pr https://github.com/owner/repo/pull/123",
+      "--embed-patch --no-open --out review.reviewer.zip",
+      "path/to/draft --json",
+      "--dry-run --diagrams /tmp/rvw-diagrams",
       "--draft draft.json --body overview.md",
-      "--dry-run --draft draft.json --body overview.md",
-      "--dry-run --draft draft.json --diagrams /tmp/rvw-diagrams",
+      "--base main --draft draft.json --format json --out change.reviewer.json",
     ],
   },
   parameters: {
@@ -305,15 +319,15 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
         kind: "parsed",
         placeholder: "path",
         parse: String,
-        brief: "Path to the target git repo; default the cwd's work-tree toplevel",
+        brief:
+          "The git repo whose .rvw/review/ draft to read; default the cwd's work-tree toplevel",
         optional: true,
       },
       base: {
         kind: "parsed",
         placeholder: "ref",
         parse: String,
-        brief:
-          "Range base — a branch where one fits (recorded as written); default the fork point (echoed)",
+        brief: "A JSON draft's range base (a folder draft pins its own); default the fork point",
         optional: true,
       },
       head: {
@@ -321,39 +335,50 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
         placeholder: "ref",
         parse: String,
         brief:
-          "Range head — a branch where one fits (recorded as written); default the branch you are on",
+          "A JSON draft's range head (a folder draft pins its own); default the branch you are on",
         optional: true,
       },
       draft: {
         kind: "parsed",
-        placeholder: "file",
+        placeholder: "path",
         parse: String,
-        brief: "Draft JSON ({ overview?, comments?, layers? }); default stdin, `-` for stdin",
+        brief: "The draft folder; or (deprecated) a JSON draft file, `-` for one on stdin",
         optional: true,
       },
       body: {
         kind: "parsed",
         placeholder: "file",
         parse: String,
-        brief: "Markdown file holding overview.body, so it need not be a JSON string",
+        brief: "Deprecated: a markdown file holding a JSON draft's overview.body",
         optional: true,
       },
       out: {
         kind: "parsed",
-        placeholder: "file",
+        placeholder: "path",
         parse: String,
         brief:
-          "Where to write the artifact (must end .reviewer.json); default ~/.rvw/reviews/<derived>",
+          "Where to write the review, ending .reviewer or .reviewer.zip; default ~/.rvw/reviews/<derived>",
+        optional: true,
+      },
+      format: {
+        kind: "enum",
+        values: ["folder", "zip", "json"],
+        brief: "The form to write in the managed dir: folder (default), zip, or json (deprecated)",
+        optional: true,
+      },
+      zip: {
+        kind: "boolean",
+        brief: "Write one .reviewer.zip file instead of a folder (the same as --format zip)",
         optional: true,
       },
       open: {
         kind: "boolean",
-        brief: "Open the written artifact in Reviewer (--no-open to just write it)",
+        brief: "Open the written review in Reviewer (--no-open to just write it)",
         default: true,
       },
       embedPatch: {
         kind: "boolean",
-        brief: "Carry the diff in the artifact so it opens without the repo (CI handoff)",
+        brief: "Carry the diff in the review so it opens without the repo (CI handoff)",
         optional: true,
       },
       pr: {
@@ -385,97 +410,90 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
         optional: true,
       },
     },
-    positional: { kind: "tuple", parameters: [] },
+    positional: {
+      kind: "tuple",
+      parameters: [
+        {
+          brief: "The draft folder; default .rvw/review/ in the checkout",
+          parse: String,
+          placeholder: "draft",
+          optional: true,
+        },
+      ],
+    },
   },
-  async func(this: LocalContext, flags: EmitFlags): Promise<void> {
+  async func(this: LocalContext, flags: EmitFlags, draftPath: string | undefined): Promise<void> {
     const layout = jsonLayout(flags);
     const dryRun = flags.dryRun === true;
-    // A given --out is checked before anything else: an artifact the app cannot open is a usage
-    // error, not work to do — surface it before reading a draft or capturing a diff we would
-    // discard. An omitted --out needs no check: the default path is derived correct by
-    // construction.
-    if (flags.out !== undefined && !flags.out.endsWith(REVIEW_EXTENSION)) {
-      writeCannotRun(this, layout, {
-        code: "badArtifactPath",
-        message: `--out must end with ${REVIEW_EXTENSION} so the artifact can be opened`,
-      });
+    // The output is settled before anything is read: a destination the app cannot open is a usage
+    // error, not work to do.
+    const output = outputOf(flags);
+    if (!output.ok) {
+      writeCannotRun(this, layout, output.error);
       return;
     }
+    const deprecations: Deprecation[] = [];
+    if (output.kind === "json") {
+      deprecations.push({ kind: "deprecated", use: "jsonOutput" });
+    }
 
-    // The same for `--pr`'s spelling: a value that names no pull request is a typo in the call.
-    // Completing a bare number from `origin` has to wait for the range to say which repo.
     const prArg = flags.pr === undefined ? null : readPullRequestArg(flags.pr);
     if (prArg !== null && !prArg.ok) {
       writeCannotRun(this, layout, prArg.error);
       return;
     }
 
-    // The draft is read before git runs, because "you gave me nothing to present" is a fact
-    // about the call and costs no spawn to establish. So is a draft too deep to read, and
-    // nothing after this could read it.
-    const draft = readDraft(this, flags.draft);
-    if (draft.kind === "unreadable") {
-      writeCannotRun(this, layout, draft.error);
+    const preparation = await prepare(this, flags, draftPath, deprecations);
+    if (preparation.kind === "cannotRun") {
+      writeCannotRun(this, layout, preparation.error);
       return;
     }
-    // A draft too deep to read is refused before `--body` is folded in or anything else walks
-    // it: nothing about it can be counted or drawn, so the refusal carries no word count and no
-    // previews.
-    if (draft.kind === "refused") {
+    if (preparation.kind === "refused" || preparation.kind === "tooDeep") {
+      const folder = preparation.kind === "refused";
       writeRefusal(this, layout, {
-        label: draft.label,
+        label: preparation.label,
         dryRun,
-        problems: draft.problems,
+        problems: folder ? [] : preparation.problems,
+        ...(folder ? { located: preparation.located } : {}),
         overviewWords: null,
         diagrams: null,
+        warnings: deprecations,
       });
       return;
     }
-    let overview = draft.content.overview;
-    if (flags.body !== undefined) {
-      const body = readBodyFile(flags.body);
-      const merged = body.ok ? withOverviewBody(overview, body.body, flags.body, "refuse") : body;
-      if (!merged.ok) {
-        writeCannotRun(this, layout, merged.error);
+    const prepared = preparation.prepared;
+    const { content, repoPath, base, head, baseFrom, map } = prepared;
+
+    let pr = prepared.pr;
+    if (prArg !== null) {
+      const resolvedPr = resolvePullRequest(this.env, repoPath, prArg.arg);
+      if (!resolvedPr.ok) {
+        writeCannotRun(this, layout, resolvedPr.error);
         return;
       }
-      overview = merged.overview;
+      pr = resolvedPr.pr;
     }
 
-    const resolved = resolveRange(this.env, flags, this.cwd);
-    if (!resolved.ok) {
-      writeCannotRun(this, layout, resolved.error);
-      return;
-    }
-    const { repoPath, base, head, headSha, baseFrom } = resolved.range;
-
-    const prResolved = prArg === null ? null : resolvePullRequest(this.env, repoPath, prArg.arg);
-    if (prResolved !== null && !prResolved.ok) {
-      writeCannotRun(this, layout, prResolved.error);
-      return;
-    }
-    const pr = prResolved === null ? null : prResolved.pr;
-
-    const capture = capturePatch(this.env, repoPath, base, head);
+    const capture = capturePatch(this.env, repoPath, prepared.baseSha, prepared.headSha);
     if (!capture.ok) {
       writeCannotRun(this, layout, { code: "gitFailed", message: capture.message });
       return;
     }
 
-    const headReads = headFiles(this.env, repoPath, headSha);
+    const headReads = headFiles(this.env, repoPath, prepared.headSha);
 
     const gate = (deps: ValidationDeps): ReturnType<typeof emitReviewArtifact> =>
       emitReviewArtifact({
         repo: repoPath,
         base,
         head,
-        reviewedHead: headSha,
+        reviewedHead: prepared.headSha,
         ...(pr === null ? {} : { pr }),
         patch: capture.patch,
         embedPatch: flags.embedPatch === true,
-        comments: draft.content.comments,
-        layers: draft.content.layers,
-        overview,
+        comments: content.comments,
+        layers: content.layers,
+        overview: content.overview,
         // The read of files at the head the pure gate may not make (`cli/head-files.ts`).
         deps: { ...deps, ...headReads.deps },
       });
@@ -484,7 +502,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
     // prose can hold a fence of it.
     const diagramChecks = await diagramDeps(
       gate,
-      mentionsMermaid([overview, draft.content.layers]),
+      mentionsMermaid([content.overview, content.layers]),
     );
     if (!diagramChecks.ok) {
       writeCannotRun(this, layout, {
@@ -505,17 +523,15 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
       return;
     }
 
-    // Counted off the draft's overview as merged with `--body`, so a refusal reports it too —
-    // on a clean pass it is the written artifact's body, the same string.
-    const overviewWords = overviewWordsOf({ overview });
+    const overviewWords = overviewWordsOf({ overview: content.overview });
 
     // Drawn off the draft rather than the artifact, so a refused draft gets them too.
     const diagrams =
       flags.diagrams === undefined
         ? null
         : writeDiagramPreviews(this.cwd, flags.diagrams, {
-            overview,
-            layers: draft.content.layers,
+            overview: content.overview,
+            layers: content.layers,
           });
     // `saidElsewhere`: the sentences this run's report prints anyway — the refusal's problems,
     // a clean run's warnings — which a preview counts rather than repeats (`previewLines`).
@@ -533,27 +549,66 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
     };
 
     const problems = result.ok
-      ? [...draft.keyProblems]
-      : withoutDuplicates(draft.keyProblems, result.problems);
+      ? [...prepared.keyProblems]
+      : withoutDuplicates(prepared.keyProblems, result.problems);
     if (!result.ok || problems.length > 0) {
       writeRefusal(
         this,
         layout,
-        { label: draft.label, dryRun, problems, overviewWords, diagrams },
+        {
+          label: prepared.label,
+          dryRun,
+          problems,
+          ...(map === null
+            ? {}
+            : { located: problems.map((problem) => locatedProblem(problem, map)) }),
+          overviewWords,
+          diagrams,
+          warnings: deprecations,
+        },
         writePreviews,
       );
       return;
     }
 
-    // The dry run stops short of both effects, and reports the rest exactly as a write would.
-    const out = dryRun ? null : outPathFor(this, flags.out, resolved.range, Date.now());
-    if (out !== null && !writeArtifact(this, flags, out, result.bytes)) {
-      return;
+    // A folder or a zip is read back by the core the app reads it with before it is written: the
+    // gate judged the artifact, and a text the folder form cannot hold would otherwise be a
+    // review that passed here and does not open.
+    const folder =
+      output.kind === "json"
+        ? null
+        : { kind: output.kind, files: filesOfArtifact(result.artifact) };
+    if (folder !== null) {
+      const readBack = reviewFromFiles(folder.files, "strict");
+      if (!readBack.ok) {
+        writeRefusal(this, layout, {
+          label: prepared.label,
+          dryRun,
+          problems: [],
+          located: readBack.problems.map(locatedFileProblem),
+          overviewWords,
+          diagrams,
+          warnings: deprecations,
+        });
+        return;
+      }
     }
 
-    // Past this point the artifact exists (or, dry, never will), so nothing below may change
-    // the exit code. A launch that fails is reported and then let go: the review is on disk and
-    // `rvw open` can retry it.
+    // The dry run stops short of both effects, and reports the rest exactly as a write would.
+    const out = dryRun ? null : outPathFor(this, flags.out, prepared, Date.now(), output.kind);
+    if (out !== null) {
+      const written =
+        folder === null
+          ? writeJsonArtifact(out, result.bytes)
+          : await writeSealed(out, folder.kind, folder.files);
+      if (!written.ok) {
+        writeCannotRun(this, layout, written.error);
+        return;
+      }
+    }
+
+    // Past this point the review exists (or, dry, never will), so nothing below may change the
+    // exit code. A launch that fails is reported and then let go: `rvw open` can retry it.
     let opened = false;
     if (out !== null && flags.open) {
       const launched = launchReviewer(this.platform, out);
@@ -561,7 +616,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
         opened = true;
       } else {
         this.process.stderr.write(`${launched.message}\n`);
-        this.process.stderr.write(`the artifact is written — retry with: rvw open ${out}\n`);
+        this.process.stderr.write(`the review is written — retry with: rvw open ${out}\n`);
       }
     }
 
@@ -592,8 +647,8 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
       if (embedded) {
         this.process.stdout.write(
           out === null
-            ? "the diff would be embedded — the artifact would open without the repo\n"
-            : "the diff is embedded — this artifact opens without the repo\n",
+            ? "the diff would be embedded — the review would open without the repo\n"
+            : "the diff is embedded — this review opens without the repo\n",
         );
       }
       if (gap !== null && gap.missing > 0) {
@@ -610,7 +665,8 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
       }
       this.process.stdout.write(`${overviewWordsLine(overviewWords ?? 0)}\n`);
       writePreviews(result.warnings.map((warning) => describeWarning(warning)));
-      writeWarnings(this, result.warnings);
+      writeDeprecations(this, deprecations);
+      writeWarnings(this, result.warnings, map);
       if (opened) {
         this.process.stdout.write(`opening ${out} in Reviewer\n`);
       }
@@ -618,6 +674,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
       const outcome: EmitOutcome = {
         ok: true,
         out,
+        kind: output.kind,
         dryRun,
         repo: repoPath,
         base,
@@ -629,7 +686,7 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
         withoutPostable: gap === null ? null : gap.missing,
         postableWithoutPr: unlinked === null ? null : unlinked.total - unlinked.missing,
         coverage: coverage === null ? null : emitCoverageSummary(coverage),
-        warnings: result.warnings,
+        warnings: [...deprecations, ...result.warnings],
         overviewWords: overviewWords ?? 0,
         diagrams,
       };
@@ -639,27 +696,295 @@ export const emitCommand = buildCommand<EmitFlags, [], LocalContext>({
   },
 });
 
-/** Write the artifact, or report why it could not be written (exit 2) and answer false. */
-function writeArtifact(
+type Output = { ok: true; kind: ReviewKind } | { ok: false; error: CliError };
+
+/** The form to write: `--out`'s suffix, else `--zip` or `--format`, else a folder. Two of them
+ * that disagree are a conflict, not a precedence to remember. */
+function outputOf(flags: EmitFlags): Output {
+  if (flags.zip === true && flags.format !== undefined && flags.format !== "zip") {
+    return conflict(`--zip and --format ${flags.format} ask for two forms — drop one`);
+  }
+  const asked = flags.zip === true ? "zip" : (flags.format ?? null);
+  if (flags.out === undefined) {
+    return { ok: true, kind: asked ?? "folder" };
+  }
+  const named = reviewKindOf(flags.out);
+  if (named === null) {
+    return {
+      ok: false,
+      error: {
+        code: "badArtifactPath",
+        message: `--out must end with .reviewer (a folder), .reviewer.zip or ${REVIEW_EXTENSION} so the review can be opened`,
+      },
+    };
+  }
+  if (asked !== null && asked !== named) {
+    return conflict(`--out ${flags.out} is a ${named} and the flags ask for a ${asked} — drop one`);
+  }
+  return { ok: true, kind: named };
+}
+
+function conflict(message: string): Output {
+  return { ok: false, error: { code: "flagConflict", message } };
+}
+
+/** The draft, read and paired with its range, whichever form it came in (the precedence is in
+ * the header). Adds to `deprecations` the JSON forms it met. */
+async function prepare(
   context: LocalContext,
   flags: EmitFlags,
-  out: string,
-  bytes: string,
-): boolean {
+  draftPath: string | undefined,
+  deprecations: Deprecation[],
+): Promise<Preparation> {
+  if (draftPath !== undefined && flags.draft !== undefined) {
+    return cannotRun("flagConflict", "a draft path and --draft name two drafts — drop one");
+  }
+  const named = draftPath ?? flags.draft;
+  if (named === STDIN) {
+    return prepareJson(context, flags, STDIN, deprecations);
+  }
+  if (named !== undefined) {
+    return isDirectory(resolve(context.cwd, named))
+      ? await prepareFolder(context, flags, named)
+      : prepareJson(context, flags, named, deprecations);
+  }
+  const found = defaultReviewPath(context.env, context.cwd, flags.repo);
+  if (found.ok) {
+    return await prepareFolder(context, flags, found.path);
+  }
+  // No folder: stdin, deprecated, when something was piped; with a terminal there, the folder's
+  // own sentence says where a draft was looked for and how to start one.
+  return prepareJson(context, flags, undefined, deprecations, found.error);
+}
+
+function isDirectory(path: string): boolean {
   try {
-    // rvw owns the default reviews dir, so it creates it; a given --out's parent is the
-    // caller's to have made (mkdir'ing it would be creating dirs they did not ask for).
-    if (flags.out === undefined) {
-      mkdirSync(dirname(out), { recursive: true });
-    }
-    writeFileSync(out, bytes);
-    return true;
-  } catch (error) {
-    writeCannotRun(context, jsonLayout(flags), {
-      code: "writeFailed",
-      message: `cannot write ${out}: ${errorMessage(error)}`,
-    });
+    return statSync(path).isDirectory();
+  } catch {
     return false;
+  }
+}
+
+function cannotRun(code: CliError["code"], message: string): Preparation {
+  return { kind: "cannotRun", error: { code, message } };
+}
+
+async function prepareFolder(
+  context: LocalContext,
+  flags: EmitFlags,
+  path: string,
+): Promise<Preparation> {
+  if (flags.base !== undefined || flags.head !== undefined) {
+    return cannotRun(
+      "flagConflict",
+      "a draft folder pins its own range in review.json — drop --base/--head; rvw init --repin moves the pins, a new rvw init starts another range",
+    );
+  }
+  if (flags.body !== undefined) {
+    return cannotRun(
+      "flagConflict",
+      "a draft folder's overview body is review.md's text — drop --body and write it there",
+    );
+  }
+  const read = await readCliReview(context.cwd, path);
+  if (read.kind === "cannotRun") {
+    return read;
+  }
+  if (read.kind === "refused") {
+    return {
+      kind: "refused",
+      label: `draft ${path}`,
+      located: read.problems.map(locatedFileProblem),
+    };
+  }
+  const review = read.review;
+  if (review.form !== "draft") {
+    return cannotRun(
+      "badArtifactPath",
+      `${path} is a written review, not a draft — rvw unpack --draft makes an editable draft of it`,
+    );
+  }
+  const pins = checkPins(context.env, review.reviewJson);
+  if (!pins.ok) {
+    return { kind: "cannotRun", error: pins.error };
+  }
+  const { reviewJson } = review;
+  return {
+    kind: "ready",
+    prepared: {
+      label: `draft ${review.root}`,
+      content: {
+        ...(review.overview === null ? {} : { overview: review.overview }),
+        comments: review.comments,
+        layers: review.layers,
+      },
+      keyProblems: [],
+      repoPath: reviewJson.repo,
+      base: reviewJson.base,
+      head: reviewJson.head,
+      baseSha: pins.base,
+      headSha: pins.head,
+      baseFrom: null,
+      pr: reviewJson.pr ?? null,
+      map: {
+        locations: review.locations,
+        comments: review.comments,
+        layers: review.layers,
+        overviewBody: review.overview?.body ?? null,
+      },
+    },
+  };
+}
+
+function prepareJson(
+  context: LocalContext,
+  flags: EmitFlags,
+  source: string | undefined,
+  deprecations: Deprecation[],
+  noFolder: CliError | null = null,
+): Preparation {
+  // The draft is read before git runs, because "you gave me nothing to present" is a fact about
+  // the call and costs no spawn to establish.
+  const draft = readDraft(context, source, noFolder);
+  if (draft.kind === "unreadable") {
+    return { kind: "cannotRun", error: draft.error };
+  }
+  deprecations.push({ kind: "deprecated", use: "jsonDraft" });
+  // A draft too deep to read is refused before `--body` is folded in or anything else walks it.
+  if (draft.kind === "refused") {
+    return { kind: "tooDeep", label: draft.label, problems: draft.problems };
+  }
+  let overview = draft.content.overview;
+  if (flags.body !== undefined) {
+    deprecations.push({ kind: "deprecated", use: "bodyFlag" });
+    const body = readBodyFile(flags.body);
+    const merged = body.ok ? withOverviewBody(overview, body.body, flags.body, "refuse") : body;
+    if (!merged.ok) {
+      return { kind: "cannotRun", error: merged.error };
+    }
+    overview = merged.overview;
+  }
+  const resolved = resolveRange(context.env, flags, context.cwd);
+  if (!resolved.ok) {
+    return { kind: "cannotRun", error: resolved.error };
+  }
+  const range = resolved.range;
+  return {
+    kind: "ready",
+    prepared: {
+      label: draft.label,
+      content: { ...draft.content, overview },
+      keyProblems: draft.keyProblems,
+      repoPath: range.repoPath,
+      base: range.base,
+      head: range.head,
+      baseSha: range.baseSha,
+      headSha: range.headSha,
+      baseFrom: range.baseFrom,
+      pr: null,
+      map: null,
+    },
+  };
+}
+
+type Written = { ok: true } | { ok: false; error: CliError };
+
+/** A `.reviewer.json` as it was always written: the gate's bytes, over whatever is there. */
+function writeJsonArtifact(out: string, bytes: string): Written {
+  try {
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, bytes);
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: { code: "writeFailed", message: `cannot write ${out}: ${errorMessage(error)}` },
+    };
+  }
+}
+
+/** A folder or a zip, sealed with the digest of its files, never over anything already there. */
+async function writeSealed(
+  out: string,
+  kind: "folder" | "zip",
+  files: ReturnType<typeof filesOfArtifact>,
+): Promise<Written> {
+  const sealed = sealedFiles(files);
+  if (!sealed.ok) {
+    return {
+      ok: false,
+      error: {
+        code: "internal",
+        message: `the review's own review.json did not seal (${sealed.problems.map((problem) => locatedLine(locatedFileProblem(problem))).join("; ")}) — this is a bug`,
+      },
+    };
+  }
+  try {
+    mkdirSync(dirname(out), { recursive: true });
+  } catch (error) {
+    return {
+      ok: false,
+      error: { code: "writeFailed", message: `cannot write ${out}: ${errorMessage(error)}` },
+    };
+  }
+  const written =
+    kind === "folder"
+      ? await writeReviewFolder(out, sealed.files)
+      : await writeReviewZip(out, sealed.files);
+  return writtenOrError(out, written);
+}
+
+/** A shell's write answer as the CLI's. Shared by `pack` and `unpack`. */
+export function writtenOrError(out: string, written: ReviewWrite): Written {
+  if (written.ok) {
+    return { ok: true };
+  }
+  switch (written.code) {
+    case "exists":
+      return {
+        ok: false,
+        error: {
+          code: "outExists",
+          message: `${out} already exists — a review is never replaced; remove it or pick another --out`,
+        },
+      };
+    case "wrongExtension":
+      return {
+        ok: false,
+        error: {
+          code: "badArtifactPath",
+          message: `${out} does not end with the suffix of the form being written`,
+        },
+      };
+    case "badEntryName":
+      return {
+        ok: false,
+        error: {
+          code: "writeFailed",
+          message: `cannot write ${out}: the file ${written.name} has a name no review holds (${written.reason})`,
+        },
+      };
+    case "writeFailed":
+      return {
+        ok: false,
+        error: {
+          code: "writeFailed",
+          message: `cannot write ${out}: ${written.errno ?? "the write failed"}`,
+        },
+      };
+    // The writer refuses what its own reader would refuse; nothing rvw emits from a gated review
+    // comes near these caps, so reaching one is a review too large to hold, said as such.
+    case "tooLarge":
+    case "tooManyEntries":
+    case "tooDeep":
+    case "duplicateEntry":
+      return {
+        ok: false,
+        error: {
+          code: "writeFailed",
+          message: `cannot write ${out}: the review is past what a review file may hold (${written.code})`,
+        },
+      };
   }
 }
 
@@ -676,23 +1001,36 @@ function writeRefusal(
   refusal: Refusal,
   writePreviews?: (saidElsewhere: readonly string[]) => void,
 ): void {
-  const { label, problems, dryRun, overviewWords, diagrams } = refusal;
+  const { label, problems, located, dryRun, overviewWords, diagrams, warnings } = refusal;
   if (layout === null) {
     if (overviewWords !== null) {
       context.process.stdout.write(`${overviewWordsLine(overviewWords)}\n`);
     }
     writePreviews?.(problems.map((problem) => describeProblem(problem)));
+    writeDeprecations(context, warnings);
     // Name the *draft*. The output path is not a candidate here — nothing was written, and
     // an earlier version of this message printed a timestamped path that never existed,
     // sending the agent to look for a file no run had ever created.
+    const lines =
+      located === undefined
+        ? problems.map((problem) => `  - ${describeProblem(problem)}`)
+        : located.map((problem) => locatedLine(problem));
     context.process.stderr.write(
-      `${label} refused: ${problems.length} problem(s) — nothing written\n`,
+      `${label} refused: ${lines.length} problem(s) — nothing written\n`,
     );
-    for (const problem of problems) {
-      context.process.stderr.write(`  - ${describeProblem(problem)}\n`);
+    for (const line of lines) {
+      context.process.stderr.write(`${line}\n`);
     }
   } else {
-    const outcome: EmitOutcome = { ok: false, dryRun, problems, overviewWords, diagrams };
+    const outcome: EmitOutcome = {
+      ok: false,
+      dryRun,
+      problems,
+      ...(located === undefined ? {} : { located }),
+      overviewWords,
+      diagrams,
+      warnings,
+    };
     writeJson(context, outcome, layout);
   }
   context.process.exitCode = EXIT_PROBLEMS;
@@ -709,8 +1047,8 @@ function layerCoverage(layers: ReviewArtifact["layers"], patch: string): Coverag
   return scored.ok ? scored.report : null;
 }
 
-/** Where the artifact lands: the given `--out`, or a unique name in rvw's managed reviews dir
- * when none was given. Resolved absolute — against the caller's cwd, the same directory their
+/** Where the review lands: the given `--out`, or a unique name in rvw's managed reviews dir
+ * when none was given, ending with the suffix of the form being written. Resolved absolute — against the caller's cwd, the same directory their
  * shell would have resolved a relative `--out` against — because that is what the launcher
  * requires: an `open` launch does not control the working directory a relative path would
  * resolve against. The default's two halves are the context's too (`$RVW_HOME`, else
@@ -719,16 +1057,20 @@ function layerCoverage(layers: ReviewArtifact["layers"], patch: string): Coverag
 export function outPathFor(
   context: LocalContext,
   out: string | undefined,
-  range: ResolvedRange,
+  range: { readonly repoPath: string; readonly base: string; readonly head: string },
   stamp: number,
+  kind: ReviewKind,
 ): string {
+  if (out !== undefined) {
+    return resolve(context.cwd, out);
+  }
+  // `reviewFileName` spells the JSON name the managed dir has always held; the stem before that
+  // suffix is the name, and the form decides the suffix.
+  const name = reviewFileName(range.repoPath, range.base, range.head, stamp);
+  const stem = name.slice(0, name.length - REVIEW_EXTENSION.length);
   return resolve(
     context.cwd,
-    out ??
-      join(
-        reviewsDir(context.env, context.home),
-        reviewFileName(range.repoPath, range.base, range.head, stamp),
-      ),
+    join(reviewsDir(context.env, context.home), `${stem}${reviewSuffix(kind)}`),
   );
 }
 
@@ -770,7 +1112,8 @@ function unreadable(message: string): Unreadable {
 }
 
 /** The draft's bytes, from the file `--draft` names or from the context's stdin when it names
- * none (or names `-`).
+ * none (or names `-`). `noFolder` is why no draft folder was read, said when stdin has nothing
+ * either: the folder is the draft an agent is meant to have, so that is where the sentence points.
  *
  * The "nothing was piped" arm is the one guard worth having, and it covers both spellings of
  * stdin — the defaulted one and the explicit `-`: with a terminal on fd 0 the caller has not
@@ -778,7 +1121,11 @@ function unreadable(message: string): Unreadable {
  * complete. Naming both ways in is more useful than blocking. It is the reading of fd 0 that
  * lives in the context (`cli/context.ts`), not this decision: the two failures arrive
  * distinguished and this is where each becomes the sentence the caller reads. */
-function readDraftBytes(context: DraftSource, source: string | undefined): DraftBytes {
+function readDraftBytes(
+  context: DraftSource,
+  source: string | undefined,
+  noFolder: CliError | null,
+): DraftBytes {
   if (source !== undefined && source !== STDIN) {
     try {
       return { kind: "bytes", bytes: readFileSync(source, "utf8") };
@@ -791,11 +1138,16 @@ function readDraftBytes(context: DraftSource, source: string | undefined): Draft
   if (read.ok) {
     return { kind: "bytes", bytes: read.bytes };
   }
-  return unreadable(
-    read.reason === "tty"
-      ? "no draft: pass --draft <file>, or pipe the draft JSON on stdin"
-      : `cannot read draft from stdin: ${read.message}`,
-  );
+  if (read.reason === "failed") {
+    return unreadable(`cannot read draft from stdin: ${read.message}`);
+  }
+  return {
+    kind: "unreadable",
+    error: noFolder ?? {
+      code: "noDraft",
+      message: "no draft on stdin: a terminal is there, and nothing was piped",
+    },
+  };
 }
 
 /** Bytes → the three authored keys, or the reason there is no review to present. Two failures
@@ -803,8 +1155,12 @@ function readDraftBytes(context: DraftSource, source: string | undefined): Draft
  * `draftEmpty` means it parsed perfectly and said nothing — a well-formed `{}` is a caller
  * asking to present a review it did not write, and silently emitting an empty artifact would
  * open a window with nothing in it. */
-export function readDraft(context: DraftSource, source: string | undefined): DraftRead {
-  const read = readDraftBytes(context, source);
+export function readDraft(
+  context: DraftSource,
+  source: string | undefined,
+  noFolder: CliError | null = null,
+): DraftRead {
+  const read = readDraftBytes(context, source, noFolder);
   if (read.kind === "unreadable") {
     return read;
   }

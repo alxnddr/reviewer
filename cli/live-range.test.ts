@@ -6,7 +6,7 @@ import { rangeDiff } from "../src/shared/node/git-diff";
 import type { ReviewArtifact, ReviewLayerInput, ReviewSide } from "../src/shared/review";
 import { coverageOfPatch, type FileUniverse } from "../src/tools/review-coverage";
 import { artifactDiff, capturePatch, git } from "./git";
-import { FIXTURE_ENV, fixtureGit, runCli } from "./fixtures";
+import { deprecationLines, FIXTURE_ENV, fixtureGit, runCli } from "./fixtures";
 
 // The live-range surface — `rvw diff` and the range resolution behind it — driven against a
 // real git fixture in a temp dir, the only way to prove the byte-stable capture and the exit-2
@@ -168,7 +168,7 @@ describe("rvw diff", () => {
     );
     const out = join(root, "every-hunk.reviewer.json");
     const result = await runCli(["emit", ...range(), "--draft", draft, "--no-open", "--out", out]);
-    expect(result.stderr).toBe("");
+    expect(result.stderr).toBe(deprecationLines("jsonOutput", "jsonDraft"));
     expect(result.code).toBe(0);
   });
 
@@ -224,7 +224,7 @@ describe("rvw diff", () => {
     const draft = join(root, "every-numbered-line.json");
     writeFileSync(draft, JSON.stringify({ comments }));
     const emitted = await runCli(["emit", ...range(), "--draft", draft, "--dry-run"]);
-    expect(emitted.stderr).toBe("");
+    expect(emitted.stderr).toBe(deprecationLines("jsonDraft"));
     expect(emitted.code).toBe(0);
   });
 

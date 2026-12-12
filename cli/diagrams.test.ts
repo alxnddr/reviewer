@@ -3,7 +3,13 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { DIAGRAM_FENCES, DIAGRAM_LANGUAGES, type DiagramCheck } from "../src/shared/diagrams";
 import { checkMermaid, diagramCheckers, diagramDeps, mentionsMermaid } from "./diagrams";
-import { installBundle, minimalRepo, rvw, SPAWN_SUITE_TIMEOUT_MS } from "./fixtures";
+import {
+  deprecationLines,
+  installBundle,
+  minimalRepo,
+  rvw,
+  SPAWN_SUITE_TIMEOUT_MS,
+} from "./fixtures";
 
 // The checkers `rvw` hands the gate (`cli/diagrams.ts`): which languages it gates, that the docs
 // say the same, that mermaid parses under plain node and locates what it refuses, and that both
@@ -262,7 +268,7 @@ describe("the bundled rvw", () => {
   it("parses every mermaid kind with its layout engines stubbed out, and locates a failure", () => {
     const fences = Object.values(EVERY_KIND).map((source) => `\`\`\`mermaid\n${source}\n\`\`\``);
     const clean = emitBody(fences.join("\n\n"));
-    expect(clean.result.stderr).toBe("");
+    expect(clean.result.stderr).toBe(deprecationLines("jsonOutput", "jsonDraft"));
     expect(clean.result.status).toBe(0);
     expect(clean.written).toBe(true);
 

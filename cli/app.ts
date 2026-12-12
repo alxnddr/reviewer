@@ -7,19 +7,29 @@ import { openCommand } from "./commands/open";
 import { schemaCommand } from "./commands/schema";
 import { componentsCommand } from "./commands/components";
 import { skillsCommand } from "./commands/skills";
+import { initCommand } from "./commands/init";
+import { unpackCommand } from "./commands/unpack";
+import { packCommand } from "./commands/pack";
 import { versionLine } from "./version";
 
-// The `rvw` application: one route map over the seven review verbs, all live. The surface is
-// ordered the way it is used — `emit` presents a review, `check` and `diff` support authoring
-// one, `open` re-opens it, `schema`, `components` and `skills` say what the shapes, the tags the
-// prose may carry, and the instructions are.
+// The `rvw` application: one route map over the ten review verbs, all live. The surface is
+// ordered the way it is used — `init` starts a draft folder, `check` and `diff` support writing
+// it, `emit` presents the review, `open` re-opens it, `unpack` and `pack` move a review between
+// its forms, `schema`, `components` and `skills` say what the shapes, the tags the prose may
+// carry, and the instructions are.
+//
+// `init`, `unpack` and `pack` came with the folder form, and none folds into another: `init` is
+// the one verb that writes in the checkout, `unpack` turns any form into files (a legacy JSON into
+// a folder, a review into a draft to edit again), `pack` turns a folder into the one file a reader
+// is sent. Each is an errand an agent names in one word; folding `pack` into `emit` would have made
+// an edited folder something emit has to judge without a draft to gate.
 //
 // `components` is the one verb added since the fold below, and it overlaps none: `schema` is
 // the artifact's JSON shape, which cannot say what is legal *inside* a prose string, and the
 // skill is instructions an agent reads once, where a catalog that grows with the app would go
 // stale.
 //
-// Seven rather than nine, because three of the old verbs were the same work under other names:
+// Before the folder there were seven rather than nine, because three of the old verbs were the same work under other names:
 // `validate` was `check` without its second half, `coverage` was `check --coverage` plus a
 // second copy of `emit`'s capture path, and `anchors` existed so an agent could hand-author
 // against a diff `rvw diff` now simply prints. Every verb an agent has to choose between is a
@@ -31,14 +41,26 @@ import { versionLine } from "./version";
 // bind it to capturing streams.
 
 const routes = buildRouteMap<
-  "emit" | "check" | "diff" | "open" | "schema" | "components" | "skills",
+  | "init"
+  | "check"
+  | "diff"
+  | "emit"
+  | "open"
+  | "unpack"
+  | "pack"
+  | "schema"
+  | "components"
+  | "skills",
   LocalContext
 >({
   routes: {
-    emit: emitCommand,
+    init: initCommand,
     check: checkCommand,
     diff: diffCommand,
+    emit: emitCommand,
     open: openCommand,
+    unpack: unpackCommand,
+    pack: packCommand,
     schema: schemaCommand,
     components: componentsCommand,
     skills: skillsCommand,

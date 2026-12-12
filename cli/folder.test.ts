@@ -1,0 +1,448 @@
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { loadReview } from "../src/shared/node/review-store/read";
+import type { ReviewKind } from "../src/shared/review-kind";
+import { DRAFT_EXCLUDE } from "./draft";
+import {
+  FIXTURE_ENV,
+  fixtureGit,
+  minimalRepo,
+  runCli,
+  SPAWN_SUITE_TIMEOUT_MS,
+  type CliResult,
+  type ForeignRepo,
+} from "./fixtures";
+
+// The folder form end to end, in process, against real temp repositories: `rvw init` writes a
+// draft in the checkout, `check` and `emit` read it with no flags and hold it to its pins, a
+// problem is printed at the file and line it sits on, `emit` writes a sealed folder (or a zip, or a
+// deprecated JSON), and `unpack` / `pack` move a review between its forms. Every run's home is a
+// temp directory, so nothing here touches the real `~/.rvw`.
+
+vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS });
+
+/** A minimal repo and a run of `rvw` standing in it, with `RVW_HOME` in a temp dir. */
+type Bench = {
+  readonly repo: ForeignRepo;
+  readonly home: string;
+  readonly draft: string;
+  readonly reviews: string;
+  run(args: readonly string[], stdin?: string): Promise<CliResult>;
+};
+
+function bench(): Bench {
+  const repo = minimalRepo();
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "rvw-home-")));
+  return {
+    repo,
+    home,
+    draft: join(repo.path, ".rvw", "review"),
+    reviews: join(home, "reviews"),
+    run: (args, stdin) =>
+      runCli(args, {
+        cwd: repo.path,
+        home,
+        env: { ...FIXTURE_ENV, RVW_HOME: home },
+        ...(stdin === undefined ? {} : { readStdin: () => ({ ok: true, bytes: stdin }) }),
+      }),
+  };
+}
+
+function put(root: string, path: string, text: string): void {
+  const file = join(root, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
+
+/** `minimalRepo`'s change: line 2 rewritten, line 4 added, so `a.txt:2-4` is the new side's hunk. */
+const OVERVIEW =
+  "---\ntitle: Capitalise two\nverdict: ready\n---\nTwo is shouted now, and four is new.\n";
+const FINDING = "---\nat: a.txt:4\nseverity: minor\ntag: nit\n---\nFour has no trailing context.\n";
+const LAYER =
+  "---\nlabel: The text\nranges: |\n  a.txt:1-4\n  a.txt:2@deletions\n---\nThe one file.\n";
+
+/** A draft that passes: `rvw init` plus an overview, one finding and one layer. */
+async function writtenDraft(): Promise<Bench> {
+  const b = bench();
+  const init = await b.run(["init", "--base", b.repo.base]);
+  expect(init.code).toBe(0);
+  put(b.draft, "review.md", OVERVIEW);
+  put(b.draft, "findings/010-four.md", FINDING);
+  put(b.draft, "layers/010-text.md", LAYER);
+  return b;
+}
+
+function onlyEntry(dir: string): string {
+  const entries = readdirSync(dir);
+  expect(entries).toHaveLength(1);
+  return join(dir, entries[0] ?? "");
+}
+
+describe("rvw init", () => {
+  it("writes the draft's refs and pins, an overview stub, and /.rvw/ in info/exclude once", async () => {
+    const b = bench();
+    const first = await b.run(["init", "--base", b.repo.base, "--json"]);
+    expect(first.code).toBe(0);
+    expect(JSON.parse(readFileSync(join(b.draft, "review.json"), "utf8"))).toEqual({
+      format: 2,
+      repo: b.repo.path,
+      base: b.repo.base,
+      head: "main",
+      pinned: { base: b.repo.base, head: b.repo.head },
+    });
+    expect(readFileSync(join(b.draft, "review.md"), "utf8")).toBe("---\ntitle:\n---\n");
+    expect(JSON.parse(first.stdout)).toMatchObject({ draft: b.draft, excluded: true });
+
+    rmSync(b.draft, { recursive: true });
+    const again = await b.run(["init", "--base", b.repo.base, "--json"]);
+    expect(JSON.parse(again.stdout)).toMatchObject({ excluded: false });
+    const exclude = readFileSync(join(b.repo.path, ".git", "info", "exclude"), "utf8");
+    expect(exclude.split("\n").filter((line) => line === DRAFT_EXCLUDE)).toHaveLength(1);
+    expect(fixtureGit(b.repo.path, "status", "--porcelain")).toBe("");
+  });
+
+  it("--layers files names every changed file whole in layers/999-unsorted.md", async () => {
+    const b = bench();
+    expect((await b.run(["init", "--base", b.repo.base, "--layers", "files"])).code).toBe(0);
+    expect(readFileSync(join(b.draft, "layers", "999-unsorted.md"), "utf8")).toBe(
+      "---\nlabel: Unsorted\nranges: |\n  a.txt\n---\n",
+    );
+  });
+
+  it("refuses a draft that is already there", async () => {
+    const b = bench();
+    await b.run(["init", "--base", b.repo.base]);
+    const second = await b.run(["init", "--json"]);
+    expect(second.code).toBe(2);
+    expect(JSON.parse(second.stdout)).toMatchObject({ ok: false, error: { code: "draftExists" } });
+  });
+
+  it("--repin moves only the pins to where the refs are now", async () => {
+    const b = await writtenDraft();
+    put(b.repo.path, "a.txt", "one\nTWO\nthree\nfour\nfive\n");
+    fixtureGit(b.repo.path, "commit", "-qam", "five");
+    const tip = fixtureGit(b.repo.path, "rev-parse", "HEAD").trim();
+    const before = readFileSync(join(b.draft, "findings", "010-four.md"), "utf8");
+
+    const moved = await b.run(["check", "--json"]);
+    expect(moved.code).toBe(2);
+    expect(JSON.parse(moved.stdout)).toMatchObject({ error: { code: "pinMoved" } });
+
+    expect((await b.run(["init", "--repin"])).code).toBe(0);
+    expect(JSON.parse(readFileSync(join(b.draft, "review.json"), "utf8"))).toMatchObject({
+      base: b.repo.base,
+      head: "main",
+      pinned: { base: b.repo.base, head: tip },
+    });
+    expect(readFileSync(join(b.draft, "findings", "010-four.md"), "utf8")).toBe(before);
+    expect((await b.run(["check"])).code).toBe(0);
+  });
+
+  it("refuses --repin with a range flag", async () => {
+    const b = bench();
+    const run = await b.run(["init", "--repin", "--base", "main", "--json"]);
+    expect(run.code).toBe(2);
+    expect(JSON.parse(run.stdout)).toMatchObject({ error: { code: "flagConflict" } });
+  });
+
+  it("in a linked worktree writes the draft there and the exclude line in the common git dir", async () => {
+    const b = bench();
+    const worktree = join(realpathSync(mkdtempSync(join(tmpdir(), "rvw-wt-"))), "wt");
+    fixtureGit(b.repo.path, "worktree", "add", "-q", "-b", "side", worktree, b.repo.head);
+    const run = await runCli(["init", "--base", b.repo.base], {
+      cwd: worktree,
+      home: b.home,
+      env: { ...FIXTURE_ENV, RVW_HOME: b.home },
+    });
+    expect(run.code).toBe(0);
+    expect(existsSync(join(worktree, ".rvw", "review", "review.json"))).toBe(true);
+    const exclude = readFileSync(join(b.repo.path, ".git", "info", "exclude"), "utf8");
+    expect(exclude).toContain(`${DRAFT_EXCLUDE}\n`);
+    expect(fixtureGit(worktree, "status", "--porcelain")).toBe("");
+  });
+});
+
+describe("rvw check on a draft", () => {
+  it("with no path reads .rvw/review/ and says what the stub still needs, at its line", async () => {
+    const b = bench();
+    await b.run(["init", "--base", b.repo.base]);
+    const run = await b.run(["check"]);
+    expect(run.code).toBe(1);
+    expect(run.stderr).toBe(
+      `${b.draft}: 1 problem(s) — not ready\nreview.md:2:1 fieldInvalid "title": Too small: expected string to have >=1 characters\n`,
+    );
+  });
+
+  it("passes a draft that places", async () => {
+    const b = await writtenDraft();
+    const run = await b.run(["check"]);
+    expect(run).toEqual({
+      code: 0,
+      stdout: `${b.draft}: valid — every anchor places, every link resolves\noverview prose: 8 words\n`,
+      stderr: "",
+    });
+  });
+
+  it("locates each problem at the file and line where its text sits", async () => {
+    const b = await writtenDraft();
+    // A place with no lines: the folder's own problem, at the `at:` line.
+    put(b.draft, "findings/020-whole.md", "---\nat: a.txt\n---\nNo lines.\n");
+    const first = await b.run(["check"]);
+    expect(first.stderr).toContain(
+      'findings/020-whole.md:2:1 badPlace "a.txt" is not a place; it reads path:12-30, or path:12-30@deletions for the old side\n',
+    );
+    rmSync(join(b.draft, "findings", "020-whole.md"));
+
+    // The gate's problems: a range that does not place (the line of its item), a link in a finding's
+    // postable to a file not at the head (where the link's target starts), and a tag in a layer description (the
+    // tag's own line and column, counted from the file's first line).
+    put(
+      b.draft,
+      "layers/020-more.md",
+      "---\nlabel: More\nranges: |\n  a.txt:2-4\n  a.txt:40-41\n---\nFirst line.\nSee <Bogus /> here.\n",
+    );
+    put(b.draft, "findings/010-four.postable.md", "Please look at [this](nope.ts:3).\n");
+    const run = await b.run(["check"]);
+    expect(run.code).toBe(1);
+    const lines = run.stderr.split("\n");
+    expect(lines[0]).toBe(`${b.draft}: 3 problem(s) — not ready`);
+    expect(lines.slice(1, 4).map((line) => line.split(" ").slice(0, 2).join(" "))).toEqual([
+      "findings/010-four.postable.md:1:23 referenceNotAtHead",
+      "layers/020-more.md:5:1 layerRangeOutdated",
+      "layers/020-more.md:8:5 documentTag",
+    ]);
+  });
+
+  it("under --json reports the located problems beside the gate's own", async () => {
+    const b = await writtenDraft();
+    put(b.draft, "findings/010-four.md", FINDING.replace("a.txt:4", "a.txt:9"));
+    const run = await b.run(["check", "--json"]);
+    expect(run.code).toBe(1);
+    const report = JSON.parse(run.stdout);
+    expect(report.problems.map((problem: { kind: string }) => problem.kind)).toEqual([
+      "commentAnchorOutdated",
+    ]);
+    expect(report.located).toEqual([
+      {
+        file: "findings/010-four.md",
+        line: 2,
+        column: 1,
+        kind: "commentAnchorOutdated",
+        message:
+          "comment anchor does not place in the diff: a.txt additions 9-9 — it must sit inside one hunk; nearest on that side: 1-4",
+      },
+    ]);
+  });
+});
+
+/** Emits the bench's draft in `kind` and returns the path written. */
+async function emitted(b: Bench, kind: ReviewKind): Promise<string> {
+  const run = await b.run(["emit", "--no-open", "--format", kind]);
+  expect(run.code).toBe(0);
+  return onlyEntry(b.reviews);
+}
+
+describe("rvw emit from the draft folder", () => {
+  it("writes a sealed .reviewer folder in the managed dir by default", async () => {
+    const b = await writtenDraft();
+    const run = await b.run(["emit", "--no-open", "--json"]);
+    expect(run.code).toBe(0);
+    const out = onlyEntry(b.reviews);
+    expect(out.endsWith(".reviewer")).toBe(true);
+    expect(JSON.parse(run.stdout)).toMatchObject({ ok: true, out, kind: "folder", warnings: [] });
+    const loaded = await loadReview(out, "strict");
+    expect(loaded).toMatchObject({
+      ok: true,
+      kind: "folder",
+      digest: "matches",
+      artifact: { base: b.repo.base, head: "main", reviewedHead: b.repo.head },
+    });
+  });
+
+  it("--zip writes one .reviewer.zip", async () => {
+    const b = await writtenDraft();
+    expect((await b.run(["emit", "--no-open", "--zip"])).code).toBe(0);
+    const out = onlyEntry(b.reviews);
+    expect(out.endsWith(".reviewer.zip")).toBe(true);
+    expect(await loadReview(out, "strict")).toMatchObject({ ok: true, digest: "matches" });
+  });
+
+  it("--format json still writes a .reviewer.json, and says it is deprecated", async () => {
+    const b = await writtenDraft();
+    const run = await b.run(["emit", "--no-open", "--format", "json"]);
+    expect(run.code).toBe(0);
+    expect(onlyEntry(b.reviews).endsWith(".reviewer.json")).toBe(true);
+    expect(run.stderr).toBe(
+      "warning: a .reviewer.json is deprecated — rvw emit writes a .reviewer folder by default (--zip for one file to send), and Reviewer opens it the same way\n",
+    );
+  });
+
+  it("--dry-run gates the draft and writes nothing", async () => {
+    const b = await writtenDraft();
+    const run = await b.run(["emit", "--dry-run", "--json"]);
+    expect(run.code).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({ ok: true, out: null, dryRun: true });
+    expect(existsSync(b.reviews)).toBe(false);
+  });
+
+  it("refuses a draft whose ref moved off its pin", async () => {
+    const b = await writtenDraft();
+    put(b.repo.path, "a.txt", "moved\n");
+    fixtureGit(b.repo.path, "commit", "-qam", "moved");
+    const run = await b.run(["emit", "--no-open", "--json"]);
+    expect(run.code).toBe(2);
+    expect(JSON.parse(run.stdout)).toMatchObject({ error: { code: "pinMoved" } });
+    expect(existsSync(b.reviews)).toBe(false);
+  });
+
+  it("refuses an existing --out rather than replacing it", async () => {
+    const b = await writtenDraft();
+    const out = join(b.home, "taken.reviewer");
+    mkdirSync(out);
+    const run = await b.run(["emit", "--no-open", "--out", out, "--json"]);
+    expect(run.code).toBe(2);
+    expect(JSON.parse(run.stdout)).toMatchObject({ error: { code: "outExists" } });
+  });
+});
+
+describe("rvw emit's deprecated JSON forms", () => {
+  const draft = JSON.stringify({
+    overview: { title: "Capitalise two" },
+    comments: [{ file: "a.txt", side: "additions", startLine: 4, endLine: 4, body: "New." }],
+  });
+
+  it("a JSON draft on stdin writes the folder and warns, under --json as a warning", async () => {
+    const b = bench();
+    const body = join(b.home, "overview.md");
+    writeFileSync(body, "The body.\n");
+    const run = await b.run(
+      ["emit", "--no-open", "--base", b.repo.base, "--body", body, "--json"],
+      draft,
+    );
+    expect(run.code).toBe(0);
+    expect(JSON.parse(run.stdout).warnings).toEqual([
+      { kind: "deprecated", use: "jsonDraft" },
+      { kind: "deprecated", use: "bodyFlag" },
+    ]);
+    expect(onlyEntry(b.reviews).endsWith(".reviewer")).toBe(true);
+  });
+
+  it("says the deprecation on a refused run too, above the problems", async () => {
+    const b = bench();
+    const bad = JSON.stringify({
+      comments: [{ file: "a.txt", side: "additions", startLine: 9, endLine: 9, body: "Off." }],
+    });
+    const run = await b.run(["emit", "--no-open", "--base", b.repo.base], bad);
+    expect(run.code).toBe(1);
+    expect(run.stderr.split("\n").slice(0, 2)).toEqual([
+      "warning: a JSON draft is deprecated — run rvw init and write the review as files under .rvw/review/, which rvw check and rvw emit read with no flags",
+      "draft stdin refused: 1 problem(s) — nothing written",
+    ]);
+  });
+});
+
+describe("rvw check on each written form", () => {
+  it.each(["folder", "zip", "json"] as const)("passes the %s emit wrote", async (kind) => {
+    const b = await writtenDraft();
+    const out = await emitted(b, kind);
+    const run = await b.run(["check", out]);
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain(`${out}: valid`);
+  });
+
+  it("places a written review against its reviewedHead, not where its branch is now", async () => {
+    const b = await writtenDraft();
+    const out = await emitted(b, "folder");
+    // Back to the base's text: `base...main` is now an empty diff, and only reviewedHead holds
+    // the change the review was written against.
+    put(b.repo.path, "a.txt", "one\ntwo\nthree\n");
+    fixtureGit(b.repo.path, "commit", "-qam", "undo");
+    expect((await b.run(["check", out])).code).toBe(0);
+  });
+});
+
+describe("rvw unpack and rvw pack", () => {
+  it("unpacks a .reviewer.json into a sealed folder beside it, which packs", async () => {
+    const b = await writtenDraft();
+    const json = await emitted(b, "json");
+    const run = await b.run(["unpack", json]);
+    expect(run.code).toBe(0);
+    const folder = json.replace(/\.json$/u, "");
+    const fromFolder = await loadReview(folder, "strict");
+    const fromJson = await loadReview(json, "strict");
+    expect(fromFolder).toMatchObject({ ok: true, digest: "matches" });
+    expect(fromFolder.ok && fromJson.ok ? fromFolder.artifact : null).toEqual(
+      fromJson.ok ? fromJson.artifact : undefined,
+    );
+    expect((await b.run(["pack", folder])).code).toBe(0);
+    expect(await loadReview(`${folder}.zip`, "strict")).toMatchObject({
+      ok: true,
+      digest: "matches",
+    });
+  });
+
+  it("unpacks a zip into the folder it holds, and refuses a destination that exists", async () => {
+    const b = await writtenDraft();
+    const zip = await emitted(b, "zip");
+    const out = join(b.home, "copy.reviewer");
+    expect((await b.run(["unpack", zip, "--out", out])).code).toBe(0);
+    expect(await loadReview(out, "strict")).toMatchObject({ ok: true, digest: "matches" });
+    const again = await b.run(["unpack", zip, "--out", out, "--json"]);
+    expect(again.code).toBe(2);
+    expect(JSON.parse(again.stdout)).toMatchObject({ error: { code: "outExists" } });
+  });
+
+  it("--draft makes a sealed review an editable draft pinned at its reviewedHead", async () => {
+    const b = await writtenDraft();
+    const folder = await emitted(b, "folder");
+    rmSync(b.draft, { recursive: true });
+    const run = await b.run(["unpack", folder, "--draft"]);
+    expect(run.code).toBe(0);
+    expect(JSON.parse(readFileSync(join(b.draft, "review.json"), "utf8"))).toMatchObject({
+      head: "main",
+      pinned: { base: b.repo.base, head: b.repo.head },
+    });
+    expect((await b.run(["check"])).code).toBe(0);
+  });
+
+  it("refuses to pack a folder edited since it was sealed", async () => {
+    const b = await writtenDraft();
+    const folder = await emitted(b, "folder");
+    const finding = readdirSync(join(folder, "findings"))[0] ?? "";
+    writeFileSync(join(folder, "findings", finding), FINDING.replace("trailing", "any"));
+    const run = await b.run(["pack", folder]);
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain("was edited since rvw sealed it");
+    expect(existsSync(`${folder}.zip`)).toBe(false);
+  });
+});
+
+describe("the whole loop", () => {
+  it("init → files by hand → check → emit → check → pack → check → unpack → check", async () => {
+    const b = bench();
+    expect((await b.run(["init", "--base", b.repo.base, "--layers", "files"])).code).toBe(0);
+    put(b.draft, "review.md", OVERVIEW);
+    put(b.draft, "findings/010-four.md", FINDING);
+    put(b.draft, "layers/010-text.md", LAYER);
+    expect((await b.run(["check"])).code).toBe(0);
+    expect((await b.run(["emit", "--no-open"])).code).toBe(0);
+    const folder = onlyEntry(b.reviews);
+    expect((await b.run(["check", folder])).code).toBe(0);
+    expect((await b.run(["pack", folder])).code).toBe(0);
+    expect((await b.run(["check", `${folder}.zip`])).code).toBe(0);
+    const copy = join(b.home, "copy.reviewer");
+    expect((await b.run(["unpack", `${folder}.zip`, "--out", copy])).code).toBe(0);
+    expect((await b.run(["check", copy])).code).toBe(0);
+  });
+});

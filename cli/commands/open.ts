@@ -1,14 +1,15 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { buildCommand } from "@stricli/core";
-import { REVIEW_EXTENSION } from "../../src/shared/node/reviews-dir";
+import { reviewKindOf } from "../../src/shared/review-kind";
 import { errorMessage } from "../../src/shared/errors";
 import { git } from "../git";
 import { launchReviewer } from "../launch";
 import { EXIT_READY, type LocalContext } from "../context";
 import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
 
-// `rvw open <artifact>` — hand a finished `.reviewer.json` to the installed Reviewer. `rvw
+// `rvw open <review>` — hand a finished review to the installed Reviewer: a `.reviewer` folder, a
+// `.reviewer.zip`, or a legacy `.reviewer.json`. `rvw
 // emit` already opens what it writes, so this is the verb for everything else: re-opening an
 // artifact from `~/.rvw/reviews`, one that arrived from elsewhere, or one whose launch failed
 // the first time. The app owns every arrival path already (cold-start argv, `second-instance`,
@@ -16,8 +17,9 @@ import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } fr
 //
 // It deliberately does *not* re-validate the artifact's contents — that is `rvw check`'s job
 // and the app's own import guard's, and duplicating the parse here would be a drifting third
-// authority. So `open` only proves the path *is a review file that exists* (extension, then
-// existence and kind, the same order the app's guard checks in) before launching. Its exit
+// authority. So `open` only proves the path *is a review that exists* (its name, then that the
+// disk agrees — a folder for `.reviewer`, a file for the other two — the order the app's guard
+// checks in) before launching. Its exit
 // codes are therefore only 0 and 2: it either launches (0) or could not (2 — wrong path, app
 // not installed, unsupported platform), never "runs and finds review problems".
 //
@@ -47,15 +49,16 @@ type OpenReport = {
 
 export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
   docs: {
-    brief: "Open a finished .reviewer.json in the installed Reviewer app",
+    brief:
+      "Open a finished review (.reviewer, .reviewer.zip, .reviewer.json) in the installed Reviewer",
     fullDescription: [
-      "Hands the artifact to the installed Reviewer, which imports it and reveals it — the",
+      "Hands the review to the installed Reviewer, which imports it and reveals it — the",
       "authoring loop's final step, so an emitted review opens without a manual File → Open. The",
-      "path must end .reviewer.json and name a readable file; the app is the authority on the",
+      "path must be a .reviewer folder, or a .reviewer.zip or .reviewer.json file; the app is the authority on the",
       "contents, so `open` validates the path but not the review (run `rvw check` for that). The",
       "app is launched by bundle id, so it is found wherever installed and the same running app is",
       "reused if one is open. Exit 0 once the app has been asked to open it; exit 2 when the path",
-      "is not a readable .reviewer.json, the app is not installed, or this platform has no Reviewer",
+      "is not a readable review, the app is not installed, or this platform has no Reviewer",
       "build. macOS today.",
       "",
       "--repo names where the artifact's repository is checked out on this machine, when that is",
@@ -63,8 +66,8 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
       "work tree (exit 2 otherwise); Reviewer remembers it once the review opens live.",
     ].join("\n"),
     customUsage: [
-      "change.reviewer.json",
-      "change.reviewer.json --json",
+      "change.reviewer",
+      "change.reviewer.zip --json",
       "change.reviewer.json --repo ~/src/app",
     ],
   },
@@ -88,7 +91,7 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
       kind: "tuple",
       parameters: [
         {
-          brief: "Path to the .reviewer.json artifact to open",
+          brief: "The review to open: a .reviewer folder, a .reviewer.zip or a .reviewer.json",
           parse: String,
           placeholder: "artifact",
         },
@@ -99,10 +102,11 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
     const layout = jsonLayout(flags);
     // Extension first, before touching disk — the same order the app's import guard checks:
     // a path that is not a review is refused without a stat, and the message names the rule.
-    if (!artifact.endsWith(REVIEW_EXTENSION)) {
+    const kind = reviewKindOf(artifact);
+    if (kind === null) {
       writeCannotRun(this, layout, {
         code: "badArtifactPath",
-        message: `${artifact} is not a review — the path must end ${REVIEW_EXTENSION}`,
+        message: `${artifact} is not a review — the path must end .reviewer, .reviewer.zip or .reviewer.json`,
       });
       return;
     }
@@ -121,10 +125,10 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
       });
       return;
     }
-    if (!stats.isFile()) {
+    if (kind === "folder" ? !stats.isDirectory() : !stats.isFile()) {
       writeCannotRun(this, layout, {
         code: "badArtifactPath",
-        message: `cannot open ${path}: not a file`,
+        message: `cannot open ${path}: ${kind === "folder" ? "not a folder" : "not a file"}`,
       });
       return;
     }

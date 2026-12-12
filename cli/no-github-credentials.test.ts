@@ -506,7 +506,15 @@ const SPAWN_SHAPES: ReadonlyMap<string, readonly { command: string; argv: string
  * which run code by a name or a string no rule here reads. */
 const CLI_BUILTINS: ReadonlyMap<string, string> = new Map([
   ["child_process", "git, ssh -G and open — and only as SPAWN_SHAPES holds them"],
+  [
+    "crypto",
+    "a review folder's sha256 digest (`review-store/write.ts`), and the temp name a draft or folder is written under before its rename",
+  ],
   ["fs", "reading the review on stdin's path, writing ~/.rvw/reviews, the skill files"],
+  [
+    "fs/promises",
+    "the review store's reads and writes of a folder or zip (`review-store/`), shared with the app's main process",
+  ],
   ["os", "the home directory, for ~/.rvw"],
   ["path", "every path the CLI builds"],
   ["url", "`fileURLToPath`, for the skills directory beside the bundle"],
@@ -522,6 +530,10 @@ const CLI_PACKAGES: ReadonlyMap<string, string> = new Map([
   ["unist-util-visit", "as above"],
   ["mdast-util-to-string", "as above"],
   ["yaml", "the skills' front matter"],
+  [
+    "fflate",
+    "a `.reviewer.zip`'s read and write (`review-store/zip.ts`) — bytes in memory, no stream, no network",
+  ],
   ["@pierre/diffs", "the diff parse the app shares"],
   ["micromark-extension-mdx-jsx", "the document tier's component tags (`shared/document.ts`)"],
   ["mdast-util-mdx-jsx", "as above"],
@@ -801,7 +813,9 @@ function spawnShapeOffenders(files: readonly string[], read: ReadSource, root: s
  * CommonJS dependencies are compiled to call). Each with the code that asks for it. */
 const BUNDLE_MODULES: ReadonlyMap<string, string> = new Map([
   ["node:child_process", "git, ssh -G and open, from the graph's three spawning modules"],
+  ["node:crypto", "the graph's sha256 digest of a review folder, and its temp names"],
   ["node:fs", "the graph's file reads and writes"],
+  ["node:fs/promises", "the review store's folder and zip reads and writes"],
   [
     "node:module",
     "`createRequire`, which `bun build` uses to give CommonJS dependencies `require`",

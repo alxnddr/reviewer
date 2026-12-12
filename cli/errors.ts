@@ -30,8 +30,14 @@ import { EXIT_CANNOT_RUN, type LocalContext } from "./context";
  * - `bodyConflict` — `rvw emit --body` was given and the draft's overview has a body too: drop one.
  * - `badPullRequest` — a `--pr` that names no github.com pull request, or a bare number whose
  *   `origin` remote cannot say which repository it is in: pass the PR's URL or `owner/repo#n`.
- * - `badArtifactPath` — a path that is not a usable `.reviewer.json`.
- * - `artifactUnreadable` — the artifact file itself could not be read.
+ * - `badArtifactPath` — a path that names no review: not a `.reviewer` folder, a
+ *   `.reviewer.zip`, a `.reviewer.json` or a draft folder, or one whose kind the disk disputes.
+ * - `artifactUnreadable` — the review could not be read, or is past a size, count or depth cap.
+ * - `noDraft` — no draft where rvw looked (`.rvw/review/` in the repo): run `rvw init`, or name
+ *   a review.
+ * - `draftExists` — `rvw init` found a draft already: `--repin` to re-pin it, or remove it.
+ * - `pinMoved` — a ref the draft pinned names another commit now: `rvw init --repin`.
+ * - `outExists` — the destination is already there; a review is never replaced: pick another.
  * - `writeFailed` — the gate passed but the bytes could not land.
  * - `notInstalled` — the app could not be launched (usually: it is not installed).
  * - `noSuchSkill` / `skillsUnreadable` — the bundled skills could not be named or listed.
@@ -52,6 +58,10 @@ export type CliErrorCode =
   | "badPullRequest"
   | "badArtifactPath"
   | "artifactUnreadable"
+  | "noDraft"
+  | "draftExists"
+  | "pinMoved"
+  | "outExists"
   | "writeFailed"
   | "notInstalled"
   | "noSuchSkill"

@@ -32,6 +32,9 @@ import type { CliError } from "./errors";
 // deliberately cannot: a review authored at A and opened at D looks identical to one authored
 // at D. Nothing about the range changed — the ref written is the ref that was always written.
 //
+// The base's commit is kept as well (`ResolvedRange.baseSha`), for the draft `rvw init` writes:
+// it pins both ends, so a branch base that moves between `check` and `emit` is caught.
+//
 // The same is true of the defaulted base, which is stored as a bare sha (a fixed point; see
 // `defaultBase`): echoed back alone, an agent could not tell which ref the fork point was
 // measured from, so a base taken against the wrong ref looked exactly like a right one.
@@ -61,6 +64,10 @@ export type ResolvedRange = {
   readonly base: string;
   readonly head: string;
   readonly headSha: string;
+  /** The commit `base` named when it was resolved: the same string as `base` for a defaulted
+   * fork point or a pinned ref, and the branch's commit for a branch. A draft pins it
+   * (`rvw init`), because a branch base moves on a fetch as surely as a branch head does. */
+  readonly baseSha: string;
   /** The ref a *defaulted* base is the fork point with (`origin/main`, `main`), or null when
    * `--base` was given. Not written into the artifact — the stored base is the sha either way
    * — but reported by the verbs, because it is the one input the caller did not choose and
@@ -130,7 +137,14 @@ export function resolveRange(env: NodeJS.ProcessEnv, flags: RangeFlags, cwd: str
     }
     return {
       ok: true,
-      range: { repoPath, base: base.ref, head: head.ref, headSha: head.sha, baseFrom: null },
+      range: {
+        repoPath,
+        base: base.ref,
+        head: head.ref,
+        headSha: head.sha,
+        baseSha: base.sha,
+        baseFrom: null,
+      },
     };
   }
 
@@ -140,7 +154,14 @@ export function resolveRange(env: NodeJS.ProcessEnv, flags: RangeFlags, cwd: str
   }
   return {
     ok: true,
-    range: { repoPath, base: base.sha, head: head.ref, headSha: head.sha, baseFrom: base.from },
+    range: {
+      repoPath,
+      base: base.sha,
+      head: head.ref,
+      headSha: head.sha,
+      baseSha: base.sha,
+      baseFrom: base.from,
+    },
   };
 }
 

@@ -16,7 +16,22 @@ import type { ReviewArtifact } from "../src/shared/review";
 import { emitReviewArtifact } from "../src/tools/review-emit";
 import { readDraft } from "./commands/emit";
 import { capturePatch } from "./git";
-import { FIXTURE_ENV, fixtureGit, minimalRepo, runCli, type ForeignRepo } from "./fixtures";
+import {
+  deprecationLines,
+  FIXTURE_ENV,
+  fixtureGit,
+  minimalRepo,
+  runCli,
+  type ForeignRepo,
+} from "./fixtures";
+import { loadReview } from "../src/shared/node/review-store/read";
+import type { Deprecation } from "./warnings";
+
+/** The JSON forms these runs use are deprecated (`cli/warnings.ts`): a JSON draft, and an `--out`
+ * naming a `.reviewer.json`. Each says so on every run, first, and as a `warnings` entry. */
+const JSON_OUTPUT: Deprecation = { kind: "deprecated", use: "jsonOutput" };
+const JSON_DRAFT: Deprecation = { kind: "deprecated", use: "jsonDraft" };
+const JSON_DEPRECATIONS = deprecationLines("jsonOutput", "jsonDraft");
 
 // `rvw emit` driven against a real git fixture — the only honest proof of the contract: bytes
 // reach disk only on a clean gate pass, exit 0/1/2 hold, the written artifact is byte-identical
@@ -284,7 +299,7 @@ describe("rvw emit", () => {
     expect(json.code).toBe(0);
     expect(JSON.parse(json.stdout)).toMatchObject({
       ok: true,
-      warnings: [{ kind: "overviewLong", words: 450 }],
+      warnings: [JSON_OUTPUT, JSON_DRAFT, { kind: "overviewLong", words: 450 }],
     });
   });
 
@@ -319,7 +334,7 @@ describe("rvw emit", () => {
       ),
     );
     expect(written.code).toBe(0);
-    expect(written.stderr).toBe("");
+    expect(written.stderr).toBe(JSON_DEPRECATIONS);
 
     const beyond = outPath("outside-beyond.reviewer.json");
     const refused = await runCli(
@@ -385,6 +400,8 @@ describe("rvw emit", () => {
     expect(JSON.parse(json.stdout)).toMatchObject({
       ok: true,
       warnings: [
+        JSON_OUTPUT,
+        JSON_DRAFT,
         {
           kind: "diagramFinding",
           site: { at: "overview" },
@@ -507,13 +524,16 @@ describe("rvw emit", () => {
       const written = readdirSync(reviewsDir);
       expect(written).toHaveLength(1);
       const only = written[0] ?? "";
-      expect(only.endsWith(".reviewer.json")).toBe(true);
+      // A folder, the default form, whatever form the draft came in.
+      expect(only.endsWith(".reviewer")).toBe(true);
       // The printed path is the managed dir's, so an agent can hand it straight to `rvw open`.
       expect(result.stdout).toContain(join(reviewsDir, only));
       // Nothing was written into the reviewed repo — the whole point of the managed dir.
       expect(existsSync(join(repo, only))).toBe(false);
       // Refs-only whichever path chose the destination.
-      expect(readArtifact(join(reviewsDir, only))).not.toHaveProperty("patch");
+      const loaded = await loadReview(join(reviewsDir, only), "strict");
+      expect(loaded.ok && loaded.artifact).not.toHaveProperty("patch");
+      expect(loaded).toMatchObject({ ok: true, digest: "matches" });
     } finally {
       rmSync(store, { recursive: true, force: true });
     }
@@ -1028,7 +1048,7 @@ describe("rvw emit — a draft nested deeper than any review", () => {
     expect(deep).toEqual({
       code: 1,
       stdout: "",
-      stderr: `draft ${draft} refused: 1 problem(s) — nothing written\n  - schema: (root) — The file nests more than 100 levels deep, and no review does.\n`,
+      stderr: `${JSON_DEPRECATIONS}draft ${draft} refused: 1 problem(s) — nothing written\n  - schema: (root) — The file nests more than 100 levels deep, and no review does.\n`,
     });
     expect(existsSync(out)).toBe(false);
   });
@@ -1050,7 +1070,7 @@ describe("rvw emit — a draft nested deeper than any review", () => {
     expect(await runCli(["check", artifact, "--body", body])).toEqual({
       code: 1,
       stdout: "",
-      stderr: `${artifact}: 1 problem(s) — not ready\n  - schema: (root) — The file nests more than 100 levels deep, and no review does.\n`,
+      stderr: `${deprecationLines("bodyFlag")}${artifact}: 1 problem(s) — not ready\n  - schema: (root) — The file nests more than 100 levels deep, and no review does.\n`,
     });
   });
 });
@@ -1254,7 +1274,7 @@ describe("rvw emit --pr", () => {
     );
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("2 of 3 comments have no postable text\n");
-    expect(result.stderr).toBe("");
+    expect(result.stderr).toBe(JSON_DEPRECATIONS);
 
     // Under --json it is a field of the success document, never a line beside it.
     const asJson = await runCli(
