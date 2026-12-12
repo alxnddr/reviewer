@@ -3,12 +3,15 @@ import { classifyPath, type ReviewFiles } from "../../review-files/names";
 import {
   badNameReason,
   byPath,
+  foldersOf,
   sameFileKey,
   MAX_FOLDER_DEPTH,
   MAX_REVIEW_ENTRIES,
   REVIEW_MAX_BYTES,
   shownName,
+  writeRefusal,
   type BadNameReason,
+  type CapRefusal,
   type CorruptReason,
   type ReviewSourceFailure,
 } from "./limits";
@@ -559,45 +562,54 @@ const LEVEL = 6;
 
 export type ZipWrite =
   | { ok: true; bytes: Uint8Array }
-  | { ok: false; code: "badEntryName"; name: string; reason: BadNameReason };
+  | { ok: false; code: "badEntryName"; name: string; reason: BadNameReason }
+  | CapRefusal;
+
+/** The one entry a written zip holds beyond a file's and a folder's each: its top folder. */
+const TOP_FOLDER_ENTRIES = 1;
 
 /** A review's files as a zip whose one top-level entry is `<rootName>/`, the shape Finder's
  * Compress gives a folder, so Archive Utility extracts exactly that folder. Deterministic: entries
  * sorted by name, a directory entry for every folder, one timestamp, one compression level, Unix
- * modes (0644 files, 0755 folders), so one review always zips to the same bytes. */
+ * modes (0644 files, 0755 folders), so one review always zips to the same bytes. Refused when
+ * `readZip` would refuse the result: past the entry count, the depth, or the byte cap, which the
+ * zip's own size can pass when its files are under it but do not compress. */
 export function zipReview(files: ReviewFiles, rootName: string): ZipWrite {
   const rootReason = rootName.includes("/") ? "malformed" : badNameReason(rootName);
   if (rootReason !== null) {
     return { ok: false, code: "badEntryName", name: shownName(rootName), reason: rootReason };
   }
-  const folders = new Set<string>([`${rootName}/`]);
   const entries: [string, Uint8Array][] = [];
   for (const [path, bytes] of files) {
     const reason = badNameReason(path);
     if (reason !== null) {
       return { ok: false, code: "badEntryName", name: shownName(path), reason };
     }
-    const segments = path.split("/");
-    for (let length = 1; length < segments.length; length += 1) {
-      folders.add(`${rootName}/${segments.slice(0, length).join("/")}/`);
-    }
     entries.push([`${rootName}/${path}`, bytes]);
   }
+  const refusal = writeRefusal(files, TOP_FOLDER_ENTRIES);
+  if (refusal !== null) {
+    return refusal;
+  }
+  const folders = [
+    rootName,
+    ...[...foldersOf(files.keys())].map((folder) => `${rootName}/${folder}`),
+  ];
   const named: [string, Zippable[string]][] = [
-    ...[...folders].map((name): [string, Zippable[string]] => [
-      name,
+    ...folders.map((name): [string, Zippable[string]] => [
+      `${name}/`,
       [new Uint8Array(0), { level: 0, attrs: (MODE_DIRECTORY << 16) | DOS_DIRECTORY }],
     ]),
     ...entries.map(([name, bytes]): [string, Zippable[string]] => [name, bytes]),
   ];
   const sorted = named.toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return {
-    ok: true,
-    bytes: zipSync(Object.fromEntries(sorted), {
-      level: LEVEL,
-      mtime: FIXED_MTIME,
-      os: HOST_UNIX,
-      attrs: MODE_FILE << 16,
-    }),
-  };
+  const bytes = zipSync(Object.fromEntries(sorted), {
+    level: LEVEL,
+    mtime: FIXED_MTIME,
+    os: HOST_UNIX,
+    attrs: MODE_FILE << 16,
+  });
+  return bytes.length > REVIEW_MAX_BYTES
+    ? { ok: false, code: "tooLarge", measure: "onDisk" }
+    : { ok: true, bytes };
 }

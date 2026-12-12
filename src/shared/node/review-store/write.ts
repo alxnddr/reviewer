@@ -9,7 +9,14 @@ import { isDraft, readReviewJson } from "../../review-files/review-json";
 import { decodeText, encodeText } from "../../review-files/text";
 import { sealedReviewJsonText } from "../../review-files/write";
 import { reviewKindOf } from "../../review-kind";
-import { badNameReason, shownName, type BadNameReason } from "./limits";
+import {
+  badNameReason,
+  foldersOf,
+  shownName,
+  writeRefusal,
+  type BadNameReason,
+  type CapRefusal,
+} from "./limits";
 import { zipReview } from "./zip";
 
 // A review's files → its digest, its sealed `review.json`, and a folder or a zip on disk. The core
@@ -74,6 +81,8 @@ export type ReviewWrite =
   | { ok: false; code: "wrongExtension" }
   | { ok: false; code: "exists" }
   | { ok: false; code: "badEntryName"; name: string; reason: BadNameReason }
+  /** The reader would refuse what was written: too many entries, too deep, or too large. */
+  | CapRefusal
   | { ok: false; code: "writeFailed"; errno: string | null };
 
 /** The errnos a rename gives when its target appeared after the check: a folder not empty, or a
@@ -105,13 +114,17 @@ export async function writeReviewFolder(dest: string, files: ReviewFiles): Promi
       return { ok: false, code: "badEntryName", name: shownName(path), reason };
     }
   }
+  const refusal = writeRefusal(files, 0);
+  if (refusal !== null) {
+    return refusal;
+  }
   const target = resolve(dest);
   const temp = siblingOf(target);
   return await placed(target, temp, async () => {
     await mkdir(temp);
-    const folders = new Set([...files.keys()].map((path) => dirname(join(temp, path))));
-    for (const folder of [...folders].toSorted()) {
-      await mkdir(folder, { recursive: true });
+    // Sorted, so a folder is made before the folders inside it.
+    for (const folder of [...foldersOf(files.keys())].toSorted()) {
+      await mkdir(join(temp, folder));
     }
     for (const [path, bytes] of files) {
       await writeFile(join(temp, path), bytes, { flag: "wx" });

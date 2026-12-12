@@ -124,6 +124,57 @@ export function sameFileKey(path: string): string {
   return path.normalize("NFKC").toLowerCase().toUpperCase().toLowerCase().normalize("NFKC");
 }
 
+/** Why a writer refuses files: its own reader would refuse what it wrote. */
+export type CapRefusal =
+  | { ok: false; code: "tooLarge"; measure: "onDisk" }
+  | { ok: false; code: "tooManyEntries" }
+  | { ok: false; code: "tooDeep"; name: string }
+  | { ok: false; code: "duplicateEntry"; name: string };
+
+/** Every folder `paths` sit in, root-relative, the root itself left out: `layers/010-a/index.md`
+ * gives `layers` and `layers/010-a`. */
+export function foldersOf(paths: Iterable<string>): Set<string> {
+  const folders = new Set<string>();
+  for (const path of paths) {
+    const segments = path.split("/");
+    for (let length = 1; length < segments.length; length += 1) {
+      folders.add(segments.slice(0, length).join("/"));
+    }
+  }
+  return folders;
+}
+
+/** Whether a reader would refuse `files` written out with `extraEntries` more entries than one per
+ * file and folder (a zip's entry for its top folder): the entry count, the depth, two names one
+ * file on a Mac, and the sum of sizes, each as the reader counts it. null when it would read
+ * them. */
+export function writeRefusal(
+  files: ReadonlyMap<string, Uint8Array>,
+  extraEntries: number,
+): CapRefusal | null {
+  const folders = foldersOf(files.keys());
+  if (files.size + folders.size + extraEntries > MAX_REVIEW_ENTRIES) {
+    return { ok: false, code: "tooManyEntries" };
+  }
+  const deep = [...folders].find((folder) => folder.split("/").length > MAX_FOLDER_DEPTH);
+  if (deep !== undefined) {
+    return { ok: false, code: "tooDeep", name: shownName(deep) };
+  }
+  const seen = new Set<string>();
+  for (const path of [...folders, ...files.keys()]) {
+    const key = sameFileKey(path);
+    if (seen.has(key)) {
+      return { ok: false, code: "duplicateEntry", name: shownName(path) };
+    }
+    seen.add(key);
+  }
+  let bytes = 0;
+  for (const content of files.values()) {
+    bytes += content.length;
+  }
+  return bytes > REVIEW_MAX_BYTES ? { ok: false, code: "tooLarge", measure: "onDisk" } : null;
+}
+
 /** The order both shells hand the core its files in: by path, so what a read names as left out is
  * listed the same way whether the review was a folder or its zip. */
 export function byPath(a: string, b: string): number {

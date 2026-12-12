@@ -9,6 +9,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { getRandomValues } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +20,7 @@ import { EDGES_ARTIFACT, GENERATED_SEEDS, generatedArtifact } from "../../review
 import { filesOfLegacyArtifact } from "../../review-files/legacy";
 import type { ReviewFiles } from "../../review-files/names";
 import { filesOfArtifact } from "../../review-files/write";
+import { MAX_REVIEW_ENTRIES, REVIEW_MAX_BYTES } from "./limits";
 import { loadReview, readReviewSource, type ReviewLoad } from "./read";
 import { digestOf, sealedFiles, writeReviewFolder, writeReviewZip } from "./write";
 import { zipReview } from "./zip";
@@ -354,15 +356,15 @@ describe("the writers", () => {
 
   it("leave nothing at the destination or beside it when a write fails", async () => {
     const root = scratch();
-    // A file and a folder of one name cannot both be written.
-    const clash = new Map([
+    // The second file's name is longer than a file system allows, so the folder fails halfway,
+    // with `review.json` and `findings/` already written.
+    const halfway = new Map([
       ["review.json", new Uint8Array([1])],
-      ["layers", new Uint8Array([2])],
-      ["layers/010-a.md", new Uint8Array([3])],
+      [`findings/${"a".repeat(300)}.md`, new Uint8Array([2])],
     ]);
-    const folder = await writeReviewFolder(join(root, "a.reviewer"), clash);
-    expect(folder).toMatchObject({ ok: false, code: "writeFailed" });
-    const zip = await writeReviewZip(join(root, "missing", "a.reviewer.zip"), clash);
+    const folder = await writeReviewFolder(join(root, "a.reviewer"), halfway);
+    expect(folder).toEqual({ ok: false, code: "writeFailed", errno: "ENAMETOOLONG" });
+    const zip = await writeReviewZip(join(root, "missing", "a.reviewer.zip"), halfway);
     expect(zip).toEqual({ ok: false, code: "writeFailed", errno: "ENOENT" });
     expect(readdirSync(root)).toEqual([]);
   });
@@ -383,4 +385,90 @@ describe("the writers", () => {
     ).toEqual({ ok: false, code: "badEntryName", name: "../escape", reason: "parent" });
     expect(readdirSync(root)).toEqual([]);
   });
+
+  /** `count` empty files in `findings/`: one entry more than `count` as a folder, two as a zip,
+   * which also holds its top folder. */
+  function crowd(count: number): ReviewFiles {
+    return new Map(
+      Array.from({ length: count }, (_, index) => [`findings/${index}.md`, new Uint8Array()]),
+    );
+  }
+
+  it("refuse as many entries as the reader would", async () => {
+    const root = scratch();
+    expect(zipReview(crowd(MAX_REVIEW_ENTRIES - 2), "a.reviewer")).toMatchObject({ ok: true });
+    expect(zipReview(crowd(MAX_REVIEW_ENTRIES - 1), "a.reviewer")).toEqual({
+      ok: false,
+      code: "tooManyEntries",
+    });
+    expect(await writeReviewFolder(join(root, "a.reviewer"), crowd(MAX_REVIEW_ENTRIES))).toEqual({
+      ok: false,
+      code: "tooManyEntries",
+    });
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("refuse a folder deeper than the reader walks", async () => {
+    const deep = new Map([["layers/1/2/3/4/5/6/010-a.md", new Uint8Array()]]);
+    expect(await writeReviewFolder(join(scratch(), "a.reviewer"), deep)).toEqual({
+      ok: false,
+      code: "tooDeep",
+      name: "layers/1/2/3/4/5/6",
+    });
+    expect(zipReview(deep, "a.reviewer")).toEqual({
+      ok: false,
+      code: "tooDeep",
+      name: "layers/1/2/3/4/5/6",
+    });
+  });
+
+  it("refuse two names one file on a Mac, and a file and a folder of one name", async () => {
+    const twice = new Map([
+      ["findings/001-a.md", new Uint8Array()],
+      ["findingſ/001-a.md", new Uint8Array()],
+    ]);
+    expect(zipReview(twice, "a.reviewer")).toEqual({
+      ok: false,
+      code: "duplicateEntry",
+      name: "findingſ",
+    });
+    const clash = new Map([
+      ["layers", new Uint8Array()],
+      ["layers/010-a.md", new Uint8Array()],
+    ]);
+    expect(await writeReviewFolder(join(scratch(), "a.reviewer"), clash)).toEqual({
+      ok: false,
+      code: "duplicateEntry",
+      name: "layers",
+    });
+  });
+
+  it(
+    "refuse files past the byte cap, and a zip of files under it that do not compress",
+    async () => {
+      const over = new Map([["patch.diff", new Uint8Array(REVIEW_MAX_BYTES + 1)]]);
+      expect(await writeReviewFolder(join(scratch(), "a.reviewer"), over)).toEqual({
+        ok: false,
+        code: "tooLarge",
+        measure: "onDisk",
+      });
+      // Random bytes do not compress, so the zip is its files plus every header: past the cap.
+      const noise = new Uint8Array(REVIEW_MAX_BYTES - 64);
+      for (let start = 0; start < noise.length; start += RANDOM_FILL_LIMIT) {
+        getRandomValues(noise.subarray(start, start + RANDOM_FILL_LIMIT));
+      }
+      expect(zipReview(new Map([["patch.diff", noise]]), "a.reviewer")).toEqual({
+        ok: false,
+        code: "tooLarge",
+        measure: "onDisk",
+      });
+    },
+    INCOMPRESSIBLE_ZIP_MS,
+  );
 });
+
+/** `getRandomValues` fills at most this many bytes per call. */
+const RANDOM_FILL_LIMIT = 65_536;
+
+/** Deflating 32 MiB that will not compress takes a second or two; the default 5 s is too close. */
+const INCOMPRESSIBLE_ZIP_MS = 30_000;
