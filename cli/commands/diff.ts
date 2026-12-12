@@ -50,8 +50,10 @@ import {
 // renamed file whose old path is outside it reads as an added file, and its hunks, and so its
 // legal anchors, are not the ones the gate will place against.
 //
-// Read-only: nothing is written (that is `rvw emit`), and the range flags default exactly as
-// `emit`'s do, so what you read here is what you are about to author against.
+// Read-only: nothing is written (a review is `rvw emit`'s, and the one write inside the checkout,
+// the draft folder, is `rvw init`'s — `cli/draft.ts` says why that one is allowed), and the range
+// flags default exactly as `emit`'s do, so what you read here is what you are about to author
+// against.
 //
 // A defaulted base is the one decision made here on the caller's behalf, and it used to be
 // invisible: the patch carries no header, and on a pushed branch the base it picked could make

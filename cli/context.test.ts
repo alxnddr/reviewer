@@ -230,13 +230,14 @@ describe("where an --out-less artifact lands", () => {
     base: "main",
     head: "feature",
     headSha: "a".repeat(40),
+    baseSha: "b".repeat(40),
     baseFrom: null,
   };
 
   it("hangs the default under the context's home, never the developer's", () => {
     const context = testContext({} as StricliProcess, { env: {}, home: "/home/agent" });
-    expect(outPathFor(context, undefined, range, 1700000000000)).toBe(
-      "/home/agent/.rvw/reviews/repo-main-feature-1700000000000.reviewer.json",
+    expect(outPathFor(context, undefined, range, 1700000000000, "folder")).toBe(
+      "/home/agent/.rvw/reviews/repo-main-feature-1700000000000.reviewer",
     );
   });
 
@@ -245,17 +246,17 @@ describe("where an --out-less artifact lands", () => {
       env: { RVW_HOME: "/elsewhere/rvw" },
       home: "/home/agent",
     });
-    expect(outPathFor(context, undefined, range, 1)).toBe(
-      "/elsewhere/rvw/reviews/repo-main-feature-1.reviewer.json",
+    expect(outPathFor(context, undefined, range, 1, "zip")).toBe(
+      "/elsewhere/rvw/reviews/repo-main-feature-1.reviewer.zip",
     );
   });
 
   it("resolves a given --out against the context's cwd, because the launcher needs it absolute", () => {
     const context = testContext({} as StricliProcess, { cwd: "/work/repo", home: "/home/agent" });
-    expect(outPathFor(context, "change.reviewer.json", range, 1)).toBe(
+    expect(outPathFor(context, "change.reviewer.json", range, 1, "json")).toBe(
       "/work/repo/change.reviewer.json",
     );
-    expect(outPathFor(context, "/tmp/change.reviewer.json", range, 1)).toBe(
+    expect(outPathFor(context, "/tmp/change.reviewer.json", range, 1, "json")).toBe(
       "/tmp/change.reviewer.json",
     );
   });
@@ -302,29 +303,35 @@ describe("the platform the launcher branches on", () => {
 
 describe("the draft on stdin", () => {
   it("refuses to wait on a stdin nobody will write to, both ways of naming it", async () => {
-    // With no --draft the draft comes from stdin — but a *terminal* on stdin is a read that can
-    // never complete, so the command names both ways in rather than hanging. (The stdin draft
-    // itself is piped for real in `exit-gate.test.ts`, where the bundle is a spawned process.)
-    // `--draft -` is the *documented* way to ask for stdin, so it is the same read and must
-    // produce the same guidance — not a wait for an EOF the terminal will never send.
-    for (const args of [
-      ["emit", "--json"],
-      ["emit", "--draft", "-", "--json"],
-    ]) {
-      const result = await runCli(args, { readStdin: () => ({ ok: false, reason: "tty" }) });
-      expect(result.code).toBe(2);
-      expect(JSON.parse(result.stdout)).toMatchObject({
-        ok: false,
-        // The same sentence, not merely the same code: a read that reaches fd 0 fails
-        // `draftUnreadable` too, but on whatever fd 0 happened to be (an EIO, or bytes
-        // that are not JSON) — none of which tells a caller whose terminal simply never
-        // sent anything what to do next.
-        error: {
-          code: "draftUnreadable",
-          message: "no draft: pass --draft <file>, or pipe the draft JSON on stdin",
-        },
-      });
-    }
+    // With no draft folder and no --draft the draft comes from stdin — but a *terminal* on stdin
+    // is a read that can never complete, so the command says where a draft was looked for rather
+    // than hanging. (The stdin draft itself is piped for real in `exit-gate.test.ts`, where the
+    // bundle is a spawned process.) `--draft -` is the *documented* way to ask for stdin, so it is
+    // the same read and must not wait for an EOF the terminal will never send either.
+    const defaulted = await runCli(["emit", "--json"], {
+      readStdin: () => ({ ok: false, reason: "tty" }),
+    });
+    expect(defaulted.code).toBe(2);
+    // The folder's sentence: the folder is the draft an agent is meant to have, so that is
+    // where a caller with nothing on stdin is pointed.
+    expect(JSON.parse(defaulted.stdout)).toEqual({
+      ok: false,
+      error: {
+        code: "noDraft",
+        message: `no draft: ${tmpdir()} is not in a git checkout, so there is no .rvw/review/ to read — run rvw init in the checkout, or name a review`,
+      },
+    });
+    const named = await runCli(["emit", "--draft", "-", "--json"], {
+      readStdin: () => ({ ok: false, reason: "tty" }),
+    });
+    expect(named.code).toBe(2);
+    expect(JSON.parse(named.stdout)).toEqual({
+      ok: false,
+      error: {
+        code: "noDraft",
+        message: "no draft on stdin: a terminal is there, and nothing was piped",
+      },
+    });
   });
 
   it("reads the draft from the context, before it spawns anything", async () => {

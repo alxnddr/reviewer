@@ -9,6 +9,7 @@ import { run } from "@stricli/core";
 import { MAX_PATCH_BYTES } from "../src/shared/node/git-diff";
 import { app } from "./app";
 import { normalizeExitCode, type LocalContext } from "./context";
+import { describeDeprecation, type Deprecation } from "./warnings";
 
 // The harness for the CLI suites that must run `rvw` the way an agent does: as the
 // distributed bundle, under `node`, from a git repo that is not this checkout and has no
@@ -353,4 +354,14 @@ export function walkthroughRepo(): ForeignRepo {
     write(head, "src/util.ts", "u1\nu2 changed\nu3\n");
     fixtureGit(head, "mv", "src/old-name.ts", "src/new-name.ts");
   });
+}
+
+/** What a run that uses deprecated forms says first on stderr: one `warning:` line per form, in
+ * the order `rvw emit` meets them — the output (`jsonOutput`), then the draft (`jsonDraft`), then
+ * `--body` (`bodyFlag`). Built from `describeDeprecation` so a suite asserts the lines the CLI
+ * writes, not a copy of them. */
+export function deprecationLines(...uses: readonly Deprecation["use"][]): string {
+  return uses
+    .map((use) => `warning: ${describeDeprecation({ kind: "deprecated", use })}\n`)
+    .join("");
 }
