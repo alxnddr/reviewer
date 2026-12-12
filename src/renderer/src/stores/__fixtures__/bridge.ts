@@ -1,7 +1,9 @@
 import { vi } from "vitest";
+import type { AgentCommandStatus } from "../../../../shared/agent-command-ipc";
 import { MULTI_STATUS_PATCH } from "../../../../shared/diff/fixtures";
 import type { BranchList, LogEntry } from "../../../../shared/git";
 import type { ReviewerBridge } from "../../../../shared/ipc";
+import type { QueueWatchStatus } from "../../../../shared/queue-watch-ipc";
 import { NO_PROGRESS } from "../../../../shared/review-progress";
 import type { Session } from "../../../../shared/session";
 
@@ -46,6 +48,25 @@ export const BRANCH_LIST: BranchList = {
   branches: ["main", "feature/x"],
   defaultBranch: "main",
   currentBranch: "feature/x",
+};
+
+/** The command's status with none saved, the login shell zsh. */
+export const NO_COMMAND: AgentCommandStatus = {
+  command: null,
+  refused: null,
+  check: { kind: "notChecked" },
+  shell: { name: "zsh", family: "zsh" },
+  off: null,
+};
+
+/** The background check as a fresh install has it: off, nothing tried, on this unsigned build. */
+export const QUEUE_WATCH_OFF: QueueWatchStatus = {
+  every: "off",
+  paused: null,
+  delivery: { kind: "untried" },
+  developerSigned: false,
+  lastCheck: null,
+  unseen: [],
 };
 
 /** A whole bridge, with `overrides` winning over the canned answers. */
@@ -110,15 +131,35 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     }),
     cancelPullRequest: vi.fn().mockResolvedValue(undefined),
     getPullRequestHead: vi.fn().mockResolvedValue({ ok: true, value: null }),
+    writePullRequestHistory: vi.fn().mockResolvedValue({
+      ok: true,
+      path: "/userData/history/acme/widget-42.md",
+      conversation: "unavailable",
+    }),
     // GitHub unreachable by default: every store test that does not stub these runs offline,
     // and the app's own answer to that is "not checked", which changes nothing on screen.
     listReviewRequests: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     getGitHubPullRequest: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
+    compareGitHubCommits: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     checkGitHubDiff: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     // No token held, nothing posted: the state of every launch until the reader pastes one.
     setGitHubToken: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
-    getGitHubStatus: vi.fn().mockResolvedValue({ tokens: [], exposedBy: [] }),
-    forgetGitHubToken: vi.fn().mockResolvedValue({ tokens: [], exposedBy: [] }),
+    getGitHubStatus: vi
+      .fn()
+      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
+    forgetGitHubToken: vi
+      .fn()
+      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
+    checkGitHubGh: vi
+      .fn()
+      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
+    chooseGitHubGh: vi.fn().mockResolvedValue({
+      ok: true,
+      status: { tokens: [], gh: { kind: "missing" }, exposedBy: [] },
+    }),
+    resetGitHubGh: vi
+      .fn()
+      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
     postGitHubComments: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
     getGitHubPosted: vi.fn().mockResolvedValue({
       ok: true,
@@ -127,6 +168,20 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     deleteGitHubPendingComment: vi
       .fn()
       .mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
+    getGitHubPullRequestActivity: vi
+      .fn()
+      .mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
+    getGitHubReviewQueue: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
+    // No command saved, in zsh: Review copies the prompt, as it does for most readers.
+    getAgentCommandStatus: vi.fn().mockResolvedValue(NO_COMMAND),
+    proposeAgentCommand: vi.fn().mockResolvedValue({ ok: false, code: "cancelled" }),
+    removeAgentCommand: vi.fn().mockResolvedValue(NO_COMMAND),
+    checkAgentCommand: vi.fn().mockResolvedValue(NO_COMMAND),
+    runAgentCommand: vi.fn().mockResolvedValue({ ok: false, code: "noCommand" }),
+    listAgentCommandRuns: vi.fn().mockResolvedValue([]),
+    stopAgentCommand: vi.fn().mockResolvedValue({ ok: false, code: "notRunning" }),
+    getQueueWatchStatus: vi.fn().mockResolvedValue(QUEUE_WATCH_OFF),
+    markQueueWatchSeen: vi.fn().mockResolvedValue(QUEUE_WATCH_OFF),
     listSessions: vi.fn().mockResolvedValue({ sessions: [], activeSessionId: null }),
     createSession: vi.fn().mockImplementation((request: { source: Session["source"] }) =>
       Promise.resolve({
@@ -158,11 +213,16 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     onOpenSettingsCommand: vi.fn().mockReturnValue(() => {}),
     onToggleSidebarCommand: vi.fn().mockReturnValue(() => {}),
     onOpenRepoInEditorCommand: vi.fn().mockReturnValue(() => {}),
+    onOpenPullRequestOnGitHubCommand: vi.fn().mockReturnValue(() => {}),
     onExportReviewJsonCommand: vi.fn().mockReturnValue(() => {}),
     onExportReviewMarkdownCommand: vi.fn().mockReturnValue(() => {}),
     onCopyCommentPromptCommand: vi.fn().mockReturnValue(() => {}),
     onCopyAllCommentsPromptCommand: vi.fn().mockReturnValue(() => {}),
     onSessionsChanged: vi.fn().mockReturnValue(() => {}),
+    onGitHubConnectionChanged: vi.fn().mockReturnValue(() => {}),
+    onAgentCommandRunsChanged: vi.fn().mockReturnValue(() => {}),
+    onQueueWatchChanged: vi.fn().mockReturnValue(() => {}),
+    onQueueWatchShow: vi.fn().mockReturnValue(() => {}),
     onNewTabCommand: vi.fn().mockReturnValue(() => {}),
     onCloseTabCommand: vi.fn().mockReturnValue(() => {}),
     onCycleTabCommand: vi.fn().mockReturnValue(() => {}),

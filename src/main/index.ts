@@ -1,15 +1,30 @@
+// First, before any other module of main's own runs: Node's network globals go (the module says
+// why, and what the bundle loads ahead of it).
+import "./network-globals";
 import { app, BrowserWindow, net } from "electron";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { optimizer } from "@electron-toolkit/utils";
 import appIcon from "../../build/icon.png?asset";
 import { IpcEvent } from "../shared/ipc";
+import {
+  confirmInDialog,
+  createAgentCommandHandlers,
+  registerAgentCommandIpcHandlers,
+  runnableCommand,
+} from "./agent-command/handlers";
+import { createCommandRunner } from "./agent-command/runner";
 import { crashLogPath, installCrashHandlers } from "./crash";
 import { createGitRunner } from "./git/runner";
 import { createGitHubClient } from "./github/client";
+import { exposingSwitches } from "./github/exposure";
+import { chosenGhNow, type ChosenGhStore } from "./github/gh/chosen-gh";
+import { createReaderGh } from "./github/gh/gh";
 import { netTransport } from "./github/net-transport";
 import { registerIpcHandlers } from "./ipc";
-import { installApplicationMenu } from "./menu";
+import { installApplicationMenu, syncPullRequestMenuItem } from "./menu";
 import { pullRequestDeps } from "./pull-request/handlers";
+import { createSshRunner } from "./pull-request/ssh";
 import { reviewOpenFromArgv } from "./review/guard";
 import { importReviewSessionFromArg, type ReviewOpenDeps } from "./review/handlers";
 import { createReviewOpenQueue } from "./review/open-queue";
@@ -19,6 +34,14 @@ import { repinReviewSessions } from "./review/source";
 import { createSessionStore } from "./sessions";
 import { flushSessionsThenTerminateGit } from "./shutdown";
 import { applyPersistedTheme } from "./theme";
+import {
+  readAgentCommand,
+  readChosenGhPath,
+  writeAgentCommand,
+  writeChosenGhPath,
+} from "./settings";
+import { getUserSettings } from "./user-settings";
+import { resolveSettings } from "../shared/settings";
 import { createMainWindow, whenPageLoaded } from "./window";
 
 // Pin the product name imperatively so an unpackaged run matches the packaged app
@@ -36,18 +59,66 @@ installCrashHandlers(crashLogPath());
 
 if (app.requestSingleInstanceLock()) {
   const gitRunner = createGitRunner();
-  const sessionStore = createSessionStore();
+  const sessionStore = createSessionStore({ onChange: syncPullRequestMenuItem });
   // Beside the sessions store, in userData, for the same reason it is: this is the app's own
   // record of its reader, not the CLI's output — `~/.rvw/reviews` belongs to `rvw emit`, and
   // the app writing progress into it would make two programs owners of one directory.
   // `app.getPath` is only legal after `setName` above, which is why it is read here and not
   // at module scope.
   const progressStore = createProgressStore(join(app.getPath("userData"), "progress"));
+  // The reader's `gh`, found and asked lazily — nothing runs until a GitHub call or the status
+  // wants it (`main/github/gh/gh.ts`). Run from userData, which is no repository. The gh the
+  // reader picked is main's own key, checked again at each detection (`gh/chosen-gh.ts`).
+  // `ssh -G`, for Review Pull Request…'s locate of a checkout cloned through an ssh alias.
+  const ssh = createSshRunner(process.env);
+  const chosenGh: ChosenGhStore = { read: readChosenGhPath, write: writeChosenGhPath };
+  const gh = createReaderGh({
+    cwd: app.getPath("userData"),
+    useGh: () => resolveSettings(getUserSettings(), { systemDark: false }).useGh,
+    chosenGh: () => chosenGhNow(chosenGh, app.getPath("userData")),
+  });
+  // Read once: a run's switches do not change under it (`github/exposure.ts`). One function for
+  // the GitHub rows and the reader's command, which both refuse what a door into the window could
+  // drive.
+  const exposed = exposingSwitches({
+    packaged: app.isPackaged,
+    hasSwitch: (name) => app.commandLine.hasSwitch(name),
+    argv: process.argv,
+    env: process.env,
+  });
+  const exposedBy = (): typeof exposed => exposed;
+  // The reader's command (`main/agent-command/`): main's own key, kept only once the reader
+  // confirms the line in main's dialog, and run in their login shell inside the pull request's
+  // worktree. Its runs are not stopped at quit (`agent-command/runner.ts` says why); its
+  // first-word check is, below.
+  const account = userInfo();
+  const loginShell = account.shell ?? "";
+  const commandStore = { read: readAgentCommand, write: writeAgentCommand };
+  const commandRunner = createCommandRunner({
+    account: { shell: loginShell, home: homedir(), user: account.username, tmpdir: tmpdir() },
+    worktreesDir: join(app.getPath("userData"), "worktrees"),
+    historyDir: join(app.getPath("userData"), "history"),
+    // Beside the worktrees and the histories, for their reason: `~/.rvw` is the CLI's, and a file
+    // in the worktree is the reader's work to the flow.
+    runsDir: join(app.getPath("userData"), "runs"),
+    command: runnableCommand(commandStore),
+    now: () => new Date(),
+    // To every window, and with nothing but the channel: each asks again over `command:runs`.
+    changed: () => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send(IpcEvent.commandRunsChanged);
+      }
+    },
+  });
   const reviewDeps: ReviewOpenDeps = {
     runner: gitRunner,
     store: sessionStore,
     progress: progressStore,
     relocations: storeRelocations(),
+    // Review Pull Request…'s worktrees live beside the progress records, in userData, for the
+    // same reason: `~/.rvw` is the CLI's (`main/pull-request/worktrees.ts` has the layout). The
+    // open path reads it too, to know the pull request of a review written in one.
+    worktreesDir: join(app.getPath("userData"), "worktrees"),
   };
 
   // Restored reviews are re-decided against what this machine has now — frozen last night, live
@@ -122,9 +193,14 @@ if (app.requestSingleInstanceLock()) {
   });
 
   // Graceful shutdown: the pending session write lands before git children are
-  // torn down.
+  // torn down; then every other child main started goes too — any gh still running and the
+  // login shell detection may be asking, any `ssh -G`, and any first-word check of the reader's
+  // command. Not the command's runs: their job is to start what outlives the app.
   app.on("will-quit", () => {
     flushSessionsThenTerminateGit(sessionStore, gitRunner);
+    gh.terminateAll();
+    ssh.terminateAll();
+    commandRunner.stopChecks();
   });
 
   void app.whenReady().then(() => {
@@ -149,20 +225,39 @@ if (app.requestSingleInstanceLock()) {
 
     applyPersistedTheme();
     installApplicationMenu();
-    // Review Pull Request…'s worktrees live beside the progress records, in userData, for the
-    // same reason: `~/.rvw` is the CLI's (`main/pull-request/worktrees.ts` has the layout).
-    //
+    syncPullRequestMenuItem(sessionStore.list());
     // GitHub's API goes through Chromium's network stack (`net.request`, through
     // `main/github/net-transport.ts`), not Node's `fetch`, so it honours the system proxy and
     // trust store — `main/github/client.ts` says why that matters, and `net-transport.ts` why it
-    // is not `net.fetch`. Created after `ready`, which `net` requires.
+    // is not `net.fetch`. Created after `ready`, which `net` requires. A call made as the
+    // reader's `gh` sign-in goes by `gh api` instead (`main/github/gh/transport.ts`, reached only
+    // as `gh.transport`).
     registerIpcHandlers(
       reviewDeps,
       sessionsRepinned,
-      pullRequestDeps(reviewDeps, join(app.getPath("userData"), "worktrees")),
-      createGitHubClient({
-        transport: netTransport((options) => net.request(options)),
-        userAgent: `Reviewer/${app.getVersion()}`,
+      pullRequestDeps(reviewDeps, ssh.run),
+      {
+        client: createGitHubClient({
+          transport: netTransport((options) => net.request(options)),
+          gh: gh.transport,
+          userAgent: `Reviewer/${app.getVersion()}`,
+        }),
+        gh,
+        chosenGh,
+        exposedBy,
+      },
+      // A pull request's history for the agent goes beside the progress records and the
+      // worktrees, for their reason: `~/.rvw` is the CLI's, and a file in the worktree would be
+      // the reader's work to the flow (`main/pull-request/history.ts` says both).
+      join(app.getPath("userData"), "history"),
+    );
+    registerAgentCommandIpcHandlers(
+      createAgentCommandHandlers({
+        shell: loginShell,
+        store: commandStore,
+        runner: commandRunner,
+        exposedBy,
+        confirm: confirmInDialog,
       }),
     );
 

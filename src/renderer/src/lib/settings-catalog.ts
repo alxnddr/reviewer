@@ -7,11 +7,13 @@ import {
   DIFF_TAB_SIZE,
   type NumberRange,
   PROMPT_TEMPLATE_MAX,
+  type QueueWatchEvery,
   type Settings,
   type SettingsPatch,
 } from "../../../shared/settings";
 import { THEMES } from "../../../shared/themes";
-import { PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
+import { COMMAND_LABEL } from "./agent-command-words";
+import { PROMPT_PLACEHOLDERS, RE_REVIEW_PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
 
 // What the settings dialog shows, as data: every setting's row — its group, label, the sentence
 // under it, and which control edits it. The dialog renders this and nothing else, so adding a
@@ -52,6 +54,8 @@ type Row<Key extends keyof Settings> = {
   /** One sentence, read cold: what the setting changes and, where it is not obvious, why a
    * reader would want it. */
   readonly description: string;
+  /** Words a reader may search for that the label and sentence do not use. */
+  readonly keywords?: string;
 };
 
 export type SelectOption<Value extends string> = { readonly value: Value; readonly label: string };
@@ -105,14 +109,53 @@ export type LineEntry = Row<KeysOf<string>> & {
   readonly invalid: string;
 };
 
-export type SettingEntry =
+/** The background check's interval (`main/queue-watch/`): a choice like a select's, and under it
+ * one line that says how the check stands, which only main knows (paused, when it last checked)
+ * and how this build can tell the reader (a notification, or the Dock). Drawn by
+ * `components/settings/QueueWatchRow.tsx`, which reads main's status itself. */
+export type WatchEntry = Row<"queueWatch"> & {
+  readonly kind: "watch";
+  readonly options: readonly SelectOption<QueueWatchEvery>[];
+};
+
+/** A row for a key of `Settings`: what the dialog stores, through the settings store. */
+export type SettingKeyEntry =
   | SelectEntry<"theme">
   | SelectEntry<"editor">
+  | WatchEntry
   | NumberEntry
   | FontEntry
   | BooleanEntry
   | TextEntry
   | LineEntry;
+
+/** Which gh Reviewer runs. A row like the others — found by the search, drawn in the GitHub tab —
+ * but not a `Settings` key: main runs that file, so main alone keeps it, from an open dialog it
+ * shows itself (`main/github/gh/chosen-gh.ts`); the window asks for the dialog or for a reset and
+ * never names a path. Its `key` is the row's own, for the search and the React key. */
+export type GhLocationEntry = {
+  readonly kind: "ghLocation";
+  readonly key: "ghLocation";
+  readonly group: SettingGroupId;
+  readonly label: string;
+  readonly description: string;
+  readonly keywords?: string;
+};
+
+/** The reader's command, which Review runs in their login shell. Not a `Settings` key either, by
+ * the same argument: main runs it, so main keeps it, and only once the reader confirms the line in
+ * a dialog main shows itself (`main/agent-command/handlers.ts`). The row edits a draft the window
+ * keeps (`stores/agent-command.ts`) and draws what main reports. */
+export type AgentCommandEntry = {
+  readonly kind: "agentCommand";
+  readonly key: "agentCommand";
+  readonly group: SettingGroupId;
+  readonly label: string;
+  readonly description: string;
+  readonly keywords?: string;
+};
+
+export type SettingEntry = SettingKeyEntry | GhLocationEntry | AgentCommandEntry;
 
 /** A GitHub login as a reader types it: trimmed, with the `@` a mention carries taken off, then
  * held to the schema's own charset (`GitHubOwner`) — the parse the stored value goes through. */
@@ -131,6 +174,14 @@ const THEME_OPTIONS: readonly SelectOption<ThemeId>[] = THEMES.map((theme) => ({
 const EDITOR_OPTIONS: readonly SelectOption<EditorChoice>[] = [
   { value: "none", label: "None" },
   ...EDITORS.map((editor) => ({ value: editor.id, label: editor.label })),
+];
+
+/** Off first, as on the editor row: it is the fresh-install state. */
+const QUEUE_WATCH_OPTIONS: readonly SelectOption<QueueWatchEvery>[] = [
+  { value: "off", label: "Off" },
+  { value: "5m", label: "Every 5 minutes" },
+  { value: "10m", label: "Every 10 minutes" },
+  { value: "30m", label: "Every 30 minutes" },
 ];
 
 /** Every setting, in the order the dialog lists them within their group. */
@@ -226,10 +277,38 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "github",
     label: "GitHub username",
     description:
-      "Review Pull Request… lists the pull requests that request your review. Public repositories only.",
+      "Whose review requests Review Pull Request… lists when Reviewer is not connected through gh. Public repositories only.",
     placeholder: "octocat",
     accept: acceptGitHubLogin,
     invalid: "Not a GitHub username: letters, digits, hyphens and underscores.",
+  },
+  {
+    kind: "boolean",
+    key: "useGh",
+    group: "github",
+    label: "Use gh when it is installed",
+    description:
+      "Reviewer asks GitHub's gh to make requests as you, so private pull requests show and you can post drafts without a token. Reviewer never reads gh's token.",
+  },
+  {
+    kind: "ghLocation",
+    key: "ghLocation",
+    group: "github",
+    label: "Where gh is",
+    description:
+      "Reviewer finds gh the way your terminal does. Choose the file yourself only if it finds the wrong one.",
+  },
+  // First in its tab: the queue is what the tab is about, and the prompts and the command below are
+  // what Review does with a pull request this row told the reader about.
+  {
+    kind: "watch",
+    key: "queueWatch",
+    group: "pullRequests",
+    label: "Check for new review requests",
+    description:
+      "While gh is connected, Reviewer asks GitHub in the background and tells you when a pull request starts needing your review. It keeps checking with the window closed, until you quit.",
+    keywords: "notify notification background dock badge interval",
+    options: QUEUE_WATCH_OPTIONS,
   },
   {
     kind: "text",
@@ -237,9 +316,28 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "pullRequests",
     label: "Prompt for your agent",
     description:
-      "Review Pull Request… copies this when the worktree is ready. Paste it into your agent. {pr} is the pull request's URL, {worktree} the folder, {base} the base branch, {head} the commit. The folder path has a space in it, so quote {worktree} in shell commands.",
+      "Review Pull Request… and Review on the start page fill this in once the worktree is ready, then copy it for you to paste into your agent, or hand it to your command below if you set one. {pr} is the pull request's URL, {worktree} the folder, {base} the base branch, {head} the commit, {history} a file Reviewer writes just then with your earlier reviews of the pull request and its conversation on GitHub. Both paths have a space in them, so quote {worktree} and {history} in shell commands this prompt asks your agent to run. The command below needs no quotes around a value: each reaches it as an argument of its own.",
     placeholders: PROMPT_PLACEHOLDERS,
     maxLength: PROMPT_TEMPLATE_MAX,
+  },
+  {
+    kind: "text",
+    key: "pullRequestReReviewPrompt",
+    group: "pullRequests",
+    label: "Prompt for a re-review",
+    description:
+      "Re-review, on the start page or on the overview, fills this in once a pull request's new commits are fetched, then copies it for you to paste, or hands it to your command below if you set one. {since} is the commit your agent reviewed; {pr}, {worktree}, {base}, {head} and {history} are as above, with {head} the new commit.",
+    placeholders: RE_REVIEW_PROMPT_PLACEHOLDERS,
+    maxLength: PROMPT_TEMPLATE_MAX,
+  },
+  {
+    kind: "agentCommand",
+    key: "agentCommand",
+    group: "pullRequests",
+    label: COMMAND_LABEL,
+    description:
+      "Review and Re-review copy a prompt for you to paste. With a command here, they start it instead, through your login shell, inside the pull request's worktree. The line is a program and its arguments, not a shell line: for &&, a pipe or a variable, write a script and name it here.",
+    keywords: "command shell script terminal run start agent claude herdr tmux",
   },
 ];
 
@@ -254,8 +352,8 @@ export function settingPatch<Key extends keyof Settings>(
 }
 
 /** The rows a query leaves standing. Every word typed has to appear somewhere in the row —
- * label, description, or its group's title — so "diff font" finds the font rows and nothing
- * else. Empty (or all spaces) is no filter. */
+ * label, description, its group's title, or its `keywords` — so "diff font" finds the font rows
+ * and nothing else. Empty (or all spaces) is no filter. */
 export function filterSettings(entries: readonly SettingEntry[], query: string): SettingEntry[] {
   const words = query
     .toLowerCase()
@@ -266,7 +364,8 @@ export function filterSettings(entries: readonly SettingEntry[], query: string):
   }
   return entries.filter((entry) => {
     const group = SETTING_GROUPS.find((candidate) => candidate.id === entry.group);
-    const haystack = `${group?.title ?? ""} ${entry.label} ${entry.description}`.toLowerCase();
+    const haystack =
+      `${group?.title ?? ""} ${entry.label} ${entry.description} ${entry.keywords ?? ""}`.toLowerCase();
     return words.every((word) => haystack.includes(word));
   });
 }

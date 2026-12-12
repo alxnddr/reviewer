@@ -1,17 +1,29 @@
-import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
-import { statSync } from "node:fs";
-import type { Readable } from "node:stream";
-import { MAX_PATCH_BYTES, hardenedGitEnv } from "../../shared/node/git-diff";
-import { errnoCode } from "../../shared/errors";
+import { spawn } from "node:child_process";
+import { DIFF_CONFIG, gitArgv, type GitInvocation } from "../../shared/node/git-diff";
+import { createProcessRunner } from "./process-runner";
 
 // Spawn wrapper for the system git binary: argument arrays only (never a shell),
 // explicit output cap, timeout, and child tracking so quit can terminate
 // in-flight processes. Electron-free so the whole git layer is testable under
-// plain node.
+// plain node. How a child is stopped — the grace between SIGTERM and SIGKILL, and
+// signalling a detached child's whole group — is `process-group.ts`'s, shared with
+// the reader's `gh` (`github/gh/gh.ts`).
+//
+// **It runs git and nothing else, and only the git commands named here.** The engine
+// (`process-runner.ts`) has no program at all: it is handed a launcher, and this file's is the
+// one `spawn` of `GIT_BINARY` in it, so no caller of the runner can name another program — its
+// tests hand the engine a launcher of their own (`/bin/sh`, `/bin/sleep`), which product code
+// could only build by importing `child_process`, and `never-submit.test.ts` holds every file that
+// does to the spawns it makes. A request names its subcommand from `GIT_SUBCOMMANDS` and its `-c`
+// options from the two presets below, by type and again here at runtime (a value typed `any` —
+// a `JSON.parse` — satisfies any type), because git's arguments are otherwise free: a runner
+// that could be asked for `credential fill` would print the reader's stored GitHub credential —
+// `gh`'s own token, after `gh auth setup-git` — and one that took any `-c` could be told to run
+// a program (`alias.x=!…`, `core.sshCommand`).
 
-export type GitRunRequest = {
+/** How one git run goes, whatever it asks git for. */
+export type GitRunOptions = {
   cwd: string;
-  args: readonly string[];
   /** Exit codes that still mean success — `git diff --no-index` exits 1 on differences. */
   okExitCodes?: readonly number[];
   maxOutputBytes?: number;
@@ -38,6 +50,50 @@ export type GitRunRequest = {
   signal?: AbortSignal;
 };
 
+/** The git subcommands main runs: the reads behind the picker, the log and the diff, and Review
+ * Pull Request…'s fetch, clone, refs and worktrees. A new one is a compile error at its call
+ * until it is added here, and a test failure until `never-submit.test.ts`'s copy names it with
+ * its reason. */
+export const GIT_SUBCOMMANDS = [
+  "branch",
+  "clone",
+  "config",
+  "diff",
+  "fetch",
+  "for-each-ref",
+  "hash-object",
+  "log",
+  "ls-files",
+  "merge-base",
+  "remote",
+  "rev-list",
+  "rev-parse",
+  "show",
+  "status",
+  "switch",
+  "symbolic-ref",
+  "update-ref",
+  "worktree",
+] as const;
+export type GitSubcommand = (typeof GIT_SUBCOMMANDS)[number];
+
+/** The `-c` pins every Review Pull Request… operation runs under — see the section header of
+ * `ops.ts`'s "Remotes, fetches and worktrees". */
+export const UNTRUSTED_TREE_CONFIG = [
+  "-c",
+  "core.hooksPath=/dev/null",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "submodule.recurse=false",
+] as const;
+
+/** The only `-c` sets a git run may carry: the diff's byte-stable wire format, and the untrusted
+ * tree's pins. */
+export type GitConfigPreset = typeof DIFF_CONFIG | typeof UNTRUSTED_TREE_CONFIG;
+
+export type GitRunRequest = GitRunOptions & GitInvocation<GitSubcommand, GitConfigPreset>;
+
 export type GitRunFailure =
   | { code: "gitMissing" }
   | { code: "cwdMissing"; cwd: string }
@@ -49,10 +105,9 @@ export type GitRunFailure =
 export type GitRunResult = { ok: true; stdout: string } | { ok: false; failure: GitRunFailure };
 
 export type GitRunnerDefaults = {
-  gitBinary?: string;
   maxOutputBytes?: number;
   /** How long a timed-out or cancelled child has to exit on SIGTERM before it is SIGKILLed —
-   * `KILL_GRACE_MS` unless a test wants to wait less. */
+   * `KILL_GRACE_MS` (`process-group.ts`) unless a test wants to wait less. */
   killGraceMs?: number;
 };
 
@@ -65,194 +120,39 @@ export type GitRunner = {
   maxOutputBytes: number;
 };
 
-/** The shared review-patch ceiling: the typed overflow failure tells the user to narrow the
- * selection instead of silently truncating. Re-exported so a runner's callers name
- * a runner constant, while the value stays single-sourced with the CLI's capture. */
-export const DEFAULT_MAX_OUTPUT_BYTES = MAX_PATCH_BYTES;
-export const DEFAULT_TIMEOUT_MS = 30_000;
+// The constants live beside the engine that applies them; callers name them from here.
+export { DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_TIMEOUT_MS } from "./process-runner";
 
-/** The grace between SIGTERM and SIGKILL for a timeout or a cancel. git cleans up after itself
- * on SIGTERM — `worktree add` deletes the half-written worktree and its registration, `clone`
- * deletes the directory it was writing, a fetch releases its `.lock` files — and does none of
- * that on SIGKILL, which is what left a truncated worktree registered `locked initializing`,
- * a clone directory every retry then refused, and lock files in the reader's repository. A few
- * seconds is plenty for that cleanup, and short enough that a git ignoring the signal still
- * goes. The output cap still kills at once: it only ever stops a read. */
-export const KILL_GRACE_MS = 3_000;
+/** The binary every git run spawns, found on the PATH of the environment it runs with. */
+const GIT_BINARY = "git";
 
-/** stderr is only ever logged in main, never sent to the renderer — a small window
- * onto the failure is enough. */
-const MAX_STDERR_BYTES = 64 * 1024;
-
-/** Signals a child — and, for one spawned `detached`, its whole process group (a negative
- * pid), so the ssh or `git-remote-https` a network operation started goes down with git. Falls
- * back to the child alone when the group cannot be signalled (it has already exited). */
-function killChild(child: ChildProcess, signal: NodeJS.Signals, group: boolean): void {
-  if (group && child.pid !== undefined) {
-    try {
-      process.kill(-child.pid, signal);
-      return;
-    } catch {
-      // ESRCH: the group is gone; the plain kill below is then a harmless no-op.
-    }
-  }
-  child.kill(signal);
-}
-
-/** Symlinks are followed on purpose — a link to a work tree is a usable cwd. */
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
+/** Whether a request is one main may hand git, checked on the value rather than its type. */
+function admitted(request: GitRunRequest): boolean {
+  const subcommands: readonly string[] = GIT_SUBCOMMANDS;
+  return (
+    subcommands.includes(request.subcommand) &&
+    (request.config === undefined ||
+      request.config === DIFF_CONFIG ||
+      request.config === UNTRUSTED_TREE_CONFIG)
+  );
 }
 
 export function createGitRunner(defaults: GitRunnerDefaults = {}): GitRunner {
-  const gitBinary = defaults.gitBinary ?? "git";
-  const defaultMaxOutputBytes = defaults.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
-  const killGraceMs = defaults.killGraceMs ?? KILL_GRACE_MS;
-  /** Every in-flight child, with whether it leads its own process group (`detached`). */
-  const children = new Map<ChildProcess, boolean>();
-
-  function run(request: GitRunRequest): Promise<GitRunResult> {
-    const maxOutputBytes = request.maxOutputBytes ?? defaultMaxOutputBytes;
-    const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const okExitCodes = request.okExitCodes ?? [0];
-
-    // A vanished cwd also surfaces as spawn ENOENT; without this check a deleted
-    // repo would be misdiagnosed as a missing git binary. A path that exists but
-    // is not a directory is refused by the same gate: spawn rejects it with a
-    // *synchronous* throw (ENOTDIR), which would escape the promise contract.
-    if (!isDirectory(request.cwd)) {
-      return Promise.resolve({ ok: false, failure: { code: "cwdMissing", cwd: request.cwd } });
-    }
-    if (request.signal?.aborted === true) {
-      return Promise.resolve({ ok: false, failure: { code: "cancelled" } });
-    }
-
-    // Hardened by `hardenedGitEnv` (src/shared/node/git-diff.ts) — the same posture the
-    // CLI's spawnSync adapter uses, so the two spawn styles cannot drift on prompts,
-    // optional locks, or locale (LC_ALL=C; the failure mapping in ops.ts pattern-matches
-    // its English stderr). The GIT_* repo overrides it strips must not leak in: they would
-    // silently redirect every operation to a different repository than the validated cwd.
-    const env = hardenedGitEnv(process.env);
-
-    return new Promise((resolve) => {
-      // The stdio triple above: no stdin, piped stdout/stderr.
-      let child: ChildProcessByStdio<null, Readable, Readable>;
-      try {
-        child = spawn(gitBinary, request.args, {
-          cwd: request.cwd,
-          stdio: ["ignore", "pipe", "pipe"],
-          env,
-          detached: request.detached === true,
-        });
-      } catch (error) {
-        // The directory gate above covers the known synchronous throw; this keeps
-        // the "resolves, never rejects" contract if the cwd changes underneath it.
-        // Logged rather than swallowed: the gate already ruled out every cause we
-        // know of, so anything landing here is worth seeing in the main-process log.
-        console.error("git spawn threw synchronously:", error);
-        resolve({ ok: false, failure: { code: "cwdMissing", cwd: request.cwd } });
-        return;
+  const engine = createProcessRunner(
+    (args, { cwd, env, detached }) =>
+      spawn(GIT_BINARY, [...args], { cwd, env, detached, stdio: ["ignore", "pipe", "pipe"] }),
+    defaults,
+  );
+  return {
+    run: (request) => {
+      if (!admitted(request)) {
+        // Unreachable through the types: like `assertNever`, a refusal here is a bug to see,
+        // not a failure to show the reader.
+        return Promise.reject(new Error(`git ${request.subcommand} is not a command main runs`));
       }
-      children.set(child, request.detached === true);
-      const kill = (signal: NodeJS.Signals): void =>
-        killChild(child, signal, request.detached === true);
-
-      const stdoutChunks: Buffer[] = [];
-      const stderrChunks: Buffer[] = [];
-      let stdoutBytes = 0;
-      let stderrBytes = 0;
-      // Set by the timeout/overflow kill paths so `close` reports the real cause,
-      // not the kill's exit code.
-      let killFailure: GitRunFailure | null = null;
-      let settled = false;
-
-      let graceTimer: ReturnType<typeof setTimeout> | undefined;
-
-      const settle = (result: GitRunResult): void => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        clearTimeout(graceTimer);
-        request.signal?.removeEventListener("abort", onAbort);
-        children.delete(child);
-        resolve(result);
-      };
-
-      /** A timeout or a cancel: SIGTERM, so git can clean up (`KILL_GRACE_MS` says what it
-       * cleans), then SIGKILL if it has not exited by the end of the grace. */
-      const stop = (cause: GitRunFailure): void => {
-        if (killFailure !== null) return;
-        killFailure = cause;
-        kill("SIGTERM");
-        graceTimer = setTimeout(() => kill("SIGKILL"), killGraceMs);
-      };
-
-      const timer = setTimeout(() => stop({ code: "timeout" }), timeoutMs);
-
-      const onAbort = (): void => stop({ code: "cancelled" });
-      request.signal?.addEventListener("abort", onAbort, { once: true });
-
-      child.stdout.on("data", (chunk: Buffer) => {
-        stdoutBytes += chunk.length;
-        if (stdoutBytes > maxOutputBytes) {
-          if (killFailure === null) {
-            killFailure = { code: "outputOverflow", limitBytes: maxOutputBytes };
-            kill("SIGKILL");
-          }
-          return;
-        }
-        stdoutChunks.push(chunk);
-      });
-
-      child.stderr.on("data", (chunk: Buffer) => {
-        if (stderrBytes >= MAX_STDERR_BYTES) return;
-        stderrBytes += chunk.length;
-        stderrChunks.push(chunk);
-      });
-
-      child.on("error", (error: NodeJS.ErrnoException) => {
-        // Spawn ENOENT here is the git binary itself: a vanished or non-directory cwd was
-        // already refused above, so this is the one remaining way to get it.
-        settle({
-          ok: false,
-          failure:
-            errnoCode(error) === "ENOENT"
-              ? { code: "gitMissing" }
-              : { code: "exited", exitCode: null, stderr: String(error) },
-        });
-      });
-
-      child.on("close", (exitCode) => {
-        if (killFailure !== null) {
-          settle({ ok: false, failure: killFailure });
-          return;
-        }
-        if (exitCode !== null && okExitCodes.includes(exitCode)) {
-          settle({ ok: true, stdout: Buffer.concat(stdoutChunks).toString("utf8") });
-          return;
-        }
-        settle({
-          ok: false,
-          failure: {
-            code: "exited",
-            exitCode,
-            stderr: Buffer.concat(stderrChunks).toString("utf8"),
-          },
-        });
-      });
-    });
-  }
-
-  function terminateAll(): void {
-    for (const [child, group] of children) {
-      killChild(child, "SIGTERM", group);
-    }
-    children.clear();
-  }
-
-  return { run, terminateAll, maxOutputBytes: defaultMaxOutputBytes };
+      return engine.run(request, gitArgv(request));
+    },
+    terminateAll: engine.terminateAll,
+    maxOutputBytes: engine.maxOutputBytes,
+  };
 }

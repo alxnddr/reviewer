@@ -3,16 +3,25 @@ import { withStoredPin } from "../shared/session";
 import { cliStatus, installCli } from "./cli-install";
 import { registerGitIpcHandlers } from "./git/handlers";
 import type { GitHubClient } from "./github/client";
+import type { ChosenGhStore } from "./github/gh/chosen-gh";
+import type { Gh } from "./github/gh/gh";
+import type { ExposingSwitch } from "../shared/github-posting";
 import { registerGitHubIpcHandlers } from "./github/handlers";
 import { registerIpcHandler } from "./ipc-registry";
 import { hasOnboarded, markOnboarded } from "./onboarding";
 import { openInEditor } from "./open-in-editor";
 import type { PullRequestDeps } from "./pull-request/flow";
-import { registerPullRequestIpcHandlers } from "./pull-request/handlers";
+import {
+  historyDeps,
+  registerPullRequestHistoryHandler,
+  registerPullRequestIpcHandlers,
+} from "./pull-request/handlers";
+import { registerQueueWatch } from "./queue-watch/handlers";
+import { listRecentReviews } from "./review/recent";
 import { registerReviewIpcHandlers, type ReviewOpenDeps } from "./review/handlers";
 import { registerReviewSaveHandlers } from "./review/save";
 import { getUserSettings, setUserSettings } from "./user-settings";
-import { SETTINGS_DEFAULTS } from "../shared/settings";
+import { resolveSettings, SETTINGS_DEFAULTS, type QueueWatchEvery } from "../shared/settings";
 
 export function registerIpcHandlers(
   reviewDeps: ReviewOpenDeps,
@@ -20,15 +29,16 @@ export function registerIpcHandlers(
    * after it, so the renderer never hydrates a pin that is about to change underneath it. */
   sessionsRepinned: Promise<void>,
   pullRequestDeps: PullRequestDeps,
-  github: GitHubClient,
+  github: {
+    client: GitHubClient;
+    gh: Gh;
+    chosenGh: ChosenGhStore;
+    exposedBy: () => readonly ExposingSwitch[];
+  },
+  /** Where pull request histories are written: `<userData>/history` (`pull-request/history.ts`). */
+  historyDir: string,
 ): void {
   const { runner: gitRunner, store: sessionStore, progress: progressStore } = reviewDeps;
-
-  registerIpcHandler(IpcChannel.settingsGet, () => getUserSettings());
-
-  registerIpcHandler(IpcChannel.settingsSet, (settings) => {
-    setUserSettings(settings);
-  });
 
   registerIpcHandler(IpcChannel.cliStatus, () => cliStatus());
 
@@ -56,11 +66,37 @@ export function registerIpcHandlers(
   registerReviewIpcHandlers(reviewDeps);
   registerReviewSaveHandlers();
   registerPullRequestIpcHandlers(pullRequestDeps);
-  registerGitHubIpcHandlers({
-    client: github,
+  const githubReads = registerGitHubIpcHandlers({
+    client: github.client,
+    gh: github.gh,
     sessions: () => sessionStore.list().sessions,
     progress: progressStore,
     settings: () => getUserSettings(),
+    chosenGh: github.chosenGh,
+    exposedBy: github.exposedBy,
+  });
+  registerPullRequestHistoryHandler(historyDeps(reviewDeps, historyDir, githubReads));
+  // Main's background check of the review queue (`queue-watch/`): the queue through the reader
+  // the GitHub rows use, joined with the reviews made here as the start screen joins them.
+  const queueWatch = registerQueueWatch({
+    queue: githubReads.queue,
+    recents: async () => {
+      const listed = await listRecentReviews(reviewDeps);
+      return listed.unreadable ? null : listed.reviews;
+    },
+    exposedBy: github.exposedBy,
+  });
+  // `systemDark` decides only the theme, which is not read here.
+  const queueWatchSetting = (): QueueWatchEvery =>
+    resolveSettings(getUserSettings(), { systemDark: false }).queueWatch;
+  queueWatch.start(queueWatchSetting());
+
+  registerIpcHandler(IpcChannel.settingsGet, () => getUserSettings());
+
+  registerIpcHandler(IpcChannel.settingsSet, (settings) => {
+    setUserSettings(settings);
+    // The background check follows its setting at once: off stops it, on checks now.
+    queueWatch.configure(queueWatchSetting());
   });
 
   registerIpcHandler(IpcChannel.sessionsList, async () => {

@@ -37,17 +37,17 @@ oxfmt reads by default along with `.gitignore`) because the formatter is non-ide
 | Path | What it is |
 |---|---|
 | `src/shared/` | The domain: zod contracts and pure functions. Renderer-safe, **node-free**. |
-| `src/shared/node/` | The node half of shared — spawn argv, env hardening, `~/.rvw` paths. Main + CLI only. |
+| `src/shared/node/` | The node half of shared — spawn argv, env hardening, `~/.rvw` paths, the ssh host alias lookup. Main + CLI only. |
 | `src/main/` | The Electron main process: window, menu, IPC handlers, git, the session/settings/progress stores. |
-| `src/main/pull-request/` | Review Pull Request…: find a checkout, fetch the PR into it with the reader's own git credentials, give it a worktree. Only `handlers.ts` imports Electron. |
-| `src/main/github/` | The one HTTP boundary to GitHub: the inbox and PR reads, the diff check, the in-memory token vault, posting pending comments. Only `handlers.ts` imports Electron at runtime; `net.request` is handed in. |
+| `src/main/pull-request/` | Review Pull Request…: find a checkout, fetch the PR into it with the reader's own git credentials, give it a worktree; and write the PR's history, the file an agent reads before a re-review (`history.ts`). Only `handlers.ts` imports Electron. |
+| `src/main/github/` | The one boundary to GitHub, with two ways out under one client: HTTP over `net.request`, or the reader's own `gh` (`gh/`). The inbox, the review queue, the PR reads and activity, a PR's conversation for its history (`conversation.ts`), the diff check, the in-memory token vault, who a call is made as (`connection.ts`), posting pending comments. Only `handlers.ts` imports Electron at runtime; `net.request` is handed in. |
 | `src/preload/` | The sandboxed bridge. Bundles `shared/ipc.ts` and nothing heavier. |
 | `src/renderer/src/` | The React app: `components/`, `lib/` (pure helpers + hooks), `stores/` (zustand), `dev/` (the preview harness). |
 | `src/tools/` | Review tooling that is pure and I/O-free: schema emission, validation, artifact assembly, coverage. Shared by the CLI *and* the renderer. |
 | `cli/` | `rvw`: the Stricli app, its seven verbs, and the effectful shell around them. |
 | `design/` | The palette. `globals.css` is consumed; the rest is provenance — see `design/README.md`. |
 | `skills/` | The agent-facing review skill `rvw skills` points at. Shipped as `extraResources`. |
-| `scripts/` | `reset-state.mjs` (back to a first launch), `gen-icon.mjs`, `check-package.mjs` (asserts on the packaged artifact), `check-bundle.mjs` (asserts on the built renderer), `build-cli.mjs` (`build:cli`: the single-file `dist/rvw.js`, with reladraw's icon search tags and mermaid's layout engines left out, whitespace- and syntax-minified, and failed over 6.5 MB — its header says why), `pack-cli.mjs` + `install-cli.sh` (`rvw` without the app, for Linux). |
+| `scripts/` | `reset-state.mjs` (back to a first launch), `gen-icon.mjs`, `check-package.mjs` (asserts on the packaged artifact), `check-bundle.mjs` (asserts on the built renderer), `build-cli.mjs` (`build:cli`: the single-file `dist/rvw.js`, with reladraw's icon search tags and mermaid's layout engines left out, whitespace- and syntax-minified, and failed over 6.5 MB — its header says why), `pack-cli.mjs` + `install-cli.sh` (`rvw` without the app, for Linux), `app-drive.mjs` (the built app driven through named scenarios), `preview-shots.mjs` (screenshots of the browser preview's scenes). |
 
 The edges that actually exist, and are the ones to keep:
 
@@ -99,6 +99,8 @@ the half most typed-IPC libraries skip. Import style is zod v4's `import * as z 
 everywhere; `rvw schema` derives its JSON Schema from the same `ReviewArtifact` via
 `z.toJSONSchema`, so the published shape cannot drift from the enforced one.
 
+**An artifact is strict to write and tolerant to read.** `ReviewArtifact` and `ReviewLayerInput` are `strictObject`s and `cli/draft-keys.ts` refuses an unknown key below them, so `rvw emit` and `rvw check` refuse a key the review has no place for: the author is the one party who can fix a typo. The app's readers (`importReview`, the start screen's `summarizeArtifact`, the pull request history) parse through `parseArtifactTolerantly` in `shared/review.ts` instead: it reads the guided build's other shapes first (`shared/review-left-out.ts`: the overview's `lede` and `steps` into its `body`, a whole-file range left out and counted, a bare-title overview left out), removes the keys the strict parse reports as unknown, parses once more, and names every key that did not reach the artifact, plain-`z.object` drops included. What was left out rides on the session's `ReviewOrigin` (`leftOut`, absent when nothing was) to one line the reader meets on opening (`components/LeftOutLine.tsx`): under the overview's title, or, for a review with no overview (a bare-title one this build left out among them), at the head of the rail in the overview row's slot. `lib/left-out.ts`'s `leftOutAt` is the one decision of where, and every surface that could draw the line asks it. The strictness used to apply to reading too, because a dropped key vanished without a word; the line is what keeps that reason, so a new reader of artifacts goes through `parseArtifactTolerantly` and never drops a key silently. Anything but an unknown key still fails the open, as before, and so does a document nested more than `MAX_DOCUMENT_DEPTH` (100) levels deep, checked with a loop in the JSON step both parses share (`parseJsonDocument`), because zod, `flattenLayers` and the tolerant read's walks all recurse and a recursion past the stack is a throw out of an open. `rvw check` reads its artifact through that step, and `rvw emit` its draft, before its key walk (`cli/draft-keys.ts`) and the artifact's `JSON.stringify` recurse over it, so both answer such a file with the depth sentence as a review problem (exit 1) at any depth. 0.6.0 and earlier refuse such a file. `src/tools/guided-artifacts/` holds files the guided build wrote, opened by `guided-artifacts.test.ts` and by `scripts/app-drive.mjs`'s `guided-file`.
+
 **Discriminated unions, closed so a new variant breaks the build.** Two forms, both compile-time,
 and which one a site uses is not arbitrary:
 
@@ -117,20 +119,31 @@ exception is `shared/markdown.ts`, which walks mdast's open node union and must 
 
 **Typed failure objects, not thrown errors, at boundaries.** A boundary answers
 `{ ok: true; … } | { ok: false; … }` rather than throwing: `GitRunResult`, `GitResult`,
-`ReviewOpenResponse`, `PullRequestResult`, `GitHubResult`, `GitHubPostAnswer`,
-`GitHubSetTokenResponse`, `RangeResult`, `CoverageResult`, `EmitResult`, `SkillsResult`,
-`DocumentParse`. The failure payload is *not* uniform, so read the type before assuming — the git, GitHub and IPC ones
-carry a `code` the caller switches on (`GitRunFailure`, `GitFailure`, `ReviewOpenFailure`,
-`PullRequestFailure` — which carries a whole `GitFailure` in its `git` arm — `GitHubFailure`,
-`GitHubPostFailure`, `GitHubTokenRefusal`, the last two extending `GitHubFailure`'s arms),
+`ReviewOpenResponse`, `PullRequestResult`, `GitHubResult`, `GitHubInboxResponse`,
+`GitHubPullRequestActivityResponse`, `GitHubQueueResponse`, `GitHubPostAnswer`, `GitHubSetTokenResponse`, `PullRequestHistoryResponse`, `RangeResult`,
+`CoverageResult`, `EmitResult`, `SkillsResult`, `DocumentParse`. The failure payload is *not* uniform, so read the
+type before assuming — the git, GitHub and IPC ones carry a `code` the caller switches on
+(`GitRunFailure`, `GitFailure`, `ReviewOpenFailure`, `PullRequestFailure` — which carries a whole
+`GitFailure` in its `git` arm — `GitHubFailure`, `GitHubInboxFailure`, `GitHubActivityFailure`,
+`GitHubQueueFailure`, `GitHubPostFailure`, `GitHubTokenRefusal`, the last five extending
+`GitHubFailure`'s arms: the inbox with `noLogin`, neither a signed-in `gh` nor a username to ask
+about; the activity and the review queue with `noToken`, nobody to ask as, in the same meaning as
+posting's), `PullRequestHistoryFailure` (`writeFailed`, `unexpected`: a GitHub that could not be
+asked is no failure of the history, which says so in the file), and the renderer's `RefetchFailure`
+(`stores/pull-request.ts`: the flow's `PullRequestFailure`, or `noCheckout`) the same way.
 `RangeResult` carries a `CliError`, `CoverageResult` a bare string tag, `EmitResult` a list of
 `ValidationProblem`s, `SkillsResult` a message, `DocumentParse` a line, a column and the
 parser's sentence. A caught `unknown` is normalized once, by
 `errorMessage` / `errnoCode` in `src/shared/errors.ts` — don't grow a sixth private errno sniff.
 Failure *codes* cross the wire; the sentence a human reads is composed at the edge that shows it
 (`lib/git-failure-message.ts`, `lib/review-open-failure-message.ts`,
-`lib/pull-request-failure-message.ts`, `lib/github-failure-message.ts`, `cli/errors.ts`). No
-GitHub `message` text ever reaches a failure; GraphQL errors are mapped by `type`. The one
+`lib/pull-request-failure-message.ts` with `refetchFailureMessage`,
+`lib/github-failure-message.ts` with `inboxFailureMessage`, `lib/github-connection.ts` for each
+state of the reader's `gh`, `cli/errors.ts`). The `gh` path adds no code: a request `gh/call.ts`
+refuses to turn into a command line (`GhRefusal`), or a `gh` that wrote no answer, is a throw
+inside the transport, because a `GitHubTransport` is `fetch`-shaped, and the client reads any
+transport throw as `network`. No GitHub `message` text ever reaches a failure, and `gh`'s stderr
+is never read; GraphQL errors are mapped by `type`. The one
 deliberate exception to "codes, not text" is git's `remoteFailed`, which carries one line of the
 remote's stderr: a local git failure is the app's business and a code says all a reader can act
 on, but a remote's is open-ended — a proxy, TLS interception, an org enforcing SAML SSO — and its
@@ -142,7 +155,9 @@ own sentence is the only actionable thing there is. Main chooses and scrubs that
 and most of `renderer/lib/`. The pure half takes its inputs as arguments — including `now`
 (`relative-time.ts`) and the process surface (`cli/context.ts`'s `LocalContext`) — so it is testable
 without mutating a global, spawning git, or building a temp repo. Where the core needs an effect,
-the effect is injected: the GitHub client's `GitHubTransport`, `PullRequestDeps` for the PR flow, so each runs under plain node with no Electron; the gate's `ValidationDeps` (`tools/review-validator.ts`), the diagram drawers `cli/diagrams.ts` hands in because a library `src/tools/` imported would ride into the window's entry chunk, and the read of a file at the review's head `cli/head-files.ts` hands in because the gate never spawns git. The shell owns
+the effect is injected: the GitHub client's `GitHubTransport` (two of them, `net.request` and
+`gh`), `PullRequestDeps` for the PR flow (ssh's answer for a host alias among them), so each runs
+under plain node with no Electron; the gate's `ValidationDeps` (`tools/review-validator.ts`), the diagram drawers `cli/diagrams.ts` hands in because a library `src/tools/` imported would ride into the window's entry chunk, and the read of a file at the review's head `cli/head-files.ts` hands in because the gate never spawns git. The shell owns
 spawning, reading, writing and the exit code. When something is hard to test, the answer here has
 always been to move the decision into the pure half rather than to add a mocking layer.
 
@@ -155,19 +170,100 @@ back by name as "the session.ts inputs-not-derived precedent".
 **The app never submits a review, and the build holds it.** Posting puts comments on a PR as
 *pending* review comments, which only the reader sees until they press Submit on GitHub. A token
 with Pull requests: write can also submit, approve and request changes, and none can be narrowed
-below that, so the guarantee is code. `main/github/client.ts` can POST exactly one thing: a
-`GraphqlDocument` — a literal union of the constants in `graphql-documents.ts`, which no other
-string satisfies — to a hard-coded `/graphql`. Those constants hold three mutations, none of which
-publishes: start a pending review (no `event`), add a thread to it, delete a pending comment.
+below that; the reader's `gh`, signed in with `repo` scope, can do anything the reader can. So the
+guarantee is code. `main/github/client.ts` can POST exactly one thing: a `GraphqlDocument` — a
+literal union of the constants in `graphql-documents.ts`, which no other string satisfies — to a
+hard-coded `/graphql`. Those constants hold three mutations, none of which publishes: start a
+pending review (no `event`), add a thread to it, delete a pending comment. Every other document is
+a query named in the test's `READ_ONLY_DOCUMENTS` — `PENDING_REVIEW`, `COMMENT_STATE`,
+`POSTED_REVIEWS`, `PULL_REQUEST_ACTIVITY`, `REVIEW_QUEUE`, `PULL_REQUEST_CONVERSATION` — reading only `repository`, `node`,
+`nodes` and `search`. `search` was admitted last, for the review queue (`queue.ts`): a read of the
+same pull requests the others reach, in one request where the other three roots needed a REST
+search and then one read per row; no mutation rule moved, and `viewer` is still refused (test
+(AB) holds both).
 `main/github/never-submit.test.ts` holds this against the source, reading string literals off the
 TypeScript AST: no submit mutation, `event` key or event value anywhere in non-test files under
 `src/main/`, `src/preload/` or `src/shared/`; outside `client.ts` no request body and no other way
-onto the network; outside `graphql-documents.ts` no string containing `mutation`; each mutation's
-input keys whitelisted.
-`cli/no-github-credentials.test.ts` holds the other side: nothing under `cli/`, nor anything in the
-shipped `dist/rvw.js`, names `api.github.com` or reads `GITHUB_TOKEN` / `GH_TOKEN`, so nothing an
-agent can make `rvw` do talks to GitHub. Never add a fourth mutation without reading that test's
-header.
+onto the network (no `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource` by any spelling, and
+the global object named only by `network-globals.ts`, `index.ts`'s first import, which deletes
+those four before anything else in main runs); outside `graphql-documents.ts` no string containing `mutation`; each mutation's
+input keys whitelisted. The documents are pinned in the test by name and by a SHA-256 of the
+text sent, held to plain GraphQL (no `#` comment, no string, no fragment, one operation) and
+read token by token, so a mutation's fields and input keys come from its structure; each is
+one literal with no escape. Both senders also check the document at runtime (`isGraphqlDocument`),
+because a value typed `any` satisfies any type. Its fourth rule keeps the types and the scan from
+being walked round: under `src/main/github/` no type assertion or type predicate but the three it
+names; nowhere a value asserted to `GraphqlDocument`, `GhCall`, `never` or `any`; every import
+of any form takes a string literal, resolved by TypeScript's own module resolution (one that
+resolves to nothing fails), to a repository file, a builtin on `ALLOWED_BUILTINS` or a package on
+`ALLOWED_PACKAGES`, each with its reason (no `http`, `https`, `net`, `tls`, `dns`, `module`, `vm`,
+`worker_threads`, `cluster`, `inspector`); `createRequire`, `process.binding`,
+`getBuiltinModule`, `dlopen`, `eval`, `new Function`, `.constructor` and `utilityProcess` are not
+used; no write to `process.env`; git runs only a subcommand from `git/runner.ts`'s
+`GIT_SUBCOMMANDS` (by type and at run time, each with its reason in the test) and `-c` only as
+`DIFF_CONFIG` or `UNTRUSTED_TREE_CONFIG`; and none of git's spellings of "run this program" (an
+alias, `core.sshCommand`, `--upload-pack`, `--exec-path`, `ext::`, a credential helper,
+`GIT_CONFIG_PARAMETERS` and kin), nor a `-c` outside `shared/node/git-diff.ts` and `git/runner.ts`.
+A pasted token's auth carries an opaque handle, no function and no secret: only `client.ts` turns
+it into the token, through a `WeakMap` it does not export, and only `credentials.ts` may import
+`tokenAuth`, which makes one, and only `index.ts` builds a client or the transport over `net`;
+nothing in main writes a member of a global or an import, reaches `Reflect`, `Proxy`, a prototype
+or a descriptor, or imports an Electron value off `ELECTRON_EXPORTS` (no `session`, `protocol`,
+`netLog`; `Notification` and `powerMonitor` are on it for the background check, each with its reason) or reaches `webRequest`, a proxy, a certificate handler or a `WebContents`' `session`;
+`credentials.test.ts` walks every value the vault and the connection hand out, by reflection,
+serialization, cloning and inspection, and finds no token.
+Its fifth rule holds the `gh` path, where the claim is about command lines: the app can hand `gh`
+the four argv shapes `gh/call.ts`'s `ghArgv` writes for a `GhCall` — `--version`, one `auth status
+--json hosts`, a `GET` of an `ApiPath` after `--`, and one `POST` to `graphql` whose body comes in
+on stdin — and no other bytes. The compiler holds most of it: a `GhCall` carries a brand only
+`call.ts` can mint (`GH_VERSION`, `GH_AUTH_STATUS`, `ghCallFor`, which admits a POST only of one of
+the documents above); a GraphQL call carries its document and variables, and only `ghStdin` writes
+what gh reads; and the runner is not on the `Gh` object — only `Gh.transport` is, which takes what
+`client.ts` sends. The test holds the rest: `ghArgv` compared to a literal per kind; `gh/gh.ts`'s
+one spawn passes `[...ghArgv(call)]`; the modules that could run another program are imported, for
+more than their types, only where its `RESTRICTED_MODULES` says (`git/process-runner.ts`, the
+engine, which takes a launcher and no program, only by `git/runner.ts`, which hands it the one
+spawn of `git`; `createGh` only by the test fixture, and `index.ts` only `createReaderGh`;
+`gh/shell-env.ts` only by `gh/gh.ts`; `agent-command/shell.ts` only by `agent-command/runner.ts`); `child_process` is imported, for more than its types, only
+by the seven files in its `SPAWN_SHAPES` (`git/runner.ts`, `cli-install.ts`, `pull-request/ssh.ts`,
+`shared/node/ssh-host.ts`, `gh/gh.ts`, `gh/shell-env.ts`, `agent-command/shell.ts`), and each spawn there is held to its
+program and its argv exactly; `gh`'s flags, long and short, are string literals only in
+`gh/call.ts`; and nothing under
+`src/` names `gh auth token`, `--show-token`, `--with-token`, `hosts.yml`, `oauth_token`, a token
+variable (`GH_TOKEN`, `GITHUB_TOKEN` and the two Enterprise ones), or a `gh api` flag that has gh
+build a body or a request of its own (`--field`, `--raw-field`, `--paginate`, `--slurp`, `--jq`,
+`--template`, `--cache`, `--preview`). Each rule has a planted sample it must refuse, the ones a
+review found its way round among them, and the ones the compiler refuses are type-checked there
+and must fail to compile.
+The reader's command is the one spawn that starts a program the reader named: its program is their login shell, held by expression like the probe's, its argv `-ilc`, a script from `agent-command/shell.ts`'s `SCRIPTS`, a module-private table of string literals that only the one spawn's script slot reads (a `ShellScript` is a key of it, and the scan holds the table: literals only, not exported, no getter, spread or computed key, one reader), a constant `$0`, and then the program and arguments main read from the line the reader confirmed (`shared/agent-command.ts`'s `argvOf`); no shell parses a word of the reader's or of a pull request's, whose text reaches the program only as an argument or an environment variable.
+What is held by construction: the documents `client.ts` can POST, the
+`GhCall`s, git's subcommands and `-c` sets, and each spawn's program. By allow-list, each as narrow
+as its reasons: the modules main loads, the files that spawn and their argv, who imports the
+restricted modules and `tokenAuth`. By a digest: each document's text, so what remains there is
+an author who edits a document and its pin together. By no reading of the source: an author who
+edits the test too;
+what `gh` and git do with what they are handed (gh signs whatever it is asked; git runs what a
+repository's configuration or a file on disk tells it, narrowed only by the runtime pins); a
+member read by a computed key off an alias of a global or off an Electron object (a `WebContents`'
+session, whose `webRequest` sees what `net` sends); and a value built at run time and passed in an
+allowed argv slot.
+`cli/no-github-credentials.test.ts` holds the other side, so `rvw` has no network surface and
+nothing an agent can make it do talks to GitHub. Over its import graph from `cli/index.ts`,
+resolved by TypeScript: no network global by any spelling, no read of `navigator`, `Bun`, `Deno`,
+`globalThis`, `global`, or an undeclared `window`/`self`, nothing that runs a string or loads by a
+value, and builtins and packages from two lists with reasons (no `http`, `https`, `net`, `tls`,
+`dns`, `module`, `vm`, `worker_threads`); every spawn is its module's one shape — `git` only in
+`cli/git.ts`'s helper, which admits a subcommand from `CLI_GIT_SUBCOMMANDS` (local reads; no
+`credential`, no `config` but `--get branch.<name>.merge`) by type and at run time, `ssh -G` and
+`open`; no string names `credential`, `askpass` or a git spelling of "run this program", and `-c`,
+`-u`, `--exec-path`, `--config-env` appear only in `DIFF_CONFIG`. Over the shipped `dist/rvw.js`:
+the modules it loads at run time and the free globals it reads are exactly two counted lists,
+read with the binder, which minification cannot rename; and it names no `api.github.com`, token
+variable, `gh` command line, `graphql` or `src/main/` module. What it does not hold: a list's
+entries are trusted for their reasons; git and ssh run what the repository or the reader's
+configuration tells them (a hook, `core.fsmonitor`, a promisor remote, `Match exec`); and the
+environment `rvw` inherits is the agent's. Never add a fourth mutation, or a fifth `GhCall` kind, without reading
+`never-submit.test.ts`'s header, nor a spawn to `rvw` without reading this one's.
 
 ## The renderer
 
@@ -181,10 +277,41 @@ whose header is the map. The rules that keep it a tree rather than a mesh:
   `tab-strip.ts`, `effects.ts` (the three git errands).
 - What belongs to no session is not a slice. `stores/pull-request.ts` is Review Pull Request…'s
   dialog — the checkout found, the base, the worktree made, the inbox — which happens before the
-  agent has written the review that will become a session; `stores/github.ts` is main's
-  *description* of the tokens it holds (kind, login, owner, expiry), never a token. Neither reads
-  another store: what the PR dialog needs from settings (the prompt template, the login) arrives as
-  an argument.
+  agent has written the review that will become a session, and beside it the overview's Fetch new
+  commits (`refetch`), which runs the same flow. `stores/github.ts` is main's *description* of how
+  it reaches GitHub: the tokens it holds (kind, login, owner, expiry), never a token, and the
+  reader's `gh` as `GhStatus` (off, missing, too old, signed out and why, or ready as a login),
+  never its path, version or token. `stores/pull-request-facts.ts` is what GitHub says about the
+  pull requests the open reviews are of — `info` (title, state, author, branches), `activity`
+  (checks, reviewers, threads, closing issues), and a compare per pull request and pair of
+  commits — kept by pull request, because two tabs of one pull request are one answer and none of
+  it persists. Each part is a `Loadable` under the rules its header states: asked once per launch,
+  by the surface that draws it, never on a timer or a tab switch; one ask at a time per part; a
+  loaded answer stays on screen while it is asked again and through a failure; `refreshFailed`
+  asks again for every part GitHub withheld, once a new credential arrives, and once more any part
+  that was out at that moment and then failed; for gh that is any
+  ask that finds it signed in as someone new — Check again, Use gh, a gh chosen or reset, a
+  `gh auth switch` found on focus, main's `github:connection-changed` — and every one goes through `lib/github-recheck.ts`, the one
+  module that re-asks the connection and follows up, so no surface hand-rolls it. `refresh` asks one
+  pull request again when the window comes back to the front, and `lib/focus-refresh.ts` allows
+  it only while signed in, only for the active session's pull request, and only once its oldest
+  loaded part is `FOCUS_REFRESH_MS` (five minutes) old. The activity is asked only while the
+  connection can ask as someone, because GitHub's GraphQL answers nobody anonymously; a compare of
+  two fixed commits never changes, so a loaded pair is never asked again, but a failed one is no
+  answer: `refresh` asks again the failed compare of the pair on screen (the reviewed commit and
+  GitHub's head), after the info, and `refreshFailed` every failed pair. `stores/review-queue.ts`
+  is the start screen's queue under the same rules, for one answer kept with the login it was
+  asked as: asked on entering the start screen once it is over `QUEUE_FRESH_MS` (a minute, main's
+  own memo) old, on its Refresh past that memo, and on focus once `FOCUS_REFRESH_MS` old
+  (`shouldRefreshQueueOnFocus`), and when main's background check reports a change (`queue-watch:changed`, `App.tsx`), with the check's time so an answer older than the check is asked again however young, answered from main's memo; the recents list re-read at the same moments; beside it,
+  in the same entry, what each row's Review came to (`outcomes`), so Copy again outlives the
+  screen. Every read names the login (`queueFor`, `outcomesFor`), so one account's queue and
+  outcomes are never drawn for another, and nothing drops the entry or cancels an ask from
+  outside: an ask ends only with its answer or an ask for another login. A `forget()` the sign-in
+  follow-up once called raced the start screen's ask for the new login and left it on "Asking
+  GitHub…"; the start screen also asks again whenever the store holds nothing for its login. `stores/agent-command.ts` is the reader's command as main keeps it (`command:status`, asked at launch and each time Settings opens), the unsaved draft, which only the window has, a refused save's reason, and the latest run per pull request (`pullRequestKey`), asked again whenever main sends `command:runs-changed` (`App.tsx`); one ask at a time, an answer a newer ask replaced dropped. `stores/queue-watch.ts` is main's background check as the window knows it (`queue-watch:status`, asked at launch, each time Settings draws its row, and on `queue-watch:changed`) and the rows marked New for one visit to the start page: when the queue is drawn in front of the reader, the window focused and visible (`lib/queue-watch-visit.ts`'s `asksSeen`, wired by `lib/use-queue-seen.ts`), it says `queue-watch:seen` and keeps what was unseen as its marks, until a review comes to the front or that row's Review is pressed; the same two store rules. The window itself still asks GitHub on no timer: main's check is the one timed ask, off until the reader chooses an interval. None of these stores reads another: what one needs from another (the prompt template,
+  whom the inbox or the queue asks about, whether the activity may be asked, the queue a command's preview takes its values from) arrives as an
+  argument.
 - `createReviewStore()` is a factory, not a bare `create()`, because an instance owns mutable
   things that are not state — two write-back debouncers, the in-flight hydration promise, three
   counters. Tests build their own instance; `useReviewStore` is the app's one.
@@ -210,11 +337,30 @@ Other renderer-wide rules:
   function so its tests run without a document. The one app-wide preference *not* in there is the
   split ⇄ unified diff layout (`stores/ui-prefs.ts`, localStorage): it is a working mode flipped
   from the title bar, deliberately kept where it was. A catalog row is a closed union of kinds —
-  `select`, `number`, `font`, `boolean`, a multi-line `text` (the PR prompt template, with its
-  placeholders and the schema's own `maxLength`) and a one-line `line` held to a format by its
-  `accept` (the GitHub username). The
-  GitHub token block (`components/settings/GitHubTokens.tsx`) sits in the dialog but is **not a
-  setting**: a token never enters `Settings`, the settings store or the disk.
+  `select`, `number`, `font`, `boolean` (`useGh`, on by default, among them), `watch` (`queueWatch`, "Check for new review requests", first in the Pull requests tab: an interval like a select's, drawn by `components/settings/QueueWatchRow.tsx` with one line under its sentence that says how main's check stands, which `lib/queue-watch-row.ts` decides and `lib/queue-watch-words.ts` words: why it is paused, with the GitHub tab's link, or how the reader is told, a notification, or on a build not signed by its developer the Dock icon's bounce and the New mark, with why, and when a check last finished), a multi-line `text`
+  (the PR prompt template and the re-review one, `pullRequestReReviewPrompt`, which adds `{since}`
+  for the commit the last review read; each with its placeholders and the schema's own
+  `maxLength`; both take `{history}`, the pull request's history file, which every surface that
+  builds such a prompt writes at that moment through `stores/pull-request.ts`'s
+  `promptHistoryFor`, and which becomes a phrase saying there is none when it cannot be written,
+  `lib/prompt-history.ts`), a one-line `line` held to a format by its `accept` (the GitHub username), and one
+  row that is not a setting, `ghLocation` ("Where gh is"): main runs that file, so main keeps it
+  (`main/github/gh/chosen-gh.ts`, a key of main's own in `settings.json` that `settings:set` does
+  not accept), chosen only in main's own open dialog (`github:choose-gh`, which carries no path) or
+  forgotten (`github:reset-gh`), and the row shows what `github:status`'s `chosenGh` says. The second row that is not a setting is `agentCommand` ("Start your agent with a command", `components/settings/AgentCommandRow.tsx`), for the same reason: main runs the line, so main keeps it, and only once the reader confirms it in main's own dialog. The row edits a draft and proposes it on Save… (⏎ too; blur never saves, because a dialog that opens when focus moves is a surprise; Esc puts the saved line back); its state is one closed union decided by `lib/agent-command-row.ts`, its preview draws the argument list main will pass, the program and then one box per argument with each value boxed inside it, filled from the reader's first queued pull request (`lib/agent-command-preview.ts`), and every sentence is `lib/agent-command-words.ts`'s. Any catalog row may carry `keywords`, words the search matches that its label and description do not say ("herdr", "tmux", "shell"). The
+  GitHub tab (`components/settings/GitHubTab.tsx`) draws only what the state main reports needs,
+  and `lib/github-settings-tab.ts` decides it per state, with a test each. First, always, a block
+  that is **not a setting** (`GitHubConnection.tsx`): how Reviewer reaches GitHub now, in one
+  sentence with the one action that changes it and Check again as a text link
+  (`lib/github-connection.ts` words every state; the only command it shows is one the reader
+  types, never one the app runs for them). Then the username row, only while gh is not connected
+  (hidden is drawing, never a reset); the token block (`GitHubTokens.tsx`), also not a setting,
+  behind "Use a token instead", open while gh is missing or off and folded otherwise; and an
+  Advanced fold at the bottom holding `useGh` and "Where gh is", open while gh is off, with
+  "Where gh is" drawn outside it while gh is missing or too old. A run main refuses GitHub for
+  draws the sentence alone. A search draws every row it matches flat, whatever the state. A token
+  never enters `Settings`, the settings store or the disk. The dialog's tab is the store's (`dialogSection`), so a "Settings ▸ GitHub"
+  link elsewhere in the window (`GITHUB_SETTINGS_PLACE`) opens the dialog on that tab.
 - `@/` resolves to `src/renderer/src` and nothing else (identically in `electron.vite.config.ts`,
   `vite.preview.config.mts`, `vitest.config.ts` and `tsconfig.web.json`). `src/shared/` is therefore
   always a relative path — which is how you can tell at a glance that an import crosses the
@@ -223,21 +369,59 @@ Other renderer-wide rules:
   its own state (`LayerList` → layers, `CommentsPanel` → comments); anything drawn once per item
   takes what it needs. `components/ReviewRail.tsx` states the rule, `components/rail.tsx` owns the
   shared row/section vocabulary so four widgets in one column cannot drift apart again.
-- **The start screen's foot line is the only entry to a plain session drawn in the window.** `PlainDiffFoot` in `components/StartScreen.tsx` — "No review to read? Open a repository ⌘O…" — calls the same `openRepository` as File ▸ Open Repository… and the `?` sheet's row, and takes its key from `lib/shortcuts.ts`. It is one faint `text-xs` line pinned under the list, not a third heading, a button or a `+` menu: a plain diff is a different errand from reading a review, so it stays out of the sight path (heading, prompt, heading, list) while still being words on the one screen a person with no review is standing on. The screen names two things; keep it at two. `StartScreen.tsx`'s header holds the argument, including why the two doors that used to sit at that foot do not come back. Review Pull Request… — someone else's PR, and the inbox of PRs requesting the reader's review — is a third errand and is reached only from File (⇧⌘P) and the `?` sheet, never from this screen (`main/menu.ts` and `PullRequestDialog.tsx` both say so).
+- **The start screen's foot line is the only entry to a plain session drawn in the window.** `PlainDiffFoot` in `components/StartScreen.tsx` — "No review to read? Open a repository ⌘O…" — calls the same `openRepository` as File ▸ Open Repository… and the `?` sheet's row, and takes its key from `lib/shortcuts.ts`. It is one faint `text-xs` line pinned under the list, not a heading, a button or a `+` menu: a plain diff is a different errand from reading a review, so it stays out of the sight path (the headings, the prompt, the list) while still being words on the one screen a person with no review is standing on. `StartScreen.tsx`'s header holds the argument, including why the two doors that used to sit at that foot do not come back. Review Pull Request… opens empty only from File (⇧⌘P) and the `?` sheet; the screen draws no button for it, and reaches it only from a queue row that cannot go straight through (`main/menu.ts` and `PullRequestDialog.tsx` both say so).
+- **While gh is ready, the start screen opens on the reader's pull requests, and its order is the reader's day.** With `gh` ready the queue is the daily errand and comes first; asking an agent for a review of a local branch is the second, so "Ask your agent for a review" moves out of the fixed header into the scroller, under the queue (fixed at the top it took almost half of an 800×500 window and left fewer than three pull requests in view); the reviews tied to no queued pull request are the third, "Other reviews". Only the search field stays pinned. `components/ReviewQueue.tsx` draws `github:review-queue` (asked as the reader's `gh`, `stores/review-queue.ts`) joined with the reviews here by `shared/review-queue.ts` (shared because main's background check needs the same standing; `lib/review-queue.ts` keeps the words and the row's action): one standing per pull request, decided in one order (`standingOf`), in three bands (Needs your review, Your review in progress, Waiting on the author), and under each pull request its reviews made here, newest first and drawn by `RecentReviewLines`, the newest always and the rest behind "N earlier reviews", what each read said in words, never a commit. `reviewsOf` in `shared/review-queue.ts` is the one join, so the queue and `reviewedHere` agree on the newest review. Those reviews are left out of the list under it, which is then "Other reviews" (`claimedReviews`); a search hides the queue and lists every match flat. A first-band row's Review or Re-review is the overview's Fetch new commits (`fetchNewCommits`, one store action for both), then the pull request's history written (`promptHistoryFor`), then the prompt from `lib/pull-request-prompt.ts`, where both builders live, naming that file, copied, with Copy again on the row. With the reader's command saved and this run of the app running one, the press runs it instead of copying (`lib/agent-command-press.ts`, the one rule the row, Review Pull Request…'s fetch and the overview's moved callout all ask; a run main refuses falls back to exactly the copy): the button carries a terminal glyph and its tooltip names the program, a faint line under the queue's heading says "Review and Re-review run X." with Change (Settings ▸ Pull requests), the button is held while that pull request's run is out, and `components/CommandRunLine.tsx` says how the run went under the row; a row with no base from GitHub, or no checkout known, opens Review Pull Request… on that pull request instead, whose fetch then builds the prompt the queue offers for that pull request (`queueActionFor`: its re-review since the same commit, else a first review), however the dialog was opened. While main's background check is off, a faint Notify me (a bell) sits before Refresh in the queue's heading; it chooses every 10 minutes, and for the rest of the visit a faint line under the heading says what now happens in the way this build can do it, with Change. A row main told the reader about and they had not seen carries a dot in its left gutter and the word New before its age (`stores/queue-watch.ts`'s marks), so no other text moves; a click on the notification (`queue-watch:show`) brings the start page forward (the start tab opened last, else a new one, never replacing a review) and scrolls the first marked row into view. Without gh the page is what it was to the pixel, and the dialog's inbox (username only) is that reader's list; with gh the dialog draws no inbox, because the queue is it. `ReviewHistory.tsx`'s and `StartScreen.tsx`'s headers hold the argument.
 - **The overview reopens where the reader left it until they navigate by their own hand — a *trip*.** The act that closes the document starts one (`docTrip` on the slice) and the next navigation act ends it, as does the reader dismissing it (`dismissDocTrip`); while it is live a glass pill floats bottom-centre over the diff — "← Back to overview", a divider, a × — in the place and the glass of the overview's own "Start reviewing" island, and it, `o` and the rail's Overview row all return to the exact scroll position. Once the trip has ended the pill is gone and the document is a hub again, opening on the section of the chapter now soloed, else on the position (`planDocReturn` in `lib/scroll.ts` holds the ranking; `components/DocReturnPill.tsx` holds the argument for the pill, including why the `↩` that used to trail the rail's Overview row does not come back). `DiffView` owns the bottom-centre of the pane as one column, because the pill and the comment stepper can be up together. `leaveDoc(slice)` and `enterDoc(slice)` in `stores/review/slice.ts` are the only spellings of closing and opening the document — one expression that both starts and ends trips, with `endDocTrip()` beside them for the × — and `stores/review/doc-trip.test.ts` holds the literal `overviewOpen: false` out of every other file, so a new navigation action cannot forget to end one; the document's own doors that do two things (`openLayerFile`, `openLayerComment`) are single store actions because a second call would arrive with the document closed and end the trip the first began. Scrolling, folding, find, marks and writing a comment are never navigation, and there is no timer; a position in pixels is only exact because `MermaidDiagram` recalls a diagram it has already drawn in its first render (`createDrawnDiagrams`), so the page is its final height when the position is served.
+- **A review of a pull request opens on one block under the pull request's name** (`components/PullRequestIdentity.tsx`, whose header is the argument), above the agent's title and set apart from it by a hairline and real space, so the title starts a part of its own. The block is `text-sm`, the name in the foreground and the rest muted, its groups 12px apart. In order: the name, which is the link to the pull request (there is no separate `Open on GitHub`), always, from the artifact alone, then GitHub's title only when it differs from the agent's (`githubTitleShown`); the facts line, state, author and `feature → main` (the one spelling of branches, the rail's bar uses it too), or whom a private pull request was hidden from (`lib/pull-request-facts.ts`); a warning callout only when it moved past the commit the review read, with Fetch new commits and then the re-review prompt (`PullRequestMovedLine`, decided by `lib/pull-request-moved.ts`); for a reader who is signed in, one wrapping status strip of checks, reviewers and open conversations with the detail in each item's tooltip, then the author's description, folded and capped when open (`PullRequestActivity`, decided by `lib/pull-request-activity.ts`); and last, the pending line, while there are drafts pending on GitHub or comments ready to post: the way to GitHub's Submit (`Finish on GitHub`, a link, never a submit control) for the drafts, and the count ready with Post to GitHub…, which opens the sheet the rail's foot opens under the same name (`ReadyToPost`). The rows that wait on GitHub are held empty while it is asked, so the title does not jump. The issues it closes and the conversations where the review comments are not on the overview. A part GitHub did not answer is drawn as nothing, none of it offers a write, and it draws no avatar or other remote image.
+- **Prose links only what main will open, and draws no remote image.** `components/Markdown.tsx`
+  draws a web link as a link only when `shared/external-url.ts`'s `isAllowedExternalUrl` says main
+  will open it (https only, the predicate `main/external-links.ts` holds at the door), and anything
+  else as its words, with the address in a tooltip. An image is its alt text, linked to its
+  address: the window's CSP (`img-src 'self' data:`) would block a remote image and leave a broken
+  frame, and a pull request's description, full of screenshots, is prose this renderer draws too.
+  `github` is opt-in like `tier="document"`, and read on either tier: for a review that names a pull request, GitHub's shorthand
+  (`#123`, `owner/repo#123`, a commit sha, `@login`) becomes links into that repository
+  (`shared/markdown-autolinks.ts`). The "For the author" text never takes it, because GitHub links
+  it once it is posted.
+- **The `rvw` notice takes its own height.** `components/CliBanner.tsx` sits in `AppShell`'s
+  `notice` slot at the top of the content well, and the surface starts under it: every surface
+  puts the first thing the reader came for at the top of the pane, and a pill laid over it covered
+  the overview's pull request line. It has no close button; it goes when `rvw` is reachable
+  (`cliNoticeShowing`).
 - **A comment's `postable` is the agent's or nobody's.** `postable` is the comment as it would be
   posted to the PR's author, written by the agent during the review (`skills/present-review`
   teaches it). `components/CommentPostable.tsx` draws it beside `CommentBody`, never inside it, and
   the app never offers to write one — no "write postable" action, nothing seeded from `body` — only
   to refine an existing one, where saving it empty removes it. Every way it leaves the app (Copy,
-  Copy & open on GitHub, main's poster) goes through the one function `shared/postable-comment.ts`,
-  so what is copied and what is posted cannot differ.
+  Copy & open on GitHub, main's poster) and the Post to GitHub sheet's rows go through the one
+  function `shared/postable-comment.ts`, so what is read, copied and posted cannot differ. A card
+  offers Copy and Copy & open on GitHub only while it offers no Post (`byHandOffered`), so a
+  connected reader sees one way out, not three.
+- **Posting is one sheet, and the reader's mark is its one selection.** `components/PostSheet.tsx`
+  (Post to GitHub…, opened from the rail's foot, and by a door of the same name at the end of the
+  overview's pending line, `ReadyToPost`, drawn only while a comment is ready) lists every
+  comment with text for the author, grouped Ready, Held back, On GitHub, Can't post, all decided
+  by `lib/github-posting.ts`'s `postSheet`; the button's batch is its Ready group
+  (`postAllBatch`), so the count shown and the comments sent cannot disagree. Hold back writes the
+  `skipped` mark and Include clears it, through the same `setCommentResolution` the card uses: no
+  checkbox, no second selection kept beside the marks (that header holds the argument). The sheet
+  offers drafts and their removal and never a submit, approve or request-changes control or a
+  review body; its footer's "Finish on GitHub" is a link to the Files tab. Its posts are the card's
+  store actions, so main's head-moved answer raises the one `HeadMovedDialog`, over the sheet.
+  Whether it is open is per window (`stores/post-sheet.ts`), not per session, and not persisted.
 - **Keyboard.** `lib/shortcuts.ts` is the vocabulary — the sheet, the tooltips and the recents
   footer all derive from it, and advertising an unregistered key is a type error. It is deliberately
   *not* a dispatch table: handlers stay in the short switch beside the state they act on, guarded by
   `lib/shortcut-guard.ts` (`shortcutBlocked`, `isEditable`, `modalOpen`). Chords that must fire
   from anywhere — ⌘T, ⌘W, ⇧⌘O, ⇧⌘P, ⌘1…⌘9, ⌃⇥ — are menu accelerators in `main/menu.ts` instead,
-  precisely because those window handlers stand down inside a text field and under a modal.
+  precisely because those window handlers stand down inside a text field and under a modal. A
+  single letter is the other way round: `G` (open the pull request on GitHub) and `⇧G` (the focused
+  comment's lines, else the focused file, in the pull request) are the window's (`App.tsx`), and do
+  nothing on a review that names no pull request, because a menu accelerator would fire while the
+  reader types a comment. File ▸ Open Pull Request on GitHub goes to the same place with no
+  accelerator, and is disabled while the active tab names no pull request — `syncPullRequestMenuItem`
+  sets it on every session change — because a review of a local branch has no fix to explain, unlike
+  Open Repository in Editor, which stays enabled and answers with a sentence.
 - **DOM lookups use `getElementById`, never `querySelector("#" + id)`.** The ids are data — a layer
   id like `reviewer:uncovered`, a session uuid — and `:` in a selector throws `SyntaxError` inside a
   mount effect, which blanks the app. `dom-ids.test.ts` asserts this against the source;
@@ -264,7 +448,7 @@ Other renderer-wide rules:
 
 - One `electron-store` for everything main persists *at app level* (`main/store.ts`): the reader's
   settings (`shared/settings.ts`, through `main/settings.ts` and `main/user-settings.ts`), the
-  onboarding flag, window geometry, the relocations a reader made (`review/relocations.ts`), and
+  onboarding flag, main's own two keys (`ghPath`, and `agentCommand`, the reader's command), window geometry, the relocations a reader made (`review/relocations.ts`), and
   the checkout remembered per GitHub repository (`pull-request/checkouts.ts`'s
   `pullRequestCheckouts` — memory about the machine, not a preference, so not a `Settings` key).
   One atomic write path (temp file + rename), one file to reason about, one place a test can
@@ -272,30 +456,49 @@ Other renderer-wide rules:
   whole-file write untouched. Two things are deliberately outside it: sessions are their own
   `electron-store` (`sessions.ts` → `sessions.json`, with a version envelope and per-session
   salvage), and read progress is one small JSON per review under `app.getPath("userData")/progress`
-  (`review/progress.ts`, wired in `main/index.ts`). That file also carries Layer C's posting record
+  (`review/progress.ts`, wired in `main/index.ts`), named by the review's real path whatever path
+  a caller holds it by (`review/guard.ts`'s `reviewIdentity`, the guard's own canonical path), so
+  the listing's path through a linked `RVW_HOME` and a session's resolved one find one record. That file also carries Layer C's posting record
   (its `github` key, `GitHubPostRecord`), because main is its only writer — after each comment
   GitHub accepts — and on the session the renderer's debounced write-back could put an older
   record over a newer one (`shared/review-progress.ts`); the two writers are queued per file and
-  each carries the other's half through. Don't fold either into `store.ts`. Progress, and Review
-  Pull Request…'s worktrees (`userData/worktrees`), are *not* in `~/.rvw` — that directory is the
+  each carries the other's half through. Don't fold either into `store.ts`. A third thing main writes is none of these stores: a pull request's history for the agent, one markdown file per pull request under `userData/history`, composed afresh and overwritten each time it is asked for, and never read back (`main/pull-request/` below). A fourth thing main writes is `userData/runs/<owner>/<repo>-<n>/`: the prompt file the reader's command is handed and that command's output, overwritten by each run of that pull request, never read back but for the output's last lines. Progress, Review
+  Pull Request…'s worktrees (`userData/worktrees`) and the histories (`userData/history`) are *not* in `~/.rvw` — that directory is the
   CLI's, and `rvw emit` owns every byte of `~/.rvw/reviews`. The GitHub token is in none of these:
   see `main/github/` below.
 - `main/ipc-registry.ts` is the only place an IPC payload is trusted: the sender frame is checked
   first, then the request is parsed, then the response is parsed. A registration site passes no
   schema — the pair is looked up by channel — so it cannot pass the wrong one.
-- git is spawned directly: `git/runner.ts` is argv-only (never a shell), with an explicit output
+- git is spawned directly: `git/runner.ts` runs `git` and nothing else, and only the subcommands
+  in its `GIT_SUBCOMMANDS`, with `-c` only as `DIFF_CONFIG` or `UNTRUSTED_TREE_CONFIG` (the engine,
+  `git/process-runner.ts`, takes a launcher and no program, and only the runner may import it),
+  argv-only (never a shell), with an explicit output
   cap that fails as a typed `outputOverflow`, a timeout, and child tracking so quit can kill
   in-flight processes. An operation that reaches a remote runs `detached`, so a timeout, a Cancel
   (its `AbortSignal`) or quit signals git's whole process group and the ssh or `git-remote-https`
   it started goes with it; a timeout or Cancel is SIGTERM, then SIGKILL after `KILL_GRACE_MS`,
-  because git cleans up after itself on SIGTERM and not on SIGKILL. A checkout is never handed a
+  because git cleans up after itself on SIGTERM and not on SIGKILL (`process-group.ts` holds that
+  rule once, for git, for `gh`, and for Stop on the reader's command, the one child not stopped at quit). A checkout is never handed a
   signal: a worktree stopped halfway is a truncated tree an agent could be sent to review. It is
   Electron-free so the whole git layer tests under plain node. `git/ops.ts` is the domain layer
   above it, `git/parse.ts` the NUL-record parsing.
-- `shared/node/git-diff.ts` holds `DIFF_CONFIG`/`DIFF_ARGS`/`hardenedGitEnv` so the app and the CLI
+- `shared/node/git-diff.ts` holds `DIFF_CONFIG`/`DIFF_ARGS`/`hardenedGitEnv` (and `committedDiff`/`rangeDiff`, the two diffs as a `GitInvocation`) so the app and the CLI
   produce byte-identical patches. Drift there breaks anchor placement against an embedded patch.
 - `main/pull-request/` is Review Pull Request…, and **the reader's checkout is not touched**
-  (`flow.ts`'s header says what each step writes; `flow.test.ts` proves it). One fetch, run with
+  (`flow.ts`'s header says what each step writes; `flow.test.ts` proves it). A checkout is found by
+  a remote that names the pull request's repository in any spelling `parseGitHubRemote` reads. An
+  ssh remote whose host is an alias (`git@github.com-work:o/r.git`, a second account's key) is
+  matched by asking ssh where the alias goes: `shared/node/ssh-host.ts` asks `/usr/bin/ssh -G --
+  <host>` (argv only, connects nowhere, the host held to a letter-or-digit-first charset, a short
+  timeout, output capped, stdin closed) and reads its last `hostname` line, keeping an answer once
+  per alias per process and a failure not at all; a failure leaves the alias not GitHub this time.
+  The runner takes a host, never an argv, because ssh handed free flags runs commands. Main's is
+  `pull-request/ssh.ts` (asynchronous, its own process group, tracked, killed on timeout by the
+  grace rule and at quit); `rvw emit --pr <number>` asks the same way through the CLI's, which is
+  why the resolver sits in the node half of shared. A review whose repository is one of the flow's
+  worktrees is of that worktree's pull request even when the artifact names none
+  (`worktreePullRequest`, passed into `shared/review.ts`'s `reviewOriginFor`); an authored `pr`
+  wins. One fetch, run with
   `--refmap=` (and `--no-tags`, `--no-write-fetch-head`) so it writes exactly its two refspecs: the
   PR's head to `refs/rvw/pr/<owner>/<repo>/<n>` — never a branch, in the common git dir so every
   worktree sees it, and namespaced by repository because a fork and its upstream both have a #12 —
@@ -306,27 +509,91 @@ Other renderer-wide rules:
   `x.lock` and `a..b` are repositories GitHub allows and ref components git refuses.
   `refs/rvw/placed/…` records what the flow last checked out, so a force-pushed PR doesn't make the
   worktree's old head read as the reader's own commits. Every operation on the PR's tree runs under
-  `UNTRUSTED_TREE_CONFIG` (`git/ops.ts`: no hooks, no fsmonitor, no submodule recursion), because
+  `UNTRUSTED_TREE_CONFIG` (`git/runner.ts`: no hooks, no fsmonitor, no submodule recursion), because
   it is someone else's code on the reader's machine. Writes are queued per repository, worktree and
   clone target (`queue.ts`; the keys and why are in `handlers.ts`). A worktree is moved or removed
   only when it holds no work, and only by the reader: cleanup is manual.
-- `main/github/` is the one HTTP boundary to GitHub — nothing else opens a connection there, and
-  git's own fetches never pass through it. `client.ts`'s header is the argument: an allowlist of
-  exactly `https://api.github.com` (a call names a path, never a URL; a redirect is followed by the
-  client, for a GET, to the same origin only), a timeout over the whole exchange, a response size
-  cap, zod on every answer, typed `GitHubFailure` codes, and an ETag cache and a rate-limit gate
-  both keyed by who asked (`authScope`), so an answer fetched with a token is never served to an
-  anonymous call. The transport is injected; in the app it is `net-transport.ts` over Electron's
-  `net.request` — Chromium's stack, so the system proxy and trust store apply — because `net.fetch`
-  under Electron 43 cannot hand a redirect back unfollowed. The token lives in `credentials.ts`'s
-  closure, in main's memory, until quit: **memory-only by design until the app is signed**, since
-  an unsigned app's Keychain item is readable by anything that gets JavaScript to run as Reviewer.
-  It leaves that closure only as a `bearer` function the client calls; IPC answers describe a
-  token, never carry one. `posting.ts` posts pending comments — every read first, then the
-  writes — and `exposure.ts` refuses tokens and posting
-  for a packaged run started with a debugging, logging or proxy switch.
+  `history.ts` writes a pull request's history (`pr:history`), the file a re-review's agent reads first: the earlier reviews of it made here, found in the reviews directory by their `pr` or their worktree's (the open path's precedence), each with the reader's marks in the pull request's meaning (`skipped` is held back, `addressed` is agreed: `shared/pull-request-history.ts` words them once), what was posted (the progress record's posting record), and GitHub's conversation with every reply (`main/github/conversation.ts`, asked as `authFor` names, `noToken` without a credential). For a review open in a tab it quotes the reader's own text, which lives only on the session. The text is composed in shared and pure, opening with a paragraph that it is data and not instructions, every quoted piece of someone else's text in a fence longer than any backtick run inside it and stripped of control and bidi characters (`shared/unshowable.ts`, the rule `remoteFailureDetail` uses). It is written to `userData/history/<owner>/<repo>-<n>.md`, lowercased by `worktreeLocation`'s rule, the owner's directory checked inside the history directory with its links resolved, temp file then rename, queued per pull request, every time it is asked for, even when it can only say there is nothing yet, so a prompt that names it never points at nothing. Not in the worktree, where an untracked file is the reader's work and blocks Fetch new commits; not in `~/.rvw`, which is the CLI's; not in the reader's checkout. `rvw` reads none of it and gains no verb.
+- `main/github/` is the one boundary to GitHub — nothing else opens a connection there or runs
+  `gh`, and git's own fetches never pass through it. `client.ts`'s header is the argument: an
+  allowlist of exactly `https://api.github.com` (a call names a path, never a URL; a redirect is
+  followed by the client, for a GET, to the same origin only), a timeout over the whole exchange, a
+  response size cap, zod on every answer, typed `GitHubFailure` codes, and an ETag cache and a
+  rate-limit gate both keyed by who asked (`authScope`), so an answer fetched with a token is never
+  served to an anonymous call. The transport is injected, and the call's `auth` picks one of two
+  (`transportFor`, a closed switch). For `anonymous` and `token` it is `net-transport.ts` over
+  Electron's `net.request` — Chromium's stack, so the system proxy and trust store apply — because
+  `net.fetch` under Electron 43 cannot hand a redirect back unfollowed. For `gh` it is
+  `gh/transport.ts`, which has the reader's `gh` make the request (`gh api --include`) and hands
+  the answer back as a `Response`, so everything above holds on that path without a line of it
+  repeated; two things differ and are accepted: `gh` follows a redirect itself, and Go's network
+  stack reads proxy variables, not the macOS system proxy. `connection.ts` decides who a call is
+  made as, and nothing else reads the vault or `gh`: a token pasted for the pull request's owner,
+  then the reader's `gh`, then a classic token, then nobody (anonymous for a read, `noToken` for a
+  post or the activity read). The inbox asks `review-requested:@me` as `gh` when it is ready (the
+  window no longer asks it so, since it draws the queue instead), else searches anonymously by
+  the username in Settings, else answers `noLogin` without a request; the
+  pasted tokens stay out of it, because a fine-grained one would narrow it to one owner. The
+  review queue (`queue.ts`, `github:review-queue`) is one GraphQL search,
+  `review-involves:<login>` with the login `gh` is signed in as, which keeps a pull request listed
+  after the reader reviewed it; only `gh` asks it (`queueAsk`), else `noToken` without a request,
+  and the login enters the search only as a `QueueLogin`. Main's background check reads it through
+  the same reader and memo (`QueueReads`, lent out by `handlers.ts` like the conversation), with a
+  `peek` at the newest answer the window drew. A pasted
+  token lives in `credentials.ts`'s closure, in main's memory, until quit: **memory-only by design
+  until the app is signed**, since an unsigned app's Keychain item is readable by anything that
+  gets JavaScript to run as Reviewer. It leaves that closure only behind an opaque handle that
+  `client.ts` alone turns back into the token, when it writes the header; IPC answers describe a
+  token, never carry one. `posting.ts` posts pending comments —
+  every read first, then the writes — and `exposure.ts` refuses tokens, and posting whatever the
+  credential, for a packaged run started with a debugging, logging or proxy switch; `gh` is not run
+  there at all, reads included (its status reads `off`), because a door into the window drives
+  everything a signed-in `gh` can do.
+- `main/github/gh/` is the reader's `gh`, and its token never comes here: Reviewer has `gh` make
+  each request and reads the answer. `call.ts` is every command line the app can hand it (`GhCall`,
+  `ghArgv`) and the reader of `--include` output; `gh.ts` detects and runs it; `env.ts` builds its
+  environment; `shell-env.ts` finds it. Detection runs on the first GitHub need and is kept until
+  Settings' Check again (`github:check-gh`), a change to `useGh`, a gh chosen or reset, or a run
+  that finds the binary gone; a detection a later one replaced never becomes the kept one. The
+  sign-in alone is read again (one `auth status`) after a 401, after `gh`'s exit 4 (no sign-in),
+  and on an ask once it is `REVERIFY_MS` old, which the window's focus refresh makes while gh is
+  ready, so a `gh auth switch` reaches the status. After a 401, an exit 4 or a gone binary main
+  reads it at once, and whenever what `github:status` would answer differs from what the window
+  was last answered or told (`connection.ts`'s `connectionChanged`), main sends the payload-free
+  `github:connection-changed` and the window re-asks through `lib/github-recheck.ts` — so a
+  refused post takes Post away without a focus or a Settings visit. `useGh` off is `off`; the binary is the chosen gh
+  when one is set and still passes `chosen-gh.ts`'s checks, and then only it, else the reader's
+  login shell's `command -v gh` (`$SHELL -ilc` with a constant script, five seconds, stdin closed,
+  in its own process group, tracked, killed at quit and after a timeout by the grace rule), else a
+  fixed list of install
+  paths, else `missing`; `gh --version` must be at least `GH_MIN_VERSION`, 2.81.0, the first with
+  `auth status --json hosts`, a machine-readable answer that never holds a token (else `tooOld`);
+  then that answer's `state` decides, never the exit code, which is 0 whatever the sign-in's state.
+  The hazards the headers record, each closed in code: `--hostname github.com` on every call
+  (without it a reader signed in to one Enterprise host has every call sent there, and one signed in
+  elsewhere gets an anonymous answer that looks like success); a path after `--`, never a URL,
+  because `gh api` sends the github.com token to any `*.github.com` host a URL names and fills
+  `{owner}`-style placeholders from the working directory (which is userData, no repository); a
+  GraphQL body only on stdin through `--input -`, never `-F`, which reads a file for any value
+  starting with `@`; no `--cache`, which writes authenticated answers to disk;
+  `--allow-escape-sequences` on a diff only from gh 2.97.0, which refuses an escape byte on a pipe
+  without it, where older ones refuse the flag; an environment built from an allowlist over the
+  login shell's, never this process's, so a `GH_TOKEN`, an Enterprise token, `GH_HOST` or
+  `GH_DEBUG` the app was launched with never reaches `gh`, with `GH_TELEMETRY=0` set because each
+  `gh` may otherwise leave a detached `gh send-telemetry` behind; every `gh` spawned `detached` and
+  stopped by process group, because `gh` sets no timeout or size cap of its own and may start
+  `/usr/bin/security` to read its keychain item; at most four at once; stderr never read. The window
+  learns `GhStatus` and nothing more. **Unverified against a real `gh`:** the command lines, the
+  `--include` format and the exit codes were written from `gh`'s source (2.106.1) and run only
+  against the stand-in, because the development machine has no `gh`, by the owner's choice. The
+  GraphQL documents are checked against GitHub's published schema, and the activity read
+  (`activity.ts`) and its fixtures were written from that schema without a live answer.
+- **`main/agent-command/` runs the reader's command on Review.** The line is a program and its arguments, never a shell line: `shared/agent-command.ts` reads it by a three-sentence grammar (blanks separate, quotes group, a `{placeholder}` is its value inside its argument, a leading `~/` the home) and refuses anything a shell would read specially, each refusal a kind `lib/agent-command-words.ts` words with the way out, usually a script; `agent-command-shells.test.ts` holds every accepted line of a generated family to mean the same argument list to zsh, bash, sh, dash and ksh. It replaced a scanner that spliced quoted variable references into the reader's shell line, which two verifications walked round. The window proposes a line; main shows its own `dialog.showMessageBox` with the exact text and keeps it only on the reader's confirm (`handlers.ts`, after refusing an exposed run, a line the reading refuses, and a character the dialog cannot show as itself, an emoji's own selector and joiner aside). A stored line this build refuses is kept, never run, and reported by `command:status` as `refused`, so Settings shows it with the reason. Main runs the login shell (`-ilc`, `shell.ts`) on a constant script, `exec /usr/bin/env -- "$@"` behind a guard that refuses a PATH holding an entry that is not a full path (empty, `.`, relative: the command starts in someone else's worktree) or one inside the worktree, compared as text with `REVIEWER_WORKTREE` (measured literal in every shell here, under glob options too), and one line, `PROGRAM_STARTS_LINE`, written to both outputs just before `exec`, with the program and arguments as the shell's own arguments, so only a program file starts, never an alias, function, builtin or reserved word, and no value is ever shell text (`runner.test.ts` holds hostile values to one argument each, exactly their bytes, in every shell here and in zsh under a reader's options), in the pull request's worktree main computes, in an environment built like `gh/shell-env.ts`'s, output to files under `userData/runs`, `detached` and `unref`ed, never stopped at quit or on a timer; Stop is the reader's (`runner.ts`). The check after Save asks the login shell, by a constant script with the name in a variable, only for its PATH and whether the name is also an alias or part of the shell; main then walks that PATH the way macOS's `execvp` does (`program-lookup.ts`, pure, with the file questions injected: a folder, a file that is not executable, a dangling link or a `#!` naming nothing are passed over), so the file Settings names is the file the run starts, and `runner.test.ts` holds that against what `env` starts in every shell. A name that is also an alias or a builtin is answered with the file and a sentence that a terminal would run the shell's own; no file is `notFound`, with the shell's meaning as the reason when there is one; a PATH that is not full paths is `unsafePath`, which stops Review (the press copies the prompt). A program written as a relative path is refused at Save. The failed run's tail is what follows `PROGRAM_STARTS_LINE`, so nothing the shell wrote before it is shown and nothing of the program's is filtered; without the line the program never started, and the tail is the shell's. A run names a pull request and values, never a path: the worktree and the history file are main's to find. Refused on an exposed run.
+- **`main/queue-watch/` is the one ask made while nobody looks.** Off unless the reader chooses an interval (`queueWatch`, Settings ▸ Pull requests); it asks the queue through the reader `github/handlers.ts` lends out, so only as the reader's `gh`, and never on an exposed run. One check at a time, the next armed one interval after the last ended (`watch.ts`: an injected clock and scheduler, never `setInterval`); nothing armed while the Mac sleeps or its screen is locked, and one check, past the memo, ten seconds after both clear. It tells the reader about pull requests newly in "Needs your review" (`shared/queue-watch.ts`'s `watchStep`, the first check of a launch or a login being the baseline), by a silent banner when macOS shows one and by the Dock, a count and one bounce, when it refuses (`tell.ts`), which it does for every build not signed with a Developer ID (`shared/developer-signed.ts`, held to the bundle's signature by `check:package`). Nothing loud while a Reviewer window is focused. What it remembers is in memory for the launch. Main keeps the banner it showed and reads it again when it removes it (`handlers.ts`): a notification nothing holds is collected and its click goes nowhere, and Rollup drops a variable that is only written, which is how the first build shipped without it. The window learns of a change by `queue-watch:changed`, sent when why it is paused, what is unseen, or whether any check has answered yet moves (`watch.ts`'s `shown`), never for a later quiet check, says the reader is looking at the start screen by `queue-watch:seen` (the count clears, and what the window drew becomes the baseline without a request), and a click on the banner sends `queue-watch:show`.
 - Two seams reach the OS through `shell.openExternal`, deliberately separate: `external-links.ts`
-  admits https only (a link in a comment must never reach `file:` or a custom scheme), and
+  admits https only (a link in a comment must never reach `file:` or a custom scheme;
+  `shared/external-url.ts` holds the predicate, so the renderer draws as links exactly what it
+  opens), and
   `open-in-editor.ts` admits exactly the editor schemes in `shared/editors.ts`, on a path proven
   inside the session's checkout by realpath. Don't widen either to serve the other.
 
@@ -351,6 +618,7 @@ advise rather than refuse adds a warning kind; it does not add an exit code. Use
 a pipe is async and `exit()` discards what is still buffered, which is how `rvw diff` once silently
 truncated. `LocalContext` carries the whole process surface a verb reads (cwd, env, platform, home,
 stdin) so no test has to `chdir` or redefine `process.platform`.
+The draft on fd 0 is read by `cli/context.ts`'s `readWholeStdin`, a loop that waits through `EAGAIN`, never by one `readFileSync(0)`. fd 0 is non-blocking in every ordinary run of `rvw`: the bundle imports `node:process` as an ES module (for `vfile`, as found), node's wrapper for that import reads the `process.stdin` getter while the bundle loads, and the stream it builds sets O_NONBLOCK on a pipe. That is the bundler's and node's doing, so no edit to `cli/` prevents it. A read that catches up with a writer still writing then throws `EAGAIN`, which means "not yet"; one `readFileSync(0)` failed on it, which is how `rvw emit` dropped large drafts piped by `cat`. The paused-writer test in `cli/exit-gate.test.ts` fails without the loop.
 
 The shebang must stay `#!/usr/bin/env node`: `bun build` treats a `bun` shebang as a bun-only
 artifact and emits a bundle that throws inside Stricli under any other runtime — and `rvw` runs
@@ -369,8 +637,11 @@ there is no jsdom or testing-library. That is a deliberate constraint, and the a
 - Extract the decision into a pure function and test that (most of `lib/`, all of `tools/`).
 - When the invariant is real but nothing in the toolchain can see it, assert it **against the
   source**: `dom-ids.test.ts`, `DiffView.test.ts`, `index.css.test.ts`, `themes.test.ts`,
-  `main/github/never-submit.test.ts` (on the TypeScript AST), `cli/no-github-credentials.test.ts`
-  (on `cli/` and on the built `dist/rvw.js`), `MermaidDiagram.test.ts` and
+  `main/github/never-submit.test.ts` (on the TypeScript AST, the `gh` command lines included),
+  `cli/no-github-credentials.test.ts`
+  (on `cli/`, on the AST of every module `rvw` imports, and on the built `dist/rvw.js`),
+  `main/window-security.test.ts` (the renderer's CSP in `src/renderer/index.html`, and the one
+  window's `webPreferences`), `MermaidDiagram.test.ts` and
   `document/ReladrawDiagram.test.ts` (each lazy library reached by one `import(`), and
   `cli/skill-text.test.ts` (the skill an agent follows names only verbs, flags and tags `rvw` has,
   each tag written as the gate reads it). Each of those files opens with why it exists in that
@@ -380,16 +651,52 @@ there is no jsdom or testing-library. That is a deliberate constraint, and the a
 
 Fixtures are shared, never re-hand-rolled: `src/shared/diff/fixtures.ts` (patches),
 `cli/fixtures.ts` (real temp git repos via `mkdtempSync`, plus the `rvw` spawn helpers),
-`src/main/github/fixtures.ts` (GitHub's JSON, cut down from live answers, for a fake transport — no
-test touches the network), `src/renderer/src/stores/__fixtures__/bridge.ts` (a fake
+`src/main/github/fixtures.ts` (GitHub's REST JSON, cut down from live answers, and GraphQL answers
+built from GitHub's published schema, for a fake transport — no test touches the network),
+`src/main/github/gh-fixture.ts` (a launcher for `gh-stand-in.mjs`, a stand-in `gh` that answers
+`--version`, `auth status --json hosts` and `api … --include` from a table the way gh 2.106.1's
+source says it would, refuses the flags and subcommands Reviewer must never use, can hang or
+overflow on request, and records every argv, environment and stdin; `gh/gh.test.ts`,
+`gh/shell-env.test.ts` and `posting.test.ts` drive the real spawn path against it — every `gh`
+answer in the tests is the stand-in's, never a real `gh`'s),
+`src/main/agent-command/fixture.ts` (a scratch recorder executable and a scratch `HOME` whose `.zprofile`, `.bash_profile` and `.profile` put it on PATH and define an alias of it, for `runner.test.ts` and the driver),
+`src/renderer/src/stores/__fixtures__/bridge.ts` (a fake
 `window.reviewer`), and `createSessionSlice` for store state. `main/pull-request/flow.test.ts` plays
 GitHub with a local bare repository and `url.<base>.insteadOf`. `cli/bundle.setup.ts` is a
 `globalSetup` that builds `dist/rvw.js` once so parallel CLI suites don't race on it. A suite that
 spawns real processes sets its own budget per file (`vi.setConfig`, `SPAWN_SUITE_TIMEOUT_MS` in
 `cli/fixtures.ts`, or per test like `flow.test.ts`'s `SLOW_MS`) rather than raising the global 5s
 default: macOS scans a newly written executable on its first run, which alone has taken 38s.
+So does a suite that scans the whole source: `main/github/never-submit.test.ts` and `cli/no-github-credentials.test.ts` each set 60s with `vi.setConfig`, because their reads of every file (or `rvw`'s graph and bundle) on the TypeScript AST are CPU-bound, grow with the tree, and took up to 16.5s under a full parallel run on a loaded machine while taking under 2s alone; each file's comment holds the measurements.
 `src/renderer/src/dev/preview.ts` is the hand-driven preview harness that seeds the stores for
-eyeballing screens. `?state=overview-components` is the component gallery (`dev/component-gallery.ts`): every catalog tag, fence and fallback on one overview, plus a mermaid and a reladraw diagram wider than the column for the fit and the viewer, held by `component-gallery.test.ts` to the gate (it passes but for its two deliberate fallbacks) and to the catalog (every tag appears), so a new tag that is missing from the preview fails a test.
+eyeballing screens, and `scripts/preview-shots.mjs` screenshots its scenes from a running preview
+server. `?state=overview-components` is the component gallery (`dev/component-gallery.ts`): every catalog tag, fence and fallback on one overview, plus a mermaid and a reladraw diagram wider than the column for the fit and the viewer, held by `component-gallery.test.ts` to the gate (it passes but for its two deliberate fallbacks) and to the catalog (every tag appears), so a new tag that is missing from the preview fails a test.
+
+To see the built app itself run — main, IPC, real git, the real spawn path for `gh` — use
+`scripts/app-drive.mjs`: `bun run build && node scripts/app-drive.mjs <outDir> <scenario>...`. Its
+header lists the named scenarios, and the headers of `app-drive-github.mjs`,
+`app-drive-command.mjs` (the reader's command, on `agent-command/fixture.ts`'s recorders) and
+`app-drive-watch.mjs` (main's background check of the queue) theirs. The last replaces main's
+`Notification`'s `show`, `Notification.remove` and the Dock's `setBadge` and `bounce` with
+recorders through `app.evaluate`, so nothing is shown on the machine, launches main with
+`--js-flags=--expose-gc` to hold that main keeps the notification it showed, and reaches every
+check after the first by emitting `suspend` and `resume` on `powerMonitor` and waiting the real
+ten seconds, so no product constant is shortened; it stubs `BrowserWindow.getFocusedWindow` for
+the one check about a focused window, because a locked screen leaves main with none focused.
+Each launches its own app under Playwright with scratch userData
+(`--user-data-dir`), a scratch `RVW_HOME`, a scratch `HOME` (so main's probe for `gh` and the
+reader's command, both the account's login shell, read no startup file of the reader's), the
+stand-in `gh`, Chromium's resolver refusing github.com, and `shell.openExternal` and
+`dialog.showMessageBox` replaced by recorders (the second answers main's confirmation as the
+scenario says, else Cancel); it saves screenshots, a JSON of what it saw and main's log, checks
+that no app, no `gh`, nothing in a `gh`'s process group and no other process the app started
+outlives it, except the reader's command, which is meant to (`command-outlives-quit` names its
+process group, and the driver waits for it instead), and exits 0 only when every check it saw
+passed or the scenario was skipped. What it still reads of the reader's: `ssh-alias` reads `~/.ssh/config`, which OpenSSH
+takes from the account's home and not from `$HOME`, to find a `Host` that resolves to github.com,
+and is skipped on a machine with none; and the driver stats the reader's userData, logs, `~/.rvw`,
+`~/.gitconfig` and `~/.local/bin/rvw` before and after, to report a change. It writes none of
+them, nor the reader's clipboard when that holds anything Electron cannot write back.
 
 ## Gates
 
@@ -453,17 +760,29 @@ first impression.
 - **The substring diff search.** Find-in-diff wants substring, not tokens; a full-text index would
   be slower to build and semantically wrong.
 - **The hand-rolled tab drag in `TabBar.tsx`.** One drag surface in the whole app.
-- **GitHub credentials: no `gh`, nothing wider than needed, nothing on disk yet.** `gh`'s token has
-  `repo`, `read:org` and `gist` scopes that cannot be removed, and `gh auth token` prints it to any
-  process, so it is never delegated to. A fine-grained token is accepted after one call with it; a
-  classic one only when `X-OAuth-Scopes` is exactly `public_repo`; every other prefix is refused
-  before it is sent anywhere (`main/github/credentials.ts`). The token is pasted once per launch
-  and held in memory: a `safeStorage` "remember" waits for signing and notarization, because until
-  then it would only slow an agent down while telling the reader it was safe. Reviewer never runs
-  the reader's agent either; it prepares a worktree and copies a prompt.
+- **GitHub credentials: `gh` as a transport, never as a token source; a pasted token no wider than
+  needed; nothing on disk yet.** `gh`'s token has `repo`, `read:org` and `gist` scopes that cannot
+  be removed, and `gh auth token` prints it to any process, so Reviewer never asks for it: it never
+  runs `gh auth token`, never reads gh's configuration files or keychain item, and never sets a
+  token variable for the child, so the token is never in main's memory, a crash record or IPC.
+  Instead it spawns `gh` with one of the closed set of command lines `gh/call.ts` writes
+  (`GhCall`), under an environment built from an allowlist (`gh/env.ts`), and reads the answer;
+  `never-submit.test.ts` holds both the set and the names that would read the token. This is no
+  wall against other programs — anything running as the reader can run `gh auth token` itself —
+  it keeps a `repo`-scoped token out of this one. Reviewer never runs `gh auth login` for the
+  reader either: the window offers the command to copy and type. `useGh` turns the path off. What
+  stays as it was: a fine-grained token is accepted after one call with it; a classic one only
+  when `X-OAuth-Scopes` is exactly `public_repo`; every other prefix, `gho_` (gh's own) among them,
+  is refused before it is sent anywhere (`main/github/credentials.ts`). A pasted token lives in
+  memory until quit: a `safeStorage` "remember" waits for signing and notarization, because until
+  then it would only slow an agent down while telling the reader it was safe. A credential is
+  picked in one order (`connection.ts`): a token pasted for the owner, then `gh`, then a classic
+  token, then none.
+  Reviewer never runs the reader's agent on its own: it prepares a worktree and copies a prompt, and only when the reader has written a command and confirmed it in a dialog main shows itself does Review run that command (`main/agent-command/`). The command is main's to keep, never a `Settings` key, by `chosen-gh.ts`'s argument.
 - **No prompt before posting, Touch ID or otherwise.** Posting is a click in the window — Post on
-  a card, or Post all, which skips comments marked skipped or disagree — and it only ever makes
-  pending drafts the reader submits on GitHub. `rvw` cannot post, and a run that another program
+  a card or on a row of the Post to GitHub sheet, or the sheet's Post N, which sends its Ready
+  group, every comment not marked skipped or disagree, after the reader has read each one — and it
+  only ever makes pending drafts the reader submits on GitHub. `rvw` cannot post, and a run that another program
   could drive is refused by `exposure.ts`. A Touch ID check was built and removed: it guarded a
   click the reader had just made, and turning it off needed Touch ID too, which cost a settings
   refusal and two failure states for no protection drafts lacked.

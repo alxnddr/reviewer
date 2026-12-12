@@ -15,10 +15,12 @@ import { describe, expect, it } from "vitest";
 //   2. `dangerouslySetInnerHTML` appears in `MermaidDiagram.tsx` and no other file. That
 //      file's header is the argument for why its one insertion is safe; a second site would
 //      be markup nobody argued for.
-//   3. The comment surfaces do not ask for diagrams. Diagrams are drawn in `Markdown`'s
-//      document tier (`tier="document"`), which is opt-in, so this holds by default — the
-//      assertion is for the day someone adds the prop to a card. The same prop turns on
-//      component tags, which a comment must not draw either (`shared/markdown.ts`'s header).
+//   3. The comment surfaces do not ask for diagrams, and neither does the pull request's own
+//      description (`PullRequestActivity.tsx`), which is GitHub's text, not the artifact's.
+//      Diagrams are drawn in `Markdown`'s document tier (`tier="document"`), which is opt-in, so
+//      this holds by default — the assertion is for the day someone adds the prop to a card.
+//      The same prop turns on component tags, which a comment must not draw either
+//      (`shared/markdown.ts`'s header).
 //
 // All of `src/` is walked rather than the renderer alone: `src/shared/` and `src/tools/` are
 // bundled into the window too, and a directory added later is covered without anyone having
@@ -104,6 +106,8 @@ describe("comment surfaces keep a mermaid fence a fence", () => {
     "renderer/src/components/CommentBody.tsx",
     "renderer/src/components/CommentEvidence.tsx",
     "renderer/src/components/CommentPostable.tsx",
+    // Not a comment, but not the artifact's prose either: the pull request's description.
+    "renderer/src/components/PullRequestActivity.tsx",
   ];
 
   it("reads the files it asserts over, and they do mount Markdown", () => {

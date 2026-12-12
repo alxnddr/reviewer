@@ -130,10 +130,10 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
 
     let repo: string | null = null;
     if (flags.repo !== undefined) {
-      const toplevel = git(this.env, resolve(this.cwd, flags.repo), [
-        "rev-parse",
-        "--show-toplevel",
-      ]);
+      const toplevel = git(this.env, resolve(this.cwd, flags.repo), {
+        subcommand: "rev-parse",
+        args: ["--show-toplevel"],
+      });
       if (!toplevel.ok) {
         writeCannotRun(this, flags.json, {
           code: "gitFailed",

@@ -106,7 +106,10 @@ function badRef(flag: string, input: string, detail: string): CliError {
  * than the process's, so a test proves the defaults without changing directory and every git
  * child below spawns into an environment the caller chose. */
 export function resolveRange(env: NodeJS.ProcessEnv, flags: RangeFlags, cwd: string): RangeResult {
-  const toplevel = git(env, flags.repo ?? cwd, ["rev-parse", "--show-toplevel"]);
+  const toplevel = git(env, flags.repo ?? cwd, {
+    subcommand: "rev-parse",
+    args: ["--show-toplevel"],
+  });
   if (!toplevel.ok) {
     return { ok: false, error: { code: "gitFailed", message: toplevel.message } };
   }
@@ -166,7 +169,10 @@ function resolveRef(env: NodeJS.ProcessEnv, repo: string, flag: string, input: s
     };
   }
 
-  const verified = git(env, repo, ["rev-parse", "--verify", `${input}^{commit}`]);
+  const verified = git(env, repo, {
+    subcommand: "rev-parse",
+    args: ["--verify", `${input}^{commit}`],
+  });
   if (!verified.ok) {
     return { ok: false, error: badRef(flag, input, "is not a commit this repo can resolve") };
   }
@@ -194,7 +200,10 @@ function resolveRef(env: NodeJS.ProcessEnv, repo: string, flag: string, input: s
  * and a ref git accepts but the schema would not must fall back to the sha rather than emit a
  * file that cannot be re-read. */
 function localBranchName(env: NodeJS.ProcessEnv, repo: string, input: string): string | null {
-  const symbolic = git(env, repo, ["rev-parse", "--symbolic-full-name", input]);
+  const symbolic = git(env, repo, {
+    subcommand: "rev-parse",
+    args: ["--symbolic-full-name", input],
+  });
   if (!symbolic.ok) {
     return null;
   }
@@ -215,7 +224,7 @@ function defaultHead(env: NodeJS.ProcessEnv, repo: string): RefResult {
   // branch has no commit to review, and asking for the name first would have answered one
   // before discovering there is nothing behind it — and it is also the commit the artifact
   // records as `reviewedHead`, which a branch head has to carry too.
-  const resolved = git(env, repo, ["rev-parse", "--verify", "HEAD^{commit}"]);
+  const resolved = git(env, repo, { subcommand: "rev-parse", args: ["--verify", "HEAD^{commit}"] });
   if (!resolved.ok) {
     return {
       ok: false,
@@ -226,7 +235,10 @@ function defaultHead(env: NodeJS.ProcessEnv, repo: string): RefResult {
     };
   }
   const sha = resolved.stdout.trim();
-  const symbolic = git(env, repo, ["symbolic-ref", "--short", "--quiet", "HEAD"]);
+  const symbolic = git(env, repo, {
+    subcommand: "symbolic-ref",
+    args: ["--short", "--quiet", "HEAD"],
+  });
   if (symbolic.ok) {
     const name = symbolic.stdout.trim();
     if (BranchName.safeParse(name).success) {
@@ -250,7 +262,7 @@ type ForkPointResult =
  * guess — the one thing a review range must never be. */
 function defaultBase(env: NodeJS.ProcessEnv, repo: string, head: string): ForkPointResult {
   for (const candidate of baseCandidates(env, repo, head)) {
-    const forkPoint = git(env, repo, ["merge-base", candidate, head]);
+    const forkPoint = git(env, repo, { subcommand: "merge-base", args: [candidate, head] });
     if (!forkPoint.ok) {
       continue;
     }
@@ -280,12 +292,20 @@ function baseCandidates(env: NodeJS.ProcessEnv, repo: string, head: string): str
   if (upstream !== null) {
     candidates.push(upstream);
   }
-  const originHead = git(env, repo, ["rev-parse", "--abbrev-ref", "origin/HEAD"]);
+  const originHead = git(env, repo, {
+    subcommand: "rev-parse",
+    args: ["--abbrev-ref", "origin/HEAD"],
+  });
   if (originHead.ok && originHead.stdout.trim().length > 0) {
     candidates.push(originHead.stdout.trim());
   }
   for (const fallback of ["main", "master"]) {
-    if (git(env, repo, ["rev-parse", "--verify", "--quiet", `${fallback}^{commit}`]).ok) {
+    if (
+      git(env, repo, {
+        subcommand: "rev-parse",
+        args: ["--verify", "--quiet", `${fallback}^{commit}`],
+      }).ok
+    ) {
       candidates.push(fallback);
     }
   }
@@ -306,17 +326,15 @@ function branchUpstream(env: NodeJS.ProcessEnv, repo: string, head: string): str
   if (!BranchName.safeParse(head).success) {
     return null;
   }
-  const upstream = git(env, repo, [
-    "rev-parse",
-    "--abbrev-ref",
-    "--symbolic-full-name",
-    `${head}@{upstream}`,
-  ]);
+  const upstream = git(env, repo, {
+    subcommand: "rev-parse",
+    args: ["--abbrev-ref", "--symbolic-full-name", `${head}@{upstream}`],
+  });
   const name = upstream.ok ? upstream.stdout.trim() : "";
   if (name.length === 0) {
     return null;
   }
-  const merge = git(env, repo, ["config", "--get", `branch.${head}.merge`]);
+  const merge = git(env, repo, { subcommand: "config", args: ["--get", `branch.${head}.merge`] });
   if (merge.ok && merge.stdout.trim() === `refs/heads/${head}`) {
     return null;
   }

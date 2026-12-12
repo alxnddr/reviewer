@@ -274,9 +274,11 @@ html[data-theme="nord"] {
 @layer components {
   /* ── Frosted glass ─────────────────────────────────────────────────────────────
    * Worn by six surfaces, in two families. The persistent floating controls — the overview's
-   * action island, the comment stepper, the "rvw is not installed" notice — sit over the
-   * reader's content for as long as they are working, and an opaque slab there is a permanent
-   * hole in the page. The held-up panels — the first-run card, and through `ui/dialog.tsx`'s
+   * action island, the comment stepper — sit over the reader's content for as long as they are
+   * working, and an opaque slab there is a permanent hole in the page. The "rvw is not
+   * installed" notice wears the same pill above the content rather than over it (it would cover
+   * the first line of every surface), so the app's standing pills still read as one family. The
+   * held-up panels — the first-run card, and through `ui/dialog.tsx`'s
    * glass variant the shortcut sheet and the recents picker — are over that content only for a
    * moment, but the work staying visible behind them is the whole reason they are held up
    * rather than swapped in for the page.

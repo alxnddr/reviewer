@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { PULL_REQUEST_BODY_MAX } from "../../shared/github-ipc";
 import { githubPullRequestOf } from "../../shared/pull-request";
 import { createGitHubClient } from "./client";
 import {
+  compareBody,
   fakeTransport,
   jsonResponse,
   notFoundResponse,
@@ -9,9 +11,11 @@ import {
   searchBody,
   searchItem,
   SHA_HEAD,
+  SHA_OTHER,
 } from "./fixtures";
 import {
   createPullRequestReader,
+  getComparison,
   getPullRequestInfo,
   INBOX_PAGE_SIZE,
   listReviewRequests,
@@ -45,6 +49,21 @@ describe("listReviewRequests", () => {
     expect(url.searchParams.get("sort")).toBe("updated");
     expect(url.searchParams.get("order")).toBe("desc");
     expect(url.searchParams.get("per_page")).toBe(String(INBOX_PAGE_SIZE));
+  });
+
+  it("asks for @me as the signed-in reader through the gh transport, and names no login", async () => {
+    const http = fakeTransport(() => jsonResponse(searchBody([])));
+    const gh = fakeTransport(() => jsonResponse(searchBody([])));
+    const client = createGitHubClient({
+      transport: http.transport,
+      gh: gh.transport,
+      userAgent: "Reviewer/test",
+    });
+    await listReviewRequests(client, "@me", { kind: "gh", login: "octocat" });
+    expect(http.calls).toEqual([]);
+    expect(new URL(gh.calls[0]?.url ?? "").searchParams.get("q")).toBe(
+      "is:pr is:open archived:false review-requested:@me",
+    );
   });
 
   it("reads each row's pull request out of its own address", async () => {
@@ -114,8 +133,47 @@ describe("listReviewRequests", () => {
   });
 });
 
+describe("getComparison", () => {
+  it("asks for the reviewed commit against the head, one commit per page, and keeps the counts", async () => {
+    const { client, calls } = github(() => jsonResponse(compareBody()));
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+      ok: true,
+      value: { status: "ahead", aheadBy: 2, behindBy: 0 },
+    });
+    expect(calls[0]?.url).toBe(
+      `https://api.github.com/repos/octocat/Hello-World/compare/${SHA_OTHER}...${SHA_HEAD}?per_page=1`,
+    );
+  });
+
+  it("answers a rewritten head as diverged, with both counts", async () => {
+    const { client } = github(() =>
+      jsonResponse(compareBody({ status: "diverged", ahead_by: 3, behind_by: 1 })),
+    );
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+      ok: true,
+      value: { status: "diverged", aheadBy: 3, behindBy: 1 },
+    });
+  });
+
+  it("answers a reviewed commit GitHub no longer has as notFound", async () => {
+    const { client } = github(() => notFoundResponse());
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+      ok: false,
+      failure: { code: "notFound" },
+    });
+  });
+
+  it("refuses a status it does not know rather than guessing at it", async () => {
+    const { client } = github(() => jsonResponse(compareBody({ status: "sideways" })));
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+      ok: false,
+      failure: { code: "badResponse", status: null },
+    });
+  });
+});
+
 describe("getPullRequestInfo", () => {
-  it("asks for the pull request and keeps its title, state, base and head", async () => {
+  it("asks for the pull request and keeps its title, state, author, branches, size and head", async () => {
     const { client, calls } = github(() => jsonResponse(pullRequestBody()));
     expect(await getPullRequestInfo(client, HELLO)).toEqual({
       ok: true,
@@ -125,10 +183,60 @@ describe("getPullRequestInfo", () => {
         draft: false,
         base: "master",
         head: SHA_HEAD,
+        author: "unoju",
+        headRef: "patch-1",
+        // `unoju:patch-1` into `octocat:master`: a fork.
+        headOwner: "unoju",
+        closedAt: null,
+        mergedAt: null,
+        additions: 6,
+        deletions: 1,
+        changedFiles: 1,
+        body: "",
         baseSha: "553c2077f0edc3d5dc5d17262f6aa498e69d6f8e",
       },
     });
     expect(calls[0]?.url).toBe("https://api.github.com/repos/octocat/Hello-World/pulls/1");
+  });
+
+  it("names no fork owner for a branch of the base repository, in any case", async () => {
+    const { client } = github(() =>
+      jsonResponse(
+        pullRequestBody({
+          head: { label: "OctoCat:feature", ref: "feature", sha: SHA_HEAD },
+          base: { label: "octocat:master", ref: "master", sha: SHA_OTHER },
+        }),
+      ),
+    );
+    expect(await getPullRequestInfo(client, HELLO)).toMatchObject({
+      ok: true,
+      value: { headRef: "feature", headOwner: null },
+    });
+  });
+
+  it("keeps GitHub's times and cuts a long description at the cap", async () => {
+    const { client } = github(() =>
+      jsonResponse(
+        pullRequestBody({
+          merged: true,
+          merged_at: "2026-01-02T03:04:05Z",
+          closed_at: "2026-01-02T03:04:05Z",
+          body: "x".repeat(PULL_REQUEST_BODY_MAX + 10),
+          user: null,
+        }),
+      ),
+    );
+    const read = await getPullRequestInfo(client, HELLO);
+    expect(read).toMatchObject({
+      ok: true,
+      value: {
+        state: "merged",
+        mergedAt: "2026-01-02T03:04:05Z",
+        closedAt: "2026-01-02T03:04:05Z",
+        author: null,
+      },
+    });
+    expect(read.ok && read.value.body).toBe("x".repeat(PULL_REQUEST_BODY_MAX));
   });
 
   it("calls a merged pull request merged, and a draft a draft", async () => {

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { rangeDiffArgs } from "../src/shared/node/git-diff";
+import { rangeDiff } from "../src/shared/node/git-diff";
 import type { ReviewArtifact, ReviewLayerInput } from "../src/shared/review";
 import { coverageOfPatch, type FileUniverse } from "../src/tools/review-coverage";
 import { artifactDiff, capturePatch, git } from "./git";
@@ -76,9 +76,9 @@ describe("rvw diff", () => {
   });
 
   it("captures through the pinned wire format, whatever the ambient git config says", async () => {
-    // `rangeDiffArgs` is the shared config the app's runner uses too. A drift between the two
+    // `rangeDiff` is the shared config the app's runner uses too. A drift between the two
     // would produce a patch whose paths or line numbers no longer match the authored anchors.
-    const direct = git(FIXTURE_ENV, repo, rangeDiffArgs(baseSha, headSha));
+    const direct = git(FIXTURE_ENV, repo, rangeDiff(baseSha, headSha));
     if (!direct.ok) throw new Error(direct.message);
     const result = await runCli(["diff", ...range()]);
     expect(result.stdout).toBe(direct.stdout);

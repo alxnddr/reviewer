@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { tabName, tabNames, type TabSubject } from "./tab-name";
+import type { PullRequest } from "../../../shared/pull-request";
+import { tabHint, tabName, tabNames, type TabSubject } from "./tab-name";
 
 // The strip's names, proven headless — including the part that only exists because of the
 // neighbours, which is the half a single-tab test cannot see.
@@ -9,10 +10,14 @@ function subject(overrides: Partial<TabSubject> = {}): TabSubject {
     repoName: "reviewer",
     repoPath: "/Users/dev/work/reviewer",
     title: "Anchor comments against the diff",
+    base: "main",
     head: "feature/anchors",
+    pr: null,
     ...overrides,
   };
 }
+
+const PR: PullRequest = { host: "github.com", owner: "acme", repo: "widget", number: 482 };
 
 describe("tabName", () => {
   it("uses the sentence someone wrote to name the change", () => {
@@ -97,5 +102,29 @@ describe("tabNames", () => {
       subject({ title: "C" }),
     ]);
     expect(names).toEqual(["A", "B", "C"]);
+  });
+});
+
+describe("a review of a pull request", () => {
+  it("leads its name with the number, before the title or the branch", () => {
+    expect(tabName(subject({ pr: PR }))).toBe("#482 Anchor comments against the diff");
+    expect(tabName(subject({ pr: PR, title: null, head: "b".repeat(40) }))).toBe("#482 bbbbbbb");
+  });
+
+  it("is told apart from a review of another pull request with the same title", () => {
+    expect(tabNames([subject({ pr: PR }), subject({ pr: { ...PR, number: 483 } })])).toEqual([
+      "#482 Anchor comments against the diff",
+      "#483 Anchor comments against the diff",
+    ]);
+  });
+
+  it("hints the pull request and the range, and a repository session its path", () => {
+    expect(tabHint(subject({ pr: PR, base: "a".repeat(40), head: "b".repeat(40) }))).toBe(
+      "acme/widget#482 · aaaaaaa → bbbbbbb",
+    );
+    expect(tabHint(subject())).toBe("reviewer · main → feature/anchors");
+    expect(tabHint(subject({ title: null, base: null, head: null }))).toBe(
+      "/Users/dev/work/reviewer",
+    );
   });
 });

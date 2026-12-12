@@ -1,6 +1,6 @@
 import { headFileOf, type HeadFile, type HeadLookup } from "../src/shared/head-file";
 import { MAX_PATCH_BYTES } from "../src/shared/node/git-diff";
-import { git } from "./git";
+import { git, LITERAL_PATHSPECS } from "./git";
 
 // How `rvw` reads a file at the review's head for the gate (`shared/head-file.ts` says why prose
 // may name code outside the diff, and why the head is where it is read). The validator is pure
@@ -50,7 +50,10 @@ export function headFiles(
 
   const resolveCommit = (): string | null => {
     if (commit === null) {
-      const resolved = git(env, repo, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`]);
+      const resolved = git(env, repo, {
+        subcommand: "rev-parse",
+        args: ["--verify", "--quiet", `${rev}^{commit}`],
+      });
       const sha = resolved.ok ? resolved.stdout.trim() : "";
       if (sha === "") {
         failures.push(
@@ -69,16 +72,11 @@ export function headFiles(
     if (sha === null) {
       return { kind: "unread" };
     }
-    const listed = git(env, repo, [
-      "--literal-pathspecs",
-      "ls-tree",
-      "-l",
-      "-z",
-      "--full-tree",
-      sha,
-      "--",
-      path,
-    ]);
+    const listed = git(env, repo, {
+      config: LITERAL_PATHSPECS,
+      subcommand: "ls-tree",
+      args: ["-l", "-z", "--full-tree", sha, "--", path],
+    });
     if (!listed.ok) {
       failures.push(listed.message);
       return { kind: "unread" };
@@ -90,7 +88,7 @@ export function headFiles(
     if (blob.bytes > limit) {
       return { kind: "tooLarge", bytes: blob.bytes, limit };
     }
-    const read = git(env, repo, ["cat-file", "blob", blob.object]);
+    const read = git(env, repo, { subcommand: "cat-file", args: ["blob", blob.object] });
     if (!read.ok) {
       failures.push(read.message);
       return { kind: "unread" };

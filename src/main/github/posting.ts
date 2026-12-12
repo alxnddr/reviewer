@@ -5,6 +5,7 @@ import type { GitHubFailure } from "../../shared/github-ipc";
 import {
   POSTED_BODY_MAX,
   postableDigest,
+  type GitHubCommentUrl,
   type GitHubDeletePendingRequest,
   type GitHubDeletePendingResponse,
   type GitHubPostedResponse,
@@ -21,7 +22,6 @@ import type { Comment } from "../../shared/review";
 import type { Session } from "../../shared/session";
 import { createKeyedQueue } from "../pull-request/queue";
 import type { GitHubAuth, GitHubClient } from "./client";
-import type { CredentialVault } from "./credentials";
 import type { DiffChecker } from "./diff-check";
 import {
   addPendingThread,
@@ -52,12 +52,13 @@ import type { PullRequestReader } from "./rest";
 //
 // **The order, and why it is this one.**
 //
-//   1. The credential for the pull request's owner (`credentials.ts`), or `noToken`.
+//   1. The credential for the pull request's owner (`connection.ts`: a token pasted for that
+//      owner, the reader's `gh`, a classic token), or `noToken`.
 //   2. The pull request read *fresh* with it. A head that is not the reviewed commit answers
 //      `headMoved` and posts nothing; the renderer asks the reader, and a confirmed request names
 //      the head it accepted. The comments still pin to the reviewed commit, and GitHub shows them
 //      as outdated against the newer one.
-//   3. GitHub's own diff at the reviewed commit, with the token (so a private repository is
+//   3. GitHub's own diff at the reviewed commit, with that credential (so a private repository is
 //      checked too): a comment whose lines are not in one of its hunks is refused before any
 //      write (`lineNotInDiff`) — the selection already leaves these out when B4 knew, and this is
 //      the check that does not depend on the renderer having asked. Its paths are the ones posted
@@ -128,9 +129,16 @@ export const PACE_MS = 1000;
 /** The record as read: none yet, one, or one on disk this build cannot read. */
 export type StoredRecord = { ok: true; record: GitHubPostRecord | null } | { ok: false };
 
+/** Who a post is made as (`connection.ts`'s `authFor`), and whether a 401 is a token's expiry
+ * (`credentials.ts`'s vault; never, for a `gh` sign-in, whose refresh is gh's). */
+export type PostingCredentials = {
+  authFor: (owner: string) => Promise<GitHubAuth | null>;
+  expired: (auth: GitHubAuth, now: number) => boolean;
+};
+
 export type PostingDeps = {
   client: GitHubClient;
-  vault: CredentialVault;
+  credentials: PostingCredentials;
   readPullRequest: PullRequestReader;
   indexAt: DiffChecker["indexAt"];
   /** The session main persists — the source of every body posted. */
@@ -202,10 +210,16 @@ export function postedStateOf(
   for (const comment of comments) {
     const entry = record.comments[commentFingerprint(comment)];
     if (entry !== undefined) {
-      states[comment.id] = { state: entry.state, postable: entry.postable };
+      states[comment.id] = { state: entry.state, postable: entry.postable, url: entry.url ?? null };
     }
   }
   return { comments: states, unverified };
+}
+
+/** A record entry's `url` key: present only when GitHub gave an address (`commentUrl` already
+ * held it to github.com), because the record's schema has the key optional, not nullable. */
+function withUrl(url: GitHubCommentUrl | null): { url?: GitHubCommentUrl } {
+  return url === null ? {} : { url };
 }
 
 /** A failure whose request may have reached GitHub and been applied, its answer lost. */
@@ -275,7 +289,7 @@ export function createPoster(deps: PostingDeps): Poster {
 
   /** `failure`, with a 401 read as an expired token when the token's reported expiry passed. */
   const explained = (failure: GitHubFailure, auth: GitHubAuth): GitHubPostFailure =>
-    failure.code === "unauthorized" && deps.vault.expired(auth, now())
+    failure.code === "unauthorized" && deps.credentials.expired(auth, now())
       ? { code: "tokenExpired" }
       : failure;
 
@@ -375,7 +389,7 @@ export function createPoster(deps: PostingDeps): Poster {
       return fail({ code: "recordUnreadable" });
     }
 
-    const auth = deps.vault.authFor(pr.owner);
+    const auth = await deps.credentials.authFor(pr.owner);
     if (auth === null) {
       return fail({ code: "noToken" });
     }
@@ -492,6 +506,7 @@ export function createPoster(deps: PostingDeps): Poster {
             commentId: match.id,
             state: "pending",
             postable: item.digest,
+            ...withUrl(match.url),
           };
           outcomes[item.comment.id] = { kind: "alreadyPending" };
           continue;
@@ -570,6 +585,7 @@ export function createPoster(deps: PostingDeps): Poster {
           commentId: added.value.commentId,
           state: added.value.pending ? "pending" : "submitted",
           postable: item.digest,
+          ...withUrl(added.value.url),
         };
         // Written now, not at the end: a failure later in the batch must not lose this one.
         await deps.records.write(artifactPath, record);
@@ -597,6 +613,7 @@ export function createPoster(deps: PostingDeps): Poster {
             commentId: landed.id,
             state: "pending",
             postable: item.digest,
+            ...withUrl(landed.url),
           };
           await deps.records.write(artifactPath, record);
           outcomes[item.comment.id] = { kind: "posted" };
@@ -643,7 +660,7 @@ export function createPoster(deps: PostingDeps): Poster {
       if (reviewIds.length === 0) {
         return { ok: true, value: postedStateOf(session.comments, record, null) };
       }
-      const auth = deps.vault.authFor(pr.owner);
+      const auth = await deps.credentials.authFor(pr.owner);
       if (auth === null) {
         return { ok: true, value: postedStateOf(session.comments, record, { code: "noToken" }) };
       }
@@ -712,7 +729,7 @@ export function createPoster(deps: PostingDeps): Poster {
       if (fingerprint === null || entry === undefined || entry.state !== "pending") {
         return fail({ code: "notPending" });
       }
-      const auth = deps.vault.authFor(pr.owner);
+      const auth = await deps.credentials.authFor(pr.owner);
       if (auth === null) {
         return fail({ code: "noToken" });
       }

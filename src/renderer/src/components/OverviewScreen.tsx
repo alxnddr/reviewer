@@ -10,6 +10,7 @@ import {
 import { ArrowRight } from "lucide-react";
 import type { Comment, ReviewLayer } from "../../../shared/review";
 import { countLabel } from "../../../shared/plural";
+import { pendingCount, unverifiedReason } from "@/lib/github-posting";
 import { buildOverview } from "@/lib/overview";
 import { reviewDrift } from "@/lib/review-drift";
 import { shortSha } from "@/lib/refs";
@@ -21,7 +22,19 @@ import { GLASS_PRIMARY } from "@/components/Glass";
 import { ReadRing } from "@/components/ReadRing";
 import { OverviewLayerSection, layerSectionDomId } from "@/components/OverviewLayerSection";
 import { Markdown } from "@/components/Markdown";
+import { PullRequestIdentity } from "@/components/PullRequestIdentity";
+import { ReadyToPost, readyToPostOffered, usePostingView } from "@/components/PostSheet";
+import { MovedRowHeld, PullRequestMovedLine } from "@/components/PullRequestMovedLine";
+import { PullRequestActivity } from "@/components/PullRequestActivity";
+import { activityView, descriptionView, readerLogin } from "@/lib/pull-request-activity";
+import { readerFor } from "@/lib/github-connection";
+import { identityFacts } from "@/lib/pull-request-facts";
+import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
+import { usePullRequestMoved } from "@/lib/use-pull-request-moved";
+import { useGitHubStore } from "@/stores/github";
 import { VerdictChip } from "@/components/VerdictChip";
+import { LeftOutLine } from "@/components/LeftOutLine";
+import { leftOutAt } from "@/lib/left-out";
 import { cn } from "@/lib/utils";
 import { figureFiles } from "@/lib/document-figures";
 import { headSource } from "@/lib/head-files";
@@ -186,13 +199,40 @@ export function OverviewScreen(): ReactElement | null {
   const reviewedHead = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
   );
-  // Where the prose reads code outside the diff (`lib/head-files.ts`): the session's own
-  // checkout, at the commit the review was written against.
+  // The session's own checkout: where the prose reads code outside the diff
+  // (`lib/head-files.ts`), at the commit the review was written against, and where the pull
+  // request block looks for a worktree when GitHub's head has moved.
   const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
   const reviewHeadRef = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.head ?? null,
   );
   const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
+  // What the open left out of a file another build of rvw wrote. On the origin, like
+  // `reviewedHead`, because a relaunch reopens the session without reading the file again.
+  const leftOut = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.leftOut ?? null,
+  );
+  // The pull request the review is of, and what the session last heard about the drafts the
+  // reader left on it — each a value, so the pull request block repaints only when one changes.
+  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pendingDrafts = useReviewStore((state) => {
+    const posting = selectActiveSlice(state)?.posting;
+    return posting === undefined ? 0 : pendingCount(posting);
+  });
+  const pendingChecked = useReviewStore((state) => {
+    const posting = selectActiveSlice(state)?.posting;
+    return posting === undefined || unverifiedReason(posting) === null;
+  });
+  // What GitHub says of that pull request, and who it was asked as — for the block's second line,
+  // and, while someone is signed in to ask as, what is happening on it (`PullRequestActivity`).
+  const githubStatus = useGitHubStore((state) => state.status);
+  const canAskActivity = pr !== null && readerFor(githubStatus, pr.owner).kind !== "anonymous";
+  const prFacts = usePullRequestFacts(pr, canAskActivity);
+  // Whether GitHub's head moved past the reviewed commit, and what the line offers about it.
+  const { moved, worktree, progress } = usePullRequestMoved(pr, reviewedHead, repoPath);
+  // The comments ready to post, for the pending line's way into the Post to GitHub sheet: the
+  // same view the rail's foot and the sheet read, so the three cannot count differently.
+  const postingView = usePostingView();
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const setLayerRead = useReviewStore((state) => state.setLayerRead);
   const openLayerFile = useReviewStore((state) => state.openLayerFile);
@@ -236,8 +276,17 @@ export function OverviewScreen(): ReactElement | null {
   if (overview === null) {
     return null;
   }
+  // The line's place is `lib/left-out.ts`'s to decide: here for a review with an overview, which
+  // this one is; the rail draws it for a review without one (`ReviewRail`).
+  const leftOutHere = leftOutAt("overview", leftOut, true);
   const loaded = files !== null;
-  const drift = reviewDrift({ reviewedHead, reviewDiff, log });
+  // The branch line says less than the moved callout once that shows — GitHub's head is the pull
+  // request's own, and the callout counts from it — so the page says it once. It waits until
+  // the callout is decided (`movedProgress`), so it never shows and then gives way to it.
+  const drift =
+    moved === null && progress === "settled"
+      ? reviewDrift({ reviewedHead, reviewDiff, log })
+      : null;
   const firstLayerId = layers[0]?.id ?? null;
   const resumeLayerId = model.resumeLayerId;
 
@@ -298,6 +347,45 @@ export function OverviewScreen(): ReactElement | null {
             has to be able to scroll clear of the pill, or the last thing a reader reaches is
             permanently half-covered by the control that took them there. */}
         <div className="mx-auto max-w-3xl px-6 pt-10 pb-28 select-text">
+          {pr !== null && (
+            <PullRequestIdentity
+              pr={pr}
+              agentTitle={overview.title}
+              facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus, pr.owner), pr)}
+              pending={{ count: pendingDrafts, checked: pendingChecked }}
+              moved={
+                moved !== null && reviewedHead !== null ? (
+                  <PullRequestMovedLine
+                    pr={pr}
+                    moved={moved}
+                    worktree={worktree}
+                    reviewedHead={reviewedHead}
+                    base={prFacts?.info.phase === "loaded" ? prFacts.info.value.base : null}
+                    title={prFacts?.info.phase === "loaded" ? prFacts.info.value.title : ""}
+                    author={prFacts?.info.phase === "loaded" ? prFacts.info.value.author : null}
+                  />
+                ) : (
+                  // GitHub says the head moved and the compare that words it is on its way: the
+                  // callout's row is held, so the title does not drop when it lands.
+                  progress === "awaited" && <MovedRowHeld />
+                )
+              }
+              activity={
+                <PullRequestActivity
+                  pr={pr}
+                  view={activityView(prFacts?.activity ?? null, canAskActivity)}
+                  reviewedHead={reviewedHead}
+                  me={readerLogin(githubStatus, pr.owner)}
+                  description={descriptionView(prFacts?.info ?? null, canAskActivity)}
+                />
+              }
+              post={
+                postingView !== null && readyToPostOffered(postingView) ? (
+                  <ReadyToPost view={postingView} />
+                ) : null
+              }
+            />
+          )}
           {/* The title, and the author's verdict on the same line — the one thing on this
               page the app did not measure, so it sits with the one other thing the author
               wrote at the top rather than among the counted facts below. Baseline-aligned and
@@ -316,7 +404,8 @@ export function OverviewScreen(): ReactElement | null {
               more items in the row above — that row was cut to three on purpose, and this is
               a sentence about *when* the review is from, not a measurement of the change.
               It appears only when the two shas actually differ, so a review read the hour it
-              was written says nothing at all. */}
+              was written says nothing at all — and gives way to the pull request block's moved
+              callout when GitHub has said where the pull request's head is. */}
           {drift !== null && (
             // A sentence, punctuated as one, rather than three fragments strung on `·`.
             <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-text-muted">
@@ -341,6 +430,14 @@ export function OverviewScreen(): ReactElement | null {
             </p>
           )}
 
+          {/* A file another build of rvw wrote opened without what this build cannot read
+              (`shared/review-left-out.ts`), and this says so: dropping a field without a word was
+              the reason the format used to refuse such a file outright. One quiet line like the
+              branch line above, a sentence about where the file came from and not a warning the
+              reader has to act on, since there is nothing here to act with. The field names are
+              code because they are the file's own words. */}
+          {leftOutHere !== null && <LeftOutLine leftOut={leftOutHere} place="overview" />}
+
           {/* The body's diagrams may use the pane's width, not the column's: a wide one is
               unreadable squeezed to the prose measure. Only here — a layer section's
               description sits inside a section's own furniture and keeps to its column. */}
@@ -353,6 +450,7 @@ export function OverviewScreen(): ReactElement | null {
               head={head}
               chapters={chapters}
               findings={findings}
+              github={pr}
               className="space-y-3 text-base leading-relaxed text-foreground"
             />
           </div>
@@ -389,6 +487,7 @@ export function OverviewScreen(): ReactElement | null {
                   onOpen={() => openLayer(chapter.layer.id)}
                   onOpenFile={(path) => openLayerFile(chapter.layer.id, path)}
                   onSelectReference={focusReference}
+                  github={pr}
                   onToggleRead={() =>
                     setLayerRead(chapter.layer.id, chapter.read.read < chapter.read.total)
                   }
@@ -436,10 +535,14 @@ export function OverviewScreen(): ReactElement | null {
           page, which is what it is.
 
           The outer row is `pointer-events-none` so only the pill itself takes the pointer —
-          the strip beside it stays the document's, and text under it is still selectable. */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center pb-6">
-        <div data-glass className="pointer-events-auto flex items-center rounded-full p-1">
-          {/* One action. "Browse all files" left when the rail grew a permanent "View all"
+          the strip beside it stays the document's, and text under it is still selectable.
+
+          Drawn only while it holds a way on. A review with no layers has none, and the pill
+          drawn around nothing was a bare glass circle at the foot of the page. */}
+      {(resumeLayerId !== null || firstLayerId !== null) && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center pb-6">
+          <div data-glass className="pointer-events-auto flex items-center rounded-full p-1">
+            {/* One action. "Browse all files" left when the rail grew a permanent "View all"
               in its Layers header — same call, same destination, on screen the whole time
               and next to the rows it is about. Two doors to one room, and this was the one
               that had to be carried.
@@ -450,29 +553,30 @@ export function OverviewScreen(): ReactElement | null {
               glass already says "this is a control, above the page"; the label only has to
               be legible, so the weight comes from ink at 500 and hover is a wash faint
               enough to read as glass catching light. */}
-          {resumeLayerId === null ? (
-            firstLayerId !== null && (
+            {resumeLayerId === null ? (
+              firstLayerId !== null && (
+                <Button
+                  variant="ghost"
+                  className={cn("rounded-full", GLASS_PRIMARY)}
+                  onClick={() => setActiveLayer(firstLayerId)}
+                >
+                  Open the first layer
+                  <ArrowRight aria-hidden="true" data-icon="inline-end" />
+                </Button>
+              )
+            ) : (
               <Button
                 variant="ghost"
                 className={cn("rounded-full", GLASS_PRIMARY)}
-                onClick={() => setActiveLayer(firstLayerId)}
+                onClick={() => setActiveLayer(resumeLayerId)}
               >
-                Open the first layer
+                {model.read.read === 0 ? "Start reviewing" : "Continue reviewing"}
                 <ArrowRight aria-hidden="true" data-icon="inline-end" />
               </Button>
-            )
-          ) : (
-            <Button
-              variant="ghost"
-              className={cn("rounded-full", GLASS_PRIMARY)}
-              onClick={() => setActiveLayer(resumeLayerId)}
-            >
-              {model.read.read === 0 ? "Start reviewing" : "Continue reviewing"}
-              <ArrowRight aria-hidden="true" data-icon="inline-end" />
-            </Button>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

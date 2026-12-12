@@ -3,9 +3,11 @@ import {
   parseGitHubRemote,
   parsePullRequestArg,
   redactUrlCredentials,
+  sshAliasOf,
   type PullRequest,
   type PullRequestArg,
 } from "../src/shared/pull-request";
+import { resolveSshHostsSync } from "../src/shared/node/ssh-host";
 import { assertNever } from "../src/shared/assert";
 import { git } from "./git";
 import type { CliError } from "./errors";
@@ -16,7 +18,10 @@ import type { CliError } from "./errors";
 // runs before the draft is read or a ref is resolved, because a typo in `--pr` is a fact about
 // the call. Completing a bare number needs `owner/repo`, which only the checkout's `origin`
 // remote knows, so that step runs once the range has said which repo this is — and it is the
-// one git call `--pr` costs. Nothing here reaches the network: `rvw` records the pull request
+// one git call `--pr` costs, plus one `ssh -G` when `origin` is an ssh host alias
+// (`git@github.com-work:o/r.git`), which only ssh's configuration can say is GitHub
+// (`shared/node/ssh-host.ts`; `ssh -G` reads configuration and connects nowhere). Nothing here
+// reaches the network: `rvw` records the pull request
 // it was told about and never checks that it exists (`next-features.md`, B1), so it holds no
 // credential and has no reason to.
 //
@@ -74,7 +79,8 @@ export function resolvePullRequest(
 
 /** `owner/repo` for a bare number, read off the `origin` remote. `remote get-url` rather than
  * the raw `remote.origin.url` config: it applies `insteadOf` rewriting, so a shorthand the
- * user configured arrives as the URL git would actually fetch from. */
+ * user configured arrives as the URL git would actually fetch from. An ssh host alias is not
+ * git's to rewrite, so ssh is asked where it goes. */
 function completeFromOrigin(
   env: NodeJS.ProcessEnv,
   repoPath: string,
@@ -83,7 +89,7 @@ function completeFromOrigin(
   // In a fork workflow `origin` is the fork, not the repository the pull request is on, which is
   // why every refusal here names the two spellings that need no remote at all.
   const fullForm = `pass the pull request's URL or owner/repo#${number}`;
-  const remote = git(env, repoPath, ["remote", "get-url", "origin"]);
+  const remote = git(env, repoPath, { subcommand: "remote", args: ["get-url", "origin"] });
   if (!remote.ok) {
     // No `origin` at all is the common case here; git's own sentence says which it was.
     return badPullRequest(
@@ -91,7 +97,11 @@ function completeFromOrigin(
     );
   }
   const url = remote.stdout.trim();
-  const parsed = parseGitHubRemote(url);
+  const alias = sshAliasOf(url);
+  const parsed = parseGitHubRemote(
+    url,
+    alias === null ? undefined : resolveSshHostsSync(env, [alias]),
+  );
   if (parsed.ok) {
     return { ok: true, pr: githubPullRequestOf(parsed.repo, number) };
   }

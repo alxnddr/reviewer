@@ -88,6 +88,19 @@ describe("createSessionStore", () => {
     expect(reopened.list()).toEqual({ sessions: [mutated], activeSessionId: created.id });
   });
 
+  it("announces every change with the active session, so the menu can follow it", () => {
+    const seen: (string | null)[] = [];
+    const store = createSessionStore({
+      directory: makeStoreDir(),
+      onChange: (snapshot) => seen.push(snapshot.activeSessionId),
+    });
+    const a = store.create(localSource("/repos/a"));
+    const b = store.create(localSource("/repos/b"));
+    store.setActive(a.id);
+    store.delete(a.id);
+    expect(seen).toEqual([a.id, b.id, a.id, null]);
+  });
+
   it("creates an active session from an imported review, carrying its comments and layers", () => {
     const dir = makeStoreDir();
     const store = createSessionStore({ directory: dir });
@@ -117,6 +130,7 @@ describe("createSessionStore", () => {
       progress: NO_PROGRESS,
       repo: { path: "/work/app", name: "app" },
       reviewDiff: { kind: "refs", base: "main", head: "a".repeat(40) },
+      worktreePullRequest: null,
     });
     store.flush();
 
@@ -155,6 +169,7 @@ describe("createSessionStore", () => {
       progress: NO_PROGRESS,
       repo: review.repo,
       reviewDiff: { kind: "frozenPatch", patch: "diff --git a/src/a.ts b/src/a.ts\n" },
+      worktreePullRequest: null,
     });
     store.flush();
 
@@ -166,6 +181,75 @@ describe("createSessionStore", () => {
     });
     expect(created.reviewOrigin).toMatchObject({ base: "main", head: "a".repeat(40) });
     expect(readStoreFile(dir).sessions).toEqual([created]);
+  });
+
+  it("keeps what the open left out of a file on the origin, through a relaunch", () => {
+    // The line on the overview reads it from here, and a relaunch does not read the file again.
+    const dir = makeStoreDir();
+    const leftOut = { fields: ["focus", "visual"], moreFields: 0, wholeFileRanges: 2 };
+    const review: ImportedReview = {
+      repo: { path: "/repos/app", name: "app" },
+      base: "main",
+      head: "a".repeat(40),
+      patch: null,
+      reviewedHead: null,
+      pr: null,
+      overview: null,
+      comments: [],
+      layers: [],
+      leftOut,
+    };
+    const store = createSessionStore({ directory: dir });
+    const created = store.createFromReview(review, {
+      path: REVIEW_PATH,
+      progress: NO_PROGRESS,
+      repo: review.repo,
+      reviewDiff: { kind: "refs", base: "main", head: "a".repeat(40) },
+      worktreePullRequest: null,
+    });
+    store.flush();
+    expect(created.reviewOrigin?.leftOut).toEqual(leftOut);
+
+    const relaunched = createSessionStore({ directory: dir });
+    expect(relaunched.list().sessions).toEqual([created]);
+  });
+
+  it("loads a review session written before the left-out record, with nothing left out", () => {
+    // The origin as 0.6.0 and d5fdf13 persisted it: no `leftOut` key. It parses strictly, so
+    // the session keeps its origin rather than falling to the salvage tier.
+    const dir = makeStoreDir();
+    const session = {
+      id: "22222222-2222-4222-8222-222222222222",
+      source: { kind: "local", repo: { path: "/repos/app", name: "app" } },
+      head: null,
+      base: null,
+      commitSelection: null,
+      selectedFilePath: null,
+      scrollTop: 0,
+      comments: [],
+      layers: [],
+      overview: null,
+      reviewDiff: { kind: "refs", base: "main", head: "a".repeat(40) },
+      reviewSubrange: null,
+      reviewOrigin: {
+        repo: { path: "/repos/app", name: "app" },
+        base: "main",
+        head: "a".repeat(40),
+        patch: null,
+        reviewedHead: null,
+        pr: null,
+      },
+      reviewPath: REVIEW_PATH,
+      ...NO_PROGRESS,
+    };
+    writeFileSync(
+      storeFilePath(dir),
+      JSON.stringify({ version: 2, sessions: [session], activeSessionId: session.id }),
+    );
+
+    const [loaded] = createSessionStore({ directory: dir }).list().sessions;
+    expect(loaded?.reviewOrigin).toEqual(session.reviewOrigin);
+    expect(loaded?.reviewOrigin).not.toHaveProperty("leftOut");
   });
 
   it("yields an empty session list from a corrupt store file and recovers on the next write", () => {

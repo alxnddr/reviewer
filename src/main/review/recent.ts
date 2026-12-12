@@ -1,7 +1,12 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { parseArtifactBytes, repoDisplayName, type ReviewLayerInput } from "../../shared/review";
+import type { PullRequest } from "../../shared/pull-request";
+import {
+  parseArtifactTolerantly,
+  repoDisplayName,
+  type ReviewLayerInput,
+} from "../../shared/review";
 import { REVIEW_EXTENSION, reviewsDir } from "../../shared/node/reviews-dir";
 import { errnoCode } from "../../shared/errors";
 import type {
@@ -10,8 +15,9 @@ import type {
   RecentReviewsResponse,
 } from "../../shared/review-ipc";
 import { hasProgress, type ReviewProgressSummary } from "../../shared/review-progress";
+import { pullRequestOfWorktree, realPath } from "../pull-request/worktrees";
 import { REVIEW_MAX_BYTES } from "./guard";
-import { progressFileName, type ProgressStore } from "./progress";
+import type { ProgressListing, ProgressStore } from "./progress";
 
 // Reading rvw's managed reviews directory, for the picker that lists what has been reviewed
 // before. The directory is the CLI's output and this is the app's only look inside it —
@@ -40,17 +46,33 @@ function countLayers(layers: readonly ReviewLayerInput[]): number {
   return layers.reduce((total, layer) => total + 1 + countLayers(layer.children), 0);
 }
 
+/** What the app knows about an artifact that the artifact cannot say: where Review Pull
+ * Request…'s worktrees are (resolved, or null while there is no such directory), and how many of
+ * its comments are drafts pending on GitHub. */
+export type LocalFacts = { worktreesRoot: string | null; pending: number };
+
+/** What the listing reads beside the directory: the progress records, and the worktrees
+ * directory as configured (unresolved). */
+export type RecentSources = { progress: ProgressStore; worktreesDir: string };
+
 /** An artifact's bytes → the handful of facts a row shows, or null when those bytes are not an
- * artifact. Pure, and read through the same `parseArtifactBytes` seam the open path uses: a
+ * artifact. Pure, and read through the same `parseArtifactTolerantly` seam the open path uses: a
  * file this says is readable is a file that will open, and one it calls unreadable is one the
- * guard would have refused anyway. Why it failed is dropped here on purpose — a row has no
- * room for it, and the click that follows lands in the open path, which does say. */
-export function summarizeArtifact(bytes: string): RecentReviewSummary | null {
-  const parsed = parseArtifactBytes(bytes);
+ * guard would have refused anyway. So a file another build of rvw wrote is a row like any other,
+ * and what the open left out of it is said once it is open (on its overview, else on the rail),
+ * not here. Why a file
+ * failed is dropped here on purpose — a row has no room for it, and the click that follows lands
+ * in the open path, which does say. */
+export function summarizeArtifact(bytes: string, local: LocalFacts): RecentReviewSummary | null {
+  const parsed = parseArtifactTolerantly(bytes);
   if (!parsed.ok) {
     return null;
   }
   const artifact = parsed.artifact;
+  // The open path's precedence (`reviewOriginFor`): the agent's `pr`, else the worktree's. The
+  // path is compared as `rvw emit` recorded it, which is git's toplevel and so already real.
+  const worktreePr: PullRequest | null =
+    local.worktreesRoot === null ? null : pullRequestOfWorktree(local.worktreesRoot, artifact.repo);
   return {
     repoPath: artifact.repo,
     // Derived from the path by the same function `importReview` derives it with — the row
@@ -65,6 +87,9 @@ export function summarizeArtifact(bytes: string): RecentReviewSummary | null {
     comments: artifact.comments.length,
     layers: countLayers(artifact.layers),
     portable: artifact.patch !== undefined && artifact.patch.length > 0,
+    pr: artifact.pr ?? worktreePr,
+    pending: local.pending,
+    reviewedHead: artifact.reviewedHead ?? null,
   };
 }
 
@@ -95,13 +120,13 @@ async function candidates(dir: string, names: readonly string[]): Promise<Candid
  * read for the same reason it does in the guard: an over-cap file is refused without ever
  * loading its bytes, so a stray multi-gigabyte file in this directory cannot take the window
  * down just by being listed. */
-async function summarize(path: string): Promise<RecentReviewSummary | null> {
+async function summarize(path: string, local: LocalFacts): Promise<RecentReviewSummary | null> {
   try {
     const stats = await stat(path);
     if (stats.size > REVIEW_MAX_BYTES) {
       return null;
     }
-    return summarizeArtifact(await readFile(path, "utf8"));
+    return summarizeArtifact(await readFile(path, "utf8"), local);
   } catch {
     return null;
   }
@@ -115,7 +140,7 @@ async function summarize(path: string): Promise<RecentReviewSummary | null> {
  * looks like, and it answers with an empty list. Only a directory that exists and refuses to be
  * listed sets `unreadable`. */
 export async function listRecentReviews(
-  progress: ProgressStore,
+  { progress, worktreesDir }: RecentSources,
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
 ): Promise<RecentReviewsResponse> {
@@ -144,10 +169,25 @@ export async function listRecentReviews(
   // Progress rides alongside the summaries rather than being fetched per row by the renderer:
   // this pass already opens every artifact, and one more small read per candidate — all of
   // them in flight together, like the summaries — is far cheaper than a round trip per row.
-  const [summaries, tallies] = await Promise.all([
-    Promise.all(kept.map((candidate) => summarize(candidate.path))),
+  //
+  // The pending-draft count lives in the same record, which is why the records are read before
+  // the artifacts rather than beside them: a summary carries it.
+  //
+  // The paths are as found here, through whatever link the reviews directory is reached by; the
+  // store names each record by the review's real path (`progress.ts`), the one the guard opened
+  // it by and the marks were written under, so a linked `RVW_HOME` still finds them.
+  const [listings, worktreesRoot] = await Promise.all([
     progress.summaries(kept.map((candidate) => candidate.path)),
+    realPath(worktreesDir),
   ]);
+  const summaries = await Promise.all(
+    kept.map((candidate) =>
+      summarize(candidate.path, {
+        worktreesRoot,
+        pending: listings.get(candidate.path)?.pendingDrafts ?? 0,
+      }),
+    ),
+  );
   const reviews = kept.map(
     (candidate, index): RecentReview => ({
       path: candidate.path,
@@ -156,7 +196,7 @@ export async function listRecentReviews(
       // Only a *started* review carries one. A row for something nobody has opened should
       // show no glyph at all, and null says that once here rather than at each of the two
       // surfaces that render a row.
-      progress: tallyFor(tallies, candidate.path),
+      progress: tallyFor(listings, candidate.path),
     }),
   );
 
@@ -167,9 +207,7 @@ export async function listRecentReviews(
   // an orphan. Deliberately over the *found* set, not the capped one — a review pushed past
   // RECENT_MAX is still on disk, and sweeping its progress because the list was long would be
   // a silent data loss. Fire-and-forget: the list must not wait on housekeeping.
-  void progress
-    .prune(new Set(found.map((candidate) => progressFileName(candidate.path))))
-    .catch(() => {});
+  void progress.prune(found.map((candidate) => candidate.path)).catch(() => {});
 
   return { dir, reviews, truncated: found.length - kept.length, unreadable: false };
 }
@@ -177,9 +215,9 @@ export async function listRecentReviews(
 /** A candidate's tally, or null when there is nothing to show — no record, or one whose
  * reader never marked a file. Both mean "not started", which is a row with no ring. */
 function tallyFor(
-  tallies: ReadonlyMap<string, ReviewProgressSummary>,
+  listings: ReadonlyMap<string, ProgressListing>,
   path: string,
 ): ReviewProgressSummary | null {
-  const tally = tallies.get(path);
+  const tally = listings.get(path)?.tally;
   return tally !== undefined && hasProgress(tally) ? tally : null;
 }

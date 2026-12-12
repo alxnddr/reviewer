@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import type { CodeViewScrollTarget } from "@pierre/diffs";
 import type { CodeViewHandle } from "@pierre/diffs/react";
 import type { DiffSlot } from "../../../../shared/diff/comment-annotations";
 import type { CommentNavEntry } from "./comment-navigation";
@@ -35,6 +36,65 @@ import { createScrollCapture, planScrollRestore, type PendingScroll } from "@/li
 // (`effects.ts`) — has no request and no reader to disappoint, and the ref-compare below
 // still catches it. They meet at `lastJumpedPath`, which the request claims, so the two can
 // never both scroll. The layer reset is a pure ref-compare for the same reason.
+//
+// **What the mount scrolls to is held on its target until the surface has measured itself**
+// (`aimAt`): a served request, and the activation restore's recorded position alike. In the
+// commit that mounts it, CodeView has laid out every file from estimated heights, with no comment
+// card measured yet, and it clamps any target to that layout (`resolveScrollTargetTop` in the
+// library). On a short review the estimate fits in the viewport, so every target clamps to the
+// top, CodeView counts the scroll as done, and the real heights arrive a frame later with nothing
+// left to aim. Every jump into the diff from the overview mounts it, so a card a few screens down
+// (the rail's comment row, the Post to GitHub sheet's location, `n`) opened the diff at its top
+// with the card off screen; and every tab switch and relaunch mounts it, so a reader who had
+// scrolled a short diff came back to its top. Measured in the built app: 612px estimated and 1164px a frame later, the
+// line aimed at 0, and a saved 412 or 250 restored as 0. So the target is aimed again each time
+// the surface's height changes, until the reader takes the scroll themselves (the events CodeView
+// itself reads as that), anything else moves the view (`scrollNow`: a newer jump, a file jump, a
+// layer reset, a re-centre), the view goes, or `AIM_SETTLE_MS` passes, after which a change of
+// height is the reader's own doing (a fold opened, a card edited) and must not move them. One
+// hold at a time, so the restore can never fight a jump or the reader. The height is read off the
+// element CodeView sizes to its layout (the first child of its scroll container,
+// `syncContainerHeight` in the library): the library offers no event for it. It is aimed on every
+// change and not once a frame later, because each aim can render cards nobody has measured yet,
+// which grows the layout again. The hook's tests run without a DOM, so this half is proven by the
+// app driver (`post-through-gh`, `diff-restore-short`, `diff-restore-long`), not by them.
+//
+// A restored position comes back the sticky file header's height (44px) above where it was
+// saved: the library subtracts `getStickyHeaderOffset()`, which it keeps private, from a position
+// target it did not clamp. So the restore's own landing is not captured while it is held
+// (`onScroll`), or the saved place would climb by that much on every tab switch. The focused-file
+// arm of the restore is not held at all (its case below says why).
+
+/** How long a served jump is held on its target while the surface measures what it first laid
+ * out from estimates. The measured heights arrive within a few frames; this is the bound past
+ * which a change of height cannot be that. */
+const AIM_SETTLE_MS = 1500;
+
+/** A target held until the surface has measured itself (`aimAt`): how to let it go, and whether
+ * it is the activation restore. */
+type HeldAim = { release: () => void; restore: boolean };
+
+/** The reader taking the scroll: the events CodeView itself drops a pending jump on. */
+const READER_SCROLL_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
+/** Where a comment's card is, as CodeView scrolls to it. A placed comment centres on its own
+ * line; an outdated one has no line on this diff — it renders at the file header — so its file
+ * is brought to the top instead. The target is the entry's host `path`, never `comment.file`: an
+ * anchor authored before a rename names a path no item carries, and the item is keyed by the
+ * file's current one — the same resolution that placed the annotation. */
+function commentTarget(entry: CommentNavEntry): CodeViewScrollTarget {
+  if (entry.status === "placed" && entry.line !== null) {
+    return {
+      type: "line",
+      id: entry.path,
+      lineNumber: entry.line,
+      side: entry.comment.side,
+      align: "center",
+      behavior: "instant",
+    };
+  }
+  return { type: "item", id: entry.path, align: "start", behavior: "instant" };
+}
 
 export type DiffScrollOptions = {
   /** The session's persisted scroll position, applied once on mount. Read
@@ -80,20 +140,60 @@ export function useDiffScroll(
     onScrollServed,
   }: DiffScrollOptions,
 ): DiffScroll {
+  // The scroll being held on its target (see the header): the way to let it go, and whether it
+  // is the activation restore, whose own landing must not be captured (`onScroll`).
+  const held = useRef<HeldAim | null>(null);
+  // Every scroll the hook makes goes through one of these two, and each lets go of the target
+  // held before it, so one held target never pulls the view back from a later scroll.
+  const scrollNow = useCallback(
+    (target: CodeViewScrollTarget): void => {
+      held.current?.release();
+      held.current = null;
+      handleRef.current?.scrollTo(target);
+    },
+    [handleRef],
+  );
+  const aimAt = useCallback(
+    (target: CodeViewScrollTarget, restore: boolean): void => {
+      scrollNow(target);
+      const handle = handleRef.current;
+      const root = handle?.getInstance()?.getContainerElement();
+      const content = root?.firstElementChild;
+      if (handle == null || root === undefined || content == null) {
+        return;
+      }
+      const observer = new ResizeObserver(() => handle.scrollTo(target));
+      const settle = { timer: 0 };
+      const release = (): void => {
+        observer.disconnect();
+        clearTimeout(settle.timer);
+        for (const type of READER_SCROLL_EVENTS) {
+          root.removeEventListener(type, release);
+        }
+        if (held.current?.release === release) {
+          held.current = null;
+        }
+      };
+      settle.timer = window.setTimeout(release, AIM_SETTLE_MS);
+      for (const type of READER_SCROLL_EVENTS) {
+        root.addEventListener(type, release, { passive: true });
+      }
+      observer.observe(content);
+      held.current = { release, restore };
+    },
+    [handleRef, scrollNow],
+  );
+  useEffect(() => () => held.current?.release(), []);
+
   // The one scroll owner on activation. The empty deps make this a mount-once
   // snapshot of the persisted position — a mount IS an activation (the view is
   // keyed per session), and later changes to those props are this view's own
   // captures, not new activations. A recorded position wins over the restored file focus,
-  // and an outstanding request over both, so only one scrollTo ever fires. Instant — a tab
-  // switch is a keyboard/click action, never animated. Position restore stays correct
-  // through virtualized measurement: CodeView re-anchors the settled scroll as item
-  // heights resolve, so no second call is needed.
+  // and an outstanding request over both, so only one target is ever aimed at. Instant — a tab
+  // switch is a keyboard/click action, never animated. Held (`aimAt`) like a jump, because the
+  // mount is laid out from estimates and a position past them clamps to the top.
   // oxlint-disable react-hooks/exhaustive-deps -- the empty deps are the design stated above: a mount-once activation snapshot, not a subscription to the props it reads
   useLayoutEffect(() => {
-    const handle = handleRef.current;
-    if (handle === null) {
-      return;
-    }
     const restore = planScrollRestore(restoreScrollTop, selectedFilePath, pendingScroll);
     switch (restore.kind) {
       case "comment":
@@ -104,10 +204,13 @@ export function useDiffScroll(
         // stranding the reader at the top of the target's file.
         return;
       case "position":
-        handle.scrollTo({ type: "position", position: restore.position, behavior: "instant" });
+        aimAt({ type: "position", position: restore.position, behavior: "instant" }, true);
         return;
       case "item":
-        handle.scrollTo({
+        // Not held: a saved scroll of 0 is this arm too (`planScrollRestore`), so a reader who
+        // scrolled back to the top of a diff whose focused file is further down would be pulled
+        // to that file once the diff measured itself.
+        scrollNow({
           type: "item",
           id: restore.filePath,
           align: "start",
@@ -133,39 +236,15 @@ export function useDiffScroll(
   // this never serves them twice.
   const lastJumpedPath = useRef(selectedFilePath);
 
-  // Put a comment's host row under the reader's eye. A placed comment centres on its
-  // own line; an outdated one has no line on this diff — it renders at the file
-  // header — so its file is brought to the top instead. Pure viewport: it touches no
-  // store state, which is what lets the stepper's counter re-run it as a re-centre
-  // after the reader has scrolled off, without re-triggering the focus effect below.
-  // The scroll target is the entry's host `path`, never `comment.file`: an anchor
-  // authored before a rename names a path no item carries, and the item is keyed by the
-  // file's current one — the same resolution that placed the annotation.
+  // Put a comment's host row under the reader's eye (`commentTarget`). Pure viewport: it
+  // touches no store state, which is what lets the stepper's counter re-run it as a re-centre
+  // after the reader has scrolled off, without re-triggering the focus effect below. Not held
+  // (`aimAt`): a re-centre is asked of a surface that has long measured itself.
   const scrollToComment = useCallback(
     (entry: CommentNavEntry): void => {
-      const handle = handleRef.current;
-      if (handle === null) {
-        return;
-      }
-      if (entry.status === "placed" && entry.line !== null) {
-        handle.scrollTo({
-          type: "line",
-          id: entry.path,
-          lineNumber: entry.line,
-          side: entry.comment.side,
-          align: "center",
-          behavior: "instant",
-        });
-      } else {
-        handle.scrollTo({
-          type: "item",
-          id: entry.path,
-          align: "start",
-          behavior: "instant",
-        });
-      }
+      scrollNow(commentTarget(entry));
     },
-    [handleRef],
+    [scrollNow],
   );
 
   // Serve the reader's outstanding jump to a comment (a sidebar click or an `n`/`p`
@@ -197,7 +276,7 @@ export function useDiffScroll(
         // Claim the jump so the file-jump effect (next) doesn't also scroll to the file.
         // The host path, matching what `focusComment` put in `selectedFilePath`.
         lastJumpedPath.current = entry.path;
-        scrollToComment(entry);
+        aimAt(commentTarget(entry), false);
         return;
       }
       // A reference names its place outright: the store placed the span against this diff
@@ -212,30 +291,36 @@ export function useDiffScroll(
       // reader wherever the session's recorded scroll was.
       case "file": {
         lastJumpedPath.current = pendingScroll.path;
-        handleRef.current?.scrollTo({
-          type: "item",
-          id: pendingScroll.path,
-          align: "start",
-          behavior: "instant",
-        });
+        aimAt(
+          {
+            type: "item",
+            id: pendingScroll.path,
+            align: "start",
+            behavior: "instant",
+          },
+          false,
+        );
         return;
       }
       case "line": {
         lastJumpedPath.current = pendingScroll.path;
-        handleRef.current?.scrollTo({
-          type: "line",
-          id: pendingScroll.path,
-          lineNumber: pendingScroll.line,
-          side: pendingScroll.side,
-          align: "center",
-          behavior: "instant",
-        });
+        aimAt(
+          {
+            type: "line",
+            id: pendingScroll.path,
+            lineNumber: pendingScroll.line,
+            side: pendingScroll.side,
+            align: "center",
+            behavior: "instant",
+          },
+          false,
+        );
         return;
       }
       default:
         return assertNever(pendingScroll);
     }
-  }, [pendingScroll, entries, scrollToComment, onScrollServed, handleRef]);
+  }, [pendingScroll, entries, aimAt, onScrollServed]);
 
   useEffect(() => {
     if (selectedFilePath === lastJumpedPath.current) {
@@ -244,14 +329,14 @@ export function useDiffScroll(
     lastJumpedPath.current = selectedFilePath;
     if (selectedFilePath !== null) {
       // Instant: file jumps come from clicks and keyboard, never animated.
-      handleRef.current?.scrollTo({
+      scrollNow({
         type: "item",
         id: selectedFilePath,
         align: "start",
         behavior: "instant",
       });
     }
-  }, [handleRef, selectedFilePath]);
+  }, [scrollNow, selectedFilePath]);
 
   // Read at scroll time so a solo whose scroll fires inside the capture debounce
   // is gated by the state at the moment it scrolled, not at commit.
@@ -273,8 +358,8 @@ export function useDiffScroll(
       return;
     }
     lastLayerId.current = activeLayerId;
-    handleRef.current?.scrollTo({ type: "position", position: 0, behavior: "instant" });
-  }, [handleRef, activeLayerId]);
+    scrollNow({ type: "position", position: 0, behavior: "instant" });
+  }, [scrollNow, activeLayerId]);
 
   // Capture rides CodeView's public onScroll (internally subscribeToScroll) — no
   // DOM polling. Debounced so a fast scroll is not a write per frame, and flushed
@@ -285,8 +370,11 @@ export function useDiffScroll(
   const onScroll = useCallback(
     (scrollTop: number): void => {
       // A soloed layer's scroll is derived view state — never the reader's place
-      // in the full diff, so it must not be captured or persisted.
-      if (capturesScroll(activeLayerIdRef.current)) {
+      // in the full diff, so it must not be captured or persisted. Nor is where the activation
+      // restore lands while it is held: it lands the sticky header's height above the saved
+      // place (see the header), and capturing that would move the saved place up by as much on
+      // every tab switch.
+      if (capturesScroll(activeLayerIdRef.current) && held.current?.restore !== true) {
         capture.notify(scrollTop);
       }
     },

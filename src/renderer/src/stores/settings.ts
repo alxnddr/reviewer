@@ -7,6 +7,7 @@ import {
   type SettingsPatch,
 } from "../../../shared/settings";
 import { applySettings, systemPrefersDark } from "../lib/apply-settings";
+import { SETTING_GROUPS, type SettingGroupId } from "../lib/settings-catalog";
 
 // The reader's settings, in the renderer. Main owns the copy on disk and the one setting that
 // reaches past this window (the theme, through nativeTheme); this store owns the copy that is
@@ -36,13 +37,18 @@ type SettingsState = {
    * repaint the app under a reader who never asked. */
   systemDark: boolean;
   dialogOpen: boolean;
+  /** The dialog's tab. Kept here rather than in the dialog because something outside it opens
+   * it on a tab: a line that says "Settings ▸ GitHub" is a link to that tab. */
+  dialogSection: SettingGroupId;
   /** Applies the OS seed and asks main for the stored record. Called once before first render. */
   init: () => Promise<void>;
   /** Changes some settings: a key set to `undefined` goes back to its default. */
   update: (patch: SettingsPatch) => Promise<void>;
-  openDialog: () => void;
+  /** Opens the dialog on `section`, or on the first tab. */
+  openDialog: (section?: SettingGroupId) => void;
   closeDialog: () => void;
   toggleDialog: () => void;
+  setDialogSection: (section: SettingGroupId) => void;
 };
 
 export type SettingsStore = UseBoundStore<StoreApi<SettingsState>>;
@@ -61,6 +67,7 @@ export function createSettingsStore(env: SettingsStoreEnv): SettingsStore {
     resolved: resolveSettings({}, { systemDark: false }),
     systemDark: false,
     dialogOpen: false,
+    dialogSection: SETTING_GROUPS[0].id,
 
     init: async () => {
       const systemDark = env.systemPrefersDark();
@@ -104,9 +111,18 @@ export function createSettingsStore(env: SettingsStoreEnv): SettingsStore {
       }
     },
 
-    openDialog: () => set({ dialogOpen: true }),
+    // A dialog opened without a tab opens on the first: reopening to the last one would hide
+    // rows the reader has no way of knowing were left behind another tab.
+    openDialog: (section = SETTING_GROUPS[0].id) =>
+      set({ dialogOpen: true, dialogSection: section }),
     closeDialog: () => set({ dialogOpen: false }),
-    toggleDialog: () => set((state) => ({ dialogOpen: !state.dialogOpen })),
+    toggleDialog: () =>
+      set((state) =>
+        state.dialogOpen
+          ? { dialogOpen: false }
+          : { dialogOpen: true, dialogSection: SETTING_GROUPS[0].id },
+      ),
+    setDialogSection: (section) => set({ dialogSection: section }),
   }));
 }
 

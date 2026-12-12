@@ -66,22 +66,192 @@ export type GitHubTokenStatus = z.infer<typeof GitHubTokenStatus>;
 /** Bounds the status list; one token per owner, and nobody reviews in thirty-two organisations. */
 export const TOKENS_MAX = 32;
 
-/** A command-line switch or environment variable, by name only (`remote-debugging-port`,
- * `SSLKEYLOGFILE`) — never its value. */
-export const ExposingSwitch = z
-  .string()
-  .regex(/^[A-Za-z][A-Za-z0-9_-]*$/u)
-  .max(64);
+// --- the switches that expose a run -------------------------------------------------------------
+//
+// What main checks at start (`main/github/exposure.ts` says why it checks at all), by name only,
+// never by value, and what each exposes. Here rather than in main because Settings ▸ GitHub says
+// what the switch the reader started Reviewer with does, and `exposedBy` carries only its name: the
+// window reads the kind off the same closed list main checks, as it reads `GH_MIN_VERSION`, so a
+// switch added to the list without a kind is a compile error in `exposureKind`.
+//
+//   - the DevTools protocol (`devtools`): `remote-debugging-port`, `remote-debugging-pipe`,
+//     `remote-debugging-address`, `remote-allow-origins`, `auto-open-devtools-for-tabs` — any
+//     process on the machine can drive the window: read a token field as it is typed, press Post;
+//   - Node's inspector (`inspector`), in case a fuse is ever turned back on: `inspect`,
+//     `inspect-brk`, `inspect-port`, `inspect-publish-uid` — code run inside main itself;
+//   - network logs (`networkLog`): `log-net-log`, `net-log-capture-mode`, and Chromium's verbose
+//     logging (`enable-logging`, `v`, `vmodule`, and Electron's `ELECTRON_ENABLE_LOGGING` /
+//     `ELECTRON_LOG_FILE` variables), whose network modules can print request details, an
+//     `Authorization` header among them;
+//   - traces (`trace`): `trace-startup`, `trace-startup-file`, `enable-tracing`, which record the
+//     process's internals to a file;
+//   - the TLS that carries the token: `ssl-key-log-file` and the `SSLKEYLOGFILE` environment
+//     variable write the session keys to a file (`tlsKeys`); `ignore-certificate-errors` and its
+//     `-spki-list` accept a man in the middle (`tlsTrust`);
+//   - where the traffic goes (`redirect`): `proxy-server`, `proxy-pac-url`, `host-rules`,
+//     `host-resolver-rules` send api.github.com somewhere else. The system's own proxy settings
+//     are not a switch and are honoured: that is a corporate network's business, and it still has
+//     to present a certificate this Mac trusts.
 
-/** What `github:status` answers: the tokens main holds, and the switches this packaged app was
- * started with that would let another program read its window or its network traffic (`main/github/exposure.ts`) —
- * while there are any, adding a token and posting are refused (`debuggingEnabled`), and Settings
- * says which. */
+export const EXPOSING_SWITCHES = [
+  "remote-debugging-port",
+  "remote-debugging-pipe",
+  "remote-debugging-address",
+  "remote-allow-origins",
+  "auto-open-devtools-for-tabs",
+  "inspect",
+  "inspect-brk",
+  "inspect-port",
+  "inspect-publish-uid",
+  "log-net-log",
+  "net-log-capture-mode",
+  "enable-logging",
+  "v",
+  "vmodule",
+  "ssl-key-log-file",
+  "ignore-certificate-errors",
+  "ignore-certificate-errors-spki-list",
+  "proxy-server",
+  "proxy-pac-url",
+  "host-rules",
+  "host-resolver-rules",
+  "trace-startup",
+  "trace-startup-file",
+  "enable-tracing",
+] as const;
+
+export const EXPOSING_ENVIRONMENT = [
+  "SSLKEYLOGFILE",
+  "ELECTRON_ENABLE_LOGGING",
+  "ELECTRON_LOG_FILE",
+] as const;
+
+/** A command-line switch or environment variable on the lists above, by name only — never its
+ * value. */
+export const ExposingSwitch = z.enum([...EXPOSING_SWITCHES, ...EXPOSING_ENVIRONMENT]);
+export type ExposingSwitch = z.infer<typeof ExposingSwitch>;
+
+/** What a switch hands another program: the window to drive, code run inside the app, a log of
+ * its requests, a trace of its internals, the keys to its encrypted connections, its trust in a
+ * server's certificate, or where its traffic goes. */
+export type ExposureKind =
+  | "devtools"
+  | "inspector"
+  | "networkLog"
+  | "trace"
+  | "tlsKeys"
+  | "tlsTrust"
+  | "redirect";
+
+/** The kind of exposure a switch is, as the list above sorts them. A value-returning switch with
+ * no `default:`, so a name added to the lists without a kind does not compile. */
+export function exposureKind(name: ExposingSwitch): ExposureKind {
+  switch (name) {
+    case "remote-debugging-port":
+    case "remote-debugging-pipe":
+    case "remote-debugging-address":
+    case "remote-allow-origins":
+    case "auto-open-devtools-for-tabs":
+      return "devtools";
+    case "inspect":
+    case "inspect-brk":
+    case "inspect-port":
+    case "inspect-publish-uid":
+      return "inspector";
+    case "log-net-log":
+    case "net-log-capture-mode":
+    case "enable-logging":
+    case "v":
+    case "vmodule":
+    case "ELECTRON_ENABLE_LOGGING":
+    case "ELECTRON_LOG_FILE":
+      return "networkLog";
+    case "trace-startup":
+    case "trace-startup-file":
+    case "enable-tracing":
+      return "trace";
+    case "ssl-key-log-file":
+    case "SSLKEYLOGFILE":
+      return "tlsKeys";
+    case "ignore-certificate-errors":
+    case "ignore-certificate-errors-spki-list":
+      return "tlsTrust";
+    case "proxy-server":
+    case "proxy-pac-url":
+    case "host-rules":
+    case "host-resolver-rules":
+      return "redirect";
+  }
+}
+
+/** The reader's `gh`, as main last found it (`main/github/gh/gh.ts`'s `GhState`, cut to what the
+ * window may know): `off` in Settings, not installed, older than the app needs, installed but not
+ * signed in to github.com (and why: no sign-in, one GitHub refused, no answer in time, a refresh
+ * token past its expiry), or signed in as `login`. No version or token source crosses: the
+ * window has no use for them, and none is the window's to show. */
+export const GhStatus = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("off") }),
+  z.object({ kind: z.literal("missing") }),
+  z.object({ kind: z.literal("tooOld") }),
+  z.object({
+    kind: z.literal("signedOut"),
+    why: z.enum(["none", "error", "timeout", "refreshExpired"]),
+  }),
+  z.object({ kind: z.literal("ready"), login: GitHubOwner }),
+]);
+export type GhStatus = z.infer<typeof GhStatus>;
+
+/** A gh release, as `gh --version` names it. */
+export type GhVersion = { major: number; minor: number; patch: number };
+
+/** The first gh whose `auth status --json hosts` exists: a machine-readable answer that never
+ * holds a token and always exits 0. Main reads an older one as `tooOld`
+ * (`main/github/gh/gh.ts`). Here rather than beside main's version checks because Settings ▸
+ * GitHub names it to a reader whose gh is too old: `tooOld` carries no version across IPC, so
+ * both sides read the one constant instead. */
+export const GH_MIN_VERSION: GhVersion = { major: 2, minor: 81, patch: 0 };
+
+/** `2.81.0`. */
+export function ghVersionLabel(version: GhVersion): string {
+  return `${version.major}.${version.minor}.${version.patch}`;
+}
+
+/** A file the reader picked in main's own open dialog as their `gh` (`main/github/gh/chosen-gh.ts`
+ * says what it must be). Only main writes it — the window asks main to show the dialog and gets
+ * this back to draw the Settings row from. */
+export const ChosenGhPath = z
+  .string()
+  .max(1024)
+  .regex(/^\/[^\n\r]*$/u)
+  .refine((path) => !path.includes("\u0000"));
+
+/** What `github:status` answers: the tokens main holds, the reader's `gh` (`GhStatus`), the gh the
+ * reader chose in Settings (`chosenGh`, absent for "find it"), and the switches this packaged app
+ * was started with that would let another program read its window or its network traffic
+ * (`main/github/exposure.ts`) — while there are any, adding a token and posting are refused
+ * (`debuggingEnabled`), whatever the credential, gh is not used at all (`gh` reads `off`), and
+ * Settings says which. */
 export const GitHubStatus = z.object({
   tokens: z.array(GitHubTokenStatus).max(TOKENS_MAX),
+  gh: GhStatus,
+  chosenGh: ChosenGhPath.optional(),
   exposedBy: z.array(ExposingSwitch).max(32),
 });
 export type GitHubStatus = z.infer<typeof GitHubStatus>;
+
+/** Why a file the reader picked as their gh was not taken: it is gone (or not a path), it is not
+ * a regular file with an execute bit, or it sits inside Reviewer's own data directory — where the
+ * worktrees of other people's pull requests are, so a file one of them committed could be named. */
+export const GhChoiceRefusal = z.enum(["notFound", "notExecutable", "insideApp"]);
+export type GhChoiceRefusal = z.infer<typeof GhChoiceRefusal>;
+
+/** What `github:choose-gh` answers: the status after the choice (unchanged when the reader
+ * cancelled the dialog), or why the file was refused, with the status as it stands. */
+export const GitHubChooseGhResponse = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), status: GitHubStatus }),
+  z.object({ ok: z.literal(false), refused: GhChoiceRefusal, status: GitHubStatus }),
+]);
+export type GitHubChooseGhResponse = z.infer<typeof GitHubChooseGhResponse>;
 
 /** A classic token scope as `X-OAuth-Scopes` lists it (`public_repo`, `repo:status`,
  * `admin:org`). Only ever a name GitHub defines — never a value derived from the token. */
@@ -194,8 +364,8 @@ export function postableDigest(postable: string): string {
   return fnv1a(postable).toString(16).padStart(8, "0");
 }
 
-/** The most comments one request posts — and so the most one Post all sends
- * (`lib/github-posting.ts`'s `postAllBatch`). A review's worth; a bound on what main parses. */
+/** The most comments one request posts — and so the most the Post to GitHub sheet's button sends
+ * at once (`lib/github-posting.ts`'s `postAllBatch`). A review's worth; a bound on what main parses. */
 export const POST_BATCH_MAX = 100;
 
 /** GitHub's limit on a comment's text: its API refuses a longer body ("Body is too long (maximum
@@ -221,12 +391,29 @@ export type GitHubPostRequest = z.infer<typeof GitHubPostRequest>;
 export const PostedCommentState = z.enum(["pending", "submitted"]);
 export type PostedCommentState = z.infer<typeof PostedCommentState>;
 
-/** One comment on GitHub: where it stands, and a digest of the postable text that went (null for
+/** The web address GitHub gave a comment it created — `https://github.com/<o>/<r>/pull/<n>#discussion_r…`
+ * — held to https on github.com and nothing else before main keeps it, because the card opens it
+ * as a link: a record edited by hand, or an answer GitHub shaped oddly, must not become a link to
+ * anywhere else. Bounded as a guard against a pasted paragraph. */
+export const GitHubCommentUrl = z
+  .url({ protocol: /^https$/u, hostname: /^github\.com$/u })
+  .max(2048)
+  // `https://someone@github.com/…` is still github.com, but no comment's address carries a user,
+  // and a browser asks about one before it opens the page.
+  .refine((url) => {
+    const parsed = new URL(url);
+    return parsed.username === "" && parsed.password === "";
+  });
+export type GitHubCommentUrl = z.infer<typeof GitHubCommentUrl>;
+
+/** One comment on GitHub: where it stands, a digest of the postable text that went (null for
  * a record written without one), so the card can tell when the text on screen has been edited
- * since — GitHub still has the old words. */
+ * since — GitHub still has the old words — and the comment's own page on GitHub, null for a
+ * record written before the app kept it. */
 export const PostedComment = z.object({
   state: PostedCommentState,
   postable: PostableDigest.nullable(),
+  url: GitHubCommentUrl.nullable(),
 });
 export type PostedComment = z.infer<typeof PostedComment>;
 
@@ -306,8 +493,8 @@ export const GitHubNodeId = z
 
 /** One posted comment: the pending review it went into, the thread and comment GitHub made for
  * it (the thread is null for one found by its text after a lost answer — GitHub's comment does
- * not name its thread), whether that review is still pending or was submitted, and a digest of
- * the postable text that went. */
+ * not name its thread), whether that review is still pending or was submitted, a digest of the
+ * postable text that went, and the comment's address on GitHub when GitHub gave one. */
 export const GitHubPostedRecordEntry = z.object({
   reviewId: GitHubNodeId,
   threadId: GitHubNodeId.nullable(),
@@ -315,6 +502,12 @@ export const GitHubPostedRecordEntry = z.object({
   state: PostedCommentState,
   /** `postableDigest` of the postable text that went. */
   postable: PostableDigest,
+  /** Absent in a record written before the app kept it, and dropped — not the whole record — when
+   * a hand edit leaves it anything but a github.com address: the link is a convenience, the
+   * record is what stops a second copy. A build older than this field (0.6.0) drops it from every
+   * entry when it writes the posting record, which is the known cost of downgrading: the comments
+   * stay posted and recorded, and lose only their links. */
+  url: GitHubCommentUrl.optional().catch(undefined),
 });
 export type GitHubPostedRecordEntry = z.infer<typeof GitHubPostedRecordEntry>;
 

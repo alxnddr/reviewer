@@ -1,8 +1,11 @@
 import * as z from "zod";
 import { BranchName, CommitSha } from "../../shared/git";
 import {
+  DISPLAY_NAME_MAX,
   GitHubInboxItem,
+  PULL_REQUEST_BODY_MAX,
   TITLE_MAX,
+  type GitHubComparison,
   type GitHubInbox,
   type GitHubInboxRequest,
   type GitHubPullRequestInfo,
@@ -21,9 +24,11 @@ import {
 /** A login the inbox request has already held to `GitHubOwner`. */
 type Login = GitHubInboxRequest["login"];
 
-// The REST reads Layer B makes (`next-features.md`, B3–B5), anonymous unless a caller passes the
-// reader's token (Layer C: the lookup and the diff check do, the inbox never does): the inbox
-// search, one pull request, and its diff between two commits. Each is a `GitHubCall` through the
+// The REST reads Layer B makes (`next-features.md`, B3–B5), anonymous unless a caller passes a
+// credential (`connection.ts` picks it: the lookup, the compare and the diff check pass the one
+// for the pull request's owner, the inbox passes the reader's `gh` and never a pasted token): the
+// inbox search, one pull request, how two of its commits relate, and its diff between two
+// commits. Each is a `GitHubCall` through the
 // client (`client.ts` holds the allowlist, the timeout, the cap and the failure codes) and a
 // mapping from GitHub's documented JSON to the app's own wire shape (`shared/github-ipc.ts`).
 //
@@ -36,8 +41,8 @@ type Login = GitHubInboxRequest["login"];
 // `fixtures.ts` are cut down from them.
 //
 // The `auth` parameter is the credential seam (`client.ts`): every read here takes it, defaulting
-// to anonymous, so Layer C's token reaches these reads — a private repository's pull request, a
-// higher limit — without a second copy of any of them.
+// to anonymous, so a pasted token or the reader's `gh` reaches these reads — a private
+// repository's pull request, a higher limit — without a second copy of any of them.
 
 /** Response caps. A search page of 50 rows is ~250 KB and a pull request's JSON ~30 KB; a diff is
  * whatever the pull request is, and a compare diff has no file limit of its own
@@ -61,13 +66,18 @@ function pullRequestPath(pr: PullRequest): string {
 
 // --- the inbox ------------------------------------------------------------------------------
 
-/** The search for the open pull requests that request `login`'s review. Without a token `@me`
- * means nobody, so the query names the login. `login` is a validated `GitHubOwner` (`Login`) — letters,
- * digits, `-`, `_` — so it is one token of the query and cannot add a qualifier of its own; the
- * query string is URL-encoded by the client (`URLSearchParams`), not here. `archived:false`
- * because an archived repository's pull request can no longer be reviewed. */
-export function reviewRequestedQuery(login: Login): string {
-  return `is:pr is:open archived:false review-requested:${login}`;
+/** Whose review the inbox lists: `@me`, which means the signed-in reader and so only with a
+ * sign-in (`connection.ts` asks it with the reader's `gh`), or a login — without one, `@me` means
+ * nobody, so the anonymous search names the login from Settings. */
+export type Reviewer = "@me" | Login;
+
+/** The search for the open pull requests that request `reviewer`'s review. A login is a
+ * validated `GitHubOwner` (`Login`) — letters, digits, `-`, `_` — so it is one token of the query
+ * and cannot add a qualifier of its own, and it can never be `@me`; the query string is
+ * URL-encoded by the client (`URLSearchParams`), not here. `archived:false` because an archived
+ * repository's pull request can no longer be reviewed. */
+export function reviewRequestedQuery(reviewer: Reviewer): string {
+  return `is:pr is:open archived:false review-requested:${reviewer}`;
 }
 
 const RawSearch = z.object({
@@ -118,7 +128,7 @@ function inboxRow(raw: unknown): GitHubInbox["items"][number] | null {
 
 export async function listReviewRequests(
   client: GitHubClient,
-  login: Login,
+  reviewer: Reviewer,
   auth: GitHubAuth = ANONYMOUS,
 ): Promise<GitHubResult<GitHubInbox>> {
   const page = await getJson(
@@ -126,7 +136,7 @@ export async function listReviewRequests(
     {
       path: apiPath("search", "issues"),
       query: {
-        q: reviewRequestedQuery(login),
+        q: reviewRequestedQuery(reviewer),
         sort: "updated",
         order: "desc",
         per_page: String(INBOX_PAGE_SIZE),
@@ -152,15 +162,51 @@ export async function listReviewRequests(
 
 // --- one pull request -----------------------------------------------------------------------
 
+/** A branch end of a pull request: `label` is `<owner>:<ref>`, the owner being the account the
+ * branch's repository lives under — which is how a fork is told from a branch of the base
+ * repository without reading either repository object (a deleted fork's `repo` is null; its
+ * label stays). */
+const RawBranchEnd = z.object({
+  ref: z.string(),
+  sha: CommitSha,
+  label: z.string().nullish(),
+});
+
 const RawPullRequest = z.object({
   title: z.string(),
   state: z.enum(["open", "closed"]),
   merged: z.boolean().nullish(),
   merged_at: z.string().nullish(),
+  closed_at: z.string().nullish(),
   draft: z.boolean().nullish(),
-  base: z.object({ ref: z.string(), sha: CommitSha }),
-  head: z.object({ sha: CommitSha }),
+  user: z.object({ login: z.string() }).nullish(),
+  body: z.string().nullish(),
+  additions: z.int().nonnegative(),
+  deletions: z.int().nonnegative(),
+  changed_files: z.int().nonnegative(),
+  base: RawBranchEnd,
+  head: RawBranchEnd.partial({ ref: true }),
 });
+
+/** The owner half of a branch end's `owner:ref` label, or null when there is none. */
+function labelOwner(label: string | null | undefined): string | null {
+  const at = label?.indexOf(":") ?? -1;
+  return label === null || label === undefined || at <= 0 ? null : label.slice(0, at);
+}
+
+/** A display string the wire takes (`GitHubPullRequestInfo`'s names), or null for one it would
+ * not: empty, or past its bound. A field GitHub shaped oddly costs that field, not the answer. */
+function shown(text: string | null | undefined): string | null {
+  return text === null || text === undefined || text === "" || text.length > DISPLAY_NAME_MAX
+    ? null
+    : text;
+}
+
+/** One of GitHub's timestamps, or null when it is absent or not one. */
+function isoOrNull(text: string | null | undefined): string | null {
+  const parsed = z.iso.datetime({ offset: true }).safeParse(text);
+  return parsed.success ? parsed.data : null;
+}
 
 /** A pull request as main keeps it: the wire's `GitHubPullRequestInfo` plus the sha its base
  * branch stood at, which only the diff check needs (`diff-check.ts` keys GitHub's diff on it). */
@@ -187,17 +233,36 @@ export async function getPullRequestInfo(
   if (!raw.ok) {
     return raw;
   }
-  const { title, state, merged, merged_at: mergedAt, draft, base, head } = raw.value;
+  const { title, state, merged, draft, base, head } = raw.value;
   const branch = BranchName.safeParse(base.ref);
+  const mergedAt = isoOrNull(raw.value.merged_at);
+  const headOwner = labelOwner(head.label);
+  const baseOwner = labelOwner(base.label);
   return {
     ok: true,
     value: {
       title: title.slice(0, TITLE_MAX),
       // A merged pull request is `closed` with `merged: true`; GitHub's own page says Merged.
-      state: merged === true || (mergedAt ?? null) !== null ? "merged" : state,
+      state: merged === true || (raw.value.merged_at ?? null) !== null ? "merged" : state,
       draft: draft ?? false,
       base: branch.success ? branch.data : null,
       head: head.sha,
+      author: shown(raw.value.user?.login),
+      headRef: shown(head.ref),
+      // A fork is a head under another owner; GitHub's names are case-insensitive. Without both
+      // labels it cannot be told, and the line names the branch alone.
+      headOwner:
+        headOwner !== null &&
+        baseOwner !== null &&
+        headOwner.toLowerCase() !== baseOwner.toLowerCase()
+          ? shown(headOwner)
+          : null,
+      closedAt: isoOrNull(raw.value.closed_at),
+      mergedAt,
+      additions: raw.value.additions,
+      deletions: raw.value.deletions,
+      changedFiles: raw.value.changed_files,
+      body: (raw.value.body ?? "").slice(0, PULL_REQUEST_BODY_MAX),
       baseSha: base.sha,
     },
   };
@@ -264,6 +329,56 @@ export function createPullRequestReader(
     }
     return answer;
   };
+}
+
+// --- two commits of a pull request ---------------------------------------------------------
+
+/** A compare answer carries the commits between the two (up to 250, unless paged) and the
+ * changed files with their patches (up to 300) beside the three fields read here. One commit per
+ * page keeps the first list short; the files cannot be left out, so this cap is what bounds a
+ * rewrite that touched thousands of them — past it the answer is `tooLarge`, and the overview
+ * says the pull request moved without saying how. */
+const COMPARE_MAX_BYTES = 4 * 1024 * 1024;
+
+const RawComparison = z.object({
+  status: z.enum(["ahead", "behind", "diverged", "identical"]),
+  ahead_by: z.int().nonnegative(),
+  behind_by: z.int().nonnegative(),
+});
+
+/** How the pull request's head now relates to a commit it once had — `GET /repos/<o>/<r>/compare/
+ * <base>...<head>` as JSON, on the pull request's own repository, which sees a fork's commits
+ * through the pull request's refs (`getComparisonDiff` says how that was checked). A reviewed
+ * commit that a force-push left unreachable may be gone from GitHub: that is `notFound`, and the
+ * caller says "moved" without a count. */
+export async function getComparison(
+  client: GitHubClient,
+  pr: PullRequest,
+  baseSha: CommitSha,
+  headSha: CommitSha,
+  auth: GitHubAuth = ANONYMOUS,
+): Promise<GitHubResult<GitHubComparison>> {
+  const raw = await getJson(
+    client,
+    {
+      path: comparePath(pr, baseSha, headSha),
+      query: { per_page: "1" },
+      auth,
+      resource: "core",
+      maxBytes: COMPARE_MAX_BYTES,
+    },
+    RawComparison,
+  );
+  return raw.ok
+    ? {
+        ok: true,
+        value: {
+          status: raw.value.status,
+          aheadBy: raw.value.ahead_by,
+          behindBy: raw.value.behind_by,
+        },
+      }
+    : raw;
 }
 
 /** GitHub's diff of a pull request *pinned to two commits*: `GET /repos/<o>/<r>/compare/

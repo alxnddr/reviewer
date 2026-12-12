@@ -12,7 +12,7 @@ import { writeCannotRun, writeJson } from "../errors";
 //       diff --find-renames --patch <base>...<head> --
 //
 // for the agent to run by hand, so that it read the same path bytes and line numbers `emit`
-// would later capture. That is `rangeDiffArgs` — the CLI's own private capture config — copied
+// would later capture. That is `rangeDiff` — the CLI's own private capture config — copied
 // into a document, where any drift between the two silently invalidates every anchor authored
 // from it. Here the two cannot drift: this verb captures through the same `capturePatch` the
 // gate does and writes the bytes out unchanged.

@@ -1,15 +1,22 @@
 import type { StateCreator } from "zustand";
-import type { GitHubPostResponse } from "../../../../shared/github-posting";
+import type { GitHubPostResponse, GitHubStatus } from "../../../../shared/github-posting";
 import type { SessionId } from "../../../../shared/session";
 import { hasPostable } from "../../../../shared/postable-comment";
-import { afterPost, postRequestComments, type PostingState } from "../../lib/github-posting";
+import type { GitHubReader } from "../../lib/github-connection";
+import {
+  afterPost,
+  canPost,
+  postRequestComments,
+  withoutCredentialFailures,
+  type PostingState,
+} from "../../lib/github-posting";
 import { checkGitHubDiff } from "./effects";
 import { setSlice, withSlice, type Getter, type Setter } from "./slice";
 import type { ReviewState } from "./state";
 
 // Comments leaving for the pull request as pending review comments (Layer C): the post (one
-// card's, or Post all's batch), the "it moved — post anyway?" question, removing a draft, and the posted
-// states main reports. Every decision is `lib/github-posting.ts`'s; this is the bridge calls
+// card's, one row's of the Post to GitHub sheet, or the sheet's batch), the "it moved, post
+// anyway?" question, removing a draft, and the posted states main reports. Every decision is `lib/github-posting.ts`'s; this is the bridge calls
 // and the staleness guards around them. Main does the posting itself and builds every body from
 // the session it holds (`main/github/posting.ts`).
 //
@@ -20,27 +27,39 @@ import type { ReviewState } from "./state";
 // main checks against the text it holds before posting a word.
 
 export type PostingSlice = {
-  /** Post these comments to the review's pull request as pending review comments. With
-   * `acceptHead`, the reader has agreed to post over that pull request head. */
+  /** Post these comments to the review's pull request as pending review comments, asked as
+   * `askedAs` by the status the caller holds (`PostingState.askedAs`). With `acceptHead`, the
+   * reader has agreed to post over that pull request head. */
   postComments: (
     commentIds: readonly string[],
+    askedAs: GitHubReader,
     options?: { acceptHead?: string; sessionId?: SessionId },
   ) => Promise<void>;
   /** "Post anyway": the question `headMoved` raised, answered yes — the same comments, posted
-   * over the head the reader was shown. */
+   * over the head the reader was shown, asked as the post that raised it was. */
   confirmHeadMoved: (sessionId?: SessionId) => Promise<void>;
   /** The same question answered no: nothing is posted. */
   dismissHeadMoved: (sessionId?: SessionId) => void;
-  /** Remove one pending draft from the reader's pending review on GitHub. */
-  removePendingComment: (commentId: string, sessionId?: SessionId) => Promise<void>;
+  /** Remove one pending draft from the reader's pending review on GitHub, asked as `askedAs`. */
+  removePendingComment: (
+    commentId: string,
+    askedAs: GitHubReader,
+    sessionId?: SessionId,
+  ) => Promise<void>;
   /** Ask main where the comments stand on GitHub. Main re-checks only when it has a record and a
-   * token — one request per call — and answers the record alone otherwise. */
+   * credential to ask with (a token or the reader's `gh`) — one request per call — and answers the
+   * record alone otherwise. */
   refreshPosted: (sessionId: SessionId) => Promise<void>;
   /** A token was just added for `owner` (null: a classic one, every owner): ask again, with it,
    * about every open review of a pull request it covers — B4's check, which a private repository
    * answered "not found" to without one, and where its comments stand. Without this the token
    * would only reach those sessions at the next launch, by when it is gone. */
   recheckWithToken: (owner: string | null) => Promise<void>;
+  /** A new credential arrived — gh signed in anew, or a token added — and `status` is main's
+   * answer since: for every open review of a pull request it can post to, forget the failures
+   * that were about the old credential (`withoutCredentialFailures`), so the rail and the cards
+   * stop telling the reader to fix what they fixed. */
+  dropCredentialFailures: (status: GitHubStatus) => void;
 };
 
 /** Write the session's posting state, if the slice is still there. */
@@ -57,7 +76,7 @@ function setPosting(
 }
 
 export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice> = (set, get) => ({
-  postComments: async (commentIds, options = {}) => {
+  postComments: async (commentIds, askedAs, options = {}) => {
     const bridge = window.reviewer;
     const target = withSlice(get, options.sessionId, (slice, id) => ({ slice, id }));
     if (!bridge || target === undefined || target.slice.posting.busy) {
@@ -78,7 +97,12 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
       return;
     }
     const ids = comments.map((comment) => comment.id);
-    setPosting(set, get, sessionId, (current) => ({ ...current, busy: true, failure: null }));
+    setPosting(set, get, sessionId, (current) => ({
+      ...current,
+      busy: true,
+      stopped: null,
+      askedAs,
+    }));
     let response: GitHubPostResponse;
     try {
       response = await bridge.postGitHubComments({
@@ -96,14 +120,15 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
   confirmHeadMoved: async (sessionId) => {
     const target = withSlice(get, sessionId, (slice, id) => ({
       question: slice.posting.headMoved,
+      askedAs: slice.posting.askedAs,
       id,
     }));
-    if (target === undefined || target.question === null) {
+    if (target === undefined || target.question === null || target.askedAs === null) {
       return;
     }
-    const { question, id } = target;
+    const { question, askedAs, id } = target;
     setPosting(set, get, id, (current) => ({ ...current, headMoved: null }));
-    await get().postComments(question.ids, { acceptHead: question.head, sessionId: id });
+    await get().postComments(question.ids, askedAs, { acceptHead: question.head, sessionId: id });
   },
 
   dismissHeadMoved: (sessionId) => {
@@ -114,14 +139,14 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
     });
   },
 
-  removePendingComment: async (commentId, sessionId) => {
+  removePendingComment: async (commentId, askedAs, sessionId) => {
     const bridge = window.reviewer;
     const target = withSlice(get, sessionId, (slice, id) => ({ slice, id }));
     if (!bridge || target === undefined || target.slice.posting.busy) {
       return;
     }
     const { id } = target;
-    setPosting(set, get, id, (current) => ({ ...current, busy: true, failure: null }));
+    setPosting(set, get, id, (current) => ({ ...current, busy: true, stopped: null, askedAs }));
     let response: Awaited<ReturnType<typeof bridge.deleteGitHubPendingComment>>;
     try {
       response = await bridge.deleteGitHubPendingComment({ sessionId: id, commentId });
@@ -161,6 +186,18 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
         get().refreshPosted(slice.id),
       ]),
     );
+  },
+
+  dropCredentialFailures: (status) => {
+    for (const slice of Object.values(get().sessions)) {
+      const pr = slice.reviewOrigin?.pr ?? null;
+      if (pr !== null && canPost(status, pr)) {
+        const next = withoutCredentialFailures(slice.posting);
+        if (next !== slice.posting) {
+          setSlice(set, get, slice.id, { posting: next });
+        }
+      }
+    }
   },
 
   refreshPosted: async (sessionId) => {

@@ -10,6 +10,7 @@ import { CommentPostable } from "@/components/CommentPostable";
 import { CommentMeta } from "@/components/CommentMeta";
 import { CommentMark, CommentMarkMenu } from "@/components/CommentMark";
 import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
+import { OpenCommentOnGitHubButton } from "@/components/OpenOnGitHub";
 import { commentLocation } from "@/lib/comment-location";
 import { cn } from "@/lib/utils";
 
@@ -177,7 +178,17 @@ export function CommentThread({
 
             The order is also the only one that takes a new glyph without moving the rest: the
             strip is right-anchored and grows leftward, so an insertion at this end leaves
-            Copy, Edit and Discard under the hand that already knows where they are. */}
+            Copy, Edit and Discard under the hand that already knows where they are.
+
+            Which is where the one conditional glyph goes: on a review of a pull request, a
+            comment with no text for the author gets the pull request glyph, opening its lines'
+            file in the pull request on GitHub. It is about this comment — its place on GitHub —
+            and it is not the arrow the paragraph above retired. A comment *with* that text has
+            Copy & open on GitHub in its own block, so it gets nothing here. */}
+        <OpenCommentOnGitHubButton
+          comment={comment}
+          className="text-text-muted hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10"
+        />
         <CommentMarkMenu resolution={resolution} onSetResolution={onSetResolution} />
         <CopyCommentPromptButton commentId={comment.id} />
         <TooltipHint content="Edit finding" side="top" align="center">

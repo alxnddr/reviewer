@@ -67,10 +67,25 @@ export async function importReviewFromPath(
   // Symlinks resolved last, once the file is known to be readable: a symlinked artifact is a
   // real way to keep a review around (`recent.ts` stats through them for the same reason),
   // and a link opened alongside its target must be one tab sharing one progress record, not
-  // two. A realpath that fails leaves the resolved path standing — worst case the link and
-  // its target are treated as two reviews, which is the behaviour without this line at all.
-  const real = await realpath(path).catch(() => path);
-  return { ok: true, review: imported.review, path: real };
+  // two.
+  return { ok: true, review: imported.review, path: await reviewIdentity(path) };
+}
+
+/** The path a review is known by: absolute, with symlinks followed — in the file's own name and
+ * in every directory above it, `RVW_HOME` a link among them. A realpath that fails (the artifact
+ * gone, a directory unreadable) leaves the absolute path standing; worst case a link and its
+ * target are two reviews, which is what no resolving at all would make of them.
+ *
+ * The one spelling of a review's identity, so that nothing keys a review by a path the writer of
+ * the key did not use: the guard answers it as the path a session is deduped by and keeps as
+ * `reviewPath`, and the progress store (`progress.ts`) runs every path it is handed through it
+ * before it names the record. The listing (`recent.ts`) names an artifact as it found it in the
+ * reviews directory, through any link there, and once the store looked records up by that path
+ * as given: under a linked `RVW_HOME` the start screen's rings and draft counts and the history's
+ * marks and posting record were all read from a record nobody wrote. */
+export function reviewIdentity(path: string): Promise<string> {
+  const absolute = resolve(path);
+  return realpath(absolute).catch(() => absolute);
 }
 
 /** What a launch asked the app to open: the artifact, and the local checkout to read it against

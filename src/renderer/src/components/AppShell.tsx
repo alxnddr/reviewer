@@ -2,11 +2,15 @@ import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { useDefaultLayout, type PanelImperativeHandle } from "react-resizable-panels";
 import { TitleBar } from "@/components/TitleBar";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { cn } from "@/lib/utils";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
 
 type AppShellProps = {
   /** App-level notices that belong to the shell, not a session pane. */
   banner: ReactNode;
+  /** The standing notice drawn at the top of the content well (`CliBanner`), above whatever the
+   * well shows. In the well's flow, so the first line of every surface starts under it. */
+  notice: ReactNode;
   /** The rail, or null when there is no review for it to index — the shell then gives the
    * whole width to the content well rather than framing it with an empty column. */
   sidebar: ReactNode | null;
@@ -44,7 +48,31 @@ type AppShellProps = {
  * collapse outlives the layout that remembered one. Named once so the two cannot disagree. */
 const RAIL_DEFAULT_SIZE = "256px";
 
-export function AppShell({ banner, sidebar, children }: AppShellProps): ReactElement {
+/** The content well: the standing notice, when there is one, then the surface under it. A
+ * column, so the notice takes its own height and the surface starts below it rather than under
+ * it — every surface's first line (the overview's pull request, a diff's layer header or first
+ * file, the start screen's heading) is at the top of the well, where a pill laid over the well
+ * sat on top of it. */
+function ContentWell({
+  notice,
+  className,
+  children,
+}: {
+  notice: ReactNode;
+  className: string;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    // id read by TabBar's `aria-controls` — every tab controls this one region, since the
+    // "panel" a tab switches is the whole app surface, not a per-tab pane.
+    <main id="app-content" className={cn("flex flex-col bg-background", className)}>
+      {notice}
+      <div className="min-h-0 flex-1">{children}</div>
+    </main>
+  );
+}
+
+export function AppShell({ banner, notice, sidebar, children }: AppShellProps): ReactElement {
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: "reviewer.shell",
     storage: localStorage,
@@ -84,11 +112,9 @@ export function AppShell({ banner, sidebar, children }: AppShellProps): ReactEle
       <div className="flex h-dvh flex-col">
         <TitleBar hasSidebar={false} />
         {banner}
-        {/* id read by TabBar's `aria-controls` — every tab controls this one region,
-            since the "panel" a tab switches is the whole app surface, not a per-tab pane. */}
-        <main id="app-content" className="min-h-0 flex-1 bg-background">
+        <ContentWell notice={notice} className="min-h-0 flex-1">
           {children}
-        </main>
+        </ContentWell>
       </div>
     );
   }
@@ -128,10 +154,9 @@ export function AppShell({ banner, sidebar, children }: AppShellProps): ReactEle
         </ResizablePanel>
         <ResizableHandle className="max-md:hidden" />
         <ResizablePanel id="main" minSize="360px">
-          {/* Same id as the sidebar-less branch above, and read the same way. */}
-          <main id="app-content" className="h-full min-w-0 bg-background">
+          <ContentWell notice={notice} className="h-full min-w-0">
             {children}
-          </main>
+          </ContentWell>
         </ResizablePanel>
       </ResizablePanelGroup>
     </div>

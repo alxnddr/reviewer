@@ -2,10 +2,17 @@ import { BrowserWindow, dialog, type OpenDialogOptions } from "electron";
 import { mkdir, realpath } from "node:fs/promises";
 import { IpcChannel } from "../../shared/ipc";
 import { pullRequestLabel, type PullRequest } from "../../shared/pull-request";
-import type { PullRequestLocateResponse, PullRequestResult } from "../../shared/pull-request-ipc";
+import type {
+  PullRequestCloneRequest,
+  PullRequestLocateResponse,
+  PullRequestResult,
+} from "../../shared/pull-request-ipc";
 import { registerIpcHandler } from "../ipc-registry";
+import { createSshHostResolver, type SshRun } from "../../shared/node/ssh-host";
 import { listRecentReviews } from "../review/recent";
 import type { ReviewOpenDeps } from "../review/handlers";
+import type { GitHubReads } from "../github/handlers";
+import { createCancellation, type Track } from "./cancellation";
 import { storeCheckouts } from "./checkouts";
 import {
   adoptCheckout,
@@ -17,6 +24,7 @@ import {
   removePullRequestWorktree,
   type PullRequestDeps,
 } from "./flow";
+import { createHistoryWriter, type HistoryDeps } from "./history";
 import { createKeyedQueue, type Queue } from "./queue";
 import { listPullRequestWorktrees, repositoryOf, worktreeLocation } from "./worktrees";
 
@@ -37,18 +45,22 @@ import { listPullRequestWorktrees, repositoryOf, worktreeLocation } from "./work
 // would otherwise remove a concurrent one's directory). The reads (locating, listing, the head)
 // never are.
 //
-// **Cancel** stops the fetch or clone in flight (there is only ever the one the dialog started):
-// the runner sends git's process group SIGTERM, which git cleans up after, and SIGKILL only if
-// it has not gone after a grace (`git/runner.ts`'s `KILL_GRACE_MS`); the operation answers
-// `cancelled`. A checkout (`worktree add`, the move's `switch`) is never cancelled — it is let
+// **Cancel** stops the one fetch or clone it names. Each runs under an operation id the renderer
+// chose when it started it, and a cancel carries one (`cancellation.ts`), so the dialog's Cancel
+// stops the dialog's operation and never the overview's Fetch new commits, which runs under an id
+// of its own that nothing names. The runner sends git's process group SIGTERM, which git cleans
+// up after, and SIGKILL only if it has not gone after a grace (`process-group.ts`'s
+// `KILL_GRACE_MS`); the operation answers `cancelled`. A checkout (`worktree add`, the move's `switch`) is never cancelled — it is let
 // finish, because a worktree stopped halfway is a truncated tree an agent could be sent to
 // review. Closing the dialog is *not* a cancel: a fetch the reader asked for runs on, and the
 // dialog shows it still running when reopened (`stores/pull-request.ts`), with Cancel there.
 
 /** The dependencies the flow runs on, built from the app's own stores. `worktreesRoot` is the
- * directory `worktrees.ts` lays worktrees out in; created on first use and resolved, because git
- * reports every worktree path with symlinks resolved and the flow compares against those. */
-export function pullRequestDeps(reviewDeps: ReviewOpenDeps, worktreesDir: string): PullRequestDeps {
+ * directory `worktrees.ts` lays worktrees out in (`reviewDeps.worktreesDir`); created on first use
+ * and resolved, because git reports every worktree path with symlinks resolved and the flow
+ * compares against those. */
+export function pullRequestDeps(reviewDeps: ReviewOpenDeps, ssh: SshRun): PullRequestDeps {
+  const worktreesDir = reviewDeps.worktreesDir;
   let root: Promise<string> | null = null;
   return {
     runner: reviewDeps.runner,
@@ -56,7 +68,7 @@ export function pullRequestDeps(reviewDeps: ReviewOpenDeps, worktreesDir: string
     // repositories of reviews `rvw emit` has written. The recents read is the one the picker
     // already does on every opening, so a locate costs no more than opening that list.
     knownRepoPaths: async () => {
-      const recent = await listRecentReviews(reviewDeps.progress);
+      const recent = await listRecentReviews(reviewDeps);
       return [
         ...reviewDeps.store.list().sessions.map((session) => session.source.repo.path),
         ...reviewDeps.relocations.locals(),
@@ -68,6 +80,9 @@ export function pullRequestDeps(reviewDeps: ReviewOpenDeps, worktreesDir: string
     openRepoPaths: () =>
       reviewDeps.store.list().sessions.map((session) => session.source.repo.path),
     checkouts: storeCheckouts(),
+    // ssh is run with main's own environment, as git runs it for a fetch from the same remote
+    // (`ssh.ts`, made in `index.ts` so quit can stop it).
+    sshHosts: createSshHostResolver(ssh),
     worktreesRoot: () => {
       root ??= mkdir(worktreesDir, { recursive: true }).then(() => realpath(worktreesDir));
       // A failed creation is not cached: the next call tries again rather than failing forever.
@@ -77,6 +92,40 @@ export function pullRequestDeps(reviewDeps: ReviewOpenDeps, worktreesDir: string
       return root;
     },
   };
+}
+
+/** The history writer's sources, built from the app's own stores: the reviews directory as the
+ * start screen lists it, the progress records, the open reviews, and GitHub's conversation as the
+ * GitHub boundary asks it. `historyDir` is `<userData>/history`, made on first use and resolved,
+ * like the worktrees directory. */
+export function historyDeps(
+  reviewDeps: ReviewOpenDeps,
+  historyDir: string,
+  github: GitHubReads,
+): HistoryDeps {
+  let root: Promise<string> | null = null;
+  return {
+    historyRoot: () => {
+      root ??= mkdir(historyDir, { recursive: true }).then(() => realpath(historyDir));
+      // A failed creation is not cached: the next call tries again rather than failing forever.
+      root.catch(() => {
+        root = null;
+      });
+      return root;
+    },
+    listReviews: () => listRecentReviews(reviewDeps),
+    progress: reviewDeps.progress,
+    openReviews: () => reviewDeps.store.list().sessions,
+    conversation: github.conversation,
+    now: () => new Date(),
+  };
+}
+
+/** `pr:history`: the pull request's history written, and its path answered. Queued per pull
+ * request inside the writer (`history.ts`), so it takes no key of the flow's. */
+export function registerPullRequestHistoryHandler(deps: HistoryDeps): void {
+  const write = createHistoryWriter(deps);
+  registerIpcHandler(IpcChannel.pullRequestHistory, ({ pullRequest }) => write(pullRequest));
 }
 
 /** An unexpected throw — the worktrees directory could not be made, a disk error under
@@ -91,30 +140,6 @@ async function settled<T>(
     console.error("Review Pull Request failed unexpectedly:", error);
     return { ok: false, failure: { code: "git", failure: { code: "unexpected" } } };
   }
-}
-
-/** The abort controllers of the operations Cancel can stop, while they run. */
-function createCancellation(): {
-  track: <T>(task: (signal: AbortSignal) => Promise<T>) => Promise<T>;
-  cancelAll: () => void;
-} {
-  const running = new Set<AbortController>();
-  return {
-    track: async (task) => {
-      const controller = new AbortController();
-      running.add(controller);
-      try {
-        return await task(controller.signal);
-      } finally {
-        running.delete(controller);
-      }
-    },
-    cancelAll: () => {
-      for (const controller of running) {
-        controller.abort();
-      }
-    },
-  };
 }
 
 /** A directory picker parented to the focused window — a window-modal sheet on macOS, so a
@@ -149,8 +174,8 @@ async function locateViaPicker(
  * the picker has answered. */
 async function cloneViaPicker(
   deps: PullRequestDeps,
-  pr: PullRequest,
-  track: ReturnType<typeof createCancellation>["track"],
+  { pullRequest: pr, operation }: PullRequestCloneRequest,
+  track: Track,
   exclusive: Queue,
 ): Promise<PullRequestLocateResponse> {
   const picked = await pickDirectory({
@@ -161,14 +186,14 @@ async function cloneViaPicker(
   });
   return picked === null
     ? CANCELED
-    : track((signal) =>
+    : track(operation, (signal) =>
         exclusive([cloneQueueKey(picked, pr)], () => cloneCheckout(deps, pr, picked, signal)),
       );
 }
 
 export function registerPullRequestIpcHandlers(deps: PullRequestDeps): void {
   const exclusive = createKeyedQueue();
-  const { track, cancelAll } = createCancellation();
+  const { track, cancel } = createCancellation();
 
   registerIpcHandler(IpcChannel.pullRequestLocate, ({ pullRequest }) =>
     settled(() => locateCheckout(deps, pullRequest)),
@@ -176,8 +201,8 @@ export function registerPullRequestIpcHandlers(deps: PullRequestDeps): void {
   registerIpcHandler(IpcChannel.pullRequestLocateCheckout, ({ pullRequest }) =>
     settled(() => locateViaPicker(deps, pullRequest)),
   );
-  registerIpcHandler(IpcChannel.pullRequestClone, ({ pullRequest }) =>
-    settled(() => cloneViaPicker(deps, pullRequest, track, exclusive)),
+  registerIpcHandler(IpcChannel.pullRequestClone, (request) =>
+    settled(() => cloneViaPicker(deps, request, track, exclusive)),
   );
   registerIpcHandler(IpcChannel.pullRequestPrepare, (request) =>
     settled(async () => {
@@ -186,13 +211,13 @@ export function registerPullRequestIpcHandlers(deps: PullRequestDeps): void {
       // so two prepares reaching one repository through different paths still share a key.
       const repo = await repositoryOf(deps.runner, request.checkout.repoPath);
       const repoKey = `repo:${repo.ok ? repo.value.path : request.checkout.repoPath}`;
-      return track((signal) =>
+      return track(request.operation, (signal) =>
         exclusive([repoKey, `worktree:${path}`], () => preparePullRequest(deps, request, signal)),
       );
     }),
   );
-  registerIpcHandler(IpcChannel.pullRequestCancel, () => {
-    cancelAll();
+  registerIpcHandler(IpcChannel.pullRequestCancel, ({ operation }) => {
+    cancel(operation);
   });
   registerIpcHandler(IpcChannel.pullRequestWorktrees, async () => {
     try {

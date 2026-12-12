@@ -18,6 +18,7 @@ import type { CheckReport } from "./commands/check";
 import {
   installBundle,
   rvw,
+  rvwWithPausedStdin,
   SPAWN_SUITE_TIMEOUT_MS,
   walkthroughRepo,
   type ForeignRepo,
@@ -430,6 +431,60 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
     // The load-bearing half of the contract: a refused artifact is not a bad file on disk, it is
     // no file at all. There is nothing for the agent to hand over by mistake.
     expect(existsSync(join(repo.path, out))).toBe(false);
+  });
+
+  it("refuses a draft nested deeper than any review at emit — exit 1, the sentence, nothing written", () => {
+    // 100000 arrays under a comment's unknown key, as text: `JSON.stringify` cannot write it, and
+    // the draft's key walk and the artifact's assembly could not read it. It threw `RangeError`
+    // out of the bundle (exit 2) until the draft's read held it to the shared bound.
+    const out = "deep.reviewer.json";
+    const levels = 100_000;
+    const draft = JSON.stringify({
+      comments: [{ ...MIS_ANCHOR, body: "b", deep: "DEEP" }],
+    }).replace('"DEEP"', `${"[".repeat(levels)}${"]".repeat(levels)}`);
+    const result = rvw(cli, repo, ["emit", ...range(), "--no-open", "--out", out], draft);
+    expect(result).toEqual({
+      status: 1,
+      stdout: "",
+      stderr:
+        "draft stdin refused: 1 problem(s) — nothing written\n  - schema: (root) — The file nests more than 100 levels deep, and no review does.\n",
+    });
+    expect(existsSync(join(repo.path, out))).toBe(false);
+  });
+
+  it("reads a 2 MB draft to its end from a writer that pauses mid-draft — exit 0, every comment", async () => {
+    // The pause is where the child has read all there is and the writer is still there. fd 0 is
+    // non-blocking in every run of the bundle (node builds `process.stdin` while the bundle loads;
+    // `readWholeStdin` in context.ts says why), so that read throws `EAGAIN`. This test is what
+    // holds the loop that waits it out: replace the loop with one `readFileSync(0)`, or let
+    // `EAGAIN` fail the read, and the run ends "cannot read draft from stdin: EAGAIN" (exit 2)
+    // every time with this pause, as `rvw emit` did at random for any large draft from `cat`.
+    const out = "paused.reviewer.json";
+    const draftBytes = 2_000_000;
+    const pauseMs = 500;
+    const bulk: ReviewComment = {
+      file: "src/util.ts",
+      side: "additions",
+      startLine: 2,
+      endLine: 2,
+      body: "x".repeat(200),
+    };
+    const count = Math.ceil(draftBytes / JSON.stringify(bulk).length);
+    const draft = JSON.stringify({
+      comments: Array.from({ length: count }, () => bulk),
+      layers: COMPLETE_DRAFT.layers,
+    });
+    expect(draft.length).toBeGreaterThan(draftBytes);
+    const result = await rvwWithPausedStdin(
+      cli,
+      repo,
+      ["emit", ...range(), "--no-open", "--out", out],
+      draft,
+      pauseMs,
+    );
+    expect(result.status, output(result)).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(readArtifact(out).comments).toHaveLength(count);
   });
 
   it("refuses a draft that presents nothing, and says so as a code under --json", () => {

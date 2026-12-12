@@ -6,6 +6,8 @@ import {
   diffLineFragment,
   githubDiffPath,
   githubFilesPageUrl,
+  githubFileUrl,
+  githubReferenceUrl,
   githubFilesUrl,
   githubCheckNote,
   githubHeadOf,
@@ -40,6 +42,35 @@ describe("githubFilesUrl", () => {
     expect(diffLineFragment("additions", 40, 45)).toBe("R40-R45");
     expect(diffLineFragment("deletions", 7, 7)).toBe("L7");
     expect(diffLineFragment("deletions", 7, 9)).toBe("L7-L9");
+  });
+});
+
+describe("githubFileUrl", () => {
+  it("opens the Files view at the file, with no line", () => {
+    expect(githubFileUrl(PR, DIGEST)).toBe(
+      `https://github.com/acme/widgets/pull/42/files#diff-${DIGEST}`,
+    );
+  });
+});
+
+describe("githubReferenceUrl", () => {
+  it("sends a bare number to the pull request's own repository, through /issues", () => {
+    expect(githubReferenceUrl(PR, { kind: "issue", repo: null, number: 470 })).toBe(
+      "https://github.com/acme/widgets/issues/470",
+    );
+  });
+
+  it("sends another repository's number there", () => {
+    expect(
+      githubReferenceUrl(PR, { kind: "issue", repo: { owner: "acme", repo: "api" }, number: 3 }),
+    ).toBe("https://github.com/acme/api/issues/3");
+  });
+
+  it("looks a commit up in the pull request's repository, and a login up as a profile", () => {
+    expect(githubReferenceUrl(PR, { kind: "commit", sha: "a1b2c3d" })).toBe(
+      "https://github.com/acme/widgets/commit/a1b2c3d",
+    );
+    expect(githubReferenceUrl(PR, { kind: "user", login: "sam" })).toBe("https://github.com/sam");
   });
 });
 
@@ -193,39 +224,59 @@ describe("prHeadDrift", () => {
   });
 });
 
+/** Who the diff check was asked as, where the words do not depend on it. */
+const TOKEN = { kind: "token" } as const;
+
 describe("openOnGitHubHint", () => {
   it("names the action, and warns only when the pull request is known to have moved", () => {
-    expect(openOnGitHubHint({ kind: "same" })).toBe("Copy & open on GitHub");
-    expect(openOnGitHubHint({ kind: "moved", known: "prRef" })).toBe(
-      "Copy & open on GitHub — the pull request's head, as last fetched, has moved past the reviewed commit, so the pull request's lines may have shifted",
+    expect(openOnGitHubHint({ kind: "same" }, null, TOKEN)).toBe("Copy & open on GitHub");
+    expect(openOnGitHubHint({ kind: "moved", known: "prRef" }, null, TOKEN)).toBe(
+      "Copy & open on GitHub. The pull request's head, as last fetched, has moved past the reviewed commit, so the pull request's lines may have shifted",
     );
   });
 
   it("says GitHub's own head moved, when GitHub said so", () => {
-    expect(openOnGitHubHint({ kind: "moved", known: "github" })).toBe(
-      "Copy & open on GitHub — the pull request on GitHub has moved past the reviewed commit, so the pull request's lines may have shifted",
+    expect(openOnGitHubHint({ kind: "moved", known: "github" }, null, TOKEN)).toBe(
+      "Copy & open on GitHub. The pull request on GitHub has moved past the reviewed commit, so the pull request's lines may have shifted",
     );
   });
 
   it("adds, quietly, that GitHub could not be asked — and why", () => {
     expect(
-      openOnGitHubHint({ kind: "same" }, { kind: "unchecked", failure: { code: "notFound" } }),
+      openOnGitHubHint(
+        { kind: "same" },
+        { kind: "unchecked", failure: { code: "notFound" } },
+        TOKEN,
+      ),
     ).toBe(
-      "Copy & open on GitHub. Not checked against GitHub's diff: GitHub did not show it to Reviewer — it may be private, renamed or deleted",
+      "Copy & open on GitHub. Not checked against GitHub's diff: GitHub did not show it to Reviewer; it may be private, renamed or deleted",
     );
     expect(
       openOnGitHubHint(
         { kind: "moved", known: "branch" },
         { kind: "unchecked", failure: { code: "network" } },
+        TOKEN,
       ),
     ).toMatch(
       /may have shifted\. Not checked against GitHub's diff: GitHub could not be reached$/u,
     );
   });
 
+  it("says gh's sign-in was refused, not a token, when the check was asked through gh", () => {
+    expect(
+      openOnGitHubHint(
+        { kind: "same" },
+        { kind: "unchecked", failure: { code: "unauthorized" } },
+        { kind: "gh", login: "sam" },
+      ),
+    ).toBe(
+      "Copy & open on GitHub. Not checked against GitHub's diff: GitHub did not accept gh's sign-in; gh auth login in Terminal signs it in again",
+    );
+  });
+
   it("says when the warning comes from the local branch rather than the pull request itself", () => {
-    expect(openOnGitHubHint({ kind: "moved", known: "branch" })).toBe(
-      "Copy & open on GitHub — the local branch has moved past the reviewed commit (the pull request's own head is not known here), so the pull request's lines may have shifted",
+    expect(openOnGitHubHint({ kind: "moved", known: "branch" }, null, TOKEN)).toBe(
+      "Copy & open on GitHub. The local branch has moved past the reviewed commit (the pull request's own head is not known here), so the pull request's lines may have shifted",
     );
   });
 });
@@ -283,7 +334,7 @@ describe("settleGitHubCheck", () => {
     // The marks stand; the head no longer outranks the fetched ref; the tooltip says why.
     expect(outsideGitHubDiff(stale, "c1")).toBe(true);
     expect(githubHeadOf(stale)).toBeNull();
-    expect(openOnGitHubHint({ kind: "same" }, githubCheckNote(stale))).toMatch(
+    expect(openOnGitHubHint({ kind: "same" }, githubCheckNote(stale), TOKEN)).toMatch(
       /Checked against GitHub's diff earlier; checking again failed: GitHub's limit/u,
     );
   });

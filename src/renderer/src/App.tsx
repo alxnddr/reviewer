@@ -12,6 +12,8 @@ import {
 import { ReviewDropZone } from "@/components/ReviewDropZone";
 import { OverviewScreen } from "@/components/OverviewScreen";
 import { HeadMovedDialog } from "@/components/GitHubPosting";
+import { PostSheet } from "@/components/PostSheet";
+import { openActiveOnGitHub } from "@/components/OpenOnGitHub";
 import { PullRequestDialog } from "@/components/PullRequestDialog";
 import { RecentReviews } from "@/components/RecentReviews";
 import { SettingsDialog } from "@/components/SettingsDialog";
@@ -21,11 +23,20 @@ import { SidebarNav } from "@/components/SidebarNav";
 import { StartScreen } from "@/components/StartScreen";
 import { editorRequestFor } from "@/lib/editor-target";
 import { nextRegion, visibleRegions } from "@/lib/focus-regions";
+import { shouldRefreshOnFocus, shouldRefreshQueueOnFocus } from "@/lib/focus-refresh";
+import { readerFor } from "@/lib/github-connection";
+import { startStopFor } from "@/lib/queue-watch-visit";
+import { rereadGitHubSignIn } from "@/lib/github-recheck";
 import { shortcutBlocked } from "@/lib/shortcut-guard";
+import { useAgentCommandStore } from "@/stores/agent-command";
 import { useEditorStore } from "@/stores/editor";
+import { useGitHubStore } from "@/stores/github";
+import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { usePullRequestStore } from "@/stores/pull-request";
+import { useQueueWatchStore } from "@/stores/queue-watch";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
+import { useReviewQueueStore } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
@@ -63,8 +74,9 @@ function useOverviewShortcut(): void {
 
 /** j/k step the focused file, n/p walk the comments, Escape ends the walk, r marks the focused
  * file read and ⇧R marks it and moves on to the next unread one, e opens the focused file (or
- * the focused comment's line) in the chosen editor — the review's whole letter vocabulary, all
- * of it acting on the session rather than on whatever is painted.
+ * the focused comment's line) in the chosen editor, g and ⇧G open the pull request and the
+ * focused file in it on GitHub — the review's whole letter vocabulary, all of it acting on the
+ * session rather than on whatever is painted.
  *
  * They live here, beside `o` and F6, rather than in DiffScreen, which is where they used to be
  * and where they were only half true: DiffScreen is unmounted the whole time the tour doc is up,
@@ -106,6 +118,14 @@ function useReviewShortcuts(): void {
           }
           break;
         }
+        // g opens the pull request on GitHub, ⇧G the focused file (or the focused comment's
+        // lines) in it — both nothing on a review that names no pull request. Read at the press
+        // like `e`, and for the same reason. `G` is the shifted key, as `R` is below.
+        case "g":
+        case "G":
+          event.preventDefault();
+          openActiveOnGitHub(event.key === "g" ? "pullRequest" : "focused");
+          break;
         case "j":
         case "k":
           event.preventDefault();
@@ -283,6 +303,152 @@ function useOpenRepoInEditorCommand(): void {
   );
 }
 
+/** File ▸ Open Pull Request on GitHub — the same action as `g`, so the two cannot open different
+ * things. Main enables the item only while the active session names a pull request. */
+function useOpenPullRequestOnGitHubCommand(): void {
+  useEffect(
+    () =>
+      window.reviewer?.onOpenPullRequestOnGitHubCommand(() => openActiveOnGitHub("pullRequest")),
+    [],
+  );
+}
+
+/** GitHub's facts about the active review's pull request, and what is happening on it, asked
+ * again when the window comes back to the front — signed in, past `FOCUS_REFRESH_MS`, and for
+ * that one pull request only (`lib/focus-refresh.ts` holds the rules). Everything is read at the
+ * focus rather than subscribed to, so a tab switch or a new answer does not re-bind the listener.
+ * A new head is what moves the overview's "moved" line, which asks its compare for the new pair
+ * itself. While gh is signed in, the focus also asks main for the status, which reads gh's
+ * sign-in again once it is that old (`main/github/gh/gh.ts`'s `REVERIFY_MS`): a `gh auth switch`
+ * in a terminal changes the login shown, and what the old login was shown — this pull request's
+ * facts among it — is asked again as the new one (`lib/github-recheck.ts`).
+ *
+ * On the start screen the same focus asks again for the reader's review queue, under the same
+ * clock (`shouldRefreshQueueOnFocus`), and re-reads the reviews on disk with it, so a review the
+ * agent wrote meanwhile joins its pull request's row. */
+function useFocusRefresh(): void {
+  useEffect(() => {
+    const onFocus = (): void => {
+      const review = useReviewStore.getState();
+      const origin = selectActiveSlice(review)?.reviewOrigin ?? null;
+      const pr = origin?.pr ?? null;
+      const github = useGitHubStore.getState();
+      if (github.status?.gh.kind === "ready") {
+        void rereadGitHubSignIn(pr);
+      }
+      const login = github.status?.gh.kind === "ready" ? github.status.gh.login : null;
+      const startShown = review.activeSessionId === null || review.activeStartTabId !== null;
+      const queue = useReviewQueueStore.getState();
+      if (login !== null && shouldRefreshQueueOnFocus(queue.entry, login, startShown, Date.now())) {
+        void queue.refresh(login);
+        void useRecentReviewsStore.getState().refresh();
+      }
+      if (origin === null || pr === null) {
+        return;
+      }
+      const store = usePullRequestFactsStore.getState();
+      const reader = readerFor(github.status, pr.owner);
+      if (shouldRefreshOnFocus(store.facts[factsKey(pr)] ?? null, reader, Date.now())) {
+        void store.refresh(pr, origin.reviewedHead);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+}
+
+/** Main's word that the GitHub status the window holds is out of date — a post refused because
+ * gh's sign-in is gone, gh gone, or a sign-in read again and found changed
+ * (`main/github/connection.ts`). Answered with the same re-read a focus makes, `load` rather than
+ * Check again: main has just read gh's sign-in itself, so finding gh again from the login shell
+ * would cost seconds and draw "Checking…" to learn nothing more. The re-read reaches the cards'
+ * Post, Settings ▸ GitHub's sentence and the inbox through the status they all read, and a new
+ * sign-in also asks again what the old one was shown (`lib/github-recheck.ts`). */
+function useGitHubConnectionChanged(): void {
+  useEffect(
+    () =>
+      window.reviewer?.onGitHubConnectionChanged(() => {
+        const pr = selectActiveSlice(useReviewStore.getState())?.reviewOrigin?.pr ?? null;
+        void rereadGitHubSignIn(pr);
+      }),
+    [],
+  );
+}
+
+/** The reader's command as main keeps it, asked once at launch so the queue, the dialog and the
+ * overview know before the first press whether Review runs it; and its runs, asked again whenever
+ * main says one changed state (`command:runs-changed`), the one answer about runs. */
+function useAgentCommand(): void {
+  useEffect(() => {
+    const store = useAgentCommandStore.getState();
+    void store.load();
+    void store.loadRuns();
+    return window.reviewer?.onAgentCommandRunsChanged(() => {
+      void useAgentCommandStore.getState().loadRuns();
+    });
+  }, []);
+}
+
+/** Main's background check of the review queue (`main/queue-watch/`), asked once at launch so the
+ * start page knows before the first check what to mark and whether to offer Notify me.
+ *
+ * On `queue-watch:changed` the window asks the status again and, once it has it, the queue, for
+ * the login gh is signed in as: the check that changed something has just put GitHub's answer in
+ * main's memo, so this ask is answered from there and makes no request of its own. The store's
+ * `load` would let an answer under a minute old stand, so it is handed the check's time and asks
+ * whenever the answer it holds is older than that; the reviews on disk are read again with it, as
+ * the start page's own Refresh does. A changed status alone (paused, how macOS answered) asks
+ * nothing more.
+ *
+ * On `queue-watch:show`, a click on the notification, the start page comes forward without
+ * closing or replacing what is open (`lib/queue-watch-visit.ts`'s `startStopFor`), and the first
+ * row marked New is scrolled into view once the page has drawn it. */
+function useQueueWatch(): void {
+  useEffect(() => {
+    void useQueueWatchStore.getState().load();
+    const bridge = window.reviewer;
+    if (!bridge) {
+      return;
+    }
+    const unsubscribes = [
+      bridge.onQueueWatchChanged(() => {
+        void useQueueWatchStore
+          .getState()
+          .load()
+          .then(() => {
+            const lastCheck = useQueueWatchStore.getState().status?.lastCheck ?? null;
+            const gh = useGitHubStore.getState().status?.gh;
+            if (lastCheck === null || gh?.kind !== "ready") {
+              return;
+            }
+            void useReviewQueueStore.getState().load(gh.login, Date.parse(lastCheck));
+            void useRecentReviewsStore.getState().refresh();
+          });
+      }),
+      bridge.onQueueWatchShow(() => {
+        const review = useReviewStore.getState();
+        const stop = startStopFor(review.tabs, review.activeSessionId, review.activeStartTabId);
+        switch (stop.kind) {
+          case "here":
+            break;
+          case "startTab":
+            review.activateStartTab(stop.id);
+            break;
+          case "newStartTab":
+            review.openStartTab();
+            break;
+        }
+        useQueueWatchStore.getState().askReveal();
+      }),
+    ];
+    return () => {
+      for (const unsubscribe of unsubscribes) {
+        unsubscribe();
+      }
+    };
+  }, []);
+}
+
 export function App(): ReactElement {
   const activeSessionId = useReviewStore((state) => state.activeSessionId);
   // The start screen is the shell's content either because there is no review to show, or
@@ -310,6 +476,16 @@ export function App(): ReactElement {
   const activateTabByOrdinal = useReviewStore((state) => state.activateTabByOrdinal);
   const openStartTab = useReviewStore((state) => state.openStartTab);
   const showStart = activeSessionId === null || activeStartTabId !== null;
+  // The rows marked New are one visit's (`stores/queue-watch.ts`): a review coming to the front
+  // ends it. Read off the switch itself rather than the start page's unmount, which also runs when
+  // one start tab gives way to another and, under StrictMode in development, right after the first
+  // mount, where it took the marks `seen` had just set.
+  const endVisit = useQueueWatchStore((state) => state.endVisit);
+  useEffect(() => {
+    if (!showStart) {
+      endVisit();
+    }
+  }, [showStart, endVisit]);
 
   useEffect(() => {
     void hydrate();
@@ -323,7 +499,12 @@ export function App(): ReactElement {
   useSettingsCommand();
   useReviewPullRequestCommand();
   useSidebarCommand();
+  useFocusRefresh();
+  useGitHubConnectionChanged();
+  useAgentCommand();
+  useQueueWatch();
   useOpenRepoInEditorCommand();
+  useOpenPullRequestOnGitHubCommand();
 
   useEffect(() => {
     const bridge = window.reviewer;
@@ -375,21 +556,26 @@ export function App(): ReactElement {
           the start screen as much as over a diff. */}
       <SettingsDialog />
       {/* Same placement, same reason: the searchable list of past reviews has to be reachable
-          from inside a review, where there is no page listing them — the start screen lists
-          the recent ones itself and opens this for the rest. */}
+          from inside a review, where there is no page listing them. The start screen lists them
+          all itself and never opens this. */}
       <RecentReviews />
-      {/* App-level too: a pull request is reviewed from wherever the reader is, the start
-          screen included — which it reaches only through the menu (⇧⌘P), never a button. */}
+      {/* App-level too: a pull request is reviewed from wherever the reader is. The menu (⇧⌘P)
+          opens it empty; a queue row on the start screen opens it on its pull request when the
+          row's own Review cannot go straight through. */}
       <PullRequestDialog />
+      {/* Every comment for the author, to read, hold back and post (`PostSheet.tsx`). Up here
+          because the rail's foot and the overview both open it, and the rail can be put away. */}
+      <PostSheet />
       {/* The one question posting asks (the pull request moved past the reviewed commit). Up
-          here rather than beside the rail's Post all: Post on a card raises it too, with
-          the rail put away. */}
+          here rather than in the sheet: Post on a card raises it too, with the rail put away.
+          After the sheet, so a post from the sheet raises it over the sheet. */}
       <HeadMovedDialog />
-      {/* The standing "no rvw, no reviews" notice. Above the shell too, because it is true
-          of the app rather than of whatever session happens to be open. */}
-      <CliBanner />
       <ReviewDropZone>
         <AppShell
+          // The standing "no rvw, no reviews" notice. The shell's, not a session's, because it
+          // is true of the app rather than of whatever is open — drawn at the top of the content
+          // well so it never covers what the well shows (`CliBanner`).
+          notice={<CliBanner />}
           banner={
             <>
               <OpenFailureBanner />

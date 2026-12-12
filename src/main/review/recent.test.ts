@@ -1,11 +1,26 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GitHubPostRecord } from "../../shared/github-posting";
 import { NO_PROGRESS } from "../../shared/review-progress";
 import { reviewsDir } from "../../shared/node/reviews-dir";
 import { createProgressStore, type ProgressStore } from "./progress";
-import { listRecentReviews, RECENT_MAX, summarizeArtifact } from "./recent";
+import {
+  listRecentReviews,
+  RECENT_MAX,
+  summarizeArtifact,
+  type LocalFacts,
+  type RecentSources,
+} from "./recent";
 
 // The picker's data source, against real directories. The interesting cases here are all the
 // ones a reviews folder acquires by being a folder on someone's disk rather than a database:
@@ -36,6 +51,19 @@ function progressIn(home: string): ProgressStore {
   return createProgressStore(join(home, "progress"));
 }
 
+/** Where these tests put Review Pull Request…'s worktrees directory — inside the temp home, and
+ * not made unless a test makes it, which is the state of a machine that never used the dialog. */
+function worktreesIn(home: string): string {
+  return join(home, "worktrees");
+}
+
+function sourcesIn(home: string): RecentSources {
+  return { progress: progressIn(home), worktreesDir: worktreesIn(home) };
+}
+
+/** No worktrees directory and no drafts: what an artifact's row knows from the artifact alone. */
+const NO_LOCAL: LocalFacts = { worktreesRoot: null, pending: 0 };
+
 afterEach(() => {
   for (const dir of tempDirs) {
     rmSync(dir, { recursive: true, force: true });
@@ -56,6 +84,21 @@ function artifact(overrides: Record<string, unknown> = {}): string {
     ...overrides,
   });
 }
+
+/** A posting record holding one draft still pending on GitHub. */
+const PENDING_ONE: GitHubPostRecord = {
+  pullRequest: { host: "github.com", owner: "octocat", repo: "Hello-World", number: 1 },
+  reviewedHead: "a".repeat(40),
+  comments: {
+    "9d534093": {
+      reviewId: "PRR_1",
+      threadId: "PRRT_1",
+      commentId: "PRRC_1",
+      state: "pending",
+      postable: "0badc0de",
+    },
+  },
+};
 
 /** Write an artifact with a stated mtime, so ordering is asserted against a fact rather than
  * against how fast the test happened to run. */
@@ -83,6 +126,7 @@ describe("summarizeArtifact", () => {
           },
         ],
       }),
+      NO_LOCAL,
     );
     expect(summary).toEqual({
       repoPath: "/work/my-repo",
@@ -96,11 +140,37 @@ describe("summarizeArtifact", () => {
       portable: false,
       // The fixture overview states none, and a row says so rather than guessing at one.
       verdict: null,
+      pr: null,
+      pending: 0,
+      // Written before `reviewedHead` was: no commit to say it read.
+      reviewedHead: null,
     });
   });
 
+  it("says which commit the review read, from the artifact's reviewedHead", () => {
+    const sha = "7044a8a032e85b6ab611033b2ac8af7ce85805b2";
+    expect(summarizeArtifact(artifact({ reviewedHead: sha }), NO_LOCAL)?.reviewedHead).toBe(sha);
+  });
+
+  it("names the artifact's pull request, else the worktree's, and carries the pending drafts", () => {
+    const named = { host: "github.com", owner: "acme", repo: "widget", number: 482 } as const;
+    const local: LocalFacts = { worktreesRoot: "/data/worktrees", pending: 3 };
+    const inWorktree = artifact({ repo: "/data/worktrees/acme/widget-12" });
+
+    expect(summarizeArtifact(artifact({ pr: named }), local)).toMatchObject({
+      pr: named,
+      pending: 3,
+    });
+    expect(summarizeArtifact(inWorktree, local)?.pr).toEqual({ ...named, number: 12 });
+    expect(
+      summarizeArtifact(artifact({ repo: "/data/worktrees/acme/widget-12", pr: named }), local)?.pr,
+    ).toEqual(named);
+    expect(summarizeArtifact(inWorktree, NO_LOCAL)?.pr).toBeNull();
+    expect(summarizeArtifact(artifact(), local)?.pr).toBeNull();
+  });
+
   it("has no title for an artifact that carries no tour doc, rather than inventing one", () => {
-    expect(summarizeArtifact(artifact({ overview: undefined }))?.title).toBeNull();
+    expect(summarizeArtifact(artifact({ overview: undefined }), NO_LOCAL)?.title).toBeNull();
   });
 
   it("carries the author's verdict onto the row, and null when the doc states none", () => {
@@ -109,22 +179,40 @@ describe("summarizeArtifact", () => {
     const decided = artifact({
       overview: { title: "The change", body: "why", verdict: "blocked" },
     });
-    expect(summarizeArtifact(decided)?.verdict).toBe("blocked");
-    expect(summarizeArtifact(artifact())?.verdict).toBeNull();
-    expect(summarizeArtifact(artifact({ overview: undefined }))?.verdict).toBeNull();
+    expect(summarizeArtifact(decided, NO_LOCAL)?.verdict).toBe("blocked");
+    expect(summarizeArtifact(artifact(), NO_LOCAL)?.verdict).toBeNull();
+    expect(summarizeArtifact(artifact({ overview: undefined }), NO_LOCAL)?.verdict).toBeNull();
   });
 
   it("calls an artifact portable exactly when it carries a diff of its own", () => {
-    expect(summarizeArtifact(artifact({ patch: "diff --git a/a b/a\n" }))?.portable).toBe(true);
-    expect(summarizeArtifact(artifact())?.portable).toBe(false);
+    expect(summarizeArtifact(artifact({ patch: "diff --git a/a b/a\n" }), NO_LOCAL)?.portable).toBe(
+      true,
+    );
+    expect(summarizeArtifact(artifact(), NO_LOCAL)?.portable).toBe(false);
   });
 
   it("refuses anything that is not an artifact, rather than throwing on it", () => {
-    expect(summarizeArtifact("}{ not json")).toBeNull();
-    expect(summarizeArtifact("{}")).toBeNull();
+    expect(summarizeArtifact("}{ not json", NO_LOCAL)).toBeNull();
+    expect(summarizeArtifact("{}", NO_LOCAL)).toBeNull();
     // A relative repo path fails `RepoPath` — the same parse the open path runs, so a file
     // this rejects is one that would not have opened either.
-    expect(summarizeArtifact(artifact({ repo: "relative/path" }))).toBeNull();
+    expect(summarizeArtifact(artifact({ repo: "relative/path" }), NO_LOCAL)).toBeNull();
+  });
+
+  it("lists a file another build of rvw wrote, as the open path reads it", () => {
+    // The guided build's layer `focus`: the open path drops it and opens the review, so the
+    // row is a row like any other rather than "not a readable review".
+    const guided = artifact({
+      layers: [
+        {
+          label: "One",
+          ranges: [{ file: "a.ts", side: "additions", startLine: 1, endLine: 1 }],
+          focus: { file: "a.ts", side: "additions", startLine: 1, endLine: 1 },
+        },
+      ],
+    });
+
+    expect(summarizeArtifact(guided, NO_LOCAL)).toMatchObject({ title: "The change", layers: 1 });
   });
 });
 
@@ -134,7 +222,7 @@ describe("listRecentReviews", () => {
     write(dir, "old.reviewer.json", artifact({ overview: { title: "Older", body: "b" } }), 600);
     write(dir, "new.reviewer.json", artifact({ overview: { title: "Newer", body: "b" } }), 10);
 
-    const result = await listRecentReviews(progressIn(home), env, home);
+    const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.dir).toBe(dir);
     expect(result.unreadable).toBe(false);
     expect(result.truncated).toBe(0);
@@ -150,7 +238,7 @@ describe("listRecentReviews", () => {
     write(dir, "README.md", "# hello");
     mkdirSync(join(dir, "nested.reviewer.json"));
 
-    const result = await listRecentReviews(progressIn(home), env, home);
+    const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews.map((review) => review.path)).toEqual([join(dir, "real.reviewer.json")]);
   });
 
@@ -160,7 +248,7 @@ describe("listRecentReviews", () => {
     const { env, home, dir } = makeHome();
     write(dir, "broken.reviewer.json", "}{ truncated mid-write");
 
-    const result = await listRecentReviews(progressIn(home), env, home);
+    const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews).toHaveLength(1);
     expect(result.reviews[0]?.summary).toBeNull();
     expect(result.reviews[0]?.path).toBe(join(dir, "broken.reviewer.json"));
@@ -171,7 +259,7 @@ describe("listRecentReviews", () => {
     const target = write(dir, "target.reviewer.json", artifact(), 5);
     symlinkSync(target, join(dir, "link.reviewer.json"));
 
-    const result = await listRecentReviews(progressIn(home), env, home);
+    const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews).toHaveLength(2);
     expect(result.reviews.every((review) => review.summary !== null)).toBe(true);
   });
@@ -181,7 +269,7 @@ describe("listRecentReviews", () => {
     tempDirs.push(home);
     const env = { RVW_HOME: join(home, "rvw") } as NodeJS.ProcessEnv;
 
-    const result = await listRecentReviews(progressIn(home), env, home);
+    const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews).toEqual([]);
     // The distinction the empty state reads: nothing here yet, versus something is wrong.
     expect(result.unreadable).toBe(false);
@@ -195,7 +283,7 @@ describe("listRecentReviews", () => {
     rmSync(dir, { recursive: true, force: true });
     writeFileSync(dir, "not a directory");
 
-    const result = await listRecentReviews(progressIn(home), env, home);
+    const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews).toEqual([]);
     expect(result.unreadable).toBe(true);
   });
@@ -218,12 +306,79 @@ describe("listRecentReviews", () => {
       resolvedComments: {},
     });
 
-    const result = await listRecentReviews(progress, env, home);
+    const result = await listRecentReviews(
+      { progress, worktreesDir: worktreesIn(home) },
+      env,
+      home,
+    );
     const byTitle = new Map(result.reviews.map((review) => [review.summary?.title, review]));
     expect(byTitle.get("Started")?.progress).toEqual({ read: 2, total: 9 });
     // Null rather than a zeroed ratio: a row for a review nobody has opened draws no glyph,
     // and saying so once here keeps both surfaces that render a row from deciding separately.
     expect(byTitle.get("Fresh")?.progress).toBeNull();
+  });
+
+  it("finds a review's progress and drafts when the directory is reached through a link", async () => {
+    // `RVW_HOME` a link to a real directory. The guard opens an artifact by its real path, and
+    // the session's marks and the poster's record are written under that one (`ipc.ts`,
+    // `github/posting.ts`); the listing names the artifact through the link.
+    const { home } = makeHome();
+    const real = join(home, "real-rvw");
+    mkdirSync(join(real, "reviews"), { recursive: true });
+    const env = { RVW_HOME: join(home, "linked-rvw") } as NodeJS.ProcessEnv;
+    symlinkSync(real, join(home, "linked-rvw"));
+    const listed = write(reviewsDir(env, home), "started.reviewer.json", artifact(), 10);
+    const opened = realpathSync(listed);
+    expect(opened).not.toBe(listed);
+    const progress = progressIn(home);
+    await progress.write(opened, {
+      readFiles: { "src/a.ts": "modified::aaa..bbb" },
+      collapsedFiles: [],
+      foldsSeeded: false,
+      readTotal: 4,
+      resolvedComments: {},
+    });
+    await progress.writePosted(opened, PENDING_ONE);
+
+    const result = await listRecentReviews(
+      { progress, worktreesDir: worktreesIn(home) },
+      env,
+      home,
+    );
+    expect(result.reviews[0]?.progress).toEqual({ read: 1, total: 4 });
+    expect(result.reviews[0]?.summary?.pending).toBe(1);
+  });
+
+  it("keeps the progress of a review reached through a link when it sweeps", async () => {
+    const { home } = makeHome();
+    const real = join(home, "real-rvw");
+    mkdirSync(join(real, "reviews"), { recursive: true });
+    const env = { RVW_HOME: join(home, "linked-rvw") } as NodeJS.ProcessEnv;
+    symlinkSync(real, join(home, "linked-rvw"));
+    const listed = write(reviewsDir(env, home), "kept.reviewer.json", artifact(), 10);
+    const opened = realpathSync(listed);
+    const store = progressIn(home);
+    await store.write(opened, {
+      readFiles: { "a.ts": "s" },
+      collapsedFiles: [],
+      foldsSeeded: false,
+      readTotal: 2,
+      resolvedComments: {},
+    });
+    // The sweep is fire-and-forget; held here so the test reads after it, not during.
+    let swept: Promise<void> = Promise.resolve();
+    const progress: ProgressStore = {
+      ...store,
+      prune: (live) => {
+        swept = store.prune(live);
+        return swept;
+      },
+    };
+
+    await listRecentReviews({ progress, worktreesDir: worktreesIn(home) }, env, home);
+    await swept;
+
+    expect((await store.read(opened)).readTotal).toBe(2);
   });
 
   it("sweeps progress for a review that is no longer in the directory", async () => {
@@ -246,7 +401,7 @@ describe("listRecentReviews", () => {
       resolvedComments: {},
     });
 
-    await listRecentReviews(progress, env, home);
+    await listRecentReviews({ progress, worktreesDir: worktreesIn(home) }, env, home);
 
     // The listing is the one pass that knows the whole artifact directory, so it is the one
     // place an orphan can be recognized. Fire-and-forget, hence the poll rather than an await.
@@ -271,7 +426,11 @@ describe("listRecentReviews", () => {
       resolvedComments: {},
     });
 
-    const result = await listRecentReviews(progress, env, home);
+    const result = await listRecentReviews(
+      { progress, worktreesDir: worktreesIn(home) },
+      env,
+      home,
+    );
     expect(result.truncated).toBe(1);
 
     // The sweep runs over every artifact found, not the capped page: sweeping a review's
@@ -289,7 +448,7 @@ describe("listRecentReviews", () => {
       write(dir, `r${index}.reviewer.json`, artifact(), index * 60);
     }
 
-    const result = await listRecentReviews(progressIn(home), env, home);
+    const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews).toHaveLength(RECENT_MAX);
     expect(result.truncated).toBe(3);
     // Sorted over the whole directory and *then* capped: the newest is still first, which

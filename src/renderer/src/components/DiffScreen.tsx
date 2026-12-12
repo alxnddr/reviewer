@@ -149,6 +149,7 @@ export function DiffScreen(): ReactElement | null {
   // Whether this review carries a tour doc: the chapter band then shows the breadcrumb
   // back to it, and stepping back off the first chapter lands there.
   const hasOverview = useReviewStore((state) => selectActiveSlice(state)?.overview != null);
+  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
   // Whether the reader is on a trip from that doc — the diff then carries the way back
   // (`DocReturnPill`). Read here, not in the pill: rows and pills take props.
   const docTrip = useReviewStore((state) => selectActiveSlice(state)?.docTrip ?? false);
@@ -419,6 +420,7 @@ export function DiffScreen(): ReactElement | null {
             chapters={chapters}
             findings={findings}
             onSelectReference={onSelectReference}
+            github={pr}
             collapsed={layerIntroCollapsed}
             onToggleCollapsed={() => setLayerIntroCollapsed((value) => !value)}
             fill={fill}

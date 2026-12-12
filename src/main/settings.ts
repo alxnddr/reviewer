@@ -1,17 +1,35 @@
 import * as z from "zod";
+import { AGENT_COMMAND_MAX } from "../shared/agent-command";
+import { ChosenGhPath } from "../shared/github-posting";
 import { SETTING_KEYS, Settings } from "../shared/settings";
 import { appStore, type AppStore } from "./store";
 
 // What main keeps in `settings.json`: the reader's settings — the contract in
-// `shared/settings.ts`, which the renderer and the IPC rows share — plus the one flag that is
-// this install's rather than the reader's. Every value here is absent until set; the unset
-// state is modelled rather than papered over with a placeholder, and every key salvages on its
-// own, so one hand-edited value cannot cost the file.
+// `shared/settings.ts`, which the renderer and the IPC rows share — plus what only main may
+// write. Every value here is absent until set; the unset state is modelled rather than papered
+// over with a placeholder, and every key salvages on its own, so one hand-edited value cannot
+// cost the file.
 export const SettingsFile = Settings.extend({
   // Whether the first-run guide has been through once. Absent means "never launched this app
   // before", which is exactly the condition the guide opens on — so the unset state carries the
   // meaning and there is no separate "first launch" record to keep in sync with it.
   onboarded: z.boolean().optional().catch(undefined),
+  // The gh the reader picked in main's open dialog (`github/gh/chosen-gh.ts`), absent for "find
+  // it". The reader's choice, but not a `Settings` key: those are the window's to write, and main
+  // runs this file. Checked again before every use, and dropped when it no longer passes.
+  ghPath: ChosenGhPath.optional().catch(undefined),
+  // The command Review runs (`agent-command/`), absent for none: the reader's line, kept only
+  // after they confirmed the exact text in main's own dialog. Not a `Settings` key for `ghPath`'s
+  // reason: those are the window's to write, and main runs this. One line with no NUL here; the
+  // rest of what a saved line must be is `agent-command/handlers.ts`'s, which keeps one that fails
+  // and never runs it.
+  agentCommand: z
+    .string()
+    .min(1)
+    .max(AGENT_COMMAND_MAX)
+    .refine((text) => !text.includes("\n") && !text.includes("\r") && !text.includes("\0"))
+    .optional()
+    .catch(undefined),
 });
 export type SettingsFile = z.infer<typeof SettingsFile>;
 
@@ -81,14 +99,55 @@ export function readUserSettings(): Settings {
 
 /** Replaces the reader's settings whole and keeps the file's own flags. Whole rather than
  * merged: a key absent from `next` is a setting reset to its default, and a merge would keep
- * the old choice alive on disk. */
+ * the old choice alive on disk. Only `SETTING_KEYS` are taken from `next`, whatever else it
+ * holds: the file's own keys include the gh main runs (`ghPath`) and the command it runs
+ * (`agentCommand`), and `settings:set`'s parse stripping them is one guard too few for that. */
 export function writeUserSettings(next: Settings): void {
   const file = readSettings();
-  const kept: SettingsFile = {};
+  const written: SettingsFile = {};
   for (const [key, value] of Object.entries(file)) {
     if (!SETTING_KEYS.includes(key as keyof Settings)) {
-      (kept as Record<string, unknown>)[key] = value;
+      (written as Record<string, unknown>)[key] = value;
     }
   }
-  writeSettings({ ...kept, ...next });
+  for (const key of SETTING_KEYS) {
+    if (next[key] !== undefined) {
+      // Same key on both sides of a schema and its extension; the cast only spans the loop.
+      (written as Record<string, unknown>)[key] = next[key];
+    }
+  }
+  writeSettings(written);
+}
+
+/** The gh the reader picked, as stored, or null for none. */
+export function readChosenGhPath(): string | null {
+  return readSettings().ghPath ?? null;
+}
+
+/** Keeps (or, with null, forgets) the gh the reader picked. Main's own: no IPC row writes it. */
+export function writeChosenGhPath(path: string | null): void {
+  const next: SettingsFile = { ...readSettings() };
+  if (path === null) {
+    delete next.ghPath;
+  } else {
+    next.ghPath = path;
+  }
+  writeSettings(next);
+}
+
+/** The reader's command as stored, or null for none. */
+export function readAgentCommand(): string | null {
+  return readSettings().agentCommand ?? null;
+}
+
+/** Keeps (or, with null, forgets) the reader's command. Main's own: only `command:propose`, after
+ * the reader's confirmation, and `command:remove` call it. */
+export function writeAgentCommand(command: string | null): void {
+  const next: SettingsFile = { ...readSettings() };
+  if (command === null) {
+    delete next.agentCommand;
+  } else {
+    next.agentCommand = command;
+  }
+  writeSettings(next);
 }

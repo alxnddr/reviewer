@@ -6,7 +6,8 @@ import {
   GitHubSetTokenResponse,
   GitHubStatus,
 } from "../../shared/github-posting";
-import { createGitHubClient } from "./client";
+import { apiPath, createGitHubClient, type GitHubAuth } from "./client";
+import { createGitHubConnection } from "./connection";
 import {
   acceptToken,
   clearClipboardIfToken,
@@ -184,6 +185,125 @@ describe("validateToken", () => {
   });
 });
 
+/** The token a credential is sent with: what the client writes into the request's header, read
+ * off a fake transport — the one place a token leaves a handle. */
+async function tokenSentAs(auth: GitHubAuth | null): Promise<string | null> {
+  if (auth === null) {
+    return null;
+  }
+  const fake = fakeTransport(() => jsonResponse("{}"));
+  await createGitHubClient({ transport: fake.transport, userAgent: "t" }).send({
+    path: apiPath("user"),
+    media: "json",
+    auth,
+    resource: "core",
+    maxBytes: 64,
+  });
+  const headers = fake.calls[0]?.init.headers as Record<string, string> | undefined;
+  return headers?.["Authorization"]?.replace(/^Bearer /u, "") ?? null;
+}
+
+/** Every string a reflection can get out of `value` without a name to ask for: own keys of every
+ * kind (symbols and non-enumerable ones), every property's value and a getter's, the prototype
+ * chain up to the shared built-ins, and what each function it finds returns when called with
+ * nothing — how the fourth review found the token behind an earlier `bearer` function. */
+function reachableStrings(value: unknown, seen = new Set<unknown>()): string[] {
+  if (typeof value === "string") {
+    return [value];
+  }
+  if ((typeof value !== "object" && typeof value !== "function") || value === null) {
+    return [String(value)];
+  }
+  if (seen.has(value) || value === Object.prototype || value === Function.prototype) {
+    return [];
+  }
+  seen.add(value);
+  const found: string[] = [];
+  if (typeof value === "function" && value.length === 0) {
+    try {
+      found.push(...reachableStrings(Reflect.apply(value, undefined, []), seen));
+    } catch {
+      // A function that needs its arguments yields nothing to an empty call.
+    }
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    found.push(String(key));
+    const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
+    const held = descriptor?.get === undefined ? descriptor?.value : descriptor.get.call(value);
+    found.push(...reachableStrings(held, seen));
+  }
+  found.push(...reachableStrings(Reflect.getPrototypeOf(value), seen));
+  return found;
+}
+
+/** What a structured clone of `value` holds, as JSON — or nothing for an object with a method,
+ * which cannot be cloned at all (`DataCloneError`) and so carries nothing across a clone. */
+function clonedText(value: unknown): string {
+  try {
+    return JSON.stringify(structuredClone(value)) ?? "";
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "DataCloneError") {
+      return "";
+    }
+    throw error;
+  }
+}
+
+describe("no value the vault or the connection hands out holds a token", () => {
+  it("by reflection, serialization, cloning or inspection", async () => {
+    const vault = createCredentialVault();
+    vault.add({ kind: "fineGrained", login: "me", owner: "acme", expiresAt: null, token: FINE });
+    vault.add({ kind: "classic", login: "me", owner: null, expiresAt: null, token: CLASSIC });
+    const connection = createGitHubConnection({
+      vault,
+      gh: {
+        state: () => Promise.resolve({ kind: "off" }),
+        recheck: () => Promise.resolve({ kind: "off" }),
+        forget: () => {},
+        onStale: () => () => {},
+      },
+      useGh: () => false,
+      chosenGh: () => null,
+      exposedBy: () => [],
+      changed: () => {},
+    });
+    const handedOut: unknown[] = [
+      vault.authFor("acme"),
+      vault.authFor("other"),
+      vault.ownerAuth("acme"),
+      vault.classicAuth(),
+      vault.status(),
+      await connection.authFor("acme"),
+      await connection.authFor("other"),
+      await connection.inboxAsk(undefined),
+      await connection.status(),
+      // The two objects themselves, every method on them: a zero-argument one is called by the
+      // walk (`status`, `classicAuth`, `recheck`), and none of those forgets a token.
+      vault,
+      connection,
+    ];
+    // The walk bites: the earlier auth, a `bearer` function on it, and a secret behind a getter.
+    expect(reachableStrings({ kind: "token", scope: "acme", bearer: () => FINE })).toContain(FINE);
+    expect(
+      reachableStrings(Object.defineProperty({}, "x", { get: () => ({ y: FINE }) })),
+    ).toContain(FINE);
+    // The two tokens are in there: the walk below is looking at credentials that send them.
+    expect(await tokenSentAs(vault.authFor("acme"))).toBe(FINE);
+    expect(await tokenSentAs(vault.classicAuth())).toBe(CLASSIC);
+    for (const value of handedOut) {
+      const views = [
+        ...reachableStrings(value),
+        JSON.stringify(value) ?? "",
+        clonedText(value),
+        inspect(value, { showHidden: true, depth: Infinity, getters: true }),
+      ];
+      for (const view of views) {
+        expect(view).not.toContain(SECRET);
+      }
+    }
+  });
+});
+
 describe("createCredentialVault", () => {
   const held = {
     fine: {
@@ -202,7 +322,7 @@ describe("createCredentialVault", () => {
     },
   };
 
-  it("picks the owner's token first, case aside, then the classic one", () => {
+  it("picks the owner's token first, case aside, then the classic one", async () => {
     const vault = createCredentialVault();
     expect(vault.authFor("acme")).toBeNull();
     vault.add(held.classic);
@@ -210,8 +330,7 @@ describe("createCredentialVault", () => {
     vault.add(held.fine);
     expect(vault.authFor("ACME")).toMatchObject({ kind: "token", scope: "acme" });
     expect(vault.authFor("other")).toMatchObject({ scope: "*" });
-    const auth = vault.authFor("acme");
-    expect(auth?.kind === "token" ? auth.bearer() : null).toBe(FINE);
+    expect(await tokenSentAs(vault.authFor("acme"))).toBe(FINE);
     vault.forget("ACME");
     expect(vault.authFor("acme")).toMatchObject({ scope: "*" });
     vault.forget(null);
@@ -231,7 +350,11 @@ describe("createCredentialVault", () => {
     const vault = createCredentialVault();
     vault.add(held.fine);
     vault.add(held.classic);
-    const status = GitHubStatus.parse({ tokens: vault.status(), exposedBy: [] });
+    const status = GitHubStatus.parse({
+      tokens: vault.status(),
+      gh: { kind: "missing" },
+      exposedBy: [],
+    });
     const auth = vault.authFor("acme");
     // What a log line or a crash record would print of it: `inspect` is what `console` and
     // `crash.ts` use for an object.
@@ -280,9 +403,11 @@ function watch(): void {
 describe("what crosses IPC", () => {
   it("strips a token smuggled into a status or a post answer on the way out", () => {
     const token = { kind: "fineGrained", login: "me", owner: "me", expiresAt: null, token: FINE };
-    expect(JSON.stringify(GitHubStatus.parse({ tokens: [token], exposedBy: [] }))).not.toContain(
-      SECRET,
-    );
+    expect(
+      JSON.stringify(
+        GitHubStatus.parse({ tokens: [token], gh: { kind: "missing" }, exposedBy: [] }),
+      ),
+    ).not.toContain(SECRET);
     expect(
       JSON.stringify(
         GitHubPostedResponse.parse({

@@ -1,10 +1,19 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitHubPostRecord } from "../../shared/github-posting";
 import { NO_PROGRESS, type ReadProgress } from "../../shared/review-progress";
-import { createProgressStore, progressFileName } from "./progress";
+import { createProgressStore, pendingDraftCount, progressFileName } from "./progress";
 
 // The artifact-scoped progress store, against real directories — which is where all of its
 // interesting behaviour lives. The store's whole promise is that a record it cannot
@@ -49,7 +58,10 @@ function makeArtifact(name: string): string {
   tempDirs.push(dir);
   const file = join(dir, name);
   writeFileSync(file, "{}", "utf8");
-  return file;
+  // By its real path, as the guard answers it and a session holds it: the temp directory is
+  // reached through a link on macOS (`/var` is `/private/var`), and the store names a record by
+  // the real path whatever it is handed, so a test reading the file by name must use that one.
+  return realpathSync(file);
 }
 
 /** Put arbitrary bytes where a given review's record belongs — the only way to stage the
@@ -121,6 +133,51 @@ describe("createProgressStore", () => {
     const store = createProgressStore(dir);
     await store.write(REVIEW, progress());
     expect(existsSync(join(dir, progressFileName(REVIEW)))).toBe(true);
+  });
+
+  it("finds one record for a review whichever path through a link it is asked by", async () => {
+    // A session holds the guard's real path and the listing the path through `RVW_HOME`; both
+    // must reach the record either one wrote.
+    const real = makeArtifact("linked.reviewer.json");
+    const link = join(mkdtempSync(join(tmpdir(), "reviewer-link-")), "rvw");
+    tempDirs.push(dirname(link));
+    symlinkSync(dirname(real), link);
+    const linked = join(link, "linked.reviewer.json");
+    const store = createProgressStore(makeDir());
+
+    await store.write(linked, progress({ readTotal: 5 }));
+    expect((await store.read(real)).readTotal).toBe(5);
+    await store.writePosted(real, {
+      pullRequest: { host: "github.com", owner: "octocat", repo: "Hello-World", number: 1 },
+      reviewedHead: "a".repeat(40),
+      comments: {},
+    });
+    expect(await store.readPosted(linked)).toMatchObject({ ok: true, record: { comments: {} } });
+    expect((await store.summaries([linked])).get(linked)?.tally).toEqual({ read: 2, total: 5 });
+  });
+
+  it("lands writes in the order they were asked, however long each takes to name its record", async () => {
+    // Naming a record is a realpath. Here the first write's is held back until the second's has
+    // answered: a write that joined its record's queue when its realpath finished would let the
+    // older marks land over the newer ones.
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let asked = 0;
+    const store = createProgressStore(makeDir(), async (path) => {
+      asked += 1;
+      if (asked === 1) {
+        await held;
+      }
+      return path;
+    });
+    const older = store.write(REVIEW, progress({ readTotal: 1 }));
+    const newer = store.write(REVIEW, progress({ readTotal: 2 }));
+    await Promise.resolve();
+    release();
+    await Promise.all([older, newer]);
+    expect((await store.read(REVIEW)).readTotal).toBe(2);
   });
 
   it("answers no progress for a review nobody has read", async () => {
@@ -196,10 +253,10 @@ describe("createProgressStore", () => {
     const summaries = await store.summaries([REVIEW, OTHER]);
     // `read` is counted from the marks rather than stored beside them, so the ratio and the
     // marks can never disagree; only the denominator is remembered.
-    expect(summaries.get(REVIEW)).toEqual({ read: 2, total: 7 });
+    expect(summaries.get(REVIEW)).toEqual({ tally: { read: 2, total: 7 }, pendingDrafts: 0 });
     // A review with no record still gets an entry — an empty one, which the caller reads as
     // "not started" and renders as nothing.
-    expect(summaries.get(OTHER)).toEqual({ read: 0, total: 0 });
+    expect(summaries.get(OTHER)).toEqual({ tally: { read: 0, total: 0 }, pendingDrafts: 0 });
   });
 
   it("prunes records whose review is gone, and keeps the ones whose review is not", async () => {
@@ -214,7 +271,7 @@ describe("createProgressStore", () => {
 
     // REVIEW names a path that was never on this disk, so it survives on the fast path alone:
     // a record named live is not looked for.
-    await store.prune(new Set([progressFileName(REVIEW)]));
+    await store.prune([REVIEW]);
 
     expect(await store.read(REVIEW)).toEqual(progress());
     expect(await store.read(gone)).toEqual(NO_PROGRESS);
@@ -227,7 +284,7 @@ describe("createProgressStore", () => {
     const review = makeArtifact("comes-back.reviewer.json");
     await store.write(review, progress());
     rmSync(review);
-    await store.prune(new Set());
+    await store.prune([]);
     // Asserted, not assumed: without a sweep having happened the rest of this proves nothing —
     // which is how this case went on passing, on an invented path, after the probe stopped
     // believing one.
@@ -245,10 +302,10 @@ describe("createProgressStore", () => {
     const elsewhere = makeArtifact("opened-by-path.reviewer.json");
     await store.write(elsewhere, progress());
 
-    // What the recents listing hands over: the names it found in ~/.rvw/reviews, which a
+    // What the recents listing hands over: the paths it found in ~/.rvw/reviews, which a
     // review opened by path was never among. Sweeping on that set alone is what used to cost
     // every `rvw emit --out`, every File ▸ Open Review… and every argv open its read marks.
-    await store.prune(new Set([progressFileName(REVIEW)]));
+    await store.prune([REVIEW]);
 
     expect(await store.read(elsewhere)).toEqual(progress());
     expect(existsSync(join(dir, progressFileName(elsewhere)))).toBe(true);
@@ -261,7 +318,7 @@ describe("createProgressStore", () => {
     await store.write(deleted, progress());
     rmSync(deleted);
 
-    await store.prune(new Set());
+    await store.prune([]);
 
     expect(existsSync(join(dir, progressFileName(deleted)))).toBe(false);
   });
@@ -278,7 +335,7 @@ describe("createProgressStore", () => {
     // for when the disk comes back.
     rmSync(dirname(onVolume), { recursive: true });
 
-    await store.prune(new Set());
+    await store.prune([]);
 
     expect(await store.read(onVolume)).toEqual(progress());
   });
@@ -293,7 +350,7 @@ describe("createProgressStore", () => {
     const unlookable = join(makeArtifact("a-file.reviewer.json"), "child.reviewer.json");
     await store.write(unlookable, progress());
 
-    await store.prune(new Set());
+    await store.prune([]);
 
     expect(await store.read(unlookable)).toEqual(progress());
   });
@@ -303,7 +360,7 @@ describe("createProgressStore", () => {
     const store = createProgressStore(dir);
     const file = writeRaw(dir, REVIEW, "{ not json");
 
-    await store.prune(new Set());
+    await store.prune([]);
 
     // A record this build cannot read names no artifact it can go and check, so nothing about
     // it is provable and the sweep must leave it alone — "never delete on failure" is the same
@@ -313,7 +370,7 @@ describe("createProgressStore", () => {
 
   it("pruning a directory that is not there is a no-op, not a failure", async () => {
     const store = createProgressStore(makeDir());
-    await expect(store.prune(new Set())).resolves.toBeUndefined();
+    await expect(store.prune([])).resolves.toBeUndefined();
   });
 });
 
@@ -331,6 +388,27 @@ describe("the posted record (Layer C)", () => {
       },
     },
   };
+
+  it("counts the drafts still pending on GitHub for the recents row, not the submitted ones", async () => {
+    const store = createProgressStore(makeDir());
+    const entry = POSTED.comments["9d534093"];
+    if (entry === undefined) {
+      throw new Error("the fixture names one comment");
+    }
+    const mixed: GitHubPostRecord = {
+      ...POSTED,
+      comments: {
+        "00000001": entry,
+        "00000002": entry,
+        "00000003": { ...entry, state: "submitted" },
+      },
+    };
+    expect(pendingDraftCount(mixed)).toBe(2);
+    expect(pendingDraftCount(null)).toBe(0);
+
+    await store.writePosted(REVIEW, mixed);
+    expect((await store.summaries([REVIEW])).get(REVIEW)?.pendingDrafts).toBe(2);
+  });
 
   it("keeps the marks when the poster writes, and the posted record when the session mirrors", async () => {
     const dir = makeDir();
@@ -361,6 +439,47 @@ describe("the posted record (Layer C)", () => {
     await store.writePosted(REVIEW, POSTED);
     expect(await store.readPosted(REVIEW)).toEqual({ ok: true, record: POSTED });
     expect(await store.read(REVIEW)).toEqual(NO_PROGRESS);
+  });
+
+  it("reads an entry written before comment addresses were kept, and drops only a foreign address", async () => {
+    const dir = makeDir();
+    const url = "https://github.com/octocat/Hello-World/pull/1#discussion_r1";
+    const entry = {
+      reviewId: "PRR_1",
+      threadId: "PRRT_1",
+      commentId: "PRRC_1",
+      state: "pending",
+      postable: "0badc0de",
+    };
+    writeRaw(
+      dir,
+      REVIEW,
+      JSON.stringify({
+        version: 1,
+        path: REVIEW,
+        updated: "2026-10-03T00:00:00.000Z",
+        ...progress(),
+        github: {
+          ...POSTED,
+          comments: {
+            "00000001": entry,
+            "00000002": { ...entry, url },
+            "00000003": { ...entry, url: "https://example.com/phish" },
+          },
+        },
+      }),
+    );
+    expect(await createProgressStore(dir).readPosted(REVIEW)).toEqual({
+      ok: true,
+      record: {
+        ...POSTED,
+        comments: {
+          "00000001": entry,
+          "00000002": { ...entry, url },
+          "00000003": entry,
+        },
+      },
+    });
   });
 
   it("a damaged posted record costs the marks nothing, reads as unreadable, and is never overwritten", async () => {

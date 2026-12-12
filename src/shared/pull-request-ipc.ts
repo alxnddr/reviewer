@@ -45,7 +45,7 @@ export type PullRequestBase = z.infer<typeof PullRequestBase>;
 export const PullRequestCheckout = z.object({ repo: RepoInfo, remote: RemoteName });
 // `repo` is the repository's main working tree — or, for a bare repository whose working trees
 // are all worktrees (the `repo.git` + worktrees layout), the bare directory itself, which is
-// where git's worktree commands run from (`main/pull-request/flow.ts`'s `resolveRepository`).
+// where git's worktree commands run from (`main/pull-request/worktrees.ts`'s `repositoryOf`).
 export type PullRequestCheckout = z.infer<typeof PullRequestCheckout>;
 
 /** The base branch the dialog suggests, and where the suggestion came from, so the dialog can
@@ -148,16 +148,35 @@ export type PullRequestResult<T> =
 export const PullRequestRequest = z.object({ pullRequest: PullRequest });
 export type PullRequestRequest = z.infer<typeof PullRequestRequest>;
 
+/** The name of one fetch or clone, chosen by the renderer when it starts it, so a Cancel names
+ * the operation it stops and no other (`main/pull-request/cancellation.ts`). A uuid: bounded,
+ * and nothing a second caller would pick by accident. */
+export const PullRequestOperation = z.uuid();
+export type PullRequestOperation = z.infer<typeof PullRequestOperation>;
+
+/** The clone fallback names the pull request and the operation a Cancel would name. */
+export const PullRequestCloneRequest = z.object({
+  pullRequest: PullRequest,
+  operation: PullRequestOperation,
+});
+export type PullRequestCloneRequest = z.infer<typeof PullRequestCloneRequest>;
+
+/** Stop the operation started under `operation`, if it is still running. */
+export const PullRequestCancelRequest = z.object({ operation: PullRequestOperation });
+export type PullRequestCancelRequest = z.infer<typeof PullRequestCancelRequest>;
+
 export const PullRequestLocateResponse = resultOf(PullRequestLocateOutcome);
 export type PullRequestLocateResponse = PullRequestResult<PullRequestLocateOutcome>;
 
 /** Fetch the pull request and give it a worktree. `checkout` is what an earlier locate
  * answered — untrusted on the way back in, so main validates the path and re-matches the remote
- * before it fetches anything. `base` is the reader's, prefilled from the suggestion. */
+ * before it fetches anything. `base` is the reader's, prefilled from the suggestion. `operation`
+ * is what a Cancel of this fetch names. */
 export const PullRequestPrepareRequest = z.object({
   pullRequest: PullRequest,
   checkout: z.object({ repoPath: RepoPath, remote: RemoteName }),
   base: PullRequestBase,
+  operation: PullRequestOperation,
 });
 export type PullRequestPrepareRequest = z.infer<typeof PullRequestPrepareRequest>;
 
@@ -231,3 +250,29 @@ export const PullRequestHeadRequest = z.object({
   pullRequest: PullRequest,
 });
 export type PullRequestHeadRequest = z.infer<typeof PullRequestHeadRequest>;
+
+// --- the history an agent reads before a re-review ---------------------------------------------
+
+/** Why no history file was written: the disk refused it (`writeFailed`: the directory could not
+ * be made, the path was not inside it, the write or the rename failed), or a throw main did not
+ * expect. A GitHub that could not be asked is not a failure — the file says so in words and the
+ * answer's `conversation` says it was `unavailable` — and neither is a reviews directory that
+ * could not be read: the file is written either way, so the prompt that names it never points at
+ * nothing. */
+export const PullRequestHistoryFailure = z.discriminatedUnion("code", [
+  z.object({ code: z.literal("writeFailed") }),
+  z.object({ code: z.literal("unexpected") }),
+]);
+export type PullRequestHistoryFailure = z.infer<typeof PullRequestHistoryFailure>;
+
+/** Where the pull request's history was written (`main/pull-request/history.ts`), and whether it
+ * holds GitHub's conversation (`read`) or says GitHub could not be asked (`unavailable`). */
+export const PullRequestHistoryResponse = z.discriminatedUnion("ok", [
+  z.object({
+    ok: z.literal(true),
+    path: RepoPath,
+    conversation: z.enum(["read", "unavailable"]),
+  }),
+  z.object({ ok: z.literal(false), failure: PullRequestHistoryFailure }),
+]);
+export type PullRequestHistoryResponse = z.infer<typeof PullRequestHistoryResponse>;

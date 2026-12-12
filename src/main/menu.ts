@@ -1,12 +1,14 @@
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from "electron";
 import { IpcEvent, TAB_ORDINAL_EVENTS, type IpcEventName } from "../shared/ipc";
+import type { SessionSnapshot } from "../shared/session";
 import { installCliCommand, uninstallCliCommand } from "./cli-install";
 import { createMainWindow } from "./window";
 
 /** Routes a payload-free menu command to a renderer, which owns the open
  * flow — the same store action the empty-state button triggers. With zero windows
- * (macOS keeps the app alive), recreate one and deliver once its page can receive. */
-function requestMenuCommand(event: IpcEventName): void {
+ * (macOS keeps the app alive), recreate one and deliver once its page can receive. A click on
+ * the background check's notification reaches the window the same way (`queue-watch/`). */
+export function requestMenuCommand(event: IpcEventName): void {
   const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
   if (target !== undefined) {
     target.webContents.send(event);
@@ -68,6 +70,21 @@ function appMenu(): MenuItemConstructorOptions {
   };
 }
 
+const OPEN_PULL_REQUEST_ITEM_ID = "open-pull-request-on-github";
+
+/** Enable File ▸ Open Pull Request on GitHub exactly while the active session names a pull
+ * request. Called on every change to the sessions (`createSessionStore`'s `onChange`) and once
+ * after the menu is installed; a no-op before there is a menu. A menu item's `enabled` can be
+ * set in place, so the template is never rebuilt for it. */
+export function syncPullRequestMenuItem(snapshot: SessionSnapshot): void {
+  const item = Menu.getApplicationMenu()?.getMenuItemById(OPEN_PULL_REQUEST_ITEM_ID);
+  if (item === undefined || item === null) {
+    return;
+  }
+  const active = snapshot.sessions.find((session) => session.id === snapshot.activeSessionId);
+  item.enabled = active?.reviewOrigin?.pr != null;
+}
+
 /** Explicit application menu: native roles plus the custom commands. */
 export function installApplicationMenu(): void {
   const template: MenuItemConstructorOptions[] = [
@@ -104,9 +121,10 @@ export function installApplicationMenu(): void {
           accelerator: "CmdOrCtrl+Shift+R",
           click: () => requestMenuCommand(IpcEvent.menuOpenRecentReviews),
         },
-        // The third way to a review, and the only door to this one: a pull request someone
-        // else wrote. Here and in the `?` sheet, and deliberately not on the start screen,
-        // which names two things and stays at two (`StartScreen.tsx`). ⇧⌘P beside ⇧⌘O and ⇧⌘R
+        // The third way to a review: a pull request someone else wrote, pasted. Here and in the
+        // `?` sheet; the start screen's queue (drawn while gh is ready) reaches the same dialog
+        // from a row that cannot be fetched straight away, never empty (`StartScreen.tsx`,
+        // `PullRequestDialog.tsx`). ⇧⌘P beside ⇧⌘O and ⇧⌘R
         // — P for pull request, and free: no stock role, no other item and no window handler
         // binds it. The ellipsis because it asks for something (the pull request) before it
         // does anything. Through `requestMenuCommand`, so with no window open it makes one.
@@ -130,14 +148,25 @@ export function installApplicationMenu(): void {
         // first. No accelerator — every chord in this app is advertised through
         // `lib/shortcuts.ts`, and this one has no surface that would want to name a key for
         // it that the title bar's button does not already say in words. Not disabled on a
-        // frozen review either, which the *button* is: a menu item can only be greyed by
-        // rebuilding the whole template whenever the active tab changes, and the app already
-        // answers an impossible open with a sentence that says how to fix it
-        // (`lib/editor-open-failure-message.ts`) rather than with a control that has gone
-        // quiet. One of those two explains itself; the other does not.
+        // frozen review either, which the *button* is: the app answers an impossible open with
+        // a sentence that says how to fix it (`lib/editor-open-failure-message.ts`) rather than
+        // with a control that has gone quiet. One of those two explains itself; the other does
+        // not.
         {
           label: "Open Repository in Editor",
           click: () => requestTabCommand(IpcEvent.menuOpenRepoInEditor),
+        },
+        // The same kind of door, to the pull request on github.com. Unlike the editor item it
+        // *is* disabled while the active tab names no pull request: there is no fix to explain —
+        // a review of a local branch has no pull request — so a sentence would only say "no".
+        // `syncPullRequestMenuItem` keeps it in step with the active session, which main knows.
+        // No accelerator: its key is `G`, a single letter, which only the window's own handler
+        // may take, because a menu accelerator would fire while the reader types a comment.
+        {
+          id: OPEN_PULL_REQUEST_ITEM_ID,
+          label: "Open Pull Request on GitHub",
+          enabled: false,
+          click: () => requestTabCommand(IpcEvent.menuOpenPullRequestOnGitHub),
         },
         {
           label: "Copy Comment as Prompt",

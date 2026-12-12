@@ -1,5 +1,6 @@
 import { type ReactElement } from "react";
 import { Markdown } from "@/components/Markdown";
+import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
 type CommentBodyProps = { body: string };
 
@@ -21,7 +22,16 @@ type CommentBodyProps = { body: string };
  * `space-y-2` rather than the doc's `space-y-3`: a card is three lines in a diff, not a
  * page, so its blocks sit a step closer than the same blocks do at reading width. */
 export function CommentBody({ body }: CommentBodyProps): ReactElement {
+  // GitHub's shorthand (`#123`, a sha, `@login`) links on a review of a pull request. Read off
+  // the store rather than handed down: every surface that draws a body is about the active
+  // session, and threading it through each card's props would touch every caller to say the
+  // same thing.
+  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
   return (
-    <Markdown text={body} className="space-y-2 text-base break-words text-foreground select-text" />
+    <Markdown
+      text={body}
+      github={pr}
+      className="space-y-2 text-base break-words text-foreground select-text"
+    />
   );
 }

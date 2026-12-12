@@ -1,4 +1,14 @@
 import * as z from "zod";
+import {
+  AgentCommandStatus,
+  CommandProposeRequest,
+  CommandProposeResponse,
+  CommandRunRequest,
+  CommandRunResponse,
+  CommandRunsResponse,
+  CommandStopRequest,
+  CommandStopResponse,
+} from "./agent-command-ipc";
 import { CliInstallResult, CliStatus } from "./cli";
 import { EditorOpenRequest, EditorOpenResponse } from "./editor-ipc";
 import {
@@ -15,12 +25,17 @@ import {
   RepoRequest,
 } from "./git";
 import {
+  GitHubCompareRequest,
+  GitHubCompareResponse,
   GitHubDiffCheckRequest,
   GitHubDiffCheckResponse,
   GitHubInboxRequest,
   GitHubInboxResponse,
+  GitHubPullRequestActivityResponse,
   GitHubPullRequestRequest,
   GitHubPullRequestResponse,
+  GitHubQueueRequest,
+  GitHubQueueResponse,
 } from "./github-ipc";
 import {
   GitHubDeletePendingRequest,
@@ -33,10 +48,14 @@ import {
   GitHubSetTokenRequest,
   GitHubSetTokenResponse,
   GitHubStatus,
+  GitHubChooseGhResponse,
 } from "./github-posting";
 import type { IpcChannelName } from "./ipc";
 import {
+  PullRequestCancelRequest,
+  PullRequestCloneRequest,
   PullRequestHeadRequest,
+  PullRequestHistoryResponse,
   PullRequestLocateResponse,
   PullRequestPrepareRequest,
   PullRequestPrepareResponse,
@@ -60,6 +79,7 @@ import {
   SessionOrderRequest,
   SessionSnapshot,
 } from "./session";
+import { QueueWatchStatus } from "./queue-watch-ipc";
 import { Settings } from "./settings";
 
 // One row per channel, and the only place a channel's payload shapes are written down: main
@@ -114,7 +134,7 @@ export const IPC_SCHEMAS = {
   // requests name only the pull request.
   "pr:locate": { request: PullRequestRequest, response: PullRequestLocateResponse },
   "pr:locate-checkout": { request: PullRequestRequest, response: PullRequestLocateResponse },
-  "pr:clone": { request: PullRequestRequest, response: PullRequestLocateResponse },
+  "pr:clone": { request: PullRequestCloneRequest, response: PullRequestLocateResponse },
   "pr:prepare": { request: PullRequestPrepareRequest, response: PullRequestPrepareResponse },
   // Answers plainly, like `reviews:recent`: a worktree git cannot read is a row, not a failure.
   "pr:worktrees": { request: NoPayload, response: PullRequestWorktreesResponse },
@@ -122,25 +142,53 @@ export const IPC_SCHEMAS = {
     request: PullRequestRemoveWorktreeRequest,
     response: PullRequestRemoveWorktreeResponse,
   },
-  "pr:cancel": { request: NoPayload, response: NoPayload },
+  // Names the fetch or clone it stops; every other one runs on.
+  "pr:cancel": { request: PullRequestCancelRequest, response: NoPayload },
   // A git read like `git:log`, in the same envelope; null is "never fetched", not a failure.
   "pr:head": { request: PullRequestHeadRequest, response: GitResultOf(CommitSha.nullable()) },
+  // Written every time, so the answer is a path or the disk's refusal; a GitHub that could not be
+  // asked is said in the file, and in `conversation`.
+  "pr:history": { request: PullRequestRequest, response: PullRequestHistoryResponse },
   // GitHub's API. Each answers a `GitHubResult` envelope: the parsed value, or a failure code
   // whose sentence the renderer composes (`lib/github-failure-message.ts`).
   "github:inbox": { request: GitHubInboxRequest, response: GitHubInboxResponse },
   "github:pull-request": { request: GitHubPullRequestRequest, response: GitHubPullRequestResponse },
+  "github:compare": { request: GitHubCompareRequest, response: GitHubCompareResponse },
   "github:check-diff": { request: GitHubDiffCheckRequest, response: GitHubDiffCheckResponse },
   // Layer C. No response schema here has a field a token could ride in — the parse on the way
   // out is the last check that none does.
   "github:set-token": { request: GitHubSetTokenRequest, response: GitHubSetTokenResponse },
   "github:status": { request: NoPayload, response: GitHubStatus },
   "github:forget": { request: GitHubForgetTokenRequest, response: GitHubStatus },
+  // Detect the reader's `gh` again — after they install it or sign in — and answer the status.
+  "github:check-gh": { request: NoPayload, response: GitHubStatus },
+  "github:choose-gh": { request: NoPayload, response: GitHubChooseGhResponse },
+  "github:reset-gh": { request: NoPayload, response: GitHubStatus },
   "github:post-comments": { request: GitHubPostRequest, response: GitHubPostResponse },
   "github:posted": { request: GitHubPostedRequest, response: GitHubPostedResponse },
   "github:delete-pending-comment": {
     request: GitHubDeletePendingRequest,
     response: GitHubDeletePendingResponse,
   },
+  "github:pull-request-activity": {
+    request: GitHubPullRequestRequest,
+    response: GitHubPullRequestActivityResponse,
+  },
+  "github:review-queue": { request: GitHubQueueRequest, response: GitHubQueueResponse },
+  // The reader's command. Propose answers after main's dialog, the status or why it kept nothing;
+  // a run answers once the shell has started, and every later change comes as
+  // `command:runs-changed`.
+  "command:status": { request: NoPayload, response: AgentCommandStatus },
+  "command:propose": { request: CommandProposeRequest, response: CommandProposeResponse },
+  "command:remove": { request: NoPayload, response: AgentCommandStatus },
+  "command:check": { request: NoPayload, response: AgentCommandStatus },
+  "command:run": { request: CommandRunRequest, response: CommandRunResponse },
+  "command:runs": { request: NoPayload, response: CommandRunsResponse },
+  "command:stop": { request: CommandStopRequest, response: CommandStopResponse },
+  // Main's background check of the queue. Both answer the status; `seen` after taking the start
+  // screen as seen.
+  "queue-watch:status": { request: NoPayload, response: QueueWatchStatus },
+  "queue-watch:seen": { request: NoPayload, response: QueueWatchStatus },
   // Session channels answer plainly, not in the GitResult envelope: no git runs
   // here and the store's salvage-on-load semantics mean reads always succeed.
   "sessions:list": { request: NoPayload, response: SessionSnapshot },

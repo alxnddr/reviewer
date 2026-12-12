@@ -4,6 +4,7 @@ import type { GitHubTokenStatus } from "../../../../shared/github-posting";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { tokenRefusalMessage } from "@/lib/github-failure-message";
+import { followAddedToken } from "@/lib/github-recheck";
 import {
   tokenCoverage,
   tokenExpiryLabel,
@@ -12,16 +13,22 @@ import {
 } from "@/lib/github-posting";
 import { acceptGitHubLogin } from "@/lib/settings-catalog";
 import { useGitHubStore } from "@/stores/github";
-import { useReviewStore } from "@/stores/review";
 
 // Settings ▸ GitHub's token block (Layer C): the tokens main holds, described; a field to paste
 // one into; how to make a narrow one; and what the app can and cannot promise about it. Not a
 // settings row — a token is not a setting (`shared/settings.ts` never sees one) and never sits in
-// the settings store or on disk — so it is drawn here, under the section's rows, by the dialog.
+// the settings store or on disk — so it is drawn under the section's rows, folded under "Use a
+// token instead" (`GitHubTab.tsx`): the reader's `gh` is the first way in, this the other.
 //
-// **A new token reaches the open reviews at once**: the ones of a pull request it covers ask
-// GitHub again with it (`recheckWithToken`) — a private repository's diff check, and where their
-// comments stand.
+// **No heading and no empty list.** The fold's title already says what this is, so a "Post to
+// GitHub" heading with a paragraph about drafts, said again by the Use gh row, is gone; and with
+// no token held nothing is drawn above the field, since "No token yet." over an empty form told
+// the reader nothing the form does not.
+//
+// **A new token reaches the open reviews at once** (`lib/github-recheck.ts`'s
+// `followAddedToken`): the ones of a pull request it covers ask GitHub again with it — a private
+// repository's diff check, and where their comments stand — every pull request GitHub hid before
+// is asked about again, and a post refused for the credential it replaces stops saying so.
 //
 // **Write-only.** The field is a password field that empties itself the moment it is submitted,
 // whatever main answers; the token goes straight to main (`stores/github.ts`), which answers with
@@ -30,17 +37,18 @@ import { useReviewStore } from "@/stores/review";
 // also empties the clipboard when it still holds what was just pasted, accepted or not
 // (`clipboardCleared`), and the message says so.
 //
-// **A run that can be read from outside says so here, and offers no field.** When the app was
-// started with a debugging or network-logging switch (`main/github/exposure.ts`), main refuses
-// tokens and posting for the run — and the field is not drawn at all, nor before main has said
-// the run is clean, because a token typed into a page a debugger is attached to is read before
-// main ever sees it. The block names the switch and what to do instead.
+// **A run that can be read from outside offers no field.** When the app was started with a
+// debugging or network-logging switch (`main/github/exposure.ts`), main refuses tokens and
+// posting for the run and does not run gh. The tab then draws no token block at all
+// (`lib/github-settings-tab.ts`), and the connection line names the switch and what to do
+// instead. The field is also not drawn before main has said the run is clean (`tokenFormOffered`),
+// because a token typed into a page a debugger is attached to is read before main ever sees it.
 //
 // **The copy says what to do, not everything that is true.** The first version listed every
 // caveat from `next-features.md`'s threat model (C1) here: eight bullets and five numbered steps,
 // which nobody read. What stays is what the reader acts on: what posting does, the owner field,
 // a link that opens GitHub's token form pre-filled (`NEW_TOKEN_URL`), and the two facts that
-// surprise people — memory-only, and an organization's approval. Every other caveat is said where
+// surprise people: memory-only, and an organization's approval. Every other caveat is said where
 // it bites, by the failure that names it (`lib/github-failure-message.ts`: a classic token's
 // scopes, an unapproved or too-narrow token, an expired one). Don't grow the list back here; put
 // a new caveat in the failure message it explains.
@@ -76,8 +84,9 @@ export function GitHubTokens(): ReactElement {
       setBusy(false);
       if (answer.ok) {
         setOwner("");
-        // Open reviews of pull requests it covers ask GitHub again, with it.
-        void useReviewStore.getState().recheckWithToken(answer.owner);
+        // Open reviews of pull requests it covers ask GitHub again, with it, and so does every
+        // pull request GitHub would not show before.
+        followAddedToken(answer.owner);
         setMessage({
           tone: "ok",
           text: `Token added: ${tokenCoverage(answer)}.${
@@ -96,36 +105,11 @@ export function GitHubTokens(): ReactElement {
   };
 
   const tokens = status?.tokens ?? [];
-  const exposedBy = status?.exposedBy ?? [];
   const offered = tokenFormOffered(status);
 
   return (
     <section className="flex flex-col gap-3 py-3">
-      <div>
-        <span className="text-base font-medium text-foreground">Post to GitHub</span>
-        <p className="mt-0.5 max-w-prose text-sm leading-snug text-text-muted">
-          Post the comments you pick to a pull request as pending drafts. Only you see them until
-          you submit the review on GitHub. Reviewer never submits.
-        </p>
-      </div>
-
-      {exposedBy.length > 0 && (
-        <p role="alert" className="max-w-prose text-sm leading-snug text-warning">
-          Reviewer was started with{" "}
-          {exposedBy.map((name, index) => (
-            <span key={name}>
-              {index > 0 && ", "}
-              <code className="font-mono">{name.toUpperCase() === name ? name : `--${name}`}</code>
-            </span>
-          ))}
-          , which lets other programs read this window. Tokens and posting are off. Quit Reviewer
-          and open it again from the Dock or Finder.
-        </p>
-      )}
-
-      {tokens.length === 0 ? (
-        <p className="text-sm text-text-muted">No token yet.</p>
-      ) : (
+      {tokens.length > 0 && (
         <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
           {tokens.map((held) => (
             <TokenRow
@@ -199,8 +183,8 @@ export function GitHubTokens(): ReactElement {
           // every other link out of the app.
           onClick={() => window.open(NEW_TOKEN_URL, "_blank", "noopener")}
         >
-          <ExternalLink />
           Create a token on GitHub
+          <ExternalLink data-icon="inline-end" />
         </Button>
         <p>
           Pick the owner and only the repositories you review. Pull requests: Read and write is

@@ -59,13 +59,21 @@ export const IpcChannel = {
   // The sha the pull request's ref (`pullRequestRef`) resolves to in a review's repo: the pull request's head as last
   // fetched, which Copy & open on GitHub compares with the reviewed commit.
   pullRequestHead: "pr:head",
-  // GitHub's API (`main/github/`): the pull requests waiting on the reader's review (always
-  // unauthenticated), one pull request's title, state and base, and whether GitHub's own diff of a
-  // pull request carries each comment's lines (both with the owner's token when main holds one). Main builds every URL against an allowlist of
+  // The history an agent reads before it reviews a pull request again: main writes it to a file
+  // of its own in userData and answers the path (`main/pull-request/history.ts`). The renderer
+  // names the pull request and never a path.
+  pullRequestHistory: "pr:history",
+  // GitHub's API (`main/github/`): the pull requests waiting on the reader's review (asked as the
+  // reader's `gh` when it is ready, else anonymously by the username in Settings; the window asks
+  // it only for a reader without a ready `gh`, who has no review queue), one pull request's title,
+  // state and base, and whether GitHub's own diff of a pull request carries each comment's lines
+  // (both with the owner's token when main holds one). Main builds every URL against an allowlist of
   // api.github.com; the renderer names a login or a pull request and gets back parsed values
   // or a typed failure, never a response it would have to trust.
   githubInbox: "github:inbox",
   githubPullRequest: "github:pull-request",
+  // How the pull request's head now relates to the commit a review read (`GitHubComparison`).
+  githubCompare: "github:compare",
   githubCheckDiff: "github:check-diff",
   // Layer C: the reader's token and posting pending comments (`shared/github-posting.ts`). The
   // token crosses once, renderer to main, on `github:set-token`; nothing answers with it. Posting
@@ -73,9 +81,35 @@ export const IpcChannel = {
   githubSetToken: "github:set-token",
   githubStatus: "github:status",
   githubForgetToken: "github:forget",
+  githubCheckGh: "github:check-gh",
+  // Which gh main runs, chosen in main's own open dialog — the window asks for the dialog and
+  // never names a path — or reset to "find it".
+  githubChooseGh: "github:choose-gh",
+  githubResetGh: "github:reset-gh",
   githubPostComments: "github:post-comments",
   githubPosted: "github:posted",
   githubDeletePendingComment: "github:delete-pending-comment",
+  // What is happening on a pull request: checks, reviewers, threads, the issues it closes. Asked
+  // only with a sign-in (`shared/github-ipc.ts`, the activity section).
+  githubPullRequestActivity: "github:pull-request-activity",
+  // The reader's review queue: the open pull requests they review, each with where their own
+  // review stands. Asked only as the reader's `gh` (`shared/github-ipc.ts`, the queue section).
+  githubReviewQueue: "github:review-queue",
+  // The reader's command (`main/agent-command/`, `shared/agent-command-ipc.ts`): the line Review
+  // runs in their login shell, inside the pull request's worktree. Main keeps it and runs it; the
+  // window proposes a line, which main keeps only once the reader confirms it in main's own dialog,
+  // and a run names a pull request and values, never a path or a program.
+  commandStatus: "command:status",
+  commandPropose: "command:propose",
+  commandRemove: "command:remove",
+  commandCheck: "command:check",
+  commandRun: "command:run",
+  commandRuns: "command:runs",
+  commandStop: "command:stop",
+  // Main's background check of the review queue (`main/queue-watch/`, `shared/queue-watch-ipc.ts`):
+  // how it stands, and the window saying the reader is looking at the start screen.
+  queueWatchStatus: "queue-watch:status",
+  queueWatchSeen: "queue-watch:seen",
   sessionsList: "sessions:list",
   sessionsCreate: "sessions:create",
   sessionsUpdate: "sessions:update",
@@ -109,6 +143,10 @@ export const IpcEvent = {
   // repository" is the renderer's own state, and the renderer answers by naming the session
   // on `editor:open` — main never takes a directory off the wire.
   menuOpenRepoInEditor: "menu:open-repo-in-editor",
+  // File ▸ Open Pull Request on GitHub. Payload-free: the renderer opens the active review's
+  // pull request through `window.open`, the https-only door every link takes, so main never
+  // takes a URL off the wire for it.
+  menuOpenPullRequestOnGitHub: "menu:open-pull-request-on-github",
   // Export commands: like the open commands they carry no data — the
   // renderer owns the serialize→save flow the same way it owns the open flow.
   menuExportReviewJson: "menu:export-review-json",
@@ -123,6 +161,20 @@ export const IpcEvent = {
   // session in main, then fires this so the renderer re-lists via `sessions:list`.
   // The imported path/model never crosses the bridge.
   sessionsChanged: "sessions:changed",
+  // Main's GitHub connection is no longer what the window was last told (`main/github/
+  // connection.ts`): gh's sign-in was refused or gone, or read again and found changed. Carries
+  // nothing — no login, no token, no path; the renderer asks again over `github:status`.
+  githubConnectionChanged: "github:connection-changed",
+  // A run of the reader's command changed state (started, stopping, ended). Carries nothing; the
+  // renderer asks again over `command:runs`, the one answer about runs.
+  commandRunsChanged: "command:runs-changed",
+  // Main's background check told the reader something, changed what is unseen, paused, or learned
+  // how macOS delivers its notifications. Carries nothing; the renderer asks `queue-watch:status`
+  // and the queue again, which main's memo answers.
+  queueWatchChanged: "queue-watch:changed",
+  // A click on the background check's notification: bring the start screen forward. Carries
+  // nothing; which pull requests are new is `queue-watch:status`'s to say.
+  queueWatchShow: "queue-watch:show",
   // ⌘T. The start screen as a tab of its own: the strip's `+` by the keyboard, and the
   // reason this is a menu command rather than a DOM handler is the reason every other one
   // is — the chord has to fire whatever holds focus, including inside the diff's shadow root.
@@ -242,17 +294,30 @@ export type ReviewerBridge = {
   removePullRequestWorktree: (
     request: IpcRequest<"pr:remove-worktree">,
   ) => Promise<IpcResponse<"pr:remove-worktree">>;
-  /** Kills the running fetch, clone or checkout; the operation answers `cancelled`. */
-  cancelPullRequest: () => Promise<IpcResponse<"pr:cancel">>;
+  /** Stops the fetch or clone started under the operation named, which answers `cancelled`; a
+   * checkout already under way is let finish. Any other operation runs on. */
+  cancelPullRequest: (request: IpcRequest<"pr:cancel">) => Promise<IpcResponse<"pr:cancel">>;
   /** The pull request's head as last fetched into a repo (`pullRequestRef`), or null. */
   getPullRequestHead: (request: IpcRequest<"pr:head">) => Promise<IpcResponse<"pr:head">>;
-  /** The open pull requests on GitHub that request `login`'s review — public repositories only,
-   * since the call is unauthenticated. Asked on demand, never on a timer. */
+  /** Writes the pull request's history for an agent — the earlier reviews here, the reader's marks,
+   * what was posted, GitHub's conversation — and answers where. Written on every call, overwriting
+   * the last. */
+  writePullRequestHistory: (
+    request: IpcRequest<"pr:history">,
+  ) => Promise<IpcResponse<"pr:history">>;
+  /** The open pull requests on GitHub that request the reader's review: as their `gh` when it is
+   * ready, else anonymously for `login`, public repositories only. Review Pull Request… asks it on
+   * demand, never on a timer, and only while `gh` is not ready: with `gh` ready the start
+   * screen's review queue is that list. */
   listReviewRequests: (request: IpcRequest<"github:inbox">) => Promise<IpcResponse<"github:inbox">>;
   /** One pull request as GitHub describes it: title, state, draft, base branch, head. */
   getGitHubPullRequest: (
     request: IpcRequest<"github:pull-request">,
   ) => Promise<IpcResponse<"github:pull-request">>;
+  /** How the pull request's head relates to the reviewed commit: commits added, or rewritten. */
+  compareGitHubCommits: (
+    request: IpcRequest<"github:compare">,
+  ) => Promise<IpcResponse<"github:compare">>;
   /** Whether GitHub's own diff of the pull request, at the reviewed commit, carries each anchor. */
   checkGitHubDiff: (
     request: IpcRequest<"github:check-diff">,
@@ -268,6 +333,13 @@ export type ReviewerBridge = {
   forgetGitHubToken: (
     request: IpcRequest<"github:forget">,
   ) => Promise<IpcResponse<"github:forget">>;
+  /** Looks for the reader's `gh` again (installed, signed in since); answers the status after. */
+  checkGitHubGh: () => Promise<IpcResponse<"github:check-gh">>;
+  /** Shows main's open dialog for the reader to pick their gh; answers the status after, or why
+   * the file was refused. */
+  chooseGitHubGh: () => Promise<IpcResponse<"github:choose-gh">>;
+  /** Forgets the gh the reader picked, so main finds one again; answers the status after. */
+  resetGitHubGh: () => Promise<IpcResponse<"github:reset-gh">>;
   /** Posts comments of a review to its pull request as pending (draft) review comments. */
   postGitHubComments: (
     request: IpcRequest<"github:post-comments">,
@@ -278,6 +350,39 @@ export type ReviewerBridge = {
   deleteGitHubPendingComment: (
     request: IpcRequest<"github:delete-pending-comment">,
   ) => Promise<IpcResponse<"github:delete-pending-comment">>;
+  getGitHubPullRequestActivity: (
+    request: IpcRequest<"github:pull-request-activity">,
+  ) => Promise<IpcResponse<"github:pull-request-activity">>;
+  /** The open pull requests the reader is a reviewer on, and where their review of each stands —
+   * one search, asked as their `gh`; `noToken` without one. Asked on demand by the window. Main's
+   * background check (`main/queue-watch/`) asks the same reader on the interval the reader chose. */
+  getGitHubReviewQueue: (
+    request: IpcRequest<"github:review-queue">,
+  ) => Promise<IpcResponse<"github:review-queue">>;
+  /** The reader's command as main keeps it: the saved line, what the login shell said of its
+   * program, the shell, and why this run will not run it, if it will not. */
+  getAgentCommandStatus: () => Promise<IpcResponse<"command:status">>;
+  /** Proposes a line: main refuses what it would not keep, else asks the reader in its own dialog,
+   * and keeps the line only on their confirm, then checks its program. */
+  proposeAgentCommand: (
+    request: IpcRequest<"command:propose">,
+  ) => Promise<IpcResponse<"command:propose">>;
+  /** Forgets the command, with no dialog: it only takes away what runs. */
+  removeAgentCommand: () => Promise<IpcResponse<"command:remove">>;
+  /** Asks the login shell again whether it finds the command's program. */
+  checkAgentCommand: () => Promise<IpcResponse<"command:check">>;
+  /** Runs the command for a pull request; answers once the shell has started, or why it did not. */
+  runAgentCommand: (request: IpcRequest<"command:run">) => Promise<IpcResponse<"command:run">>;
+  /** The latest run of each pull request this launch. */
+  listAgentCommandRuns: () => Promise<IpcResponse<"command:runs">>;
+  /** Stops a pull request's run: SIGTERM, then SIGKILL after a grace. */
+  stopAgentCommand: (request: IpcRequest<"command:stop">) => Promise<IpcResponse<"command:stop">>;
+  /** How main's background check of the queue stands: its interval, why it is paused, how this
+   * build tells the reader, its last check, and what it told that the reader has not seen. */
+  getQueueWatchStatus: () => Promise<IpcResponse<"queue-watch:status">>;
+  /** The reader is looking at the start screen: main clears the Dock's count and the notification
+   * and takes what is on screen as seen. Answers the status after. */
+  markQueueWatchSeen: () => Promise<IpcResponse<"queue-watch:seen">>;
   listSessions: () => Promise<IpcResponse<"sessions:list">>;
   createSession: (
     request: IpcRequest<"sessions:create">,
@@ -310,6 +415,8 @@ export type ReviewerBridge = {
   onToggleSidebarCommand: (listener: () => void) => () => void;
   /** Subscribes to the File ▸ Open Repository in Editor command; returns unsubscribe. */
   onOpenRepoInEditorCommand: (listener: () => void) => () => void;
+  /** Subscribes to the File ▸ Open Pull Request on GitHub command; returns unsubscribe. */
+  onOpenPullRequestOnGitHubCommand: (listener: () => void) => () => void;
   /** Subscribes to the File → Export Review (.reviewer.json) command; unsubscribe. */
   onExportReviewJsonCommand: (listener: () => void) => () => void;
   /** Subscribes to the File → Export Review as Markdown command; unsubscribe. */
@@ -321,6 +428,18 @@ export type ReviewerBridge = {
   /** Subscribes to the payload-free push fired after a CLI/`open-file` import
    * wrote a session; the listener re-lists (`sessions:list`). Returns unsubscribe. */
   onSessionsChanged: (listener: () => void) => () => void;
+  /** Subscribes to main's word that the GitHub status the window holds is out of date; the
+   * listener asks again (`github:status`). Returns unsubscribe. */
+  onGitHubConnectionChanged: (listener: () => void) => () => void;
+  /** Subscribes to main's word that a run of the reader's command changed state; the listener asks
+   * again (`command:runs`). Returns unsubscribe. */
+  onAgentCommandRunsChanged: (listener: () => void) => () => void;
+  /** Subscribes to main's word that the background check changed what it says; the listener asks
+   * again (`queue-watch:status`, and the queue). Returns unsubscribe. */
+  onQueueWatchChanged: (listener: () => void) => () => void;
+  /** Subscribes to a click on the background check's notification; the listener brings the start
+   * screen forward. Returns unsubscribe. */
+  onQueueWatchShow: (listener: () => void) => () => void;
   /** Subscribes to the ⌘T New Tab menu command; returns unsubscribe. */
   onNewTabCommand: (listener: () => void) => () => void;
   /** Subscribes to the ⌘W Close Tab menu command; returns unsubscribe. */

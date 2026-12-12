@@ -7,7 +7,9 @@ import { EDITORS, editorUrlFor } from "../shared/editors";
 import { errnoCode } from "../shared/errors";
 import type { Session } from "../shared/session";
 
-// Open in Editor, main side: the only path by which the app hands a file to another program.
+// Open in Editor, main side: one of two paths by which the app hands something to another
+// program. The other is the reader's own command (`main/agent-command/`), deliberately separate:
+// that one runs a line the reader confirmed, in their login shell; this one runs nothing.
 //
 // A new seam rather than an extension of `external-links.ts`, whose gate exists precisely to
 // drop everything that is not https — `file:` and custom schemes included — so a hostile

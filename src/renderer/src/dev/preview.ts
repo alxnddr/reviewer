@@ -1,4 +1,4 @@
-import type { BranchList, LogEntry } from "../../../shared/git";
+import type { BranchList, CommitSha, LogEntry } from "../../../shared/git";
 import type { RecentReview } from "../../../shared/review-ipc";
 import type { Comment, ReviewLayer, ReviewOverview, ReviewVerdict } from "../../../shared/review";
 import {
@@ -18,16 +18,59 @@ import {
 import { initialFolds } from "../lib/initial-folds";
 import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
 import { useOnboardingStore } from "../stores/onboarding";
-import { promptFor, usePullRequestStore } from "../stores/pull-request";
+import { HISTORY_NOT_WRITTEN } from "../lib/prompt-history";
+import { promptFor } from "../lib/pull-request-prompt";
+import { refetchKey, usePullRequestStore } from "../stores/pull-request";
 import { useSettingsStore } from "../stores/settings";
 import { SETTINGS_DEFAULTS } from "../../../shared/settings";
+import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
-import type { GitHubInbox } from "../../../shared/github-ipc";
+import type {
+  GitHubComparison,
+  GitHubInbox,
+  GitHubPullRequestInfo,
+  GitHubQueue,
+  GitHubQueueItem,
+} from "../../../shared/github-ipc";
+import { useReviewQueueStore, type QueueEntry } from "../stores/review-queue";
+import { useAgentCommandStore } from "../stores/agent-command";
+import type {
+  AgentCommandStatus,
+  CommandRun,
+  CommandRunState,
+} from "../../../shared/agent-command-ipc";
 import { useRecentReviewsStore } from "../stores/recent-reviews";
 import { useGitHubStore } from "../stores/github";
+import {
+  compareKey,
+  factsKey,
+  usePullRequestFactsStore,
+  type Loadable,
+  type PullRequestFacts,
+} from "../stores/pull-request-facts";
+import type { GitHubStatus } from "../../../shared/github-posting";
 import { NO_POSTING } from "../lib/github-posting";
 import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores/review";
 import { galleryComments, galleryOverview } from "./component-gallery";
+import { setDescriptionOpen } from "../lib/description-fold";
+import {
+  POSTING_HEAD,
+  POSTING_LINES,
+  POSTING_PATHS,
+  POSTING_PR,
+  postingScene,
+} from "./preview-posting";
+import { usePostSheetStore } from "../stores/post-sheet";
+import { useQueueWatchStore } from "../stores/queue-watch";
+import { WATCH_MARKED_STATUS, WATCH_QUEUE_SCENES, WATCH_SETTINGS_SCENES } from "./preview-watch";
+import {
+  ACTIVITY_HEAD,
+  ACTIVITY_REVIEWED_EARLIER,
+  ACTIVITY_SCENES,
+  ACTIVITY_TITLE,
+  movedSceneActivity,
+  type ActivityScene,
+} from "./preview-activity";
 
 const HOUR_MS = 3600 * 1000;
 
@@ -324,7 +367,7 @@ function readFixture(
 /** One inactive tab to seed beside the active one. A `title` makes it a *review* session,
  * which is what the strip is mostly full of in practice and what the naming rule is really
  * about; without one it is a plain repository session, named after its folder. */
-type SiblingSpec = { name: string; title?: string; head?: string };
+type SiblingSpec = { name: string; title?: string; head?: string; pr?: PullRequest };
 
 /** A derived sibling slice for the tab-strip states; id must be a unique uuid. */
 function siblingSlice(ordinal: number, spec: SiblingSpec): SessionSlice {
@@ -348,7 +391,7 @@ function siblingSlice(ordinal: number, spec: SiblingSpec): SessionSlice {
               head: review.head,
               patch: null,
               reviewedHead: null,
-              pr: null,
+              pr: spec.pr ?? null,
             },
       overview: title === undefined ? null : { title, body: "" },
     },
@@ -425,6 +468,9 @@ function fixtureRecents(): RecentReview[] {
         // Most rows carry one and some do not, which is the mix the list has to read well
         // in: a chip column that is only sometimes filled is the thing to look at.
         verdict,
+        pr: null,
+        pending: 0,
+        reviewedHead: null,
       },
       progress,
     }),
@@ -439,9 +485,37 @@ function fixtureRecents(): RecentReview[] {
   return reviews;
 }
 
+/** The pull requests the PR scenes are of: an everyday one, and one whose owner and repository
+ * are as long as GitHub lets a reader meet in practice, which is what every surface naming a
+ * pull request has to survive. */
+const PREVIEW_PR: PullRequest = { host: "github.com", owner: "acme", repo: "widget", number: 482 };
+const LONG_PREVIEW_PR: PullRequest = {
+  host: "github.com",
+  owner: "northwind-platform-engineering",
+  repo: "ingest-pipeline-orchestration-service",
+  number: 13077,
+};
+
+/** The recents list with reviews of pull requests among it: the first row names one with drafts
+ * still pending on GitHub, the third the long one with a single draft, and a fifth one with none
+ * pending, so the badge is seen on and off rows that otherwise read alike. */
+function fixturePullRequestRecents(): RecentReview[] {
+  const prs: Record<number, { pr: PullRequest; pending: number }> = {
+    0: { pr: PREVIEW_PR, pending: 3 },
+    2: { pr: LONG_PREVIEW_PR, pending: 1 },
+    5: { pr: { ...PREVIEW_PR, number: 471 }, pending: 0 },
+  };
+  return fixtureRecents().map((review, index) => {
+    const extra = prs[index];
+    return extra === undefined || review.summary === null
+      ? review
+      : { ...review, summary: { ...review.summary, ...extra } };
+  });
+}
+
 /** Puts the recents store where a real one lands after a read, so the start screen's list is
- * populated in the browser. `extra` pads the count past what the screen shows, which is what
- * makes the "search all N" door and the "most recent of N" footnote appear. */
+ * populated in the browser. `extra` pads the list with older reviews, so it scrolls and its
+ * oldest date bands are drawn. */
 function seedRecents(reviews: RecentReview[], extra = 0): void {
   const padded = [
     ...reviews,
@@ -458,6 +532,9 @@ function seedRecents(reviews: RecentReview[], extra = 0): void {
         layers: 1,
         portable: false,
         verdict: null,
+        pr: null,
+        pending: 0,
+        reviewedHead: null,
       },
       progress: null,
     })),
@@ -500,6 +577,82 @@ function seedSession(overrides: Partial<SessionSlice>): void {
     tabs: [{ kind: "session", id: slice.id }],
     activeSessionId: slice.id,
   });
+}
+
+/** The overview of a review of a pull request, on the session the scene seeds: the identity
+ * block above the agent's title, prose that uses GitHub's shorthand so the autolinks show, and —
+ * when `pending` is above zero — drafts still pending on GitHub from an earlier post. */
+function seedPullRequestOverview(
+  pr: PullRequest,
+  pending: number,
+  title?: string,
+  reviewedHead: CommitSha | null = null,
+): void {
+  const files = parsePatch(MULTI_STATUS_PATCH, `preview:overview-pr-${pending}`);
+  const comments = fixtureComments();
+  const base = fixtureOverview();
+  const overview: ReviewOverview = {
+    ...base,
+    title: title ?? base.title,
+    body: [
+      `Follows up #${pr.number - 11} and the design note in acme/handbook#12; the retry loop it replaces was added in 3f2a9c1d and reviewed by @mira. A plain \`#7\` inside code stays code, and [a plain-http page](http://example.com/legacy) is not offered as a link.`,
+      base.body,
+    ].join("\n\n"),
+  };
+  seedSession({
+    diff: { phase: "loaded", loadId: 1, files },
+    selectedFilePath: files[0]?.path ?? null,
+    comments,
+    layers: fixtureLayers(),
+    overview,
+    overviewOpen: true,
+    reviewDiff: { kind: "refs", base: "origin/main", head: "f".repeat(40) },
+    reviewOrigin: {
+      repo: { path: `/preview/${pr.repo}-${pr.number}`, name: `${pr.repo}-${pr.number}` },
+      base: "origin/main",
+      head: "f".repeat(40),
+      patch: null,
+      reviewedHead,
+      pr,
+    },
+    reviewPath: "/preview/fixture.reviewer.json",
+    posting: {
+      ...NO_POSTING,
+      posted: {
+        comments: Object.fromEntries(
+          comments
+            .slice(0, pending)
+            .map((comment) => [
+              comment.id,
+              { state: "pending" as const, postable: null, url: null },
+            ]),
+        ),
+        unverified: null,
+      },
+    },
+  });
+}
+
+/** GitHub's answer about a pull request (`github:pull-request`): open, by mira, from `ws-queue`
+ * into `main`, unless a scene says otherwise. */
+function previewInfo(overrides: Partial<GitHubPullRequestInfo> = {}): GitHubPullRequestInfo {
+  return {
+    title: ACTIVITY_TITLE,
+    state: "open",
+    draft: false,
+    base: "main",
+    head: ACTIVITY_HEAD,
+    author: "mira",
+    headRef: "ws-queue",
+    headOwner: null,
+    closedAt: null,
+    mergedAt: null,
+    additions: 214,
+    deletions: 87,
+    changedFiles: 9,
+    body: "",
+    ...overrides,
+  };
 }
 
 /** The inbox's rows (B5): four pull requests waiting on the reader, one a draft, one opened by
@@ -549,7 +702,9 @@ function fixtureInbox(): GitHubInbox {
  * changes), no checkout known (Locate and the clone), or a refusal under the fetch. GitHub's
  * answer rides along: the prepared scene has the title, state and base from GitHub; the failure
  * scene has GitHub's refusal (a private repository) under the local guess. */
-function seedPullRequestDialog(kind: "prepared" | "not-found" | "failure" | "busy"): void {
+function seedPullRequestDialog(
+  kind: "found" | "prepared" | "not-found" | "failure" | "busy",
+): void {
   useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
   useOnboardingStore.setState({
     open: false,
@@ -612,13 +767,12 @@ function seedPullRequestDialog(kind: "prepared" | "not-found" | "failure" | "bus
         ? { phase: "failed", failure: { code: "notFound" } }
         : {
             phase: "loaded",
-            info: {
+            info: previewInfo({
               title: "Retry flaky uploads with exponential backoff",
-              state: "open",
               draft: kind === "busy",
               base: kind === "prepared" ? "release/2.4" : "main",
               head: "4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345",
-            },
+            }),
           },
     inbox: { phase: "idle" },
     busy: kind === "busy" ? "preparing" : null,
@@ -627,11 +781,787 @@ function seedPullRequestDialog(kind: "prepared" | "not-found" | "failure" | "bus
     failure: kind === "failure" ? { code: "git", failure: { code: "authFailed" } } : null,
     prepared:
       kind === "prepared"
-        ? { result, prompt: promptFor(SETTINGS_DEFAULTS.pullRequestPrompt, pr, result) }
+        ? {
+            result,
+            prompt: promptFor(
+              SETTINGS_DEFAULTS.pullRequestPrompt,
+              pr,
+              result,
+              "/Users/you/Library/Application Support/Reviewer/history/acme/widget-482.md",
+            ),
+            historyNotice: null,
+          }
         : null,
     worktrees: { phase: "loaded", rows: kind === "not-found" ? [] : rows },
   });
 }
+
+const NOT_ASKED = { phase: "idle" } as const;
+
+/** Puts GitHub's answer about `pr` where the facts store keeps it, as if it had been asked. With
+ * no bridge in the browser the store's own `load` stands down, so the seeded entry is what shows.
+ * `activity` is the checks, reviewers and threads, not asked unless a scene says. */
+function seedFacts(
+  pr: PullRequest,
+  info: Loadable<GitHubPullRequestInfo>,
+  activity: PullRequestFacts["activity"] = NOT_ASKED,
+): void {
+  usePullRequestFactsStore.setState({ facts: { [factsKey(pr)]: { pr, info, activity } } });
+}
+
+/** `github:status` as each Settings ▸ GitHub scene has it: gh in one of its states, the tokens
+ * main holds, and whether the run is exposed. `settings-github-loading` is main still finding gh. */
+const SETTINGS_GITHUB_SCENES: Readonly<Record<string, GitHubStatus | null>> = {
+  "settings-github-ready": { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
+  "settings-github-ready-token": {
+    tokens: [{ kind: "fineGrained", login: "sam", owner: "acme", expiresAt: null }],
+    gh: { kind: "ready", login: "sam" },
+    exposedBy: [],
+  },
+  "settings-github-signed-out": {
+    tokens: [],
+    gh: { kind: "signedOut", why: "none" },
+    exposedBy: [],
+  },
+  "settings-github-stopped": {
+    tokens: [],
+    gh: { kind: "signedOut", why: "refreshExpired" },
+    exposedBy: [],
+  },
+  "settings-github-no-answer": {
+    tokens: [],
+    gh: { kind: "signedOut", why: "timeout" },
+    exposedBy: [],
+  },
+  "settings-github-too-old": { tokens: [], gh: { kind: "tooOld" }, exposedBy: [] },
+  "settings-github-off": { tokens: [], gh: { kind: "off" }, exposedBy: [] },
+  "settings-github-missing": { tokens: [], gh: { kind: "missing" }, exposedBy: [] },
+  "settings-github-missing-token": {
+    tokens: [{ kind: "fineGrained", login: "sam", owner: "acme", expiresAt: null }],
+    gh: { kind: "missing" },
+    exposedBy: [],
+  },
+  "settings-github-exposed": {
+    tokens: [],
+    gh: { kind: "ready", login: "sam" },
+    exposedBy: ["remote-debugging-port"],
+  },
+  "settings-github-chosen": {
+    tokens: [],
+    gh: { kind: "ready", login: "sam" },
+    chosenGh: "/Users/sam/miniconda3/envs/tools/bin/gh",
+    exposedBy: [],
+  },
+  "settings-github-loading": null,
+};
+
+/** The overview of a review of a pull request with GitHub's answer about it in each of the
+ * pull request block's states: loaded (open, draft, merged, from a fork, a very long title), hidden
+ * from a stranger, and not asked just now. */
+function seedPullRequestFactsOverview(scene: string): void {
+  const ago = (hours: number): string => new Date(Date.now() - hours * HOUR_MS).toISOString();
+  const loaded = (info: GitHubPullRequestInfo): Loadable<GitHubPullRequestInfo> => ({
+    phase: "loaded",
+    value: info,
+    fetchedAt: Date.now(),
+  });
+  useGitHubStore.setState({ status: { tokens: [], gh: { kind: "missing" }, exposedBy: [] } });
+  switch (scene) {
+    case "overview-pr-facts-long": {
+      seedPullRequestOverview(
+        LONG_PREVIEW_PR,
+        0,
+        "Stop the ingest worker from re-queueing a batch the upstream already acknowledged",
+      );
+      seedFacts(
+        LONG_PREVIEW_PR,
+        loaded(
+          previewInfo({
+            title:
+              "ingest: stop re-queueing acknowledged batches when the upstream acknowledgement races the worker's visibility timeout on a cold partition",
+            author: "priya-raman-platform",
+            headRef: "fix/ingest-requeue-acknowledged-batches-on-visibility-timeout",
+            base: "release/2026.12",
+          }),
+        ),
+      );
+      return;
+    }
+    case "overview-pr-facts-hidden":
+      seedPullRequestOverview(PREVIEW_PR, 0);
+      seedFacts(PREVIEW_PR, { phase: "failed", failure: { code: "notFound" } });
+      return;
+    case "overview-pr-facts-unchecked":
+      seedPullRequestOverview(PREVIEW_PR, 0);
+      seedFacts(PREVIEW_PR, {
+        phase: "failed",
+        failure: { code: "rateLimited", resetAt: Date.now() + 23 * 60 * 1000, scope: "anonymous" },
+      });
+      return;
+    default: {
+      seedPullRequestOverview(PREVIEW_PR, scene === "overview-pr-facts-merged" ? 0 : 1);
+      const infos: Readonly<Record<string, GitHubPullRequestInfo>> = {
+        "overview-pr-facts-open": previewInfo(),
+        "overview-pr-facts-draft": previewInfo({ draft: true }),
+        "overview-pr-facts-merged": previewInfo({
+          state: "merged",
+          mergedAt: ago(72),
+          closedAt: ago(72),
+        }),
+        "overview-pr-facts-fork": previewInfo({ author: "sam", headOwner: "sam" }),
+      };
+      seedFacts(PREVIEW_PR, loaded(infos[scene] ?? previewInfo()));
+    }
+  }
+}
+
+/** The worktree Review Pull Request… made for the preview pull request, as `pr:worktrees` lists
+ * it, standing on `head`. The session's repository is the fixture's, so the row names that path. */
+function previewWorktree(head: CommitSha): PullRequestWorktree {
+  return {
+    path: "/preview/fixture",
+    pullRequest: PREVIEW_PR,
+    checkout: "/Users/demo/code/widget",
+    head,
+    changes: "none",
+    branch: null,
+    locked: null,
+  };
+}
+
+/** The overview of a review whose pull request moved past the commit it read, in each of the
+ * moved callout's states (`lib/pull-request-moved.ts`): commits pushed on top with the worktree
+ * ready to fetch into, the same read by a session that is not the worktree, a force-push read by
+ * one that is not either, a compare GitHub
+ * would not answer, the fetch running, the fetch refused, the worktree fetched, and a merged pull
+ * request. The strip under it is a quiet answer (`movedSceneActivity`), so the callout is read
+ * beside the checks item as the reader sees them together. */
+function seedPullRequestMovedOverview(scene: string): void {
+  const info = previewInfo(scene === "overview-pr-moved-merged" ? { state: "merged" } : {});
+  const compared = (value: GitHubComparison): Loadable<GitHubComparison> => ({
+    phase: "loaded",
+    value,
+    fetchedAt: Date.now(),
+  });
+  const compares: Readonly<Record<string, Loadable<GitHubComparison>>> = {
+    "overview-pr-moved-force-pushed": compared({ status: "diverged", aheadBy: 4, behindBy: 2 }),
+    "overview-pr-moved-unreadable": { phase: "failed", failure: { code: "notFound" } },
+  };
+  const fetched = scene === "overview-pr-moved-fetched";
+  const worktree: PullRequestWorktree | null =
+    scene === "overview-pr-moved-force-pushed" || scene === "overview-pr-moved-no-worktree"
+      ? null
+      : previewWorktree(fetched ? info.head : ACTIVITY_REVIEWED_EARLIER);
+  useGitHubStore.setState({
+    status: { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
+  });
+  seedPullRequestOverview(PREVIEW_PR, 0, undefined, ACTIVITY_REVIEWED_EARLIER);
+  usePullRequestFactsStore.setState({
+    facts: {
+      [factsKey(PREVIEW_PR)]: {
+        pr: PREVIEW_PR,
+        info: { phase: "loaded", value: info, fetchedAt: Date.now() },
+        activity: { phase: "loaded", value: movedSceneActivity(), fetchedAt: Date.now() },
+      },
+    },
+    compares: {
+      [compareKey(PREVIEW_PR, ACTIVITY_REVIEWED_EARLIER, info.head)]:
+        compares[scene] ?? compared({ status: "ahead", aheadBy: 3, behindBy: 0 }),
+    },
+  });
+  const about = refetchKey(PREVIEW_PR);
+  usePullRequestStore.setState({
+    worktrees: { phase: "loaded", rows: worktree === null ? [] : [worktree] },
+    refetch:
+      scene === "overview-pr-moved-fetching"
+        ? { phase: "fetching", about }
+        : scene === "overview-pr-moved-refused"
+          ? {
+              phase: "failed",
+              about,
+              failure: {
+                code: "flow",
+                failure: { code: "worktreeDirty", path: "/preview/fixture", reason: "uncommitted" },
+              },
+            }
+          : null,
+  });
+}
+
+/** The activity part of the facts store as a scene has it. */
+function sceneActivity(activity: ActivityScene["activity"]): PullRequestFacts["activity"] {
+  if (activity === null) {
+    return NOT_ASKED;
+  }
+  if (activity === "loading") {
+    return { phase: "loading" };
+  }
+  return { phase: "loaded", value: activity, fetchedAt: Date.now() };
+}
+
+/** The overview of a review of a pull request with what is happening on it, as an
+ * `ACTIVITY_SCENES` entry has it: who the reader is signed in as, GitHub's answer, the commit the
+ * review read, and the description — left open when the scene says — and, when the scene says,
+ * drafts pending on GitHub and a head that moved past the reviewed commit, with the session
+ * reading the pull request's worktree at that commit so Fetch new commits is offered. */
+function seedPullRequestActivityOverview(scene: ActivityScene): void {
+  seedPullRequestOverview(PREVIEW_PR, scene.pending ?? 0, scene.title, scene.reviewedHead);
+  useGitHubStore.setState({ status: scene.status });
+  setDescriptionOpen(PREVIEW_PR, scene.descriptionOpen);
+  const info = previewInfo({ body: scene.body });
+  seedFacts(
+    PREVIEW_PR,
+    { phase: "loaded", value: info, fetchedAt: Date.now() },
+    sceneActivity(scene.activity),
+  );
+  if (scene.moved !== undefined) {
+    usePullRequestFactsStore.setState({
+      compares: {
+        [compareKey(PREVIEW_PR, scene.reviewedHead, info.head)]: {
+          phase: "loaded",
+          value: scene.moved,
+          fetchedAt: Date.now(),
+        },
+      },
+    });
+    usePullRequestStore.setState({
+      worktrees: { phase: "loaded", rows: [previewWorktree(scene.reviewedHead)] },
+      refetch: null,
+    });
+  }
+}
+
+/** A review of a pull request whose first comment is written for its author, opened from its
+ * file (the one kind that can post), with main's GitHub status as `status` says. */
+function seedPullRequestComments(status: GitHubStatus): void {
+  const files = parsePatch(MULTI_STATUS_PATCH, "preview:comments-pr-connection");
+  useGitHubStore.setState({ status });
+  seedSession({
+    diff: { phase: "loaded", loadId: 1, files },
+    selectedFilePath: files[0]?.path ?? null,
+    comments: fixtureComments(),
+    reviewDiff: { kind: "refs", base: "main", head: "feature/brush-selection" },
+    reviewOrigin: {
+      repo: { path: "/preview/fixture", name: "fixture" },
+      base: "main",
+      head: "feature/brush-selection",
+      patch: null,
+      reviewedHead: "2".repeat(40),
+      pr: { host: "github.com", owner: "acme", repo: "fixture", number: 42 },
+    },
+    reviewPath: "/preview/fixture.reviewer.json",
+  });
+}
+
+/** A posting scene (`preview-posting.ts`): a review of `POSTING_PR` opened from its file, with
+ * what GitHub answered, where its comments stand, the reader's marks, and the sheet open or not. */
+function seedPostingScene(name: string): boolean {
+  const scene = postingScene(name);
+  if (scene === undefined) {
+    return false;
+  }
+  const files = parsePatch(buildPathsPatch(POSTING_PATHS, POSTING_LINES), `preview:${name}`);
+  useGitHubStore.setState({ status: scene.status });
+  seedSession({
+    diff: { phase: "loaded", loadId: 1, files },
+    selectedFilePath: files[0]?.path ?? null,
+    comments: scene.comments,
+    resolvedComments: scene.resolutions,
+    reviewDiff: { kind: "refs", base: "main", head: "feature/retry" },
+    reviewOrigin: {
+      repo: { path: "/preview/widget-42", name: "widget-42" },
+      base: "main",
+      head: "feature/retry",
+      patch: null,
+      reviewedHead: POSTING_HEAD,
+      pr: POSTING_PR,
+    },
+    reviewPath: "/preview/widget-42.reviewer.json",
+    githubCheck: scene.check,
+    posting: scene.posting,
+    ...(scene.opensOn === "overview" ? { overview: fixtureOverview(), overviewOpen: true } : {}),
+  });
+  seedFacts(POSTING_PR, NOT_ASKED, sceneActivity(scene.activity));
+  usePostSheetStore.setState({ openFor: scene.sheetOpen ? FIXTURE_SESSION_ID : null });
+  return true;
+}
+
+/** A scene of main's background check (`preview-watch.ts`): Settings ▸ Pull requests over the
+ * start page with the check's row in one state, or the start page's queue with Notify me or with
+ * rows marked New. False for a name that is none of them. */
+function seedWatchScene(name: string): boolean {
+  const settings = WATCH_SETTINGS_SCENES[name];
+  if (settings !== undefined) {
+    seedQueueScene(loadedQueue());
+    useGitHubStore.setState({ status: settings.github });
+    useQueueWatchStore.setState({ status: settings.status });
+    void useSettingsStore.getState().update({ queueWatch: settings.every });
+    useSettingsStore.getState().openDialog("pullRequests");
+    return true;
+  }
+  const queue = WATCH_QUEUE_SCENES[name];
+  if (queue === undefined) {
+    return false;
+  }
+  switch (queue.kind) {
+    case "offer":
+      // The shot presses Notify me for the scene just after (`@button:has-text('Notify me')!`).
+      if (queue.command) {
+        seedQueueRun(null);
+      } else {
+        seedQueueScene(loadedQueue());
+      }
+      useQueueWatchStore.setState({ status: { ...WATCH_MARKED_STATUS, every: "off" } });
+      break;
+    case "marked":
+      // acme/widget #501 asked for, and acme/api #91 with new commits and its re-review's run of
+      // the reader's command finished under it.
+      seedQueueRun(QUEUE_RUN_SCENES["queue-run-finished"] ?? null);
+      void useSettingsStore.getState().update({ queueWatch: "10m" });
+      useQueueWatchStore.setState({
+        status: WATCH_MARKED_STATUS,
+        marked: new Set([refetchKey(QUEUE_PRS.asked), refetchKey(QUEUE_PRS.moved)]),
+      });
+      break;
+  }
+  return true;
+}
+
+/** The review queue's scenes: the reader signed in to gh as `sam`, on the start screen. */
+const QUEUE_LOGIN = "sam";
+
+/** A commit of the queue scenes, by a character: `commitOf("1")` is forty of them. */
+function commitOf(letter: string): CommitSha {
+  return letter.repeat(40);
+}
+
+/** A review made here of `pr`, `hoursAgo` old, that read `base..reviewedHead`. */
+function queueReview(
+  pr: PullRequest,
+  hoursAgo: number,
+  title: string,
+  base: string,
+  reviewedHead: CommitSha | null,
+  extra: Partial<NonNullable<RecentReview["summary"]>> = {},
+  progress: RecentReview["progress"] = null,
+): RecentReview {
+  return {
+    path: `/Users/demo/.rvw/reviews/${pr.repo}-${pr.number}-${hoursAgo}.reviewer.json`,
+    modified: new Date(Date.now() - hoursAgo * HOUR_MS).toISOString(),
+    summary: {
+      repoPath: `/Users/demo/Library/Application Support/Reviewer/worktrees/${pr.owner}/${pr.repo}-${pr.number}`,
+      repoName: `${pr.repo}-${pr.number}`,
+      base,
+      head: reviewedHead ?? "feature",
+      title,
+      comments: 0,
+      layers: 2,
+      portable: false,
+      verdict: null,
+      pr,
+      pending: 0,
+      reviewedHead,
+      ...extra,
+    },
+    progress,
+  };
+}
+
+/** The queue's pull requests: one in each standing, one with three revisions, one whose title,
+ * owner and repository are as long as a reader meets, and one written before `reviewedHead`. */
+const QUEUE_PRS = {
+  asked: { ...PREVIEW_PR, number: 501 },
+  moved: { host: "github.com", owner: "acme", repo: "api", number: 91 },
+  long: LONG_PREVIEW_PR,
+  revisions: { ...PREVIEW_PR, number: 490 },
+  approved: { ...PREVIEW_PR, number: 486 },
+  older: { ...PREVIEW_PR, repo: "gadget", number: 97 },
+} as const satisfies Record<string, PullRequest>;
+
+function queueItem(
+  pr: PullRequest,
+  hoursAgo: number,
+  title: string,
+  head: CommitSha,
+  extra: Partial<GitHubQueueItem> = {},
+): GitHubQueueItem {
+  return {
+    pullRequest: pr,
+    title,
+    author: "sam",
+    draft: false,
+    updatedAt: new Date(Date.now() - hoursAgo * HOUR_MS).toISOString(),
+    base: "main",
+    head,
+    requested: false,
+    mine: null,
+    ...extra,
+  };
+}
+
+/** GitHub's answer for the queue scenes, newest activity first, and more found than sent. */
+function fixtureQueue(): GitHubQueue {
+  const at = (hoursAgo: number): string => new Date(Date.now() - hoursAgo * HOUR_MS).toISOString();
+  return {
+    items: [
+      queueItem(QUEUE_PRS.asked, 2, "Use websockets for the queue", commitOf("1"), {
+        requested: true,
+      }),
+      queueItem(QUEUE_PRS.revisions, 5, "Cache the token lookup", commitOf("4"), { author: "kim" }),
+      queueItem(
+        QUEUE_PRS.long,
+        8,
+        "Move the ingest pipeline's retry policy out of the orchestrator and into each stage's own configuration",
+        commitOf("7"),
+        {
+          author: "a-very-long-github-login-name",
+          requested: true,
+          mine: { state: "commented", at: at(30), commit: commitOf("7") },
+        },
+      ),
+      queueItem(QUEUE_PRS.moved, 26, "Retry uploads with backoff", commitOf("9"), {
+        author: "lee",
+        mine: { state: "changesRequested", at: at(72), commit: commitOf("8") },
+      }),
+      queueItem(QUEUE_PRS.approved, 50, "Sketch the offline mode", commitOf("5"), {
+        draft: true,
+        mine: { state: "approved", at: at(60), commit: commitOf("5") },
+      }),
+      queueItem(QUEUE_PRS.older, 300, "Validate settings on read", commitOf("6"), {
+        author: "kim",
+      }),
+    ],
+    total: 57,
+  };
+}
+
+/** The reviews on disk for the queue scenes: the queued pull requests' reviews (three revisions of
+ * one), and the everyday recents under them, newest first as main lists them. */
+function fixtureQueueRecents(): RecentReview[] {
+  const reviews = [
+    queueReview(
+      QUEUE_PRS.revisions,
+      4,
+      "Cache lookup: sound, one nit left",
+      commitOf("3"),
+      commitOf("4"),
+      {
+        comments: 2,
+        verdict: "ready",
+      },
+      { read: 3, total: 7 },
+    ),
+    queueReview(
+      QUEUE_PRS.revisions,
+      30,
+      "Cache lookup: the eviction race is fixed",
+      commitOf("2"),
+      commitOf("3"),
+      {
+        comments: 1,
+        verdict: "caution",
+      },
+    ),
+    queueReview(
+      QUEUE_PRS.revisions,
+      75,
+      "Cache the token lookup: two races",
+      "main",
+      commitOf("2"),
+      {
+        comments: 4,
+        verdict: "blocked",
+        pending: 0,
+      },
+      { read: 9, total: 9 },
+    ),
+    queueReview(
+      QUEUE_PRS.moved,
+      70,
+      "Retry uploads: two findings on the backoff cap",
+      "main",
+      commitOf("8"),
+      {
+        comments: 4,
+        verdict: "caution",
+        pending: 2,
+      },
+    ),
+    queueReview(QUEUE_PRS.approved, 58, "Offline mode sketch reads well", "main", commitOf("5"), {
+      comments: 1,
+      verdict: "ready",
+    }),
+    queueReview(QUEUE_PRS.older, 310, "Validate settings on read", "main", null, { comments: 3 }),
+    ...fixtureRecents(),
+  ];
+  return reviews.toSorted(
+    (a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime(),
+  );
+}
+
+/** The start screen with gh signed in, the recents seeded, and the queue as `queue` says. */
+function seedQueueScene(queue: QueueEntry["queue"] | null): void {
+  useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
+  useOnboardingStore.setState({
+    open: false,
+    cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
+  });
+  useGitHubStore.setState({
+    status: { tokens: [], gh: { kind: "ready", login: QUEUE_LOGIN }, exposedBy: [] },
+  });
+  seedRecents(fixtureQueueRecents(), 14);
+  useReviewQueueStore.setState({
+    entry: queue === null ? null : { login: QUEUE_LOGIN, queue, outcomes: {} },
+  });
+}
+
+/** A loaded queue, asked a moment ago. */
+function loadedQueue(value: GitHubQueue = fixtureQueue()): QueueEntry["queue"] {
+  return { phase: "loaded", value, fetchedAt: Date.now() };
+}
+
+/** The reader's command scenes: a line that hands a wrapper the folder, the prompt file and the
+ * title, in zsh. */
+const COMMAND_LINE = "review-in-herdr {worktree} {prompt_file} {title}";
+const COMMAND_SAVED: AgentCommandStatus = {
+  command: COMMAND_LINE,
+  refused: null,
+  check: {
+    kind: "found",
+    program: "review-in-herdr",
+    path: "/Users/lee/.local/bin/review-in-herdr",
+    shellMeaning: null,
+  },
+  shell: { name: "zsh", family: "zsh" },
+  off: null,
+};
+const COMMAND_NONE: AgentCommandStatus = {
+  ...COMMAND_SAVED,
+  command: null,
+  check: { kind: "notChecked" },
+};
+
+/** The status each Settings command scene starts from, and the draft it types, if any. */
+const COMMAND_SCENES: Readonly<
+  Record<string, { status: AgentCommandStatus; draft: string | null }>
+> = {
+  "settings-command-empty": { status: COMMAND_NONE, draft: null },
+  "settings-command-draft": { status: COMMAND_NONE, draft: COMMAND_LINE },
+  "settings-command-problems": {
+    status: COMMAND_NONE,
+    draft: 'review-in-herdr ${worktree} {worktre} "{title}',
+  },
+  "settings-command-claude": {
+    status: COMMAND_NONE,
+    draft: 'claude --bg --name {label} "Read {prompt_file} and do what it says."',
+  },
+  "settings-command-and": {
+    status: COMMAND_NONE,
+    draft: "cd {worktree} && claude --bg {prompt} > out.log",
+  },
+  "settings-command-stored-refused": {
+    status: {
+      ...COMMAND_NONE,
+      command: null,
+      refused: {
+        text: "cd {worktree} && review-in-herdr {prompt_file} $HOME",
+        why: {
+          code: "invalid",
+          refusals: [
+            { kind: "special", construct: "and", text: "&&" },
+            { kind: "special", construct: "variable", text: "$HOME" },
+          ],
+        },
+      },
+    },
+    draft: null,
+  },
+  "settings-command-found-alias": {
+    status: {
+      ...COMMAND_SAVED,
+      command: "claude --bg --name {label} {prompt}",
+      check: {
+        kind: "found",
+        program: "claude",
+        path: "/Users/lee/.local/bin/claude",
+        shellMeaning: "alias",
+      },
+    },
+    draft: null,
+  },
+  "settings-command-alias": {
+    status: {
+      ...COMMAND_SAVED,
+      check: {
+        kind: "notFound",
+        program: "review-in-herdr",
+        searched: true,
+        shellMeaning: "alias",
+        passedOver: null,
+      },
+    },
+    draft: null,
+  },
+  "settings-command-shell": {
+    status: {
+      ...COMMAND_SAVED,
+      command: "review {worktree} {prompt_file}",
+      check: {
+        kind: "notFound",
+        program: "review",
+        searched: true,
+        shellMeaning: "shell",
+        passedOver: null,
+      },
+    },
+    draft: null,
+  },
+  "settings-command-not-executable": {
+    status: {
+      ...COMMAND_SAVED,
+      check: {
+        kind: "notFound",
+        program: "review-in-herdr",
+        searched: true,
+        shellMeaning: null,
+        passedOver: { path: "/Users/lee/.local/bin/review-in-herdr", why: "notExecutable" },
+      },
+    },
+    draft: null,
+  },
+  "settings-command-unsafe-path": {
+    status: {
+      ...COMMAND_SAVED,
+      check: {
+        kind: "unsafePath",
+        program: "review-in-herdr",
+        entries: [{ entry: ".", why: "notFull" }],
+      },
+    },
+    draft: null,
+  },
+  "settings-command-relative": {
+    status: COMMAND_NONE,
+    draft: "tools/review {worktree} {prompt_file}",
+  },
+  "settings-command-saved-found": { status: COMMAND_SAVED, draft: null },
+  "settings-command-not-found": {
+    status: {
+      ...COMMAND_SAVED,
+      check: {
+        kind: "notFound",
+        program: "review-in-herdr",
+        searched: true,
+        shellMeaning: null,
+        passedOver: null,
+      },
+    },
+    draft: null,
+  },
+  "settings-command-exposed": {
+    status: { ...COMMAND_SAVED, off: { kind: "exposed" } },
+    draft: null,
+  },
+  "settings-command-no-worktree": { status: COMMAND_NONE, draft: COMMAND_LINE },
+  "settings-command-examples": { status: COMMAND_NONE, draft: null },
+  "settings-command-values": { status: COMMAND_NONE, draft: null },
+};
+
+/** Settings ▸ Pull requests over the start screen with gh signed in and the queue loaded, so the
+ * preview takes its values from the reader's first queued pull request. The draft is typed a
+ * moment after the row mounts, as a reader types it: one in the store at mount is a draft left
+ * from before, which the row says is not saved yet. */
+function seedCommandSettings(
+  scene: { status: AgentCommandStatus; draft: string | null },
+  worktreeMade = true,
+): void {
+  seedQueueScene(loadedQueue());
+  usePullRequestStore.setState({
+    worktrees: {
+      phase: "loaded",
+      rows: worktreeMade
+        ? [
+            {
+              path: "/Users/sam/Library/Application Support/Reviewer/worktrees/acme/widget-482",
+              pullRequest: PREVIEW_PR,
+              checkout: "/Users/sam/code/widget",
+              head: commitOf("1"),
+              changes: "none",
+              branch: null,
+              locked: null,
+            },
+          ]
+        : [],
+    },
+  });
+  useAgentCommandStore.setState({ status: scene.status, draft: null });
+  useSettingsStore.getState().openDialog("pullRequests");
+  const { draft } = scene;
+  if (draft !== null) {
+    window.setTimeout(() => useAgentCommandStore.getState().setDraft(draft), 200);
+  }
+}
+
+/** A run of the reader's command for acme/api #91, as main reports it. */
+function commandRun(state: CommandRunState, startedSecondsAgo = 2): CommandRun {
+  return {
+    pullRequest: QUEUE_PRS.moved,
+    program: "review-in-herdr",
+    shell: "/bin/zsh",
+    startedAt: new Date(Date.now() - startedSecondsAgo * 1000).toISOString(),
+    state,
+  };
+}
+
+/** The queue with a command saved, and the re-review of acme/api #91 pressed: the run in `state`
+ * (none drawn for `queue-command-line`). */
+function seedQueueRun(run: CommandRun | null, status: AgentCommandStatus = COMMAND_SAVED): void {
+  seedQueueScene(loadedQueue());
+  useAgentCommandStore.setState({
+    status,
+    runs: run === null ? {} : { [refetchKey(run.pullRequest)]: run },
+  });
+  if (run !== null) {
+    useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, refetchKey(QUEUE_PRS.moved), {
+      kind: "prompt",
+      prompt: "…",
+      onClipboard: false,
+      historyNotice: null,
+      command: { kind: "started" },
+    });
+  }
+}
+
+const RUN_ENDED = new Date().toISOString();
+
+const QUEUE_RUN_SCENES: Readonly<Record<string, CommandRun | null>> = {
+  "queue-command-line": null,
+  "queue-run-running": commandRun({ kind: "running" }),
+  "queue-run-still-running": commandRun({ kind: "running" }, 34),
+  "queue-run-finished": commandRun({ kind: "exited", code: 0, at: RUN_ENDED, tail: null }),
+  "queue-run-failed": commandRun({
+    kind: "exited",
+    code: 3,
+    at: RUN_ENDED,
+    tail: 'herdr: no server is listening on /tmp/herdr-501/socket\nStart one with "herdr serve", then try again.',
+  }),
+  "queue-run-not-found": commandRun({
+    kind: "envStartedNothing",
+    code: 127,
+    reason: "No such file or directory",
+    at: RUN_ENDED,
+  }),
+  "queue-run-unsafe-path": commandRun({
+    kind: "unsafePath",
+    at: RUN_ENDED,
+    entries: [
+      {
+        entry: "/Users/lee/Library/Application Support/Reviewer/worktrees/acme/api-91/bin",
+        why: "inWorktree",
+      },
+    ],
+  }),
+};
 
 /** Dev-only: `?state=<name>` seeds the store with a fixture so every diff-area state
  * is reachable by URL for the visual gates (shoot/checks run in a plain browser,
@@ -809,7 +1739,7 @@ export function applyPreviewState(): void {
       // Layer C on the same review, with a token for its owner held in main: one comment
       // pending on GitHub (with Remove), one whose last post failed (the quiet "Not posted" note,
       // beside its Post), and one that went out with a submitted review. The rail's foot carries
-      // Post all (1) and Open on GitHub. `-head-moved` adds the one
+      // Post to GitHub… with its ready count. `-head-moved` adds the one
       // question posting asks: the pull request moved past the reviewed commit.
       const files = parsePatch(MULTI_STATUS_PATCH, `preview:${state}`);
       const reviewedHead = "2".repeat(40);
@@ -832,6 +1762,7 @@ export function applyPreviewState(): void {
       useGitHubStore.setState({
         status: {
           tokens: [{ kind: "fineGrained", login: "you", owner: "acme", expiresAt: null }],
+          gh: { kind: "missing" },
           exposedBy: [],
         },
       });
@@ -856,10 +1787,22 @@ export function applyPreviewState(): void {
             comments: {
               ...(first === undefined
                 ? {}
-                : { [first.id]: { state: "pending" as const, postable: null } }),
+                : {
+                    [first.id]: {
+                      state: "pending" as const,
+                      postable: null,
+                      url: "https://github.com/acme/fixture/pull/42#discussion_r1910000001",
+                    },
+                  }),
               ...(third === undefined
                 ? {}
-                : { [third.id]: { state: "submitted" as const, postable: null } }),
+                : {
+                    [third.id]: {
+                      state: "submitted" as const,
+                      postable: null,
+                      url: "https://github.com/acme/fixture/pull/42#discussion_r1910000003",
+                    },
+                  }),
             },
             unverified: null,
           },
@@ -1247,6 +2190,87 @@ export function applyPreviewState(): void {
       );
       break;
     }
+    case "overview-pr":
+      seedPullRequestOverview(PREVIEW_PR, 0);
+      break;
+    case "overview-pr-pending":
+      // Anonymous, with GitHub's facts in: the pending line under the facts line, nothing else.
+      useGitHubStore.setState({ status: { tokens: [], gh: { kind: "missing" }, exposedBy: [] } });
+      seedPullRequestOverview(
+        LONG_PREVIEW_PR,
+        3,
+        "Retry flaky uploads with exponential backoff, and stop the ingest worker from re-queueing a batch the upstream already acknowledged",
+      );
+      seedFacts(LONG_PREVIEW_PR, {
+        phase: "loaded",
+        value: previewInfo({ title: "ingest: stop re-queueing acknowledged batches" }),
+        fetchedAt: Date.now(),
+      });
+      break;
+    case "overview-pr-loading":
+      // Signed in, both of GitHub's answers on their way: the facts row, the strip's row and the
+      // fold's row held, so the title sits where `overview-pr-activity-changes` has it.
+      useGitHubStore.setState({
+        status: { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
+      });
+      seedPullRequestOverview(PREVIEW_PR, 0, undefined, ACTIVITY_HEAD);
+      seedFacts(PREVIEW_PR, { phase: "loading" }, { phase: "loading" });
+      break;
+    case "comments-pr-card": {
+      // A pull request review whose comments carry no text for the author, so each card's
+      // toolbar holds the pull request glyph; the shot script hovers the first card to show it.
+      const files = parsePatch(MULTI_STATUS_PATCH, "preview:comments-pr-card");
+      seedSession({
+        diff: { phase: "loaded", loadId: 1, files },
+        selectedFilePath: files[0]?.path ?? null,
+        comments: fixtureComments(),
+        reviewDiff: { kind: "refs", base: "main", head: "feature/brush-selection" },
+        reviewOrigin: {
+          repo: { path: "/preview/widget-482", name: "widget-482" },
+          base: "main",
+          head: "feature/brush-selection",
+          patch: null,
+          reviewedHead: null,
+          pr: PREVIEW_PR,
+        },
+      });
+      break;
+    }
+    case "tabs-pr": {
+      // A strip of pull request reviews: each tab led by its number, beside one review of a
+      // local branch and one plain repository, which keep their old names.
+      seedPullRequestOverview(PREVIEW_PR, 0);
+      seedSiblingTabs(
+        [
+          {
+            name: "ingest-pipeline-orchestration-service-13077",
+            title: "Stop re-queueing acknowledged batches",
+            pr: LONG_PREVIEW_PR,
+          },
+          { name: "reviewer", title: "Name tabs after the review, not the repository" },
+        ],
+        [
+          {
+            name: "gadget-97",
+            title: "Validate settings on read",
+            pr: { ...PREVIEW_PR, repo: "gadget", number: 97 },
+          },
+          { name: "web-app" },
+        ],
+      );
+      break;
+    }
+    case "start-pr": {
+      // The start screen with reviews of pull requests among the recents, two with drafts
+      // still pending on GitHub.
+      useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
+      useOnboardingStore.setState({
+        open: false,
+        cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
+      });
+      seedRecents(fixturePullRequestRecents(), 14);
+      break;
+    }
     case "tabs-overflow": {
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:tabs-overflow");
       seedSession({
@@ -1299,6 +2323,59 @@ export function applyPreviewState(): void {
         step: state === "onboarding" ? 0 : state === "onboarding-prompt" ? 2 : 1,
         cli: { supported: true, installed, path: "/usr/local/bin/rvw", shadowedBy: null },
       });
+      break;
+    }
+    case "start-queue":
+    case "start-queue-search":
+      // gh signed in: the queue first in the scroller, in all three bands, a pull request with
+      // three revisions, a long one, and the other reviews under it. The search scene is the
+      // same, with a query typed by the shot (`preview-shots.mjs`'s `@selector|text`).
+      seedQueueScene(loadedQueue());
+      break;
+    case "start-queue-loading":
+      // The first ask on its way: the heading and one quiet line, the list under it.
+      seedQueueScene({ phase: "loading" });
+      break;
+    case "start-queue-failed":
+      // GitHub refused gh's sign-in: one sentence, with the way to Settings.
+      seedQueueScene({ phase: "failed", failure: { code: "unauthorized" } });
+      break;
+    case "start-queue-empty":
+      // Nothing in the queue is the reader's to act on.
+      seedQueueScene(loadedQueue({ items: [], total: 0 }));
+      break;
+    case "start-queue-copied":
+    case "start-queue-no-history":
+    case "start-queue-row-failed":
+    case "start-queue-fetching": {
+      // A row's action, as it came out: the prompt copied, the prompt copied naming no history
+      // because the file could not be written, the fetch refused (the worktree holds the reader's
+      // changes), or a fetch running, which every other row's button waits on.
+      seedQueueScene(loadedQueue());
+      const key = refetchKey(QUEUE_PRS.asked);
+      if (state === "start-queue-copied" || state === "start-queue-no-history") {
+        useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, key, {
+          kind: "prompt",
+          prompt: "…",
+          onClipboard: true,
+          historyNotice: state === "start-queue-no-history" ? HISTORY_NOT_WRITTEN : null,
+          command: { kind: "none" },
+        });
+      } else if (state === "start-queue-row-failed") {
+        useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, refetchKey(QUEUE_PRS.moved), {
+          kind: "failed",
+          failure: {
+            code: "flow",
+            failure: {
+              code: "worktreeDirty",
+              path: "/Users/demo/Library/Application Support/Reviewer/worktrees/acme/api-91",
+              reason: "uncommitted",
+            },
+          },
+        });
+      } else {
+        usePullRequestStore.setState({ refetch: { phase: "fetching", about: key } });
+      }
       break;
     }
     case "no-sessions": {
@@ -1357,9 +2434,8 @@ export function applyPreviewState(): void {
       break;
     }
     case "start-cli-missing": {
-      // The standing "rvw is not installed" notice over the start screen. The one overlap the
-      // document's top inset is sized for: the pill floats at `top-13`, and the screen's own
-      // first line is the same conversation it is having.
+      // The standing "rvw is not installed" notice above the start screen: the heading starts
+      // under the pill, never beneath it.
       useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
       useOnboardingStore.setState({
         open: false,
@@ -1387,8 +2463,8 @@ export function applyPreviewState(): void {
       break;
     }
     case "cli-banner": {
-      // The standing notice over a working session: what it has to stay legible against,
-      // and the one place the app's glass sits above the diff at the top of the window.
+      // The standing notice above a working session: the diff's first file header starts under
+      // the pill, never beneath it.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:cli-banner");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -1398,6 +2474,21 @@ export function applyPreviewState(): void {
       useOnboardingStore.setState({
         open: false,
         cli: { supported: true, installed: false, path: "/usr/local/bin/rvw", shadowedBy: null },
+      });
+      break;
+    }
+    case "overview-pr-cli-shadowed": {
+      // The standing notice above a pull request review's overview — the case that used to put
+      // the pill over the pull request block's first line.
+      seedPullRequestOverview(PREVIEW_PR, 0);
+      useOnboardingStore.setState({
+        open: false,
+        cli: {
+          supported: true,
+          installed: true,
+          path: "/usr/local/bin/rvw",
+          shadowedBy: "~/.local/bin/rvw",
+        },
       });
       break;
     }
@@ -1418,14 +2509,18 @@ export function applyPreviewState(): void {
             },
             { kind: "classic", login: "you", owner: null, expiresAt: null },
           ],
+          gh: { kind: "missing" },
           exposedBy: [],
         },
       });
-      useSettingsStore.getState().openDialog();
+      useSettingsStore.getState().openDialog("github");
       break;
     }
     case "pr-dialog":
       seedPullRequestDialog("prepared");
+      break;
+    case "pr-dialog-found":
+      seedPullRequestDialog("found");
       break;
     case "pr-dialog-not-found":
       seedPullRequestDialog("not-found");
@@ -1438,13 +2533,21 @@ export function applyPreviewState(): void {
       break;
     case "pr-dialog-inbox":
     case "pr-dialog-inbox-limited":
-    case "pr-dialog-no-username": {
+    case "pr-dialog-no-username":
+    case "pr-dialog-detecting": {
       // The dialog as it opens, before anything is pasted: the inbox under the address — its
-      // rows; a spent search limit over the last rows it had; or, with no username in
-      // Settings, the one-line pointer there. No bridge in the browser, so the store's own
-      // refresh stands down and the seeded state is what shows.
+      // rows; a spent search limit over the last rows it had; with no username in Settings and
+      // no gh, the one-line pointer there; or, with no username while main is still finding gh,
+      // the wait. No bridge in the browser, so the store's own refresh stands down and the
+      // seeded state is what shows.
       seedPullRequestDialog("not-found");
-      if (state !== "pr-dialog-no-username") {
+      useGitHubStore.setState({
+        status:
+          state === "pr-dialog-detecting"
+            ? null
+            : { tokens: [], gh: { kind: "missing" }, exposedBy: [] },
+      });
+      if (state !== "pr-dialog-no-username" && state !== "pr-dialog-detecting") {
         void useSettingsStore.getState().update({ githubUsername: "you" });
       }
       usePullRequestStore.setState({
@@ -1456,7 +2559,7 @@ export function applyPreviewState(): void {
           state === "pr-dialog-inbox-limited"
             ? {
                 phase: "failed",
-                login: "you",
+                who: "you",
                 rows: fixtureInbox(),
                 failure: {
                   code: "rateLimited",
@@ -1464,11 +2567,183 @@ export function applyPreviewState(): void {
                   scope: "anonymous",
                 },
               }
-            : { phase: "loaded", login: "you", rows: fixtureInbox(), fetchedAt: Date.now() },
+            : { phase: "loaded", who: "you", rows: fixtureInbox(), fetchedAt: Date.now() },
       });
       break;
     }
+    case "settings-github-ready":
+    case "settings-github-ready-token":
+    case "settings-github-signed-out":
+    case "settings-github-stopped":
+    case "settings-github-no-answer":
+    case "settings-github-too-old":
+    case "settings-github-off":
+    case "settings-github-missing":
+    case "settings-github-missing-token":
+    case "settings-github-exposed":
+    case "settings-github-chosen":
+    case "settings-github-loading": {
+      // Settings ▸ GitHub in each connection state, opened on its tab the way a "Settings ▸
+      // GitHub" link opens it.
+      seedPullRequestDialog("not-found");
+      usePullRequestStore.setState({ open: false });
+      useGitHubStore.setState({ status: SETTINGS_GITHUB_SCENES[state] ?? null });
+      useSettingsStore.getState().openDialog("github");
+      break;
+    }
+    case "overview-pr-facts-open":
+    case "overview-pr-facts-draft":
+    case "overview-pr-facts-merged":
+    case "overview-pr-facts-fork":
+    case "overview-pr-facts-long":
+    case "overview-pr-facts-hidden":
+    case "overview-pr-facts-unchecked":
+      seedPullRequestFactsOverview(state);
+      break;
+    case "overview-pr-moved-ahead":
+    case "overview-pr-moved-no-worktree":
+    case "overview-pr-moved-force-pushed":
+    case "overview-pr-moved-unreadable":
+    case "overview-pr-moved-fetching":
+    case "overview-pr-moved-refused":
+    case "overview-pr-moved-fetched":
+    case "overview-pr-moved-merged":
+      seedPullRequestMovedOverview(state);
+      break;
+    case "overview-pr-activity-passing":
+    case "overview-pr-activity-failing":
+    case "overview-pr-activity-running":
+    case "overview-pr-activity-changes":
+    case "overview-pr-activity-no-reviewers":
+    case "overview-pr-activity-threads":
+    case "overview-pr-activity-description":
+    case "overview-pr-activity-html":
+    case "overview-pr-activity-withheld":
+    case "overview-pr-activity-anonymous":
+    case "overview-pr-activity-loading":
+    case "overview-pr-activity-everything": {
+      // What is happening on the pull request, under its name (`preview-activity.ts`).
+      const scene = ACTIVITY_SCENES[state];
+      if (scene !== undefined) {
+        seedPullRequestActivityOverview(scene);
+      }
+      break;
+    }
+    case "comments-pr-gh":
+      // Post through the reader's gh: no token held, gh signed in.
+      seedPullRequestComments({ tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] });
+      break;
+    case "comments-pr-no-sign-in":
+      // A comment for the author and nothing to post it with: the one line under Comments.
+      seedPullRequestComments({ tokens: [], gh: { kind: "missing" }, exposedBy: [] });
+      break;
+    case "pr-dialog-gh": {
+      // The dialog as it opens while gh is signed in: no inbox, because the start screen's queue
+      // is that list.
+      seedPullRequestDialog("not-found");
+      seedRecents(fixturePullRequestRecents(), 14);
+      useGitHubStore.setState({
+        status: { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
+      });
+      usePullRequestStore.setState({
+        input: "",
+        target: null,
+        checkout: { kind: "none" },
+        info: { phase: "idle" },
+      });
+      break;
+    }
+    case "pr-dialog-reviewed": {
+      // A pull request the reader already has a review of: Open existing review beside the fetch,
+      // and the summary with GitHub's author and branches.
+      seedPullRequestDialog("not-found");
+      seedRecents(fixturePullRequestRecents(), 14);
+      usePullRequestStore.setState({
+        checkout: {
+          kind: "found",
+          checkout: {
+            repo: { path: "/Users/you/code/widget", name: "widget" },
+            remote: "upstream",
+          },
+          suggested: { name: "main", from: "remoteHead" },
+        },
+        info: { phase: "loaded", info: previewInfo({ headOwner: "sam", author: "sam" }) },
+      });
+      break;
+    }
+    case "settings-command-empty":
+    case "settings-command-draft":
+    case "settings-command-problems":
+    case "settings-command-claude":
+    case "settings-command-and":
+    case "settings-command-stored-refused":
+    case "settings-command-found-alias":
+    case "settings-command-alias":
+    case "settings-command-shell":
+    case "settings-command-not-executable":
+    case "settings-command-unsafe-path":
+    case "settings-command-relative":
+    case "settings-command-saved-found":
+    case "settings-command-not-found":
+    case "settings-command-exposed":
+    case "settings-command-no-worktree":
+    case "settings-command-examples":
+    case "settings-command-values": {
+      // "Start your agent with a command" in each of its states; the shots filter Settings to it
+      // (`@input[type=search]|herdr`), or open its Examples menu or All values. `no-worktree` is
+      // the preview before Review Pull Request… has made any worktree, so its paths start at
+      // `…/Reviewer`.
+      const scene = COMMAND_SCENES[state];
+      if (scene !== undefined) {
+        seedCommandSettings(scene, state !== "settings-command-no-worktree");
+      }
+      break;
+    }
+    case "queue-command-line":
+    case "queue-run-running":
+    case "queue-run-still-running":
+    case "queue-run-finished":
+    case "queue-run-failed":
+    case "queue-run-not-found":
+    case "queue-run-unsafe-path":
+      // The queue with a command saved: the line under the heading, the glyphs, and a re-review
+      // pressed on acme/api #91 in each state of its run.
+      seedQueueRun(QUEUE_RUN_SCENES[state] ?? null);
+      break;
+    case "queue-command-not-found":
+      // The queue with a saved command whose program the login shell last said it can't find.
+      seedQueueRun(null, {
+        ...COMMAND_SAVED,
+        check: {
+          kind: "notFound",
+          program: "review-in-herdr",
+          searched: true,
+          shellMeaning: null,
+          passedOver: null,
+        },
+      });
+      break;
+    case "overview-re-review-command":
+      // The moved callout after a fetch, with a command saved: Re-review runs it.
+      seedPullRequestMovedOverview("overview-pr-moved-fetched");
+      useAgentCommandStore.setState({ status: COMMAND_SAVED });
+      break;
+    case "dialog-command-result":
+      // Review Pull Request… after its fetch ran the command: the result, and the run under it.
+      seedPullRequestDialog("prepared");
+      useAgentCommandStore.setState({
+        status: COMMAND_SAVED,
+        runs: {
+          [refetchKey(PREVIEW_PR)]: {
+            ...commandRun({ kind: "running" }),
+            pullRequest: PREVIEW_PR,
+          },
+        },
+      });
+      break;
     default:
-      console.error(`Unknown preview state: ${state}`);
+      if (!seedPostingScene(state) && !seedWatchScene(state)) {
+        console.error(`Unknown preview state: ${state}`);
+      }
   }
 }

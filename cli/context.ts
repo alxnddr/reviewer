@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readSync } from "node:fs";
 import { homedir } from "node:os";
 import type { StricliProcess } from "@stricli/core";
 import { errnoCode, errorMessage } from "../src/shared/errors";
@@ -69,25 +69,110 @@ export function buildContext(nodeProcess: NodeJS.Process): LocalContext {
     env: nodeProcess.env,
     platform: nodeProcess.platform,
     home: homedir(),
-    readStdin: () => readStdin(nodeProcess),
+    readStdin: () => readWholeStdin(processFd0(nodeProcess)),
   };
 }
 
-/** fd 0, read synchronously — which is what lets a command body stay a plain synchronous
- * function, the same posture as every other read in the CLI, and what lets the entrypoint set
- * `process.exitCode` and let the loop drain with nothing holding it open. The TTY check comes
- * first and is the guard worth having: with a terminal on fd 0 the read can never complete, so
- * `rvw` would hang forever with nothing on either stream — the one failure an agent cannot act
- * on. */
-function readStdin(nodeProcess: NodeJS.Process): StdinRead {
-  if (nodeProcess.stdin.isTTY === true) {
+/** The three effects reading fd 0 is made of, injected so the loop below is proven without a
+ * real pipe (`context.test.ts`). `read` has `fs.readSync`'s contract: the count of bytes it put
+ * in `buffer`, 0 at the end of input, and a throw carrying an errno code. */
+export type Fd0 = {
+  readonly isTerminal: () => boolean;
+  readonly read: (buffer: Uint8Array) => number;
+  /** Block for a moment before fd 0 is asked again. */
+  readonly pause: () => void;
+};
+
+/** How much one read asks fd 0 for: macOS's pipe buffer, so a full pipe is one read. */
+export const STDIN_READ_BYTES = 64 * 1024;
+
+/** How long to wait before asking a non-blocking fd 0 again. Long enough that a writer paused
+ * for seconds costs a hundred wakeups a second, not a core; short enough that a writer merely a
+ * little behind costs a draft nothing a caller would notice. */
+const STDIN_RETRY_MS = 10;
+
+/** fd 0, read synchronously and whole — which is what lets a command body stay a plain
+ * synchronous function, the same posture as every other read in the CLI, and what lets the
+ * entrypoint set `process.exitCode` and let the loop drain with nothing holding it open.
+ *
+ * The terminal check comes first and is the guard worth having: with a terminal on fd 0 the read
+ * can never complete, so `rvw` would hang forever with nothing on either stream — the one failure
+ * an agent cannot act on.
+ *
+ * Then a loop, never one `readFileSync(0)`, because fd 0 is non-blocking in every ordinary run of
+ * `rvw`, and a read of a non-blocking pipe that catches up with a writer still writing throws
+ * `EAGAIN`, which means "nothing yet", not "failed". `readFileSync` gives up on the first one, so
+ * `rvw emit` failed "cannot read draft from stdin: EAGAIN" at random for a draft larger than the
+ * pipe, and most of the time for one of megabytes, through a plain `cat draft | rvw emit`. Here
+ * `EAGAIN` pauses and asks again, and any other error fails as it always did. The loop is the
+ * whole fix, so it must stay: without it the paused-writer test in `exit-gate.test.ts` fails with
+ * exactly that `EAGAIN`.
+ *
+ * Why fd 0 is non-blocking: node builds `process.stdin` the first time its getter is read, and
+ * for a pipe that is a stream which sets O_NONBLOCK on the pipe. The bundle reads the getter while
+ * it loads, before any line of `cli/` runs. `dist/rvw.js` imports `node:process` as an ES module
+ * (the instance found is `vfile`'s `lib/minproc.js`), and node's ES module wrapper for a builtin
+ * copies every export of it, `stdin` included. That is the bundler's and node's doing, so no edit
+ * under `cli/` can prevent it, and any dependency could add another such import. Two beliefs were
+ * tested and found false: that reading `process.stdin.isTTY` here was the cause (the getter has
+ * already been read by then, and asking `tty.isatty(0)` instead changed nothing), and that a node
+ * parent which touched its own `process.stdin` hands its child a non-blocking fd 0 (node's spawn
+ * gives the child a blocking one).
+ *
+ * The pause is `Atomics.wait` on a buffer nobody notifies: a sleep that keeps the read
+ * synchronous. Rejected: asking again at once (a core spinning for as long as the writer is
+ * slow), `spawnSync` of `sleep` (a program run for a timer, and a spawn shape
+ * `no-github-credentials.test.ts` would rightly refuse), reading `process.stdin` as a stream (an
+ * asynchronous command body), and turning O_NONBLOCK off (node has no `fcntl`, and reopening
+ * `/dev/stdin` on macOS shares the flag). */
+export function readWholeStdin(fd0: Fd0): StdinRead {
+  if (fd0.isTerminal()) {
     return { ok: false, reason: "tty" };
   }
-  try {
-    return { ok: true, bytes: readFileSync(0, "utf8") };
-  } catch (error) {
-    return { ok: false, reason: "failed", message: errorMessage(error) };
+  const pieces: Uint8Array[] = [];
+  for (;;) {
+    // A fresh buffer per read, because the one before it is held in `pieces`.
+    const buffer = new Uint8Array(STDIN_READ_BYTES);
+    const count = readOnce(fd0, buffer);
+    if (typeof count === "string") {
+      return { ok: false, reason: "failed", message: count };
+    }
+    if (count === 0) {
+      // Joined before decoding: a character split across two reads decodes whole.
+      return { ok: true, bytes: Buffer.concat(pieces).toString("utf8") };
+    }
+    pieces.push(buffer.subarray(0, count));
   }
+}
+
+/** One read of fd 0 that returns something: the byte count, or why it failed. `EAGAIN` is
+ * waited through here, so it never reaches the caller as either. */
+function readOnce(fd0: Fd0, buffer: Uint8Array): number | string {
+  for (;;) {
+    try {
+      return fd0.read(buffer);
+    } catch (error) {
+      if (errnoCode(error) !== "EAGAIN") {
+        return errorMessage(error);
+      }
+      fd0.pause();
+    }
+  }
+}
+
+/** The process's own fd 0. The terminal question is `process.stdin.isTTY`, read off the process
+ * `buildContext` was given so a test can declare a terminal without touching the real one. It
+ * builds nothing: the bundle read the getter while it loaded (see `readWholeStdin`), and the getter
+ * hands back the stream it built then. The bytes come from `readSync` on fd 0, never from that
+ * stream. */
+function processFd0(nodeProcess: NodeJS.Process): Fd0 {
+  return {
+    isTerminal: () => nodeProcess.stdin.isTTY === true,
+    read: (buffer) => readSync(0, buffer),
+    pause: () => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, STDIN_RETRY_MS);
+    },
+  };
 }
 
 // The CLI's entire public contract is these three codes: 0 ready, 1 ran and found problems,

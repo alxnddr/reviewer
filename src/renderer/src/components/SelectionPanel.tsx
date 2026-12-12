@@ -9,6 +9,9 @@ import { RAIL_GLYPH, RailFoot, RailNote, RailSection } from "@/components/rail";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipHint } from "@/components/ui/tooltip";
+import { OpenPullRequestIconButton } from "@/components/OpenOnGitHub";
+import { reviewRangeLabel } from "@/lib/pull-request-names";
+import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
 import { shortRef } from "@/lib/refs";
 import {
   brushBounds,
@@ -72,12 +75,18 @@ function useSelectionLabel(): string {
     const log = selectActiveSlice(state)?.log ?? null;
     return log !== null && log.phase === "loaded" ? log.entries : null;
   });
+  const facts = usePullRequestFacts(reviewOrigin?.pr ?? null);
+  const info = facts?.info.phase === "loaded" ? facts.info.value : null;
 
   // A review session names its fixed endpoints, never a repo picker's selection, with
   // a badge for as much of the review as the brush holds — a full brush is the whole
-  // review and says so by saying nothing.
+  // review and says so by saying nothing. A review of a pull request is named by its number,
+  // then its branches once GitHub has named them (`#482 · ws-queue → main`), and never by
+  // its range, not even in the hint: the range's arrow runs base to head and the branches'
+  // head into base, and one bar must not use one arrow both ways (`reviewRangeLabel`). The
+  // commits are listed when the bar is opened.
   if (reviewOrigin !== null) {
-    const range = refRange(reviewOrigin.base, reviewOrigin.head);
+    const named = reviewRangeLabel(reviewOrigin.pr, reviewOrigin.base, reviewOrigin.head, info);
     const extent =
       entries !== null && brush !== null
         ? brushExtent(entries, brush)
@@ -85,8 +94,8 @@ function useSelectionLabel(): string {
           ? reviewSubrangeExtent(entries, reviewSubrange)
           : null;
     return extent === null || extent.selected === extent.total
-      ? range
-      : `${range} · ${extent.selected} of ${extent.total} commits`;
+      ? named
+      : `${named} · ${extent.selected} of ${extent.total} commits`;
   }
   // A repo session reads its own picker the same way: the endpoints when the whole
   // comparison is on screen, the brushed range when it is narrower than that.
@@ -158,6 +167,8 @@ export function SelectionRow({ expanded, onToggle, locked }: SelectionRowProps):
       onSelect={onToggle}
       bordered={true}
       icon={<GitCompare aria-hidden="true" className={RAIL_GLYPH} />}
+      // The pull request the bar names, one click away; absent for any other diff.
+      action={<OpenPullRequestIconButton />}
     >
       {/* The hint hangs off the label, not the bar: the bar is a full-width hit target
           that never clips, so only the label knows whether anything was cut off. */}

@@ -3,6 +3,8 @@ import {
   githubPullRequestOf,
   parseGitHubRemote,
   parsePullRequestArg,
+  sshAliasOf,
+  pullRequestKey,
   pullRequestLabel,
   pullRequestUrl,
   placedWorktreeRef,
@@ -195,6 +197,74 @@ describe("parseGitHubRemote", () => {
   });
 });
 
+describe("ssh host aliases", () => {
+  const WIDGETS = { ok: true, repo: { owner: "acme", repo: "widgets" } };
+  const WORK = new Map([["github.com-work", "github.com"]]);
+
+  it("names the host of an ssh remote that is not one of GitHub's own, exactly as written", () => {
+    expect(sshAliasOf("git@github.com-work:acme/widgets.git")).toBe("github.com-work");
+    // ssh matches `Host` patterns case-sensitively, so the alias is asked about as git hands it.
+    expect(sshAliasOf("GitHub.com-Work:acme/widgets")).toBe("GitHub.com-Work");
+    expect(sshAliasOf("ssh://git@work-gh:2222/acme/widgets.git")).toBe("work-gh");
+    expect(sshAliasOf("git+ssh://git@work-gh/acme/widgets.git")).toBe("work-gh");
+  });
+
+  it("asks nothing of a remote that is not ssh, or already names GitHub", () => {
+    for (const remote of [
+      "git@github.com:acme/widgets.git",
+      "git@GitHub.com:acme/widgets.git",
+      "ssh://git@ssh.github.com:443/acme/widgets.git",
+      "https://github.com-work/acme/widgets.git",
+      "git://github.com-work/acme/widgets.git",
+      "file:///srv/git/widgets.git",
+      "/srv/git/widgets.git",
+      "",
+    ]) {
+      expect(sshAliasOf(remote), remote).toBeNull();
+    }
+  });
+
+  it("reads an aliased ssh remote as GitHub when ssh says it connects there", () => {
+    expect(parseGitHubRemote("git@github.com-work:acme/widgets.git", WORK)).toEqual(WIDGETS);
+    expect(
+      parseGitHubRemote(
+        "ssh://git@GitHub.com-Work/acme/widgets",
+        new Map([["GitHub.com-Work", "github.com"]]),
+      ),
+    ).toEqual(WIDGETS);
+    expect(
+      parseGitHubRemote(
+        "git@github.com-work:acme/widgets.git",
+        new Map([["github.com-work", "SSH.GitHub.com"]]),
+      ),
+    ).toEqual(WIDGETS);
+  });
+
+  it("keeps an alias foreign without an answer, with another answer, and for https", () => {
+    expect(parseGitHubRemote("git@github.com-work:acme/widgets.git")).toEqual({
+      ok: false,
+      reason: "notGitHub",
+    });
+    // ssh's answer for `github.com-work` is not an answer for `GitHub.com-Work`, which ssh would
+    // match against its `Host` lines as written.
+    expect(parseGitHubRemote("ssh://git@GitHub.com-Work/acme/widgets", WORK)).toEqual({
+      ok: false,
+      reason: "notGitHub",
+    });
+    expect(
+      parseGitHubRemote(
+        "git@github.com-work:acme/widgets.git",
+        new Map([["github.com-work", "gitlab.com"]]),
+      ),
+    ).toEqual({ ok: false, reason: "notGitHub" });
+    // An https URL's host is the host: ssh's configuration has no say over it.
+    expect(parseGitHubRemote("https://github.com-work/acme/widgets.git", WORK)).toEqual({
+      ok: false,
+      reason: "notGitHub",
+    });
+  });
+});
+
 describe("the pull request's spellings once known", () => {
   it("is completed from the repository a bare number was asked about", () => {
     expect(githubPullRequestOf({ owner: "acme", repo: "widgets" }, 42)).toEqual(PR);
@@ -203,6 +273,12 @@ describe("the pull request's spellings once known", () => {
   it("has a page and a short label", () => {
     expect(pullRequestUrl(PR)).toBe("https://github.com/acme/widgets/pull/42");
     expect(pullRequestLabel(PR)).toBe("acme/widgets#42");
+  });
+
+  it("has one key whatever the case of its owner and repository", () => {
+    expect(pullRequestKey(PR)).toBe("https://github.com/acme/widgets/pull/42");
+    expect(pullRequestKey({ ...PR, owner: "ACME", repo: "Widgets" })).toBe(pullRequestKey(PR));
+    expect(pullRequestKey({ ...PR, number: 43 })).not.toBe(pullRequestKey(PR));
   });
 });
 

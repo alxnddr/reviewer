@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { PROMPT_TEMPLATE_MAX, SETTING_KEYS, Settings } from "../../../shared/settings";
+import {
+  PROMPT_TEMPLATE_MAX,
+  QueueWatchEvery,
+  SETTING_KEYS,
+  Settings,
+} from "../../../shared/settings";
 import { EDITOR_CHOICES } from "../../../shared/editors";
 import { THEME_IDS } from "../../../shared/themes";
-import { PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
+import { PROMPT_PLACEHOLDERS, RE_REVIEW_PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
 import {
   acceptGitHubLogin,
   filterSettings,
@@ -17,10 +22,31 @@ import {
 // are the groups it declares.
 
 describe("SETTING_ENTRIES", () => {
-  it("has exactly one row per key in the schema", () => {
-    const keys = SETTING_ENTRIES.map((entry) => entry.key);
+  it("has exactly one row per key in the schema, plus where gh is and the command", () => {
+    const rows = SETTING_ENTRIES.map((entry) => entry.key);
+    const keys = SETTING_ENTRIES.filter(
+      (entry) => entry.kind !== "ghLocation" && entry.kind !== "agentCommand",
+    ).map((entry) => entry.key);
     expect(keys.toSorted()).toEqual(SETTING_KEYS.toSorted());
-    expect(new Set(keys).size).toBe(keys.length);
+    expect(new Set(rows).size).toBe(rows.length);
+    // Main keeps the gh it runs; a row for it must never be a key the window could write.
+    expect(SETTING_ENTRIES.filter((entry) => entry.kind === "ghLocation")).toEqual([
+      expect.objectContaining({ key: "ghLocation", group: "github" }),
+    ]);
+    expect(SETTING_KEYS).not.toContain("ghPath");
+    expect(Settings.safeParse({ ghPath: "/usr/bin/true" }).data).not.toHaveProperty("ghPath");
+    // Main runs the reader's command too, so the window can only propose it, never write it.
+    expect(SETTING_ENTRIES.filter((entry) => entry.kind === "agentCommand")).toEqual([
+      expect.objectContaining({ key: "agentCommand", group: "pullRequests" }),
+    ]);
+    expect(SETTING_KEYS).not.toContain("agentCommand");
+    expect(Settings.safeParse({ agentCommand: "touch x" }).data).not.toHaveProperty("agentCommand");
+  });
+
+  it("lists the background check first, and the command after the two prompts it hands over", () => {
+    expect(
+      SETTING_ENTRIES.filter((entry) => entry.group === "pullRequests").map((entry) => entry.key),
+    ).toEqual(["queueWatch", "pullRequestPrompt", "pullRequestReReviewPrompt", "agentCommand"]);
   });
 
   it("leaves no group empty", () => {
@@ -37,6 +63,14 @@ describe("SETTING_ENTRIES", () => {
     expect(theme?.kind).toBe("select");
     if (theme?.kind === "select") {
       expect(theme.options.map((option) => option.value)).toEqual([...THEME_IDS]);
+    }
+  });
+
+  it("offers the background check off and at every interval the schema takes, drawn by its own row", () => {
+    const watch = SETTING_ENTRIES.find((entry) => entry.key === "queueWatch");
+    expect(watch?.kind).toBe("watch");
+    if (watch?.kind === "watch") {
+      expect(watch.options.map((option) => option.value)).toEqual([...QueueWatchEvery.options]);
     }
   });
 
@@ -59,6 +93,19 @@ describe("SETTING_ENTRIES", () => {
         pullRequestPrompt: "x".repeat(prompt.maxLength),
       });
       for (const placeholder of PROMPT_PLACEHOLDERS) {
+        expect(prompt.description).toContain(placeholder);
+      }
+    }
+  });
+
+  it("offers the re-review template with the five placeholders and {since}, named in its sentence", () => {
+    const prompt = SETTING_ENTRIES.find((entry) => entry.key === "pullRequestReReviewPrompt");
+    expect(prompt?.kind).toBe("text");
+    if (prompt?.kind === "text") {
+      expect(prompt.placeholders).toEqual([...PROMPT_PLACEHOLDERS, "{since}"]);
+      expect(prompt.placeholders).toEqual([...RE_REVIEW_PROMPT_PLACEHOLDERS]);
+      expect(prompt.maxLength).toBe(PROMPT_TEMPLATE_MAX);
+      for (const placeholder of RE_REVIEW_PROMPT_PLACEHOLDERS) {
         expect(prompt.description).toContain(placeholder);
       }
     }
@@ -106,6 +153,18 @@ describe("filterSettings", () => {
     const appearance = filterSettings(SETTING_ENTRIES, "appearance").map((entry) => entry.key);
     expect(appearance).toContain("theme");
     expect(appearance).not.toContain("diffTabSize");
+  });
+
+  it("matches a row's keywords, words its sentence does not use", () => {
+    for (const query of ["herdr", "shell", "script", "terminal", "command", "tmux"]) {
+      expect(
+        filterSettings(SETTING_ENTRIES, query).map((entry) => entry.key),
+        query,
+      ).toContain("agentCommand");
+    }
+    expect(filterSettings(SETTING_ENTRIES, "herdr").map((entry) => entry.key)).toEqual([
+      "agentCommand",
+    ]);
   });
 
   it("needs every word, in any order", () => {

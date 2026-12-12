@@ -1,5 +1,8 @@
 import type { RecentReview } from "../../../shared/review-ipc";
 import { clamp } from "../../../shared/clamp";
+import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
+import { reviewsOf } from "../../../shared/review-queue";
+import { pullRequestName } from "./pull-request-names";
 import { shortRef } from "./refs";
 
 // The recents list's own vocabulary: what a row is called, what a search runs against, and
@@ -33,11 +36,20 @@ export function recentTitle(review: RecentReview): string {
   return review.summary.title ?? recentRange(review.summary);
 }
 
-/** Whether the second line still has a range to show — false exactly when the first line is
- * already the range, because the title fell back to it. Printing it twice is how the row for
- * an untitled review ended up saying `main → rewrite-guides` above `main → rewrite-guides`. */
+/** What line two says the review is *of*: the pull request (`acme/widget #482`) when it names
+ * one, which says the repository and the change at once, else the repository. A Review Pull
+ * Request… checkout's folder is `widget-482` and its range is two shas, so for a pull request
+ * the folder name and the range are both replaced, not joined. */
+export function recentSubject(summary: NonNullable<RecentReview["summary"]>): string {
+  return summary.pr === null ? summary.repoName : pullRequestName(summary.pr);
+}
+
+/** Whether the second line still has a range to show — false when the first line is already
+ * the range, because the title fell back to it (printing it twice is how the row for an
+ * untitled review ended up saying `main → rewrite-guides` above `main → rewrite-guides`), and
+ * false for a pull request, which line two names instead (`recentSubject`). */
 export function showsRange(review: RecentReview): boolean {
-  return review.summary !== null && review.summary.title !== null;
+  return review.summary !== null && review.summary.title !== null && review.summary.pr === null;
 }
 
 /** Everything a query is matched against, joined. The *filename*, not the path: every row in
@@ -53,7 +65,9 @@ export function recentSearchText(review: RecentReview): string {
   if (summary === null) {
     return name;
   }
-  return [summary.repoName, summary.base, summary.head, summary.title ?? "", name].join(" ");
+  // The pull request in its pasteable spelling, so `482` or `acme/widget#482` finds the row.
+  const pr = summary.pr === null ? "" : pullRequestLabel(summary.pr);
+  return [summary.repoName, summary.base, summary.head, summary.title ?? "", pr, name].join(" ");
 }
 
 /** The rows a query keeps, in the order they came — which is newest-first, and stays that way.
@@ -149,4 +163,15 @@ export function stepIndex(current: number, delta: number, count: number): number
     return -1;
   }
   return clamp(current + delta, 0, count - 1);
+}
+
+/** The newest review in the list that is of `pr`, or null: what Review Pull Request… marks an
+ * inbox row "Reviewed here" with, and what its Open existing review opens. The queue's join
+ * (`shared/review-queue.ts`) finds the reviews of a pull request by the same `reviewsOf`, so the
+ * two agree on which is the newest. */
+export function reviewedHere(
+  reviews: readonly RecentReview[],
+  pr: PullRequest,
+): RecentReview | null {
+  return reviewsOf(reviews, pr)[0] ?? null;
 }

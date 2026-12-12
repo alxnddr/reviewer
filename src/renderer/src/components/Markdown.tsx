@@ -8,6 +8,7 @@ import {
 } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import type { PluggableList } from "unified";
+import { isAllowedExternalUrl } from "../../../shared/external-url";
 import {
   MARKDOWN_PLUGINS,
   readLinkTarget,
@@ -17,6 +18,8 @@ import {
 } from "../../../shared/markdown";
 import { DOCUMENT_PLUGINS, parseDocument } from "../../../shared/document";
 import { diagramLanguage, fenceSource, type DiagramLanguage } from "../../../shared/diagrams";
+import { remarkGitHubReferences } from "../../../shared/markdown-autolinks";
+import type { PullRequest } from "../../../shared/pull-request";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
@@ -41,6 +44,8 @@ import {
 import type { HeadSource } from "@/lib/head-files";
 import type { ChapterLinks } from "@/lib/chapter-link";
 import type { FindingLinks } from "@/lib/finding-link";
+import { githubReferenceUrl } from "@/lib/github-links";
+import { remarkDescriptionHtml } from "@/lib/description-html";
 import { readFence } from "@/lib/mermaid";
 import { cn } from "@/lib/utils";
 
@@ -96,6 +101,24 @@ import { cn } from "@/lib/utils";
 // handed in by a surface that navigates, like `links`. Absent, it reads as its words. A
 // `<Finding>` opens one of the review's comments the same way, through `findings` — the
 // session's comments and the rail row's own `focusComment` (`components/document/FindingCard.tsx`).
+//
+// `github` is another choice, opt-in the same way and read on either tier: the pull request a
+// review is of, which turns GitHub's own shorthand in the prose — `#123`, `owner/repo#123`, a
+// commit sha, `@login` — into links (`shared/markdown-autolinks.ts` says what counts and what never does). A surface passes
+// it only for a review that names a pull request, because a bare `#123` means an issue in *that*
+// repository. The "For the author" text never takes it: that is what gets posted, and GitHub
+// links it itself once it is there.
+//
+// `descriptionHtml` is one more, and only a pull request's description passes it — comment-tier
+// prose, since the document tier's grammar has no raw HTML to read (`shared/document.ts`): GitHub's
+// editor fills descriptions with raw HTML (a pasted screenshot's `<img>`, `<details>`), which
+// this renderer never draws as HTML, so there it is read as the prose it shows first
+// (`lib/description-html.ts`). Everywhere else a tag stays its source, which an agent writing
+// about HTML means.
+//
+// A web link is drawn as a link only when main will open it (`shared/external-url.ts`, https
+// only). An `http:` or `mailto:` target used to render as a link and do nothing when clicked;
+// now it renders as its words.
 
 /** Where a reference may land, on a surface that can navigate; undefined on one that
  * cannot, which is the whole difference between the artifact's prose and a comment body —
@@ -327,6 +350,14 @@ function proseComponents(
         {children}
       </ProseLink>
     ),
+    // An image is its alt text, linked to where it is. The app draws no remote image — the
+    // window's CSP would block one and leave a broken frame — and a pull request's description,
+    // full of screenshots, is prose this renderer draws too.
+    img: ({ alt, src }) => (
+      <ProseLink href={typeof src === "string" ? src : ""} links={links} files={diffFiles}>
+        {alt === undefined || alt === "" ? "Image" : alt}
+      </ProseLink>
+    ),
     // A table is a small figure inside the prose, not a page element: hairlines, a tinted
     // header row, and its own horizontal scroll so a wide one never widens the column.
     table: ({ children }) => (
@@ -398,6 +429,19 @@ function ProseLink({ href, links, files, children }: ProseLinkProps): ReactEleme
   }
   const label = <InLink value={true}>{children}</InLink>;
   const target = readLinkTarget(href);
+  if (target.kind === "external" && !isAllowedExternalUrl(href)) {
+    // Main would refuse it (`main/external-links.ts`), so it is not offered as a click. The
+    // words stay; the address is in the hint for a reader who wants to copy it by hand.
+    return (
+      <TooltipHint
+        content={href === "" ? "Not a link Reviewer opens" : href}
+        side="top"
+        align="center"
+      >
+        <span>{children}</span>
+      </TooltipHint>
+    );
+  }
   if (target.kind === "external") {
     return (
       <a href={href} className="underline decoration-text-faint underline-offset-2">
@@ -456,6 +500,13 @@ type MarkdownProps = {
    * what a `<Finding>` opens. Omitted, its card is drawn without the door. Hold it stable
    * (`useMemo`), for `chapters`' reason. */
   findings?: FindingLinks | undefined;
+  /** Read GitHub's shorthand as links into this pull request's repository. Only the artifact's
+   * prose and a comment's body and evidence of a review that names one pass it — see the
+   * header. */
+  github?: PullRequest | null | undefined;
+  /** Read raw HTML as the words, images and breaks it shows, rather than as its source. Only a
+   * pull request's description passes it — see the header. */
+  descriptionHtml?: boolean;
   /** The measured block when a caller fits a panel to the prose's own height
    * (`lib/fit-panel.ts`); absent everywhere the prose just flows. */
   ref?: RefObject<HTMLDivElement | null> | undefined;
@@ -469,6 +520,8 @@ export function Markdown({
   head = null,
   chapters,
   findings,
+  github = null,
+  descriptionHtml = false,
   className,
   ref,
 }: MarkdownProps): ReactElement {
@@ -484,11 +537,20 @@ export function Markdown({
 
   // Keyed on the file set rather than the `links` object, which callers build inline: a
   // new plugin list re-parses the prose, and prose does not change because its parent
-  // re-rendered.
-  const plugins = useMemo<PluggableList>(() => {
-    const grammar = tagged ? [...DOCUMENT_PLUGINS, remarkTagMarks] : MARKDOWN_PLUGINS;
-    return paths === undefined ? grammar : [...grammar, remarkFileReferences(new Set(paths))];
-  }, [paths, tagged]);
+  // re-rendered. The pull request is a value off the session's origin, which keeps its
+  // identity for the session's life.
+  const plugins = useMemo<PluggableList>(
+    () => [
+      ...(tagged ? [...DOCUMENT_PLUGINS, remarkTagMarks] : MARKDOWN_PLUGINS),
+      // Before the shorthand, so `#12` in a `<summary>` is linked like any other words.
+      ...(descriptionHtml ? [remarkDescriptionHtml] : []),
+      ...(paths === undefined ? [] : [remarkFileReferences(new Set(paths))]),
+      ...(github === null
+        ? []
+        : [remarkGitHubReferences((reference) => githubReferenceUrl(github, reference))]),
+    ],
+    [paths, tagged, github, descriptionHtml],
+  );
   const components = useMemo(
     () =>
       proseComponents(

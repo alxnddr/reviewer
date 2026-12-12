@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -14,6 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { githubPullRequestOf, type PullRequest } from "../../shared/pull-request";
+import { gitArgv } from "../../shared/node/git-diff";
+import { createProcessRunner } from "../git/process-runner";
 import { createGitRunner, type GitRunRequest, type GitRunner } from "../git/runner";
 import { checkReviewSource } from "../review/source";
 import type { CheckoutMemory } from "./checkouts";
@@ -145,6 +147,8 @@ function depsWith(overrides: Partial<PullRequestDeps> = {}): PullRequestDeps {
     openRepoPaths: () => [],
     checkouts: memoryCheckouts(),
     worktreesRoot: () => Promise.resolve(worktrees),
+    // No ssh alias resolves unless a test says so: the suite never runs the machine's ssh.
+    sshHosts: () => Promise.resolve(new Map()),
     ...overrides,
   };
 }
@@ -310,6 +314,37 @@ describe("locateCheckout", () => {
     expect(located).toMatchObject({ kind: "found", checkout: { remote: "upstream" } });
   });
 
+  it("matches an ssh host alias through what ssh says it connects to, and asks about nothing else", async () => {
+    const aliased = join(root, "aliased");
+    mkdirSync(aliased);
+    git(aliased, "init", "-q", "-b", "main");
+    git(aliased, "remote", "add", "origin", "git@github.com-work:acme/widget.git");
+    git(aliased, "remote", "add", "mirror", "https://github.com/other/thing.git");
+    const asked: string[][] = [];
+    const known = { knownRepoPaths: () => Promise.resolve([aliased]) };
+
+    const viaSsh = depsWith({
+      ...known,
+      sshHosts: (aliases) => {
+        asked.push([...aliases]);
+        return Promise.resolve(new Map([["github.com-work", "github.com"]]));
+      },
+    });
+    expect(expectOk(await locateCheckout(viaSsh, PR_7))).toMatchObject({
+      kind: "found",
+      checkout: { repo: { path: aliased }, remote: "origin" },
+    });
+    expect(asked).toEqual([["github.com-work"]]);
+
+    // ssh could not answer, or answered another machine: the alias is not GitHub.
+    expect(expectOk(await locateCheckout(depsWith(known), PR_7))).toEqual({ kind: "notFound" });
+    const elsewhere = depsWith({
+      ...known,
+      sshHosts: () => Promise.resolve(new Map([["github.com-work", "gitlab.com"]])),
+    });
+    expect(expectOk(await locateCheckout(elsewhere, PR_7))).toEqual({ kind: "notFound" });
+  });
+
   it("answers notFound when no known repository matches", async () => {
     const located = expectOk(
       await locateCheckout(depsWith({ knownRepoPaths: () => Promise.resolve([stranger]) }), PR_7),
@@ -347,7 +382,7 @@ describe("locateCheckout", () => {
     expect(checkouts.get(PR_7)).toBe(unmounted);
     const noGit = depsWith({
       checkouts,
-      runner: createGitRunner({ gitBinary: "/nonexistent/git" }),
+      runner: missingGitRunner(),
     });
     checkouts.remember(PR_7, user);
     expect(expectOk(await locateCheckout(noGit, PR_7))).toEqual({ kind: "notFound" });
@@ -787,6 +822,14 @@ function interceptingRunner(
   };
 }
 
+/** A runner whose git is not installed: the real engine, launching a binary that is not there. */
+function missingGitRunner(): GitRunner {
+  const engine = createProcessRunner((args, { cwd, env, detached }) =>
+    spawn("/nonexistent/git", [...args], { cwd, env, detached, stdio: ["ignore", "pipe", "pipe"] }),
+  );
+  return { ...engine, run: (spawned) => engine.run(spawned, gitArgv(spawned)) };
+}
+
 describe("a pull request whose history was rewritten", () => {
   it(
     "is followed by a clean worktree, and its worktree can still be removed",
@@ -864,9 +907,9 @@ describe("a checkout that never finished", () => {
       const cancel = new AbortController();
       let checkoutSignal: AbortSignal | undefined;
       const deps = depsWith({
-        runner: interceptingRunner(({ args, signal }) => {
+        runner: interceptingRunner(({ subcommand, args, signal }) => {
           // Cancel lands the moment the checkout starts.
-          if (args.includes("worktree") && args.includes("add")) {
+          if (subcommand === "worktree" && args.includes("add")) {
             checkoutSignal = signal;
             cancel.abort();
           }
@@ -891,8 +934,8 @@ describe("a checkout that never finished", () => {
       mkdirSync(parent);
       const target = join(parent, "Widget");
       const deps = depsWith({
-        runner: interceptingRunner(({ args }) => {
-          if (!args.includes("clone")) {
+        runner: interceptingRunner(({ subcommand }) => {
+          if (subcommand !== "clone") {
             return null;
           }
           // A clone stopped partway: its directory begun, git gone.
@@ -933,7 +976,7 @@ describe("two clones into one folder", () => {
           ...runner,
           run: async (spawned) => {
             const result = await runner.run(spawned);
-            if (spawned.args.includes("clone")) secondCloned();
+            if (spawned.subcommand === "clone") secondCloned();
             return result;
           },
         },
@@ -944,8 +987,8 @@ describe("two clones into one folder", () => {
       // unqueued, the second clones into this directory and every interleaving loses one of them;
       // queued, the second has not started, and the deadline lets this one go first.
       const failing = depsWith({
-        runner: interceptingRunner(({ args }) => {
-          if (!args.includes("clone")) {
+        runner: interceptingRunner(({ subcommand }) => {
+          if (subcommand !== "clone") {
             return null;
           }
           mkdirSync(join(parent, "Widget", ".git"), { recursive: true });
@@ -989,8 +1032,8 @@ describe("a placed ref that could not be written", () => {
 
         const pushed = pushPullRequest(18, "eighteen.txt");
         const refusing = depsWith({
-          runner: interceptingRunner(({ args }) =>
-            args.includes("update-ref") && args.includes(placedRef)
+          runner: interceptingRunner(({ subcommand, args }) =>
+            subcommand === "update-ref" && args.includes(placedRef)
               ? Promise.resolve({
                   ok: false,
                   failure: { code: "exited", exitCode: 128, stderr: "fatal: cannot lock ref" },

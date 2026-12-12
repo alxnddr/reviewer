@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { PullRequest } from "../../../shared/pull-request";
 import type { RecentReview } from "../../../shared/review-ipc";
 import {
   filterRecents,
@@ -6,7 +7,9 @@ import {
   recentFileName,
   recentRange,
   recentSearchText,
+  recentSubject,
   recentTitle,
+  reviewedHere,
   showsRange,
   stepIndex,
 } from "./recent-reviews";
@@ -28,6 +31,9 @@ function review(overrides: Partial<RecentReview> = {}): RecentReview {
       layers: 2,
       portable: false,
       verdict: null,
+      pr: null,
+      pending: 0,
+      reviewedHead: null,
     },
     progress: null,
     ...overrides,
@@ -73,14 +79,33 @@ describe("recentRange", () => {
   });
 });
 
+const PR: PullRequest = { host: "github.com", owner: "acme", repo: "widget", number: 482 };
+
 describe("showsRange", () => {
-  it("is false exactly when the title already is the range", () => {
+  it("is false when the title already is the range", () => {
     const summary = review().summary;
     expect(summary).not.toBeNull();
     if (summary === null) return;
     expect(showsRange(review())).toBe(true);
     expect(showsRange(review({ summary: { ...summary, title: null } }))).toBe(false);
     expect(showsRange(review({ summary: null }))).toBe(false);
+  });
+
+  it("is false for a pull request, which line two names instead", () => {
+    const summary = review().summary;
+    expect(summary).not.toBeNull();
+    if (summary === null) return;
+    expect(showsRange(review({ summary: { ...summary, pr: PR } }))).toBe(false);
+  });
+});
+
+describe("recentSubject", () => {
+  it("names the pull request when there is one, else the repository", () => {
+    const summary = review().summary;
+    expect(summary).not.toBeNull();
+    if (summary === null) return;
+    expect(recentSubject(summary)).toBe("app");
+    expect(recentSubject({ ...summary, repoName: "widget-482", pr: PR })).toBe("acme/widget #482");
   });
 });
 
@@ -90,6 +115,14 @@ describe("recentSearchText", () => {
     for (const fragment of ["app", "main", "feature", "Anchor comments", "app-main-feature"]) {
       expect(text).toContain(fragment);
     }
+  });
+
+  it("finds a pull request by the spelling a reader pastes", () => {
+    const summary = review().summary;
+    expect(summary).not.toBeNull();
+    if (summary === null) return;
+    const rows = [review(), review({ summary: { ...summary, pr: PR } })];
+    expect(filterRecents(rows, "acme/widget#482")).toEqual([rows[1]]);
   });
 
   it("leaves the directory out, since every row shares it and it only adds false matches", () => {
@@ -228,5 +261,29 @@ describe("stepIndex", () => {
   it("has no cursor for an empty list", () => {
     expect(stepIndex(0, 1, 0)).toBe(-1);
     expect(stepIndex(-1, -1, 0)).toBe(-1);
+  });
+});
+
+describe("reviewedHere", () => {
+  const of = (pr: PullRequest | null, path: string): RecentReview => {
+    const base = review({ path });
+    return base.summary === null ? base : { ...base, summary: { ...base.summary, pr } };
+  };
+
+  it("is the newest review of the pull request, its owner's case aside", () => {
+    const newest = of({ ...PR, owner: "Acme" }, "/r/newest.reviewer.json");
+    const reviews = [
+      of(null, "/r/branch.reviewer.json"),
+      of({ ...PR, number: 481 }, "/r/other.reviewer.json"),
+      newest,
+      of(PR, "/r/older.reviewer.json"),
+    ];
+    expect(reviewedHere(reviews, PR)).toBe(newest);
+  });
+
+  it("is nothing for a pull request no review names, or an unreadable row", () => {
+    expect(
+      reviewedHere([of(null, "/r/a.reviewer.json"), review({ summary: null })], PR),
+    ).toBeNull();
   });
 });

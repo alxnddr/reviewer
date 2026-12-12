@@ -1,14 +1,19 @@
 import type { CommitSelection, CommitSha } from "../../../shared/git";
 import type { GitHubDiffCheck, GitHubFailure } from "../../../shared/github-ipc";
-import type { PullRequest } from "../../../shared/pull-request";
-import { pullRequestUrl } from "../../../shared/pull-request";
+import type { GitHubReference } from "../../../shared/markdown-autolinks";
+import type { GitHubPullRequest, GitHubRepo, PullRequest } from "../../../shared/pull-request";
+import { GITHUB_HOST, pullRequestUrl } from "../../../shared/pull-request";
 import type { ReviewDiff, ReviewSide } from "../../../shared/review";
 import { filesByAnchorPath, type PatchFile } from "../../../shared/diff/patch";
+import type { GitHubReader } from "./github-connection";
 import { githubUncheckedReason } from "./github-failure-message";
 import type { ReviewDrift } from "./review-drift";
 
-// Where a comment lands on its pull request, and which diff on this machine may speak for the
-// reviewed commit when its text and its link are built. (How the text's references are written
+// Every github.com address the window builds — the pull request's Files view and Checks tab, a file or a
+// comment's lines in it, and what a reference in the review's prose points at — and which diff on
+// this machine may speak for the reviewed commit when a comment's text and its link are built.
+// No component spells a GitHub URL itself; it asks here (or `shared/pull-request.ts`'s
+// `pullRequestUrl`, the pull request's own page). (How the text's references are written
 // is `shared/postable-comment.ts`'s, so main's poster (`main/github/posting.ts`) builds the identical body.)
 // Everything here is pure string building over values the caller already has; the one async
 // step — hashing a path, which the browser only offers as a promise — is `sha256Hex`, kept
@@ -115,16 +120,53 @@ export function githubFilesPageUrl(pr: PullRequest): string {
   }
 }
 
+/** A span of lines on one side of a file's diff — what a comment covers. */
+export type DiffLines = { side: ReviewSide; startLine: number; endLine: number };
+
 /** A comment's lines in the pull request's Files view. `pathDigest` is the lowercase hex
  * SHA-256 of the path `githubDiffPath` chose. */
-export function githubFilesUrl(
-  pr: PullRequest,
-  pathDigest: string,
-  lines: { side: ReviewSide; startLine: number; endLine: number },
-): string {
+export function githubFilesUrl(pr: PullRequest, pathDigest: string, lines: DiffLines): string {
   switch (pr.host) {
     case "github.com":
       return `${githubFilesPageUrl(pr)}#diff-${pathDigest}${diffLineFragment(lines.side, lines.startLine, lines.endLine)}`;
+  }
+}
+
+/** One file in the pull request's Files view, with no line: the fragment is the file's own
+ * container (`diff-<sha>`), the one part of the anchor the header says was seen on the page. */
+export function githubFileUrl(pr: PullRequest, pathDigest: string): string {
+  switch (pr.host) {
+    case "github.com":
+      return `${githubFilesPageUrl(pr)}#diff-${pathDigest}`;
+  }
+}
+
+/** A repository on github.com, as `https://github.com/<owner>/<repo>`. Every part was validated
+ * as one URL-safe segment by the schema it came through. */
+function githubRepoUrl(repo: GitHubRepo): string {
+  return `https://${GITHUB_HOST}/${repo.owner}/${repo.repo}`;
+}
+
+/** Where a reference in the review's prose points (`shared/markdown-autolinks.ts`). A bare `#n`
+ * is in the pull request's own repository, and goes to `/issues/<n>`, which GitHub redirects to
+ * the pull request when the number is one — the one address that is right for both. A commit is
+ * looked up in the pull request's repository too: a sha the reader's agent quoted is almost
+ * always on the branch under review or its base. */
+export function githubReferenceUrl(pr: PullRequest, reference: GitHubReference): string {
+  switch (pr.host) {
+    case "github.com":
+      return githubReferenceOnGitHub(pr, reference);
+  }
+}
+
+function githubReferenceOnGitHub(pr: GitHubPullRequest, reference: GitHubReference): string {
+  switch (reference.kind) {
+    case "issue":
+      return `${githubRepoUrl(reference.repo ?? pr)}/issues/${reference.number}`;
+    case "commit":
+      return `${githubRepoUrl(pr)}/commit/${reference.sha}`;
+    case "user":
+      return `https://${GITHUB_HOST}/${reference.login}`;
   }
 }
 
@@ -314,34 +356,38 @@ export const OPEN_ON_GITHUB_LABEL = "Copy & open on GitHub";
  * to have moved — that the line it opens at may no longer be the one the comment is about,
  * naming which signal said so: GitHub, the fetched PR head, or only the local branch. When
  * GitHub's answer is missing or out of date (`githubCheckNote`), a last quiet sentence says so,
- * and why. */
-export function openOnGitHubHint(drift: PrHeadDrift, note: GitHubCheckNote | null = null): string {
-  const tail = note === null ? "" : `. ${checkNoteSentence(note)}`;
+ * and why, for whoever the check was asked as (`reader`). */
+export function openOnGitHubHint(
+  drift: PrHeadDrift,
+  note: GitHubCheckNote | null,
+  reader: GitHubReader,
+): string {
+  const tail = note === null ? "" : `. ${checkNoteSentence(note, reader)}`;
   switch (drift.kind) {
     case "same":
       return `${OPEN_ON_GITHUB_LABEL}${tail}`;
     case "moved":
-      return `${OPEN_ON_GITHUB_LABEL} — ${movedBecause(drift.known)}, so the pull request's lines may have shifted${tail}`;
+      return `${OPEN_ON_GITHUB_LABEL}. ${movedBecause(drift.known)}, so the pull request's lines may have shifted${tail}`;
   }
 }
 
-function checkNoteSentence(note: GitHubCheckNote): string {
+function checkNoteSentence(note: GitHubCheckNote, reader: GitHubReader): string {
   switch (note.kind) {
     case "unchecked":
-      return `Not checked against GitHub's diff: ${githubUncheckedReason(note.failure)}`;
+      return `Not checked against GitHub's diff: ${githubUncheckedReason(note.failure, reader)}`;
     case "stale":
-      return `Checked against GitHub's diff earlier; checking again failed: ${githubUncheckedReason(note.failure)}`;
+      return `Checked against GitHub's diff earlier; checking again failed: ${githubUncheckedReason(note.failure, reader)}`;
   }
 }
 
 function movedBecause(known: "github" | "prRef" | "branch"): string {
   switch (known) {
     case "github":
-      return "the pull request on GitHub has moved past the reviewed commit";
+      return "The pull request on GitHub has moved past the reviewed commit";
     case "prRef":
-      return "the pull request's head, as last fetched, has moved past the reviewed commit";
+      return "The pull request's head, as last fetched, has moved past the reviewed commit";
     case "branch":
-      return "the local branch has moved past the reviewed commit (the pull request's own head is not known here)";
+      return "The local branch has moved past the reviewed commit (the pull request's own head is not known here)";
   }
 }
 
@@ -351,4 +397,13 @@ function movedBecause(known: "github" | "prRef" | "branch"): string {
 export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The pull request's Checks tab, where a check with no page of its own on github.com (a commit
+ * status) is listed. A value-returning switch on the host, like `githubFilesPageUrl`. */
+export function githubChecksPageUrl(pr: PullRequest): string {
+  switch (pr.host) {
+    case "github.com":
+      return `${pullRequestUrl(pr)}/checks`;
+  }
 }

@@ -20,13 +20,9 @@ export const DIFF_CONFIG = [
   "diff.mnemonicPrefix=false",
 ] as const;
 
-export const DIFF_ARGS = [
-  "diff",
-  "--no-color",
-  "--no-ext-diff",
-  "--find-renames",
-  "--patch",
-] as const;
+/** The flags after `diff`. The subcommand itself is not in here: an invocation carries it apart
+ * (`GitInvocation`), so the app's runner and rvw's can each close the set they run. */
+export const DIFF_ARGS = ["--no-color", "--no-ext-diff", "--find-renames", "--patch"] as const;
 
 /** A patch this large is beyond reviewable anyway; the app's runner and the CLI's both cap
  * git's output here so a range that overflows is refused with an actionable message rather
@@ -40,18 +36,34 @@ export function rangeSpec(base: string, head: string): string {
   return `${base}...${head}`;
 }
 
-/** The full argument vector for a committed diff. Built here, once, because a drift
- * between the app's capture and the CLI's (a two-dot range, a dropped `--`) would produce
- * a patch whose line numbers no longer match the anchors authored against it, silently
- * invalidating every coverage number and anchor placement. */
-export function committedDiffArgs(revs: readonly string[]): string[] {
-  return [...DIFF_CONFIG, ...DIFF_ARGS, ...revs, "--"];
+/** One git command line as both runners take it: git's own `-c` options (only ever one of the
+ * named sets: `DIFF_CONFIG` here, `UNTRUSTED_TREE_CONFIG` in the app's runner), then the
+ * subcommand, then its arguments. Kept in three parts so the subcommand is a value of its own,
+ * which each runner closes to the literal union of what it runs (`GIT_SUBCOMMANDS` in
+ * `src/main/git/runner.ts`, `CLI_GIT_SUBCOMMANDS` in `cli/git.ts`) and checks again at runtime —
+ * a git that may be asked for `credential fill` is the reader's GitHub token on stdout. */
+export type GitInvocation<Subcommand extends string, Config extends readonly string[]> = {
+  readonly config?: Config;
+  readonly subcommand: Subcommand;
+  readonly args: readonly string[];
+};
+
+/** The argv an invocation is spawned with: config, subcommand, arguments, in that order. */
+export function gitArgv(invocation: GitInvocation<string, readonly string[]>): readonly string[] {
+  return [...(invocation.config ?? []), invocation.subcommand, ...invocation.args];
 }
 
-/** The argument vector for a review range's diff — shared by the CLI's capture and the
- * app's `reviewRefs` selection. */
-export function rangeDiffArgs(base: string, head: string): string[] {
-  return committedDiffArgs([rangeSpec(base, head)]);
+/** A committed diff. Built here, once, because a drift between the app's capture and the CLI's
+ * (a two-dot range, a dropped `--`) would produce a patch whose line numbers no longer match the
+ * anchors authored against it, silently invalidating every coverage number and anchor
+ * placement. */
+export function committedDiff(revs: readonly string[]): GitInvocation<"diff", typeof DIFF_CONFIG> {
+  return { config: DIFF_CONFIG, subcommand: "diff", args: [...DIFF_ARGS, ...revs, "--"] };
+}
+
+/** A review range's diff — shared by the CLI's capture and the app's `reviewRefs` selection. */
+export function rangeDiff(base: string, head: string): GitInvocation<"diff", typeof DIFF_CONFIG> {
+  return committedDiff([rangeSpec(base, head)]);
 }
 
 /** The env vars every spawned git is pinned to: never let it hang on a credential prompt, never
