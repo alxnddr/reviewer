@@ -96,6 +96,9 @@ export function readFrontMatter(file: string, yaml: string): FrontMatterRead {
   if (!isMap(contents)) {
     return { ok: false, problems: [{ file, ...at(contents.range[0]), kind: "frontMatterNotMap" }] };
   }
+  // Split once for every block scalar's line positions (`textLines`); split per scalar, 20,000
+  // literal-block keys took 15.5 s.
+  const sourceLines = yaml.split("\n");
   const entries = new Map<string, FrontMatterEntry>();
   // Apart from `entries`, which leaves out a key whose value was refused.
   const seen = new Set<string>();
@@ -112,7 +115,7 @@ export function readFrontMatter(file: string, yaml: string): FrontMatterRead {
       continue;
     }
     seen.add(key);
-    const value = readValue(file, key, pair.value, yaml, at, problems);
+    const value = readValue(file, key, pair.value, sourceLines, at, problems);
     if (value !== null) {
       entries.set(key, { key, at: keyStart, value });
     }
@@ -176,7 +179,10 @@ function walkNodes(root: unknown, visit: (node: Node) => void): void {
       }
     } else if (isSeq(next)) {
       visit(next);
-      pending.push(...next.items);
+      // A loop, not a spread: spreading a sequence of a million items passes a million arguments.
+      for (const item of next.items) {
+        pending.push(item);
+      }
     } else if (isScalar(next) || isAlias(next)) {
       visit(next);
     }
@@ -187,7 +193,7 @@ function readValue(
   file: string,
   key: string,
   node: unknown,
-  yaml: string,
+  sourceLines: readonly string[],
   at: (offset: number) => LineColumn,
   problems: Problems,
 ): FrontMatterValue | null {
@@ -195,7 +201,7 @@ function readValue(
     return { kind: "text", value: "", lines: [] };
   }
   if (isScalar(node) && typeof node.value === "string") {
-    return { kind: "text", value: node.value, lines: textLines(node, node.value, yaml, at) };
+    return { kind: "text", value: node.value, lines: textLines(node, node.value, sourceLines, at) };
   }
   if (!isSeq(node)) {
     problems.push({ file, ...at(nodeStart(node)), kind: "valueNotText", key });
@@ -217,11 +223,12 @@ function readValue(
 
 /** The file position of each line of a scalar's value. A literal block (`|`) keeps its lines one
  * for one, starting on the line after its header, each at its own indentation; every other scalar
- * is located at its start, because folding has already joined its lines. */
+ * is located at its start, because folding has already joined its lines. `sourceLines` is the
+ * front matter split at line feeds. */
 function textLines(
   node: Scalar,
   value: string,
-  yaml: string,
+  sourceLines: readonly string[],
   at: (offset: number) => LineColumn,
 ): LineColumn[] {
   const start = at(node.range?.[0] ?? 0);
@@ -229,10 +236,9 @@ function textLines(
   if (node.type !== Scalar.BLOCK_LITERAL) {
     return Array.from({ length: count }, () => start);
   }
-  const source = yaml.split("\n");
   return Array.from({ length: count }, (_, index) => {
     const line = start.line + 1 + index;
-    const text = source[line - FRONT_MATTER_FIRST_LINE] ?? "";
+    const text = sourceLines[line - FRONT_MATTER_FIRST_LINE] ?? "";
     return { line, column: text.length - text.trimStart().length + 1 };
   });
 }

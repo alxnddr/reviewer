@@ -56,4 +56,35 @@ describe("readFrontMatter", () => {
       problems: [{ file: "x.md", line: 60_002, column: 1, kind: "duplicateKey", key: "k5" }],
     });
   });
+
+  it("locates 20,000 literal blocks in linear time", () => {
+    // Splitting the whole front matter once per block took 15.5 s here (p3-verify/block-keys.out.txt).
+    const yaml = `${keyLines(20_000, (index) => `k${index}: |\n  v\n`)}`;
+    const budget = budgetMs(yaml);
+    const read = timed(() => readFrontMatter("x.md", yaml));
+    expect(read.ms).toBeLessThan(budget);
+    expect(read.value.ok && read.value.entries.get("k19999")).toEqual({
+      key: "k19999",
+      at: { line: 40_000, column: 1 },
+      value: {
+        kind: "text",
+        value: "v\n",
+        lines: [
+          { line: 40_001, column: 3 },
+          { line: 40_002, column: 1 },
+        ],
+      },
+    });
+  });
+
+  it("walks a flow sequence of 300,000 items without running out of stack", () => {
+    // Pushed as one spread, the items were 300,000 arguments to one call, and the read threw.
+    const count = 300_000;
+    const read = readFrontMatter(
+      "x.md",
+      `ranges: [${Array.from({ length: count }, () => "a").join(",")}]\n`,
+    );
+    const ranges = read.ok ? read.entries.get("ranges")?.value : undefined;
+    expect(ranges?.kind === "list" ? ranges.items.length : null).toBe(count);
+  });
 });
