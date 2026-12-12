@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { rangeDiff } from "../src/shared/node/git-diff";
-import type { ReviewArtifact, ReviewLayerInput } from "../src/shared/review";
+import type { ReviewArtifact, ReviewLayerInput, ReviewSide } from "../src/shared/review";
 import { coverageOfPatch, type FileUniverse } from "../src/tools/review-coverage";
 import { artifactDiff, capturePatch, git } from "./git";
 import { FIXTURE_ENV, fixtureGit, runCli } from "./fixtures";
@@ -51,6 +51,47 @@ afterAll(() => {
 
 function range(): string[] {
   return ["--repo", repo, "--base", baseSha, "--head", headSha];
+}
+
+/** `rvw diff --numbered` over the fixture range: alpha.ts's one hunk, beta.ts added whole. */
+const NUMBERED_FIXTURE = [
+  "file alpha.ts (modified)",
+  "@@ old 1-3 new 1-4 @@",
+  "1 1  a1",
+  "2   -a2",
+  "  2 +a2 changed",
+  "3 3  a3",
+  "  4 +a4",
+  "",
+  "file beta.ts (added)",
+  "@@ new 1-2 @@",
+  "  1 +b1",
+  "  2 +b2",
+  "",
+].join("\n");
+
+/** The fields every fixture file's `--stat --json` entry shares: one hunk, no rename, coverable. */
+const STAT_COMMON = { previousPath: null, hunks: 1, coverable: true };
+
+/** One numbered line's number on one side, as the place it names. */
+type NumberedPlace = { file: string; side: ReviewSide; line: number };
+
+/** Every number in `--numbered` output read as a place: the first gutter column on the old side,
+ * the second on the new. Every fixture file's numbers are one digit, so each column is one
+ * character wide. */
+function numberedPlaces(output: string): NumberedPlace[] {
+  const places: NumberedPlace[] = [];
+  let file = "";
+  for (const line of output.split("\n")) {
+    const header = /^file (\S+) /u.exec(line);
+    if (header?.[1] !== undefined) {
+      file = header[1];
+    } else if (/^[ \d] [ \d] /u.test(line)) {
+      if (line[0] !== " ") places.push({ file, side: "deletions", line: Number(line[0]) });
+      if (line[2] !== " ") places.push({ file, side: "additions", line: Number(line[2]) });
+    }
+  }
+  return places;
 }
 
 /** The changed-line universe an agent reads from `rvw diff --json`, parsed back. */
@@ -159,6 +200,115 @@ describe("rvw diff", () => {
     expect(await universe()).not.toContainEqual(
       expect.objectContaining({ hunkLines: expect.anything() }),
     );
+  });
+
+  it("--numbered prints the patch with each line's old and new numbers in a gutter", async () => {
+    const result = await runCli(["diff", ...range(), "--numbered"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(NUMBERED_FIXTURE);
+  });
+
+  it("--numbered's numbers are places the gate accepts, on the side each column names", async () => {
+    // The claim the gutter makes is that an author reads a place straight off it: the first
+    // column is `path:N@deletions`, the second `path:N`. One comment per number, on its side,
+    // emits clean.
+    const result = await runCli(["diff", ...range(), "--numbered"]);
+    const comments = numberedPlaces(result.stdout).map((place) => ({
+      file: place.file,
+      side: place.side,
+      startLine: place.line,
+      endLine: place.line,
+      body: "here",
+    }));
+    expect(comments).toHaveLength(9);
+    const draft = join(root, "every-numbered-line.json");
+    writeFileSync(draft, JSON.stringify({ comments }));
+    const emitted = await runCli(["emit", ...range(), "--draft", draft, "--dry-run"]);
+    expect(emitted.stderr).toBe("");
+    expect(emitted.code).toBe(0);
+  });
+
+  it("--stat prints one line per file and the totals, or the same as JSON", async () => {
+    const text = await runCli(["diff", ...range(), "--stat"]);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toBe(
+      [
+        "M  +2  -1  1 hunk  alpha.ts",
+        "A  +2  -0  1 hunk  beta.ts",
+        "2 files  +4 -1  2 hunks",
+        "",
+      ].join("\n"),
+    );
+    const json = await runCli(["diff", ...range(), "--stat", "--json"]);
+    expect(JSON.parse(json.stdout)).toEqual([
+      { ...STAT_COMMON, file: "alpha.ts", status: "modified", added: 2, removed: 1 },
+      { ...STAT_COMMON, file: "beta.ts", status: "added", added: 2, removed: 0 },
+    ]);
+  });
+
+  it("--file limits the patch, --numbered, --stat and --json to the files it names", async () => {
+    const gated = capturePatch(FIXTURE_ENV, repo, baseSha, headSha);
+    if (!gated.ok) throw new Error(gated.message);
+    const betaPatch = gated.patch.slice(gated.patch.indexOf("diff --git a/beta.ts"));
+
+    const plain = await runCli(["diff", ...range(), "--file", "beta.ts"]);
+    expect(plain.stdout).toBe(betaPatch);
+    const numbered = await runCli(["diff", ...range(), "--numbered", "--file", "beta.ts"]);
+    expect(numbered.stdout).toBe(NUMBERED_FIXTURE.slice(NUMBERED_FIXTURE.indexOf("file beta.ts")));
+    const stat = await runCli(["diff", ...range(), "--stat", "--file", "beta.ts"]);
+    expect(stat.stdout).toBe("A  +2  -0  1 hunk  beta.ts\n1 file  +2 -0  1 hunk\n");
+    const lines = await runCli(["diff", ...range(), "--lines", "--file", "beta.ts"]);
+    expect((JSON.parse(lines.stdout) as FileUniverse[]).map((file) => file.file)).toEqual([
+      "beta.ts",
+    ]);
+    // Repeatable: both files is the whole patch again.
+    const both = await runCli(["diff", ...range(), "--file", "alpha.ts", "--file", "beta.ts"]);
+    expect(both.stdout).toBe(gated.patch);
+  });
+
+  it("refuses a --file that names no file in the range, in prose or as the JSON envelope", async () => {
+    const prose = await runCli(["diff", ...range(), "--file", "gamma.ts"]);
+    expect(prose.code).toBe(2);
+    expect(prose.stdout).toBe("");
+    expect(prose.stderr).toBe(
+      `--file gamma.ts: not a file in ${baseSha}...${headSha} — \`rvw diff --stat\` lists them\n`,
+    );
+    const numbered = await runCli(["diff", ...range(), "--numbered", "--file", "gamma.ts"]);
+    expect(numbered.code).toBe(2);
+    expect(numbered.stderr).toBe(prose.stderr);
+    const envelope = await runCli(["diff", ...range(), "--json", "--file", "gamma.ts"]);
+    expect(JSON.parse(envelope.stdout)).toEqual({
+      ok: false,
+      error: { code: "fileNotInDiff", message: prose.stderr.trimEnd() },
+    });
+  });
+
+  it("refuses two flags that ask for different outputs, before capturing anything", async () => {
+    const numbered = await runCli(["diff", ...range(), "--numbered", "--lines"]);
+    expect(numbered.code).toBe(2);
+    expect(JSON.parse(numbered.stdout)).toEqual({
+      ok: false,
+      error: {
+        code: "flagConflict",
+        message: "--numbered is the patch as text; it does not take --lines",
+      },
+    });
+    const stat = await runCli(["diff", ...range(), "--stat", "--lines"]);
+    expect(stat.code).toBe(2);
+    expect(JSON.parse(stat.stdout)).toEqual({
+      ok: false,
+      error: {
+        code: "flagConflict",
+        message: "--stat prints one line per file; it does not take --lines",
+      },
+    });
+  });
+
+  it("prints --json on one line, and --pretty as the same document indented", async () => {
+    const compact = await runCli(["diff", ...range(), "--lines"]);
+    expect(compact.stdout.trimEnd().includes("\n")).toBe(false);
+    const pretty = await runCli(["diff", ...range(), "--lines", "--pretty"]);
+    expect(pretty.stdout).toBe(`${JSON.stringify(JSON.parse(compact.stdout), null, 2)}\n`);
   });
 
   it("defaults the whole range to the repo the caller is standing in", async () => {

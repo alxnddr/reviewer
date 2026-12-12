@@ -1,9 +1,19 @@
 import { buildCommand } from "@stricli/core";
+import { assertNever } from "../../src/shared/assert";
 import { changedLineUniverse, changedLineUniverseWithLines } from "../../src/tools/review-coverage";
 import { capturePatch } from "../git";
 import { resolveRange } from "../range";
 import { EXIT_READY, type LocalContext } from "../context";
-import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
+import { fileStats, numberedLines, selectFiles, statLines } from "../diff-views";
+import {
+  jsonLayout,
+  PRETTY_FLAG,
+  writeCannotRun,
+  writeJson,
+  type CliError,
+  type JsonFlags,
+  type JsonLayout,
+} from "../errors";
 
 // `rvw diff` — the diff the gate will judge against, printed. That is the whole idea, and it
 // exists because the alternative was prose: the authoring instructions used to spell out
@@ -32,6 +42,14 @@ import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } fr
 // `--coverage`: lines with numbers are only useful as data, and the plain patch already *is*
 // the text.
 //
+// `--numbered` and `--stat` are the cheap forms (`cli/diff-views.ts` says what each costs and
+// why): the patch with each line's old and new numbers in a gutter, which tells an author the
+// numbers a place is written in for a few columns a line where `--lines` paid 3.6 times the
+// patch; and one line per file. `--file` cuts any of the outputs down to the files it names,
+// after the capture rather than as a git pathspec, because a pathspec changes the diff itself: a
+// renamed file whose old path is outside it reads as an added file, and its hunks, and so its
+// legal anchors, are not the ones the gate will place against.
+//
 // Read-only: nothing is written (that is `rvw emit`), and the range flags default exactly as
 // `emit`'s do, so what you read here is what you are about to author against.
 //
@@ -47,7 +65,23 @@ type DiffFlags = JsonFlags & {
   readonly base?: string;
   readonly head?: string;
   readonly lines?: boolean;
+  readonly numbered?: boolean;
+  readonly stat?: boolean;
+  readonly file?: readonly string[];
 };
+
+/** What one run prints. The flags can ask for two at once, so they are read into exactly one of
+ * these before anything is captured, and a pair that cannot both be honoured is refused rather
+ * than one of them silently winning. */
+type DiffOutput =
+  | { readonly kind: "patch" }
+  | { readonly kind: "numbered" }
+  | { readonly kind: "stat"; readonly layout: JsonLayout | null }
+  | { readonly kind: "universe"; readonly layout: JsonLayout; readonly lines: boolean };
+
+type DiffOutputChoice =
+  | { readonly ok: true; readonly output: DiffOutput }
+  | { readonly ok: false; readonly error: CliError };
 
 export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
   docs: {
@@ -58,20 +92,44 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
       "places. Each of --repo/--base/--head defaults to the repo you are standing in, exactly as",
       "`rvw emit` resolves them: committed history only, the base the fork point with the",
       "branch's upstream (unless that is its own pushed copy) or the default branch; the ref it",
-      "was measured from is named on stderr. --json instead prints, per file, `spans`: the",
-      "contiguous changed lines per side, which layers must cover; and `hunks`: each hunk's",
-      "extent per side, context lines included, which is where an anchor may sit (inside one",
-      "hunk, never across two). Binaries and pure renames are named non-coverable, with no",
-      "hunks. --lines (implies --json) adds `hunkLines` per file: each hunk's extent per side and",
-      "its lines in reading order, each with its kind (context, addition, deletion), its `old` and",
-      "`new` line numbers (null on the side it is not on) and its text — the numbers an anchor is",
-      "written in, so there is no need to number the file by hand. Exit 0 on a captured range; 2",
-      "when the range cannot be resolved or git cannot produce the diff.",
+      "was measured from is named on stderr.",
+      "",
+      "--numbered prints the patch with line numbers in a gutter, about the patch's size. Each",
+      "file opens with `file <path> (<status>)`, the path as a place names it. Each hunk opens",
+      "with `@@ old 9-11 new 9-12 @@`, its extent per side: the lines an anchor inside it may",
+      "name, context included. Each hunk line is two right-aligned columns, the old number then",
+      "the new, blank on the side the line is not on, a space, and the line as the patch wrote",
+      "it (`+`, `-` or a space first). Write a new number as path:12-30 and an old one as",
+      "path:12-30@deletions; a context line has both.",
+      "",
+      "--stat prints one line per file: its status letter, its added and removed line counts,",
+      "its hunks, its path, and `not coverable: <reason>` for a file no layer range can hold (a",
+      "binary, a pure rename, a file with no changed lines); then the totals.",
+      "",
+      "--json instead prints, per file, `spans`: the contiguous changed lines per side, which",
+      "layers must cover; and `hunks`: each hunk's extent per side, context lines included, which",
+      "is where an anchor may sit (inside one hunk, never across two). Binaries and pure renames",
+      "are named non-coverable, with no hunks. --lines (implies --json) adds `hunkLines` per",
+      "file: each hunk's extent per side and its lines in reading order, each with its kind",
+      "(context, addition, deletion), its `old` and `new` line numbers (null on the side it is",
+      "not on) and its text. --numbered says the same numbers in a fraction of the bytes.",
+      "--stat --json prints the stat per file as JSON. JSON is one line; --pretty indents it.",
+      "",
+      "--file <path>, repeatable, limits any of these to the files named: a path as a place",
+      "writes it, or a renamed file's old path. The diff is captured whole first, so a renamed",
+      "file keeps its hunks.",
+      "",
+      "Exit 0 on a captured range; 2 when the range cannot be resolved, git cannot produce the",
+      "diff, a --file names no file in it, or two flags ask for different outputs (--numbered",
+      "with --json, --pretty, --lines or --stat; --stat with --lines).",
     ].join("\n"),
     customUsage: [
       "",
+      "--numbered",
+      "--numbered --file src/a.ts --file src/b.ts",
+      "--stat",
       "--json",
-      "--lines",
+      "--lines --file src/a.ts",
       "--base main",
       "--repo . --base main --head feature --json",
     ],
@@ -99,6 +157,24 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
         brief: "Range head — any revision git resolves; default the current branch",
         optional: true,
       },
+      numbered: {
+        kind: "boolean",
+        brief: "Print the patch with each line's old and new numbers in a gutter",
+        optional: true,
+      },
+      stat: {
+        kind: "boolean",
+        brief: "Print one line per file: +/- counts, hunks, and whether a layer can cover it",
+        optional: true,
+      },
+      file: {
+        kind: "parsed",
+        placeholder: "path",
+        parse: String,
+        variadic: true,
+        brief: "Limit the output to this file (repeatable)",
+        optional: true,
+      },
       json: {
         kind: "boolean",
         brief: "Print per file the changed spans and hunk extents as JSON instead of the patch",
@@ -114,17 +190,34 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
     positional: { kind: "tuple", parameters: [] },
   },
   func(this: LocalContext, flags: DiffFlags): void {
-    const layout = jsonLayout(flags) ?? (flags.lines === true ? "compact" : null);
+    // `--lines` implies JSON, so a cannot-run under it is the JSON envelope too.
+    const errorLayout = jsonLayout(flags) ?? (flags.lines === true ? "compact" : null);
+    const choice = diffOutput(flags);
+    if (!choice.ok) {
+      writeCannotRun(this, errorLayout, choice.error);
+      return;
+    }
+    const { output } = choice;
+
     const resolved = resolveRange(this.env, flags, this.cwd);
     if (!resolved.ok) {
-      writeCannotRun(this, layout, resolved.error);
+      writeCannotRun(this, errorLayout, resolved.error);
       return;
     }
     const { repoPath, base, head, baseFrom } = resolved.range;
 
     const capture = capturePatch(this.env, repoPath, base, head);
     if (!capture.ok) {
-      writeCannotRun(this, layout, { code: "gitFailed", message: capture.message });
+      writeCannotRun(this, errorLayout, { code: "gitFailed", message: capture.message });
+      return;
+    }
+
+    const selection = selectFiles(capture.patch, flags.file ?? []);
+    if (!selection.ok) {
+      writeCannotRun(this, errorLayout, {
+        code: "fileNotInDiff",
+        message: `--file ${selection.missing.join(", ")}: not a file in ${base}...${head} — \`rvw diff --stat\` lists them`,
+      });
       return;
     }
 
@@ -134,16 +227,74 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
       );
     }
 
-    if (layout !== null && flags.lines === true) {
-      writeJson(this, changedLineUniverseWithLines(capture.patch), layout);
-    } else if (layout === null) {
-      // Verbatim, and nothing else on the channel — no header naming the range, because the
-      // point of this verb is that its stdout *is* a patch, pipeable into anything that reads
-      // one. The range it resolved is `rvw emit --json`'s to report.
-      this.process.stdout.write(capture.patch);
-    } else {
-      writeJson(this, changedLineUniverse(capture.patch), layout);
-    }
+    writeOutput(this, output, selection.patch);
     this.process.exitCode = EXIT_READY;
   },
 });
+
+/** The one output the flags ask for, or the refusal naming the pair that conflicts. */
+function diffOutput(flags: DiffFlags): DiffOutputChoice {
+  const layout = jsonLayout(flags);
+  const lines = flags.lines === true;
+  if (flags.numbered === true) {
+    const others = [
+      flags.json === true ? "--json" : null,
+      flags.pretty === true ? "--pretty" : null,
+      lines ? "--lines" : null,
+      flags.stat === true ? "--stat" : null,
+    ].filter((flag) => flag !== null);
+    if (others.length > 0) {
+      return conflict(`--numbered is the patch as text; it does not take ${others.join(", ")}`);
+    }
+    return { ok: true, output: { kind: "numbered" } };
+  }
+  if (flags.stat === true) {
+    if (lines) {
+      return conflict("--stat prints one line per file; it does not take --lines");
+    }
+    return { ok: true, output: { kind: "stat", layout } };
+  }
+  if (layout !== null || lines) {
+    return { ok: true, output: { kind: "universe", layout: layout ?? "compact", lines } };
+  }
+  return { ok: true, output: { kind: "patch" } };
+}
+
+function conflict(message: string): DiffOutputChoice {
+  return { ok: false, error: { code: "flagConflict", message } };
+}
+
+function writeOutput(context: LocalContext, output: DiffOutput, patch: string): void {
+  switch (output.kind) {
+    case "patch":
+      // Verbatim, and nothing else on the channel — no header naming the range, because the
+      // point of this verb is that its stdout *is* a patch, pipeable into anything that reads
+      // one. The range it resolved is `rvw emit --json`'s to report.
+      context.process.stdout.write(patch);
+      return;
+    case "numbered":
+      writeLines(context, numberedLines(patch));
+      return;
+    case "stat":
+      if (output.layout === null) {
+        writeLines(context, statLines(fileStats(patch)));
+      } else {
+        writeJson(context, fileStats(patch), output.layout);
+      }
+      return;
+    case "universe":
+      writeJson(
+        context,
+        output.lines ? changedLineUniverseWithLines(patch) : changedLineUniverse(patch),
+        output.layout,
+      );
+      return;
+    default:
+      assertNever(output);
+  }
+}
+
+/** Display lines in one write: a large diff's numbered form is tens of thousands of lines. */
+function writeLines(context: LocalContext, lines: readonly string[]): void {
+  context.process.stdout.write(lines.map((line) => `${line}\n`).join(""));
+}

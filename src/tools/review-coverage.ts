@@ -277,12 +277,13 @@ export function changedLineUniverseWithLines(patch: string): FileUniverseWithLin
   }));
 }
 
-/** Each hunk's lines, read through the shared walk (`walkHunkLines`). The walk emits a context
+/** Each hunk's lines, read through the shared walk (`walkHunkLines`) — exported for `rvw diff
+ * --numbered` (`cli/diff-views.ts`), which prints the same rows as text. The walk emits a context
  * line twice — its old-side copy first, then, once the context block's old side is done, its
  * new-side copy — so the old numbers are queued and paired, in order, with the new-side copies
  * that follow: one row per context line, carrying both numbers, which is how a unified diff
  * prints it. The text is the new side's copy, which is the same bytes. */
-function hunkLines(file: PatchFile): HunkLines[] {
+export function hunkLines(file: PatchFile): HunkLines[] {
   const { additionLines, deletionLines } = file.fileDiff;
   return file.fileDiff.hunks.map((hunk) => {
     const lines: HunkLine[] = [];
@@ -364,8 +365,12 @@ export function isFullyCovered(report: CoverageReport): boolean {
  * case is a file git reports as changed whose hunks hold no `+`/`-` line at all — a
  * mode-only change, or an empty file created. It carries no line an anchor could name, so
  * it is non-coverable for the same reason the other two are, and saying `covered` of it
- * would credit a walkthrough for explaining nothing. */
-function nonCoverableReason(file: PatchFile, changed: ChangedLines): NonCoverableReason | null {
+ * would credit a walkthrough for explaining nothing. Exported so `rvw diff --stat` and
+ * `--numbered` call a file coverable by this same rule. */
+export function nonCoverableReason(
+  file: PatchFile,
+  changed: ChangedLines,
+): NonCoverableReason | null {
   if (file.isBinary) {
     return "binary";
   }

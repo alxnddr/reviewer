@@ -22,6 +22,8 @@ import { EXIT_CANNOT_RUN, type LocalContext } from "./context";
  * - `badRef` — a `--base`/`--head` this repo cannot resolve: fix the revision.
  * - `noBase` — nothing to default `--base` to: pass one.
  * - `gitFailed` — git ran and refused (absent repo, oversized diff): fix the range or the cwd.
+ * - `flagConflict` — two flags that ask for different outputs (`rvw diff --numbered --json`): drop one.
+ * - `fileNotInDiff` — a `rvw diff --file` that names no file in the range: fix the path.
  * - `draftUnreadable` — the draft could not be read or is not a JSON object: fix the input.
  * - `draftEmpty` — the draft is well-formed and presents nothing: there is no review to show.
  * - `bodyUnreadable` — the `--body` file could not be read: fix the path.
@@ -41,6 +43,8 @@ export type CliErrorCode =
   | "badRef"
   | "noBase"
   | "gitFailed"
+  | "flagConflict"
+  | "fileNotInDiff"
   | "draftUnreadable"
   | "draftEmpty"
   | "bodyUnreadable"
