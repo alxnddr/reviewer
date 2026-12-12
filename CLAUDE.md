@@ -259,7 +259,7 @@ value, and builtins and packages from two lists with reasons (no `http`, `https`
 `-u`, `--exec-path`, `--config-env` appear only in `DIFF_CONFIG`. Over the shipped `dist/rvw.js`:
 the modules it loads at run time and the free globals it reads are exactly two counted lists,
 read with the binder, which minification cannot rename; and it names no `api.github.com`, token
-variable, `gh` command line, `graphql` or `src/main/` module. What it does not hold: a list's
+variable, `gh` command line or `graphql`. That the bundle took no `src/main/` module is held at build time instead: `scripts/build-cli.mjs` reads its own `metafile` inputs and refuses the bundle, because minification strips the module-path comments a test could read. What it does not hold: a list's
 entries are trusted for their reasons; git and ssh run what the repository or the reader's
 configuration tells them (a hook, `core.fsmonitor`, a promisor remote, `Match exec`); and the
 environment `rvw` inherits is the agent's. Never add a fourth mutation, or a fifth `GhCall` kind, without reading

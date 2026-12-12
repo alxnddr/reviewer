@@ -7,7 +7,7 @@ import { GitHubRepo } from "./pull-request";
 // the way a person writing on GitHub does, and on GitHub those are links; in the app they were
 // plain words the reader had to retype into a browser.
 //
-// Opt-in per surface (`components/Markdown.tsx`'s `github` prop, the `diagrams` pattern), and
+// Opt-in per surface (`components/Markdown.tsx`'s `github` prop, read on either prose tier), and
 // only for a review that names its pull request, because the repository a bare `#123` belongs
 // to comes from there. Never on `postable`: that text is what gets posted, GitHub autolinks it
 // itself once it is there, and what is copied has to stay exactly what is posted
