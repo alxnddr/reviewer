@@ -36,6 +36,7 @@ export type ReviewFileProblemKind =
   | { kind: "frontMatterComment" }
   | { kind: "frontMatterAlias" }
   | { kind: "frontMatterTag"; tag: string }
+  | { kind: "frontMatterDocument" }
   | { kind: "duplicateKey"; key: string }
   | { kind: "valueNotText"; key: string }
   | { kind: "rangesItemMapping" }
@@ -94,6 +95,8 @@ export function describeReviewFileProblem(problem: ReviewFileProblemKind): strin
       return "front matter uses a YAML anchor or alias; write each value out";
     case "frontMatterTag":
       return `front matter tags a value (${quoted(problem.tag)}); every value is text, so write it without the tag`;
+    case "frontMatterDocument":
+      return "front matter holds a YAML document marker, a line starting with --- or ..., which would hide every key after it; delete the line, or end the front matter with a line of exactly ---";
     case "duplicateKey":
       return `${quoted(problem.key)} is set twice`;
     case "valueNotText":

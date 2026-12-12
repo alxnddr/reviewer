@@ -45,6 +45,17 @@ describe("readFrontMatter", () => {
     });
   });
 
+  it("refuses a document marker opening front matter, or the directive that needs one", () => {
+    expect(readFrontMatter("x.md", "--- \nlabel: A\n")).toEqual({
+      ok: false,
+      problems: [{ file: "x.md", line: 2, column: 1, kind: "frontMatterDocument" }],
+    });
+    expect(readFrontMatter("x.md", "%YAML 1.1\n---\nlabel: A\n")).toEqual({
+      ok: false,
+      problems: [{ file: "x.md", line: 3, column: 1, kind: "frontMatterDocument" }],
+    });
+  });
+
   it("reads 60,000 keys in linear time, a duplicate among them", () => {
     // yaml's own `uniqueKeys` check took 7.5 s for 40,000 keys (p3-verify/keys-cause.out.txt).
     const yaml = `${keyLines(60_000, (index) => `k${index}: v\n`)}k5: again\n`;

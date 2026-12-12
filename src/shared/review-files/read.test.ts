@@ -244,6 +244,16 @@ describe("a strict read refuses, located", () => {
       [{ file: FINDING, line: 3, column: 1, kind: "duplicateKey", key: "at" }],
     ],
     [
+      "a `--- ` line inside front matter, which YAML reads as a second document",
+      { [LAYER]: "---\nlabel: Registry\n--- \nsummary: lost\nranges: |\n  a.ts:1-9\n---\n" },
+      [{ file: LAYER, line: 3, column: 1, kind: "frontMatterDocument" }],
+    ],
+    [
+      "a `...` line inside front matter, which ends the document",
+      { [LAYER]: "---\nlabel: Registry\n...\nranges: |\n  a.ts:1-9\n---\n" },
+      [{ file: LAYER, line: 3, column: 1, kind: "frontMatterDocument" }],
+    ],
+    [
       "front matter that is never closed",
       { [FINDING]: "---\nat: a.ts:3-4\nClaim.\n" },
       [{ file: FINDING, line: 1, column: 1, kind: "frontMatterUnclosed" }],
@@ -356,6 +366,16 @@ describe("a tolerant read", () => {
     );
     expect(read.ok ? [] : read.problems).toEqual([
       { file: FINDING, line: 4, column: 7, kind: "carriageReturn" },
+    ]);
+  });
+
+  it("still refuses a document marker, which would drop the keys after it", () => {
+    const read = reviewFromFiles(
+      withFiles({ [LAYER]: "---\nlabel: Registry\n--- \nranges: |\n  a.ts:1-9\n---\n" }),
+      "tolerant",
+    );
+    expect(read.ok ? [] : read.problems).toEqual([
+      { file: LAYER, line: 3, column: 1, kind: "frontMatterDocument" },
     ]);
   });
 

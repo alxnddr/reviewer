@@ -26,8 +26,13 @@ import type { LineColumn, ReviewFileProblem } from "./problems";
 // - **No comments.** YAML drops a comment without a word, and in front matter that means data:
 //   `- a.ts:1-2 | fixes #12` silently loses ` #12` from the note, `title: Fix #12` loses the
 //   number. So a comment anywhere is refused, with the advice to quote.
-// - **No anchors, aliases or tags.** Each value is written out; nothing expands into something
-//   the file does not say, and no alias bomb gets a chance to.
+// - **No anchors or aliases, and no tag but failsafe's own.** Each value is written out; nothing
+//   expands into something the file does not say, and no alias bomb gets a chance to. A tag the
+//   failsafe schema does not know (`!foo`, `!!js/function`, `!!int`) is refused; its own `!!str`,
+//   `!!seq` and `!!map` resolve as the untagged value would and are let through, since they change
+//   nothing a reader sees.
+// - **No document markers.** A `--- ` line (a trailing blank, which no fence matches) or a `...`
+//   line inside front matter would end the document there and hide every key after it.
 // - **Duplicate keys** are refused at the second key, located. Counted here over the top-level map
 //   with a set, not by YAML's `uniqueKeys`, whose check compares every key with every earlier one:
 //   40,000 keys took 7.5 s with it and 0.13 s without (measured on yaml 2.9.0). Only the top
@@ -67,12 +72,16 @@ const YAML_OPTIONS = {
   schema: "failsafe",
   uniqueKeys: false,
   prettyErrors: false,
-  // The node build reports a warning through `process.emitWarning`, onto rvw's stderr; every
-  // warning is read off the document and refused here instead.
-  logLevel: "silent",
+  // Not `warn`: the node build reports a warning through `process.emitWarning`, onto rvw's
+  // stderr, and every warning is read off the document and refused here instead. Not `silent`
+  // either, which also drops `parseDocument`'s MULTIPLE_DOCS error and hands back the first
+  // document alone, so every key after a `--- ` line (a trailing blank, which no fence matches)
+  // vanished without a problem.
+  logLevel: "error",
 } as const;
 
 const TAG_RESOLVE_FAILED = "TAG_RESOLVE_FAILED";
+const MULTIPLE_DOCS = "MULTIPLE_DOCS";
 
 /** What `walk` collects: the problems found, in source order. */
 type Problems = ReviewFileProblem[];
@@ -127,7 +136,8 @@ function nodeStart(node: unknown): number {
   return isScalar(node) || isMap(node) || isSeq(node) || isAlias(node) ? (node.range?.[0] ?? 0) : 0;
 }
 
-/** YAML's own errors and warnings, then the rules this format adds over every node. */
+/** YAML's own errors and warnings and any document marker, then the rules this format adds over
+ * every node. */
 function documentProblems(
   file: string,
   yaml: string,
@@ -137,7 +147,13 @@ function documentProblems(
   const problems: Problems = [];
   for (const error of document.errors) {
     const [start] = error.pos;
-    problems.push({ file, ...at(start), kind: "frontMatterInvalid", reason: error.message });
+    if (error.code !== MULTIPLE_DOCS) {
+      problems.push({ file, ...at(start), kind: "frontMatterInvalid", reason: error.message });
+    } else if (!document.directives.docEnd) {
+      // A second document starts at a `---`; after a `...` it starts on any line, and the `...`
+      // is the marker to point at, below.
+      problems.push({ file, ...at(start), kind: "frontMatterDocument" });
+    }
   }
   for (const warning of document.warnings) {
     const [start, end] = warning.pos;
@@ -147,8 +163,17 @@ function documentProblems(
         : { file, ...at(start), kind: "frontMatterInvalid", reason: warning.message },
     );
   }
+  // Front matter is one document between two fences, so a marker of its own is never needed: a
+  // `--- ` opening it (or the `%YAML` directive that needs one) or a `...` ending it, which hides
+  // whatever follows in a document of its own.
+  if (document.directives.docStart === true) {
+    problems.push({ file, ...at(document.range[0]), kind: "frontMatterDocument" });
+  }
+  if (document.directives.docEnd) {
+    problems.push({ file, ...at(document.range[1]), kind: "frontMatterDocument" });
+  }
   if (problems.length > 0) {
-    return problems;
+    return problems.toSorted(bySource);
   }
   if (document.commentBefore != null || document.comment != null) {
     problems.push({ file, ...at(0), kind: "frontMatterComment" });
@@ -164,7 +189,11 @@ function documentProblems(
     }
   });
   // The walk goes by a stack; the author reads top down.
-  return [...problems, ...nodeProblems.toSorted((a, b) => a.line - b.line || a.column - b.column)];
+  return [...problems, ...nodeProblems.toSorted(bySource)];
+}
+
+function bySource(a: LineColumn, b: LineColumn): number {
+  return a.line - b.line || a.column - b.column;
 }
 
 /** Every node under `root`, keys included, depth-first. A loop over a stack: front matter is a
