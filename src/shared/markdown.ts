@@ -165,18 +165,49 @@ const NOTE_SEPARATOR = " | ";
  * `dir/a:b.ts`), and there is no URL to tell apart. A line spec holds no colon, so the last one is
  * always the spec's. Null when the text does not end in a line spec or names no file. */
 export function readPlace(text: string): Place | null {
-  const colon = text.lastIndexOf(":");
-  if (colon <= 0) {
+  return placeEndingAt(text, text.length);
+}
+
+/** Whether a code point can stand in a line spec: a digit, `-`, `@`, or a lowercase ASCII
+ * letter (`additions`, `deletions`). A superset is enough: `readLineSpec` decides. */
+function inLineSpec(code: number): boolean {
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    code === 0x2d ||
+    code === 0x40 ||
+    (code >= 0x61 && code <= 0x7a)
+  );
+}
+
+/** `readPlace` of `text.slice(0, end)`, without the slice. The last colon is found by walking back
+ * over the characters a line spec can hold, not by `lastIndexOf`: a spec holds no colon, so if the
+ * walk stops on anything but a colon the text is no place, and the walk never passes a space.
+ * That keeps `readRangeItem` linear: it asks at every ` | `, and each walk covers only the text
+ * since the last one, where `lastIndexOf` rescanned the whole prefix each time (a million
+ * characters of ` | ` took 4.7 s). */
+function placeEndingAt(text: string, end: number): Place | null {
+  let start = end;
+  while (start > 0 && inLineSpec(text.codePointAt(start - 1) ?? 0)) {
+    start -= 1;
+  }
+  const colon = start - 1;
+  if (colon <= 0 || text[colon] !== ":") {
     return null;
   }
-  const span = readLineSpec(text.slice(colon + 1));
+  const span = readLineSpec(text.slice(start, end));
   return span === null ? null : { file: text.slice(0, colon), span };
 }
 
 /** A whole-file item that reached for lines and missed (`a.ts:12-x`, `a.ts:0`): a colon, then a
  * digit, in the last path segment. Refused rather than read as a file of that name, for the
- * reason `readLinkTarget` has `malformed`: the fix is a typo, not a missing file. */
-const MISSED_LINES = /:\d[^/]*$/u;
+ * reason `readLinkTarget` has `malformed`: the fix is a typo, not a missing file. The segment is
+ * cut out first: `/:\d[^/]*$/` over the whole path scans from every `:<digit>` to the next `/`,
+ * and 200,000 characters of `:1` before a `/` took 13 s. */
+const MISSED_LINES = /:\d/u;
+
+function missedLines(file: string): boolean {
+  return MISSED_LINES.test(file.slice(file.lastIndexOf("/") + 1));
+}
 
 /** One range item, or null when it is neither a place nor a file.
  *
@@ -194,7 +225,7 @@ export function readRangeItem(item: string): RangeItem | null {
     cut !== -1;
     cut = item.indexOf(NOTE_SEPARATOR, cut + 1)
   ) {
-    const place = readPlace(item.slice(0, cut));
+    const place = placeEndingAt(item, cut);
     if (place !== null) {
       return { ...place, note: item.slice(cut + NOTE_SEPARATOR.length) };
     }
@@ -205,7 +236,7 @@ export function readRangeItem(item: string): RangeItem | null {
   }
   const cut = item.indexOf(NOTE_SEPARATOR);
   const file = cut === -1 ? item : item.slice(0, cut);
-  if (file === "" || MISSED_LINES.test(file)) {
+  if (file === "" || missedLines(file)) {
     return null;
   }
   return { file, span: null, note: cut === -1 ? null : item.slice(cut + NOTE_SEPARATOR.length) };

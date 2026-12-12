@@ -117,6 +117,9 @@ describe("readPlace", () => {
   });
 });
 
+/** What a linear read of a crafted item below gets; it measured a few milliseconds. */
+const LINEAR_BUDGET_MS = 1000;
+
 describe("readRangeItem", () => {
   it("takes the leftmost place before a ' | ', so a note may hold separators and places", () => {
     expect(readRangeItem("a.ts:1-2 | see b.ts:3-4 | and more")).toEqual({
@@ -146,6 +149,34 @@ describe("readRangeItem", () => {
     expect(readRangeItem("a.ts:12-x")).toBeNull();
     expect(readRangeItem("a.ts:0 | note")).toBeNull();
     expect(readRangeItem(" | note")).toBeNull();
+  });
+
+  it("looks for a missed line spec in the last path segment only", () => {
+    expect(readRangeItem("v:1/a.ts")).toEqual({ file: "v:1/a.ts", span: null, note: null });
+    expect(readRangeItem("v/a.ts:1x")).toBeNull();
+  });
+
+  // A range item is untrusted text read in the app's main process, so each of these is a crafted
+  // item at a size the quadratic reading needed seconds for (4.7 s for the first, 13 s for the
+  // second at half this size), held to a fixed budget the linear reading meets in milliseconds.
+  // A timing test because the cost was string scans no counter here can see; the gap is three
+  // orders of magnitude, so the budget does not flake.
+  it.each([
+    [
+      "a million characters of ' | '",
+      `a.ts${" | ".repeat(333_333)}`,
+      { file: "a.ts", span: null, note: " | ".repeat(333_332) },
+    ],
+    [
+      "400,000 characters of ':1' before a '/'",
+      `${":1".repeat(200_000)}/x`,
+      { file: `${":1".repeat(200_000)}/x`, span: null, note: null },
+    ],
+  ])("reads %s in linear time", (_, item, expected) => {
+    const start = performance.now();
+    const read = readRangeItem(item);
+    expect(performance.now() - start).toBeLessThan(LINEAR_BUDGET_MS);
+    expect(read).toEqual(expected);
   });
 
   it("reads back what rangeItemSpelling writes", () => {
