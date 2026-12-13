@@ -47,6 +47,11 @@ describe("recentFileName", () => {
     );
   });
 
+  it("drops a folder's and a zip's suffix the same way", () => {
+    expect(recentFileName("/r/app-main-x-17.reviewer")).toBe("app-main-x-17");
+    expect(recentFileName("/r/app-main-x-17.reviewer.zip")).toBe("app-main-x-17");
+  });
+
   it("leaves a name that does not carry the extension alone", () => {
     expect(recentFileName("/tmp/stray.json")).toBe("stray.json");
   });

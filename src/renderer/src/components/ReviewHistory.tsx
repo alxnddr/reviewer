@@ -322,7 +322,8 @@ function EmptyHistory({
           <>
             The first review your agent publishes opens here on its own. A review file from
             somewhere else works too: drop a{" "}
-            <span className="font-mono text-[0.95em]">.reviewer.json</span> onto this window.
+            <span className="font-mono text-[0.95em]">.reviewer</span> folder or its zip onto this
+            window.
           </>
         )}
       </p>

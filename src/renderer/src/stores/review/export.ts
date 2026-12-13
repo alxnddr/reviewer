@@ -1,6 +1,6 @@
 import type { StateCreator } from "zustand";
 import type { ReviewerBridge } from "../../../../shared/ipc";
-import type { ReviewOrigin } from "../../../../shared/review";
+import { firstIssueReason, ReviewArtifact, type ReviewOrigin } from "../../../../shared/review";
 import type { SessionId } from "../../../../shared/session";
 import {
   exportSourceFor,
@@ -10,6 +10,7 @@ import {
 } from "../../lib/review-export";
 import type { ReviewExportFailure } from "../../lib/review-export-failure-message";
 import { headShaOf, reviewFileBase } from "../../lib/session-projection";
+import { reviewSuffix } from "../../../../shared/review-kind";
 import { withSlice, type SessionSlice } from "./slice";
 import type { ReviewState } from "./state";
 
@@ -25,12 +26,12 @@ export type ExportSlice = {
    * review was saved when nothing reached disk) or an unreadable diff that
    * could not be frozen into an artifact — never a silent no-op. */
   reviewExportFailure: ReviewExportFailure | null;
-  /** Export the curated review as a round-trip `.reviewer.json`: serialize
-   * the authored projection and hand it to the native save seam in main. An
-   * imported review re-emits its authored source verbatim; a plain repo session
-   * exports its on-screen diff (`resolveExportOrigin`) — branch refs, or a frozen
-   * patch for a commit-range/working-tree diff. */
-  exportReviewJson: (sessionId?: SessionId) => Promise<void>;
+  /** Export the curated review as a `.reviewer.zip`: serialize the authored projection and hand
+   * the artifact to main, which writes it as a sealed review folder, zipped. An imported review
+   * re-emits its authored source verbatim; a plain repo session exports its on-screen diff
+   * (`resolveExportOrigin`) — branch refs, or a frozen patch for a commit-range/working-tree
+   * diff. */
+  exportReview: (sessionId?: SessionId) => Promise<void>;
   /** Export the curated review as portable Markdown through the same save
    * seam and the same origin derivation; outdated notes resolve against the loaded
    * diff. */
@@ -84,7 +85,7 @@ async function resolveExportOrigin(
 export const createExportSlice: StateCreator<ReviewState, [], [], ExportSlice> = (set, get) => ({
   reviewExportFailure: null,
 
-  exportReviewJson: async (sessionId) => {
+  exportReview: async (sessionId) => {
     const bridge = window.reviewer;
     if (!bridge) {
       return;
@@ -98,20 +99,32 @@ export const createExportSlice: StateCreator<ReviewState, [], [], ExportSlice> =
         set({ reviewExportFailure: { kind: "diffUnreadable" } });
         return;
       }
-      const artifact = serializeReview({
-        repo: origin.repo,
-        base: origin.base,
-        head: origin.head,
-        patch: origin.patch,
-        reviewedHead: origin.reviewedHead,
-        pr: origin.pr,
-        overview: slice.overview,
-        comments: slice.comments,
-        layers: slice.layers,
-      });
-      const response = await bridge.saveReviewJson({
-        content: `${JSON.stringify(artifact, null, 2)}\n`,
-        defaultName: `${reviewFileBase(slice.repo.name)}.reviewer.json`,
+      // The parsed artifact, not the draft `serializeReview` keeps for a hand-authored look: the
+      // IPC row is the strict schema's output, and main writes files, where an empty `children`
+      // is no file at all. A refusal is a banner, not a throw: this is an async action, and a
+      // thrown parse would be an unhandled rejection the reader never sees.
+      const parsed = ReviewArtifact.safeParse(
+        serializeReview({
+          repo: origin.repo,
+          base: origin.base,
+          head: origin.head,
+          patch: origin.patch,
+          reviewedHead: origin.reviewedHead,
+          pr: origin.pr,
+          overview: slice.overview,
+          comments: slice.comments,
+          layers: slice.layers,
+        }),
+      );
+      if (!parsed.success) {
+        set({
+          reviewExportFailure: { kind: "invalid", reason: firstIssueReason(parsed.error.issues) },
+        });
+        return;
+      }
+      const response = await bridge.saveReviewZip({
+        artifact: parsed.data,
+        defaultName: `${reviewFileBase(slice.repo.name)}${reviewSuffix("zip")}`,
       });
       // A cancel or a successful write clears any prior failure; a failed write
       // surfaces — never swallowed, or the reviewer thinks the review was saved.

@@ -1,6 +1,7 @@
 import type { RecentReview } from "../../../shared/review-ipc";
 import { clamp } from "../../../shared/clamp";
 import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
+import { reviewKindOf, reviewSuffix } from "../../../shared/review-kind";
 import { reviewsOf } from "../../../shared/review-queue";
 import { pullRequestName } from "./pull-request-names";
 import { shortRef } from "./refs";
@@ -9,13 +10,15 @@ import { shortRef } from "./refs";
 // which rows a query keeps. Pure and headless so the picker's behaviour is proven without
 // mounting it — the same posture as `shared/layers.ts` and `overview.ts`.
 
-/** The file's own name, for a row whose artifact could not be read and for the search
+/** The review's own name, for a row whose review could not be read and for the search
  * haystack. Everything in this list is an absolute path from main, so the last segment is the
- * filename; the extension is dropped because every single row carries it and a column of
- * repeated `.reviewer.json` is noise standing where the distinguishing part should be. */
+ * name; its kind's suffix (`.reviewer`, `.reviewer.zip`, `.reviewer.json`) is dropped because
+ * every single row carries one and a column of them is noise standing where the distinguishing
+ * part should be. */
 export function recentFileName(path: string): string {
   const name = path.split("/").pop() ?? path;
-  return name.endsWith(".reviewer.json") ? name.slice(0, -".reviewer.json".length) : name;
+  const kind = reviewKindOf(name);
+  return kind === null ? name : name.slice(0, -reviewSuffix(kind).length);
 }
 
 /** The range as chrome reads it: a branch verbatim, a 40-char sha down to 7. Shared with the

@@ -7,8 +7,14 @@ describe("reviewOpenFailureMessage", () => {
     const failures: ReviewOpenFailure[] = [
       { code: "wrongExtension" },
       { code: "fileNotFound" },
+      { code: "wrongType", expected: "folder" },
+      { code: "wrongType", expected: "file" },
       { code: "tooLarge" },
       { code: "unreadable" },
+      { code: "tooManyEntries" },
+      { code: "refusedEntry", name: "findings/010-a.md", reason: "link" },
+      { code: "notAZip", reason: "unreadable" },
+      { code: "notAZip", reason: "manyFolders" },
       { code: "invalidContent", reason: "comments[0].side — Invalid option" },
       { code: "repoUnavailable", reason: { code: "gitMissing" } },
       { code: "refsUnavailable", missing: ["main"] },
@@ -17,6 +23,20 @@ describe("reviewOpenFailureMessage", () => {
     for (const failure of failures) {
       expect(reviewOpenFailureMessage(failure).length).toBeGreaterThan(0);
     }
+  });
+
+  it("names every form a review comes in when the name is none of them", () => {
+    expect(reviewOpenFailureMessage({ code: "wrongExtension" })).toBe(
+      "That is not a review: open a .reviewer folder, a .reviewer.zip or a .reviewer.json.",
+    );
+  });
+
+  it("names the entry of a folder or zip it refused, and why", () => {
+    expect(
+      reviewOpenFailureMessage({ code: "refusedEntry", name: "findings/020-x.md", reason: "link" }),
+    ).toBe(
+      "That review was not opened: it holds a symbolic link, which a review never follows (findings/020-x.md).",
+    );
   });
 
   it("names what the schema objected to in a hand-edited artifact", () => {

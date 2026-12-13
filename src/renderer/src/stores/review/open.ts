@@ -43,7 +43,7 @@ export type OpenSlice = {
   openRepository: () => Promise<void>;
   /** The File → Open Review… menu command: main shows the native picker. */
   openReview: () => Promise<void>;
-  /** A dropped `.reviewer.json`: `path` came from the preload `getPathForFile`. */
+  /** A dropped review (folder, zip or JSON): `path` came from the preload `getPathForFile`. */
   openReviewByPath: (path: string) => Promise<void>;
   /** A dropped File: resolve its disk path via the preload, then open it. A File
    * with no backing path (getPathForFile → null) becomes a typed failure and is

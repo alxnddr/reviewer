@@ -61,10 +61,55 @@ function sameIdentity(a: FileIdentity, b: FileIdentity): boolean {
   return a.dev === b.dev && a.ino === b.ino;
 }
 
-/** The folder at `root` (already a real path), read whole. `modifiedMs` is the newest mtime among
- * the root and everything walked, because a folder's own mtime moves only when an entry directly
- * in it is added, removed or renamed, never when a file inside is edited. */
+/** What the walk learned without reading a byte: every file to read, and the stamp below. */
+type FolderWalk = { ok: true; found: Found[]; stamp: FolderStamp } | ReviewSourceFailure;
+
+/** What a folder's contents are, as far as `lstat` can tell without reading them: the newest mtime
+ * among the root and everything walked (a folder's own mtime moves only when an entry directly in
+ * it is added, removed or renamed, never when a file inside is edited), how many names the walk
+ * listed, and the bytes its files hold. Any edit, addition, removal or rename inside moves one of
+ * them, short of a rewrite that keeps a file's size inside one mtime tick. */
+export type FolderStamp = { modifiedMs: number; entries: number; bytes: number };
+
+/** The folder at `root` (already a real path), read whole. `modifiedMs` is the stamp's. */
 export async function readFolder(root: string): Promise<FolderRead> {
+  const walk = await walkFolder(root);
+  if (!walk.ok) {
+    return walk;
+  }
+  const files = new Map<string, Uint8Array>();
+  const ordered = walk.found.toSorted((a, b) => byPath(a.path, b.path));
+  for (let start = 0; start < ordered.length; start += READ_BATCH) {
+    const read = await Promise.all(
+      ordered.slice(start, start + READ_BATCH).map(async (file) => ({
+        path: file.path,
+        bytes: await readCapped(file.absolute, file.size, {
+          kind: "inside",
+          identity: file.identity,
+        }),
+      })),
+    );
+    for (const { path, bytes } of read) {
+      if (!(bytes instanceof Uint8Array)) {
+        return withName(bytes, path);
+      }
+      files.set(path, bytes);
+    }
+  }
+  return { ok: true, files, modifiedMs: walk.stamp.modifiedMs };
+}
+
+/** The folder at `root` (already a real path) walked under every cap `readFolder` holds it to, and
+ * no file opened: its stamp, or the refusal `readFolder` would answer. For a caller that keeps what
+ * it read of a folder and must know, cheaply, whether it is still that folder (`main/review/recent.ts`). */
+export async function folderStamp(
+  root: string,
+): Promise<{ ok: true; stamp: FolderStamp } | ReviewSourceFailure> {
+  const walk = await walkFolder(root);
+  return walk.ok ? { ok: true, stamp: walk.stamp } : walk;
+}
+
+async function walkFolder(root: string): Promise<FolderWalk> {
   let rootStats;
   try {
     rootStats = await lstat(root, { bigint: true });
@@ -141,26 +186,7 @@ export async function readFolder(root: string): Promise<FolderRead> {
       return { ok: false, code: "changedWhileReading", name: shownName(folder.path || ".") };
     }
   }
-  const files = new Map<string, Uint8Array>();
-  const ordered = found.toSorted((a, b) => byPath(a.path, b.path));
-  for (let start = 0; start < ordered.length; start += READ_BATCH) {
-    const read = await Promise.all(
-      ordered.slice(start, start + READ_BATCH).map(async (file) => ({
-        path: file.path,
-        bytes: await readCapped(file.absolute, file.size, {
-          kind: "inside",
-          identity: file.identity,
-        }),
-      })),
-    );
-    for (const { path, bytes } of read) {
-      if (!(bytes instanceof Uint8Array)) {
-        return withName(bytes, path);
-      }
-      files.set(path, bytes);
-    }
-  }
-  return { ok: true, files, modifiedMs: newest };
+  return { ok: true, found, stamp: { modifiedMs: newest, entries, bytes: onDisk } };
 }
 
 /** Whether the path the walk listed `folder` by still reaches the folder it met: a folder swapped

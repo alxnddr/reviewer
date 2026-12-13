@@ -108,6 +108,15 @@ if (present.has("/package.json")) {
   problems.push("app.asar has no package.json — Electron has no entrypoint manifest to read");
 }
 
+// The folder and zip readers run in main and import `fflate` at runtime (electron-vite leaves a
+// dependency external to main's bundle), so a packaging change that dropped it would ship an app
+// that opens a `.reviewer.json` and fails on every folder and zip.
+if (entries.some((entry) => entry.startsWith("/node_modules/fflate/"))) {
+  checked.push("app.asar carries node_modules/fflate, which main's zip reader imports");
+} else {
+  problems.push("app.asar has no node_modules/fflate — main cannot read a .reviewer.zip");
+}
+
 // --- Contents/Resources: the extraResources copy list ------------------------------------
 /** Reports a required extraResources path, and returns its contents when it is a readable
  * file — an empty or missing copy is the regression, not the presence of the name. */
@@ -150,6 +159,61 @@ if (manifest !== null) {
     problems.push(
       `Contents/Resources/cli/package.json does not declare {"type":"module"} (got ${JSON.stringify(type)})`,
     );
+  }
+}
+
+// --- Info.plist: the review folder is a document ------------------------------------------
+// `fileAssociations` and `mac.extendInfo` in electron-builder.yml declare `x.reviewer` a package
+// document this app opens, and export its type as conforming to `com.apple.package`. Without them
+// Finder shows the folder as a folder and a double-click does nothing for it; nothing but the
+// built plist can say whether electron-builder wrote them. Read as JSON through `plutil`, which
+// ships with macOS. And nothing claims `zip`: that would make the app the opener of every zip.
+const plist = spawnSync(
+  "/usr/bin/plutil",
+  ["-convert", "json", "-o", "-", join(app, "Contents", "Info.plist")],
+  { encoding: "utf8" },
+);
+if (plist.error !== undefined || plist.status !== 0) {
+  problems.push(
+    `could not read Contents/Info.plist: ${plist.error?.message ?? plist.stderr.trim()}`,
+  );
+} else {
+  const info = JSON.parse(plist.stdout);
+  const documents = Array.isArray(info.CFBundleDocumentTypes) ? info.CFBundleDocumentTypes : [];
+  const extensions = (type) =>
+    Array.isArray(type.CFBundleTypeExtensions) ? type.CFBundleTypeExtensions : [];
+  const review = documents.find((type) => extensions(type).includes("reviewer"));
+  if (review === undefined) {
+    problems.push("Info.plist declares no document type for the .reviewer extension");
+  } else if (review.LSTypeIsPackage === true) {
+    checked.push("Info.plist declares .reviewer a package document the app opens");
+  } else {
+    problems.push("Info.plist's .reviewer document type is not a package (LSTypeIsPackage)");
+  }
+  const exported = Array.isArray(info.UTExportedTypeDeclarations)
+    ? info.UTExportedTypeDeclarations
+    : [];
+  const reviewType = exported.find((type) =>
+    (type.UTTypeTagSpecification?.["public.filename-extension"] ?? []).includes("reviewer"),
+  );
+  if (reviewType === undefined) {
+    problems.push("Info.plist exports no type for the .reviewer extension");
+  } else if ((reviewType.UTTypeConformsTo ?? []).includes("com.apple.package")) {
+    checked.push(
+      `Info.plist exports ${reviewType.UTTypeIdentifier}, conforming to com.apple.package`,
+    );
+  } else {
+    problems.push(
+      `Info.plist's ${reviewType.UTTypeIdentifier} does not conform to com.apple.package`,
+    );
+  }
+  const claimsZip = documents.some((type) =>
+    extensions(type).some((extension) => extension.toLowerCase().endsWith("zip")),
+  );
+  if (claimsZip) {
+    problems.push("Info.plist claims a zip extension, which would make Reviewer open every zip");
+  } else {
+    checked.push("Info.plist claims no zip extension");
   }
 }
 

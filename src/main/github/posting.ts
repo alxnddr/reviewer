@@ -104,6 +104,19 @@ import type { PullRequestReader } from "./rest";
 // `UNPROCESSABLE` on an add (which a review no longer pending can answer) also stops the batch,
 // so it cannot hide a submission behind "try the next one".
 //
+// **Another copy of the review has its own record.** A review's record is keyed by its path, and
+// one review can sit at several: a `.reviewer.zip` and the `.reviewer` folder Archive Utility
+// extracts from it, a `.reviewer.json` and the folder `rvw unpack` made of it. Each opens as its
+// own review with its own record, so the record of one says nothing about what was posted from
+// the other. So before deciding, the record is read together with what every other review's
+// record holds for the same pull request at the same reviewed commit (`records.elsewhere`), by
+// the same fingerprint: an entry this review's record lacks is taken from there, a submitted one
+// over a pending one, and then decided exactly as if it had been recorded here — refused as
+// `alreadySubmitted`, found in the pending review, or asked about when it names another review.
+// What is taken is written into this review's record with the next write, so the copies agree
+// from then on. Two copies cannot post at once: every operation on one pull request is queued
+// (`queue`), whichever review it comes from.
+//
 // **A finding re-emitted under a new anchor** has a new fingerprint, so its old entry is orphaned
 // and the record says nothing about it. What still holds: the text match against the reader's
 // pending review, which finds it if it is there. A copy that went out with a submitted review is
@@ -125,6 +138,9 @@ import type { PullRequestReader } from "./rest";
 /** How far apart thread mutations are sent: GitHub's secondary rate limit on creating content is
  * about eighty requests a minute, and a review's worth of comments sent back to back can trip it. */
 export const PACE_MS = 1000;
+
+/** A posting record's entries, by comment fingerprint. */
+export type PostedEntries = GitHubPostRecord["comments"];
 
 /** The record as read: none yet, one, or one on disk this build cannot read. */
 export type StoredRecord = { ok: true; record: GitHubPostRecord | null } | { ok: false };
@@ -148,6 +164,13 @@ export type PostingDeps = {
   records: {
     read: (artifactPath: string) => Promise<StoredRecord>;
     write: (artifactPath: string, record: GitHubPostRecord) => Promise<boolean>;
+    /** What every other review's record holds as posted to `pr` at `reviewedHead`, by
+     * fingerprint (`ProgressStore.postedElsewhere`): the copies of this review at other paths. */
+    elsewhere: (
+      artifactPath: string,
+      pr: PullRequest,
+      reviewedHead: CommitSha,
+    ) => Promise<PostedEntries>;
   };
   /** The reader's `postableIncludesEvidence`, read at the moment of posting. */
   includeEvidence: () => boolean;
@@ -198,6 +221,16 @@ export function recordFor(
     stored.reviewedHead === reviewedHead
     ? { ...stored, comments: { ...stored.comments } }
     : { pullRequest: pr, reviewedHead, comments: {} };
+}
+
+/** `record` with every entry `elsewhere` holds that it lacks. This review's own entry always wins:
+ * it is the one written from here, and the one the rest of the poster keeps current. */
+export function withCopies(record: GitHubPostRecord, elsewhere: PostedEntries): GitHubPostRecord {
+  const comments = { ...record.comments };
+  for (const [fingerprint, entry] of Object.entries(elsewhere)) {
+    comments[fingerprint] ??= entry;
+  }
+  return { ...record, comments };
 }
 
 /** The session's comments' posted states, from a record. */
@@ -407,7 +440,10 @@ export function createPoster(deps: PostingDeps): Poster {
       return fail(explained(index.failure, auth));
     }
 
-    const record = recordFor(stored.record, pr, reviewedHead);
+    const record = withCopies(
+      recordFor(stored.record, pr, reviewedHead),
+      await deps.records.elsewhere(artifactPath, pr, reviewedHead),
+    );
     const before = JSON.stringify(record);
     const outcomes: Record<string, GitHubPostOutcome> = {};
     const planned = plan(review, chosen, index.value, record, outcomes);
@@ -649,7 +685,10 @@ export function createPoster(deps: PostingDeps): Poster {
       if (!stored.ok) {
         return { ok: true, value: { comments: {}, unverified: { code: "recordUnreadable" } } };
       }
-      const record = recordFor(stored.record, pr, reviewedHead);
+      const record = withCopies(
+        recordFor(stored.record, pr, reviewedHead),
+        await deps.records.elsewhere(artifactPath, pr, reviewedHead),
+      );
       const reviewIds = [
         ...new Set(
           Object.values(record.comments).flatMap((entry) =>
@@ -723,7 +762,10 @@ export function createPoster(deps: PostingDeps): Poster {
       if (!stored.ok) {
         return fail({ code: "recordUnreadable" });
       }
-      const record = recordFor(stored.record, pr, reviewedHead);
+      const record = withCopies(
+        recordFor(stored.record, pr, reviewedHead),
+        await deps.records.elsewhere(artifactPath, pr, reviewedHead),
+      );
       const fingerprint = comment === undefined ? null : commentFingerprint(comment);
       const entry = fingerprint === null ? undefined : record.comments[fingerprint];
       if (fingerprint === null || entry === undefined || entry.state !== "pending") {

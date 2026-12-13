@@ -33,8 +33,8 @@ import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
 import { usePullRequestMoved } from "@/lib/use-pull-request-moved";
 import { useGitHubStore } from "@/stores/github";
 import { VerdictChip } from "@/components/VerdictChip";
-import { LeftOutLine } from "@/components/LeftOutLine";
-import { leftOutAt } from "@/lib/left-out";
+import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
+import { editedSinceAt, leftOutAt } from "@/lib/left-out";
 import { cn } from "@/lib/utils";
 import { figureFiles } from "@/lib/document-figures";
 import { headSource } from "@/lib/head-files";
@@ -212,6 +212,9 @@ export function OverviewScreen(): ReactElement | null {
   const leftOut = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.leftOut ?? null,
   );
+  // Whether the sealed folder or zip opened had been edited since rvw wrote it, on the origin
+  // for the same reason.
+  const digest = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.digest ?? null);
   // The pull request the review is of, and what the session last heard about the drafts the
   // reader left on it — each a value, so the pull request block repaints only when one changes.
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
@@ -279,6 +282,7 @@ export function OverviewScreen(): ReactElement | null {
   // The line's place is `lib/left-out.ts`'s to decide: here for a review with an overview, which
   // this one is; the rail draws it for a review without one (`ReviewRail`).
   const leftOutHere = leftOutAt("overview", leftOut, true);
+  const editedHere = editedSinceAt("overview", digest, true);
   const loaded = files !== null;
   // The branch line says less than the moved callout once that shows — GitHub's head is the pull
   // request's own, and the callout counts from it — so the page says it once. It waits until
@@ -437,6 +441,7 @@ export function OverviewScreen(): ReactElement | null {
               reader has to act on, since there is nothing here to act with. The field names are
               code because they are the file's own words. */}
           {leftOutHere !== null && <LeftOutLine leftOut={leftOutHere} place="overview" />}
+          {editedHere && <EditedSinceLine place="overview" />}
 
           {/* The body's diagrams may use the pane's width, not the column's: a wide one is
               unreadable squeezed to the prose measure. Only here — a layer section's

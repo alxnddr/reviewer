@@ -3,8 +3,8 @@ import type { Comment, ReviewLayer } from "../../../shared/review";
 import { CommentsPanel } from "@/components/CommentsPanel";
 import { FileTreePanel } from "@/components/FileTreePanel";
 import { LayerList } from "@/components/LayerList";
-import { LeftOutLine } from "@/components/LeftOutLine";
-import { leftOutAt } from "@/lib/left-out";
+import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
+import { editedSinceAt, leftOutAt } from "@/lib/left-out";
 import { OverviewRow } from "@/components/OverviewRow";
 import { RailNote } from "@/components/rail";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -82,6 +82,7 @@ export function ReviewRail({
   const leftOut = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.leftOut ?? null,
   );
+  const digest = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.digest ?? null);
   const overviewOpen = useReviewStore((state) => selectActiveSlice(state)?.overviewOpen ?? false);
   const openOverview = useReviewStore((state) => state.openOverview);
   const activeSessionId = useReviewStore((state) => state.activeSessionId);
@@ -141,8 +142,14 @@ export function ReviewRail({
   // line that says so (`lib/left-out.ts` has the argument for the place), and otherwise the
   // rail simply starts at Layers.
   const railLeftOut = leftOutAt("rail", leftOut, hasOverview);
+  const railEdited = editedSinceAt("rail", digest, hasOverview);
   const leftOutLine =
-    railLeftOut === null ? null : <LeftOutLine leftOut={railLeftOut} place="rail" />;
+    railLeftOut === null && !railEdited ? null : (
+      <>
+        {railLeftOut !== null && <LeftOutLine leftOut={railLeftOut} place="rail" />}
+        {railEdited && <EditedSinceLine place="rail" />}
+      </>
+    );
   const railHead = hasOverview ? (
     <OverviewRow selected={overviewOpen} onOpen={() => openOverview()} />
   ) : (

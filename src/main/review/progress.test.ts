@@ -389,6 +389,72 @@ describe("the posted record (Layer C)", () => {
     },
   };
 
+  it("answers what other reviews posted to the same pull request at the same commit, never its own", async () => {
+    const store = createProgressStore(makeDir());
+    const entry = POSTED.comments["9d534093"];
+    if (entry === undefined) {
+      throw new Error("the fixture names one comment");
+    }
+    const copy = "/Users/dev/Desktop/app-main-feature.reviewer";
+    const elsewhereCommit = "/Users/dev/Desktop/older.reviewer";
+    const third = "/Users/dev/Desktop/third.reviewer.zip";
+    await store.writePosted(REVIEW, { ...POSTED, comments: { "00000001": entry } });
+    await store.writePosted(copy, { ...POSTED, comments: { "00000002": entry } });
+    await store.writePosted(third, {
+      ...POSTED,
+      comments: { "00000002": { ...entry, state: "submitted" } },
+    });
+    await store.writePosted(elsewhereCommit, {
+      ...POSTED,
+      reviewedHead: "b".repeat(40),
+      comments: { "00000003": entry },
+    });
+
+    expect(await store.postedElsewhere(REVIEW, POSTED.pullRequest, POSTED.reviewedHead)).toEqual({
+      "00000002": { ...entry, state: "submitted" },
+    });
+  });
+
+  it(
+    "finds a copy's submitted comment behind more than a thousand other records",
+    async () => {
+      const dir = makeDir();
+      const store = createProgressStore(dir);
+      const entry = POSTED.comments["9d534093"];
+      if (entry === undefined) {
+        throw new Error("the fixture names one comment");
+      }
+      // A copy whose record sorts after every filler below: the scan once read only the first
+      // thousand names, so this is the copy it never saw.
+      const copy = Array.from(
+        { length: 64 },
+        (_, n) => `/Users/dev/Desktop/copy-${n}.reviewer`,
+      ).find((path) => progressFileName(path).startsWith("f"));
+      if (copy === undefined) {
+        throw new Error("one of 64 hashes starts with f");
+      }
+      await store.writePosted(copy, {
+        ...POSTED,
+        comments: { "00000002": { ...entry, state: "submitted" } },
+      });
+      const filler = {
+        version: 1,
+        path: "/Users/dev/.rvw/reviews/elsewhere.reviewer",
+        updated: "2026-01-01T00:00:00.000Z",
+        ...progress(),
+        github: { ...POSTED, pullRequest: { ...POSTED.pullRequest, number: 2 } },
+      };
+      for (let n = 0; n < 1500; n += 1) {
+        writeFileSync(join(dir, `0${String(n).padStart(31, "0")}.json`), JSON.stringify(filler));
+      }
+
+      expect(await store.postedElsewhere(REVIEW, POSTED.pullRequest, POSTED.reviewedHead)).toEqual({
+        "00000002": { ...entry, state: "submitted" },
+      });
+    },
+    THOUSANDS_MS,
+  );
+
   it("counts the drafts still pending on GitHub for the recents row, not the submitted ones", async () => {
     const store = createProgressStore(makeDir());
     const entry = POSTED.comments["9d534093"];
@@ -519,3 +585,6 @@ describe("the posted record (Layer C)", () => {
     expect(readFileSync(file, "utf8")).toBe(bytes);
   });
 });
+
+/** Writing 1,500 records and scanning them: 1.3 s inside a full run, against the default 5 s. */
+const THOUSANDS_MS = 30_000;

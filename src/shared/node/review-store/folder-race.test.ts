@@ -49,18 +49,20 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-const roots: string[] = [];
+// One directory for the file's scratch and one `rm` at the end, as `review-store.test.ts` does
+// and says why.
+const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "rvw-race-")));
+let scratches = 0;
 
 function scratch(): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rvw-race-")));
-  roots.push(root);
-  return root;
+  scratches += 1;
+  const dir = join(ROOT, String(scratches));
+  mkdirSync(dir);
+  return dir;
 }
 
 afterAll(() => {
-  for (const root of roots) {
-    spawnSync("rm", ["-rf", root]);
-  }
+  spawnSync("rm", ["-rf", ROOT]);
 });
 
 /** A review folder holding `files`, and beside it a folder outside the review holding

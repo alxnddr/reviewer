@@ -1,6 +1,6 @@
 import { Fragment, type ReactElement } from "react";
 import type { ReviewLeftOut } from "../../../shared/review-left-out";
-import { LEFT_OUT_LEAD, leftOutList, type LeftOutPlace } from "@/lib/left-out";
+import { EDITED_SINCE_LINE, LEFT_OUT_LEAD, leftOutList, type LeftOutPlace } from "@/lib/left-out";
 import { cn } from "@/lib/utils";
 
 /** Each place's own look: under the overview's title, a quiet line like the branch line above
@@ -12,6 +12,25 @@ const PLACE_STYLE: Record<LeftOutPlace, { id: string; className: string }> = {
   rail: { id: "rail-left-out", className: "shrink-0 border-b border-border px-3 py-2 text-xs" },
 };
 
+/** The edited-since line's look in each place: the left-out line's, under its own id. */
+const EDITED_STYLE: Record<LeftOutPlace, { id: string; className: string }> = {
+  overview: { id: "overview-edited-since", className: PLACE_STYLE.overview.className },
+  rail: { id: "rail-edited-since", className: PLACE_STYLE.rail.className },
+};
+
+/** The line for a sealed folder or zip edited after rvw wrote it (`lib/left-out.ts` says why and
+ * where). Same quiet look as the left-out line beside it. */
+type EditedSinceLineProps = { place: LeftOutPlace };
+
+export function EditedSinceLine({ place }: EditedSinceLineProps): ReactElement {
+  const style = EDITED_STYLE[place];
+  return (
+    <p id={style.id} className={cn("text-text-muted", style.className)}>
+      {EDITED_SINCE_LINE}
+    </p>
+  );
+}
+
 /** The line for a file another build of rvw wrote: "Written by another version of rvw. Not
  * shown here: focus, visual." The words and the place are `lib/left-out.ts`'s; this only lays
  * them out, the field names as code because they are the file's own words and the counts as
@@ -19,12 +38,16 @@ const PLACE_STYLE: Record<LeftOutPlace, { id: string; className: string }> = {
 type LeftOutLineProps = { leftOut: ReviewLeftOut; place: LeftOutPlace };
 
 export function LeftOutLine({ leftOut, place }: LeftOutLineProps): ReactElement {
-  const { fields, counts } = leftOutList(leftOut);
+  const { fields, files, counts } = leftOutList(leftOut);
   const style = PLACE_STYLE[place];
   const items = [
     ...fields.map((field) => ({
       key: `field:${field}`,
       node: <code className="font-mono text-xs text-foreground">{field}</code>,
+    })),
+    ...files.map((file) => ({
+      key: `file:${file}`,
+      node: <code className="font-mono text-xs text-foreground">{file}</code>,
     })),
     ...counts.map((count) => ({ key: `count:${count}`, node: <span>{count}</span> })),
   ];

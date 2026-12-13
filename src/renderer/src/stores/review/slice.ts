@@ -230,7 +230,7 @@ export type SessionSlice = {
    * precisely so it survives the re-import that mints new ids — which is the only reason it
    * is worth persisting at all. */
   resolvedComments: CommentResolutions;
-  /** The `.reviewer.json` this session was opened from, or null for a plain repo session.
+  /** The review (folder, zip or JSON) this session was opened from, or null for a plain repo session.
    * Identity only — never rendered, never exported. It is what makes "this review is already
    * open" and "this review's progress lives here" one question with one answer. */
   reviewPath: string | null;
