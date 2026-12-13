@@ -17,6 +17,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { COMMAND_SCENARIOS } from "./app-drive-command.mjs";
 import { FORM_SCENARIOS } from "./app-drive-forms.mjs";
 import { GITHUB_SCENARIOS } from "./app-drive-github.mjs";
+import { TAB_SCENARIOS } from "./app-drive-tabs.mjs";
 import { WATCH_SCENARIOS } from "./app-drive-watch.mjs";
 import {
   clipboardHolds,
@@ -141,7 +142,8 @@ import {
 // own dialog, run by Review in the reader's login shell, failing, refused, outliving the app and
 // stopped, on a scratch machine of recorders. A review's three forms, a `.reviewer` folder, its
 // `.reviewer.zip` and a `.reviewer.json`, opened and compared, are `app-drive-forms.mjs`'s
-// (`review-forms`). Main's background check of the review queue is
+// (`review-forms`). The tab strip's close buttons, crowded and given room back, are
+// `app-drive-tabs.mjs`'s (`tab-close`). Main's background check of the review queue is
 // `app-drive-watch.mjs`'s (`queue-watch`, `queue-watch-sleep`, `queue-watch-banner`,
 // `queue-watch-paused`): turned on and off, told by the Dock and by a banner, the rows marked
 // New, a click on the notification, sleep and the screen lock, and gh not connected, with main's
@@ -1060,6 +1062,7 @@ const SCENARIOS = {
   ...COMMAND_SCENARIOS,
   ...WATCH_SCENARIOS,
   ...FORM_SCENARIOS,
+  ...TAB_SCENARIOS,
 };
 
 /** How long a process group a scenario let outlive the app is waited for once the app is gone. */
