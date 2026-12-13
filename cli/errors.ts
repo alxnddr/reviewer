@@ -35,6 +35,8 @@ import { EXIT_CANNOT_RUN, type LocalContext } from "./context";
  * - `artifactUnreadable` — the review could not be read, or is past a size, count or depth cap.
  * - `noDraft` — no draft where rvw looked (`.rvw/review/` in the repo): run `rvw init`, or name
  *   a review.
+ * - `twoDrafts` — `rvw emit` found a draft folder and a draft piped on stdin, and nothing said
+ *   which: name the folder, or `--draft -` for stdin.
  * - `draftExists` — `rvw init` found a draft already: `--repin` to re-pin it, or remove it.
  * - `pinMoved` — a ref the draft pinned names another commit now: `rvw init --repin`.
  * - `outExists` — the destination is already there; a review is never replaced: pick another.
@@ -59,6 +61,7 @@ export type CliErrorCode =
   | "badArtifactPath"
   | "artifactUnreadable"
   | "noDraft"
+  | "twoDrafts"
   | "draftExists"
   | "pinMoved"
   | "outExists"

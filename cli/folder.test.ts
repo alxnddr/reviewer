@@ -446,3 +446,50 @@ describe("the whole loop", () => {
     expect((await b.run(["check", copy])).code).toBe(0);
   });
 });
+
+describe("which draft a path-less verb means", () => {
+  const PIPED = JSON.stringify({ overview: { title: "Piped", body: "From stdin." } });
+
+  it("refuses a draft piped beside a draft folder, naming both and how to pick one", async () => {
+    const b = await writtenDraft();
+    const run = await b.run(["emit", "--no-open", "--json"], PIPED);
+    expect(run.code).toBe(2);
+    const { error } = JSON.parse(run.stdout);
+    expect(error.code).toBe("twoDrafts");
+    expect(error.message).toContain(`rvw emit ${b.draft}`);
+    expect(error.message).toContain("--draft -");
+    expect(existsSync(b.reviews)).toBe(false);
+    // Each named one is taken as named.
+    expect((await b.run(["emit", "--no-open", b.draft], PIPED)).code).toBe(0);
+    expect(
+      (await b.run(["emit", "--no-open", "--draft", "-", "--base", b.repo.base], PIPED)).code,
+    ).toBe(0);
+  });
+
+  it("takes the folder when stdin holds nothing but whitespace", async () => {
+    const b = await writtenDraft();
+    expect((await b.run(["emit", "--no-open"], " \n\t\n")).code).toBe(0);
+  });
+
+  it("with no folder, an empty stdin is no draft, pointing at rvw init", async () => {
+    const b = bench();
+    const run = await b.run(["emit", "--no-open", "--json"], "");
+    expect(run.code).toBe(2);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      error: { code: "noDraft", message: expect.stringContaining("run rvw init") },
+    });
+  });
+
+  it("refuses a .reviewer.zip handed to emit as a draft, naming rvw unpack --draft", async () => {
+    const b = await writtenDraft();
+    const zip = await emitted(b, "zip");
+    const run = await b.run(["emit", "--no-open", zip, "--json"]);
+    expect(run.code).toBe(2);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      error: {
+        code: "badArtifactPath",
+        message: expect.stringContaining(`rvw unpack --draft ${zip}`),
+      },
+    });
+  });
+});

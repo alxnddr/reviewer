@@ -8,7 +8,7 @@ import type { Application, StricliProcess } from "@stricli/core";
 import { run } from "@stricli/core";
 import { MAX_PATCH_BYTES } from "../src/shared/node/git-diff";
 import { app } from "./app";
-import { normalizeExitCode, type LocalContext } from "./context";
+import { normalizeExitCode, type LocalContext, type StdinRead } from "./context";
 import { describeDeprecation, type Deprecation } from "./warnings";
 
 // The harness for the CLI suites that must run `rvw` the way an agent does: as the
@@ -92,6 +92,7 @@ export function testContext(
   process: StricliProcess,
   overrides: Partial<LocalContext> = {},
 ): LocalContext {
+  const readStdin = overrides.readStdin ?? ((): StdinRead => ({ ok: false, reason: "tty" }));
   return {
     process,
     cwd: tmpdir(),
@@ -101,7 +102,12 @@ export function testContext(
     env: { ...FIXTURE_ENV, RVW_HOME: undefined },
     platform: "darwin",
     home: tmpdir(),
-    readStdin: () => ({ ok: false, reason: "tty" }),
+    readStdin,
+    // The probe sees what the read would, so a suite that pipes a draft has piped it for both.
+    stdinCarriesText: () => {
+      const read = readStdin();
+      return read.ok && /[^ \t\n\r]/u.test(read.bytes);
+    },
     ...overrides,
   };
 }
