@@ -111,6 +111,17 @@ const bridge: ReviewerBridge = {
       }
     };
   },
+  onHistoryCommand: (listener) => {
+    const unsubscribes = [
+      subscribeCommand(IpcEvent.menuGoBack, () => listener("back")),
+      subscribeCommand(IpcEvent.menuGoForward, () => listener("forward")),
+    ];
+    return () => {
+      for (const unsubscribe of unsubscribes) {
+        unsubscribe();
+      }
+    };
+  },
   onActivateTabCommand: (listener) => {
     const unsubscribes = TAB_ORDINAL_EVENTS.map(([ordinal, event]) =>
       subscribeCommand(event, () => listener(ordinal)),

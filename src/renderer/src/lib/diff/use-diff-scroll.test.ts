@@ -4,6 +4,7 @@ import type { CodeViewScrollTarget } from "@pierre/diffs";
 import type { DiffSlot } from "../../../../shared/diff/comment-annotations";
 import type { Comment } from "../../../../shared/review";
 import type { CommentNavEntry } from "./comment-navigation";
+import type { LivePosition } from "@/lib/history";
 import type { PendingScroll } from "@/lib/scroll";
 import { useDiffScroll, type DiffScroll, type DiffScrollOptions } from "./use-diff-scroll";
 
@@ -124,22 +125,40 @@ let targets: CodeViewScrollTarget[] = [];
 let onScrollTop = vi.fn<(scrollTop: number) => void>();
 let onScrollServed = vi.fn<(pending: PendingScroll) => void>();
 let handleRef: { current: CodeViewHandle<DiffSlot> | null };
+/** The reader the hook lent the store, if it is still registered. */
+let placeReader: (() => LivePosition) | null = null;
+/** The items the fake surface carries — what `getItem` answers for. */
+const SURFACE_ITEMS = new Set(["a.ts", "b.ts", "c.ts"]);
 
 beforeEach(() => {
   react.unmount();
   targets = [];
   onScrollTop = vi.fn<(scrollTop: number) => void>();
   onScrollServed = vi.fn<(pending: PendingScroll) => void>();
+  placeReader = null;
   handleRef = {
-    // Only the scroll half of the handle is reachable from this hook; the rest of
-    // CodeView's imperative API belongs to the search and gutter paths.
+    // Only the scroll half of the handle is reachable from this hook (and `getItem`, which the
+    // anchor return asks before it aims); the rest of CodeView's imperative API belongs to the
+    // search and gutter paths. `getInstance` answers nothing, so the place reader reports no
+    // anchor — reading a live pane is DOM work, and the decision it feeds is `anchorAt`'s.
     current: {
       scrollTo: (target: CodeViewScrollTarget): void => {
         targets.push(target);
       },
-    } as CodeViewHandle<DiffSlot>,
+      getItem: (id: string) => (SURFACE_ITEMS.has(id) ? { id } : undefined),
+      getInstance: (): undefined => {},
+    } as unknown as CodeViewHandle<DiffSlot>,
   };
 });
+
+function registerPlaceReader(reader: () => LivePosition): () => void {
+  placeReader = reader;
+  return () => {
+    if (placeReader === reader) {
+      placeReader = null;
+    }
+  };
+}
 
 function comment(id: string, file: string, line: number): Comment {
   return { id, file, side: "additions", startLine: line, endLine: line, body: "look here" };
@@ -173,6 +192,7 @@ function commit(overrides: Partial<DiffScrollOptions> = {}): DiffScroll {
       entries: ENTRIES,
       onScrollTop,
       onScrollServed,
+      registerPlaceReader,
       ...overrides,
     });
   });
@@ -328,6 +348,70 @@ describe("useDiffScroll", () => {
     // Clearing back to the full diff is a change too, and starts it at its top.
     commit({ activeLayerId: null });
     expect(targets).toEqual([{ type: "position", position: 0, ...INSTANT }]);
+  });
+
+  // Back or Forward to a place on the diff: the item that held the viewport's top, and the pixels
+  // into it. Pierre's item target subtracts its offset, so the sign flips on the way in.
+  it("serves an anchor as the anchored item plus the offset into it", () => {
+    const anchor: PendingScroll = { kind: "anchor", path: "b.ts", offset: 640 };
+    commit({ pendingScroll: anchor, selectedFilePath: "a.ts", restoreScrollTop: 320 });
+
+    expect(targets).toEqual([
+      { type: "item", id: "b.ts", align: "start", offset: -640, ...INSTANT },
+    ]);
+    expect(onScrollServed.mock.calls).toEqual([[anchor]]);
+  });
+
+  it("claims the focus the return restored, so the file jump does not follow it", () => {
+    // The anchor's file (the one at the viewport's top) is not the focused file, and the return
+    // moved the focus in the same write: without the claim the file-jump effect would scroll
+    // to the top of a.ts after the anchor had put the reader where they were.
+    commit({ selectedFilePath: "c.ts" });
+    targets = [];
+    commit({
+      pendingScroll: { kind: "anchor", path: "b.ts", offset: 12 },
+      selectedFilePath: "a.ts",
+    });
+
+    expect(targets).toEqual([
+      { type: "item", id: "b.ts", align: "start", offset: -12, ...INSTANT },
+    ]);
+  });
+
+  it("falls back to the focused file when the anchored one is no longer on the surface", () => {
+    commit({
+      pendingScroll: { kind: "anchor", path: "gone.ts", offset: 99 },
+      selectedFilePath: "a.ts",
+    });
+
+    expect(targets).toEqual([{ type: "item", id: "a.ts", align: "start", ...INSTANT }]);
+  });
+
+  it("a request that arrives with a layer change outranks the reset to the top", () => {
+    // Back to a place in another chapter changes the layer and asks for the anchor in one
+    // write. The reset is declared last, so it used to be the scroll Pierre kept.
+    commit({ activeLayerId: "layer-1" });
+    targets = [];
+    const anchor: PendingScroll = { kind: "anchor", path: "b.ts", offset: 300 };
+    commit({ activeLayerId: "layer-2", pendingScroll: anchor });
+
+    expect(targets).toEqual([
+      { type: "item", id: "b.ts", align: "start", offset: -300, ...INSTANT },
+    ]);
+
+    // And the layer is claimed all the same: the request clearing on the next commit is no
+    // change of layer, so nothing resets then either.
+    targets = [];
+    commit({ activeLayerId: "layer-2", pendingScroll: null });
+    expect(targets).toEqual([]);
+  });
+
+  it("lends the store a reader for the life of the mount", () => {
+    commit();
+    expect(placeReader?.()).toEqual<LivePosition>({ surface: "diff", anchor: null });
+
+    react.unmount();
+    expect(placeReader).toBeNull();
   });
 
   it("captures the reader's scroll, and flushes the last one on unmount", () => {

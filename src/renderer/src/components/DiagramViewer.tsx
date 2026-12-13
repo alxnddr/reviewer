@@ -101,8 +101,9 @@ import { cn } from "@/lib/utils";
 // because it does in every Mac viewer (Preview, Maps, Figma): a first cut zoomed on every wheel,
 // which made the platform's commonest gesture a zoom and a horizontal swipe nothing.
 //
-// One glass island floats bottom-centre, in `DocReturnPill`'s recipe (the same `data-glass` pill,
-// `GLASS_PRIMARY` for the way back and `GLASS_DIVIDER` between classes of action): "← Back", then
+// One glass island floats bottom-centre, in the recipe the overview's island and the comment
+// stepper share (the same `data-glass` pill, `GLASS_PRIMARY` for the way back and `GLASS_DIVIDER`
+// between classes of action — the recipe the diff's old "← Back to overview" pill set): "← Back", then
 // the zoom controls, then native full screen. One island and not a Back pill of its own: two
 // pills along the bottom would compete for the same glance, and the top-left corner, where a
 // back button usually goes, holds the window's traffic lights now that the view covers the title

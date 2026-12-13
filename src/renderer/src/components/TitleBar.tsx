@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { TabBar } from "@/components/TabBar";
 import { DiffStyleToggle } from "@/components/DiffStyleToggle";
+import { HistoryButtons } from "@/components/HistoryButtons";
 import { OpenRepoInEditorButton } from "@/components/OpenRepoInEditorButton";
 import { SettingsButton } from "@/components/SettingsButton";
 import { SidebarToggle } from "@/components/SidebarToggle";
@@ -24,6 +25,9 @@ export function TitleBar({ hasSidebar }: TitleBarProps): ReactElement {
 
   return (
     <header className="app-region-drag flex h-10 shrink-0 items-center gap-3 border-b border-border bg-sidebar pr-3 pl-24">
+      {/* Always present, whatever the shell is framing — disabled rather than absent where there
+          is no history, so the one control that is pressed repeatedly never moves. */}
+      <HistoryButtons />
       {/* Absent on the start screen, where the shell renders no panel group: the same rule
           DiffStyleToggle follows — a control appears with the thing it acts on and is absent
           at every dead end. */}

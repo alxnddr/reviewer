@@ -4,7 +4,14 @@ import type { DiffSlot } from "../../../../shared/diff/comment-annotations";
 import type { CommentNavEntry } from "./comment-navigation";
 import { assertNever } from "../../../../shared/assert";
 import { capturesScroll } from "../../../../shared/layers";
-import { createScrollCapture, planScrollRestore, type PendingScroll } from "@/lib/scroll";
+import type { LivePosition } from "@/lib/history";
+import {
+  anchorAt,
+  createScrollCapture,
+  planScrollRestore,
+  type DiffAnchor,
+  type PendingScroll,
+} from "@/lib/scroll";
 
 // Everything that moves the diff surface, in one place, because the only thing that
 // matters about these five effects is how they *rank* against each other. They can all
@@ -34,7 +41,15 @@ import { createScrollCapture, planScrollRestore, type PendingScroll } from "@/li
 // a reload whose fresh diff no longer carries the focused path, so the store moves it
 // (`effects.ts`) — has no request and no reader to disappoint, and the ref-compare below
 // still catches it. They meet at `lastJumpedPath`, which the request claims, so the two can
-// never both scroll. The layer reset is a pure ref-compare for the same reason.
+// never both scroll. The layer reset is a pure ref-compare for the same reason, and it too
+// stands down for a request in the same commit: going back to a place in another chapter, or a
+// finding that clears the solo hiding it, changes the layer *and* asks for a scroll, and the
+// reset — declared last, so the last `scrollTo` and the one Pierre keeps — used to win.
+//
+// One thing here is not a scroll at all: the place reader (`registerPlaceReader`), through which
+// the store asks this surface where it is at the moment of a move, so the history entry for the
+// place being left carries an anchor read from the live pane (`DiffAnchor`) rather than a
+// debounced capture that may be a frame stale.
 
 export type DiffScrollOptions = {
   /** The session's persisted scroll position, applied once on mount. Read
@@ -58,6 +73,9 @@ export type DiffScrollOptions = {
   /** Reports that the pending jump has been served, clearing the request. Handed back what
    * it served, not a bare acknowledgement, so a newer request made in between survives. */
   onScrollServed: (pending: PendingScroll) => void;
+  /** Lends the store a reader of where this surface is scrolled to, for the life of the mount;
+   * answers the unregister. Bound to the session the surface was mounted for. */
+  registerPlaceReader: (reader: () => LivePosition) => () => void;
 };
 
 export type DiffScroll = {
@@ -78,6 +96,7 @@ export function useDiffScroll(
     entries,
     onScrollTop,
     onScrollServed,
+    registerPlaceReader,
   }: DiffScrollOptions,
 ): DiffScroll {
   // The one scroll owner on activation. The empty deps make this a mount-once
@@ -99,7 +118,8 @@ export function useDiffScroll(
       case "comment":
       case "file":
       case "line":
-        // The request effect below owns all three — it runs in this same commit and clears
+      case "anchor":
+        // The request effect below owns all four — it runs in this same commit and clears
         // the request. Naming the arms here is what keeps the restore from *also* firing and
         // stranding the reader at the top of the target's file.
         return;
@@ -132,6 +152,11 @@ export function useDiffScroll(
   // in the doc) come through the request effect instead and claim this ref on their way, so
   // this never serves them twice.
   const lastJumpedPath = useRef(selectedFilePath);
+  // The focus as of this render, for the request effect's `anchor` arm, which has to claim the
+  // file jump with it without taking the focus as a dependency — a dependency would re-run the
+  // effect, and re-serve the request, on a focus change made while it was still outstanding.
+  const selectedFileRef = useRef(selectedFilePath);
+  selectedFileRef.current = selectedFilePath;
 
   // Put a comment's host row under the reader's eye. A placed comment centres on its
   // own line; an outdated one has no line on this diff — it renders at the file
@@ -232,6 +257,18 @@ export function useDiffScroll(
         });
         return;
       }
+      // Back or Forward to a place on the diff. The anchor's file is the one that held the
+      // viewport's top edge, which need not be the focused file — so it is the *focus* the
+      // jump claims (the return restored it in this same write), or the file-jump effect would
+      // follow it to the top of a file the reader was not looking at.
+      case "anchor": {
+        lastJumpedPath.current = selectedFileRef.current;
+        const handle = handleRef.current;
+        if (handle !== null) {
+          scrollToAnchor(handle, pendingScroll, selectedFileRef.current);
+        }
+        return;
+      }
       default:
         return assertNever(pendingScroll);
     }
@@ -267,14 +304,33 @@ export function useDiffScroll(
   // animated. While a layer is active this reset is not captured (capturesScroll is
   // false), so it never rewrites the full diff's persisted scroll; the deactivation
   // reset lands on the full diff and is the session's own to persist.
+  //
+  // Except under a request in the same commit (see the header): the reader asked for a place in
+  // the layer they are arriving in, and the top of it is not that place. The request effect
+  // above has already scrolled; a non-null `pendingScroll` here is this commit's, because a
+  // mounted surface consumes every request in the commit it arrives in.
   const lastLayerId = useRef(activeLayerId);
   useLayoutEffect(() => {
     if (activeLayerId === lastLayerId.current) {
       return;
     }
     lastLayerId.current = activeLayerId;
+    if (pendingScroll !== null) {
+      return;
+    }
     handleRef.current?.scrollTo({ type: "position", position: 0, behavior: "instant" });
-  }, [handleRef, activeLayerId]);
+  }, [handleRef, activeLayerId, pendingScroll]);
+
+  // The store's window onto this pane, for the life of the mount. Read only when a move asks —
+  // a handful of rendered items' tops, once per click — so nothing is computed per scroll.
+  useEffect(
+    () =>
+      registerPlaceReader(() => ({
+        surface: "diff",
+        anchor: handleRef.current === null ? null : readAnchor(handleRef.current),
+      })),
+    [registerPlaceReader, handleRef],
+  );
 
   // Capture rides CodeView's public onScroll (internally subscribeToScroll) — no
   // DOM polling. Debounced so a fast scroll is not a write per frame, and flushed
@@ -294,4 +350,47 @@ export function useDiffScroll(
   );
 
   return { scrollToComment, onScroll };
+}
+
+/** Where the pane stands now, off CodeView's public reads: the logical scroll top and the tops of
+ * the items it has rendered, handed to the pure capture (`anchorAt`). Null before the instance
+ * exists or has laid anything out. DOM-backed, so untested here; the decision is `anchorAt`'s. */
+function readAnchor(handle: CodeViewHandle<DiffSlot>): DiffAnchor | null {
+  const instance = handle.getInstance();
+  if (instance === undefined) {
+    return null;
+  }
+  const items: { id: string; top: number }[] = [];
+  for (const item of instance.getRenderedItems()) {
+    const top = instance.getTopForItem(item.id);
+    if (top !== undefined) {
+      items.push({ id: item.id, top });
+    }
+  }
+  return anchorAt(instance.getScrollTop(), items);
+}
+
+/** Put the pane back where an anchor says it was: the anchored item's top, plus the offset into
+ * it. Pierre's item target resolves to `top − offset`, hence the sign. An item the surface no
+ * longer carries — the file left the diff, or the chapter no longer covers it — falls back to the
+ * focused file's top, and with neither to the top of the pane, which is where a layer change
+ * would have put it. */
+function scrollToAnchor(
+  handle: CodeViewHandle<DiffSlot>,
+  anchor: DiffAnchor,
+  focusedPath: string | null,
+): void {
+  if (handle.getItem(anchor.path) !== undefined) {
+    handle.scrollTo({
+      type: "item",
+      id: anchor.path,
+      align: "start",
+      offset: -anchor.offset,
+      behavior: "instant",
+    });
+  } else if (focusedPath !== null && handle.getItem(focusedPath) !== undefined) {
+    handle.scrollTo({ type: "item", id: focusedPath, align: "start", behavior: "instant" });
+  } else {
+    handle.scrollTo({ type: "position", position: 0, behavior: "instant" });
+  }
 }

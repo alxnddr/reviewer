@@ -54,7 +54,8 @@ export const DocumentFiguresContext = createContext<DocumentFigures>({
 /** Set inside the words of something the reader follows — a file chip, a `<Chapter>`, an
  * outbound link — where a second followable thing would be a button inside a button: invalid
  * DOM, and a click that bubbles into two navigations, the outer one arriving with the document
- * already closed by the inner and ending the doc trip it began. The gate refuses that nesting
+ * already closed by the inner — two steps in history for one click, the first of them a place
+ * the reader never saw. The gate refuses that nesting
  * (`shared/document.ts`'s `nestedLinks`); this is the renderer's half, for an artifact nobody
  * gated, which must still draw and never throw: under it a reference or a `<Chapter>` is drawn
  * as its words alone. A context rather than a prop for `InFence`'s reason — react-markdown

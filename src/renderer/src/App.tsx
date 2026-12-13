@@ -21,7 +21,7 @@ import { SidebarNav } from "@/components/SidebarNav";
 import { StartScreen } from "@/components/StartScreen";
 import { editorRequestFor } from "@/lib/editor-target";
 import { nextRegion, visibleRegions } from "@/lib/focus-regions";
-import { shortcutBlocked } from "@/lib/shortcut-guard";
+import { isEditable, modalOpen, shortcutBlocked } from "@/lib/shortcut-guard";
 import { useEditorStore } from "@/stores/editor";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { usePullRequestStore } from "@/stores/pull-request";
@@ -181,6 +181,50 @@ function useRegionShortcut(): void {
   }, []);
 }
 
+/** Back and forward through the active tab's history, from the three places a reader reaches for
+ * them besides the title bar's ‹ ›: the Go menu's ⌘[ / ⌘] (and the trackpad swipe main sends on
+ * the same channels), and the mouse's own back and forward buttons — `mouseup` with `button` 3
+ * and 4, which Chromium reports on macOS as everywhere, and whose default (a page history this
+ * single-page app does not have) is suppressed.
+ *
+ * All of them stand down while the reader is typing or a sheet is up. A comment draft lives in the
+ * diff pane's own state, and Back to the overview unmounts the pane: a ⌘[ meant as an editor's
+ * outdent, or a thumb resting on a side button, would throw the draft away. That is stricter than
+ * the menu's other chords, which fire from a field on purpose (⌘B, ⌘,) — none of those can
+ * unmount anything. Under a sheet, Back would move the page the sheet is covering, the failure
+ * `shortcut-guard.ts` exists for. */
+function useHistoryCommands(): void {
+  const goBack = useReviewStore((state) => state.goBack);
+  const goForward = useReviewStore((state) => state.goForward);
+
+  useEffect(() => {
+    const blocked = (): boolean => isEditable(document.activeElement) || modalOpen();
+    const go = (direction: "back" | "forward"): void => {
+      if (blocked()) {
+        return;
+      }
+      if (direction === "back") {
+        goBack();
+      } else {
+        goForward();
+      }
+    };
+    const onMouseUp = (event: MouseEvent): void => {
+      if (event.button !== 3 && event.button !== 4) {
+        return;
+      }
+      event.preventDefault();
+      go(event.button === 3 ? "back" : "forward");
+    };
+    window.addEventListener("mouseup", onMouseUp);
+    const unsubscribe = window.reviewer?.onHistoryCommand(go);
+    return () => {
+      window.removeEventListener("mouseup", onMouseUp);
+      unsubscribe?.();
+    };
+  }, [goBack, goForward]);
+}
+
 /** The first-run guide's two app-level facts: it asks main whether it has ever run, and it
  * counts itself run the moment a review turns up while it is open — the CLI is installed,
  * the agent knows the way, and there is a diff waiting behind the card, which is every
@@ -316,6 +360,7 @@ export function App(): ReactElement {
   }, [hydrate]);
 
   useOverviewShortcut();
+  useHistoryCommands();
   useReviewShortcuts();
   useRegionShortcut();
   useOnboardingLifecycle();

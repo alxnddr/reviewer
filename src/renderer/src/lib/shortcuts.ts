@@ -89,6 +89,23 @@ const SHORTCUTS = {
     label: "Mark the focused file read and go to the next unread one",
   },
   "overview.toggle": { group: "reading", keys: ["O"], label: "Open or close the overview" },
+  // Menu accelerators (Go ▸ Back / Forward), unlike the letters around them — they have to work
+  // with focus inside the diff's shadow root — but they are how a reader moves through the
+  // review, so they sit with the reading keys rather than with the windows. The mouse's own back
+  // and forward buttons, and a three-finger swipe where macOS is set to send one, do the same,
+  // which the sentence says because nothing else on the sheet would.
+  "history.back": {
+    group: "reading",
+    keys: ["⌘["],
+    label: "Back to where you were (or the mouse's back button)",
+    short: "Back",
+  },
+  "history.forward": {
+    group: "reading",
+    keys: ["⌘]"],
+    label: "Forward again (or the mouse's forward button)",
+    short: "Forward",
+  },
   // "the focused file" is the file j/k stand on — or, while a comment is focused, that
   // comment's line — which is why this sits with the reading keys and not the app's windows.
   "file.openInEditor": {

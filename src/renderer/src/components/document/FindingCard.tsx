@@ -17,9 +17,9 @@ import type { TagProps } from "./tags";
 // reader edits in the app is the body the card shows.
 //
 // Following it is the rail row's own verb (`FindingLinks.onOpen`, `focusComment`): it focuses the
-// comment in the diff, clearing a solo that would hide it, and leaves the document through
-// `leaveDoc` — so from the overview it starts a trip back exactly as a reference chip does, and
-// nothing here spells `overviewOpen` (`doc-trip.test.ts`).
+// comment in the diff, clearing a solo that would hide it, and leaves the document as one step in
+// history — so Back returns to the card exactly as it does from a reference chip, and nothing
+// here moves the reader by hand (`navigation.test.ts`).
 //
 // A place that names no one comment (an artifact nobody gated, a comment the reader has since
 // deleted, or a second one the reader wrote on the very same lines) draws a quiet line naming

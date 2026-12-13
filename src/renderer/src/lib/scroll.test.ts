@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  anchorAt,
   createScrollCapture,
   docMountReturn,
+  docPosition,
   planDocReturn,
   planScrollRestore,
   type DocReturn,
@@ -54,33 +56,61 @@ describe("planScrollRestore", () => {
   });
 });
 
-// What the store's clear guard is made of: it clears only the request the surface reports
-// serving, so a jump the reader made in between survives.
 describe("planDocReturn", () => {
-  it("a live trip returns to the exact position, even over a soloed chapter", () => {
-    // The heading clicked by accident: the exit soloed chapter 6, and the reader still comes
-    // back to the line they clicked from rather than to the top of that section.
-    expect(planDocReturn(true, 2770, "layer-6")).toEqual<DocReturn>({
-      kind: "position",
-      top: 2770,
-    });
-  });
-
-  it("an ended trip opens on the chapter the reader is in", () => {
-    expect(planDocReturn(false, 2770, "layer-9")).toEqual<DocReturn>({
+  // The hub landing — `o`, the rail's row, stepping back off chapter one. Going *back* to the
+  // document never asks it (that is `docPosition`, off the history entry).
+  it("opens on the chapter the reader is in", () => {
+    expect(planDocReturn(2770, "layer-9")).toEqual<DocReturn>({
       kind: "chapter",
       layerId: "layer-9",
     });
   });
 
-  it("an ended trip with nothing soloed falls back to the position, never the top", () => {
-    expect(planDocReturn(false, 3000, null)).toEqual<DocReturn>({ kind: "position", top: 3000 });
+  it("with nothing soloed, falls back to the position, never the top", () => {
+    expect(planDocReturn(3000, null)).toEqual<DocReturn>({ kind: "position", top: 3000 });
   });
 
   it("a position of 0 is the top, which is its own arm", () => {
-    expect(planDocReturn(true, 0, null)).toEqual<DocReturn>({ kind: "top" });
-    expect(planDocReturn(true, 0, "layer-1")).toEqual<DocReturn>({ kind: "top" });
-    expect(planDocReturn(false, 0, null)).toEqual<DocReturn>({ kind: "top" });
+    expect(planDocReturn(0, null)).toEqual<DocReturn>({ kind: "top" });
+  });
+});
+
+describe("docPosition", () => {
+  it("is the exact position a history entry recorded, whatever is soloed", () => {
+    expect(docPosition(2770)).toEqual<DocReturn>({ kind: "position", top: 2770 });
+    expect(docPosition(0)).toEqual<DocReturn>({ kind: "top" });
+  });
+});
+
+describe("anchorAt", () => {
+  const ITEMS = [
+    { id: "a.ts", top: 0 },
+    { id: "b.ts", top: 400 },
+    { id: "c.ts", top: 1300 },
+  ];
+
+  it("names the item holding the viewport's top edge, and how far into it the edge is", () => {
+    expect(anchorAt(950, ITEMS)).toEqual({ path: "b.ts", offset: 550 });
+  });
+
+  it("an edge exactly on an item's top is that item at offset 0, not the one above's end", () => {
+    expect(anchorAt(400, ITEMS)).toEqual({ path: "b.ts", offset: 0 });
+  });
+
+  it("past the last item's top is the last item", () => {
+    expect(anchorAt(5000, ITEMS)).toEqual({ path: "c.ts", offset: 3700 });
+  });
+
+  it("above the first rendered item — the padding, or overscan not yet laid out — is the first, negative", () => {
+    expect(anchorAt(10, [{ id: "b.ts", top: 400 }])).toEqual({ path: "b.ts", offset: -390 });
+  });
+
+  it("rounds to whole pixels, so two reads of an unmoved pane are the same anchor", () => {
+    expect(anchorAt(950.4, ITEMS)).toEqual({ path: "b.ts", offset: 550 });
+  });
+
+  it("nothing rendered is no anchor rather than an invented one", () => {
+    expect(anchorAt(950, [])).toBeNull();
   });
 });
 
@@ -96,6 +126,8 @@ describe("docMountReturn", () => {
   });
 });
 
+// What the store's clear guard is made of: it clears only the request the surface reports
+// serving, so a jump the reader made in between survives.
 describe("samePendingScroll", () => {
   const line: PendingScroll = { kind: "line", path: "src/app.ts", line: 40, side: "additions" };
 
@@ -111,6 +143,17 @@ describe("samePendingScroll", () => {
     expect(samePendingScroll(line, { ...line, side: "deletions" })).toBe(false);
     expect(samePendingScroll(line, { ...line, path: "src/other.ts" })).toBe(false);
     expect(samePendingScroll(line, { kind: "comment", commentId: "c7" })).toBe(false);
+  });
+
+  it("tells two anchors apart by file and by offset", () => {
+    const anchor: PendingScroll = { kind: "anchor", path: "src/app.ts", offset: 120 };
+    expect(samePendingScroll(anchor, { kind: "anchor", path: "src/app.ts", offset: 120 })).toBe(
+      true,
+    );
+    expect(samePendingScroll(anchor, { kind: "anchor", path: "src/app.ts", offset: 121 })).toBe(
+      false,
+    );
+    expect(samePendingScroll(anchor, { kind: "file", path: "src/app.ts" })).toBe(false);
   });
 
   it("never reads a file request as the line request on the same path", () => {

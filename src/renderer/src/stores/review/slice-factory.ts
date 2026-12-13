@@ -3,6 +3,7 @@ import type { Session, SessionId } from "../../../../shared/session";
 import { NO_COLLAPSED_FILES, NO_READ_FILES } from "../../lib/read-progress";
 import { NO_RESOLUTIONS } from "../../../../shared/comment-resolution";
 import { NO_POSTING } from "../../lib/github-posting";
+import { NO_HISTORY } from "../../lib/history";
 import type { SessionSlice } from "./slice";
 
 // The two ways a `SessionSlice` comes into being: from nothing (a repository the reader just
@@ -51,7 +52,9 @@ export function createSessionSlice(
     posting: NO_POSTING,
     activeLayerId: null,
     docScrollTop: 0,
-    docTrip: false,
+    // Nowhere been: a slice starts with both stacks empty, and so does a restored one — history
+    // is in memory only (`lib/history.ts`).
+    history: NO_HISTORY,
     docReturn: null,
     activeCommentId: null,
     pendingScroll: null,
@@ -127,7 +130,7 @@ export function reseatedSlice(live: SessionSlice, session: Session): SessionSlic
     overviewOpen: live.overviewOpen,
     activeLayerId: live.activeLayerId,
     docScrollTop: live.docScrollTop,
-    docTrip: live.docTrip,
+    history: live.history,
     docReturn: live.docReturn,
     selectedFilePath: live.selectedFilePath,
     readFiles: live.readFiles,

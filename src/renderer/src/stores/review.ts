@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { createBootSlice } from "./review/boot";
 import { createCurationSlice } from "./review/curation";
 import { createExportSlice } from "./review/export";
+import { createHistorySlice } from "./review/history";
 import { createOpenSlice } from "./review/open";
 import { createPickerSlice } from "./review/picker";
 import { createPostingSlice } from "./review/posting";
@@ -14,7 +15,7 @@ import { createWriteBackSlice } from "./review/write-back";
 // The review store, composed. Everything it is made of lives in `review/`, one module per
 // concern, and this file is only the seam where they are put together and published.
 //
-// The ten slices — each one a chunk of state with the actions that maintain it, declared
+// The eleven slices — each one a chunk of state with the actions that maintain it, declared
 // together so a field's prose sits with its code:
 //
 //   boot.ts          sessions arriving from main: hydration, and re-listing on a push
@@ -24,6 +25,8 @@ import { createWriteBackSlice } from "./review/write-back";
 //   progress.ts      the reader's place in the diff, and how much they have been through
 //   curation.ts      comments: authored, edited, discarded, and copied out as prompts
 //   walkthrough.ts   the way through an authored review: tour doc, layers, comments
+//   history.ts       back and forward, per tab — and where the reader is standing, which the
+//                    mounted surface tells it, so a step records the place with its scroll
 //   export.ts        the review as a file on disk, in either shape
 //   posting.ts       comments leaving for the pull request as pending review comments (Layer C)
 //   write-back.ts    everything that travels back to main, debounced — the two debouncers,
@@ -31,23 +34,27 @@ import { createWriteBackSlice } from "./review/write-back";
 //
 // …and what they share, none of which is a slice:
 //
-//   slice.ts         one open project's state (`SessionSlice`), and the two combinators
-//                    every action reaches it through (`setSlice`, `withSlice`)
+//   slice.ts         one open project's state (`SessionSlice`), the combinators every action
+//                    reaches it through (`setSlice`, `withSlice`), and the one way the reader's
+//                    location moves (`navigate` / `travelTo` → `moveSlice`), which is what
+//                    keeps history total
 //   slice-factory.ts the one slice literal there is, and the restore that mirrors it
-//   state.ts         `ReviewState` — what the ten add up to
+//   state.ts         `ReviewState` — what the eleven add up to
 //   tab-strip.ts     the strip as a value: what a stop is, and how a list of them rearranges
 //   effects.ts       the three git errands: diff load, log re-walk, first derivation
 //
 // No slice reads another's state or calls another's action by import, and none of them
 // imports another module in this directory that is a slice. Where one needs something another
 // owns, it goes through `get()` — `openReview` re-lists via `get().syncSessions()`,
-// `stepComment` focuses via `get().focusComment()`, every mutating action persists via
+// `focusReference` falls back to `get().selectFile()`, every navigation asks where the reader
+// stands via `get().herePlace()`, every mutating action persists via
 // `get().scheduleSessionWriteBack()` — which is the zustand slices pattern and the reason the
 // modules above form a tree rather than a mesh.
 //
 // A factory rather than one `create()` call, because a store instance owns mutable things that
 // are not state and must not be shared: two write-back debouncers, the in-flight hydration
-// promise, and three counters (start tab ids, reveal nonces, copy nonces). At module scope a
+// promise, three counters (start tab ids, reveal nonces, copy nonces), and the place readers the
+// mounted surfaces lend `history.ts`. At module scope a
 // second instance would arm the first one's timers and hand out its ids. `useReviewStore` below
 // is the app's one instance; the tests make their own per case, which is what lets them start
 // from a genuinely empty store rather than resetting a singleton field by field.
@@ -60,6 +67,7 @@ export function createReviewStore() {
     ...createProgressSlice(...a),
     ...createCurationSlice(...a),
     ...createWalkthroughSlice(...a),
+    ...createHistorySlice(...a),
     ...createExportSlice(...a),
     ...createPostingSlice(...a),
     ...createWriteBackSlice(...a),
@@ -78,6 +86,7 @@ export type ReviewStore = ReturnType<typeof createReviewStore>;
 // test that stands in for the hook itself names what a selector is handed (`ReviewState`).
 export type { BootPhase } from "./review/boot";
 export type { PromptCopy } from "./review/curation";
+export { selectCanTravel, type PlaceReader } from "./review/history";
 export {
   selectActiveSlice,
   selectSoloedDiff,
