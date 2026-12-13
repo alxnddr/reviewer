@@ -56,8 +56,8 @@ import {
 //                        its pending line says 3 comments ready with Post to GitHub…, the rail
 //                        foot's name for the same door, which opens this review's sheet. From the
 //                        overview, widget.ts:4 is opened twice, by the rail's comment row and by the
-//                        sheet's location, and each time its card is wholly on screen with the way
-//                        back to the overview up: the diff those doors mount aims before it has
+//                        sheet's location, and each time its card is wholly on screen with the
+//                        title bar's Back enabled: the diff those doors mount aims before it has
 //                        measured itself (`lib/diff/use-diff-scroll.ts`). The owner's sentence, acted out in the Post
 //                        to GitHub sheet opened from the rail's foot: every comment listed in its
 //                        group, one held back, one posted from its row, the rest posted with the
@@ -82,6 +82,14 @@ import {
 //                        until the diff has measured itself lands at the top
 //                        (`lib/diff/use-diff-scroll.ts`).
 //   diff-restore-long    the same on a review of six long files, scrolled 3000px down.
+//   history              the six long files under a long overview: Back and Forward drawn and
+//                        disabled on opening; the overview wheeled 1200px down, `n` into the diff
+//                        (a step), the diff wheeled 3000px down, `o` to the overview (a step); the
+//                        title bar's Back puts the line that was at the top of the diff back
+//                        there and holds it while the freshly mounted diff measures itself (the
+//                        line, not the pixel total: `topLine` says why); Back again returns the
+//                        overview to its pixel, with Back now disabled and Forward enabled; and
+//                        Go ▸ Forward returns the diff with the same line at the top. No gh.
 //   post-stopped-last    post-through-gh's review, its three ready comments posted as one batch
 //                        from the sheet, and gh's sign-in refused on the third write: the line
 //                        over the sheet and on the rail's foot says two of three are on GitHub
@@ -498,13 +506,11 @@ async function enterDiff(run) {
     await run.page.waitForTimeout(300);
     return (await identity.count()) === 0;
   });
-  // The way back and the comment stepper float over the bottom of the pane, over the cards a
-  // click is meant for; the reader would put them away the same way.
-  for (const name of ["Dismiss the way back to the overview", "Stop navigating comments"]) {
-    const button = run.page.getByRole("button", { name });
-    if ((await button.count()) > 0) {
-      await button.first().click();
-    }
+  // The comment stepper floats over the bottom of the pane, over the cards a click is meant for;
+  // the reader would put it away the same way.
+  const stepper = run.page.getByRole("button", { name: "Stop navigating comments" });
+  if ((await stepper.count()) > 0) {
+    await stepper.first().click();
   }
   return entered;
 }
@@ -619,7 +625,8 @@ function pendingRowsRead(page, expected) {
 }
 
 /** Waits for a jump to a comment to land: the card whose body is `body`, inside the diff, wholly
- * within the window, and the way back to the overview drawn. What it saw either way. */
+ * within the window, and the way back to the overview there — the title bar's Back enabled, since
+ * the jump was a step in the tab's history (`lib/history.ts`). What it saw either way. */
 async function jumpLanded(page, body) {
   const read = () =>
     page.evaluate((text) => {
@@ -635,7 +642,7 @@ async function jumpLanded(page, body) {
           return { top: Math.round(box.top), bottom: Math.round(box.bottom) };
         });
       const viewport = window.innerHeight;
-      const wayBack = document.querySelector("[data-doc-return]") !== null;
+      const wayBack = document.querySelector('button[aria-label="Back"]:not([disabled])') !== null;
       const inView = cards.some((card) => card.top >= 0 && card.bottom <= viewport);
       return { cards, viewport, wayBack, landed: inView && wayBack };
     }, body);
@@ -1478,9 +1485,8 @@ function longFixture(fixtures) {
     ],
     layers: [],
   };
-  const made = {
-    artifact: emitReview(fixtures.scratch, fixtures.rvwHome, { path, base, head }, draft, []),
-  };
+  const repo = { path, base, head };
+  const made = { repo, artifact: emitReview(fixtures.scratch, fixtures.rvwHome, repo, draft, []) };
   fixtures.shared.set("long", made);
   return made;
 }
@@ -1497,8 +1503,7 @@ function diffRestore({ standIn, settings, argv, at }) {
     argv,
     run: async (run) => {
       // `n` from the overview, again until the diff is on screen: the first may arrive before
-      // the review has loaded its comments. Then the way back and the stepper are put away, as
-      // `enterDiff` does.
+      // the review has loaded its comments. Then the stepper is put away, as `enterDiff` does.
       await run.page.locator("[data-overview-doc]").first().waitFor();
       const diff = run.page.locator('[role="region"][aria-label="Diff"]');
       await until(async () => {
@@ -1506,11 +1511,9 @@ function diffRestore({ standIn, settings, argv, at }) {
         await run.page.waitForTimeout(300);
         return (await diff.count()) > 0;
       });
-      for (const name of ["Dismiss the way back to the overview", "Stop navigating comments"]) {
-        const button = run.page.getByRole("button", { name });
-        if ((await button.count()) > 0) {
-          await button.first().click();
-        }
+      const stepper = run.page.getByRole("button", { name: "Stop navigating comments" });
+      if ((await stepper.count()) > 0) {
+        await stepper.first().click();
       }
       // The review's tab, by its place in the strip: the new tab opens after it.
       const tabs = run.page.getByRole("tab");
@@ -1602,6 +1605,258 @@ function diffRestore({ standIn, settings, argv, at }) {
     },
   };
 }
+
+// --- history -----------------------------------------------------------------------------------
+
+/** The overview's scroll container's position, or null with no overview on screen. */
+function docScrollTop(page) {
+  return page.evaluate(() => {
+    const doc = document.querySelector("[data-overview-doc]");
+    return doc === null ? null : Math.round(doc.scrollTop);
+  });
+}
+
+/** Whether the title bar's Back and Forward are enabled. */
+function travelButtons(page) {
+  return page.evaluate(() => {
+    const enabled = (label) => {
+      const button = document.querySelector(`button[aria-label="${label}"]`);
+      return button === null ? null : !button.disabled;
+    };
+    return { back: enabled("Back"), forward: enabled("Forward") };
+  });
+}
+
+/** How far the overview may land from the pixel it was left at: none but rounding, because a
+ * return to it is a `docReturn` position (`lib/history.ts`). */
+const DOC_RETURN_TOLERANCE_PX = 4;
+
+/** The code line under the reader's eye at the top of the diff, as its text: the first row of the
+ * additions column whose bottom is below the 44px sticky file header. The fixture's lines are
+ * `export const <file><n> = …`, so the text names the file and the line.
+ *
+ * Not the region's `scrollTop`, which is what a tab switch restores and `diff-restore-*` read.
+ * A return through history is an anchor (`DiffAnchor` in `lib/scroll.ts`): the item at the top
+ * edge and the offset into it, because the diff Back mounts lays out every file above that item
+ * from estimated heights and never measures the ones it does not draw. The same line comes back
+ * at a different pixel total (measured: 2929 for a place left at 3000), so the pixel total is the
+ * wrong thing to hold it to. The row's text and its top below the region's, or null with no diff
+ * or no code line drawn. */
+function topLine(page) {
+  return page.evaluate(() => {
+    const region = document.querySelector('[role="region"][aria-label="Diff"]');
+    if (region === null) {
+      return null;
+    }
+    const box = region.getBoundingClientRect();
+    const edge = box.top + 60;
+    // Pierre draws each file in an open shadow root, a row per `[data-line]`: every root under
+    // the region, then the first additions-side row not hidden under the sticky header.
+    const roots = [region];
+    for (let index = 0; index < roots.length; index += 1) {
+      for (const element of roots[index].querySelectorAll("*")) {
+        if (element.shadowRoot !== null) {
+          roots.push(element.shadowRoot);
+        }
+      }
+    }
+    let first = null;
+    for (const root of roots) {
+      for (const row of root.querySelectorAll("[data-line]")) {
+        const rect = row.getBoundingClientRect();
+        const text = row.textContent?.trim() ?? "";
+        if (
+          rect.bottom > edge &&
+          rect.left >= box.left + box.width / 2 &&
+          /^export const \w+ = /u.test(text) &&
+          (first === null || rect.top < first.top)
+        ) {
+          first = { top: rect.top, text };
+        }
+      }
+    }
+    return first === null ? null : { text: first.text, top: Math.round(first.top - box.top) };
+  });
+}
+
+/** `topLine` at each of `times` (ms from now). */
+async function lineSeries(page, times) {
+  const start = Date.now();
+  const seen = [];
+  for (const at of times) {
+    const left = at - (Date.now() - start);
+    if (left > 0) {
+      await page.waitForTimeout(left);
+    }
+    seen.push({ at, line: await topLine(page), scrollTop: await diffScrollTop(page) });
+  }
+  return seen;
+}
+
+/** How far the top line may sit from where it was: rounding only. */
+const TOP_LINE_TOLERANCE_PX = 4;
+
+/** Whether every sample from `from` ms on shows `want`'s line at the top, where it was. */
+function lineHeld(seen, want, from) {
+  return (
+    want !== null &&
+    seen
+      .filter((sample) => sample.at >= from)
+      .every(
+        (sample) =>
+          sample.line !== null &&
+          sample.line.text === want.text &&
+          Math.abs(sample.line.top - want.top) <= TOP_LINE_TOLERANCE_PX,
+      )
+  );
+}
+
+/** The long fixture's six files under an overview long enough to scroll. */
+function historyFixture(fixtures) {
+  const kept = fixtures.shared.get("history");
+  if (kept !== undefined) {
+    return kept;
+  }
+  const { repo } = longFixture(fixtures);
+  const paragraphs = Array.from(
+    { length: 40 },
+    (_, n) =>
+      `Paragraph ${n + 1}: every line of the six files gains one, and the comments mark the two places where that is worth a second look.`,
+  );
+  const draft = {
+    overview: { title: "Six long files, a long overview", body: paragraphs.join("\n\n") },
+    comments: [
+      { file: "a.ts", side: "additions", startLine: 5, endLine: 5, body: "The first comment." },
+      { file: "d.ts", side: "additions", startLine: 20, endLine: 20, body: "The second comment." },
+    ],
+    layers: [],
+  };
+  const made = { artifact: emitReview(fixtures.scratch, fixtures.rvwHome, repo, draft, []) };
+  fixtures.shared.set("history", made);
+  return made;
+}
+
+const HISTORY_DOC_AT = 1200;
+const HISTORY_DIFF_AT = 3000;
+
+const HISTORY = {
+  settings: () => ({ ghPath: "" }),
+  argv: (fixtures) => [historyFixture(fixtures).artifact],
+  run: async (run) => {
+    const { page } = run;
+    const doc = page.locator("[data-overview-doc]");
+    const diff = page.locator('[role="region"][aria-label="Diff"]');
+    await doc.first().waitFor();
+    const atStart = await travelButtons(page);
+    run.observe("buttonsAtStart", atStart);
+    run.check(
+      "a review tab opens with Back and Forward drawn and both disabled",
+      atStart.back === false && atStart.forward === false,
+      atStart,
+    );
+
+    // The overview scrolled with the wheel, as the reader scrolls it.
+    const docBox = await doc.first().boundingBox();
+    await page.mouse.move(docBox.x + docBox.width / 2, docBox.y + docBox.height / 2);
+    await page.mouse.wheel(0, HISTORY_DOC_AT);
+    await page.waitForTimeout(800);
+    const docLeft = await docScrollTop(page);
+    // A wheel over the document is not exact to the pixel the way the diff's is (it lands at
+    // 1200 or 1226), so the check is that it moved well down; the return is held to the pixel.
+    run.check(
+      `the wheel takes the overview about ${HISTORY_DOC_AT}px down (the fixture scrolls)`,
+      docLeft !== null && docLeft >= HISTORY_DOC_AT / 2,
+      docLeft,
+    );
+
+    // `n` into the diff: a jump, so a step. Again until the diff is up, because the key is a
+    // no-op until the session's diff has loaded.
+    await until(async () => {
+      await page.keyboard.press("n");
+      await page.waitForTimeout(300);
+      return (await diff.count()) > 0 ? true : null;
+    });
+    const stepper = page.getByRole("button", { name: "Stop navigating comments" });
+    if ((await stepper.count()) > 0) {
+      await stepper.first().click();
+    }
+    // The jump `n` made is held on its line while the diff measures itself (`aimAt` in
+    // `lib/diff/use-diff-scroll.ts`); the wheel waits that out, as a reader reading the comment
+    // would, so it scrolls a settled diff.
+    await page.waitForTimeout(2000);
+    const inDiff = await travelButtons(page);
+    run.check(
+      "after n into the diff, Back is enabled and Forward is not",
+      inDiff.back === true && inDiff.forward === false,
+      inDiff,
+    );
+    const diffLeft = await wheelTo(page, HISTORY_DIFF_AT);
+    run.check(
+      `the wheel takes the diff ${HISTORY_DIFF_AT}px down (the fixture scrolls)`,
+      diffLeft !== null && Math.abs(diffLeft - HISTORY_DIFF_AT) <= 4,
+      diffLeft,
+    );
+    const lineLeft = await topLine(page);
+    run.observe("diffLeft", { scrollTop: diffLeft, line: lineLeft });
+    run.check(
+      "a code line is at the top of the diff where the wheel left it",
+      lineLeft !== null,
+      lineLeft,
+    );
+    await run.shot("diff-left");
+
+    // `o` to the overview: another step, recording the diff where the wheel left it.
+    await page.keyboard.press("o");
+    await doc.first().waitFor();
+
+    // Back, by the title bar's ‹: the diff, mounted afresh, at the place it was left.
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await diff.first().waitFor();
+    const diffBack = await lineSeries(page, [100, 500, 1500, 3000]);
+    run.observe("diffAfterBack", { lineLeft, diffBack });
+    run.check(
+      "Back from the overview puts the line the reader left at the top of the diff back there, and it stays",
+      lineHeld(diffBack, lineLeft, 500),
+      { lineLeft, diffBack },
+    );
+    await run.shot("diff-after-back");
+
+    // Back again: the overview at the pixel it was left at, and nothing further back.
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await doc.first().waitFor();
+    const docBack = await until(async () => {
+      const top = await docScrollTop(page);
+      return top !== null && top > 0 ? top : null;
+    });
+    const atFirst = await travelButtons(page);
+    run.observe("docAfterBack", { docLeft, docBack, buttons: atFirst });
+    run.check(
+      "a second Back returns the overview to the pixel it was left at",
+      docBack !== null && Math.abs(docBack - docLeft) <= DOC_RETURN_TOLERANCE_PX,
+      { docLeft, docBack },
+    );
+    run.check(
+      "at the first place, Back is disabled and Forward is enabled",
+      atFirst.back === false && atFirst.forward === true,
+      atFirst,
+    );
+    await run.shot("doc-after-back");
+
+    // Forward by the menu (Go ▸ Forward, ⌘]): the diff again, at the same place. The item goes
+    // to the focused window (`requestTabCommand`), and a driven one is not always focused.
+    await focusWindow(run);
+    const clicked = await clickMenu(run.app, ["Go", "Forward"]);
+    await diff.first().waitFor();
+    const diffForward = await lineSeries(page, [100, 500, 1500, 3000]);
+    run.observe("diffAfterForward", { clicked, diffForward });
+    run.check(
+      "Go ▸ Forward returns to the diff with the same line at the top",
+      clicked && lineHeld(diffForward, lineLeft, 500),
+      { clicked, lineLeft, diffForward },
+    );
+    await run.shot("diff-after-forward");
+  },
+};
 
 // --- post-stopped-last and post-stopped-partway -----------------------------------------------
 
@@ -2322,7 +2577,7 @@ export const GITHUB_SCENARIOS = {
       await until(async () => ((await sheetGroups(run.page)) === null ? true : null));
       // A jump from the overview to a card a few screens down, by the two doors that are not the
       // overview's own: the rail's comment row, and the sheet's location. Each closes the
-      // overview, mounts the diff, and must land the card on screen with the way back up.
+      // overview, mounts the diff, and must land the card on screen with Back enabled.
       const magic = "Three is a magic number.";
       const railRow = run.page.locator("button[aria-current]").filter({ hasText: magic });
       await run.page.getByText("4 comments", { exact: true }).click();
@@ -2330,7 +2585,7 @@ export const GITHUB_SCENARIOS = {
       const fromRail = await jumpLanded(run.page, magic);
       run.observe("jumpFromOverviewByRail", fromRail);
       run.check(
-        "from the overview, the rail's row for widget.ts:4 opens the diff with its card on screen and the way back to the overview up",
+        "from the overview, the rail's row for widget.ts:4 opens the diff with its card on screen and Back enabled",
         fromRail.landed,
         fromRail,
       );
@@ -2351,7 +2606,7 @@ export const GITHUB_SCENARIOS = {
         (await until(async () => ((await sheetGroups(run.page)) === null ? true : null))) === true;
       run.observe("jumpFromOverviewBySheet", { ...fromSheet, sheetClosed });
       run.check(
-        "from the overview, the sheet's widget.ts:4 closes the sheet and opens the diff with its card on screen and the way back to the overview up",
+        "from the overview, the sheet's widget.ts:4 closes the sheet and opens the diff with its card on screen and Back enabled",
         fromSheet.landed && sheetClosed,
         { ...fromSheet, sheetClosed },
       );
@@ -2689,6 +2944,8 @@ export const GITHUB_SCENARIOS = {
     argv: (fixtures) => [longFixture(fixtures).artifact],
     at: 3000,
   }),
+
+  history: HISTORY,
 
   "post-stopped-last": batchStopped({
     answers: [threadAnswer(THREADS[0]), threadAnswer(THREADS[1]), BAD_CREDENTIALS],

@@ -130,13 +130,13 @@ import {
 //
 // The scenarios that post, fetch and make worktrees, and those of the activity lines under a pull
 // request's name, are `app-drive-github.mjs`'s (`post-through-gh`, `diff-restore-short`,
-// `diff-restore-long`, `post-stopped-last`, `post-stopped-partway`, `post-stopped-submitted`,
+// `diff-restore-long`, `history`, `post-stopped-last`, `post-stopped-partway`, `post-stopped-submitted`,
 // `post-stopped-already-pending`, `review-pull-request`,
 // `fetch-new-commits`, `pr-activity`, `pr-activity-anonymous`, `pr-activity-withheld`,
 // `focus-refresh`, `sign-in-lost`, `gh-states`, `review-queue`, `queue-review`, `queue-re-review`,
 // `queue-no-checkout`, `queue-no-history`); its header says what each proves and what
 // stands in for GitHub there. The two `diff-restore` ones are there because the short one needs
-// post-through-gh's review. The reader's command's are `app-drive-command.mjs`'s
+// post-through-gh's review, and `history` beside them because it reuses the long one's. The reader's command's are `app-drive-command.mjs`'s
 // (`command-confirm`, `command-run`, `command-fail`, `command-outlives-quit`): saved through main's
 // own dialog, run by Review in the reader's login shell, failing, refused, outliving the app and
 // stopped, on a scratch machine of recorders. A review's three forms, a `.reviewer` folder, its
