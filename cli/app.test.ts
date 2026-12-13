@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { buildCommand, buildRouteMap } from "@stricli/core";
 import { describe, expect, it } from "vitest";
 import type { ReviewArtifact } from "../src/shared/review";
+import { reviewArtifactJsonSchema, reviewFolderSchema } from "../src/tools/review-schema";
 import { buildRvwApplication } from "./app";
 import type { LocalContext } from "./context";
 import { REPO_ROOT, runCli, type CliResult } from "./fixtures";
@@ -546,18 +547,26 @@ describe("the --json failure envelope", () => {
 });
 
 describe("rvw schema", () => {
-  it("emits the JSON Schema alone on --json, parseable and titled for the artifact", async () => {
+  it("emits the review folder's schemas alone on --json, one per file kind with structured data", async () => {
     const result = await runCli(["schema", "--json"]);
     expect(result.code).toBe(0);
-    const schema: unknown = JSON.parse(result.stdout);
-    expect(schema).toMatchObject({ title: ".reviewer.json", type: "object" });
+    expect(result.stdout).toBe(`${JSON.stringify(reviewFolderSchema())}\n`);
   });
 
-  it("appends the rules JSON Schema cannot express in text mode, and omits them under --json", async () => {
+  it("emits the deprecated .reviewer.json artifact's schema with --artifact", async () => {
+    const result = await runCli(["schema", "--artifact", "--json"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(`${JSON.stringify(reviewArtifactJsonSchema())}\n`);
+    const text = await runCli(["schema", "--artifact"]);
+    expect(text.stdout).toContain("`rvw check` enforces both");
+    expect(text.stdout).toContain("this is the deprecated .reviewer.json form");
+  });
+
+  it("appends what JSON Schema cannot express in text mode, and omits it under --json", async () => {
     const text = await runCli(["schema"]);
     expect(text.code).toBe(0);
     expect(text.stdout).toContain("well-formed, not necessarily valid");
-    expect(text.stdout).toContain("`rvw emit` and `rvw check` enforce both");
+    expect(text.stdout).toContain("`rvw skills --brief`");
     // --json must stay a clean document: a trailing note would break `rvw schema --json > f`.
     const json = await runCli(["schema", "--json"]);
     expect(() => JSON.parse(json.stdout) as unknown).not.toThrow();
