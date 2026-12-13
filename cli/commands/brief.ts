@@ -18,9 +18,11 @@ import { readReviewForReading, writeUnreadable, type ReviewOrigin } from "../rev
 
 // `rvw brief <id> [<review>]` — one finding as a self-contained prompt for an agent that will fix
 // it: the standing instructions, the place, the claim, the evidence the review recorded, and the
-// code at the place. It is the app's Copy as Prompt, byte for byte: the same writer
-// (`shared/comment-prompt.ts`) over the same projection, so a finding handed to a fixer from the
-// terminal and from the window reads the same. That writer leaves `postable` out on purpose (it is
+// code at the place. It is the app's Copy as Prompt for the same review opened at its reviewed
+// head, byte for byte: the same writer (`shared/comment-prompt.ts`) over the same projection, so a
+// finding handed to a fixer from the terminal and from the window reads the same. The two differ
+// once the branch has moved past that commit: the app re-derives its diff at the branch's head and
+// may cut other code, or mark the comment outdated, where `brief` still prints the reviewed code. That writer leaves `postable` out on purpose (it is
 // written to the change's author, and a fixer acts on the finding), so `brief` does too.
 //
 // The code is cut from the diff the review was written against: a draft's pinned commits (held to
@@ -44,10 +46,12 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
     brief: "One finding as a self-contained prompt for an agent to fix it",
     fullDescription: [
       "Prints the prompt Reviewer's Copy as Prompt writes for the finding <id> (rvw show lists the",
-      "ids): how to read it, the place, the body, the evidence the review recorded, and the code at",
-      "the place. The code comes from a draft's pinned commits, a review's embedded patch, or the",
-      "review's base to the commit it records as reviewed, so the repository must be present unless",
-      "the patch is embedded. With no review, reads the draft at .rvw/review/ in the checkout.",
+      "ids; a whole file name works too): how to read it, the place, the body, the evidence the",
+      "review recorded, and the code at the place. The code comes from a draft's pinned commits, a",
+      "review's embedded patch, or the review's base to the commit it records as reviewed, so the",
+      "repository must be present unless the patch is embedded. It matches the app's prompt while",
+      "the branch is still at that commit; once it moves, the app cuts the code at the branch's head",
+      "and brief keeps the reviewed code. With no review, reads the draft at .rvw/review/.",
       "Exit 2 when the id names no finding, or two, when a draft's ref has moved off its pin, or when",
       "the diff cannot be read; exit 1 when the review does not read.",
     ].join("\n"),

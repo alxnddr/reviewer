@@ -260,3 +260,38 @@ export function writeDraftFile(
     };
   }
 }
+
+/** Writes `files` into the draft at `root` as new files, all or none: every path is checked free
+ * first, so a name already taken refuses the whole set before a byte is written, and a write that
+ * fails partway (a full disk, another writer taking a name since the check) removes the files this
+ * call wrote, so the draft is left as it was rather than holding half of what was asked. */
+export function writeNewDraftFiles(
+  root: string,
+  files: ReviewFiles,
+): { ok: true } | { ok: false; error: CliError } {
+  const taken = [...files.keys()].filter((path) => existsSync(join(root, path)));
+  if (taken.length > 0) {
+    return {
+      ok: false,
+      error: {
+        code: "outExists",
+        message: `${taken.join(", ")} already in the draft at ${root} — nothing written`,
+      },
+    };
+  }
+  const written: string[] = [];
+  for (const [path, bytes] of files) {
+    const write = writeDraftFile(root, path, bytes, false);
+    if (!write.ok) {
+      for (const done of written) {
+        rmSync(join(root, done), { force: true });
+      }
+      return {
+        ok: false,
+        error: { code: write.error.code, message: `${write.error.message} — nothing written` },
+      };
+    }
+    written.push(path);
+  }
+  return { ok: true };
+}

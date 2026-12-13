@@ -565,6 +565,11 @@ describe("rvw schema", () => {
 });
 
 describe("rvw components", () => {
+  it("spells the names as optional in the root help, since no name prints the whole catalog", async () => {
+    const help = await runCli(["--help"]);
+    expect(help.stdout).toContain("  rvw components [--json] [--pretty] [<name>...]\n");
+  });
+
   it("prints the catalog and the rules every tag follows, exit 0", async () => {
     const result = await runCli(["components"]);
     expect(result.code).toBe(0);

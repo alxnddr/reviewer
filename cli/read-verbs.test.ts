@@ -495,4 +495,39 @@ describe("rvw carry", () => {
     expect(result.code).toBe(2);
     expect(result.stderr).toBe("--into carries onto the draft's pinned head — drop --head\n");
   });
+
+  it("says what --into names instead of a draft, and which folder to name", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    const plain = tempDir("rvw-not-a-draft-");
+    const elsewhere = await bench.run(["carry", forms.folder, "--into", plain]);
+    expect(elsewhere.code).toBe(2);
+    expect(elsewhere.stderr).toBe(
+      `--into ${plain} is not a draft: it holds no review.json — name the draft rvw init wrote, .rvw/review in the checkout\n`,
+    );
+    const written = await bench.run(["carry", forms.folder, "--into", forms.folder]);
+    expect(written.code).toBe(2);
+    expect(written.stderr).toContain("is a written review, not a draft — rvw unpack --draft");
+  });
+
+  it("says so when run from a repository that does not have the reviewed commit", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    const other = tempDir("rvw-other-repo-");
+    fixtureGit(other, "init", "-q", "-b", "main", ".");
+    put(other, "x.txt", "x\n");
+    fixtureGit(other, "add", ".");
+    fixtureGit(other, "commit", "-q", "-m", "x");
+    const result = await runCli(["carry", forms.folder], {
+      cwd: other,
+      env: { ...FIXTURE_ENV, RVW_HOME: bench.reviews },
+    });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(
+      new RegExp(
+        `which ${other} does not have — run rvw carry in the review's repository \\(${bench.repo}\\), or fetch that commit here\\n$`,
+        "u",
+      ),
+    );
+  });
 });

@@ -23,7 +23,7 @@ import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } fr
 
 type ComponentsFlags = JsonFlags;
 
-export const componentsCommand = buildCommand<ComponentsFlags, string[], LocalContext>({
+const built = buildCommand<ComponentsFlags, string[], LocalContext>({
   docs: {
     brief: "List the component tags the overview body and layer descriptions may carry",
     fullDescription: [
@@ -85,3 +85,16 @@ export const componentsCommand = buildCommand<ComponentsFlags, string[], LocalCo
     this.process.exitCode = EXIT_READY;
   },
 });
+
+/** The variadic positional as Stricli spells it in a usage line. */
+const NAMES_REQUIRED_SPELLING = "<name>...";
+
+/** The command, with its usage line spelling the names as optional. Stricli writes every array
+ * positional as `<name>...`, which reads as required even with no minimum, and the root help is
+ * the line an agent reads to learn that `rvw components` alone prints the whole catalog.
+ * `app.test.ts` holds the line, so a Stricli that spells it otherwise fails there. */
+export const componentsCommand: typeof built = {
+  ...built,
+  formatUsageLine: (args) =>
+    built.formatUsageLine(args).replace(NAMES_REQUIRED_SPELLING, `[${NAMES_REQUIRED_SPELLING}]`),
+};

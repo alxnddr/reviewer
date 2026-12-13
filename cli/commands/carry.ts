@@ -1,9 +1,10 @@
-import { resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { buildCommand } from "@stricli/core";
 import { ANALYSIS_CACHE_KEY, parsePatch, type PatchFile } from "../../src/shared/diff/patch";
 import { placeSpelling } from "../../src/shared/markdown";
 import type { AnchorSpan, ReviewArtifact, ReviewComment } from "../../src/shared/review";
-import { findingStems, namePrefix } from "../../src/shared/review-files/names";
+import { findingStems, namePrefix, REVIEW_JSON } from "../../src/shared/review-files/names";
 import { addedFindingFiles } from "../../src/shared/review-files/write";
 import { committedDiff } from "../../src/shared/node/git-diff";
 import {
@@ -13,7 +14,13 @@ import {
   type GoneReason,
 } from "../../src/tools/review-carry";
 import { EXIT_READY, type LocalContext } from "../context";
-import { checkPins, openDraft, resolveCommit, writeDraftFile } from "../draft";
+import {
+  checkPins,
+  openDraft,
+  resolveCommit,
+  writeNewDraftFiles,
+  type OpenedDraft,
+} from "../draft";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -181,6 +188,13 @@ export const carryCommand = buildCommand<CarryFlags, [string], LocalContext>({
       writeCannotRun(this, layout, target.error);
       return;
     }
+    if (resolveCommit(this.env, target.target.repo, reviewedHead) === null) {
+      writeCannotRun(this, layout, {
+        code: "badRef",
+        message: `${earlier.path} was reviewed at ${reviewedHead.slice(0, 12)}, which ${target.target.repo} does not have — run rvw carry in the review's repository (${artifact.repo}), or fetch that commit here`,
+      });
+      return;
+    }
     const carried = carryAll(this.env, earlier.findings, artifact, reviewedHead, target.target);
     if (!carried.ok) {
       writeCannotRun(this, layout, carried.error);
@@ -255,17 +269,9 @@ async function targetOf(
   artifact: ReviewArtifact,
 ): Promise<TargetRead> {
   if (flags.into !== undefined) {
-    const opened = await openDraft(resolve(context.cwd, flags.into));
+    const opened = await intoDraft(context.cwd, flags.into);
     if (!opened.ok) {
-      return opened.why === "unreadable"
-        ? opened
-        : {
-            ok: false,
-            error: {
-              code: "badArtifactPath",
-              message: `--into ${flags.into} is not a draft: its review.json does not pin a range — rvw init writes one`,
-            },
-          };
+      return opened;
     }
     const { draft } = opened;
     const pins = checkPins(context.env, draft.reviewJson);
@@ -303,6 +309,58 @@ async function targetOf(
       draft: null,
     },
   };
+}
+
+/** The draft `--into` names, opened to add to, or a sentence saying what it is instead and which
+ * folder to name. Resolved through symbolic links first (`/tmp` on macOS is one), since the folder
+ * reader refuses a link and a draft reached through one is still a draft. */
+async function intoDraft(
+  cwd: string,
+  into: string,
+): Promise<{ ok: true; draft: OpenedDraft } | { ok: false; error: CliError }> {
+  const name = "name the draft rvw init wrote, .rvw/review in the checkout";
+  let root: string;
+  try {
+    root = realpathSync(resolve(cwd, into));
+  } catch {
+    return {
+      ok: false,
+      error: { code: "badArtifactPath", message: `--into ${into}: no such folder — ${name}` },
+    };
+  }
+  if (!existsSync(join(root, REVIEW_JSON))) {
+    return {
+      ok: false,
+      error: {
+        code: "badArtifactPath",
+        message: `--into ${into} is not a draft: it holds no ${REVIEW_JSON} — ${name}`,
+      },
+    };
+  }
+  const opened = await openDraft(root);
+  if (opened.ok) {
+    return opened;
+  }
+  switch (opened.why) {
+    case "unreadable":
+      return opened;
+    case "noReviewJson":
+      return {
+        ok: false,
+        error: {
+          code: "badArtifactPath",
+          message: `--into ${into} is not a draft: its ${REVIEW_JSON} does not read as one — ${name}`,
+        },
+      };
+    case "written":
+      return {
+        ok: false,
+        error: {
+          code: "badArtifactPath",
+          message: `--into ${into} is a written review, not a draft — rvw unpack --draft ${into} makes an editable draft of it`,
+        },
+      };
+  }
 }
 
 type CarriedAll =
@@ -385,8 +443,9 @@ type Written =
   | { readonly ok: true; readonly written: readonly WrittenFinding[] }
   | { readonly ok: false; readonly error: CliError };
 
-/** The findings that are not gone, written into the draft after its own findings. Each file is
- * created exclusively (`wx`), so one that exists is a failure, never a replacement. */
+/** The findings that are not gone, written into the draft after its own findings: every file
+ * named and made first, then all written or none (`writeNewDraftFiles`), never over a file that
+ * is there. */
 function writeInto(draft: DraftTarget, carried: readonly CarriedFinding[]): Written {
   const kept: KeptFinding[] = carried.flatMap(({ id, comment, carried: outcome }) =>
     outcome.status === "gone" ? [] : [{ was: id, comment: placedAt(comment, outcome.to) }],
@@ -404,11 +463,9 @@ function writeInto(draft: DraftTarget, carried: readonly CarriedFinding[]): Writ
       },
     };
   }
-  for (const [path, bytes] of added.files) {
-    const written = writeDraftFile(draft.root, path, bytes, false);
-    if (!written.ok) {
-      return written;
-    }
+  const written = writeNewDraftFiles(draft.root, added.files);
+  if (!written.ok) {
+    return written;
   }
   return {
     ok: true,
