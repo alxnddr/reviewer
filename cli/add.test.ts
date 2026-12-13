@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { readReviewFiles } from "../src/shared/review-files/read";
 import {
   FIXTURE_ENV,
   installBundle,
@@ -239,14 +240,81 @@ describe("rvw add layer", () => {
   });
 });
 
-describe("what rvw add writes, rvw check and rvw emit pass", () => {
-  it("init → add layer → add finding → add evidence → add postable → check → emit --dry-run", async () => {
+describe("rvw add overview", () => {
+  it("writes over init's empty review.md, quoting a title YAML would misread, and reads back as typed", async () => {
     const b = await draft();
-    put(
-      b.draft,
-      "review.md",
-      "---\ntitle: Two and four\nverdict: ready\n---\nTwo is shouted now.\n",
+    const title = "Parse: headers # end at 'a' blank line";
+    const run = await b.run(
+      ["add", "overview", "--title", title, "--verdict", "caution"],
+      "The loop stops early.\n",
     );
+    expect(run.stderr).toBe("");
+    expect(run.code).toBe(0);
+    expect(run.stdout).toBe("review.md: title and body written\n");
+    const text = read(b.draft, "review.md");
+    expect(text).toBe(
+      `---\ntitle: "Parse: headers # end at 'a' blank line"\nverdict: caution\n---\nThe loop stops early.\n`,
+    );
+    const back = readReviewFiles(
+      new Map([
+        ["review.json", new TextEncoder().encode(read(b.draft, "review.json"))],
+        ["review.md", new TextEncoder().encode(text)],
+      ]),
+      "strict",
+    );
+    expect(back.ok && back.overview).toEqual({
+      title,
+      verdict: "caution",
+      body: "The loop stops early.",
+    });
+  });
+
+  it("replaces a written overview only with --replace, keeping its body and verdict unless given", async () => {
+    const b = await draft();
+    expect((await b.run(["add", "overview", "--title", "First"], "Body one.")).code).toBe(0);
+    const before = read(b.draft, "review.md");
+    const again = await b.run(["add", "overview", "--title", "Second"], "Body two.");
+    expect(again.code).toBe(2);
+    expect(again.stderr).toContain("review.md already holds an overview — pass --replace");
+    expect(read(b.draft, "review.md")).toBe(before);
+    const verdict = await b.run([
+      "add",
+      "overview",
+      "--title",
+      "Second",
+      "--verdict",
+      "ready",
+      "--replace",
+    ]);
+    expect(verdict.stdout).toBe("review.md: title written, body kept\n");
+    expect(read(b.draft, "review.md")).toBe("---\ntitle: Second\nverdict: ready\n---\nBody one.\n");
+    const kept = await b.run(["add", "overview", "--title", "Third", "--replace"], "Body three.\n");
+    expect(kept.code).toBe(0);
+    expect(read(b.draft, "review.md")).toBe(
+      "---\ntitle: Third\nverdict: ready\n---\nBody three.\n",
+    );
+  });
+
+  it("writes a title alone and leaves the missing body to rvw check; refuses an empty title", async () => {
+    const b = await draft();
+    const run = await b.run(["add", "overview", "--title", "Just a title"]);
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain("no body yet");
+    expect(read(b.draft, "review.md")).toBe("---\ntitle: Just a title\n---\n");
+    expect((await b.run(["check"])).stderr).toContain("review.md");
+    const long = await b.run(["add", "overview", "--title", "", "--replace"]);
+    expect(long.code).toBe(1);
+    expect(long.stderr).toContain("nothing written");
+    expect(long.stderr).toContain("review.md:2:1");
+    expect(read(b.draft, "review.md")).toBe("---\ntitle: Just a title\n---\n");
+  });
+});
+
+describe("what rvw add writes, rvw check and rvw emit pass", () => {
+  it("init → add overview → add layer → add finding → add evidence → add postable → check → emit --dry-run", async () => {
+    const b = await draft();
+    const overview = ["add", "overview", "--title", "Two and four", "--verdict", "ready"];
+    expect((await b.run(overview, "Two is shouted now.\n")).code).toBe(0);
     expect((await b.run(["add", "layer", "The text", "a.txt"])).code).toBe(0);
     expect((await b.run(["add", "finding", "a.txt:4", "-s", "minor"], "Four is new.\n")).code).toBe(
       0,

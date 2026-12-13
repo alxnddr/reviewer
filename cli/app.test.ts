@@ -141,9 +141,9 @@ describe("rvw dispatch surface", () => {
     expect(help.stdout).not.toContain("not yet implemented");
   });
 
-  it("routes add's four second words, each to its own help", async () => {
+  it("routes add's five second words, each to its own help", async () => {
     const help = await runCli(["add", "--help"]);
-    for (const verb of ["finding", "evidence", "postable", "layer"]) {
+    for (const verb of ["finding", "evidence", "postable", "layer", "overview"]) {
       expect(help.stdout).toContain(`rvw add ${verb}`);
       expect((await runCli(["add", verb, "--help"])).code, `rvw add ${verb} --help`).toBe(0);
     }

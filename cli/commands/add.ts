@@ -1,8 +1,8 @@
 import { buildCommand, buildRouteMap } from "@stricli/core";
 import { ANALYSIS_CACHE_KEY, filesByAnchorPath, parsePatch } from "../../src/shared/diff/patch";
 import { placeSpelling } from "../../src/shared/markdown";
-import { ReviewComment, type AnchorSpan } from "../../src/shared/review";
-import { rangesYaml, yamlLines } from "../../src/shared/review-files/front-matter";
+import { ReviewComment, ReviewVerdict, type AnchorSpan } from "../../src/shared/review";
+import { rangesYaml, readFrontMatter, yamlLines } from "../../src/shared/review-files/front-matter";
 import {
   appendedNames,
   classifyPath,
@@ -15,14 +15,21 @@ import {
   namePrefix,
   numberedName,
   REVIEW_JSON,
+  REVIEW_MD,
   slotAfter,
   slugOfName,
   type ReviewFiles,
 } from "../../src/shared/review-files/names";
-import { readReviewFiles, type FolderLayer } from "../../src/shared/review-files/read";
 import {
+  OverviewKeys,
+  readReviewFiles,
+  type FolderLayer,
+} from "../../src/shared/review-files/read";
+import {
+  decodeText,
   encodeText,
   markdownFile,
+  splitFrontMatter,
   wholeTextFile,
   withoutFinalNewline,
 } from "../../src/shared/review-files/text";
@@ -51,10 +58,11 @@ import {
 } from "../located";
 import { defaultReviewPath } from "../review-source";
 
-// `rvw add finding | evidence | postable | layer` — write one file of the draft at `.rvw/review/`,
-// checked before it is written. The folder can be written by hand and still is; these exist so an
-// agent learns a place is wrong when it writes it, not twelve findings later at `rvw check`, and so
-// it never spells a name, a front matter or a `ranges: |` block itself.
+// `rvw add finding | evidence | postable | layer | overview` — write one file of the draft at
+// `.rvw/review/`, checked before it is written. The folder can be written by hand and still is;
+// these exist so an agent learns a place is wrong when it writes it, not twelve findings later at
+// `rvw check`, and so it never spells a name, a front matter or a `ranges: |` block itself — a whole
+// review can be written with them alone, review.md included.
 //
 // What each one proves before writing: the new file reads back through the folder's own reader
 // (`readReviewFiles`, the one `check` and the app read with), alone beside the draft's
@@ -62,9 +70,12 @@ import { defaultReviewPath } from "../review-source";
 // passes the gate (`emitReviewArtifact`, against the commits the draft pins): a finding's `at:`
 // places, a layer's ranges place (whole files expand as at emit), a postable's references resolve.
 // Nothing else in the draft is judged here — a review.md still holding `rvw init`'s empty title is
-// `check`'s to refuse, not a reason to refuse a finding. A layer's description is not gated here
-// either: its `<Chapter>` and `<Finding>` tags name other layers and findings, which this check does
-// not read; `check` does.
+// `check`'s to refuse, not a reason to refuse a finding. A layer's description and the overview's
+// body are not gated here either: their `<Chapter>` and `<Finding>` tags name other layers and
+// findings, which this check does not read; `check` does. `add overview` writes over `rvw init`'s
+// placeholder freely and over an overview someone wrote only with `--replace`, keeping what the
+// call does not give (the body when nothing is piped, the verdict when `--verdict` is left out),
+// so the title can be written first and the body once the findings are in.
 //
 // A refusal is exit 1 and writes nothing, each problem printed where it would sit, as `check`
 // prints it, with the gate's nearest valid place. A finding that places is echoed with the lines it
@@ -664,23 +675,203 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
   },
 });
 
-export const addRoutes = buildRouteMap<"finding" | "evidence" | "postable" | "layer", LocalContext>(
-  {
-    routes: {
-      finding: findingCommand,
-      evidence: siblingCommand("evidence"),
-      postable: siblingCommand("postable"),
-      layer: layerCommand,
-    },
-    docs: {
-      brief:
-        "Write one file of the draft, checked first: a finding, its evidence or postable, a layer",
-      fullDescription: [
-        "Each verb writes one file in the draft at .rvw/review/ after reading it back through the",
-        "folder's own reader and placing what it says against the diff the draft pins. A refusal",
-        "(exit 1) prints each problem where it would sit, with the nearest place that would place,",
-        "and writes nothing. Texts come on stdin, one per call.",
-      ].join("\n"),
+/** What review.md holds before `add overview` writes it. */
+type ExistingOverview =
+  | { readonly kind: "none" }
+  /** `rvw init`'s: an empty title and nothing else, there to be written over. */
+  | { readonly kind: "placeholder" }
+  | { readonly kind: "authored"; readonly verdict: string | undefined; readonly body: string }
+  /** It does not read as front matter at all: `check` says why. */
+  | { readonly kind: "unreadable" };
+
+/** review.md as its front matter and body say, read only as far as telling `rvw init`'s placeholder
+ * from an overview someone wrote: the strict read refuses the placeholder's empty title, so it
+ * cannot be the one asked. */
+function existingOverview(draft: OpenedDraft): ExistingOverview {
+  const bytes = draft.files.get(REVIEW_MD);
+  if (bytes === undefined) {
+    return { kind: "none" };
+  }
+  const decoded = decodeText(REVIEW_MD, bytes, "markdown");
+  const split = decoded.ok ? splitFrontMatter(REVIEW_MD, decoded.text) : null;
+  if (split === null || !split.ok) {
+    return { kind: "unreadable" };
+  }
+  const keys = readFrontMatter(
+    REVIEW_MD,
+    split.split.yaml,
+    new Set(Object.keys(OverviewKeys.shape)),
+  );
+  if (!keys.ok) {
+    return { kind: "unreadable" };
+  }
+  const text = (key: string): string | undefined => {
+    const entry = keys.entries.get(key);
+    return entry?.value.kind === "text" ? entry.value.value : undefined;
+  };
+  const verdict = text("verdict");
+  const { text: body } = split.split;
+  const untouched =
+    (text("title") ?? "") === "" &&
+    verdict === undefined &&
+    body === "" &&
+    keys.unknownKeys.length === 0;
+  return untouched ? { kind: "placeholder" } : { kind: "authored", verdict, body };
+}
+
+type OverviewFlags = JsonFlags & {
+  readonly title: string;
+  readonly verdict?: ReviewVerdict;
+  readonly replace?: boolean;
+};
+
+/** Where the body `add overview` wrote came from. */
+type OverviewBody = "written" | "kept" | "none";
+
+const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
+  docs: {
+    brief: "Write review.md: the overview's title and verdict; its body on stdin",
+    fullDescription: [
+      "Writes review.md in the draft: --title and --verdict as its front matter, and stdin, when",
+      "something is piped, as its body. It writes over the empty review.md rvw init leaves; an",
+      "overview already written is replaced only with --replace, which keeps its body and verdict",
+      "unless new ones are given. Values are quoted where YAML needs it, so a title reads back as",
+      "typed. Read back as rvw check reads it first; the body's tags and references are rvw",
+      "check's to judge, against the rest of the draft. Exit 1 when it is refused, nothing written;",
+      "2 when there is no draft, or review.md holds an overview and --replace is not given.",
+    ].join("\n"),
+    customUsage: [
+      "--title 'Parse: headers end at a blank line' --verdict caution < overview.md",
+      "--title 'A better title' --replace",
+    ],
+  },
+  parameters: {
+    flags: {
+      title: {
+        kind: "parsed",
+        parse: String,
+        placeholder: "text",
+        brief: "The overview's headline",
+      },
+      verdict: {
+        kind: "enum",
+        values: ReviewVerdict.options,
+        brief: "Whether it should land: ready, caution or blocked",
+        optional: true,
+      },
+      replace: {
+        kind: "boolean",
+        brief: "Write over an overview already written, keeping what is not given",
+        optional: true,
+      },
+      ...JSON_FLAGS,
     },
   },
-);
+  async func(this: LocalContext, flags: OverviewFlags): Promise<void> {
+    const layout = jsonLayout(flags);
+    const opened = await draftHere(this);
+    if (!opened.ok) {
+      writeCannotRun(this, layout, opened.error);
+      return;
+    }
+    const { draft } = opened;
+    const existing = existingOverview(draft);
+    const replace = flags.replace === true;
+    if (!replace && (existing.kind === "authored" || existing.kind === "unreadable")) {
+      writeCannotRun(this, layout, {
+        code: "outExists",
+        message:
+          existing.kind === "authored"
+            ? `${REVIEW_MD} already holds an overview — pass --replace to write over it (its body and verdict are kept unless new ones are given)`
+            : `${REVIEW_MD} is in the draft and does not read — rvw check says why; pass --replace to write over it`,
+      });
+      return;
+    }
+    const read = this.readStdinUnlessIdle();
+    if (!read.ok && read.reason === "failed") {
+      writeCannotRun(this, layout, {
+        code: "textUnreadable",
+        message: `cannot read the overview's body from stdin: ${read.message}`,
+      });
+      return;
+    }
+    const kept = existing.kind === "authored" ? existing : null;
+    const piped = read.ok && read.bytes !== "" ? withoutFinalNewline(read.bytes) : null;
+    const body = piped ?? kept?.body ?? "";
+    let source: OverviewBody = "none";
+    if (piped !== null) {
+      source = "written";
+    } else if (body !== "") {
+      source = "kept";
+    }
+    const text = markdownFile(
+      yamlLines([
+        ["title", flags.title],
+        ["verdict", flags.verdict ?? kept?.verdict],
+      ]),
+      body === "" ? undefined : body,
+    );
+    const back = readBack(draft, new Map([[REVIEW_MD, text]]));
+    // An overview with no body yet is `check`'s to refuse, as `rvw init`'s placeholder is: the title
+    // is often written first, and the body once the findings are in.
+    const problems = back.ok
+      ? []
+      : back.problems.filter(
+          (problem) => !(problem.kind === "emptyText" && problem.field === "overview body"),
+        );
+    if (problems.length > 0) {
+      writeRefusal(
+        this,
+        layout,
+        problems.map((problem) => locatedFileProblem(problem)),
+      );
+      return;
+    }
+    const written = writeDraftFile(
+      draft.root,
+      REVIEW_MD,
+      encodeText(text),
+      existing.kind !== "none",
+    );
+    if (!written.ok) {
+      writeCannotRun(this, layout, written.error);
+      return;
+    }
+    const replaced = existing.kind === "authored" || existing.kind === "unreadable";
+    if (layout === null) {
+      this.process.stdout.write(`${REVIEW_MD}: ${OVERVIEW_BODY_LINE[source]}\n`);
+    } else {
+      writeJson(this, { ok: true, file: REVIEW_MD, replaced, body: source }, layout);
+    }
+    this.process.exitCode = EXIT_READY;
+  },
+});
+
+const OVERVIEW_BODY_LINE: { readonly [B in OverviewBody]: string } = {
+  written: "title and body written",
+  kept: "title written, body kept",
+  none: "title written; no body yet — pipe one with rvw add overview --title … --replace < overview.md",
+};
+
+export const addRoutes = buildRouteMap<
+  "finding" | "evidence" | "postable" | "layer" | "overview",
+  LocalContext
+>({
+  routes: {
+    finding: findingCommand,
+    evidence: siblingCommand("evidence"),
+    postable: siblingCommand("postable"),
+    layer: layerCommand,
+    overview: overviewCommand,
+  },
+  docs: {
+    brief:
+      "Write one file of the draft, checked first: a finding, its evidence or postable, a layer, the overview",
+    fullDescription: [
+      "Each verb writes one file in the draft at .rvw/review/ after reading it back through the",
+      "folder's own reader and placing what it says against the diff the draft pins. A refusal",
+      "(exit 1) prints each problem where it would sit, with the nearest place that would place,",
+      "and writes nothing. Texts come on stdin, one per call.",
+    ].join("\n"),
+  },
+});
