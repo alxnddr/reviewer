@@ -163,9 +163,39 @@ describe("rvw show", () => {
       "layers/010-shouting/010-bee.md",
       "---\nlabel: The new file\nranges: |\n  b.txt\n---\n",
     );
+    put(bench.draft, "layers/020-tail.md", "---\nlabel: Tail\nranges: |\n  a.txt:9\n---\n");
     const result = await bench.run(["show"]);
     expect(result.stdout).toBe(
-      `${SHOWN}\n\nlayers:\n  1    Shouting (2 ranges)\n  1.1  The new file (1 range)\n`,
+      [
+        SHOWN,
+        "",
+        "layers:",
+        "  010      1    Shouting (2 ranges)",
+        "  010/010  1.1  The new file (1 range)",
+        "  020      2    Tail (1 range)",
+        "",
+      ].join("\n"),
+    );
+    const json = await bench.run(["show", "--json"]);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      layers: [
+        { id: "010", ordinal: "1", label: "Shouting", ranges: 2 },
+        { id: "010/010", ordinal: "1.1", label: "The new file", ranges: 1 },
+        { id: "020", ordinal: "2", label: "Tail", ranges: 1 },
+      ],
+    });
+    const after = await bench.run(["add", "layer", "Between", "--after", "010", "a.txt:8"]);
+    expect(after.stdout).toBe("layers/015-between.md: 1 range(s), each places\n");
+  });
+
+  it("names a .reviewer.json's layers as rvw unpack writes them", async () => {
+    const bench = await drafted();
+    put(bench.draft, "layers/010-shouted.md", "---\nlabel: Shouted\nranges: |\n  a.txt\n---\n");
+    put(bench.draft, "layers/020-new.md", "---\nlabel: New\nranges: |\n  b.txt\n---\n");
+    const { json } = await emitted(bench);
+    const result = await bench.run(["show", json]);
+    expect(result.stdout).toContain(
+      "layers:\n  010  1  Shouted (2 ranges)\n  020  2  New (1 range)\n",
     );
   });
 
@@ -212,6 +242,18 @@ describe("rvw show", () => {
     const brief = await bench.run(["brief", "010"]);
     expect(brief.code).toBe(0);
     expect(brief.stdout).toContain("Three is shouted");
+  });
+
+  it("says a draft's finding is there and does not read, rather than that there is none", async () => {
+    const bench = await drafted();
+    put(bench.draft, "findings/060-bad.md", "---\nat: nowhere\n---\nNo place\n");
+    const brief = await bench.run(["brief", "60"]);
+    expect(brief.code).toBe(2);
+    expect(brief.stderr).toContain(
+      `finding 060-bad is in ${bench.draft} but does not read — rvw check says why`,
+    );
+    const absent = await bench.run(["brief", "70"]);
+    expect(absent.stderr).toContain(`no finding 70 in ${bench.draft}`);
   });
 
   it("is exit 1 with the problems when a written review does not read", async () => {

@@ -308,6 +308,38 @@ describe("rvw add overview", () => {
     expect(long.stderr).toContain("review.md:2:1");
     expect(read(b.draft, "review.md")).toBe("---\ntitle: Just a title\n---\n");
   });
+
+  it("refuses a title holding a line break before reading anything, and writes nothing", async () => {
+    const b = await draft();
+    const before = read(b.draft, "review.md");
+    for (const title of ["two\nlines", "carriage\rreturn"]) {
+      const run = await b.run(["add", "overview", "--title", title], "A body.\n");
+      expect(run.code).toBe(2);
+      expect(run.stderr).toContain("a title is one line — it holds a line break");
+      expect(read(b.draft, "review.md")).toBe(before);
+    }
+  });
+
+  it("removes the verdict with --verdict none, and keeps the title when --replace names none", async () => {
+    const b = await draft();
+    const first = ["add", "overview", "--title", "First", "--verdict", "blocked"];
+    expect((await b.run(first, "Body one.")).code).toBe(0);
+    const cleared = await b.run(["add", "overview", "--replace", "--verdict", "none"]);
+    expect(cleared.stderr).toBe("");
+    expect(cleared.code).toBe(0);
+    expect(read(b.draft, "review.md")).toBe("---\ntitle: First\n---\nBody one.\n");
+    const body = await b.run(["add", "overview", "--replace"], "Body two.\n");
+    expect(body.code).toBe(0);
+    expect(read(b.draft, "review.md")).toBe("---\ntitle: First\n---\nBody two.\n");
+  });
+
+  it("asks for --title when there is no overview to keep one from", async () => {
+    const b = await draft();
+    const run = await b.run(["add", "overview", "--verdict", "ready"], "A body.\n");
+    expect(run.code).toBe(2);
+    expect(run.stderr).toContain("no title to write — pass --title");
+    expect(read(b.draft, "review.md")).toBe("---\ntitle:\n---\n");
+  });
 });
 
 describe("what rvw add writes, rvw check and rvw emit pass", () => {

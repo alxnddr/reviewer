@@ -1,17 +1,22 @@
 import { buildCommand } from "@stricli/core";
 import { findingClaim, placeSpelling } from "../../src/shared/markdown";
-import type { FolderLayer } from "../../src/shared/review-files/read";
 import { countLabel } from "../../src/shared/plural";
 import { EXIT_READY, type LocalContext } from "../context";
 import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
-import { readReviewForReading, writeUnreadable, type IdentifiedFinding } from "../review-findings";
+import {
+  readReviewForReading,
+  writeUnreadable,
+  type IdentifiedFinding,
+  type IdentifiedLayer,
+} from "../review-findings";
 
 // `rvw show [<review>]` — a review's findings, one line each, so an agent addressing them reads
 // a dozen lines instead of a dozen files: the id it names a finding by (`rvw brief 010`), the
 // severity, the place spelled as a finding's `at:` is written, and the claim the body opens
 // with (`findingClaim`, the reading the app's `<Finding>` card shows). Then the layers as an
-// outline, numbered the way the gate names them in a problem (`layer 1.2`), with how many ranges
-// each holds — the shape of the walkthrough, without its prose.
+// outline: each one's id (`010`, the one `rvw add layer --after` takes; a child's under its
+// parent's, `010/010`), its ordinal as the gate names it in a problem (`layer 1.2`), and how many
+// ranges it holds — the shape of the walkthrough, without its prose.
 //
 // It reads any form (`cli/review-findings.ts`), and with no path the draft `rvw check` reads. It
 // judges nothing and runs no git: whether the anchors still place is `rvw check`'s question. A
@@ -31,8 +36,14 @@ type ShownFinding = {
   readonly claim: string;
 };
 
-/** One layer, flattened depth first: its ordinal (`1.2`), label, and how many ranges it holds. */
-type ShownLayer = { readonly ordinal: string; readonly label: string; readonly ranges: number };
+/** One layer, flattened depth first: its id (`010/020`), ordinal (`1.2`), label, and how many
+ * ranges it holds. */
+type ShownLayer = {
+  readonly id: string;
+  readonly ordinal: string;
+  readonly label: string;
+  readonly ranges: number;
+};
 
 type ShowReport = {
   readonly ok: true;
@@ -49,7 +60,8 @@ export const showCommand = buildCommand<ShowFlags, [string | undefined], LocalCo
     fullDescription: [
       "Prints one line per finding: its id (the numeric prefix of its file; position x 10 in a",
       ".reviewer.json), severity, place as `at:` spells it, and the first line of its body. Then the",
-      "layers, numbered as rvw check names them, with each one's range count.",
+      "layers: each one's id (rvw add layer --after takes it), its number as rvw check names it,",
+      "and its range count.",
       "With no path, reads the draft at .rvw/review/ in the checkout; with one, any review: a draft",
       "folder, a .reviewer folder, a .reviewer.zip or a .reviewer.json. Runs no git and judges",
       "nothing: rvw check says whether the anchors place. rvw brief <id> prints one finding as a",
@@ -116,12 +128,12 @@ function shownFinding({ id, comment }: IdentifiedFinding): ShownFinding {
   };
 }
 
-function outline(layers: readonly FolderLayer[], prefix: string): ShownLayer[] {
-  return layers.flatMap((layer, index) => {
+function outline(layers: readonly IdentifiedLayer[], prefix: string): ShownLayer[] {
+  return layers.flatMap(({ id, layer, children }, index) => {
     const ordinal = prefix === "" ? String(index + 1) : `${prefix}.${index + 1}`;
     return [
-      { ordinal, label: layer.label, ranges: layer.ranges.length },
-      ...outline(layer.children, ordinal),
+      { id, ordinal, label: layer.label, ranges: layer.ranges.length },
+      ...outline(children, ordinal),
     ];
   });
 }
@@ -146,10 +158,13 @@ function showText(report: ShowReport): string {
   }
   if (layers.length > 0) {
     lines.push("", "layers:");
+    const layerIdWidth = widest(layers.map((layer) => layer.id));
     const ordinalWidth = widest(layers.map((layer) => layer.ordinal));
     for (const layer of layers) {
       const count = countLabel(layer.ranges, "range");
-      lines.push(`  ${layer.ordinal.padEnd(ordinalWidth)}  ${layer.label} (${count})`);
+      lines.push(
+        `  ${layer.id.padEnd(layerIdWidth)}  ${layer.ordinal.padEnd(ordinalWidth)}  ${layer.label} (${count})`,
+      );
     }
   }
   if (report.problems !== undefined) {

@@ -11,19 +11,33 @@ import type { CliError } from "./errors";
 const LISTED_NAMES = 10;
 
 /** The entry `id` names among `entries`, each named by `nameOf`, or the refusal: `what` is the
- * kind of entry (`finding`, `layer`) and `where` the review or draft looked in. */
+ * kind of entry (`finding`, `layer`) and `where` the review or draft looked in. `unread` names the
+ * files of that kind a draft holds that did not read: an id naming one of those is refused as a
+ * file that does not read, pointing at `rvw check`, since "no finding 30" beside a `030-…` file in
+ * the folder sends the agent looking for a typo. */
 export function entryById<T>(
   entries: readonly T[],
   nameOf: (entry: T) => string,
   id: string,
   what: "finding" | "layer",
   where: string,
+  unread: readonly string[] = [],
 ): { ok: true; entry: T } | { ok: false; error: CliError } {
   const found = lookupId(entries, nameOf, id);
   switch (found.kind) {
     case "one":
       return { ok: true, entry: found.entry };
-    case "none":
+    case "none": {
+      const broken = lookupId(unread, String, id);
+      if (broken.kind === "one") {
+        return {
+          ok: false,
+          error: {
+            code: what === "finding" ? "noSuchFinding" : "noSuchEntry",
+            message: `${what} ${broken.entry} is in ${where} but does not read — rvw check says why`,
+          },
+        };
+      }
       return {
         ok: false,
         error: {
@@ -34,6 +48,7 @@ export function entryById<T>(
           )}`,
         },
       };
+    }
     case "many":
       return {
         ok: false,

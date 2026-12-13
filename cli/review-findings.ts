@@ -5,6 +5,8 @@ import {
   classifyPath,
   FINDING_SLUG,
   findingNameText,
+  findingStems,
+  LAYER_SLUG,
   namePrefix,
   numberedNames,
 } from "../src/shared/review-files/names";
@@ -38,6 +40,18 @@ export type IdentifiedFinding = {
   readonly comment: ReviewComment;
 };
 
+/** One layer under the whole name of its file or folder (`020-callers`) and its id, that name's
+ * prefix (`020`): the id `rvw add layer --after` takes. A child's id and name are written below its
+ * parent's (`020/010`, `020-callers/010-setup`), the way its file sits in the folder, so no two
+ * rows of `rvw show` share an id. A `.reviewer.json`'s layers carry the names `rvw unpack` would
+ * write them under, as its findings do. */
+export type IdentifiedLayer = {
+  readonly id: string;
+  readonly name: string;
+  readonly layer: FolderLayer;
+  readonly children: readonly IdentifiedLayer[];
+};
+
 /** What a review's diff is cut from: a draft's pinned commits, or a written review's refs and
  * whatever patch it embeds. */
 export type ReviewOrigin =
@@ -48,7 +62,10 @@ export type ReadableReview = {
   /** The path as the caller named it, or the draft found when it named none. */
   readonly path: string;
   readonly findings: readonly IdentifiedFinding[];
-  readonly layers: readonly FolderLayer[];
+  /** The whole names of a draft's finding files that did not read, so a lookup can say a finding
+   * is there and broken rather than absent; empty for every other form, which reads whole. */
+  readonly unreadFindings: readonly string[];
+  readonly layers: readonly IdentifiedLayer[];
   readonly origin: ReviewOrigin;
   /** How many problems `rvw check` would report: a draft is listed while it is being written,
    * with what reads; every other form is listed only when it reads whole, so this is 0. */
@@ -102,7 +119,8 @@ export async function readReviewForReading(
         review: {
           path,
           findings: jsonFindings(artifact.comments),
-          layers: artifact.layers,
+          unreadFindings: [],
+          layers: jsonLayers(artifact.layers),
           origin: { form: "written", artifact },
           problems: 0,
         },
@@ -112,10 +130,15 @@ export async function readReviewForReading(
     case "sealed": {
       const comments = review.form === "draft" ? review.comments : review.artifact.comments;
       const findings = identified(comments, review.locations);
-      if (findings === null) {
+      const layers = folderLayers(
+        review.form === "draft" ? review.layers : review.artifact.layers,
+        review.locations,
+        "layers",
+      );
+      if (findings === null || layers === null) {
         return {
           kind: "cannotRun",
-          error: { code: "internal", message: `${path}: a finding read from no file — a bug` },
+          error: { code: "internal", message: `${path}: an entry read from no file — a bug` },
         };
       }
       return {
@@ -123,7 +146,8 @@ export async function readReviewForReading(
         review: {
           path,
           findings,
-          layers: review.form === "draft" ? review.layers : review.artifact.layers,
+          unreadFindings: [],
+          layers,
           origin:
             review.form === "draft"
               ? { form: "draft", root: review.root, reviewJson: review.reviewJson }
@@ -151,15 +175,19 @@ async function draftInProgress(
   const { draft } = opened;
   const entries = readDraftEntries(draft.files);
   const findings = entries === null ? null : identified(entries.comments, entries.locations);
-  if (entries === null || findings === null) {
+  const layers =
+    entries === null ? null : folderLayers(entries.layers, entries.locations, "layers");
+  if (findings === null || layers === null) {
     return null;
   }
+  const read = new Set(findings.map((finding) => finding.name));
   return {
     kind: "read",
     review: {
       path,
       findings,
-      layers: entries.layers,
+      unreadFindings: findingStems(draft.files.keys()).filter((stem) => !read.has(stem)),
+      layers,
       origin: { form: "draft", root: draft.root, reviewJson: draft.reviewJson },
       problems,
     },
@@ -181,6 +209,53 @@ function identified(
     findings.push({ id: namePrefix(path.stem), name: path.stem, comment });
   }
   return findings;
+}
+
+/** Each layer under the name of the file or folder its label was read from, children within; null
+ * when the read located a label in no layer file, which `readReviewFiles` never does. `field` is
+ * the layers' path as the read's `locations` key it (`layers`, `layers[1].children`). */
+function folderLayers(
+  layers: readonly FolderLayer[],
+  locations: FileLocations,
+  field: string,
+): IdentifiedLayer[] | null {
+  const named: IdentifiedLayer[] = [];
+  for (const [index, layer] of layers.entries()) {
+    const path = classifyPath(locations.get(`${field}[${index}].label`)?.file ?? "");
+    const own = path.kind === "layer" ? (path.stem ?? path.folders.at(-1)) : undefined;
+    const children = folderLayers(layer.children, locations, `${field}[${index}].children`);
+    if (path.kind !== "layer" || own === undefined || children === null) {
+      return null;
+    }
+    const above = path.stem === null ? path.folders.slice(0, -1) : path.folders;
+    named.push({
+      id: [...above, own].map((part) => namePrefix(part)).join("/"),
+      name: [...above, own].join("/"),
+      layer,
+      children,
+    });
+  }
+  return named;
+}
+
+/** A `.reviewer.json`'s layers under the names `filesOfArtifact` writes them as, level by level. */
+function jsonLayers(layers: readonly FolderLayer[], above = ""): IdentifiedLayer[] {
+  const names = numberedNames(
+    layers.map((layer) => layer.label),
+    LAYER_SLUG,
+  );
+  return layers.map((layer, index) => {
+    const name = `${above}${names[index] ?? ""}`;
+    return {
+      id: name
+        .split("/")
+        .map((part) => namePrefix(part))
+        .join("/"),
+      name,
+      layer,
+      children: jsonLayers(layer.children, `${name}/`),
+    };
+  });
 }
 
 /** A `.reviewer.json`'s comments under the names `rvw unpack` writes them as (`filesOfArtifact`'s

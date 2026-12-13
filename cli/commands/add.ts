@@ -680,7 +680,12 @@ type ExistingOverview =
   | { readonly kind: "none" }
   /** `rvw init`'s: an empty title and nothing else, there to be written over. */
   | { readonly kind: "placeholder" }
-  | { readonly kind: "authored"; readonly verdict: string | undefined; readonly body: string }
+  | {
+      readonly kind: "authored";
+      readonly title: string;
+      readonly verdict: string | undefined;
+      readonly body: string;
+    }
   /** It does not read as front matter at all: `check` says why. */
   | { readonly kind: "unreadable" };
 
@@ -709,21 +714,35 @@ function existingOverview(draft: OpenedDraft): ExistingOverview {
     const entry = keys.entries.get(key);
     return entry?.value.kind === "text" ? entry.value.value : undefined;
   };
+  const title = text("title") ?? "";
   const verdict = text("verdict");
   const { text: body } = split.split;
   const untouched =
-    (text("title") ?? "") === "" &&
-    verdict === undefined &&
-    body === "" &&
-    keys.unknownKeys.length === 0;
-  return untouched ? { kind: "placeholder" } : { kind: "authored", verdict, body };
+    title === "" && verdict === undefined && body === "" && keys.unknownKeys.length === 0;
+  return untouched ? { kind: "placeholder" } : { kind: "authored", title, verdict, body };
 }
 
+/** The `--verdict` value that removes the verdict: the reader's verdict enum has no "none", so a
+ * flag value that is not a verdict is the one spelling that cannot be mistaken for one. */
+const NO_VERDICT = "none";
+
+const VERDICT_VALUES = [...ReviewVerdict.options, NO_VERDICT] as const;
+
 type OverviewFlags = JsonFlags & {
-  readonly title: string;
-  readonly verdict?: ReviewVerdict;
+  readonly title?: string;
+  readonly verdict?: (typeof VERDICT_VALUES)[number];
   readonly replace?: boolean;
 };
+
+/** `--title` as one line. The front matter would carry a line break (written `"a\nb"`), but the
+ * title is the overview's headline and the app draws it on one line, so a break in it is a slip in
+ * the shell quoting, refused (exit 2) before anything is read. */
+function overviewTitle(input: string): string {
+  if (/[\r\n]/u.test(input)) {
+    throw new Error("a title is one line — it holds a line break");
+  }
+  return input;
+}
 
 /** Where the body `add overview` wrote came from. */
 type OverviewBody = "written" | "kept" | "none";
@@ -735,28 +754,31 @@ const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
       "Writes review.md in the draft: --title and --verdict as its front matter, and stdin, when",
       "something is piped, as its body. It writes over the empty review.md rvw init leaves; an",
       "overview already written is replaced only with --replace, which keeps its body and verdict",
-      "unless new ones are given. Values are quoted where YAML needs it, so a title reads back as",
-      "typed. Read back as rvw check reads it first; the body's tags and references are rvw",
-      "check's to judge, against the rest of the draft. Exit 1 when it is refused, nothing written;",
-      "2 when there is no draft, or review.md holds an overview and --replace is not given.",
+      "unless new ones are given (--title too), and --verdict none removes the verdict. Values are",
+      "quoted where YAML needs it, so a title reads back as typed; a title is one line.",
+      "Read back as rvw check reads it first; the body's tags and references are rvw check's to",
+      "judge, against the rest of the draft. Exit 1 when it is refused, nothing written; 2 when",
+      "there is no draft, review.md holds an overview and --replace is not given, or there is no",
+      "title to write.",
     ].join("\n"),
     customUsage: [
       "--title 'Parse: headers end at a blank line' --verdict caution < overview.md",
-      "--title 'A better title' --replace",
+      "--replace --verdict none < overview.md",
     ],
   },
   parameters: {
     flags: {
       title: {
         kind: "parsed",
-        parse: String,
+        parse: overviewTitle,
         placeholder: "text",
-        brief: "The overview's headline",
+        brief: "The overview's headline, one line (with --replace, default the one written)",
+        optional: true,
       },
       verdict: {
         kind: "enum",
-        values: ReviewVerdict.options,
-        brief: "Whether it should land: ready, caution or blocked",
+        values: VERDICT_VALUES,
+        brief: "Whether it should land: ready, caution or blocked; none removes it",
         optional: true,
       },
       replace: {
@@ -787,6 +809,15 @@ const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
       });
       return;
     }
+    const kept = existing.kind === "authored" ? existing : null;
+    const title = flags.title ?? kept?.title;
+    if (title === undefined) {
+      writeCannotRun(this, layout, {
+        code: "flagConflict",
+        message: "no title to write — pass --title 'The change in one line'",
+      });
+      return;
+    }
     const read = this.readStdinUnlessIdle();
     if (!read.ok && read.reason === "failed") {
       writeCannotRun(this, layout, {
@@ -795,7 +826,6 @@ const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
       });
       return;
     }
-    const kept = existing.kind === "authored" ? existing : null;
     const piped = read.ok && read.bytes !== "" ? withoutFinalNewline(read.bytes) : null;
     const body = piped ?? kept?.body ?? "";
     let source: OverviewBody = "none";
@@ -806,8 +836,8 @@ const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
     }
     const text = markdownFile(
       yamlLines([
-        ["title", flags.title],
-        ["verdict", flags.verdict ?? kept?.verdict],
+        ["title", title],
+        ["verdict", flags.verdict === NO_VERDICT ? undefined : (flags.verdict ?? kept?.verdict)],
       ]),
       body === "" ? undefined : body,
     );
@@ -850,7 +880,7 @@ const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
 const OVERVIEW_BODY_LINE: { readonly [B in OverviewBody]: string } = {
   written: "title and body written",
   kept: "title written, body kept",
-  none: "title written; no body yet — pipe one with rvw add overview --title … --replace < overview.md",
+  none: "title written; no body yet — pipe one with rvw add overview --replace < overview.md",
 };
 
 export const addRoutes = buildRouteMap<

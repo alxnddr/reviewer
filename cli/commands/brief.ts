@@ -97,7 +97,14 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
       return;
     }
     const { review } = read;
-    const found = entryById(review.findings, (each) => each.name, id, "finding", review.path);
+    const found = entryById(
+      review.findings,
+      (each) => each.name,
+      id,
+      "finding",
+      review.path,
+      review.unreadFindings,
+    );
     if (!found.ok) {
       writeCannotRun(this, layout, found.error);
       return;
