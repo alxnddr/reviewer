@@ -261,6 +261,17 @@ export function layerOwning(
   return best?.layer ?? null;
 }
 
+/** The first layer, in the artifact's own order, whose own ranges cover an anchor — the chapter
+ * the Summary page's Open in diff opens a finding in. First rather than deepest (`layerOwning`):
+ * the door takes the reader to where the review first explains those lines, and a rollup's own
+ * range that covers them is that place. Null for an anchor no layer claims. */
+export function firstLayerCovering(
+  layers: readonly ReviewLayer[],
+  anchor: AnchorLike,
+): ReviewLayer | null {
+  return layerOutline(layers).find((entry) => layerOwnsAnchor(entry.layer, anchor))?.layer ?? null;
+}
+
 /** The layer named by `activeId`, or null when nothing is active or the id names
  * no layer (a cleared solo, or stale state after the review changed). */
 export function findLayer(

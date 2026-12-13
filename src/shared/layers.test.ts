@@ -3,6 +3,7 @@ import type { ReviewLayer } from "./review";
 import {
   capturesScroll,
   emptySoloReason,
+  firstLayerCovering,
   layerFilePaths,
   layerOutline,
   layerOwning,
@@ -241,6 +242,29 @@ describe("layerOwning", () => {
     expect(layerOwning([parent, child], anchor)?.id).toBe("child");
     expect(layerOwning([parent], anchor)?.id).toBe("parent");
     expect(layerOwning([parent, child], { ...anchor, file: "src/elsewhere.ts" })).toBeNull();
+  });
+});
+
+describe("firstLayerCovering", () => {
+  it("gives a comment to the first layer, in the artifact's order, whose own ranges cover it", () => {
+    // The opposite tie-break to `layerOwning`: the parent's own range comes first, so the door
+    // opens the rollup where the review first explains those lines.
+    const parent = layer("parent", {
+      ranges: [{ file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13 }],
+    });
+    const child = layer("child", {
+      parent: "parent",
+      ranges: [{ file: "src/foo.ts", side: "additions", startLine: 12, endLine: 12 }],
+    });
+    const later = layer("later", {
+      ranges: [{ file: "src/foo.ts", side: "additions", startLine: 12, endLine: 20 }],
+    });
+    const anchor = { file: "src/foo.ts", side: "additions" as const, startLine: 12, endLine: 12 };
+
+    expect(firstLayerCovering([parent, child, later], anchor)?.id).toBe("parent");
+    expect(firstLayerCovering([later, parent, child], anchor)?.id).toBe("later");
+    expect(firstLayerCovering([parent], { ...anchor, side: "deletions" })).toBeNull();
+    expect(firstLayerCovering([], anchor)).toBeNull();
   });
 });
 
