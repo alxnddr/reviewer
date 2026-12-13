@@ -24,6 +24,14 @@ import { reviewKindOf } from "../../shared/review-kind";
 // sees a byte; a `.reviewer.json` is read by the JSON read alone, as it always was. What is left
 // here is the mapping of its refusals onto the codes the renderer has sentences for, and the
 // stamping every kind shares (`importArtifact`).
+//
+// The read runs on main's event loop, and is kept there knowingly. The largest zip the caps admit
+// (10,000 entries, about 32 MiB inflated) held main for 1.7 to 1.9 s in the built app, measured by
+// app-drive's `review-zip-time`: a settings request sent 50 ms into the open waited as long.
+// The window stays drawn and scrollable (the renderer is its own process); menus and every other
+// IPC answer wait. A review an agent writes is a few dozen files, so a
+// worker for the cap's edge would buy little; if that edge becomes common, the read moves to a
+// `worker_threads` worker here, and nothing above this seam changes.
 
 export type ReviewImportResult =
   /** `path` is the artifact as the shell resolved it — absolute, and with symlinks followed in
