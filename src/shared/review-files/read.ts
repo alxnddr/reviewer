@@ -86,18 +86,18 @@ export type ReviewFilesRead =
 /** The keys each kind of markdown file takes in its front matter, read from strings: each value is
  * the artifact's own field schema where the field is a string, so a cap or an enum is stated once.
  * `ranges` is read apart (`rangeItems`), item by item, and is only allowed here. */
-const OverviewKeys = z.object({
+export const OverviewKeys = z.object({
   title: ReviewOverview.shape.title,
   verdict: ReviewOverview.shape.verdict,
 });
-const LayerKeys = z.object({
+export const LayerKeys = z.object({
   label: ReviewLayerInput.shape.label,
   summary: ReviewLayerInput.shape.summary,
   /** The one spelling of the literal: failsafe YAML hands over the word, never a boolean. */
   skim: z.literal("true").optional(),
   ranges: z.unknown().optional(),
 });
-const FindingKeys = z.object({
+export const FindingKeys = z.object({
   at: z.string(),
   severity: ReviewComment.shape.severity,
   tag: ReviewComment.shape.tag,
