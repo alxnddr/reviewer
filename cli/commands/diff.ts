@@ -13,7 +13,7 @@ import {
   selectFiles,
   statLines,
 } from "../diff-views";
-import { readPlace, type Place } from "../../src/shared/markdown";
+import { placeSpelling, readPlace, type Place } from "../../src/shared/markdown";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -147,8 +147,9 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
       "file keeps its hunks.",
       "",
       "Exit 0 on a captured range; 2 when the range cannot be resolved, the draft's pins moved,",
-      "git cannot produce the diff, a --file names no file in it, or two flags ask for different",
-      "outputs (--numbered with --json, --pretty, --lines or --stat; --stat with --lines).",
+      "git cannot produce the diff, a --file names no file in it, --at names a place no line of",
+      "the diff is near (past the file's end, or far from every hunk), or two flags ask for",
+      "different outputs (--numbered with --json, --pretty, --lines or --stat; --stat with --lines).",
     ].join("\n"),
     customUsage: [
       "",
@@ -255,11 +256,9 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
       this.process.stderr.write(`rvw diff: ${captured.note}\n`);
     }
 
-    if (!writeOutput(this, output, selection.patch)) {
-      writeCannotRun(this, errorLayout, {
-        code: "fileNotInDiff",
-        message: `--at ${flags.at?.file ?? ""}: not a file in ${captured.range} — \`rvw diff --stat\` lists them`,
-      });
+    const refused = writeOutput(this, output, selection.patch, captured.range);
+    if (refused !== null) {
+      writeCannotRun(this, errorLayout, refused);
       return;
     }
     this.process.exitCode = EXIT_READY;
@@ -379,25 +378,42 @@ function conflict(message: string): DiffOutputChoice {
   return { ok: false, error: { code: "flagConflict", message } };
 }
 
-function writeOutput(context: LocalContext, output: DiffOutput, patch: string): boolean {
+/** Print what `output` asks for, or answer why `--at`'s place cannot be shown: its file is not in
+ * the range, or no row of the diff is near it — a place that is not in the diff either way, so
+ * exit 2 like any other, never a file header over nothing. */
+function writeOutput(
+  context: LocalContext,
+  output: DiffOutput,
+  patch: string,
+  range: string,
+): CliError | null {
   switch (output.kind) {
     case "patch":
       // Verbatim, and nothing else on the channel — no header naming the range, because the
       // point of this verb is that its stdout *is* a patch, pipeable into anything that reads
       // one. The range it resolved is `rvw emit --json`'s to report.
       context.process.stdout.write(patch);
-      return true;
+      return null;
     case "numbered": {
       if (output.at === null) {
         writeLines(context, numberedLines(patch));
-        return true;
+        return null;
       }
-      const lines = numberedLinesAt(patch, output.at);
-      if (lines === null) {
-        return false;
+      const at = numberedLinesAt(patch, output.at);
+      switch (at.kind) {
+        case "lines":
+          writeLines(context, at.lines);
+          return null;
+        case "noFile":
+          return {
+            code: "fileNotInDiff",
+            message: `--at ${output.at.file}: not a file in ${range} — \`rvw diff --stat\` lists them`,
+          };
+        case "noRows":
+          return { code: "placeNotInDiff", message: noRowsNear(output.at, at.spans) };
+        default:
+          return assertNever(at);
       }
-      writeLines(context, lines);
-      return true;
     }
     case "stat":
       if (output.layout === null) {
@@ -405,17 +421,28 @@ function writeOutput(context: LocalContext, output: DiffOutput, patch: string): 
       } else {
         writeJson(context, fileStats(patch), output.layout);
       }
-      return true;
+      return null;
     case "universe":
       writeJson(
         context,
         output.lines ? changedLineUniverseWithLines(patch) : changedLineUniverse(patch),
         output.layout,
       );
-      return true;
+      return null;
     default:
       assertNever(output);
   }
+}
+
+/** Why `--at` showed nothing: no row of the diff within reach of the place, and where the file's
+ * hunks are on that side, so the next place asked for is one the diff holds. */
+function noRowsNear(place: Place, spans: readonly string[]): string {
+  const side = place.span.side === "additions" ? "new" : "old";
+  const where =
+    spans.length === 0
+      ? `the diff holds no ${side} lines of ${place.file}`
+      : `its hunks hold ${side} lines ${spans.join(", ")}`;
+  return `--at ${placeSpelling({ file: place.file, ...place.span })}: no line of the diff is within ${AT_CONTEXT_LINES} lines of it — ${where}`;
 }
 
 /** Display lines in one write: a large diff's numbered form is tens of thousands of lines. */

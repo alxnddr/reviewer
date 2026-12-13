@@ -25,6 +25,8 @@ import { writeDeprecations, type Deprecation } from "./warnings";
  * - `gitFailed` — git ran and refused (absent repo, oversized diff): fix the range or the cwd.
  * - `flagConflict` — two flags that ask for different outputs (`rvw diff --numbered --json`): drop one.
  * - `fileNotInDiff` — a `rvw diff --file` that names no file in the range: fix the path.
+ * - `placeNotInDiff` — a `rvw diff --numbered --at` place no line of the diff is near (past the
+ *   file's end, or far from every hunk): the sentence says which lines the hunks hold.
  * - `draftUnreadable` — the draft could not be read or is not a JSON object: fix the input.
  * - `draftEmpty` — the draft is well-formed and presents nothing: there is no review to show.
  * - `bodyUnreadable` — the `--body` file could not be read: fix the path.
@@ -65,6 +67,7 @@ export type CliErrorCode =
   | "gitFailed"
   | "flagConflict"
   | "fileNotInDiff"
+  | "placeNotInDiff"
   | "draftUnreadable"
   | "draftEmpty"
   | "bodyUnreadable"

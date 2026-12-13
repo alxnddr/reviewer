@@ -103,25 +103,28 @@ describe("numberedLinesAt", () => {
         file,
         span: { side: "additions", startLine: 2, endLine: 3 },
       }),
-    ).toEqual([
-      `file ${file} (modified)`,
-      "@@ old 1-6 new 1-6 @@",
-      " 1  1  line1",
-      " 2  2  line2",
-      " 3    -line3",
-      "    3 +line3 changed",
-      " 4  4  line4",
-      " 5  5  line5",
-      " 6  6  line6",
-    ]);
+    ).toEqual({
+      kind: "lines",
+      lines: [
+        `file ${file} (modified)`,
+        "@@ old 1-6 new 1-6 @@",
+        " 1  1  line1",
+        " 2  2  line2",
+        " 3    -line3",
+        "    3 +line3 changed",
+        " 4  4  line4",
+        " 5  5  line5",
+        " 6  6  line6",
+      ],
+    });
   });
 
-  it("reads an old-side place by the old numbers, and answers null for a file not in the diff", () => {
-    const lines = numberedLinesAt(TWO_HUNKS_PATCH, {
+  it("reads an old-side place by the old numbers, and answers noFile for a file not in the diff", () => {
+    const at = numberedLinesAt(TWO_HUNKS_PATCH, {
       file,
       span: { side: "deletions", startLine: 30, endLine: 30 },
     });
-    expect(lines?.slice(0, 2)).toEqual([
+    expect(at.kind === "lines" ? at.lines.slice(0, 2) : at).toEqual([
       `file ${file} (modified)`,
       "@@ old 27-33 new 27-33 @@ line26",
     ]);
@@ -130,7 +133,18 @@ describe("numberedLinesAt", () => {
         file: "nowhere.ts",
         span: { side: "additions", startLine: 1, endLine: 1 },
       }),
-    ).toBe(null);
+    ).toEqual({ kind: "noFile" });
+  });
+
+  it("answers noRows, with the hunks' spans on that side, for lines past the file's end or far from every hunk", () => {
+    for (const startLine of [200, 17]) {
+      expect(
+        numberedLinesAt(TWO_HUNKS_PATCH, {
+          file,
+          span: { side: "additions", startLine, endLine: startLine },
+        }),
+      ).toEqual({ kind: "noRows", spans: ["1-6", "27-33"] });
+    }
   });
 });
 

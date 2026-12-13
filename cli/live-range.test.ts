@@ -286,6 +286,18 @@ describe("rvw diff", () => {
     });
   });
 
+  it("refuses an --at place no line of the diff is near, saying where the hunks are, exit 2", async () => {
+    const past = await runCli(["diff", ...range(), "--numbered", "--at", "alpha.ts:200"]);
+    expect(past.code).toBe(2);
+    expect(past.stdout).toBe("");
+    expect(past.stderr).toBe(
+      "--at alpha.ts:200: no line of the diff is within 8 lines of it — its hunks hold new lines 1-4\n",
+    );
+    const near = await runCli(["diff", ...range(), "--numbered", "--at", "alpha.ts:12"]);
+    expect(near.code).toBe(0);
+    expect(near.stdout).toContain("@@ old 1-3 new 1-4 @@");
+  });
+
   it("refuses two flags that ask for different outputs, before capturing anything", async () => {
     const numbered = await runCli(["diff", ...range(), "--numbered", "--lines"]);
     expect(numbered.code).toBe(2);

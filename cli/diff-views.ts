@@ -213,12 +213,14 @@ export const AT_CONTEXT_LINES = 8;
 
 /** `numberedLines` cut to one place: the file's header, and from each hunk the rows within
  * `AT_CONTEXT_LINES` of the place's lines on its side, under the hunk's header. A row with no
- * number on that side (a deletion, read on the new side) sits where the row before it does. Null
- * when the diff has no file at `place.file`. */
-export function numberedLinesAt(patch: string, place: Place): string[] | null {
+ * number on that side (a deletion, read on the new side) sits where the row before it does.
+ * `noFile` when the diff has no file at `place.file`; `noRows` when no row of it is that near —
+ * lines past the file's end, or far from every hunk — with the spans the file's hunks hold on that
+ * side, so the refusal can say where the diff is instead of printing a header over nothing. */
+export function numberedLinesAt(patch: string, place: Place): NumberedAt {
   const file = filesByAnchorPath(parsePatch(patch, ANALYSIS_CACHE_KEY)).get(place.file);
   if (file === undefined) {
-    return null;
+    return { kind: "noFile" };
   }
   const side = place.span.side === "additions" ? "new" : "old";
   const from = place.span.startLine - AT_CONTEXT_LINES;
@@ -226,8 +228,13 @@ export function numberedLinesAt(patch: string, place: Place): string[] | null {
   const width = String(largestLineNumber(file)).length;
   const lines = [fileHeader(file)];
   const hunks = file.fileDiff.hunks;
+  const spans: string[] = [];
   hunkLines(file).forEach((hunk, at) => {
-    let position = (side === "new" ? hunk.additions : hunk.deletions)?.startLine ?? 0;
+    const span = side === "new" ? hunk.additions : hunk.deletions;
+    if (span !== null) {
+      spans.push(spanText(span));
+    }
+    let position = span?.startLine ?? 0;
     const kept = hunk.lines.filter((line) => {
       position = line[side] ?? position;
       return position >= from && position <= to;
@@ -239,8 +246,15 @@ export function numberedLinesAt(patch: string, place: Place): string[] | null {
       );
     }
   });
-  return lines;
+  return lines.length > 1 ? { kind: "lines", lines } : { kind: "noRows", spans };
 }
+
+/** What `numberedLinesAt` found at a place. */
+export type NumberedAt =
+  | { readonly kind: "lines"; readonly lines: string[] }
+  | { readonly kind: "noFile" }
+  /** No row within reach; `spans` are the file's hunks on the place's side, as `12-30`. */
+  | { readonly kind: "noRows"; readonly spans: string[] };
 
 /** `file src/a.ts (modified)`, with where a rename came from, and for a file with no lines to
  * number, why — the same words `rvw check --coverage` uses. */
