@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { sourceError } from "./review-source";
+import type { ReviewFiles } from "../src/shared/review-files/names";
+import { existingOverview, sourceError } from "./review-source";
 
 // The sentences a refused read is said in. Only the ones that depend on which form was read are
 // here; the rest are one fixed sentence each.
@@ -15,5 +16,37 @@ describe("sourceError", () => {
         `cannot read ${folder}: the entry findings is in the folder twice, under two spellings that differ only in case or Unicode form`,
       );
     }
+  });
+});
+
+describe("existingOverview", () => {
+  const files = (text: string): ReviewFiles =>
+    new Map([["review.md", new TextEncoder().encode(text)]]);
+
+  it("reads because and about, so add overview --replace keeps them", () => {
+    expect(
+      existingOverview(
+        files("---\ntitle: T\nverdict: ready\nbecause: B.\nabout: A.\n---\nBody.\n"),
+      ),
+    ).toEqual({
+      kind: "authored",
+      title: "T",
+      verdict: "ready",
+      because: "B.",
+      about: "A.",
+      body: "Body.",
+    });
+  });
+
+  it("takes only init's empty title as the placeholder, not one beside an about", () => {
+    expect(existingOverview(files("---\ntitle:\n---\n"))).toEqual({ kind: "placeholder" });
+    expect(existingOverview(files("---\ntitle:\nabout: A.\n---\n"))).toEqual({
+      kind: "authored",
+      title: "",
+      verdict: undefined,
+      because: undefined,
+      about: "A.",
+      body: "",
+    });
   });
 });

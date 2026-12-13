@@ -41,7 +41,7 @@ import {
 } from "../../src/shared/review-files/text";
 import { coverageOfPatch, hunkLines, layerExtentsOf } from "../../src/tools/review-coverage";
 import { emitReviewArtifact } from "../../src/tools/review-emit";
-import type { ValidationProblem } from "../../src/tools/review-validator";
+import { validateOverview, type ValidationProblem } from "../../src/tools/review-validator";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext, type StdinText } from "../context";
 import {
   openDraft,
@@ -89,7 +89,7 @@ import { defaultReviewPath, existingOverview } from "../review-source";
 // body are not gated here either: their `<Chapter>` and `<Finding>` tags name other layers and
 // findings, which this check does not read; `check` does. `add overview` writes over `rvw init`'s
 // placeholder freely and over an overview someone wrote only with `--replace`, keeping what the
-// call does not give (the body when nothing is piped, the verdict when `--verdict` is left out),
+// call does not give (the body when nothing is piped, each front-matter key whose flag is left out),
 // so the title can be written first and the body once the findings are in.
 //
 // A refusal is exit 1 and writes nothing, each problem printed where it would sit, as `check`
@@ -1082,17 +1082,28 @@ function layerPath(
   return { path: `${LAYERS_DIR}/${stem}.md`, existing: null };
 }
 
-/** The `--verdict` value that removes the verdict: the reader's verdict enum has no "none", so a
- * flag value that is not a verdict is the one spelling that cannot be mistaken for one. */
-const NO_VERDICT = "none";
+/** The flag value that removes a key under `--replace`. For `--verdict` the reader's enum has no
+ * "none", so a value that is not a verdict is the one spelling that cannot be mistaken for one.
+ * `--because` and `--about` are free text, which has no such spelling, so they take the verdict's
+ * own word: "none" is never the sentence either asks for. An empty value was the other candidate,
+ * and it is what an unset shell variable expands to, so `--about "$ABOUT"` would remove the key
+ * without a word; an empty value is written and refused, like any value the reader refuses. */
+const NONE = "none";
 
-const VERDICT_VALUES = [...ReviewVerdict.options, NO_VERDICT] as const;
+const VERDICT_VALUES = [...ReviewVerdict.options, NONE] as const;
 
 type OverviewFlags = JsonFlags & {
   readonly title?: string;
   readonly verdict?: (typeof VERDICT_VALUES)[number];
+  readonly because?: string;
+  readonly about?: string;
   readonly replace?: boolean;
 };
+
+/** A key as the call leaves it: removed by `none`, else the value given, else the one written. */
+function keptKey(given: string | undefined, kept: string | undefined): string | undefined {
+  return given === NONE ? undefined : (given ?? kept);
+}
 
 /** `--title` as one line. The front matter would carry a line break (written `"a\nb"`), but the
  * title is the overview's headline and the app draws it on one line, so a break in it is a slip in
@@ -1109,21 +1120,22 @@ type OverviewBody = "written" | "kept" | "none";
 
 const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
   docs: {
-    brief: "Write review.md: the overview's title and verdict; its body on stdin",
+    brief: "Write review.md: the overview's title, verdict, because and about; its body on stdin",
     fullDescription: [
-      "Writes review.md in the draft: --title and --verdict as its front matter, and stdin, when",
-      "something is piped, as its body. It writes over the empty review.md rvw init leaves; an",
-      "overview already written is replaced only with --replace, which keeps its body and verdict",
-      "unless new ones are given (--title too), and --verdict none removes the verdict. Values are",
-      "quoted where YAML needs it, so a title reads back as typed; a title is one line.",
-      "Read back as rvw check reads it first; the body's tags and references are rvw check's to",
-      "judge, against the rest of the draft. Exit 1 when it is refused, nothing written; 2 when",
-      "there is no draft, review.md holds an overview and --replace is not given, or there is no",
-      "title to write.",
+      "Writes review.md in the draft: --title, --verdict, --because and --about as its front",
+      "matter, and stdin, when something is piped, as its body. It writes over the empty review.md",
+      "rvw init leaves; an overview already written is replaced only with --replace, which keeps",
+      "its body and every key unless new ones are given, and none removes a verdict, a because or",
+      "an about. Values are quoted where YAML needs it, so each reads back as typed. A title, a",
+      "because and an about are one line, the last two at most 220 characters, and a because",
+      "needs a verdict. Read back as rvw check reads it first; the body's tags and references are",
+      "rvw check's to judge, against the rest of the draft. Exit 1 when it is refused, nothing",
+      "written; 2 when there is no draft, review.md holds an overview and --replace is not given,",
+      "or there is no title to write.",
     ].join("\n"),
     customUsage: [
-      "--title 'Parse: headers end at a blank line' --verdict caution < overview.md",
-      "--replace --verdict none < overview.md",
+      "--title 'Parse: headers end at a blank line' --verdict caution --because 'An empty value still ends the header.' --about 'Headers now end at a blank line, so a value may be empty.' < overview.md",
+      "--replace --verdict none --because none < overview.md",
     ],
   },
   parameters: {
@@ -1139,6 +1151,21 @@ const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
         kind: "enum",
         values: VERDICT_VALUES,
         brief: "Whether it should land: ready, caution or blocked; none removes it",
+        optional: true,
+      },
+      because: {
+        kind: "parsed",
+        parse: String,
+        placeholder: "text",
+        brief:
+          "Why the verdict is what it is, one sentence on one line; needs --verdict; none removes it",
+        optional: true,
+      },
+      about: {
+        kind: "parsed",
+        parse: String,
+        placeholder: "text",
+        brief: "What the change does and why, one or two sentences on one line; none removes it",
         optional: true,
       },
       replace: {
@@ -1164,7 +1191,7 @@ const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
         code: "outExists",
         message:
           existing.kind === "authored"
-            ? `${REVIEW_MD} already holds an overview — pass --replace to write over it (its body and verdict are kept unless new ones are given)`
+            ? `${REVIEW_MD} already holds an overview — pass --replace to write over it (its body and keys are kept unless new ones are given)`
             : `${REVIEW_MD} is in the draft and does not read — rvw check says why; pass --replace to write over it`,
       });
       return;
@@ -1197,24 +1224,27 @@ const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
     const text = markdownFile(
       yamlLines([
         ["title", title],
-        ["verdict", flags.verdict === NO_VERDICT ? undefined : (flags.verdict ?? kept?.verdict)],
+        ["verdict", keptKey(flags.verdict, kept?.verdict)],
+        ["because", keptKey(flags.because, kept?.because)],
+        ["about", keptKey(flags.about, kept?.about)],
       ]),
       body === "" ? undefined : body,
     );
     const back = readBack(draft, new Map([[REVIEW_MD, text]]));
     // An overview with no body yet is `check`'s to refuse, as `rvw init`'s placeholder is: the title
-    // is often written first, and the body once the findings are in.
+    // is often written first, and the body once the findings are in. Such an overview does not read
+    // back, so the gate's rule on it (`validateOverview`: a because needs a verdict) waits for
+    // `check` with the body.
     const problems = back.ok
-      ? []
-      : back.problems.filter(
-          (problem) => !(problem.kind === "emptyText" && problem.field === "overview body"),
-        );
+      ? locatedProblems(
+          back.overview === null ? [] : validateOverview(back.overview),
+          folderMap(back),
+        )
+      : back.problems
+          .filter((problem) => !(problem.kind === "emptyText" && problem.field === "overview body"))
+          .map((problem) => locatedFileProblem(problem));
     if (problems.length > 0) {
-      writeRefusal(
-        this,
-        layout,
-        problems.map((problem) => locatedFileProblem(problem)),
-      );
+      writeRefusal(this, layout, problems);
       return;
     }
     const written = writeDraftFile(

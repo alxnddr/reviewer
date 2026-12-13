@@ -42,6 +42,8 @@ const KeysJsonSchema = z.object({
 /** What a key takes, in the card's words, where the schema says no more than "a string". */
 const KEY_NOTES: Readonly<Record<string, string>> = {
   title: "the overview's headline",
+  because: "why the verdict is what it is, one line; needs verdict",
+  about: "what the change does and why, one line",
   label: "the layer's name in the outline",
   summary: "one line under the label",
   ranges:
@@ -199,7 +201,7 @@ export function grammarCard(): string[] {
     "  rvw add finding src/parse.ts:40-44 -s important -t bug --evidence out.txt --postable author.md < body.md",
     "  rvw add layer 'The parser' --after 010 src/parse.ts:12-60 docs/format.md [--describe < text.md]",
     "  rvw add layer 'Everything else' --rest --skim",
-    "  rvw add overview --title 'Parse: headers end early' --verdict caution < overview.md",
+    "  rvw add overview --title 'Parse: headers end early' --verdict caution --because '…' --about '…' < overview.md",
     "Edit by id: rvw add finding <new place> --replace 030 (body, -s, -t kept unless given; its",
     "<Finding> cards follow), rvw add layer 'Label' --replace 010, rvw add evidence 030 --replace.",
     "Then rvw check (it prints coverage until the overview is written; after, --coverage), rvw emit.",

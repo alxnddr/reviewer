@@ -418,6 +418,34 @@ describe("rvw emit's deprecated JSON forms", () => {
     expect(onlyEntry(b.reviews).endsWith(".reviewer")).toBe(true);
   });
 
+  it("a JSON draft carries because and about into the review, and refuses a misspelt one", async () => {
+    const b = bench();
+    const overview = {
+      title: "Capitalise two",
+      body: "The body.",
+      verdict: "ready",
+      because: "Nothing here stops it.",
+      about: "Two is shouted now.",
+    };
+    const keyed = JSON.stringify({ ...JSON.parse(draft), overview });
+    const run = await b.run(
+      ["emit", "--no-open", "--base", b.repo.base, "--format", "json"],
+      keyed,
+    );
+    expect(run.code).toBe(0);
+    const out = onlyEntry(b.reviews);
+    expect(JSON.parse(readFileSync(out, "utf8")).overview).toEqual(overview);
+    const misspelt = JSON.stringify({
+      ...JSON.parse(draft),
+      overview: { title: "T", body: "B.", becuase: "typo" },
+    });
+    const refused = await b.run(["emit", "--no-open", "--base", b.repo.base, "--json"], misspelt);
+    expect(refused.code).toBe(1);
+    expect(JSON.parse(refused.stdout).problems).toEqual([
+      expect.objectContaining({ kind: "schema", path: "overview.becuase" }),
+    ]);
+  });
+
   it("says the deprecation on a refused run too, above the problems", async () => {
     const b = bench();
     const bad = JSON.stringify({
@@ -463,6 +491,56 @@ describe("rvw check on each written form", () => {
     put(b.repo.path, "a.txt", "one\ntwo\nthree\n");
     fixtureGit(b.repo.path, "commit", "-qam", "undo");
     expect((await b.run(["check", out])).code).toBe(0);
+  });
+});
+
+describe("the overview's because and about", () => {
+  const BECAUSE = "Four has no trailing context, which is fine here.";
+  const ABOUT = "Two is shouted now, and four is new.";
+  const KEYED = `---\ntitle: Capitalise two\nverdict: ready\nbecause: ${BECAUSE}\nabout: ${ABOUT}\n---\nThe argument.\n`;
+  const BECAUSE_LINE =
+    "review.md:3:1 becauseWithoutVerdict the overview's because is the reason for a verdict, and it has none — set verdict, or remove because";
+
+  it.each(["folder", "zip", "json"] as const)(
+    "ride from the draft into the %s emit writes, which check passes",
+    async (kind) => {
+      const b = await writtenDraft();
+      put(b.draft, "review.md", KEYED);
+      const out = await emitted(b, kind);
+      const shown = await b.run(["check", out, "--json"]);
+      expect(shown.code).toBe(0);
+      const loaded = await loadReview(out, "strict");
+      expect(loaded.ok && loaded.artifact.overview).toEqual({
+        title: "Capitalise two",
+        verdict: "ready",
+        because: BECAUSE,
+        about: ABOUT,
+        body: "The argument.",
+      });
+    },
+  );
+
+  it("check and emit refuse a because with no verdict, at the because line", async () => {
+    const b = await writtenDraft();
+    put(b.draft, "review.md", `---\ntitle: Capitalise two\nbecause: ${BECAUSE}\n---\nBody.\n`);
+    const check = await b.run(["check"]);
+    expect(check.code).toBe(1);
+    expect(check.stderr).toContain(`${BECAUSE_LINE}\n`);
+    const emit = await b.run(["emit", "--dry-run"]);
+    expect(emit.code).toBe(1);
+    expect(emit.stderr).toContain(`${BECAUSE_LINE}\n`);
+  });
+
+  it("check refuses a because with no verdict in a .reviewer.json, by its path", async () => {
+    const b = await writtenDraft();
+    put(b.draft, "review.md", KEYED);
+    const out = await emitted(b, "json");
+    const artifact = JSON.parse(readFileSync(out, "utf8"));
+    delete artifact.overview.verdict;
+    writeFileSync(out, JSON.stringify(artifact));
+    const run = await b.run(["check", out, "--json"]);
+    expect(run.code).toBe(1);
+    expect(JSON.parse(run.stdout).problems).toEqual([{ kind: "becauseWithoutVerdict" }]);
   });
 });
 

@@ -370,6 +370,8 @@ export type ExistingOverview =
       readonly kind: "authored";
       readonly title: string;
       readonly verdict: string | undefined;
+      readonly because: string | undefined;
+      readonly about: string | undefined;
       readonly body: string;
     }
   /** It does not read as front matter at all: `check` says why. */
@@ -402,10 +404,19 @@ export function existingOverview(files: ReviewFiles): ExistingOverview {
   };
   const title = text("title") ?? "";
   const verdict = text("verdict");
+  const because = text("because");
+  const about = text("about");
   const { text: body } = split.split;
   const untouched =
-    title === "" && verdict === undefined && body === "" && keys.unknownKeys.length === 0;
-  return untouched ? { kind: "placeholder" } : { kind: "authored", title, verdict, body };
+    title === "" &&
+    verdict === undefined &&
+    because === undefined &&
+    about === undefined &&
+    body === "" &&
+    keys.unknownKeys.length === 0;
+  return untouched
+    ? { kind: "placeholder" }
+    : { kind: "authored", title, verdict, because, about, body };
 }
 
 /** The one problem a draft whose review.md is still `rvw init`'s placeholder has about its overview:

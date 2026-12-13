@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { MAX_ABOUT_LENGTH } from "../src/shared/review";
 import { readReviewFiles } from "../src/shared/review-files/read";
 import {
   FIXTURE_ENV,
@@ -495,6 +496,82 @@ describe("rvw add overview", () => {
     const body = await b.run(["add", "overview", "--replace"], "Body two.\n");
     expect(body.code).toBe(0);
     expect(read(b.draft, "review.md")).toBe("---\ntitle: First\n---\nBody two.\n");
+  });
+
+  it("writes --because and --about after the verdict, and --replace keeps each unless given or none", async () => {
+    const b = await draft();
+    const because = "One header is lost: an empty value ends them.";
+    const about = "Headers end at a blank line, so a value may be empty.";
+    const first = await b.run(
+      [
+        "add",
+        "overview",
+        "--title",
+        "First",
+        "--verdict",
+        "caution",
+        "--because",
+        because,
+        "--about",
+        about,
+      ],
+      "Body one.",
+    );
+    expect(first.stderr).toBe("");
+    expect(first.code).toBe(0);
+    const written = `---\ntitle: First\nverdict: caution\nbecause: "${because}"\nabout: ${about}\n---\nBody one.\n`;
+    expect(read(b.draft, "review.md")).toBe(written);
+    const kept = await b.run(["add", "overview", "--replace", "--title", "Second"]);
+    expect(kept.code).toBe(0);
+    expect(read(b.draft, "review.md")).toBe(written.replace("First", "Second"));
+    const removed = await b.run([
+      "add",
+      "overview",
+      "--replace",
+      "--verdict",
+      "none",
+      "--because",
+      "none",
+      "--about",
+      "none",
+    ]);
+    expect(removed.stderr).toBe("");
+    expect(removed.code).toBe(0);
+    expect(read(b.draft, "review.md")).toBe("---\ntitle: Second\n---\nBody one.\n");
+  });
+
+  it("refuses, located and with nothing written, what rvw check would refuse in them", async () => {
+    const b = await draft();
+    const start = ["add", "overview", "--title", "T", "--verdict", "ready"];
+    expect((await b.run(start, "Body.")).code).toBe(0);
+    const before = read(b.draft, "review.md");
+    const cases: readonly (readonly [readonly string[], string])[] = [
+      [
+        ["--about", "a".repeat(MAX_ABOUT_LENGTH + 1)],
+        `review.md:4:1 fieldInvalid "about": Too big: expected string to have <=${MAX_ABOUT_LENGTH} characters`,
+      ],
+      [
+        ["--because", "two\nlines"],
+        'review.md:4:1 fieldInvalid "because": one line: it holds a line break',
+      ],
+      [
+        ["--about", ""],
+        'review.md:4:1 fieldInvalid "about": Too small: expected string to have >=1 characters',
+      ],
+      [
+        ["--verdict", "none", "--because", "A reason."],
+        "review.md:3:1 becauseWithoutVerdict the overview's because is the reason for a verdict, and it has none — set verdict, or remove because",
+      ],
+    ];
+    for (const [flags, line] of cases) {
+      const run = await b.run(["add", "overview", "--replace", ...flags]);
+      expect({ flags, code: run.code, stderr: run.stderr }).toEqual({
+        flags,
+        code: 1,
+        stderr: `1 problem(s) — nothing written\n${line}\n`,
+      });
+      expect(read(b.draft, "review.md")).toBe(before);
+    }
   });
 
   it("asks for --title when there is no overview to keep one from", async () => {

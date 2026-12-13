@@ -34,7 +34,9 @@ A review is a folder of small files: `review.md` (the overview), `findings/NNN-s
    …
    MD
    rvw add layer 'Everything else' --rest --skim
-   rvw add overview --title 'Replace the polling loop with a socket subscription' --verdict caution <<'MD'
+   rvw add overview --title 'Replace the polling loop with a socket subscription' --verdict caution \
+     --because 'A reconnect replays every event the client already acked.' \
+     --about 'Clients hold one socket instead of polling every 2 s, so no event falls between polls.' <<'MD'
    …
    MD
    ```
@@ -45,7 +47,7 @@ A review is a folder of small files: `review.md` (the overview), `findings/NNN-s
 To change what you wrote, edit by id. `rvw add finding src/queue.ts:90-94 --replace 010` moves finding 010 and keeps its id, body, severity, tag, evidence and postable unless the call gives new ones; every `<Finding>` card that named the old place is rewritten to the new one. `rvw add layer 'A better label' --replace 020` relabels layer 020 and keeps its ranges, summary and description unless given. `rvw add evidence 010 --replace`, `rvw add postable 010 --replace` and `rvw add overview --replace` write over that one file. You can also edit the files by hand.
 5. Publish with `rvw emit`. It runs the same gate, seals the review into `~/.rvw/reviews/`, where the app's Recent Reviews (⇧⌘R) finds it, and opens it in the app.
 
-A place is `path:12-30` (lines of the new side) or `path:12-30@deletions` (lines of the old side). It sits inside one hunk of the diff, and context lines count. A layer range may also be a path alone: every changed line of that file, both sides. A tag is at most 24 characters, a range note at most 120, and layers nest at most 5 deep. If a refusal surprises you, `rvw schema` has every key's rule.
+A place is `path:12-30` (lines of the new side) or `path:12-30@deletions` (lines of the old side). It sits inside one hunk of the diff, and context lines count. A layer range may also be a path alone: every changed line of that file, both sides. A tag is at most 24 characters, a range note at most 120, a because and an about at most 220 on one line, and layers nest at most 5 deep. If a refusal surprises you, `rvw schema` has every key's rule.
 
 **Name the range you reviewed.** The diff is `base...head`, what `head` adds since it forked from `base`, and holds committed history only: uncommitted edits are never in it. `--head` defaults to the current branch. Without `--base`, `rvw` guesses a fork point and prints the ref it used; check it. If the branch moves after `rvw init`, `rvw diff`, `rvw add`, `rvw check` and `rvw emit` refuse (exit 2) until `rvw init --repin`. If the head branch was deleted (merged), `rvw init --repin --head <the pinned commit>` keeps the draft; the refusal prints that commit.
 
@@ -57,7 +59,9 @@ Each part has one job and a length. A part that runs past its length is usually 
 
 | Part | Where it goes | Its job | Length |
 |---|---|---|---|
-| Overview body | `review.md`'s text | Why the change exists and whether it should land | 100–250 words of prose, plus any figures; `rvw` warns past 400 |
+| About | `--about` | What the change does and why it exists | one or two sentences, one line |
+| Verdict and because | `--verdict`, `--because` | Whether it lands, and the one reason | a word, and one sentence on one line |
+| Overview body | `review.md`'s text | The argument of the change: how it works and what it rests on | 100–250 words of prose, plus any figures; `rvw` warns past 400 |
 | Layer summary | `--summary` | The point of one chapter | one line, about 12 words |
 | Layer description | `--describe` | What to know before reading the chapter's code | up to 60 words, plus any figure, or none |
 | Range note | ` \| note` after a range | What one file contributes to its chapter | one line |
@@ -65,7 +69,7 @@ Each part has one job and a length. A part that runs past its length is usually 
 | Evidence | `rvw add evidence` | Proof the card cannot show | the command and the few output lines that show it, or none |
 | Postable | `rvw add postable` | One finding, for the change's author | 20–100 words; a fenced fix snippet is allowed |
 
-Say each thing once, in the part that owns it. The overview does not restate findings, a description does not restate its summary, and a finding does not re-explain the change.
+Say each thing once, in the part that owns it. The body does not restate the about or the because, the overview does not restate findings, a description does not restate its summary, and a finding does not re-explain the change.
 
 ## The prose
 
@@ -83,14 +87,15 @@ Keep full sentences with their articles and verbs (no arrows standing in for ver
 
 ## The overview
 
-The overview is the page the reader reads before the diff. Whatever its shape:
+The overview is what the reader reads before the diff. Write `--about`, `--verdict` and `--because` on every review, and a severity on every finding: the app's first page is built from them, leading with the about, then the verdict with its reason, then the findings grouped by severity.
 
 - Title the review with the change, not a category ("Networking changes").
-- Open with what the change does and why it exists: the bug, limit or pressure that forced the work. If you cannot write that sentence, you do not yet know what the change is.
-- End with the verdict in one sentence: whether this lands as is, and if not, the one thing that stops it. Set `--verdict` as its shorthand: no findings, or only follow-ups that can wait → `ready`; a finding the reader should act on or decide before merging → `caution`; something must change first → `blocked`. Nothing computes it from severities.
+- `--about` says what the change does and why it exists: the bug, limit or pressure that forced the work, in one or two sentences on one line. If you cannot write it, you do not yet know what the change is.
+- `--verdict` says whether it lands: no findings, or only follow-ups that can wait → `ready`; a finding the reader should act on or decide before merging → `caution`; something must change first → `blocked`. Nothing computes it from severities. `--because` gives the reason in one sentence: why it lands as is, or the one thing that stops it. `rvw` refuses a because with no verdict.
+- The body starts with the argument of the change, since the about has already said what it is, and does not close on a verdict sentence, since the because says it.
 - Do not list the layers, count files, lines, findings or commits, or narrate paths; the app shows those.
 
-Between the first sentence and the verdict, pick one of these shapes. **If the user's prompt asks for a shape, a length or an order, follow the prompt instead**: these are defaults, not rules.
+Pick one of these shapes for the body. **If the user's prompt asks for a shape, a length or an order, follow the prompt instead**: these are defaults, not rules.
 
 - **Walkthrough** (the default). Two to four supporting points at one level of abstraction, cause before effect or largest first: the approach, the decision that mattered and what it displaced, the invariant now enforced, the consequence for callers, the tradeoff accepted. Then what you checked and found sound, under a lead-in such as "Checked:": up to six items, each one thing you did, including which tests you ran and which you did not; link a test as a reference, changed or not. A short true list is how the reader tells clean from unread.
 - **Findings first**, when the verdict is `caution` or `blocked`, or the user wants the problems up front. For each finding that must change, a sentence on what it costs if it lands and its `<Finding>`; then one short paragraph on the approach, then "Checked:".
@@ -123,10 +128,10 @@ Anchor to the smallest span that carries the point. The app shows findings in di
 - One finding per issue. Anchor the clearest instance and name the other sites in backticks (`src/worker.ts:88-91`) instead of repeating the paragraph. A finding with two ends, such as where a value is produced and where it is misused, is one finding anchored at one end.
 - A defect the change did not introduce is `pre-existing`, even on a line the change rewrote; tag it so the reader does not blame the change. Anchor it on the nearest changed or context line in the same file. If the file is not in the diff at all, a place there is refused: anchor on the changed line that reaches it (the call, the import) and link the unchanged code from the postable, or from the overview, with a reference such as `[the parser](src/parse.ts:40-52)`, or put the finding in the overview.
 
-Four optional parts sharpen a finding. Absent is a real answer for each.
+Set a severity on every finding; three more parts are optional, and absent is a real answer for each.
 
 - **The tag** (`-t`, `--tag`) is a free-form label shown as a pill. Use one only when it changes how the finding is read; a category ("performance", "naming") rarely does. The app knows three: `pre-existing`, `decision` (a call the reader has to make, such as a threshold or a dropped case; nothing is broken yet) and `question` (the answer decides whether this is a finding).
-- **The severity** (`-s`, `--severity`) is `blocking`, `important` or `minor`, and only if your review already ranks findings: P0, critical, must-fix → `blocking`; P1, major, high → `important`; P2 and below, nit, info → `minor`. Leave it unset rather than guess. Giving every finding the same severity tells the reader nothing.
+- **The severity** (`-s`, `--severity`) is `blocking` (must change before merge), `important` (should be addressed) or `minor` (worth knowing). The app's first page groups findings by it, so the reader sees how bad it is before reading any one. A ranking you already have maps: P0, critical, must-fix → `blocking`; P1, major, high → `important`; P2 and below, nit, info → `minor`. Leave it unset only when you cannot tell; an unranked finding is listed apart. Giving every finding the same severity tells the reader nothing.
 - **The evidence** (`rvw add evidence`) is proof the reader cannot get from the card: the output of something that ran or searched the code exhaustively (a failing test, a repro script, a build, a search that lists every caller or shows there are none), or lines from outside the diff that the finding depends on: their `path:line` in backticks on a line of its own, then the lines in a fence under it, never the header inside the fence. Read those lines at the reviewed commit with `git show "${sha}:path"`, braces kept: zsh reads `$sha:src/…` as a modifier and mangles the path. Paste it verbatim, cut to the lines that show the claim. If it ran a script you wrote, include the script, short, in the evidence; never name a file the reader cannot see. Leave it out when everything the finding rests on is in the diff: the diff's own lines, your reasoning in a code block, or a `cat` of changed code only restate the body, and absent evidence honestly says the finding is reasoned. It renders folded under the body.
 - **The postable** (`rvw add postable`) is the finding as it would be posted to the change's author. Write it on every finding the reader might post when the review is of someone else's change (a pull request, started with `--pr`) or the user asked for it; leave it out on the user's own branch. The app copies or posts exactly it, never the body, and the reader can edit or remove it but cannot add one.
   - Write to the author as a careful human reviewer would: the problem, why it matters, what to do, courteous and specific; on a `question`, ask the question. Never say how the finding was reached: no agent, review, tour, evidence or "I ran". Tone rules the user gave for author comments come first.

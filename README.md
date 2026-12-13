@@ -37,7 +37,7 @@ To read a diff that has no review, choose **File ▸ Open Repository…** (⌘O)
 
 ## What a review is on disk
 
-The agent writes the review as small files in `.rvw/review/` inside your checkout, which `rvw init` keeps out of git: `review.md` holds the summary, `findings/` one file per finding, and `layers/` one file per chapter. `rvw emit` checks the whole review against the diff, then seals it as a `.reviewer` folder in `~/.rvw/reviews/`. Finder shows a `.reviewer` folder as one file.
+The agent writes the review as small files in `.rvw/review/` inside your checkout, which `rvw init` keeps out of git: `review.md` holds the overview (a title, a verdict and the one reason for it, a line on what the change does and why, and the agent's account of the change), `findings/` one file per finding, and `layers/` one file per chapter. `rvw emit` checks the whole review against the diff, then seals it as a `.reviewer` folder in `~/.rvw/reviews/`. Finder shows a `.reviewer` folder as one file.
 
 Reviewer opens three kinds of review from **File ▸ Open Review…**, Recent Reviews, and `rvw open`:
 
