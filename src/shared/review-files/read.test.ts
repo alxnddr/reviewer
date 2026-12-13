@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ReviewArtifact } from "../review";
-import type { ReviewFiles } from "./names";
+import { classifyPath, type ReviewFiles } from "./names";
 import { describeReviewFileProblem, type ReviewFileProblem } from "./problems";
 import { readReviewFiles, reviewFromFiles } from "./read";
 import { filesOfArtifact } from "./write";
@@ -433,24 +433,52 @@ describe("the location map", () => {
 describe("many layer files in one folder", () => {
   // A folder arrives from an untrusted zip, read in the app's main process. 80,000 layer files in
   // one folder took 6 s when each file copied its folder's list; a linear read takes about 50 ms.
-  // A timing test with a fixed budget, because the cost was array copies no counter here can see,
-  // and the gap is two orders of magnitude. The files are empty so the budget times the outline,
-  // not 80,000 front-matter parses: each is refused, after the outline is built.
-  const LINEAR_BUDGET_MS = 1000;
+  // A timing test, because the cost was array copies no counter here can see, and the gap is two
+  // orders of magnitude. The files are empty so the budget times the outline, not 80,000
+  // front-matter parses: each is refused, after the outline is built.
+  //
+  // The budget is relative to classifying each path once — work every read of the folder does,
+  // timed just before on the same machine under the same load — and each side is its fastest of
+  // `RUNS`, so one pause does not decide it: a fixed 1 s budget failed at 1.1 s under a loaded full
+  // run. The linear read takes 3 to 6 classifications there; the copying one took over a hundred.
+  const BASELINE_MULTIPLE = 20;
+  const SLACK_MS = 250;
+  const RUNS = 3;
 
-  it("are grouped in linear time", () => {
-    const count = 80_000;
-    const files = new Map(BASE);
-    for (let index = 0; index < count; index += 1) {
-      files.set(`layers/${String(index).padStart(6, "0")}-a.md`, new Uint8Array());
+  function fastest(run: () => void): number {
+    let best = Number.POSITIVE_INFINITY;
+    for (let index = 0; index < RUNS; index += 1) {
+      const start = performance.now();
+      run();
+      best = Math.min(best, performance.now() - start);
     }
-    const start = performance.now();
-    const read = readReviewFiles(files, "strict");
-    expect(performance.now() - start).toBeLessThan(LINEAR_BUDGET_MS);
-    expect(read.ok ? 0 : read.problems.filter((p) => p.kind === "frontMatterMissing").length).toBe(
-      count,
-    );
-  });
+    return best;
+  }
+
+  it(
+    "are grouped in linear time",
+    () => {
+      const count = 80_000;
+      const files = new Map(BASE);
+      for (let index = 0; index < count; index += 1) {
+        files.set(`layers/${String(index).padStart(6, "0")}-a.md`, new Uint8Array());
+      }
+      const baseline = fastest(() => {
+        for (const path of files.keys()) {
+          classifyPath(path);
+        }
+      });
+      let read = readReviewFiles(files, "strict");
+      const readMs = fastest(() => {
+        read = readReviewFiles(files, "strict");
+      });
+      expect(readMs).toBeLessThan(BASELINE_MULTIPLE * baseline + SLACK_MS);
+      expect(
+        read.ok ? 0 : read.problems.filter((p) => p.kind === "frontMatterMissing").length,
+      ).toBe(count);
+    },
+    LINEAR_READ_MS,
+  );
 });
 
 describe("a lone surrogate", () => {
@@ -481,3 +509,7 @@ describe("a problem's sentence", () => {
     );
   });
 });
+
+/** The vitest timeout for the linear-time test, a backstop and not the check: four reads and three
+ * passes over 80,000 paths take under a second alone. */
+const LINEAR_READ_MS = 30_000;
