@@ -526,6 +526,7 @@ function siblingCommand(part: "evidence" | "postable") {
 type LayerFlags = JsonFlags & {
   readonly after?: string;
   readonly summary?: string;
+  readonly skim?: boolean;
   readonly describe?: boolean;
 };
 
@@ -539,13 +540,14 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
       "layer goes after the last top-level layer, or --after the one an id names, halfway to the",
       "next; when there is no number between them it is refused rather than renumbered. Every",
       "range is placed against the diff the draft pins first; one that does not place is refused",
-      "(exit 1) with the nearest place that would, and nothing is written. --describe reads the",
+      "(exit 1) with the nearest place that would, and nothing is written. --skim writes skim: true:",
+      "the app opens the layer's files folded, still counted as covered. --describe reads the",
       "description from stdin; rvw check gates its tags against the rest of the draft.",
     ].join("\n"),
     customUsage: [
       "'The registry' src/lib/product.sh:1-161 config.example.md",
       "'Callers' --after 010 --summary 'Who reads it now' 'src/a.ts:40-52 | the one caller'",
-      "'Lockfile' bun.lock --describe < lockfile.md",
+      "'Lockfile' bun.lock --skim --describe < lockfile.md",
     ],
   },
   parameters: {
@@ -562,6 +564,11 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
         parse: String,
         placeholder: "text",
         brief: "One line under the label",
+        optional: true,
+      },
+      skim: {
+        kind: "boolean",
+        brief: "Mark it nothing to read: its files open folded, still covered",
         optional: true,
       },
       describe: {
@@ -638,6 +645,7 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
       yamlLines([
         ["label", label],
         ["summary", flags.summary],
+        ["skim", flags.skim === true ? "true" : undefined],
       ]) + rangesYaml(ranges),
       description,
     );

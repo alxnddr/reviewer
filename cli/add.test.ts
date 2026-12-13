@@ -225,6 +225,26 @@ describe("rvw add layer", () => {
     );
   });
 
+  it("writes skim: true with --skim, where the writer puts the key", async () => {
+    const b = await draft();
+    const run = await b.run(["add", "layer", "Lockfile", "a.txt", "--summary", "Bumps", "--skim"]);
+    expect(run.code).toBe(0);
+    expect(read(b.draft, "layers/010-lockfile.md")).toBe(
+      "---\nlabel: Lockfile\nsummary: Bumps\nskim: true\nranges: |\n  a.txt\n---\n",
+    );
+    const back = readReviewFiles(
+      new Map([
+        ["review.json", new TextEncoder().encode(read(b.draft, "review.json"))],
+        [
+          "layers/010-lockfile.md",
+          new TextEncoder().encode(read(b.draft, "layers/010-lockfile.md")),
+        ],
+      ]),
+      "strict",
+    );
+    expect(back.ok && back.layers.map((layer) => layer.skim)).toEqual([true]);
+  });
+
   it("refuses a range that does not place, and an insertion with no room, never renumbering", async () => {
     const b = await draft();
     const off = await b.run(["add", "layer", "Off", "a.txt:9-12"]);
