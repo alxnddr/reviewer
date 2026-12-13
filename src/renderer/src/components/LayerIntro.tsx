@@ -171,9 +171,9 @@ export function LayerIntro({
             heading already says which group this is.
 
             The door back to the overview went the same way, and for the same reason: the
-            rail now leads with a permanent Overview row, on screen beside this band at all
-            times, and `o` reaches it from anywhere. A fourth icon here was a third way to
-            the same place, in the app's densest row. */}
+            rail now leads with permanent Summary and Guide rows, on screen beside this band at
+            all times, and `o` and `⇧O` reach them from anywhere. A fourth icon here was a third
+            way to the same place, in the app's densest row. */}
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <Button
             variant="chrome"

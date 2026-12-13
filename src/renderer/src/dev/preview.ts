@@ -51,6 +51,7 @@ import {
 import type { GitHubStatus } from "../../../shared/github-posting";
 import { NO_POSTING } from "../lib/github-posting";
 import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores/review";
+import { NO_OPEN_FINDINGS } from "../stores/review/slice-factory";
 import { GALLERY_PATCH, galleryComments, galleryOverview } from "./component-gallery";
 import { setDescriptionOpen } from "../lib/description-fold";
 import {
@@ -177,6 +178,93 @@ function fixtureComments(): Comment[] {
       body: "This block moved since the review was written — check it still holds.",
       tag: "pre-existing",
       id: "c0000000-0000-4000-8000-000000000003",
+    },
+  ];
+}
+
+/** Seven findings over MULTI_STATUS_PATCH for the Summary page's scenes: one blocking, three
+ * important, two minor and one the author did not rank, in an order that is not the diff's, so
+ * the page's grouping and its diff order inside a group both show. Three reserved tags
+ * (`decision`, `pre-existing`, `question`) and an invented one; several carry text for the
+ * author and a receipt, so an opened row has every piece the diff's card has. */
+function summaryComments(): Comment[] {
+  const at = (
+    id: number,
+    file: string,
+    side: "additions" | "deletions",
+    startLine: number,
+    endLine: number,
+  ): Pick<Comment, "id" | "file" | "side" | "startLine" | "endLine"> => ({
+    id: `c5000000-0000-4000-8000-00000000000${id}`,
+    file,
+    side,
+    startLine,
+    endLine,
+  });
+  return [
+    {
+      ...at(1, "notes.txt", "additions", 6, 6),
+      body: "The new trailing entry `f` is never read by the loader, which stops at the fifth line. Either the loader or the list is wrong.",
+      severity: "important",
+      tag: "question",
+      postable:
+        "Is `f` meant to be read? The loader in `notes.ts` stops at the fifth line, so it looks like it never will be.",
+    },
+    {
+      ...at(2, "added.txt", "additions", 1, 1),
+      body: [
+        "**[BUG]** the header is written before the file is opened, so a failed open leaves a *half-written* file behind.",
+        "",
+        "- move the write under the open",
+        "- drop the partial on the error path",
+      ].join("\n"),
+      severity: "blocking",
+      tag: "data loss",
+      evidence: [
+        "```",
+        "$ bun test writer",
+        "1 failed: leaves no file behind on a failed open",
+        "```",
+      ].join("\n"),
+      postable:
+        "Opening the file before writing the header would keep a failed open from leaving a half-written file behind.",
+    },
+    {
+      ...at(3, "greet.ts", "additions", 5, 6),
+      body: '`shout` upper-cases the whole greeting, name included, so `shout("McAllister")` loses its capitals. That may be the point; the tests do not say.',
+      severity: "important",
+      tag: "decision",
+      postable:
+        'Should `shout` keep the name\'s own capitals? Today `shout("McAllister")` gives `HI MCALLISTER`.',
+    },
+    {
+      ...at(4, "greet.ts", "additions", 2, 2),
+      body: "The greeting changed from `hello` to `hi` with no note in the changelog; callers that match on the string will break.",
+      severity: "important",
+      evidence: [
+        "```",
+        "$ rg '\"hello ' --type ts",
+        'src/cli/banner.ts:12:  if (line.startsWith("hello ")) {',
+        "```",
+      ].join("\n"),
+    },
+    {
+      ...at(5, "greet.ts", "additions", 4, 6),
+      body: "Extract this into a `formatGreeting` helper — `shout` and `greet` will both want it.",
+      severity: "minor",
+      tag: "refactor",
+      postable:
+        "Could the greeting live in a `formatGreeting` helper? [`shout`](greet.ts:5-7) will want the same string.",
+    },
+    {
+      ...at(6, "notes.txt", "deletions", 2, 2),
+      body: "The lower-case `b` was the only entry that matched the old style; the list now mixes cases.",
+      severity: "minor",
+      tag: "pre-existing",
+    },
+    {
+      ...at(7, "doomed.txt", "deletions", 1, 2),
+      body: "Nothing else referred to this file, so deleting it is safe; noting it because the commit message does not mention it.",
     },
   ];
 }
@@ -605,7 +693,7 @@ function seedPullRequestOverview(
     comments,
     layers: fixtureLayers(),
     overview,
-    overviewOpen: true,
+    surface: "summary",
     reviewDiff: { kind: "refs", base: "origin/main", head: "f".repeat(40) },
     reviewOrigin: {
       repo: { path: `/preview/${pr.repo}-${pr.number}`, name: `${pr.repo}-${pr.number}` },
@@ -1079,7 +1167,7 @@ function seedPostingScene(name: string): boolean {
     reviewPath: "/preview/widget-42.reviewer.json",
     githubCheck: scene.check,
     posting: scene.posting,
-    ...(scene.opensOn === "overview" ? { overview: fixtureOverview(), overviewOpen: true } : {}),
+    ...(scene.opensOn === "overview" ? { overview: fixtureOverview(), surface: "summary" } : {}),
   });
   seedFacts(POSTING_PR, NOT_ASKED, sceneActivity(scene.activity));
   usePostSheetStore.setState({ openFor: scene.sheetOpen ? FIXTURE_SESSION_ID : null });
@@ -1864,6 +1952,115 @@ export function applyPreviewState(): void {
       });
       break;
     }
+    case "summary":
+    case "summary-open":
+    case "summary-marked":
+    case "summary-bare":
+    case "summary-clean": {
+      // The Summary page, the one a review opens on. `summary` is the verdict with seven findings
+      // in all four groups; `-open` opens the blocking one in place; `-marked` adds the reader's
+      // marks and one draft pending on GitHub, which dim their rows where they stand; `-bare` is a
+      // review with no verdict and no severities, one flat list with the count on its heading;
+      // `-clean` is a ready verdict over no findings at all.
+      const files = parsePatch(MULTI_STATUS_PATCH, `preview:${state}`);
+      const all = summaryComments();
+      const comments =
+        state === "summary-clean"
+          ? []
+          : state === "summary-bare"
+            ? all.map(({ severity: _severity, ...rest }) => rest)
+            : all;
+      const base = fixtureOverview();
+      const blocking = all[1];
+      let resolvedComments = NO_RESOLUTIONS;
+      if (state === "summary-marked") {
+        const [first, , third, , fifth] = all;
+        if (first !== undefined) {
+          resolvedComments = withResolution(resolvedComments, first, "addressed");
+        }
+        if (third !== undefined) {
+          resolvedComments = withResolution(resolvedComments, third, "disagree");
+        }
+        if (fifth !== undefined) {
+          resolvedComments = withResolution(resolvedComments, fifth, "skipped");
+        }
+      }
+      seedSession({
+        diff: { phase: "loaded", loadId: 1, files },
+        selectedFilePath: files[0]?.path ?? null,
+        comments,
+        layers: fixtureLayers(),
+        overview: {
+          title: base.title,
+          body: base.body,
+          ...(state === "summary-bare"
+            ? {}
+            : { verdict: state === "summary-clean" ? ("ready" as const) : ("caution" as const) }),
+        },
+        surface: "summary",
+        resolvedComments,
+        openFindings:
+          state === "summary-open" && blocking !== undefined
+            ? new Set([blocking.id])
+            : NO_OPEN_FINDINGS,
+        ...(state === "summary-marked" && blocking !== undefined
+          ? {
+              reviewOrigin: {
+                repo: { path: "/preview/fixture", name: "fixture" },
+                base: "main",
+                head: "feature/greeting",
+                patch: null,
+                reviewedHead: null,
+                pr: { host: "github.com", owner: "acme", repo: "fixture", number: 42 },
+              },
+              posting: {
+                ...NO_POSTING,
+                posted: {
+                  comments: {
+                    [blocking.id]: { state: "pending" as const, postable: null, url: null },
+                  },
+                  unverified: null,
+                },
+              },
+            }
+          : {}),
+      });
+      break;
+    }
+    case "summary-pr": {
+      // The Summary of a review of a pull request, with a token for its owner held in main: the
+      // pull request's block above the title, and the Findings heading's Post 4 to GitHub….
+      useGitHubStore.setState({
+        status: {
+          tokens: [{ kind: "fineGrained", login: "you", owner: "acme", expiresAt: null }],
+          gh: { kind: "missing" },
+          exposedBy: [],
+        },
+      });
+      const files = parsePatch(MULTI_STATUS_PATCH, "preview:summary-pr");
+      const base = fixtureOverview();
+      seedSession({
+        diff: { phase: "loaded", loadId: 1, files },
+        selectedFilePath: files[0]?.path ?? null,
+        comments: summaryComments(),
+        layers: fixtureLayers(),
+        overview: { ...base, verdict: "blocked" },
+        surface: "summary",
+        reviewDiff: { kind: "refs", base: "main", head: "ws-queue" },
+        reviewOrigin: {
+          repo: { path: "/preview/fixture", name: "fixture" },
+          base: "main",
+          head: "ws-queue",
+          patch: null,
+          reviewedHead: null,
+          pr: PREVIEW_PR,
+        },
+        reviewPath: "/preview/fixture.reviewer.json",
+      });
+      seedFacts(PREVIEW_PR, { phase: "loaded", value: previewInfo(), fetchedAt: Date.now() });
+      break;
+    }
+    case "guide":
     case "overview": {
       // Where a review with a tour doc opens: the doc on the content surface, the rail's
       // Overview row selected beside it.
@@ -1874,7 +2071,7 @@ export function applyPreviewState(): void {
         comments: fixtureComments(),
         layers: fixtureLayers(),
         overview: fixtureOverview(),
-        overviewOpen: true,
+        surface: "guide",
       });
       break;
     }
@@ -1890,7 +2087,7 @@ export function applyPreviewState(): void {
         comments: galleryComments(),
         layers: fixtureLayers(),
         overview: galleryOverview(),
-        overviewOpen: true,
+        surface: "guide",
       });
       break;
     }
@@ -1959,7 +2156,7 @@ export function applyPreviewState(): void {
           title: "Generate the constant tables",
           body: "A wide, mechanical change: every module under `src/` gains a generated constant table, then two follow-on slices wire the callers and the tests.\n\nRead the generated surface once, then skim — the interesting review is in the follow-on layers.",
         },
-        overviewOpen: true,
+        surface: "guide",
       });
       break;
     }
@@ -2038,7 +2235,7 @@ export function applyPreviewState(): void {
           body: "The retry budget moves from the request to the host. One chapter of argument, and one of output the generator produced from it.",
           verdict: "ready",
         },
-        overviewOpen: true,
+        surface: "guide",
       });
       break;
     }
@@ -2067,7 +2264,7 @@ export function applyPreviewState(): void {
         comments: fixtureComments(),
         layers: fixtureLayers(),
         overview: fixtureOverview(),
-        overviewOpen: true,
+        surface: "guide",
         ...readFixture(files, ["added.txt", "notes.txt"]),
       });
       break;

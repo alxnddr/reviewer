@@ -43,6 +43,35 @@ export function SeverityPill({ severity }: { severity: CommentSeverity }): React
   return <span className={cn(PILL, "font-medium", severityTone(severity))}>{severity}</span>;
 }
 
+/** Severity → the solid ink of its dot, the pill's own hue at full strength. A `switch` with no
+ * `default`, for `severityTone`'s reason. */
+function severityInk(severity: CommentSeverity): string {
+  switch (severity) {
+    case "blocking":
+      return "bg-destructive";
+    case "important":
+      return "bg-warning";
+    case "minor":
+      return "bg-text-muted";
+  }
+}
+
+/** The severity as a dot, for a list whose group heading already says the word — the Summary
+ * page's rows and its counts. Here, beside the pills, so a dot can never be a hue the pill is
+ * not. A finding with no severity is a hollow ring: present, and saying nothing about how much
+ * it matters. */
+export function SeverityDot({ severity }: { severity: CommentSeverity | undefined }): ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-block size-2 shrink-0 rounded-full",
+        severity === undefined ? "ring-1 ring-text-faint ring-inset" : severityInk(severity),
+      )}
+    />
+  );
+}
+
 /** A tag, as the author wrote it — never lower-cased or title-cased on the way out, because
  * the value is theirs and the schema already caps its length at what a pill can hold.
  *

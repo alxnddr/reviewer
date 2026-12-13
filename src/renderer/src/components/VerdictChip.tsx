@@ -4,10 +4,10 @@ import { cn } from "@/lib/utils";
 import { PILL } from "@/components/ui/pill";
 
 // The author's claim about whether the change should land, drawn the same way in the two
-// places a review is met: on the tour doc's title, and on a picker row before the review is
-// opened at all. One module for the same reason `CommentMeta` is one — a reader picks a
+// places a review is met: in the Summary page's verdict block, and on a picker row before the
+// review is opened at all. One module for the same reason `CommentMeta` is one — a reader picks a
 // review off the recents list by its verdict and then sees the same word at the top of the
-// doc, and a chip that changed shape between those two would read as a different claim.
+// Summary, and a chip that changed shape between those two would read as a different claim.
 //
 // Three tones out of the ramp the app already has, no new token (`design/README.md` is
 // emphatic that the palette is hand-maintained, and one chip does not earn a hue): the diff's
@@ -31,6 +31,21 @@ function verdictTone(verdict: ReviewVerdict): string {
       return "bg-warning/10 text-warning";
     case "blocked":
       return "bg-destructive/10 text-destructive";
+  }
+}
+
+/** Verdict → the wash and edge of the Summary's verdict block: the chip's own hue, faint, so the
+ * block reads as the chip's claim spread under its counts rather than a fourth colour. Here
+ * beside `verdictTone` so the two cannot drift apart. A `switch` with no `default`, for the same
+ * reason. */
+export function verdictWash(verdict: ReviewVerdict): string {
+  switch (verdict) {
+    case "ready":
+      return "border-diff-add-fg/25 bg-diff-add-fg/5";
+    case "caution":
+      return "border-warning/30 bg-warning/5";
+    case "blocked":
+      return "border-destructive/30 bg-destructive/5";
   }
 }
 

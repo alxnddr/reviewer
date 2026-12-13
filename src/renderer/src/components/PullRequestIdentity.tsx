@@ -17,7 +17,7 @@ import {
 import { useCoarseNow } from "@/lib/use-coarse-now";
 
 // Which pull request this review is of, whether it is still what the reader is reading, and what
-// others are doing on it: the first thing in the overview's reading column, above the agent's
+// others are doing on it: the first thing in the Summary page's reading column, above the agent's
 // title, for a review that names one. One glance, before anything the agent wrote is read.
 //
 // Part of the document, not a bar, and set apart from it: a hairline and 32px under the block say
@@ -47,13 +47,12 @@ import { useCoarseNow } from "@/lib/use-coarse-now";
 //    open conversations for a reader who is signed in, then the author's description, folded. A
 //    slot too, drawn from what nothing above needs.
 // 5. The pending line, last: the drafts the reader left pending on GitHub, with `Finish on GitHub`
-//    (a link to the Files tab, where GitHub's own Submit is), and the `post` slot: how many
-//    comments are ready to post and Post to GitHub…, which opens the sheet the rail's foot
-//    opens under the same name (`PostSheet.tsx`'s `ReadyToPost`). Drawn while either has
-//    something to say, so it appears with comments ready and nothing pending yet, and not at all
-//    with neither. Drafts are invisible to the author until they are submitted there, and
-//    forgetting to is the likeliest way posting fails someone.
-//    Never a submit control: the app does not submit (`main/github/never-submit.test.ts`).
+//    (a link to the Files tab, where GitHub's own Submit is), drawn only while there are some.
+//    Drafts are invisible to the author until they are submitted there, and forgetting to is the
+//    likeliest way posting fails someone. Never a submit control: the app does not submit
+//    (`main/github/never-submit.test.ts`). The count ready to post and its Post to GitHub… used
+//    to follow it here; on the Summary the Findings heading carries that door, beside the
+//    findings it posts, and one page with two doors to one sheet is one too many.
 //
 // Cut from the block, each for a reason: the issues the pull request closes, and the note on
 // GitHub conversations where this review comments, which belongs where comments are posted
@@ -80,9 +79,6 @@ type PullRequestIdentityProps = {
   moved: ReactNode;
   /** The status strip and the description fold, or null when there are none to draw. */
   activity: ReactNode;
-  /** The control that posts this review's comments, drawn at the end of the pending line, or
-   * null when there is none to offer. */
-  post: ReactNode;
 };
 
 export function PullRequestIdentity({
@@ -92,9 +88,8 @@ export function PullRequestIdentity({
   pending,
   moved,
   activity,
-  post,
 }: PullRequestIdentityProps): ReactElement {
-  // Here rather than in the overview: the minute tick that keeps "Merged 3d ago" true repaints
+  // Here rather than in the page: the minute tick that keeps "Merged 3d ago" true repaints
   // this block, not the document.
   const now = useCoarseNow();
   const name = pullRequestName(pr);
@@ -145,34 +140,28 @@ export function PullRequestIdentity({
       <FactsRow facts={facts} now={now} />
       {moved}
       {activity}
-      {/* One row per errand, each sentence with its own action: run together on one line, the
-          drafts' Finish on GitHub sat between them and the ready count, and read as belonging
-          to either. */}
-      {(pending.count > 0 || post !== null) && (
+      {pending.count > 0 && (
         <div className="mt-3 flex flex-col gap-1 pl-6 text-text-muted">
-          {pending.count > 0 && (
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="select-text">
-                {pendingDraftsSentence(pending.count, pending.checked)}
-              </span>
-              <TooltipHint
-                content="Your pending review waits on the pull request's Files tab for you to submit it there."
-                side="bottom"
-                align="start"
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="select-text">
+              {pendingDraftsSentence(pending.count, pending.checked)}
+            </span>
+            <TooltipHint
+              content="Your pending review waits on the pull request's Files tab for you to submit it there."
+              side="bottom"
+              align="start"
+            >
+              <Button
+                variant="ghost"
+                size="xs"
+                className="h-5 px-1.5 text-sm text-foreground"
+                onClick={() => openFilesPageOnGitHub(pr)}
               >
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="h-5 px-1.5 text-sm text-foreground"
-                  onClick={() => openFilesPageOnGitHub(pr)}
-                >
-                  Finish on GitHub
-                  <ExternalLink aria-hidden="true" data-icon="inline-end" className="size-3.5" />
-                </Button>
-              </TooltipHint>
-            </p>
-          )}
-          {post !== null && <p className="flex flex-wrap items-center gap-x-3 gap-y-1">{post}</p>}
+                Finish on GitHub
+                <ExternalLink aria-hidden="true" data-icon="inline-end" className="size-3.5" />
+              </Button>
+            </TooltipHint>
+          </p>
         </div>
       )}
     </section>

@@ -8,7 +8,8 @@ Your agent can already review code. You have a review skill, rules in `CLAUDE.md
 
 Reviewer keeps your agent and your prompt. It changes only where you read the review. You get:
 
-- A summary of what the change does and why. It can show the lines it is talking about with the ones that matter emphasised, the code the change relies on, a moved or rewritten function beside its old copy, a finding as a card that opens it, diagrams, and boxed risks and decisions, all drawn in the app's own style. A diagram fits the page and zooms in place with a pinch; double-click it to open it full window.
+- A summary page the review opens on: which pull request it is, the agent's verdict with its findings counted by how much they matter, and every finding in a list. A finding opens in place, with its text for the author, its evidence and its mark, so you can read and answer the review without opening the diff. Press `O` to go to it from anywhere.
+- A guide of what the change does and why, one move away (`⇧O`). It can show the lines it is talking about with the ones that matter emphasised, the code the change relies on, a moved or rewritten function beside its old copy, a finding as a card that opens it, diagrams, and boxed risks and decisions, all drawn in the app's own style. A diagram fits the page and zooms in place with a pinch; double-click it to open it full window.
 - The diff split into chapters that you read in order. The schema comes before the code that uses it, and the fix comes before its tests.
 - Each finding on the lines it is about. `rvw`, the CLI that comes with the app, checks every finding against the real diff before it saves the review, so a comment cannot point at the wrong code.
 - A mark for each finding (addressed, skipped, or disagree), and a button that copies the open findings back to your agent as a fix prompt.
@@ -75,7 +76,7 @@ You can also let Reviewer post the comments you pick as **pending** review comme
 
 ## Start your agent from Review
 
-Without a command, **Review** and **Re-review** copy a prompt for you to paste into your agent. With a command, they start it instead, through your login shell, inside the pull request's worktree. So do **Fetch and make worktree** in **File ▸ Review Pull Request…** and **Re-review** on the overview of a pull request with new commits.
+Without a command, **Review** and **Re-review** copy a prompt for you to paste into your agent. With a command, they start it instead, through your login shell, inside the pull request's worktree. So do **Fetch and make worktree** in **File ▸ Review Pull Request…** and **Re-review** on the review's Summary page of a pull request with new commits.
 
 The command is a program and its arguments, not a shell line. Reviewer reads the line itself: spaces separate the arguments, single or double quotes keep spaces inside one argument, and a value such as `{worktree}` is put into the argument it sits in. Outside quotes, `~/` at the start of an argument, the program included, stands for your home folder, as in a terminal: `~/bin/review` is the file `bin/review` in your home folder. For `&&`, a pipe, a redirect or a shell variable, write a script and name the script here.
 
@@ -163,7 +164,7 @@ If a herdr command fails, for example because herdr's server is not running, the
 
 ### After you press Review
 
-A line under the pull request says how the command is going. You see the same line on the queue's row, in Review Pull Request…, and under the overview's notice of new commits.
+A line under the pull request says how the command is going. You see the same line on the queue's row, in Review Pull Request…, and under the Summary page's notice of new commits.
 
 - While the command runs, the line says **Running review-in-herdr.** After 10 seconds it also says how long, for example **review-in-herdr is still running (34 s).**, and offers **Stop**. Reviewer never stops a command on a timer, because an agent can take 30 seconds to start.
 - **Stop** sends SIGTERM to the command's process group, then SIGKILL 3 seconds later if the command is still running.
@@ -259,7 +260,7 @@ If you have GitHub's [`gh`](https://cli.github.com) 2.81 or later, installed and
 - Private pull requests, wherever your account can see them.
 - Your pull requests on the start page, from private repositories too, with no username to type.
 - Posting pending comments without a token.
-- The pull request's checks, reviewers and open conversations on the overview.
+- The pull request's checks, reviewers and open conversations on the review's Summary page.
 
 Reviewer runs `gh` to make GitHub requests as you. It never reads or keeps `gh`'s token, and it never submits a review. To turn this off, or to point Reviewer at a different `gh`, open **Settings ▸ GitHub**.
 

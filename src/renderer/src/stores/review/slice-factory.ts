@@ -4,12 +4,17 @@ import { NO_COLLAPSED_FILES, NO_READ_FILES } from "../../lib/read-progress";
 import { NO_RESOLUTIONS } from "../../../../shared/comment-resolution";
 import { NO_POSTING } from "../../lib/github-posting";
 import { NO_HISTORY } from "../../lib/history";
+import { NO_DOC_TOPS } from "../../lib/scroll";
 import type { SessionSlice } from "./slice";
 
 // The two ways a `SessionSlice` comes into being: from nothing (a repository the reader just
 // opened) and from disk (a session main handed back). They sit together because the second is
 // written as a set of named differences from the first, which is the only way the two stay
 // honest about where they actually disagree.
+
+/** No finding open on the Summary — one shared empty set, so a slice that has opened none
+ * compares equal to another that has opened none. */
+export const NO_OPEN_FINDINGS: ReadonlySet<string> = new Set();
 
 /** The one `SessionSlice` literal there is: every slice in the app, in the preview harness and
  * in the tests is this shape with named differences layered over it.
@@ -40,7 +45,7 @@ export function createSessionSlice(
     comments: [],
     layers: [],
     overview: null,
-    overviewOpen: false,
+    surface: "diff",
     reviewDiff: null,
     reviewSubrange: null,
     reviewOrigin: null,
@@ -51,7 +56,9 @@ export function createSessionSlice(
     // Nothing known about GitHub until a derive asks main (`refreshPosted`).
     posting: NO_POSTING,
     activeLayerId: null,
-    docScrollTop: 0,
+    docTops: NO_DOC_TOPS,
+    // Nothing opened on the Summary: every finding starts shut, on a restore too.
+    openFindings: NO_OPEN_FINDINGS,
     // Nowhere been: a slice starts with both stacks empty, and so does a restored one — history
     // is in memory only (`lib/history.ts`).
     history: NO_HISTORY,
@@ -89,17 +96,18 @@ export function restoredSlice(session: Session): SessionSlice {
       comments: session.comments,
       layers: session.layers,
       overview: session.overview,
-      // A review that carries a tour doc opens on it: the doc is where the review starts,
-      // and a restore (or a fresh open, which lands here too) should read the same way as
-      // the first open did. A session with no doc restores straight onto its diff.
-      overviewOpen: session.overview !== null,
+      // A review that carries an overview opens on its Summary: what it found is where the
+      // review starts, and a restore (or a fresh open, which lands here too) should read the
+      // same way as the first open did. A session with no overview restores straight onto its
+      // diff, since both document pages are drawn from it.
+      surface: session.overview === null ? "diff" : "summary",
       reviewDiff: session.reviewDiff,
       reviewSubrange: session.reviewSubrange,
       reviewOrigin: session.reviewOrigin,
       // Progress comes back with the session, unlike the soloed layer and the focused comment
       // beside it. Those are where the reader's attention was, which a relaunch is entitled to
       // reset; this is what they have already done, which it is not. A restored review still
-      // opens on its overview — but the overview now shows how far in they are.
+      // opens on its Summary — but the Guide now shows how far in they are.
       ...restoredProgress(session),
       reviewPath: session.reviewPath,
     },
@@ -127,9 +135,10 @@ export function reseatedSlice(live: SessionSlice, session: Session): SessionSlic
     comments: live.comments,
     layers: live.layers,
     overview: live.overview,
-    overviewOpen: live.overviewOpen,
+    surface: live.surface,
     activeLayerId: live.activeLayerId,
-    docScrollTop: live.docScrollTop,
+    docTops: live.docTops,
+    openFindings: live.openFindings,
     history: live.history,
     docReturn: live.docReturn,
     selectedFilePath: live.selectedFilePath,

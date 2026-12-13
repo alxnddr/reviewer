@@ -10,7 +10,8 @@ import {
   ReviewOpenFailureBanner,
 } from "@/components/FailureBanner";
 import { ReviewDropZone } from "@/components/ReviewDropZone";
-import { OverviewScreen } from "@/components/OverviewScreen";
+import { GuideScreen } from "@/components/GuideScreen";
+import { SummaryScreen } from "@/components/SummaryScreen";
 import { HeadMovedDialog } from "@/components/GitHubPosting";
 import { PostSheet } from "@/components/PostSheet";
 import { openActiveOnGitHub } from "@/components/OpenOnGitHub";
@@ -39,37 +40,52 @@ import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewQueueStore } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import type { Surface } from "@/stores/review/slice";
+import type { DocPage } from "@/lib/scroll";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
 
-/** `o` toggles the tour doc from anywhere in a review — into it from the diff, and back
- * out to the full diff from inside it. Mounted at the app level (not in either screen)
- * because it has to work on both sides of the switch. Guarded like the other
- * single-letter shortcuts (j/k, n/p) through the one shared rule: never inside a text field,
- * never with a modifier, never behind an open sheet. */
-function useOverviewShortcut(): void {
+/** `o` toggles the Summary and `⇧O` the Guide, from anywhere in a review — into the page from
+ * the diff or from the other page, and back out to the full diff from inside it. Mounted at the
+ * app level (not in any one screen) because it has to work on every side of the switch. Guarded
+ * like the other single-letter shortcuts (j/k, n/p) through the one shared rule: never inside a
+ * text field, never with a modifier, never behind an open sheet — Shift excepted, which is the
+ * key's second page, as ⇧R is r's second gesture. */
+function pageForKey(key: string): DocPage | null {
+  switch (key) {
+    case "o":
+      return "summary";
+    case "O":
+      return "guide";
+    default:
+      return null;
+  }
+}
+
+function usePageShortcuts(): void {
   const hasOverview = useReviewStore((state) => selectActiveSlice(state)?.overview != null);
-  const overviewOpen = useReviewStore((state) => selectActiveSlice(state)?.overviewOpen ?? false);
-  const openOverview = useReviewStore((state) => state.openOverview);
-  const closeOverview = useReviewStore((state) => state.closeOverview);
+  const surface = useReviewStore((state) => selectActiveSlice(state)?.surface ?? "diff");
+  const openPage = useReviewStore((state) => state.openPage);
+  const closePage = useReviewStore((state) => state.closePage);
 
   useEffect(() => {
     if (!hasOverview) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "o" || shortcutBlocked(event)) {
+      const page = pageForKey(event.key);
+      if (page === null || shortcutBlocked(event)) {
         return;
       }
       event.preventDefault();
-      if (overviewOpen) {
-        closeOverview();
+      if (surface === page) {
+        closePage();
       } else {
-        openOverview();
+        openPage(page);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [hasOverview, overviewOpen, openOverview, closeOverview]);
+  }, [hasOverview, surface, openPage, closePage]);
 }
 
 /** j/k step the focused file, n/p walk the comments, Escape ends the walk, r marks the focused
@@ -493,18 +509,40 @@ function useQueueWatch(): void {
   }, []);
 }
 
+/** The pane a review stands on. A closed switch, so a fourth surface does not compile until it
+ * says what it draws. Each page is keyed per session for its scroll position, which is per
+ * session (`docTops`): two reviews both standing on their Summary are otherwise one mounted
+ * scroller, and switching tabs would carry the first one's position into the second — and then
+ * record it there. */
+function ReviewSurface({
+  surface,
+  sessionId,
+}: {
+  surface: Surface;
+  sessionId: string | null;
+}): ReactElement {
+  switch (surface) {
+    case "summary":
+      return <SummaryScreen key={sessionId} />;
+    case "guide":
+      return <GuideScreen key={sessionId} />;
+    case "diff":
+      return <DiffScreen />;
+  }
+}
+
 export function App(): ReactElement {
   const activeSessionId = useReviewStore((state) => state.activeSessionId);
   // The start screen is the shell's content either because there is no review to show, or
   // because the reader has a start tab focused over the one they have open (⌘T / the strip's
   // `+`).
   const activeStartTabId = useReviewStore((state) => state.activeStartTabId);
-  // The tour doc replaces the diff pane while it is the reader's stop. The slice's
-  // invariant (`overviewOpen` implies a doc exists) is re-checked here so a session
-  // without one can never resolve to an empty screen.
-  const showOverview = useReviewStore((state) => {
+  // A document page replaces the diff pane while it is the reader's stop. The slice's invariant
+  // (a page implies an overview exists) is re-checked here so a session without one can never
+  // resolve to an empty screen.
+  const surface = useReviewStore((state) => {
     const slice = selectActiveSlice(state);
-    return slice?.overviewOpen === true && slice.overview !== null;
+    return slice === null || slice.overview === null ? "diff" : slice.surface;
   });
   const openFailure = useReviewStore((state) => state.openFailure);
   const hydrate = useReviewStore((state) => state.hydrate);
@@ -535,7 +573,7 @@ export function App(): ReactElement {
     void hydrate();
   }, [hydrate]);
 
-  useOverviewShortcut();
+  usePageShortcuts();
   useHistoryCommands();
   useReviewShortcuts();
   useRegionShortcut();
@@ -647,14 +685,8 @@ export function App(): ReactElement {
             // on one is not a half-typed search on the next, which is what having two of them
             // is for.
             <StartScreen key={activeStartTabId ?? "start"} failure={openFailure} />
-          ) : showOverview ? (
-            // Keyed per session for the document's scroll position, which is per session
-            // (`docScrollTop`): two reviews both standing on their overview are otherwise one
-            // mounted scroller, and switching tabs would carry the first one's position into
-            // the second — and then record it there.
-            <OverviewScreen key={activeSessionId} />
           ) : (
-            <DiffScreen />
+            <ReviewSurface surface={surface} sessionId={activeSessionId} />
           )}
         </AppShell>
       </ReviewDropZone>

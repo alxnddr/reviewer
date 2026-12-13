@@ -466,7 +466,7 @@ function CopyPostableButton({ comment }: { comment: Comment }): ReactElement {
 function OpenOnGitHubButton({ comment }: { comment: Comment }): ReactElement | null {
   const { copied, confirm } = useCopyFeedback();
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
-  // The drift line's inputs, each read on its own (the `OverviewScreen` idiom) so the button
+  // The drift line's inputs, each read on its own (the document pages' idiom) so the button
   // re-renders for a moved branch or a re-fetched pull request and for nothing else.
   const reviewedHead = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,

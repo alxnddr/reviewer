@@ -412,7 +412,7 @@ export function useDiffScroll(
   useEffect(
     () =>
       registerPlaceReader(() => ({
-        surface: "diff",
+        kind: "diff",
         anchor: handleRef.current === null ? null : readAnchor(handleRef.current),
       })),
     [registerPlaceReader, handleRef],

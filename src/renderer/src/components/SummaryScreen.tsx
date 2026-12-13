@@ -1,0 +1,529 @@
+import { useMemo, useState, type ReactElement } from "react";
+import { ArrowRight, BookOpen, ChevronDown, ChevronRight, History } from "lucide-react";
+import type { Comment, ReviewLayer, ReviewVerdict } from "../../../shared/review";
+import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
+import { countLabel } from "../../../shared/plural";
+import type { PlainRun } from "../../../shared/markdown";
+import { orderedComments } from "@/lib/diff/comment-navigation";
+import { NO_POSTING, pendingCount, unverifiedReason } from "@/lib/github-posting";
+import { buildOverview } from "@/lib/overview";
+import { reviewDrift } from "@/lib/review-drift";
+import { NO_READ_FILES } from "@/lib/read-progress";
+import {
+  countPhrase,
+  groupTitle,
+  summaryModel,
+  type SeverityCount,
+  type SummaryModel,
+  type SummaryRow,
+} from "@/lib/summary";
+import { readerFor } from "@/lib/github-connection";
+import { identityFacts } from "@/lib/pull-request-facts";
+import { activityView, descriptionView, readerLogin } from "@/lib/pull-request-activity";
+import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
+import { usePullRequestMoved } from "@/lib/use-pull-request-moved";
+import { editedSinceAt, leftOutAt } from "@/lib/left-out";
+import { figureFiles } from "@/lib/document-figures";
+import { headSource } from "@/lib/head-files";
+import type { ChapterLinks } from "@/lib/chapter-link";
+import type { FindingLinks } from "@/lib/finding-link";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { TooltipHint } from "@/components/ui/tooltip";
+import { ShortcutHint } from "@/components/ui/kbd";
+import { ChangeStats, DriftLine } from "@/components/ChangeFacts";
+import { CommentBody } from "@/components/CommentBody";
+import { CommentEvidence } from "@/components/CommentEvidence";
+import { CommentMark, CommentMarkMenu } from "@/components/CommentMark";
+import { SeverityDot, TagPill } from "@/components/CommentMeta";
+import { CommentPostable } from "@/components/CommentPostable";
+import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
+import { DocPageFrame } from "@/components/DocPage";
+import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
+import { Markdown } from "@/components/Markdown";
+import { PostReadyButton, readyToPostOffered, usePostingView } from "@/components/PostSheet";
+import { PullRequestActivity } from "@/components/PullRequestActivity";
+import { PullRequestIdentity } from "@/components/PullRequestIdentity";
+import { MovedRowHeld, PullRequestMovedLine } from "@/components/PullRequestMovedLine";
+import { VerdictChip, verdictWash } from "@/components/VerdictChip";
+import { useGitHubStore } from "@/stores/github";
+import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
+
+// The Summary: the page a review opens on, and the one that answers the reader's first three
+// questions before they read a word of prose — which change this is, whether it can land, and
+// what the review found. Top to bottom: the pull request's block (for a review of one), the
+// agent's title, the author's verdict with the count of findings per severity, the paragraph the
+// author opened the overview with, the shape of the change with the two ways on (Read the guide,
+// Review the diff), and then the findings themselves, grouped by severity.
+//
+// It took the first screen from the overview (now the Guide, one move away), which listed no
+// finding at all: a reader had to open the diff, or the rail's folded Comments list, to learn
+// whether there was anything wrong. Here a finding is a plain row — its severity's dot, its claim
+// on one line, its tag, and where it is — that opens in place into the card the diff draws for
+// it, built from the same pieces (`CommentBody`, `CommentPostable`, `CommentEvidence`, the mark
+// menu, Copy as prompt), so reading, marking and posting a finding never needs the diff. Open in
+// diff is there for the code, and it is a door that already existed (`openLayerComment`, or
+// `focusComment` for a finding no chapter claims), never a third.
+//
+// What is deliberately not on it: a chapter index, a coverage figure or a layer count (the rail
+// says those beside the layers, and the Guide's sections are the chapters), a `·` between
+// headline items, a floating Back (history is the title bar's), a submit control (the app never
+// submits), and a way to write a `postable` (the agent's or nobody's). A marked or posted finding
+// dims in place and never moves (`lib/summary.ts` has the two orders argument).
+//
+// Every number on it is measured here, against the comments, the marks and the loaded diff: the
+// artifact's prose is never asked to state a count it would then have to keep in sync.
+
+const EMPTY_COMMENTS: Comment[] = [];
+const EMPTY_LAYERS: ReviewLayer[] = [];
+
+export function SummaryScreen(): ReactElement | null {
+  const overview = useReviewStore((state) => selectActiveSlice(state)?.overview ?? null);
+  const layers = useReviewStore((state) => selectActiveSlice(state)?.layers ?? EMPTY_LAYERS);
+  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
+  const diff = useReviewStore((state) => selectActiveSlice(state)?.diff ?? null);
+  const frozen = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
+  );
+  const reviewDiff = useReviewStore((state) => selectActiveSlice(state)?.reviewDiff ?? null);
+  const log = useReviewStore((state) => selectActiveSlice(state)?.log ?? null);
+  const reviewedHead = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
+  );
+  const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
+  const reviewHeadRef = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.head ?? null,
+  );
+  const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
+  const resolutions = useReviewStore(
+    (state) => selectActiveSlice(state)?.resolvedComments ?? NO_RESOLUTIONS,
+  );
+  const posting = useReviewStore((state) => selectActiveSlice(state)?.posting ?? NO_POSTING);
+  const openFindings = useReviewStore(
+    (state) => selectActiveSlice(state)?.openFindings ?? NO_OPEN_FINDINGS,
+  );
+  // What the open left out of a file another build of rvw wrote, and whether a sealed folder was
+  // edited since: on the origin because a relaunch reopens the session without reading the file.
+  const leftOut = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.leftOut ?? null,
+  );
+  const digest = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.digest ?? null);
+  // The pull request the review is of, and what the session last heard about the drafts the
+  // reader left on it — each a value, so the pull request block repaints only when one changes.
+  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pendingDrafts = useReviewStore((state) => {
+    const slicePosting = selectActiveSlice(state)?.posting;
+    return slicePosting === undefined ? 0 : pendingCount(slicePosting);
+  });
+  const pendingChecked = useReviewStore((state) => {
+    const slicePosting = selectActiveSlice(state)?.posting;
+    return slicePosting === undefined || unverifiedReason(slicePosting) === null;
+  });
+  // What GitHub says of that pull request, and who it was asked as — for the block's second line,
+  // and, while someone is signed in to ask as, what is happening on it (`PullRequestActivity`).
+  const githubStatus = useGitHubStore((state) => state.status);
+  const canAskActivity = pr !== null && readerFor(githubStatus, pr.owner).kind !== "anonymous";
+  const prFacts = usePullRequestFacts(pr, canAskActivity);
+  const { moved, worktree, progress } = usePullRequestMoved(pr, reviewedHead, repoPath);
+  // The Ready group, for the Findings heading's door: the same view the rail's foot and the sheet
+  // read, so the three cannot count differently.
+  const postingView = usePostingView();
+  const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
+  const openPage = useReviewStore((state) => state.openPage);
+  const focusReference = useReviewStore((state) => state.focusReference);
+  const focusComment = useReviewStore((state) => state.focusComment);
+
+  const files = diff !== null && diff.phase === "loaded" ? diff.files : null;
+  const overviewModel = useMemo(
+    () => buildOverview({ layers, files: files ?? [], comments, frozen, readFiles }),
+    [layers, files, comments, frozen, readFiles],
+  );
+  // The findings in diff order over the whole loaded diff — the rail's own order — before the
+  // model groups them; with no diff yet every comment is unplaced and keeps its path order.
+  const entries = useMemo(
+    () => orderedComments(files ?? [], comments, frozen),
+    [files, comments, frozen],
+  );
+  const model = useMemo(
+    () =>
+      overview === null ? null : summaryModel({ overview, entries, layers, resolutions, posting }),
+    [overview, entries, layers, resolutions, posting],
+  );
+  const filePaths = useMemo(() => (files ?? []).map((file) => file.path), [files]);
+  const narrowed = useReviewStore(
+    (state) => (selectActiveSlice(state)?.reviewSubrange ?? null) !== null,
+  );
+  const figures = useMemo(() => figureFiles(diff, narrowed), [diff, narrowed]);
+  const head = useMemo(
+    () => headSource({ frozen, repoPath, reviewedHead, head: reviewHeadRef }),
+    [frozen, repoPath, reviewedHead, reviewHeadRef],
+  );
+  const chapters = useMemo(
+    (): ChapterLinks => ({ layers, onOpen: setActiveLayer }),
+    [layers, setActiveLayer],
+  );
+  const findings = useMemo(
+    (): FindingLinks => ({ comments, onOpen: focusComment }),
+    [comments, focusComment],
+  );
+
+  if (overview === null || model === null) {
+    return null;
+  }
+  // The line's place is `lib/left-out.ts`'s to decide: here for a review with an overview, which
+  // this one is; the rail draws it for a review without one (`ReviewRail`).
+  const leftOutHere = leftOutAt("summary", leftOut, true);
+  const editedHere = editedSinceAt("summary", digest, true);
+  // The branch line says less than the moved callout once that shows, so the page says it once,
+  // and waits until the callout is decided so it never shows and then gives way to it.
+  const drift =
+    moved === null && progress === "settled"
+      ? reviewDrift({ reviewedHead, reviewDiff, log })
+      : null;
+  // Review the diff goes where the Guide's island would: the first chapter with something unread,
+  // else the first chapter, else — a review with no layers — the full diff.
+  const diffStop = overviewModel.resumeLayerId ?? layers[0]?.id ?? null;
+  const counts = files === null ? null : overviewModel;
+  const postDoor =
+    postingView !== null && readyToPostOffered(postingView) ? (
+      <PostReadyButton view={postingView} />
+    ) : null;
+
+  return (
+    <DocPageFrame page="summary">
+      {pr !== null && (
+        <PullRequestIdentity
+          pr={pr}
+          agentTitle={overview.title}
+          facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus, pr.owner), pr)}
+          pending={{ count: pendingDrafts, checked: pendingChecked }}
+          moved={
+            moved !== null && reviewedHead !== null ? (
+              <PullRequestMovedLine
+                pr={pr}
+                moved={moved}
+                worktree={worktree}
+                reviewedHead={reviewedHead}
+                base={prFacts?.info.phase === "loaded" ? prFacts.info.value.base : null}
+                title={prFacts?.info.phase === "loaded" ? prFacts.info.value.title : ""}
+                author={prFacts?.info.phase === "loaded" ? prFacts.info.value.author : null}
+              />
+            ) : (
+              // GitHub says the head moved and the compare that words it is on its way: the
+              // callout's row is held, so the title does not drop when it lands.
+              progress === "awaited" && <MovedRowHeld />
+            )
+          }
+          activity={
+            <PullRequestActivity
+              pr={pr}
+              view={activityView(prFacts?.activity ?? null, canAskActivity)}
+              reviewedHead={reviewedHead}
+              me={readerLogin(githubStatus, pr.owner)}
+              description={descriptionView(prFacts?.info ?? null, canAskActivity)}
+            />
+          }
+        />
+      )}
+      <h1 className="text-xl leading-8 font-medium text-foreground">{overview.title}</h1>
+      {overview.verdict !== undefined && <VerdictBlock verdict={overview.verdict} model={model} />}
+      {/* The author's own opening words, cut from the overview body (`summaryLead`), drawn by the
+          Guide's renderer so a reference or a code span in them works as it does there, and a
+          way on to the rest of what they wrote. */}
+      {model.lead !== null && (
+        <div className="mt-4 text-base leading-relaxed text-foreground">
+          <Markdown
+            text={model.lead}
+            links={{ paths: filePaths, onSelect: focusReference }}
+            tier="document"
+            figures={figures}
+            head={head}
+            chapters={chapters}
+            findings={findings}
+            github={pr}
+            className="inline [&>p]:inline"
+          />{" "}
+          <Button
+            variant="link"
+            className="h-auto p-0 align-baseline text-base"
+            onClick={() => openPage("guide")}
+          >
+            Continue in the guide
+          </Button>
+        </div>
+      )}
+      <ChangeStats className="mt-4" counts={counts}>
+        <TooltipHint content={<ShortcutHint id="guide.toggle" />} side="bottom" align="center">
+          <Button variant="outline" size="sm" onClick={() => openPage("guide")}>
+            <BookOpen aria-hidden="true" data-icon="inline-start" />
+            Read the guide
+          </Button>
+        </TooltipHint>
+        <Button variant="outline" size="sm" onClick={() => setActiveLayer(diffStop)}>
+          Review the diff
+          <ArrowRight aria-hidden="true" data-icon="inline-end" />
+        </Button>
+      </ChangeStats>
+      {drift !== null && <DriftLine drift={drift} />}
+      {/* A file another build of rvw wrote opened without what this build cannot read, and this
+          says so on the page the review opens on (`lib/left-out.ts`). The field names are code
+          because they are the file's own words. */}
+      {leftOutHere !== null && <LeftOutLine leftOut={leftOutHere} place="summary" />}
+      {editedHere && <EditedSinceLine place="summary" />}
+
+      <Findings
+        model={model}
+        counted={overview.verdict === undefined}
+        postDoor={postDoor}
+        openFindings={openFindings}
+      />
+    </DocPageFrame>
+  );
+}
+
+/** The author's verdict, and under it what the review found, counted by severity. The verdict is
+ * the one thing on the page the app did not measure, so it sits with the counts that let a reader
+ * check it: "caution" over one blocking finding reads differently from "caution" over none. */
+function VerdictBlock({
+  verdict,
+  model,
+}: {
+  verdict: ReviewVerdict;
+  model: SummaryModel;
+}): ReactElement {
+  return (
+    <div
+      className={cn(
+        "mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border px-4 py-3",
+        verdictWash(verdict),
+      )}
+    >
+      <VerdictChip verdict={verdict} />
+      <FindingCounts model={model} />
+    </div>
+  );
+}
+
+/** How many findings, per severity with each one's dot, or the plain total for a review whose
+ * findings carry none — a "7 not ranked" would be a category the author never used. */
+function FindingCounts({ model }: { model: SummaryModel }): ReactElement {
+  if (model.total === 0) {
+    return <span className="text-sm text-text-muted">No findings</span>;
+  }
+  if (!model.ranked) {
+    return (
+      <span className="text-sm text-text-muted tabular-nums">
+        {countLabel(model.total, "finding")}
+      </span>
+    );
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-muted tabular-nums">
+      {model.counts.map((count) => (
+        <SeverityCountItem key={count.severity} count={count} />
+      ))}
+    </span>
+  );
+}
+
+function SeverityCountItem({ count }: { count: SeverityCount }): ReactElement {
+  return (
+    <span className="flex items-center gap-1.5">
+      <SeverityDot severity={count.severity === "unranked" ? undefined : count.severity} />
+      {countPhrase(count)}
+    </span>
+  );
+}
+
+type FindingsProps = {
+  model: SummaryModel;
+  /** Whether the counts sit on this heading: they do when there is no verdict block to hold
+   * them. */
+  counted: boolean;
+  postDoor: ReactElement | null;
+  openFindings: ReadonlySet<string>;
+};
+
+/** The findings, under one heading. Ranked, a group per severity under its own small heading;
+ * unranked, one list with none; none at all, one quiet line. */
+function Findings({ model, counted, postDoor, openFindings }: FindingsProps): ReactElement {
+  // The postable's editor open on one row, if any: one at a time, as in the diff
+  // (`DiffCommentSlots`). The page's own state, not the session's — an editor closed by leaving
+  // the page loses nothing it had not saved, and is no height a return has to match.
+  const [editing, setEditing] = useState<string | null>(null);
+  return (
+    <section aria-labelledby="summary-findings" className="mt-10">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h2 id="summary-findings" className="text-base font-medium text-foreground">
+          Findings
+        </h2>
+        {counted && model.total > 0 && <FindingCounts model={model} />}
+        <span className="ml-auto flex items-center gap-3">
+          {/* The rail's own wording and tally: the plain count until anything is marked, then
+              what is left — "7 of 7 open" on a review nobody has touched would be a progress
+              claim on every review whether or not its reader uses the marks. */}
+          {model.open !== model.total && (
+            <span className="text-sm text-text-muted tabular-nums">
+              {`${model.open} of ${model.total} open`}
+            </span>
+          )}
+          {postDoor}
+        </span>
+      </div>
+      {model.total === 0 ? (
+        <p className="mt-4 rounded-lg border border-dashed border-border px-4 py-3 text-sm text-text-muted">
+          No findings in this review.
+        </p>
+      ) : (
+        model.groups.map((group) => (
+          <div key={group.severity} className="mt-4">
+            {model.ranked && (
+              <h3 className="px-2 pb-1 text-xs text-text-muted">{groupTitle(group.severity)}</h3>
+            )}
+            <ul className="divide-y divide-border">
+              {group.rows.map((row) => (
+                <FindingRow
+                  key={row.comment.id}
+                  row={row}
+                  open={openFindings.has(row.comment.id)}
+                  editingPostable={editing === row.comment.id}
+                  onEditPostable={(editingNow) => setEditing(editingNow ? row.comment.id : null)}
+                />
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+    </section>
+  );
+}
+
+type FindingRowProps = {
+  row: SummaryRow;
+  open: boolean;
+  editingPostable: boolean;
+  onEditPostable: (editing: boolean) => void;
+};
+
+/** One finding: a row that opens in place. Takes its row and reads only the store's verbs, by
+ * the rail's rule (rows take props). */
+function FindingRow({ row, open, editingPostable, onEditPostable }: FindingRowProps): ReactElement {
+  const toggleFinding = useReviewStore((state) => state.toggleFinding);
+  const openLayerComment = useReviewStore((state) => state.openLayerComment);
+  const focusComment = useReviewStore((state) => state.focusComment);
+  const editComment = useReviewStore((state) => state.editComment);
+  const setCommentResolution = useReviewStore((state) => state.setCommentResolution);
+  const { comment } = row;
+  // Answered or sent, the row goes quiet in place — never struck through, never moved
+  // (`CommentThread` has the argument) — and full ink is one hover away.
+  const quiet = row.mark !== null || row.posted !== null;
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <li
+      className={cn(
+        "transition-opacity",
+        quiet && "opacity-55 hover:opacity-100 focus-within:opacity-100",
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => toggleFinding(comment.id)}
+        className="flex h-11 w-full min-w-0 items-center gap-3 rounded-md px-2 text-left outline-none hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <SeverityDot severity={comment.severity} />
+        <span className={cn("min-w-0 truncate text-base text-foreground", open && "font-medium")}>
+          <Claim runs={row.claim} />
+        </span>
+        {comment.tag !== undefined && <TagPill tag={comment.tag} />}
+        <span className="ml-auto flex shrink-0 items-center gap-3">
+          <RowState row={row} />
+          <TooltipHint content={row.location} side="top" align="end">
+            <span className="font-mono text-xs text-text-faint">{row.place}</span>
+          </TooltipHint>
+          <Chevron aria-hidden="true" className="size-4 text-text-faint" />
+        </span>
+      </button>
+      {open && (
+        <div className="pr-2 pb-5 pl-7">
+          {row.outdated && (
+            // The card's own Outdated line: the anchor no longer places, so there are no lines
+            // to show here and Open in diff lands on the file.
+            <p className="mb-2 flex items-center gap-1.5 text-xs text-warning">
+              <History aria-hidden="true" className="size-3 shrink-0" />
+              Outdated
+            </p>
+          )}
+          <CommentBody body={comment.body} />
+          {(comment.postable !== undefined || comment.evidence !== undefined) && (
+            <div className="mt-3 divide-y divide-border-strong overflow-hidden rounded-lg border border-border-strong bg-comment-surface empty:hidden">
+              <CommentPostable
+                comment={comment}
+                editing={editingPostable}
+                onEdit={() => onEditPostable(true)}
+                onSave={(postable) => {
+                  editComment(comment.id, "postable", postable);
+                  onEditPostable(false);
+                }}
+                onCancel={() => onEditPostable(false)}
+              />
+              {comment.evidence !== undefined && <CommentEvidence evidence={comment.evidence} />}
+            </div>
+          )}
+          <div className="mt-3 flex items-center gap-1">
+            <CommentMarkMenu
+              resolution={row.mark}
+              onSetResolution={(resolution) => setCommentResolution(comment.id, resolution)}
+            />
+            <CopyCommentPromptButton commentId={comment.id} />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto text-primary"
+              onClick={() =>
+                row.layerId === null
+                  ? focusComment(comment.id)
+                  : openLayerComment(row.layerId, comment.id)
+              }
+            >
+              Open in diff
+              <ArrowRight aria-hidden="true" data-icon="inline-end" />
+            </Button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** What has become of a finding, in grey at the row's end: where it stands on GitHub once it has
+ * gone there, else the reader's mark. Words the card uses for the same states, so the row and the
+ * card cannot describe one finding two ways. */
+function RowState({ row }: { row: SummaryRow }): ReactElement | null {
+  switch (row.posted) {
+    case "pending":
+      return <span className="text-xs text-text-muted">Pending on GitHub</span>;
+    case "submitted":
+      return <span className="text-xs text-text-muted">Submitted on GitHub</span>;
+    case null:
+      return <CommentMark resolution={row.mark} />;
+  }
+}
+
+/** A claim's words, code runs set mono — the `<Finding>` card's and the rail's reading. */
+function Claim({ runs }: { runs: readonly PlainRun[] }): ReactElement {
+  return (
+    <>
+      {runs.map((run, index) =>
+        run.code ? (
+          <code key={index} className="font-mono text-[0.92em]">
+            {run.text}
+          </code>
+        ) : (
+          <span key={index}>{run.text}</span>
+        ),
+      )}
+    </>
+  );
+}

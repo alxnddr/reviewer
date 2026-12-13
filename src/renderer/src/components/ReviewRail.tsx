@@ -5,7 +5,7 @@ import { FileTreePanel } from "@/components/FileTreePanel";
 import { LayerList } from "@/components/LayerList";
 import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
 import { editedSinceAt, leftOutAt } from "@/lib/left-out";
-import { OverviewRow } from "@/components/OverviewRow";
+import { PageRow } from "@/components/PageRow";
 import { RailNote } from "@/components/rail";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { emptySoloReason } from "../../../shared/layers";
@@ -13,7 +13,7 @@ import type { DiffState } from "@/lib/load-state";
 import { useFitToContent } from "@/lib/fit-panel";
 import { selectActiveSlice, selectSoloedDiff, useReviewStore } from "@/stores/review";
 
-// The rail below the diff bar, once there is a diff to be about: the doc's own row, the
+// The rail below the diff bar, once there is a diff to be about: the pages' own rows, the
 // walkthrough, the comment overview, the file tree — stacked, and resizable where there is
 // something to size (see `SidebarNav`, which owns the switch that puts this here).
 //
@@ -30,7 +30,7 @@ import { selectActiveSlice, selectSoloedDiff, useReviewStore } from "@/stores/re
 // refs it is fitted through, and the key it is mounted under.
 //
 // A row, a band, or the diff surface takes props, actions included. It is drawn once per
-// thing and its parent has already resolved which thing that is: `OverviewRow`, `TreeRow`,
+// thing and its parent has already resolved which thing that is: `PageRow`, `TreeRow`,
 // `CommentRow`, `LayerIntro`, `DiffView`.
 //
 // The standing exception is a leaf control that calls one action and needs nothing but its
@@ -83,8 +83,8 @@ export function ReviewRail({
     (state) => selectActiveSlice(state)?.reviewOrigin?.leftOut ?? null,
   );
   const digest = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.digest ?? null);
-  const overviewOpen = useReviewStore((state) => selectActiveSlice(state)?.overviewOpen ?? false);
-  const openOverview = useReviewStore((state) => state.openOverview);
+  const surface = useReviewStore((state) => selectActiveSlice(state)?.surface ?? "diff");
+  const openPage = useReviewStore((state) => state.openPage);
   const activeSessionId = useReviewStore((state) => state.activeSessionId);
   const activeLayerId = useReviewStore((state) => selectActiveSlice(state)?.activeLayerId ?? null);
 
@@ -136,11 +136,11 @@ export function ReviewRail({
       fit={layersFit.content}
     />
   );
-  // The doc's own row, above the Layers section rather than inside it — it is a
-  // sibling of that section, not one of its layers. A review that carries no doc has no
-  // row; when this build left the doc out of the file, or anything else, the slot holds the
-  // line that says so (`lib/left-out.ts` has the argument for the place), and otherwise the
-  // rail simply starts at Layers.
+  // The document pages' own rows, above the Layers section rather than inside it — they are
+  // siblings of that section, not layers. A review that carries no overview has no rows; when
+  // this build left the overview out of the file, or anything else, the slot holds the line
+  // that says so (`lib/left-out.ts` has the argument for the place), and otherwise the rail
+  // simply starts at Layers.
   const railLeftOut = leftOutAt("rail", leftOut, hasOverview);
   const railEdited = editedSinceAt("rail", digest, hasOverview);
   const leftOutLine =
@@ -151,7 +151,10 @@ export function ReviewRail({
       </>
     );
   const railHead = hasOverview ? (
-    <OverviewRow selected={overviewOpen} onOpen={() => openOverview()} />
+    <>
+      <PageRow page="summary" selected={surface === "summary"} onOpen={() => openPage("summary")} />
+      <PageRow page="guide" selected={surface === "guide"} onOpen={() => openPage("guide")} />
+    </>
   ) : (
     leftOutLine
   );
@@ -191,7 +194,7 @@ export function ReviewRail({
         {tree}
       </div>
     );
-  // The doc's row (or the left-out line in its slot) is a fixed-height item above
+  // The pages' rows (or the left-out line in their slot) are fixed-height items above
   // everything, never inside the resizable stack: there is nothing about it to size.
   // Only the layer list is a panel, and only while it is open.
   //

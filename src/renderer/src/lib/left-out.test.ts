@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { editedSinceAt, leftOutAt, leftOutList, type LeftOutPlace } from "./left-out";
 
 describe("leftOutAt", () => {
-  const LEFT_OUT = { fields: ["overview"], moreFields: 0, wholeFileRanges: 0 };
-  const PLACES: LeftOutPlace[] = ["overview", "rail"];
+  const LEFT_OUT = { fields: ["summary"], moreFields: 0, wholeFileRanges: 0 };
+  const PLACES: LeftOutPlace[] = ["summary", "rail"];
   const drawnAt = (leftOut: typeof LEFT_OUT | null, hasOverview: boolean): LeftOutPlace[] =>
     PLACES.filter((place) => leftOutAt(place, leftOut, hasOverview) !== null);
 
-  it("draws the line under the overview's title for a review that has an overview", () => {
-    expect(drawnAt(LEFT_OUT, true)).toEqual(["overview"]);
-    expect(leftOutAt("overview", LEFT_OUT, true)).toBe(LEFT_OUT);
+  it("draws the line on the Summary for a review that has an overview", () => {
+    expect(drawnAt(LEFT_OUT, true)).toEqual(["summary"]);
+    expect(leftOutAt("summary", LEFT_OUT, true)).toBe(LEFT_OUT);
   });
 
   it("draws it at the head of the rail for a review with no overview, a left-out one among them", () => {
@@ -61,11 +61,11 @@ describe("leftOutList", () => {
 
 describe("editedSinceAt", () => {
   it("draws the line only for a folder or zip whose digest differs, where the left-out line goes", () => {
-    expect(editedSinceAt("overview", "differs", true)).toBe(true);
+    expect(editedSinceAt("summary", "differs", true)).toBe(true);
     expect(editedSinceAt("rail", "differs", true)).toBe(false);
     expect(editedSinceAt("rail", "differs", false)).toBe(true);
-    expect(editedSinceAt("overview", "matches", true)).toBe(false);
-    expect(editedSinceAt("overview", "absent", true)).toBe(false);
-    expect(editedSinceAt("overview", null, true)).toBe(false);
+    expect(editedSinceAt("summary", "matches", true)).toBe(false);
+    expect(editedSinceAt("summary", "absent", true)).toBe(false);
+    expect(editedSinceAt("summary", null, true)).toBe(false);
   });
 });

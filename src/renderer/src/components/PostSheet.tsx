@@ -96,8 +96,8 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 //
 // **Two doors open it**, both for the review on screen and both named Post to GitHub…, because a
 // door is named for the one sheet it opens: the rail foot's (`GitHubPosting.tsx`), drawn while
-// anything can be posted or is on GitHub, and the overview's (`ReadyToPost`, at the end of the pull
-// request block's pending line), drawn only while a comment is ready.
+// anything can be posted or is on GitHub, and the Summary's (`PostReadyButton`, on its Findings
+// heading, "Post 3 to GitHub…"), drawn only while a comment is ready.
 //
 // **What is not here**: a File menu item or a shortcut (the owner asked for fewer ways in), the
 // pull request's moved warning (the head-moved question already asks it, at the post), and
@@ -259,32 +259,25 @@ export function PostingStatus({
   );
 }
 
-/** Whether the overview offers its way into the sheet: while the window can post here and at
+/** Whether the Summary offers its way into the sheet: while the window can post here and at
  * least one comment is ready. Held back, pending and unpostable comments alone do not earn it:
- * the pending line already says what is on GitHub, and the rail's foot is the way in to them. */
+ * the pull request block's pending line already says what is on GitHub, and the rail's foot is
+ * the way in to them. */
 export function readyToPostOffered(view: PostingView): boolean {
   return view.canPostHere && view.sheet.readyCount > 0;
 }
 
-/** The overview's way in, at the end of the pull request block's pending line: how many are
- * ready, and Post to GitHub…, the rail foot's name for the same sheet. The overview mounts it only
- * while `readyToPostOffered`, so that the line is absent when it would be empty. */
-export function ReadyToPost({ view }: { view: PostingView }): ReactElement {
+/** The Summary's way in, on its Findings heading: Post N to GitHub…, the rail foot's name for the
+ * same sheet with the count it would send in it — the sheet's Ready group, so the number on the
+ * button and the batch the sheet's own button sends cannot disagree. The page mounts it only
+ * while `readyToPostOffered`. */
+export function PostReadyButton({ view }: { view: PostingView }): ReactElement {
   const open = usePostSheetStore((state) => state.open);
   return (
-    <>
-      <span className="select-text">
-        {countLabel(view.sheet.readyCount, "comment")} ready to post.
-      </span>
-      <Button
-        variant="ghost"
-        size="xs"
-        className="h-5 px-1.5 text-sm text-foreground"
-        onClick={() => open(view.sessionId)}
-      >
-        Post to GitHub…
-      </Button>
-    </>
+    <Button variant="outline" size="sm" onClick={() => open(view.sessionId)}>
+      <Send aria-hidden="true" data-icon="inline-start" />
+      {`Post ${view.sheet.readyCount} to GitHub…`}
+    </Button>
   );
 }
 

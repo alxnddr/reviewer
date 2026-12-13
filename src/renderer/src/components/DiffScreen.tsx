@@ -142,7 +142,7 @@ export function DiffScreen(): ReactElement | null {
     (state) => selectActiveSlice(state)?.activeCommentId ?? null,
   );
   // The focus's outstanding scroll, read apart from the focus itself: the surface below
-  // mounts on the very commit a click in the tour doc focuses a comment, so "which comment
+  // mounts on the very commit a click on a document page focuses a comment, so "which comment
   // is focused" cannot tell it whether to move (see `pendingScroll`).
   const pendingScroll = useReviewStore((state) => selectActiveSlice(state)?.pendingScroll ?? null);
   // Solo: the active layer restricts the diff to its files across both the code view and
@@ -151,8 +151,8 @@ export function DiffScreen(): ReactElement | null {
   // layer's file set to drift, and the stable subset identity keeps DiffView from
   // rebuilding its items every render.
   const soloed = useReviewStore(selectSoloedDiff);
-  // Whether this review carries a tour doc: the chapter band then shows the breadcrumb
-  // back to it, and stepping back off the first chapter lands there.
+  // Whether this review carries an overview: the chapter band then shows the breadcrumb back to
+  // its Guide, and stepping back off the first chapter lands there.
   const hasOverview = useReviewStore((state) => selectActiveSlice(state)?.overview != null);
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
   // A frozen review pins its embedded patch: its anchors place directly, never
@@ -411,8 +411,8 @@ export function DiffScreen(): ReactElement | null {
           <LayerIntro
             layer={activeLayer}
             ordinal={entry?.ordinal ?? null}
-            // With a tour doc, "previous" from the first layer is the doc itself — the
-            // review's real first stop — so the chevron only dead-ends without one.
+            // With an overview, "previous" from the first layer is the Guide — the
+            // walkthrough's real first stop — so the chevron only dead-ends without one.
             hasPrev={index > 0 || (hasOverview && index === 0)}
             hasNext={index >= 0 && index < effLayers.length - 1}
             onStepLayer={stepLayer}

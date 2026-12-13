@@ -21,8 +21,8 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 //
 // Every row here is a layer. The tour doc used to lead the tree as a row of its own, which
 // meant a widget where selecting a row solos a layer had one row that soloed nothing and
-// went somewhere else entirely; it now sits above this section as its own rail item
-// (`OverviewRow`), and everything below is uniformly layers.
+// went somewhere else entirely; the document pages now sit above this section as rail items of
+// their own (`PageRow`), and everything below is uniformly layers.
 //
 // Every row is a real place to stand, parents included — selecting one solos its whole
 // extent (itself plus everything under it), selecting a child narrows to that section.
@@ -211,11 +211,13 @@ export function LayerList({
 }: LayerListProps): ReactElement | null {
   const layers = useReviewStore((state) => selectActiveSlice(state)?.layers ?? EMPTY_LAYERS);
   const activeLayerId = useReviewStore((state) => selectActiveSlice(state)?.activeLayerId ?? null);
-  // Whether the tour doc is the current stop. No row here is selected while it is (the
-  // store clears the solo when the doc opens, and the doc's own row lives above this
-  // section) — but the escape back to the full diff still belongs in this header, because
-  // leaving the doc and leaving a soloed layer are the same move to the same place.
-  const overviewOpen = useReviewStore((state) => selectActiveSlice(state)?.overviewOpen ?? false);
+  // Whether a document page — the Summary or the Guide — is the current stop. No row here is
+  // selected while one is (the store clears the solo when a page opens, and the pages' own rows
+  // live above this section) — but the escape back to the full diff still belongs in this
+  // header, because leaving a page and leaving a soloed layer are the same move to the same place.
+  const onPage = useReviewStore(
+    (state) => (selectActiveSlice(state)?.surface ?? "diff") !== "diff",
+  );
   // The full loaded diff — never the soloed subset — so each layer's outdated flag and
   // each row's tally are resolved against the whole file set.
   const files = useReviewStore((state) => {
@@ -238,7 +240,7 @@ export function LayerList({
   // rather than scanning the diff a second time for the same report.
   const summary = useMemo(() => coverageFor(files, layers), [files, layers]);
   // With no authored layers there is nothing for a file to be missing from, so the
-  // inferred row is suppressed — the section is then just the tour doc's own row.
+  // inferred row is suppressed — the rail then starts and ends with the pages' own rows.
   const uncovered = layers.length === 0 ? null : summary.uncoveredLayer;
 
   // Each layer's depth, section number and extent — the same outline the doc and the band
@@ -368,8 +370,8 @@ export function LayerList({
     rows,
   ]);
 
-  // Nothing to walk: the section is absent entirely. A review with a doc but no layers is
-  // now just the doc's own row above, with no empty Layers bar under it.
+  // Nothing to walk: the section is absent entirely. A review with an overview but no layers
+  // is now just the pages' own rows above, with no empty Layers bar under it.
   if (layers.length === 0) {
     return null;
   }
@@ -522,13 +524,13 @@ export function LayerList({
         }
         action={
           // The way out of wherever the reader is standing, whether that is a soloed layer
-          // or the doc — both are places the rail put them, and both are left by the same
-          // call to the same destination, so one control serves both rather than the doc
-          // having to grow its own.
+          // or a document page — all are places the rail put them, and all are left by the
+          // same call to the same destination, so one control serves them rather than each
+          // page having to grow its own.
           //
           // Collapsed, the rows that would explain a solo aren't on screen — so this rides
           // with them, not on the bare bar.
-          expanded && (activeLayerId !== null || overviewOpen) ? (
+          expanded && (activeLayerId !== null || onPage) ? (
             <Button
               variant="chrome"
               size="sm"

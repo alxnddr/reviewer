@@ -36,10 +36,10 @@ const REGION_SELECTORS = [
   // focused file from anywhere. Landing on a text input is also why F6 itself takes no
   // editable-target guard: it is the way back out of this field.
   "[data-file-tree] input",
-  // The diff surface (DiffView sets this on Pierre's scroll container) or the overview
-  // document, whichever is the current stop — never both, so one selector each is enough.
+  // The diff surface (DiffView sets this on Pierre's scroll container) or a document
+  // page, whichever is the current stop — never two, so one selector each is enough.
   '[role="region"][aria-label="Diff"]',
-  "[data-overview-doc]",
+  "[data-doc-page]",
   // The start screen's review list, which is the only region that screen has: the rest of it
   // is a two-line header and a footer of buttons, both of them ordinary Tab stops. Landing
   // here is what gives PgDn and the arrows the list to move.

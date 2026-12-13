@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 // to the compiler.
 //
 // History is only as good as its coverage: every move that changes where the reader is has to
-// record the place it leaves, or Back skips it. So the location fields — `overviewOpen`,
+// record the place it leaves, or Back skips it. So the location fields — `surface`,
 // `activeLayerId`, `history` (`slice.ts`'s `LocationKey`) — are written by two functions,
 // `navigate` and `travelTo`, which mint a `Move`, and by `moveSlice`, which writes one. The
 // compiler holds most of that: `setSlice` takes a `SliceWrite`, which has no location keys, and
@@ -15,9 +15,11 @@ import { describe, expect, it } from "vitest";
 // land the reader correctly, and neither records a step. So the spelling is asserted here.
 //
 // This replaced `doc-trip.test.ts`, which held the same kind of rule for the one field the
-// overview's *trip* hung off (`overviewOpen: false` only through `leaveDoc`). The preview harness
-// seeds open documents and is the one other file allowed to say so; the slice factory is where
-// the defaults and the reseat live.
+// overview's *trip* hung off (`overviewOpen: false` only through `leaveDoc`); `overviewOpen` is
+// now `surface`, one of three pages, and the rules hold the same claim over it. A destination is
+// built by `slice.ts`'s `toPage` and `toDiff`, so no other store module spells the key even to
+// say where to go. The preview harness seeds open pages and is the one other file allowed to say
+// so; the slice factory is where the defaults and the reseat live.
 
 const RENDERER_ROOT = join(__dirname, "..", "..");
 
@@ -53,12 +55,12 @@ function filesMatching(root: string, pattern: RegExp): string[] {
 describe("the reader's location", () => {
   it("no store module but slice.ts and the factory names a location field as a key", () => {
     expect(
-      filesMatching(join(RENDERER_ROOT, "stores"), /\b(?:overviewOpen|activeLayerId|history)\s*:/u),
+      filesMatching(join(RENDERER_ROOT, "stores"), /\b(?:surface|activeLayerId|history)\s*:/u),
     ).toEqual(["stores/review/slice-factory.ts", "stores/review/slice.ts"]);
   });
 
-  it("opening or closing the doc by literal happens in slice.ts, the factory and the preview seeds", () => {
-    expect(filesMatching(RENDERER_ROOT, /overviewOpen:\s*(?:true|false)/u)).toEqual([
+  it("putting the reader on a page by literal happens in slice.ts, the factory and the preview seeds", () => {
+    expect(filesMatching(RENDERER_ROOT, /\bsurface:\s*"(?:summary|guide|diff)"/u)).toEqual([
       "dev/preview.ts",
       "stores/review/slice-factory.ts",
       "stores/review/slice.ts",

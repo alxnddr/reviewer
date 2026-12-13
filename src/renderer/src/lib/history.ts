@@ -1,10 +1,10 @@
-import type { DiffAnchor } from "./scroll";
+import type { DiffAnchor, DocPage, DocTops } from "./scroll";
 
 // Back and forward, per tab, the way a browser does them — as values.
 //
 // What it replaced is worth saying, because the shape it had was reasonable and lost anyway.
-// The overview used to be the one place a reader could come back to: closing it started a
-// *trip*, the next navigation by the reader's own hand ended it, and while it was live a glass
+// The overview (the page now called the Guide) used to be the one place a reader could come back
+// to: closing it started a *trip*, the next navigation by the reader's own hand ended it, and while it was live a glass
 // pill floated "← Back to overview" over the diff. That was one bit standing in for a history
 // one entry deep, and the app had to guess at every click whether the reader meant a glance or
 // a departure. It could not go back *within* the diff at all — a reference followed from line
@@ -31,14 +31,15 @@ import type { DiffAnchor } from "./scroll";
 // be up to a debounce stale at exactly the moment that matters, which is a click made the
 // instant scrolling stopped.
 
-/** One place the reader can be, with where they were in it. The overview is one page, so a
- * pixel position on it is exact (`OverviewScreen.tsx` says why the page is its final height when
- * the position is served). The diff is many things at once — which chapter is soloed, which
- * file and comment have the focus — and its scroll is a `DiffAnchor`, not a pixel total, for the
- * reason that type states. `anchor` is null when the pane had not laid out (a diff still
- * loading), and the return then lands on the focused file. */
+/** One place the reader can be, with where they were in it. The Summary and the Guide are
+ * each one page, so a pixel position on either is exact (`DocPage.tsx` says why a page is its
+ * final height when the position is served). The diff is many things at once — which chapter is
+ * soloed, which file and comment have the focus — and its scroll is a `DiffAnchor`, not a pixel
+ * total, for the reason that type states. `anchor` is null when the pane had not laid out (a diff
+ * still loading), and the return then lands on the focused file. */
 export type Place =
-  | { kind: "overview"; top: number }
+  | { kind: "summary"; top: number }
+  | { kind: "guide"; top: number }
   | {
       kind: "diff";
       layerId: string | null;
@@ -48,11 +49,14 @@ export type Place =
     };
 
 /** What a mounted surface reports when the store asks where it is. The surface says which one
- * it is so that a reader left registered across the swap of one surface for the other can never
- * answer for the wrong one (`placeOf` checks). */
+ * it is so that a reader left registered across the swap of one surface for another can never
+ * answer for the wrong one (`placeOf` checks). Discriminated by `kind`, as `Place` is, because
+ * the store's location field is spelled `surface` and `navigation.test.ts` reads a `surface:`
+ * key written outside the store as a location write. */
 export type LivePosition =
-  | { surface: "overview"; top: number }
-  | { surface: "diff"; anchor: DiffAnchor | null };
+  | { kind: "summary"; top: number }
+  | { kind: "guide"; top: number }
+  | { kind: "diff"; anchor: DiffAnchor | null };
 
 /** The two stacks, nearest entry last in both. Readonly arrays replaced whole on every move, so
  * the slice's referential no-op guard sees a step as a change and a non-step as none. */
@@ -68,8 +72,8 @@ export const HISTORY_LIMIT = 50;
 /** The slice fields a place is read from — structural, so this module does not import the store
  * that imports it. */
 export type PlaceView = {
-  overviewOpen: boolean;
-  docScrollTop: number;
+  surface: DocPage | "diff";
+  docTops: DocTops;
   activeLayerId: string | null;
   selectedFilePath: string | null;
   activeCommentId: string | null;
@@ -77,38 +81,48 @@ export type PlaceView = {
 
 /** Where the reader is: the surface on screen, and how far into it the live reader says they
  * are. With no live reader for that surface — it is not mounted, or the one registered belongs
- * to the surface being swapped out — the overview falls back to its last reported position and
- * the diff to no anchor, which are the best the slice alone knows. */
+ * to the surface being swapped out — a document page falls back to its last reported position
+ * and the diff to no anchor, which are the best the slice alone knows. */
 export function placeOf(view: PlaceView, live: LivePosition | null): Place {
-  if (view.overviewOpen) {
-    const top = live?.surface === "overview" ? live.top : view.docScrollTop;
-    return { kind: "overview", top: Math.max(0, Math.round(top)) };
+  switch (view.surface) {
+    case "summary":
+    case "guide": {
+      const page = view.surface;
+      const top = live?.kind === page ? live.top : view.docTops[page];
+      return { kind: page, top: Math.max(0, Math.round(top)) };
+    }
+    case "diff":
+      return {
+        kind: "diff",
+        layerId: view.activeLayerId,
+        filePath: view.selectedFilePath,
+        commentId: view.activeCommentId,
+        anchor: live?.kind === "diff" ? live.anchor : null,
+      };
   }
-  return {
-    kind: "diff",
-    layerId: view.activeLayerId,
-    filePath: view.selectedFilePath,
-    commentId: view.activeCommentId,
-    anchor: live?.surface === "diff" ? live.anchor : null,
-  };
 }
 
 /** Whether two places are the same one, scroll included. Used for both halves of "no dead
  * entries": a place is not pushed onto an identical one, and Back skips entries identical to
  * where the reader already stands — so no press of either button ever appears to do nothing. */
 export function samePlace(a: Place, b: Place): boolean {
-  if (a.kind === "overview") {
-    return b.kind === "overview" && a.top === b.top;
+  switch (a.kind) {
+    case "summary":
+    case "guide":
+      return b.kind === a.kind && a.top === b.top;
+    case "diff":
+      return (
+        b.kind === "diff" &&
+        a.layerId === b.layerId &&
+        a.filePath === b.filePath &&
+        a.commentId === b.commentId &&
+        (a.anchor === null
+          ? b.anchor === null
+          : b.anchor !== null &&
+            a.anchor.path === b.anchor.path &&
+            a.anchor.offset === b.anchor.offset)
+      );
   }
-  return (
-    b.kind === "diff" &&
-    a.layerId === b.layerId &&
-    a.filePath === b.filePath &&
-    a.commentId === b.commentId &&
-    (a.anchor === null
-      ? b.anchor === null
-      : b.anchor !== null && a.anchor.path === b.anchor.path && a.anchor.offset === b.anchor.offset)
-  );
 }
 
 /** A step: the place being left goes on the back stack, and the forward stack is gone — a new

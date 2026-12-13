@@ -40,7 +40,7 @@ export type TabsSlice = {
    *
    * It rides *over* `activeSessionId`, which is left pointing at the session the reader came
    * from, so leaving a start tab returns them to the exact tab and scroll position they had.
-   * Ephemeral like `overviewOpen`: start tabs are never persisted, so a relaunch lands on the
+   * Ephemeral like `surface`: start tabs are never persisted, so a relaunch lands on the
    * review someone was reading rather than on the front door. */
   activeStartTabId: StartTabId | null;
   activateSession: (id: SessionId) => void;

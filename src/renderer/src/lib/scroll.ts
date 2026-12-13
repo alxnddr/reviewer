@@ -3,8 +3,8 @@ import type { ReviewSide } from "../../../shared/review";
 
 /** A scroll the reader asked for that the diff surface has not performed yet — the one
  * kind that survives the surface not being mounted, because the click that asks for it is
- * routinely the click that mounts it (all three of these are reachable from the tour doc,
- * which replaces the diff pane). The store holds one at a time and the hook consumes it;
+ * routinely the click that mounts it (all three of these are reachable from the Summary and
+ * the Guide, which replace the diff pane). The store holds one at a time and the hook consumes it;
  * `slice.ts`'s `pendingScroll` is where the rest of that reasoning lives.
  *
  * One union rather than a field per kind: at most one of these can be outstanding, and two
@@ -22,14 +22,14 @@ import type { ReviewSide } from "../../../shared/review";
  * `file` being in this union at all is the fix for a bug worth naming, because the shape
  * that had it looks reasonable: a file jump used to be *only* something the surface watched
  * for (`use-diff-scroll`'s `lastJumpedPath` compare), which cannot see the jump that mounts
- * the surface — so from the tour doc the rail moved onto the file and the diff pane stayed
+ * the surface — so from the overview the rail moved onto the file and the diff pane stayed
  * exactly where the session's recorded scroll had left it. The reader was told they had
  * arrived and they had not.
  *
  * `anchor` is the fourth and the only one the reader never asks for by name: going back or
  * forward (`lib/history.ts`) to a place on the diff they left, which is a file and a pixel
  * offset into it (`DiffAnchor`) rather than a line or a finding. It is a request for the same
- * reason the other three are — going back from the overview mounts the surface it lands on. */
+ * reason the other three are — going back from a document page mounts the surface it lands on. */
 export type PendingScroll =
   | { kind: "comment"; commentId: string }
   | { kind: "file"; path: string }
@@ -41,7 +41,7 @@ export type PendingScroll =
  *
  * Not the raw `scrollTop`, which is what the session persists and what a tab bounce restores.
  * That number is exact only against the layout it was read from, and history crosses layouts —
- * the overview unmounts the pane, a chapter solo filters its files, and a remounted CodeView
+ * a document page unmounts the pane, a chapter solo filters its files, and a remounted CodeView
  * starts every item above the viewport at an *estimated* height until it measures it. A pixel
  * total is wrong by the sum of those estimates; an offset into one named item is wrong by none
  * of them, because Pierre resolves an item target against the item's own top every frame until
@@ -113,7 +113,7 @@ export type ScrollRestore =
 /** The mount half of `use-diff-scroll`'s ranking — focus beats file-jump beats the
  * activation restore — as a value, since a mount is where all three can be true at once.
  *
- * An outstanding request wins outright: that mount *is* the click (the tour doc unmounts
+ * An outstanding request wins outright: that mount *is* the click (a document page unmounts
  * the diff pane, so opening a finding or a reference from it mounts the surface), and it is
  * what the reader asked for one frame ago. Then position: a recorded scroll is the exact
  * spot the reader left, so it outranks the `item` arm below — which is the file focus the
@@ -143,24 +143,43 @@ export function planScrollRestore(
   return { kind: "none" };
 }
 
-/** Where the overview document opens. A request, like `PendingScroll`: whatever opens the
- * document writes one (`slice.ts`'s `navigate` and `travelTo`) and the document's mount serves
- * it — the document replaces the diff pane, so every open *is* a mount and there is never a
- * mounted document to watch a change arrive on. `top` is its own arm for `ScrollRestore`'s
- * reason: absence is never `0`-as-maybe. */
+/** The two pages of a review that are documents rather than the diff: the Summary it opens on
+ * and the Guide, the author's prose. Named here, beside the scroll mechanism they share, so the
+ * store's location and this module mean one thing by "a document page". */
+export type DocPage = "summary" | "guide";
+
+/** Where each document page was last scrolled to, as it reported it. One position per page: the
+ * two are different documents, and a reader who reads the Summary, opens the Guide and comes
+ * back expects each where they left it. */
+export type DocTops = { readonly summary: number; readonly guide: number };
+
+export const NO_DOC_TOPS: DocTops = { summary: 0, guide: 0 };
+
+/** Where a document page opens. A request, like `PendingScroll`: whatever opens the page writes
+ * one (`slice.ts`'s `navigate` and `travelTo`) and the page's mount serves it — a document page
+ * replaces the diff pane, so every open *is* a mount and there is never a mounted page to watch a
+ * change arrive on. `top` is its own arm for `ScrollRestore`'s reason: absence is never
+ * `0`-as-maybe. */
 export type DocReturn =
   | { kind: "position"; top: number }
   | { kind: "chapter"; layerId: string }
   | { kind: "top" };
 
-/** Where the document opens when the reader *navigates* to it — `o`, the rail's Overview row,
- * stepping back off the first chapter: the chapter they are in, else where they were.
+/** A `DocReturn` and the page that owes it. Named so a request made for one page can never be
+ * served by the other: the two share this mechanism and this one field, and a Guide's chapter
+ * landing served by the Summary would scroll a page that has no chapters to wherever an id
+ * happened not to be. */
+export type PageReturn = { page: DocPage; to: DocReturn };
+
+/** Where a page opens when the reader *navigates* to it — `O`/`⇧O`, the rail's rows, stepping
+ * back off the first chapter. For the Guide: the chapter they are in, else where they were. For
+ * the Summary: where they were — it has no chapters to land on.
  *
  * Going back is the other way in, and it never asks this. Back (`lib/history.ts`) returns to
  * the exact position its entry recorded (`docPosition`), which is what makes a heading clicked
  * by accident undo to the line it was clicked from rather than to the top of its section. This
- * is the *hub* landing: a reader who walks to the overview from chapter 9 wants chapter 9's
- * section, not the paragraph they read before they started chapter 1.
+ * is the *hub* landing: a reader who walks to the Guide from chapter 9 wants chapter 9's section,
+ * not the paragraph they read before they started chapter 1.
  *
  * Which is why the chapter is read here, at the moment of the open, rather than remembered. It
  * used to be remembered (`lastChapterId`, written on every solo and never cleared), and a
@@ -172,24 +191,33 @@ export type DocReturn =
  * (the document closed, and nothing navigated since), during which the exact position beat the
  * chapter. That one bit was the app guessing, at every open, whether the reader meant "back" or
  * "to the hub"; with a Back of its own, the reader says which, and the guess has no job left. */
-export function planDocReturn(docScrollTop: number, activeLayerId: string | null): DocReturn {
-  if (activeLayerId !== null) {
-    return { kind: "chapter", layerId: activeLayerId };
+export function planDocReturn(
+  page: DocPage,
+  tops: DocTops,
+  activeLayerId: string | null,
+): PageReturn {
+  if (page === "guide" && activeLayerId !== null) {
+    return { page, to: { kind: "chapter", layerId: activeLayerId } };
   }
-  return docPosition(docScrollTop);
+  return { page, to: docPosition(tops[page]) };
 }
 
-/** An exact place on the document: what a history entry returns to, and the fallback of the
- * other two plans. */
-export function docPosition(docScrollTop: number): DocReturn {
-  return docScrollTop > 0 ? { kind: "position", top: docScrollTop } : { kind: "top" };
+/** An exact place on a page: what a history entry returns to, and the fallback of the other
+ * plans. */
+export function docPosition(top: number): DocReturn {
+  return top > 0 ? { kind: "position", top } : { kind: "top" };
 }
 
-/** What a mount of the document serves: the request it was opened with, or — on a bare
- * remount, a tab switched away from and back — the position it last reported. The same split
- * `planScrollRestore` makes between an outstanding request and the activation restore. */
-export function docMountReturn(request: DocReturn | null, docScrollTop: number): DocReturn {
-  return request ?? docPosition(docScrollTop);
+/** What a mount of `page` serves: the request it was opened with, or — on a bare remount, a tab
+ * switched away from and back, or a request left for the other page — the position it last
+ * reported. The same split `planScrollRestore` makes between an outstanding request and the
+ * activation restore. */
+export function docMountReturn(
+  page: DocPage,
+  request: PageReturn | null,
+  tops: DocTops,
+): DocReturn {
+  return request !== null && request.page === page ? request.to : docPosition(tops[page]);
 }
 
 /** Coalesces a burst of scroll events into one slice write. Short so a switch

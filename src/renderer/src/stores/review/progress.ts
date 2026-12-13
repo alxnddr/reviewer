@@ -13,7 +13,7 @@ import {
   setSlice,
   sliceSolo,
   withSlice,
-  type Destination,
+  toDiff,
   type Getter,
   type Move,
   type NavigationKind,
@@ -31,7 +31,7 @@ import type { ReviewState } from "./state";
 // Picking a file is the reader moving, so the three actions that do it — the tree's row (and
 // every bare-path reference, which routes here), j/k and ⇧R — go through `navigate` like every
 // other move (`slice.ts`). The tree's row is a jump, a step in history; j/k and ⇧R are walks,
-// which inside one chapter are reading, and a step only when they leave the overview.
+// which inside one chapter are reading, and a step only when they leave a document page.
 //
 // The comment marks sit here rather than in `curation.ts` beside the comment edits, and the
 // line between the two is what a write means. Curation changes the review; this records what
@@ -137,10 +137,9 @@ function applyRead(
 }
 
 /** The move every file pick makes: onto the diff, in whatever chapter is soloed — the full diff
- * from the overview, where nothing is (its invariant) — as a jump or a walk. */
+ * from a document page, where nothing is (its invariant) — as a jump or a walk. */
 function fileMove(get: Getter, slice: SessionSlice, kind: NavigationKind): Move {
-  const to: Destination = { surface: "diff", layerId: slice.activeLayerId };
-  return navigate(slice, get().herePlace(slice), to, kind);
+  return navigate(slice, get().herePlace(slice), toDiff(slice.activeLayerId), kind);
 }
 
 export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlice> = (
@@ -150,8 +149,8 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
   selectFile: (path, sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
       // Plain file navigation dismisses the comment step-through: the reader is
-      // browsing files now, not walking comments — and it leaves the tour doc, since a
-      // picked file is a request to see the diff (the doc's own file chips route here).
+      // browsing files now, not walking comments — and it leaves a document page, since a
+      // picked file is a request to see the diff (the pages' own file chips route here).
       //
       // And it asks the surface for the scroll rather than leaving it to notice: leaving
       // the doc *mounts* the diff pane, so the only sites that can see this jump coming are

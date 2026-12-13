@@ -88,7 +88,11 @@ const SHORTCUTS = {
     keys: ["⇧R"],
     label: "Mark the focused file read and go to the next unread one",
   },
-  "overview.toggle": { group: "reading", keys: ["O"], label: "Open or close the overview" },
+  // The two document pages, each toggled with the diff rather than with each other: a reader on
+  // the Guide who presses `O` wants the Summary, and one on the Summary who presses it again
+  // wants the diff they came for. Shift is the second page, as ⇧R is the second gesture of R.
+  "summary.toggle": { group: "reading", keys: ["O"], label: "Open or close the summary" },
+  "guide.toggle": { group: "reading", keys: ["⇧O"], label: "Open or close the guide" },
   // Menu accelerators (Go ▸ Back / Forward), unlike the letters around them — they have to work
   // with focus inside the diff's shadow root — but they are how a reader moves through the
   // review, so they sit with the reading keys rather than with the windows. The mouse's own back

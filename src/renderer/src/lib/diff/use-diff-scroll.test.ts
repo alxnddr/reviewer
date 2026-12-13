@@ -410,7 +410,7 @@ describe("useDiffScroll", () => {
 
   it("lends the store a reader for the life of the mount", () => {
     commit();
-    expect(placeReader?.()).toEqual<LivePosition>({ surface: "diff", anchor: null });
+    expect(placeReader?.()).toEqual<LivePosition>({ kind: "diff", anchor: null });
 
     react.unmount();
     expect(placeReader).toBeNull();

@@ -6,7 +6,10 @@ import {
   docPosition,
   planDocReturn,
   planScrollRestore,
+  NO_DOC_TOPS,
   type DocReturn,
+  type DocTops,
+  type PageReturn,
   samePendingScroll,
   SCROLL_CAPTURE_DEBOUNCE_MS,
   type PendingScroll,
@@ -57,21 +60,36 @@ describe("planScrollRestore", () => {
 });
 
 describe("planDocReturn", () => {
-  // The hub landing — `o`, the rail's row, stepping back off chapter one. Going *back* to the
-  // document never asks it (that is `docPosition`, off the history entry).
-  it("opens on the chapter the reader is in", () => {
-    expect(planDocReturn(2770, "layer-9")).toEqual<DocReturn>({
-      kind: "chapter",
-      layerId: "layer-9",
+  // The hub landing — `O`, `⇧O`, the rail's rows, stepping back off chapter one. Going *back* to a
+  // page never asks it (that is `docPosition`, off the history entry).
+  const TOPS: DocTops = { summary: 640, guide: 3000 };
+
+  it("opens the Guide on the chapter the reader is in", () => {
+    expect(planDocReturn("guide", TOPS, "layer-9")).toEqual<PageReturn>({
+      page: "guide",
+      to: { kind: "chapter", layerId: "layer-9" },
     });
   });
 
-  it("with nothing soloed, falls back to the position, never the top", () => {
-    expect(planDocReturn(3000, null)).toEqual<DocReturn>({ kind: "position", top: 3000 });
+  it("with nothing soloed, falls back to the Guide's position, never the top", () => {
+    expect(planDocReturn("guide", TOPS, null)).toEqual<PageReturn>({
+      page: "guide",
+      to: { kind: "position", top: 3000 },
+    });
+  });
+
+  it("the Summary has no chapters: it opens where the reader last was on it, soloed or not", () => {
+    expect(planDocReturn("summary", TOPS, "layer-9")).toEqual<PageReturn>({
+      page: "summary",
+      to: { kind: "position", top: 640 },
+    });
   });
 
   it("a position of 0 is the top, which is its own arm", () => {
-    expect(planDocReturn(0, null)).toEqual<DocReturn>({ kind: "top" });
+    expect(planDocReturn("summary", NO_DOC_TOPS, null)).toEqual<PageReturn>({
+      page: "summary",
+      to: { kind: "top" },
+    });
   });
 });
 
@@ -115,14 +133,28 @@ describe("anchorAt", () => {
 });
 
 describe("docMountReturn", () => {
-  it("serves the request the document was opened with", () => {
+  const TOPS: DocTops = { summary: 640, guide: 3000 };
+
+  it("serves the request the page was opened with", () => {
     const chapter: DocReturn = { kind: "chapter", layerId: "layer-9" };
-    expect(docMountReturn(chapter, 3000)).toBe(chapter);
+    expect(docMountReturn("guide", { page: "guide", to: chapter }, TOPS)).toBe(chapter);
   });
 
-  it("a bare remount restores the last reported position", () => {
-    expect(docMountReturn(null, 3000)).toEqual<DocReturn>({ kind: "position", top: 3000 });
-    expect(docMountReturn(null, 0)).toEqual<DocReturn>({ kind: "top" });
+  it("a bare remount restores that page's last reported position", () => {
+    expect(docMountReturn("guide", null, TOPS)).toEqual<DocReturn>({ kind: "position", top: 3000 });
+    expect(docMountReturn("summary", null, TOPS)).toEqual<DocReturn>({
+      kind: "position",
+      top: 640,
+    });
+    expect(docMountReturn("summary", null, NO_DOC_TOPS)).toEqual<DocReturn>({ kind: "top" });
+  });
+
+  it("a request made for the other page is not this one's to serve", () => {
+    const request: PageReturn = { page: "guide", to: { kind: "position", top: 3000 } };
+    expect(docMountReturn("summary", request, TOPS)).toEqual<DocReturn>({
+      kind: "position",
+      top: 640,
+    });
   });
 });
 

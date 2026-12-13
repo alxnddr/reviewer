@@ -13,7 +13,7 @@ import { useSettingsStore } from "@/stores/settings";
 //
 // It is in the title bar, which is not where the task that asked for it expected: that named
 // "the overview screen header, next to the repo name", and the overview screen has had no
-// header since the doc became a document (see `OverviewScreen.tsx` on why the bar went). The
+// header since the doc became a document (see `DocPage.tsx` on why the bar went). The
 // bar is where the repo name still is — the active tab reads `<repo> · base → head` — and it
 // is the only chrome on screen from *both* the tour doc and the diff, which is what a door out
 // of the app has to be. Mounted beside `SidebarToggle` for the same reason that one is here:

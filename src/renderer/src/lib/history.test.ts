@@ -12,8 +12,9 @@ import {
   type PlaceView,
 } from "./history";
 
-const DOC_TOP: Place = { kind: "overview", top: 0 };
-const DOC_DEEP: Place = { kind: "overview", top: 3000 };
+const DOC_TOP: Place = { kind: "guide", top: 0 };
+const DOC_DEEP: Place = { kind: "guide", top: 3000 };
+const SUMMARY_DEEP: Place = { kind: "summary", top: 3000 };
 
 type DiffPlace = Extract<Place, { kind: "diff" }>;
 
@@ -27,38 +28,45 @@ function diff(layerId: string | null, offset: number, filePath = "a.ts"): DiffPl
   };
 }
 
-const ON_DOC: PlaceView = {
-  overviewOpen: true,
-  docScrollTop: 1200,
+const ON_GUIDE: PlaceView = {
+  surface: "guide",
+  docTops: { summary: 640, guide: 1200 },
   activeLayerId: null,
   selectedFilePath: "a.ts",
   activeCommentId: null,
 };
 
+const ON_SUMMARY: PlaceView = { ...ON_GUIDE, surface: "summary" };
+
 const ON_DIFF: PlaceView = {
-  overviewOpen: false,
-  docScrollTop: 1200,
+  surface: "diff",
+  docTops: { summary: 640, guide: 1200 },
   activeLayerId: "layer-2",
   selectedFilePath: "b.ts",
   activeCommentId: "c1",
 };
 
 describe("placeOf", () => {
-  it("reads the overview's live scroll over its last debounced report", () => {
+  it("reads a page's live scroll over its last debounced report", () => {
     // The click that leaves is routinely made the instant scrolling stops, inside the debounce.
-    expect(placeOf(ON_DOC, { surface: "overview", top: 1480.6 })).toEqual<Place>({
-      kind: "overview",
+    expect(placeOf(ON_GUIDE, { kind: "guide", top: 1480.6 })).toEqual<Place>({
+      kind: "guide",
       top: 1481,
+    });
+    expect(placeOf(ON_SUMMARY, { kind: "summary", top: 88.2 })).toEqual<Place>({
+      kind: "summary",
+      top: 88,
     });
   });
 
-  it("falls back to the report when the overview has no reader mounted", () => {
-    expect(placeOf(ON_DOC, null)).toEqual<Place>({ kind: "overview", top: 1200 });
+  it("falls back to that page's own report when it has no reader mounted", () => {
+    expect(placeOf(ON_GUIDE, null)).toEqual<Place>({ kind: "guide", top: 1200 });
+    expect(placeOf(ON_SUMMARY, null)).toEqual<Place>({ kind: "summary", top: 640 });
   });
 
   it("takes the diff's chapter, focus and live anchor", () => {
     const anchor = { path: "b.ts", offset: 310 };
-    expect(placeOf(ON_DIFF, { surface: "diff", anchor })).toEqual<Place>({
+    expect(placeOf(ON_DIFF, { kind: "diff", anchor })).toEqual<Place>({
       kind: "diff",
       layerId: "layer-2",
       filePath: "b.ts",
@@ -67,12 +75,14 @@ describe("placeOf", () => {
     });
   });
 
-  it("never lets one surface's reader answer for the other", () => {
-    // A reader left registered across the swap: the diff's anchor is not a place on the doc.
-    expect(placeOf(ON_DOC, { surface: "diff", anchor: { path: "a.ts", offset: 9 } })).toEqual(
-      placeOf(ON_DOC, null),
+  it("never lets one surface's reader answer for another", () => {
+    // A reader left registered across the swap: the diff's anchor is not a place on a page, and
+    // one page's pixel is not a place on the other.
+    expect(placeOf(ON_GUIDE, { kind: "diff", anchor: { path: "a.ts", offset: 9 } })).toEqual(
+      placeOf(ON_GUIDE, null),
     );
-    expect(placeOf(ON_DIFF, { surface: "overview", top: 77 })).toMatchObject({ anchor: null });
+    expect(placeOf(ON_SUMMARY, { kind: "guide", top: 77 })).toEqual(placeOf(ON_SUMMARY, null));
+    expect(placeOf(ON_DIFF, { kind: "guide", top: 77 })).toMatchObject({ anchor: null });
   });
 });
 
@@ -80,9 +90,16 @@ describe("samePlace", () => {
   it("compares scroll too: the same chapter at two depths is two places", () => {
     expect(samePlace(diff("l", 10), diff("l", 10))).toBe(true);
     expect(samePlace(diff("l", 10), diff("l", 11))).toBe(false);
-    expect(samePlace(DOC_DEEP, { kind: "overview", top: 3000 })).toBe(true);
+    expect(samePlace(DOC_DEEP, { kind: "guide", top: 3000 })).toBe(true);
     expect(samePlace(DOC_DEEP, DOC_TOP)).toBe(false);
     expect(samePlace(DOC_TOP, diff(null, 0))).toBe(false);
+  });
+
+  it("tells the two pages apart at the same pixel", () => {
+    expect(samePlace(SUMMARY_DEEP, DOC_DEEP)).toBe(false);
+    expect(samePlace(DOC_DEEP, SUMMARY_DEEP)).toBe(false);
+    expect(samePlace(SUMMARY_DEEP, { kind: "summary", top: 3000 })).toBe(true);
+    expect(samePlace(diff(null, 0), SUMMARY_DEEP)).toBe(false);
   });
 
   it("tells chapter, file and focus apart, and an anchor from none", () => {
@@ -112,7 +129,7 @@ describe("recordStep", () => {
 
   it("does not push a place identical to the one on top", () => {
     const history: History = { back: [DOC_DEEP], forward: [] };
-    expect(recordStep(history, { kind: "overview", top: 3000 })).toBe(history);
+    expect(recordStep(history, { kind: "guide", top: 3000 })).toBe(history);
   });
 
   it("still drops the forward stack when the top is identical: the reader did navigate", () => {
@@ -145,6 +162,19 @@ describe("travel", () => {
     expect(forward).toEqual({
       history: { back: [DOC_DEEP, diff("l", 55)], forward: [] },
       to: diff("m", 900),
+    });
+  });
+
+  it("moves over all three kinds of place, each restored as it was left", () => {
+    const history: History = { back: [SUMMARY_DEEP, diff("l", 40)], forward: [] };
+    const fromGuide = travel(history, DOC_DEEP, "back");
+    expect(fromGuide).toEqual({
+      history: { back: [SUMMARY_DEEP], forward: [DOC_DEEP] },
+      to: diff("l", 40),
+    });
+    expect(travel(fromGuide?.history ?? NO_HISTORY, diff("l", 41), "back")).toEqual({
+      history: { back: [], forward: [DOC_DEEP, diff("l", 41)] },
+      to: SUMMARY_DEEP,
     });
   });
 

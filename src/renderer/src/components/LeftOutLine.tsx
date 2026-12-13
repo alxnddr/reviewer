@@ -3,18 +3,18 @@ import type { ReviewLeftOut } from "../../../shared/review-left-out";
 import { EDITED_SINCE_LINE, LEFT_OUT_LEAD, leftOutList, type LeftOutPlace } from "@/lib/left-out";
 import { cn } from "@/lib/utils";
 
-/** Each place's own look: under the overview's title, a quiet line like the branch line above
- * it; at the head of the rail, a block in the rail's small type with the overview row's rule
- * under it, in the slot that row holds for a review with an overview. The ids are for
+/** Each place's own look: on the Summary, a quiet line like the branch line above it; at the
+ * head of the rail, a block in the rail's small type with the page rows' rule under it, in the
+ * slot those rows hold for a review with an overview. The ids are for
  * `scripts/app-drive.mjs`, which reads the line in the built app and checks where it is. */
 const PLACE_STYLE: Record<LeftOutPlace, { id: string; className: string }> = {
-  overview: { id: "overview-left-out", className: "mt-2 text-sm" },
+  summary: { id: "summary-left-out", className: "mt-2 text-sm" },
   rail: { id: "rail-left-out", className: "shrink-0 border-b border-border px-3 py-2 text-xs" },
 };
 
 /** The edited-since line's look in each place: the left-out line's, under its own id. */
 const EDITED_STYLE: Record<LeftOutPlace, { id: string; className: string }> = {
-  overview: { id: "overview-edited-since", className: PLACE_STYLE.overview.className },
+  summary: { id: "summary-edited-since", className: PLACE_STYLE.summary.className },
   rail: { id: "rail-edited-since", className: PLACE_STYLE.rail.className },
 };
 

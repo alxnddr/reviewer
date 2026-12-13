@@ -38,7 +38,7 @@ import {
 // mermaid's parse runs under node only behind `cli/diagrams.ts`'s DOMPurify stub, which this
 // (renderer) project cannot import — the wide one was parsed by that checker when it was written.
 //
-// The width the wide reladraw is held to is the overview's reading column: `OverviewScreen`'s
+// The width the wide reladraw is held to is the document pages' reading column: `DocPage`'s
 // `max-w-3xl` (768 px) less its `px-6` padding. A layer description reads narrower still, so a
 // diagram wider than this is wider than every column the document tier draws into.
 const OVERVIEW_COLUMN_PX = 768 - 2 * 24;

@@ -2472,7 +2472,7 @@ describe("useReviewStore tour doc navigation", () => {
         selectedFilePath: "greet.ts",
         layers: LAYERS,
         overview: OVERVIEW,
-        overviewOpen: true,
+        surface: "guide",
         ...overrides,
       },
     );
@@ -2484,7 +2484,7 @@ describe("useReviewStore tour doc navigation", () => {
     });
   }
 
-  it("a restored review with a doc opens on it; one without opens on its diff", async () => {
+  it("a restored review with an overview opens on its Summary; one without opens on its diff", async () => {
     const withDoc = storedSession(SESSION_ID, "/repo", { layers: LAYERS, overview: OVERVIEW });
     const bridge = makeBridge({
       listSessions: vi.fn().mockResolvedValue({ sessions: [withDoc], activeSessionId: SESSION_ID }),
@@ -2492,7 +2492,7 @@ describe("useReviewStore tour doc navigation", () => {
     vi.stubGlobal("window", { reviewer: bridge });
     store.setState({ boot: "pending" });
     await store.getState().hydrate();
-    expect(active().overviewOpen).toBe(true);
+    expect(active().surface).toBe("summary");
 
     const withoutDoc: Session = { ...withDoc, overview: null };
     const plainBridge = makeBridge({
@@ -2503,18 +2503,18 @@ describe("useReviewStore tour doc navigation", () => {
     vi.stubGlobal("window", { reviewer: plainBridge });
     store.setState({ boot: "pending" });
     await store.getState().hydrate();
-    expect(active().overviewOpen).toBe(false);
+    expect(active().surface).toBe("diff");
   });
 
   it("entering a chapter leaves the doc, and the doc clears the solo when re-entered", () => {
     seedTour();
     store.getState().setActiveLayer("layer-b");
-    expect(active().overviewOpen).toBe(false);
+    expect(active().surface).toBe("diff");
     expect(active().activeLayerId).toBe("layer-b");
 
-    store.getState().openOverview();
+    store.getState().openPage("guide");
     // Exactly one selected stop: the doc's own invariant.
-    expect(active().overviewOpen).toBe(true);
+    expect(active().surface).toBe("guide");
     expect(active().activeLayerId).toBeNull();
   });
 
@@ -2523,22 +2523,22 @@ describe("useReviewStore tour doc navigation", () => {
     const { stepLayer: step } = store.getState();
 
     step(-1);
-    expect(active().overviewOpen).toBe(true); // already at the start
+    expect(active().surface).toBe("guide"); // already at the start
 
     step(1);
-    expect(active()).toMatchObject({ overviewOpen: false, activeLayerId: "layer-a" });
+    expect(active()).toMatchObject({ surface: "diff", activeLayerId: "layer-a" });
     step(1);
     expect(active().activeLayerId).toBe("layer-b");
     step(-1);
     expect(active().activeLayerId).toBe("layer-a");
     step(-1);
-    expect(active()).toMatchObject({ overviewOpen: true, activeLayerId: null });
+    expect(active()).toMatchObject({ surface: "guide", activeLayerId: null });
   });
 
   it("without a doc, stepping back off the first chapter still clamps", () => {
-    seedTour({ overview: null, overviewOpen: false, activeLayerId: "layer-a" });
+    seedTour({ overview: null, surface: "diff", activeLayerId: "layer-a" });
     store.getState().stepLayer(-1);
-    expect(active()).toMatchObject({ overviewOpen: false, activeLayerId: "layer-a" });
+    expect(active()).toMatchObject({ surface: "diff", activeLayerId: "layer-a" });
   });
 
   // ── History ─────────────────────────────────────────────────────────────────────────
@@ -2556,21 +2556,21 @@ describe("useReviewStore tour doc navigation", () => {
   };
 
   function docAt(top: number): void {
-    store.getState().registerPlaceReader(SESSION_ID, () => ({ surface: "overview", top }));
+    store.getState().registerPlaceReader(SESSION_ID, () => ({ kind: "guide", top }));
   }
 
   function diffAt(path: string, offset: number): void {
     store
       .getState()
-      .registerPlaceReader(SESSION_ID, () => ({ surface: "diff", anchor: { path, offset } }));
+      .registerPlaceReader(SESSION_ID, () => ({ kind: "diff", anchor: { path, offset } }));
   }
 
   it("every jump records the place it leaves, as exactly one step", () => {
-    const fromDiff = { overviewOpen: false, activeLayerId: "layer-a" } as const;
+    const fromDiff = { surface: "diff", activeLayerId: "layer-a" } as const;
     const jumps: [string, Partial<SessionSlice>, () => void][] = [
       ["setActiveLayer", {}, () => store.getState().setActiveLayer("layer-b")],
-      ["openOverview", fromDiff, () => store.getState().openOverview()],
-      ["closeOverview", {}, () => store.getState().closeOverview()],
+      ["openPage", fromDiff, () => store.getState().openPage("guide")],
+      ["closePage", {}, () => store.getState().closePage()],
       ["selectFile", fromDiff, () => store.getState().selectFile("greet.ts")],
       ["focusComment", fromDiff, () => store.getState().focusComment(TOUR_COMMENT.id)],
       [
@@ -2604,7 +2604,7 @@ describe("useReviewStore tour doc navigation", () => {
       ["markFileReadAndAdvance", () => store.getState().markFileReadAndAdvance()],
     ];
     for (const [name, walk] of walks) {
-      seedTour({ comments: [TOUR_COMMENT], overviewOpen: false, selectedFilePath: "added.txt" });
+      seedTour({ comments: [TOUR_COMMENT], surface: "diff", selectedFilePath: "added.txt" });
       const before = active();
       walk();
       expect(active(), name).not.toBe(before);
@@ -2615,25 +2615,25 @@ describe("useReviewStore tour doc navigation", () => {
   it("a walk that leaves the doc or changes the chapter is a step", () => {
     seedTour({ comments: [TOUR_COMMENT] });
     store.getState().selectAdjacentFile(1);
-    expect(active().history.back).toEqual([{ kind: "overview", top: 0 }]);
+    expect(active().history.back).toEqual([{ kind: "guide", top: 0 }]);
 
     seedTour({ comments: [TOUR_COMMENT] });
     store.getState().stepComment(1);
     expect(active().history.back).toHaveLength(1);
 
-    seedTour({ overviewOpen: false, activeLayerId: "layer-a" });
+    seedTour({ surface: "diff", activeLayerId: "layer-a" });
     store.getState().stepLayer(1);
     expect(active()).toMatchObject({ activeLayerId: "layer-b" });
     expect(active().history.back).toHaveLength(1);
   });
 
   it("reading is not navigation: scrolling, folding, marking and the comment walk's end", () => {
-    seedTour({ overviewOpen: false, comments: [TOUR_COMMENT] });
+    seedTour({ surface: "diff", comments: [TOUR_COMMENT] });
     const before = active().history;
     store.getState().setScrollTop(5000);
     store.getState().setFileCollapsed("greet.ts", true);
     store.getState().toggleFileRead("greet.ts");
-    store.getState().setDocScrollTop(10);
+    store.getState().setDocTop("guide", 10);
     store.getState().clearActiveComment();
     expect(active().history).toBe(before);
   });
@@ -2646,9 +2646,9 @@ describe("useReviewStore tour doc navigation", () => {
     store.getState().setActiveLayer("layer-b");
     store.getState().goBack();
     expect(active()).toMatchObject({
-      overviewOpen: true,
+      surface: "guide",
       activeLayerId: null,
-      docReturn: { kind: "position", top: 2770 },
+      docReturn: { page: "guide", to: { kind: "position", top: 2770 } },
     });
     expect(active().history.back).toEqual([]);
     expect(active().history.forward).toHaveLength(1);
@@ -2656,26 +2656,26 @@ describe("useReviewStore tour doc navigation", () => {
 
   it("the place left is read off the surface at that moment, not the debounced report", () => {
     seedTour();
-    store.getState().setDocScrollTop(100);
+    store.getState().setDocTop("guide", 100);
     docAt(2770);
     store.getState().focusReference("notes.txt", null);
-    expect(active().history.back).toEqual([{ kind: "overview", top: 2770 }]);
+    expect(active().history.back).toEqual([{ kind: "guide", top: 2770 }]);
   });
 
   it("forward and back restore the diff as it was left: chapter, file, focus and anchor", () => {
     seedTour({
       comments: [TOUR_COMMENT],
-      overviewOpen: false,
+      surface: "diff",
       activeLayerId: "layer-a",
       selectedFilePath: "greet.ts",
       activeCommentId: TOUR_COMMENT.id,
     });
     diffAt("greet.ts", 640);
-    store.getState().openOverview();
+    store.getState().openPage("guide");
     docAt(1200);
     store.getState().goBack();
     expect(active()).toMatchObject({
-      overviewOpen: false,
+      surface: "diff",
       activeLayerId: "layer-a",
       selectedFilePath: "greet.ts",
       activeCommentId: TOUR_COMMENT.id,
@@ -2686,8 +2686,8 @@ describe("useReviewStore tour doc navigation", () => {
     diffAt("greet.ts", 700);
     store.getState().goForward();
     expect(active()).toMatchObject({
-      overviewOpen: true,
-      docReturn: { kind: "position", top: 1200 },
+      surface: "guide",
+      docReturn: { page: "guide", to: { kind: "position", top: 1200 } },
     });
     // Back again finds the diff as it was *last* left — 700, not the 640 it was first.
     store.getState().goBack();
@@ -2695,8 +2695,8 @@ describe("useReviewStore tour doc navigation", () => {
   });
 
   it("a diff left before it had laid out comes back to its focused file", () => {
-    seedTour({ overviewOpen: false, selectedFilePath: "notes.txt" });
-    store.getState().openOverview();
+    seedTour({ surface: "diff", selectedFilePath: "notes.txt" });
+    store.getState().openPage("guide");
     store.getState().goBack();
     expect(active().pendingScroll).toEqual({ kind: "file", path: "notes.txt" });
   });
@@ -2709,7 +2709,7 @@ describe("useReviewStore tour doc navigation", () => {
 
     store.getState().goBack();
     store.getState().goBack();
-    expect(active()).toMatchObject({ overviewOpen: true });
+    expect(active()).toMatchObject({ surface: "guide" });
     expect(active().history).toMatchObject({ back: [], forward: [{}, {}] });
     store.getState().goForward();
     expect(active()).toMatchObject({ activeLayerId: "layer-a" });
@@ -2746,23 +2746,23 @@ describe("useReviewStore tour doc navigation", () => {
     seedTour();
     const unregister = store
       .getState()
-      .registerPlaceReader(SESSION_ID, () => ({ surface: "overview", top: 900 }));
-    expect(store.getState().herePlace(active())).toEqual({ kind: "overview", top: 900 });
+      .registerPlaceReader(SESSION_ID, () => ({ kind: "guide", top: 900 }));
+    expect(store.getState().herePlace(active())).toEqual({ kind: "guide", top: 900 });
     unregister();
-    store.getState().setDocScrollTop(40);
-    expect(store.getState().herePlace(active())).toEqual({ kind: "overview", top: 40 });
+    store.getState().setDocTop("guide", 40);
+    expect(store.getState().herePlace(active())).toEqual({ kind: "guide", top: 40 });
   });
 
   it("o, o comes back where it left: with nothing soloed the doc opens at its position", () => {
     seedTour();
-    store.getState().setDocScrollTop(3000);
-    store.getState().closeOverview();
-    expect(active().overviewOpen).toBe(false);
+    store.getState().setDocTop("guide", 3000);
+    store.getState().closePage();
+    expect(active().surface).toBe("diff");
 
-    store.getState().openOverview();
+    store.getState().openPage("guide");
     expect(active()).toMatchObject({
-      overviewOpen: true,
-      docReturn: { kind: "position", top: 3000 },
+      surface: "guide",
+      docReturn: { page: "guide", to: { kind: "position", top: 3000 } },
     });
   });
 
@@ -2770,21 +2770,21 @@ describe("useReviewStore tour doc navigation", () => {
     seedTour();
     store.getState().openLayerFile("layer-b", "notes.txt");
     expect(active()).toMatchObject({
-      overviewOpen: false,
+      surface: "diff",
       activeLayerId: "layer-b",
       selectedFilePath: "notes.txt",
       pendingScroll: { kind: "file", path: "notes.txt" },
     });
     expect(active().history.back).toHaveLength(1);
     store.getState().goBack();
-    expect(active().overviewOpen).toBe(true);
+    expect(active().surface).toBe("guide");
   });
 
   it("the doc's comment door is one step too, and still clears a solo that hides the finding", () => {
     seedTour({ comments: [TOUR_COMMENT] });
     store.getState().openLayerComment("layer-a", TOUR_COMMENT.id);
     expect(active()).toMatchObject({
-      overviewOpen: false,
+      surface: "diff",
       activeLayerId: "layer-a",
       activeCommentId: TOUR_COMMENT.id,
       selectedFilePath: "greet.ts",
@@ -2800,18 +2800,18 @@ describe("useReviewStore tour doc navigation", () => {
     // An id that names nothing still opens the chapter.
     seedTour({ comments: [TOUR_COMMENT] });
     store.getState().openLayerComment("layer-b", "no-such-comment");
-    expect(active()).toMatchObject({ activeLayerId: "layer-b", overviewOpen: false });
+    expect(active()).toMatchObject({ activeLayerId: "layer-b", surface: "diff" });
   });
 
   it("going *to* the doc from a chapter opens on that chapter — the hub landing", () => {
     seedTour();
-    store.getState().setDocScrollTop(2733);
+    store.getState().setDocTop("guide", 2733);
     store.getState().openLayerFile("layer-a", "greet.ts");
     store.getState().setActiveLayer("layer-b");
-    store.getState().openOverview();
+    store.getState().openPage("guide");
     expect(active()).toMatchObject({
       activeLayerId: null,
-      docReturn: { kind: "chapter", layerId: "layer-b" },
+      docReturn: { page: "guide", to: { kind: "chapter", layerId: "layer-b" } },
     });
   });
 
@@ -2820,51 +2820,54 @@ describe("useReviewStore tour doc navigation", () => {
     // old bookmark sent this reader to chapter b's section, 5,000 px from where they were.
     seedTour();
     store.getState().setActiveLayer("layer-b");
-    store.getState().openOverview();
-    store.getState().setDocScrollTop(0);
+    store.getState().openPage("guide");
+    store.getState().setDocTop("guide", 0);
     store.getState().focusReference("notes.txt", null);
-    store.getState().openOverview();
-    expect(active().docReturn).toEqual({ kind: "top" });
+    store.getState().openPage("guide");
+    expect(active().docReturn).toEqual({ page: "guide", to: { kind: "top" } });
   });
 
   it("moved on with nothing soloed: the position, never the top", () => {
     seedTour();
-    store.getState().setDocScrollTop(3000);
-    store.getState().closeOverview();
+    store.getState().setDocTop("guide", 3000);
+    store.getState().closePage();
     store.getState().selectAdjacentFile(1);
-    store.getState().openOverview();
-    expect(active().docReturn).toEqual({ kind: "position", top: 3000 });
+    store.getState().openPage("guide");
+    expect(active().docReturn).toEqual({ page: "guide", to: { kind: "position", top: 3000 } });
   });
 
   it("stepping back off the first chapter plans a landing like any other way in", () => {
-    seedTour({ overviewOpen: false, activeLayerId: "layer-a", docScrollTop: 900 });
+    seedTour({ surface: "diff", activeLayerId: "layer-a", docTops: { summary: 0, guide: 900 } });
     store.getState().stepLayer(-1);
     expect(active()).toMatchObject({
-      overviewOpen: true,
+      surface: "guide",
       activeLayerId: null,
-      docReturn: { kind: "chapter", layerId: "layer-a" },
+      docReturn: { page: "guide", to: { kind: "chapter", layerId: "layer-a" } },
     });
   });
 
   it("the doc's own position report spends the request, so a bare remount restores it", () => {
-    seedTour({ overviewOpen: false, activeLayerId: "layer-b" });
-    store.getState().openOverview();
-    expect(active().docReturn).toEqual({ kind: "chapter", layerId: "layer-b" });
-    store.getState().setDocScrollTop(4008);
-    expect(active()).toMatchObject({ docReturn: null, docScrollTop: 4008 });
+    seedTour({ surface: "diff", activeLayerId: "layer-b" });
+    store.getState().openPage("guide");
+    expect(active().docReturn).toEqual({
+      page: "guide",
+      to: { kind: "chapter", layerId: "layer-b" },
+    });
+    store.getState().setDocTop("guide", 4008);
+    expect(active()).toMatchObject({ docReturn: null, docTops: { summary: 0, guide: 4008 } });
   });
 
   it("opening a doc that is already up plans nothing and records nothing", () => {
-    seedTour({ docScrollTop: 1200 });
+    seedTour({ docTops: { summary: 0, guide: 1200 } });
     const before = active();
-    store.getState().openOverview();
+    store.getState().openPage("guide");
     expect(active()).toBe(before);
   });
 
   it("any navigation that targets the diff leaves the doc", () => {
     seedTour();
     store.getState().selectFile("notes.txt");
-    expect(active().overviewOpen).toBe(false);
+    expect(active().surface).toBe("diff");
 
     const comment: Comment = {
       file: "greet.ts",
@@ -2876,7 +2879,130 @@ describe("useReviewStore tour doc navigation", () => {
     };
     seedTour({ comments: [comment] });
     store.getState().focusComment(comment.id);
-    expect(active().overviewOpen).toBe(false);
+    expect(active().surface).toBe("diff");
+  });
+
+  // ── The Summary ─────────────────────────────────────────────────────────────────────
+  // The page a review opens on, a place of its own: its position is its own, it has no chapter
+  // landing, and the findings opened on it are reading, kept across a trip into the diff.
+
+  function summaryAt(top: number): void {
+    store.getState().registerPlaceReader(SESSION_ID, () => ({ kind: "summary", top }));
+  }
+
+  it("a finding opened in the diff from the Summary: Back is the Summary where it was left", () => {
+    seedTour({ comments: [TOUR_COMMENT], surface: "summary" });
+    store.getState().toggleFinding(TOUR_COMMENT.id);
+    summaryAt(820);
+    // The row's Open in diff, for a finding chapter a covers.
+    store.getState().openLayerComment("layer-a", TOUR_COMMENT.id);
+    expect(active()).toMatchObject({
+      surface: "diff",
+      activeLayerId: "layer-a",
+      activeCommentId: TOUR_COMMENT.id,
+    });
+    expect(active().history.back).toEqual([{ kind: "summary", top: 820 }]);
+
+    store.getState().goBack();
+    expect(active()).toMatchObject({
+      surface: "summary",
+      activeLayerId: null,
+      docReturn: { page: "summary", to: { kind: "position", top: 820 } },
+    });
+    // The row is still open, so the page is the height it was when the position was read.
+    expect(active().openFindings.has(TOUR_COMMENT.id)).toBe(true);
+  });
+
+  it("a finding in no chapter opens by focusComment, and Back is the Summary too", () => {
+    seedTour({ comments: [TOUR_COMMENT], surface: "summary" });
+    summaryAt(300);
+    store.getState().focusComment(TOUR_COMMENT.id);
+    expect(active()).toMatchObject({ surface: "diff", activeLayerId: null });
+    store.getState().goBack();
+    expect(active()).toMatchObject({
+      surface: "summary",
+      docReturn: { page: "summary", to: { kind: "position", top: 300 } },
+    });
+  });
+
+  it("opening a finding is reading, not navigation, and a second press shuts it", () => {
+    seedTour({ comments: [TOUR_COMMENT], surface: "summary" });
+    const before = active().history;
+    store.getState().toggleFinding(TOUR_COMMENT.id);
+    expect(active().openFindings.has(TOUR_COMMENT.id)).toBe(true);
+    store.getState().toggleFinding(TOUR_COMMENT.id);
+    expect(active().openFindings.has(TOUR_COMMENT.id)).toBe(false);
+    expect(active().history).toBe(before);
+  });
+
+  it("the two pages are two places: each keeps its own position, and moving between them is a step", () => {
+    seedTour({ surface: "summary" });
+    store.getState().setDocTop("summary", 640);
+    summaryAt(640);
+    store.getState().openPage("guide");
+    expect(active()).toMatchObject({
+      surface: "guide",
+      docReturn: { page: "guide", to: { kind: "top" } },
+    });
+    expect(active().history.back).toEqual([{ kind: "summary", top: 640 }]);
+
+    store.getState().setDocTop("guide", 2000);
+    docAt(2000);
+    store.getState().openPage("summary");
+    // The Summary has no chapter landing: it opens where the reader last was on it.
+    expect(active()).toMatchObject({
+      surface: "summary",
+      docTops: { summary: 640, guide: 2000 },
+      docReturn: { page: "summary", to: { kind: "position", top: 640 } },
+    });
+    expect(active().history.back).toEqual([
+      { kind: "summary", top: 640 },
+      { kind: "guide", top: 2000 },
+    ]);
+  });
+
+  it("the Summary opens where it was left even with a chapter soloed; the Guide on the chapter", () => {
+    seedTour({ surface: "diff", activeLayerId: "layer-b", docTops: { summary: 500, guide: 900 } });
+    store.getState().openPage("summary");
+    expect(active().docReturn).toEqual({ page: "summary", to: { kind: "position", top: 500 } });
+    seedTour({ surface: "diff", activeLayerId: "layer-b", docTops: { summary: 500, guide: 900 } });
+    store.getState().openPage("guide");
+    expect(active().docReturn).toEqual({
+      page: "guide",
+      to: { kind: "chapter", layerId: "layer-b" },
+    });
+  });
+
+  it("a page's report spends only its own request", () => {
+    seedTour({ surface: "diff", activeLayerId: "layer-b" });
+    store.getState().openPage("guide");
+    store.getState().setDocTop("summary", 100);
+    expect(active().docReturn).toEqual({
+      page: "guide",
+      to: { kind: "chapter", layerId: "layer-b" },
+    });
+    store.getState().setDocTop("guide", 40);
+    expect(active().docReturn).toBeNull();
+  });
+
+  it("closing either page goes to the full diff; from the Summary, forward enters chapter one", () => {
+    seedTour({ surface: "summary", activeLayerId: null });
+    store.getState().closePage();
+    expect(active()).toMatchObject({ surface: "diff", activeLayerId: null });
+    store.getState().closePage();
+    expect(active().history.back).toHaveLength(1);
+
+    seedTour({ surface: "summary" });
+    store.getState().stepLayer(1);
+    expect(active()).toMatchObject({ surface: "diff", activeLayerId: "layer-a" });
+  });
+
+  it("a review with no overview has no page to open", () => {
+    seedTour({ overview: null, surface: "diff" });
+    const before = active();
+    store.getState().openPage("summary");
+    store.getState().openPage("guide");
+    expect(active()).toBe(before);
   });
 
   it("is derived view state: neither the doc, its position nor the history reaches disk", () => {
@@ -2887,8 +3013,9 @@ describe("useReviewStore tour doc navigation", () => {
     store.getState().setScrollTop(120);
     store.getState().flushWriteBacks();
     const persisted = vi.mocked(bridge.updateSession).mock.calls[0]?.[0];
-    expect(persisted).not.toHaveProperty("overviewOpen");
-    expect(persisted).not.toHaveProperty("docScrollTop");
+    expect(persisted).not.toHaveProperty("surface");
+    expect(persisted).not.toHaveProperty("docTops");
+    expect(persisted).not.toHaveProperty("openFindings");
     expect(persisted).not.toHaveProperty("history");
     expect(persisted).not.toHaveProperty("docReturn");
     // The authored doc itself does persist — it is review content, like the layers.
@@ -3019,7 +3146,7 @@ describe("useReviewStore comment navigation", () => {
   it("follows a reference to a line: unfolds the file, asks for the line, focuses nothing", () => {
     seedComments([C_GREET], {
       collapsedFiles: new Set(["greet.ts"]),
-      overviewOpen: true,
+      surface: "guide",
       activeCommentId: ID_B,
     });
     store.getState().focusReference("greet.ts", { side: "additions", startLine: 5, endLine: 6 });
@@ -3036,7 +3163,7 @@ describe("useReviewStore comment navigation", () => {
     // A reference is a place, not a finding: leaving the ring and counter up while the
     // viewport moves elsewhere would be a lie about where the reader is.
     expect(active().activeCommentId).toBeNull();
-    expect(active().overviewOpen).toBe(false);
+    expect(active().surface).toBe("diff");
   });
 
   it("falls back to the file when the line has drifted out of the diff", () => {
@@ -3051,14 +3178,14 @@ describe("useReviewStore comment navigation", () => {
   });
 
   it("reads a reference with no line as plain file navigation -- and that navigates", () => {
-    seedComments([C_GREET], { overviewOpen: true });
+    seedComments([C_GREET], { surface: "guide" });
     store.getState().focusReference("greet.ts", null);
 
     expect(active().selectedFilePath).toBe("greet.ts");
     // The bug this arm used to have: it set the focus and asked for no scroll, so the rail
     // moved onto the file and the diff pane stayed on the session's recorded position.
     expect(active().pendingScroll).toEqual({ kind: "file", path: "greet.ts" });
-    expect(active().overviewOpen).toBe(false);
+    expect(active().surface).toBe("diff");
   });
 
   it("steps in document order from nothing, forward lands on the first comment", () => {
@@ -3883,14 +4010,14 @@ describe("reading progress", () => {
 
   it("moving is moving: it dismisses the comment walk and leaves the tour doc", () => {
     patchActive({
-      overviewOpen: true,
+      surface: "guide",
       activeCommentId: ID_A,
       pendingScroll: { kind: "comment", commentId: ID_A },
     });
     store.getState().markFileReadAndAdvance();
 
     expect(active().selectedFilePath).toBe("img.png");
-    expect(active().overviewOpen).toBe(false);
+    expect(active().surface).toBe("diff");
     expect(active().activeCommentId).toBeNull();
   });
 
