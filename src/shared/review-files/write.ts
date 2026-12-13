@@ -2,8 +2,12 @@ import { placeSpelling, rangeItemSpelling } from "../markdown";
 import type { ReviewArtifact, ReviewComment, ReviewLayerInput } from "../review";
 import { rangesYaml, yamlLines } from "./front-matter";
 import {
+  appendedNames,
+  FINDING_SLUG,
+  findingNameText,
   FINDINGS_DIR,
   INDEX_MD,
+  LAYER_SLUG,
   LAYERS_DIR,
   numberedNames,
   PATCH_DIFF,
@@ -34,11 +38,6 @@ import { encodeText, markdownFile, wholeTextFile } from "./text";
 // refuses the folder with a located problem; it never reads back a different review. The one
 // exception is a range path holding `:<lines> | ` (`markdown.ts`'s `readRangeItem` says why).
 
-/** The fallback slug for a layer whose label, or a finding whose first line, has no ASCII letter
- * or digit to make one from. */
-const LAYER_SLUG = "layer";
-const FINDING_SLUG = "finding";
-
 export function filesOfArtifact(artifact: ReviewArtifact): ReviewFiles {
   const files = new Map<string, Uint8Array>();
   const put = (path: string, text: string): void => {
@@ -68,30 +67,45 @@ export function filesOfArtifact(artifact: ReviewArtifact): ReviewFiles {
     put(PATCH_DIFF, artifact.patch);
   }
   writeLayers(artifact.layers, LAYERS_DIR, put);
-  const names = numberedNames(artifact.comments.map(firstLine), FINDING_SLUG);
+  const names = numberedNames(
+    artifact.comments.map((comment) => findingNameText(comment.body)),
+    FINDING_SLUG,
+  );
   artifact.comments.forEach((comment, index) => {
     writeFinding(comment, `${FINDINGS_DIR}/${names[index] ?? ""}`, put);
   });
   return files;
 }
 
-/** `comments` as new finding files of a folder that already holds findings up to position
- * `after` (`prefixPosition`): the names `filesOfArtifact` would give them there, the texts it
- * would write. The folder's own files are never among them, so a caller that writes these
- * without replacing anything adds to a draft and changes nothing in it. */
-export function addedFindingFiles(comments: readonly ReviewComment[], after: number): ReviewFiles {
-  const files = new Map<string, Uint8Array>();
-  const names = numberedNames(
-    comments.map((comment) => firstLine(comment)),
+/** What `addedFindingFiles` gives: the files and the stem each comment was written under, in
+ * order; or the last finding no prefix can follow. */
+export type AddedFindings =
+  | { ok: true; files: ReviewFiles; stems: string[] }
+  | { ok: false; after: string };
+
+/** `comments` as new finding files of a folder whose findings are `stems` (`findingStems`): named
+ * by `appendedNames`, as `rvw add finding` names one, the texts `filesOfArtifact` would write.
+ * The folder's own files are never among them, so a caller that writes these without replacing
+ * anything adds to a draft and changes nothing in it. */
+export function addedFindingFiles(
+  comments: readonly ReviewComment[],
+  stems: readonly string[],
+): AddedFindings {
+  const named = appendedNames(
+    stems,
+    comments.map((comment) => findingNameText(comment.body)),
     FINDING_SLUG,
-    after,
   );
+  if (!named.ok) {
+    return named;
+  }
+  const files = new Map<string, Uint8Array>();
   comments.forEach((comment, index) => {
-    writeFinding(comment, `${FINDINGS_DIR}/${names[index] ?? ""}`, (path, text) => {
+    writeFinding(comment, `${FINDINGS_DIR}/${named.names[index] ?? ""}`, (path, text) => {
       files.set(path, encodeText(text));
     });
   });
-  return files;
+  return { ok: true, files, stems: named.names };
 }
 
 type Put = (path: string, text: string) => void;
@@ -155,9 +169,4 @@ function writeFinding(comment: ReviewComment, stem: string, put: Put): void {
   if (comment.postable !== undefined) {
     put(`${stem}.postable.md`, wholeTextFile(comment.postable));
   }
-}
-
-/** A finding's first line with words on it, the claim its slug is made from. */
-function firstLine(comment: ReviewComment): string {
-  return comment.body.split("\n").find((line) => line.trim() !== "") ?? "";
 }

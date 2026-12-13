@@ -67,7 +67,7 @@ type Bench = {
   readonly base: string;
   readonly draft: string;
   readonly reviews: string;
-  run(args: readonly string[]): Promise<CliResult>;
+  run(args: readonly string[], stdin?: string): Promise<CliResult>;
 };
 
 function tempDir(prefix: string): string {
@@ -99,7 +99,13 @@ async function drafted(): Promise<Bench> {
     base,
     draft: join(repo, ".rvw", "review"),
     reviews: join(home, "reviews"),
-    run: (args) => runCli(args, { cwd: repo, home, env: { ...FIXTURE_ENV, RVW_HOME: home } }),
+    run: (args, stdin) =>
+      runCli(args, {
+        cwd: repo,
+        home,
+        env: { ...FIXTURE_ENV, RVW_HOME: home },
+        ...(stdin === undefined ? {} : { readStdin: () => ({ ok: true, bytes: stdin }) }),
+      }),
   };
   expect((await bench.run(["init", "--base", base])).code).toBe(0);
   put(bench.draft, "review.md", OVERVIEW);
@@ -345,6 +351,41 @@ describe("rvw carry", () => {
       FINDINGS["020-nine.postable.md"],
     );
     expect(readFileSync(join(findings, "010-three.md"), "utf8")).toBe(FINDINGS["010-three.md"]);
+  });
+
+  it("--into names a carried finding exactly as rvw add finding names it, after a halfway id", async () => {
+    // `055` is what `rvw add layer --after` style insertion leaves: halfway between two tens. The
+    // next id after it is `060` for both writers, and a slug the draft already holds is numbered
+    // on by both, so an agent switching between them never sees two answers for one draft.
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    fix(bench);
+    expect((await bench.run(["init", "--repin"])).code).toBe(0);
+    for (const name of ["040-four.md", "050-bee.md"]) {
+      rmSync(join(bench.draft, "findings", name));
+    }
+    put(
+      bench.draft,
+      "findings/055-three-is-shouted.md",
+      "---\nat: a.txt:4\n---\nThree is shouted\n",
+    );
+    const findings = join(bench.draft, "findings");
+    const before = new Set(readdirSync(findings));
+    const body = FINDINGS["010-three.md"]?.split("---\n")[2] ?? "";
+    const added = await bench.run(["add", "finding", "a.txt:4", "--json"], body);
+    expect(JSON.parse(added.stdout)).toMatchObject({ ok: true, id: "060" });
+    const addedNames = readdirSync(findings).filter((name) => !before.has(name));
+    expect(addedNames).toEqual(["060-three-is-shouted-2.md"]);
+    for (const name of addedNames) {
+      rmSync(join(findings, name));
+    }
+    const carried = await bench.run(["carry", forms.folder, "--into", bench.draft]);
+    expect(carried.stdout).toContain(`wrote into ${bench.draft}: 060 (was 010), 070 (was 020)`);
+    expect(
+      readdirSync(findings)
+        .filter((name) => !before.has(name))
+        .toSorted(),
+    ).toContain("060-three-is-shouted-2.md");
   });
 
   it("--into a fresh draft gives the carried findings the first ids, and the draft checks", async () => {

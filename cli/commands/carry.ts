@@ -1,23 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { buildCommand } from "@stricli/core";
 import { ANALYSIS_CACHE_KEY, parsePatch, type PatchFile } from "../../src/shared/diff/patch";
-import { errorMessage } from "../../src/shared/errors";
 import { placeSpelling } from "../../src/shared/markdown";
 import type { AnchorSpan, ReviewArtifact, ReviewComment } from "../../src/shared/review";
-import {
-  classifyPath,
-  numberedPrefix,
-  prefixPosition,
-  REVIEW_JSON,
-} from "../../src/shared/review-files/names";
-import {
-  isDraft,
-  readReviewJson,
-  type DraftReviewJson,
-} from "../../src/shared/review-files/review-json";
-import { decodeText } from "../../src/shared/review-files/text";
-import { readFolder } from "../../src/shared/node/review-store/folder";
+import { findingStems, namePrefix } from "../../src/shared/review-files/names";
 import { addedFindingFiles } from "../../src/shared/review-files/write";
 import { committedDiff } from "../../src/shared/node/git-diff";
 import {
@@ -27,7 +13,7 @@ import {
   type GoneReason,
 } from "../../src/tools/review-carry";
 import { EXIT_READY, type LocalContext } from "../context";
-import { checkPins, resolveCommit } from "../draft";
+import { checkPins, openDraft, resolveCommit, writeDraftFile } from "../draft";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -38,7 +24,6 @@ import {
 } from "../errors";
 import { capturePatch, git, type PatchCapture } from "../git";
 import { resolveRef } from "../range";
-import { sourceError } from "../review-source";
 import {
   readReviewForReading,
   writeUnreadable,
@@ -56,7 +41,7 @@ import {
 // The current head is the draft's pinned head with `--into` (the commit its findings will be
 // checked against), else `--head`, else HEAD of the checkout. `--into` then writes every finding
 // that is not gone into the draft as new files, after the draft's own (`addedFindingFiles`: the
-// next free ids, the names `filesOfArtifact` would give), each placed where the carry put it, its
+// ids and names `rvw add finding` would give, one after another), each placed where the carry put it, its
 // body, evidence and postable byte for byte. A file is created only where none is; nothing in the
 // draft is replaced. A changed finding is written too, at the lines that stand where it was,
 // because re-examining it is easier beside the code than from a list; `rvw check` then says
@@ -110,45 +95,8 @@ type Target = {
   readonly draft: DraftTarget | null;
 };
 
-/** The draft `--into` names: its folder, and the names of the finding files already in it. */
-type DraftTarget = { readonly root: string; readonly findingNames: readonly string[] };
-
-type DraftRead =
-  | {
-      readonly ok: true;
-      readonly root: string;
-      readonly reviewJson: DraftReviewJson;
-      readonly findingNames: readonly string[];
-    }
-  | { readonly ok: false; readonly error: CliError };
-
-/** The draft `--into` names, read for what writing into it needs: its pins and the names its
- * findings take. Not the whole review: a draft `rvw init` just wrote has no title yet, and
- * carrying findings into it is how it gets them, so nothing else in it is judged here. */
-async function draftAt(cwd: string, path: string): Promise<DraftRead> {
-  const root = resolve(cwd, path);
-  const folder = await readFolder(root);
-  if (!folder.ok) {
-    return { ok: false, error: sourceError(root, folder) };
-  }
-  const bytes = folder.files.get(REVIEW_JSON);
-  const decoded = bytes === undefined ? null : decodeText(REVIEW_JSON, bytes, "json");
-  const read = decoded?.ok === true ? readReviewJson(decoded.text, "strict") : null;
-  if (read === null || !read.ok || !isDraft(read.reviewJson)) {
-    return {
-      ok: false,
-      error: {
-        code: "badArtifactPath",
-        message: `--into ${path} is not a draft: its review.json does not pin a range — rvw init writes one`,
-      },
-    };
-  }
-  const findingNames = [...folder.files.keys()].flatMap((name) => {
-    const kind = classifyPath(name);
-    return kind.kind === "finding" ? [kind.stem] : [];
-  });
-  return { ok: true, root, reviewJson: read.reviewJson, findingNames };
-}
+/** The draft `--into` names: its folder, and the stems of the findings already in it. */
+type DraftTarget = { readonly root: string; readonly findingStems: readonly string[] };
 
 export const carryCommand = buildCommand<CarryFlags, [string], LocalContext>({
   docs: {
@@ -307,10 +255,19 @@ async function targetOf(
   artifact: ReviewArtifact,
 ): Promise<TargetRead> {
   if (flags.into !== undefined) {
-    const draft = await draftAt(context.cwd, flags.into);
-    if (!draft.ok) {
-      return draft;
+    const opened = await openDraft(resolve(context.cwd, flags.into));
+    if (!opened.ok) {
+      return opened.why === "unreadable"
+        ? opened
+        : {
+            ok: false,
+            error: {
+              code: "badArtifactPath",
+              message: `--into ${flags.into} is not a draft: its review.json does not pin a range — rvw init writes one`,
+            },
+          };
     }
+    const { draft } = opened;
     const pins = checkPins(context.env, draft.reviewJson);
     if (!pins.ok) {
       return pins;
@@ -321,7 +278,7 @@ async function targetOf(
         repo: draft.reviewJson.repo,
         head: pins.head,
         base: () => pins.base,
-        draft: { root: draft.root, findingNames: draft.findingNames },
+        draft: { root: draft.root, findingStems: findingStems(draft.files.keys()) },
       },
     };
   }
@@ -442,43 +399,29 @@ function writeInto(draft: DraftTarget, carried: readonly CarriedFinding[]): Writ
   const kept: KeptFinding[] = carried.flatMap(({ id, comment, carried: outcome }) =>
     outcome.status === "gone" ? [] : [{ was: id, comment: placedAt(comment, outcome.to) }],
   );
-  let after = 0;
-  for (const name of draft.findingNames) {
-    const position = prefixPosition(name);
-    if (position === null) {
-      return {
-        ok: false,
-        error: {
-          code: "writeFailed",
-          message: `${draft.root} has a finding named ${name}, numbered past any next id — renumber it`,
-        },
-      };
-    }
-    after = Math.max(after, position);
-  }
-  const files = addedFindingFiles(
+  const added = addedFindingFiles(
     kept.map((finding) => finding.comment),
-    after,
+    draft.findingStems,
   );
-  try {
-    for (const [path, bytes] of files) {
-      const absolute = join(draft.root, path);
-      mkdirSync(dirname(absolute), { recursive: true });
-      writeFileSync(absolute, bytes, { flag: "wx" });
-    }
-  } catch (error) {
+  if (!added.ok) {
     return {
       ok: false,
       error: {
         code: "writeFailed",
-        message: `cannot write into ${draft.root}: ${errorMessage(error)}`,
+        message: `${draft.root} has a finding named ${added.after}, numbered past any next id — renumber it`,
       },
     };
+  }
+  for (const [path, bytes] of added.files) {
+    const written = writeDraftFile(draft.root, path, bytes, false);
+    if (!written.ok) {
+      return written;
+    }
   }
   return {
     ok: true,
     written: kept.map((finding, index) => ({
-      id: numberedPrefix(after + index + 1),
+      id: namePrefix(added.stems[index] ?? ""),
       was: finding.was,
     })),
   };

@@ -10,10 +10,18 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { errnoCode, errorMessage } from "../src/shared/errors";
-import { REVIEW_FORMAT, type DraftReviewJson } from "../src/shared/review-files/review-json";
-import type { ReviewFiles } from "../src/shared/review-files/names";
+import { readFolder } from "../src/shared/node/review-store/folder";
+import { REVIEW_JSON, type ReviewFiles } from "../src/shared/review-files/names";
+import {
+  isDraft,
+  readReviewJson,
+  REVIEW_FORMAT,
+  type DraftReviewJson,
+} from "../src/shared/review-files/review-json";
+import { decodeText } from "../src/shared/review-files/text";
 import type { CliError } from "./errors";
 import { git } from "./git";
+import { sourceError } from "./review-source";
 
 // The draft folder's effects: its `review.json`, the pins it holds, writing it, and keeping it out
 // of git. `rvw init` and `rvw unpack --draft` write a draft; `rvw check` and `rvw emit` hold one to
@@ -168,5 +176,68 @@ export function writeDraftFolder(root: string, files: ReviewFiles): DraftWrite {
           ok: false,
           error: { code: "writeFailed", message: `cannot write ${root}: ${errorMessage(error)}` },
         };
+  }
+}
+
+/** A draft folder opened to add to: where it is, its files as they are, its pins. */
+export type OpenedDraft = {
+  readonly root: string;
+  readonly files: ReviewFiles;
+  readonly reviewJson: DraftReviewJson;
+};
+
+/** Why a folder could not be added to: it does not read (`error` says why), its `review.json` is
+ * missing or unreadable, or it is a written review rather than a draft. The callers phrase the last
+ * two, because what to do next depends on how the folder was named. */
+export type DraftOpen =
+  | { ok: true; draft: OpenedDraft }
+  | { ok: false; why: "unreadable"; error: CliError }
+  | { ok: false; why: "noReviewJson" | "written" };
+
+/** The draft at `root`, read for what adding to it needs: its files and its pins. Only its
+ * `review.json` is judged — a draft `rvw init` just wrote has no title yet, and adding findings is
+ * how it gets the rest, so `rvw add` and `rvw carry --into` both open it this way and leave the
+ * other files to `check`. */
+export async function openDraft(root: string): Promise<DraftOpen> {
+  const folder = await readFolder(root);
+  if (!folder.ok) {
+    return { ok: false, why: "unreadable", error: sourceError(root, folder) };
+  }
+  const bytes = folder.files.get(REVIEW_JSON);
+  const decoded = bytes === undefined ? null : decodeText(REVIEW_JSON, bytes, "json");
+  const read = decoded?.ok === true ? readReviewJson(decoded.text, "strict") : null;
+  if (read === null || !read.ok) {
+    return { ok: false, why: "noReviewJson" };
+  }
+  if (!isDraft(read.reviewJson)) {
+    return { ok: false, why: "written" };
+  }
+  return { ok: true, draft: { root, files: folder.files, reviewJson: read.reviewJson } };
+}
+
+/** Writes one new file of the draft at `root`. `replace` false refuses a file already there
+ * (`wx`), which also holds against another writer that took the name since the folder was read. */
+export function writeDraftFile(
+  root: string,
+  path: string,
+  bytes: Uint8Array,
+  replace: boolean,
+): { ok: true } | { ok: false; error: CliError } {
+  const file = join(root, path);
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, bytes, { flag: replace ? "w" : "wx" });
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        errnoCode(error) === "EEXIST"
+          ? {
+              code: "outExists",
+              message: `${path} is already in the draft — another writer took the name since the folder was read`,
+            }
+          : { code: "writeFailed", message: `cannot write ${file}: ${errorMessage(error)}` },
+    };
   }
 }

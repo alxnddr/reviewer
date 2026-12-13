@@ -1,40 +1,37 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { buildCommand, buildRouteMap } from "@stricli/core";
-import { errnoCode, errorMessage } from "../../src/shared/errors";
 import { ANALYSIS_CACHE_KEY, filesByAnchorPath, parsePatch } from "../../src/shared/diff/patch";
 import { placeSpelling } from "../../src/shared/markdown";
 import { ReviewComment, type AnchorSpan } from "../../src/shared/review";
 import { rangesYaml, yamlLines } from "../../src/shared/review-files/front-matter";
 import {
+  appendedNames,
   classifyPath,
+  FINDING_SLUG,
+  findingNameText,
+  findingStems,
   FINDINGS_DIR,
+  LAYER_SLUG,
   LAYERS_DIR,
+  namePrefix,
   numberedName,
-  prefixNumber,
   REVIEW_JSON,
+  prefixIs,
   slotAfter,
   slugOfName,
   type ReviewFiles,
 } from "../../src/shared/review-files/names";
 import { readReviewFiles, type FolderLayer } from "../../src/shared/review-files/read";
 import {
-  isDraft,
-  readReviewJson,
-  type DraftReviewJson,
-} from "../../src/shared/review-files/review-json";
-import {
   encodeText,
   markdownFile,
   wholeTextFile,
   withoutFinalNewline,
 } from "../../src/shared/review-files/text";
-import { readFolder } from "../../src/shared/node/review-store/folder";
 import { hunkLines } from "../../src/tools/review-coverage";
 import { emitReviewArtifact } from "../../src/tools/review-emit";
 import type { ValidationDeps, ValidationProblem } from "../../src/tools/review-validator";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
-import { checkPins } from "../draft";
+import { checkPins, openDraft, writeDraftFile, type OpenedDraft } from "../draft";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -53,7 +50,7 @@ import {
   type FolderMap,
   type LocatedProblem,
 } from "../located";
-import { defaultReviewPath, sourceError } from "../review-source";
+import { defaultReviewPath } from "../review-source";
 
 // `rvw add finding | evidence | postable | layer` — write one file of the draft at `.rvw/review/`,
 // checked before it is written. The folder can be written by hand and still is; these exist so an
@@ -81,54 +78,52 @@ import { defaultReviewPath, sourceError } from "../review-source";
 // waited on. A layer reads stdin only when asked, because an agent's shell often hands a child an
 // open stdin nobody closes, and a layer needs no text.
 //
-// Names are the core's (`numberedName`, `slotAfter`): a new finding goes after the last, a layer
-// after the last or `--after` an id, halfway to the next. When two ids are a number apart there is
+// Names are the core's: a new finding goes after the last (`appendedNames`, which `rvw carry --into`
+// names with too, so both give a draft the same next id), a layer after the last or `--after` an
+// id, halfway to the next (`slotAfter`, `numberedName`). When two ids are a number apart there is
 // no room and `add` says so rather than renumbering: an id another call already printed (`rvw add
 // evidence 030`) must keep naming the finding it named, and an agent writing in parallel may hold
 // any of them. An existing evidence or postable is refused unless `--replace`: a second write is as
 // often a mistyped id as a rewrite, and the text it would replace has no other copy.
 
-/** The draft being added to: where it is, its files as they are, its range. */
-type Draft = {
-  readonly root: string;
-  readonly files: ReviewFiles;
-  readonly reviewJson: DraftReviewJson;
-};
+type Opened = { ok: true; draft: OpenedDraft } | { ok: false; error: CliError };
 
-type Opened = { ok: true; draft: Draft } | { ok: false; error: CliError };
-
-async function openDraft(context: LocalContext): Promise<Opened> {
+/** The draft `rvw check` would read, opened to add to. */
+async function draftHere(context: LocalContext): Promise<Opened> {
   const found = defaultReviewPath(context.env, context.cwd, undefined);
   if (!found.ok) {
     return found;
   }
   const root = found.path;
-  const folder = await readFolder(root);
-  if (!folder.ok) {
-    return { ok: false, error: sourceError(root, folder) };
+  const opened = await openDraft(root);
+  if (opened.ok) {
+    return opened;
   }
-  const bytes = folder.files.get(REVIEW_JSON);
-  const read =
-    bytes === undefined ? null : readReviewJson(new TextDecoder().decode(bytes), "strict");
-  if (read === null || !read.ok) {
-    return {
-      ok: false,
-      error: {
-        code: "noDraft",
-        message: `${root}/${REVIEW_JSON} is not a review.json rvw can read — rvw check says why, or remove .rvw/review and run rvw init`,
-      },
-    };
+  switch (opened.why) {
+    case "unreadable":
+      return opened;
+    case "noReviewJson":
+      return {
+        ok: false,
+        error: {
+          code: "noDraft",
+          message: `${root}/${REVIEW_JSON} is not a review.json rvw can read — rvw check says why, or remove .rvw/review and run rvw init`,
+        },
+      };
+    case "written":
+      return {
+        ok: false,
+        error: {
+          code: "badArtifactPath",
+          message: `${root} is a written review, not a draft — rvw unpack --draft ${root} makes an editable draft of it`,
+        },
+      };
   }
-  if (!isDraft(read.reviewJson)) {
-    return {
-      ok: false,
-      error: {
-        code: "badArtifactPath",
-        message: `${root} is a written review, not a draft — rvw unpack --draft ${root} makes an editable draft of it`,
-      },
-    };
-  }
-  return { ok: true, draft: { root, files: folder.files, reviewJson: read.reviewJson } };
+}
+
+/** No id follows `after`: its prefix is too long to count past. */
+function noRoomAfter(after: string): CliError {
+  return { code: "noRoom", message: `no id after ${after} — rename it to a shorter number` };
 }
 
 /** The text on stdin, under the folder's final-newline rule (a file saved with one reads without
@@ -157,7 +152,7 @@ function stdinText(
 /** The diff the draft pins, captured. */
 function pinnedPatch(
   context: LocalContext,
-  draft: Draft,
+  draft: OpenedDraft,
 ): { ok: true; patch: string; head: string } | { ok: false; error: CliError } {
   const pins = checkPins(context.env, draft.reviewJson);
   if (!pins.ok) {
@@ -173,7 +168,7 @@ function pinnedPatch(
  * files they belong to (a finding's body, for its evidence) — through the folder's reader. Problems
  * are kept only for the new files: what is wrong elsewhere is `check`'s to say. */
 function readBack(
-  draft: Draft,
+  draft: OpenedDraft,
   added: ReadonlyMap<string, string>,
   alongside: readonly string[] = [],
 ): ReturnType<typeof readReviewFiles> {
@@ -196,7 +191,7 @@ function readBack(
 /** The gate run over the new part alone: no overview, and only the comments and layers given.
  * `deps` is the head read a postable's references outside the diff need. */
 function gate(
-  draft: Draft,
+  draft: OpenedDraft,
   patch: string,
   part: { comments: readonly ReviewComment[]; layers: readonly FolderLayer[] },
   deps: ValidationDeps = {},
@@ -230,41 +225,6 @@ function writeRefusal(
   }
 }
 
-/** Writes one file of the draft. `replace` false refuses a file already there (`wx`), which also
- * holds against another writer that took the name since the folder was read. */
-function writeDraftFile(
-  root: string,
-  path: string,
-  text: string,
-  replace: boolean,
-): { ok: true } | { ok: false; error: CliError } {
-  const file = join(root, path);
-  try {
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, encodeText(text), { flag: replace ? "w" : "wx" });
-    return { ok: true };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        errnoCode(error) === "EEXIST"
-          ? {
-              code: "outExists",
-              message: `${path} is already in the draft${replace ? "" : " — pass --replace to write over it"}`,
-            }
-          : { code: "writeFailed", message: `cannot write ${file}: ${errorMessage(error)}` },
-    };
-  }
-}
-
-/** The stems of the draft's findings (`030-rerun-discards-edits`), from the body files. */
-function findingStems(files: ReviewFiles): string[] {
-  return [...files.keys()].flatMap((path) => {
-    const kind = classifyPath(path);
-    return kind.kind === "finding" && kind.part === "body" ? [kind.stem] : [];
-  });
-}
-
 /** The top-level layers' names: a file's stem, or the folder of a layer with children. */
 function topLayerNames(files: ReviewFiles): string[] {
   const names = new Set<string>();
@@ -286,10 +246,7 @@ function entryById(
   id: string,
   what: string,
 ): { ok: true; name: string } | { ok: false; error: CliError } {
-  const wanted = prefixNumber(id);
-  const matches = names.filter(
-    (name) => name === id || (/^[0-9]+$/u.test(id) && prefixNumber(name) === wanted),
-  );
+  const matches = names.filter((name) => name === id || prefixIs(name, id));
   const [only] = matches;
   if (matches.length === 1 && only !== undefined) {
     return { ok: true, name: only };
@@ -337,15 +294,6 @@ const JSON_FLAGS = {
   json: { kind: "boolean", brief: "Report what was written as JSON on stdout", optional: true },
   pretty: PRETTY_FLAG,
 } as const;
-
-/** The first line of a finding's body with words on it: the claim its slug is made from, as the
- * folder writer names findings. */
-function claimLine(body: string): string {
-  return body.split("\n").find((line) => line.trim() !== "") ?? "";
-}
-
-const FINDING_SLUG = "finding";
-const LAYER_SLUG = "layer";
 
 type FindingFlags = JsonFlags & {
   readonly severity?: ReviewComment["severity"];
@@ -399,7 +347,7 @@ const findingCommand = buildCommand<FindingFlags, [string], LocalContext>({
   },
   async func(this: LocalContext, flags: FindingFlags, place: string): Promise<void> {
     const layout = jsonLayout(flags);
-    const opened = await openDraft(this);
+    const opened = await draftHere(this);
     if (!opened.ok) {
       writeCannotRun(this, layout, opened.error);
       return;
@@ -410,21 +358,16 @@ const findingCommand = buildCommand<FindingFlags, [string], LocalContext>({
       writeCannotRun(this, layout, body.error);
       return;
     }
-    const stems = findingStems(draft.files);
-    const slot = slotAfter(stems, null);
-    if (!slot.ok) {
-      writeCannotRun(this, layout, {
-        code: "noRoom",
-        message: `no id after ${slot.after} — rename it to a shorter number`,
-      });
+    const named = appendedNames(
+      findingStems(draft.files.keys()),
+      [findingNameText(body.text)],
+      FINDING_SLUG,
+    );
+    const [stem] = named.ok ? named.names : [];
+    if (stem === undefined) {
+      writeCannotRun(this, layout, noRoomAfter(named.ok ? "" : named.after));
       return;
     }
-    const stem = numberedName(
-      slot.prefix,
-      claimLine(body.text),
-      FINDING_SLUG,
-      new Set(stems.map((each) => slugOfName(each))),
-    );
     const path = `${FINDINGS_DIR}/${stem}.md`;
     const text = markdownFile(
       yamlLines([
@@ -449,7 +392,7 @@ const findingCommand = buildCommand<FindingFlags, [string], LocalContext>({
       writeRefusal(this, layout, locatedProblems(problems, folderMap(read)));
       return;
     }
-    const written = writeDraftFile(draft.root, path, text, false);
+    const written = writeDraftFile(draft.root, path, encodeText(text), false);
     if (!written.ok) {
       writeCannotRun(this, layout, written.error);
       return;
@@ -463,7 +406,7 @@ const findingCommand = buildCommand<FindingFlags, [string], LocalContext>({
         this.process.stdout.write(`${line}\n`);
       }
     } else {
-      writeJson(this, { ok: true, file: path, id: stem.split("-")[0], at, lines }, layout);
+      writeJson(this, { ok: true, file: path, id: namePrefix(stem), at, lines }, layout);
     }
     this.process.exitCode = EXIT_READY;
   },
@@ -521,13 +464,13 @@ function siblingCommand(part: "evidence" | "postable") {
     },
     async func(this: LocalContext, flags: SiblingFlags, id: string): Promise<void> {
       const layout = jsonLayout(flags);
-      const opened = await openDraft(this);
+      const opened = await draftHere(this);
       if (!opened.ok) {
         writeCannotRun(this, layout, opened.error);
         return;
       }
       const { draft } = opened;
-      const found = entryById(findingStems(draft.files), id, "finding");
+      const found = entryById(findingStems(draft.files.keys()), id, "finding");
       if (!found.ok) {
         writeCannotRun(this, layout, found.error);
         return;
@@ -586,7 +529,7 @@ function siblingCommand(part: "evidence" | "postable") {
           return;
         }
       }
-      const written = writeDraftFile(draft.root, path, file, replace);
+      const written = writeDraftFile(draft.root, path, encodeText(file), replace);
       if (!written.ok) {
         writeCannotRun(this, layout, written.error);
         return;
@@ -666,7 +609,7 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
     ...ranges: string[]
   ): Promise<void> {
     const layout = jsonLayout(flags);
-    const opened = await openDraft(this);
+    const opened = await draftHere(this);
     if (!opened.ok) {
       writeCannotRun(this, layout, opened.error);
       return;
@@ -684,13 +627,16 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
     }
     const slot = slotAfter(names, after);
     if (!slot.ok) {
-      writeCannotRun(this, layout, {
-        code: "noRoom",
-        message:
-          slot.next === ""
-            ? `no id after ${slot.after} — rename it to a shorter number`
-            : `no id between ${slot.after} and ${slot.next} — rvw add does not renumber; rename one of them (git mv keeps it a rename) and try again`,
-      });
+      writeCannotRun(
+        this,
+        layout,
+        slot.next === ""
+          ? noRoomAfter(slot.after)
+          : {
+              code: "noRoom",
+              message: `no id between ${slot.after} and ${slot.next} — rvw add does not renumber; rename one of them (git mv keeps it a rename) and try again`,
+            },
+      );
       return;
     }
     let description: string | undefined;
@@ -736,7 +682,7 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
       writeRefusal(this, layout, locatedProblems(problems, folderMap(read)));
       return;
     }
-    const written = writeDraftFile(draft.root, path, text, false);
+    const written = writeDraftFile(draft.root, path, encodeText(text), false);
     if (!written.ok) {
       writeCannotRun(this, layout, written.error);
       return;
@@ -746,7 +692,7 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
     } else {
       writeJson(
         this,
-        { ok: true, file: path, id: stem.split("-")[0], ranges: ranges.length },
+        { ok: true, file: path, id: namePrefix(stem), ranges: ranges.length },
         layout,
       );
     }

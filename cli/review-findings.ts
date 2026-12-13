@@ -1,6 +1,11 @@
 import { describeProblem, parseReviewArtifact } from "../src/tools/review-validator";
 import type { ReviewArtifact, ReviewComment } from "../src/shared/review";
-import { numberedPrefix } from "../src/shared/review-files/names";
+import {
+  classifyPath,
+  namePrefix,
+  numberedPrefix,
+  prefixIs,
+} from "../src/shared/review-files/names";
 import type { FileLocations, FolderLayer } from "../src/shared/review-files/read";
 import type { DraftReviewJson } from "../src/shared/review-files/review-json";
 import { EXIT_PROBLEMS, type LocalContext } from "./context";
@@ -113,9 +118,6 @@ export async function readReviewForReading(
   }
 }
 
-/** The file a finding's body was read from names its id. */
-const FINDING_FILE_PREFIX = /^findings\/(?<id>[0-9]+)-/u;
-
 /** Each comment under the prefix of the file its body was read from; null when the read located
  * one in no finding file, which `readReviewFiles` never does. */
 function identified(
@@ -124,12 +126,11 @@ function identified(
 ): IdentifiedFinding[] | null {
   const findings: IdentifiedFinding[] = [];
   for (const [index, comment] of comments.entries()) {
-    const file = locations.get(`comments[${index}].body`)?.file ?? "";
-    const id = FINDING_FILE_PREFIX.exec(file)?.groups?.["id"];
-    if (id === undefined) {
+    const path = classifyPath(locations.get(`comments[${index}].body`)?.file ?? "");
+    if (path.kind !== "finding") {
       return null;
     }
-    findings.push({ id, comment });
+    findings.push({ id: namePrefix(path.stem), comment });
   }
   return findings;
 }
@@ -140,12 +141,7 @@ export function findingsById(
   findings: readonly IdentifiedFinding[],
   id: string,
 ): IdentifiedFinding[] {
-  const wanted = withoutLeadingZeros(id);
-  return findings.filter((finding) => withoutLeadingZeros(finding.id) === wanted);
-}
-
-function withoutLeadingZeros(id: string): string {
-  return id.replace(/^0+(?=[0-9])/u, "");
+  return findings.filter((finding) => prefixIs(finding.id, id));
 }
 
 /** A review that does not read, as every reading verb reports it: exit 1, the count, then each

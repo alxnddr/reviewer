@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  appendedNames,
   byNumberedName,
   classifyPath,
+  findingStems,
+  namePrefix,
   numberedName,
   numberedNames,
+  numberedPrefix,
+  prefixIs,
   prefixNumber,
   slotAfter,
   slugOfName,
@@ -108,5 +113,63 @@ describe("numberedName and slotAfter: one more entry among those there", () => {
     expect(prefixNumber("030-x")).toBe(30);
     expect(prefixNumber(`${"9".repeat(400)}-x`)).toBeNull();
     expect(slugOfName("030-rerun-x")).toBe("rerun-x");
+  });
+});
+
+describe("appendedNames: what rvw add finding and rvw carry --into name", () => {
+  it("names a folder written whole exactly as numberedNames does, prefix by numberedPrefix", () => {
+    const texts = ["A", "A", "—"];
+    const appended = appendedNames([], texts, "finding");
+    expect(appended).toEqual({ ok: true, names: numberedNames(texts, "finding") });
+    expect(numberedNames(texts, "finding").map((name) => namePrefix(name))).toEqual(
+      texts.map((_, index) => numberedPrefix(index + 1)),
+    );
+  });
+
+  it("goes on from the next ten after the last, past a halfway id, numbering on the folder's slugs", () => {
+    expect(appendedNames(["010-a", "015-b"], ["b", "c"], "finding")).toEqual({
+      ok: true,
+      names: ["020-b-2", "030-c"],
+    });
+  });
+
+  it("names one at a time exactly what it names all at once", () => {
+    const folder = ["010-a", "055-x"];
+    const all = appendedNames(folder, ["x", "y", "x"], "finding");
+    const oneByOne: string[] = [];
+    for (const text of ["x", "y", "x"]) {
+      const next = appendedNames([...folder, ...oneByOne], [text], "finding");
+      oneByOne.push(...(next.ok ? next.names : []));
+    }
+    expect(all).toEqual({ ok: true, names: oneByOne });
+    expect(oneByOne).toEqual(["060-x-2", "070-y", "080-x-3"]);
+  });
+
+  it("refuses to go on past a prefix too long to count", () => {
+    const huge = `${"9".repeat(400)}-x`;
+    expect(appendedNames(["010-a", huge], ["b"], "finding")).toEqual({ ok: false, after: huge });
+  });
+});
+
+describe("ids", () => {
+  it("reads a bare id against a name's prefix as a number, a halfway id like any other", () => {
+    expect(prefixIs("015-x", "15")).toBe(true);
+    expect(prefixIs("015-x", "015")).toBe(true);
+    expect(prefixIs("010-x", "10")).toBe(true);
+    expect(prefixIs("010-x", "100")).toBe(false);
+    expect(prefixIs("010-x", "010-x")).toBe(false);
+    expect(prefixIs(`${"9".repeat(400)}-x`, "9".repeat(400))).toBe(true);
+  });
+
+  it("takes a folder's finding stems from its body files alone", () => {
+    expect(
+      findingStems([
+        "review.json",
+        "findings/010-a.md",
+        "findings/010-a.evidence.md",
+        "findings/015-b.postable.md",
+        "layers/010-a.md",
+      ]),
+    ).toEqual(["010-a"]);
   });
 });

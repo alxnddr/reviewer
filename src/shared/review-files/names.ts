@@ -120,11 +120,32 @@ function layerFile(rest: readonly string[]): ReviewPath {
   return depth > MAX_LAYER_DEPTH ? { kind: "tooDeep", depth } : { kind: "layer", folders, stem };
 }
 
+/** The stems of a folder's findings (`030-rerun-discards-edits`), one per body file among
+ * `paths`: the names a new finding's id and slug must not take, and an id is looked up among. */
+export function findingStems(paths: Iterable<string>): string[] {
+  return [...paths].flatMap((path) => {
+    const kind = classifyPath(path);
+    return kind.kind === "finding" && kind.part === "body" ? [kind.stem] : [];
+  });
+}
+
+/** A numbered name's prefix as it is written (`015` for `015-x`), or "" when it has none. A
+ * finding's id is this prefix of its body file. */
+export function namePrefix(name: string): string {
+  return /^[0-9]+/u.exec(name)?.[0] ?? "";
+}
+
 /** The digits of a numbered name, without leading zeros, so two prefixes compare as numbers by
  * length and then by text, with no parse that a 400-digit prefix could overflow. */
 function prefixDigits(name: string): string {
-  const digits = /^[0-9]+/u.exec(name)?.[0] ?? "";
-  return digits.replace(/^0+(?=[0-9])/u, "");
+  return namePrefix(name).replace(/^0+(?=[0-9])/u, "");
+}
+
+/** Whether the bare id `id` (`030`, `30`, `015`) is `name`'s prefix as a number, so `10` names
+ * `010-x` and `15` names `015-y`. False for an id that is not all digits. Compared as digits,
+ * never parsed, so the id of an entry `rvw add layer --after` put halfway reads like any other. */
+export function prefixIs(name: string, id: string): boolean {
+  return /^[0-9]+$/u.test(id) && prefixDigits(name) === prefixDigits(id);
 }
 
 /** Reading order of two numbered names in one folder: by prefix as a number, then by the whole
@@ -165,42 +186,37 @@ function slugOf(text: string): string {
     .replace(/-+$/u, "");
 }
 
+/** The prefix number of the entry at 1-based `position` in a folder a tool wrote whole. The one
+ * place a position becomes a prefix: `numberedPrefix`, `numberedNames` and `slotAfter`'s next ten
+ * all count through it. */
+function positionPrefix(position: number): number {
+  return position * PREFIX_STEP;
+}
+
+function prefixText(prefix: number): string {
+  return String(prefix).padStart(PREFIX_WIDTH, "0");
+}
+
 /** The prefix a tool gives the entry at 1-based `position` in its folder: position × 10,
  * zero-padded to three digits. It is also a finding's id wherever no file names it (a
  * `.reviewer.json`), so `rvw show` names the finding a later `rvw unpack` writes under it. */
 export function numberedPrefix(position: number): string {
-  return String(position * PREFIX_STEP).padStart(PREFIX_WIDTH, "0");
+  return prefixText(positionPrefix(position));
 }
 
-/** The numbered names a tool gives one folder's entries, in order: `numberedPrefix` of each
- * position, counted on from `after` entries already there, then the slug of each entry's text,
- * or `fallback` when the text has no ASCII letter or digit in it. A slug already taken among
- * these gets `-2`, `-3`, so `rvw` and an agent can name an entry by its slug alone.
- * Deterministic: the same texts always give the same names. */
-export function numberedNames(texts: readonly string[], fallback: string, after = 0): string[] {
-  const taken = new Set<string>();
-  return texts.map((text, index) => {
-    const base = slugOf(text) || fallback;
-    let slug = base;
-    for (let copy = 2; taken.has(slug); copy += 1) {
-      slug = `${base}-${copy}`;
-    }
-    taken.add(slug);
-    return `${numberedPrefix(after + index + 1)}-${slug}`;
-  });
+/** The slug a finding's name is made from: the first line of its body with words on it. */
+export function findingNameText(body: string): string {
+  return body.split("\n").find((line) => line.trim() !== "") ?? "";
 }
 
-/** The 1-based position a numbered name's prefix stands for, rounded up, so the next free
- * position after a folder's entries is the largest of these. Null for a prefix too long to be a
- * position (`prefixDigits` compares those as text instead). */
-export function prefixPosition(name: string): number | null {
-  const value = Number(prefixDigits(name));
-  return Number.isSafeInteger(value) ? Math.ceil(value / PREFIX_STEP) : null;
-}
+/** The fallback slug for a layer whose label, or a finding whose first line, has no ASCII letter
+ * or digit to make one from. */
+export const FINDING_SLUG = "finding";
+export const LAYER_SLUG = "layer";
 
 /** One numbered name: `prefix` zero-padded to three digits, then the slug of `text` (or
- * `fallback`), with `-2`, `-3` added while the slug is in `taken`: the spelling `rvw add`, which
- * names one entry among those already there, writes. */
+ * `fallback`), with `-2`, `-3` added while the slug is in `taken`, so `rvw` and an agent can name
+ * an entry by its slug alone. The one spelling every tool-written name has. */
 export function numberedName(
   prefix: number,
   text: string,
@@ -212,7 +228,30 @@ export function numberedName(
   for (let copy = 2; taken.has(slug); copy += 1) {
     slug = `${base}-${copy}`;
   }
-  return `${String(prefix).padStart(PREFIX_WIDTH, "0")}-${slug}`;
+  return `${prefixText(prefix)}-${slug}`;
+}
+
+/** Names for `texts`, one per entry, from `first` on in steps of ten, each slug numbered on past
+ * `taken` and past the slugs named before it. */
+function namesFrom(
+  first: number,
+  texts: readonly string[],
+  fallback: string,
+  taken: ReadonlySet<string>,
+): string[] {
+  const slugs = new Set(taken);
+  return texts.map((text, index) => {
+    const name = numberedName(first + index * PREFIX_STEP, text, fallback, slugs);
+    slugs.add(slugOfName(name));
+    return name;
+  });
+}
+
+/** The numbered names a tool gives one folder's entries, in order: `numberedPrefix` of each
+ * position, then the slug of each entry's text. Deterministic: the same texts always give the
+ * same names. */
+export function numberedNames(texts: readonly string[], fallback: string): string[] {
+  return namesFrom(positionPrefix(1), texts, fallback, new Set());
 }
 
 /** A numbered name's slug: everything after its prefix and the `-`. */
@@ -223,8 +262,8 @@ export function slugOfName(name: string): string {
 /** A numbered name's prefix as a number, or null when it has none or is too long to count — a
  * prefix nobody's tool writes, which an insertion then treats as leaving no room. */
 export function prefixNumber(name: string): number | null {
-  const digits = /^[0-9]+/u.exec(name)?.[0];
-  if (digits === undefined) {
+  const digits = namePrefix(name);
+  if (digits === "") {
     return null;
   }
   const value = Number(digits);
@@ -234,14 +273,15 @@ export function prefixNumber(name: string): number | null {
 /** Where a new entry goes among a folder's numbered `names` (in any order). */
 export type Slot =
   | { ok: true; prefix: number }
-  /** `after` is followed by `next` with no free number between their prefixes. */
+  /** `after` is followed by `next` with no free number between their prefixes; `next` is "" when
+   * `after` is last and its prefix is too long to count past. */
   | { ok: false; after: string; next: string };
 
 /** The prefix for a new entry: after the last entry, the next multiple of ten (`010` in an empty
- * folder, `040` after `035`); after `after`, the number halfway to the entry following it when
- * one lies between (`015` between `010` and `020`, `012` between `010` and `015`), else no slot.
- * Never a renumbering: a name an author or another agent already holds (`rvw add evidence 030`)
- * keeps meaning the entry it meant. */
+ * folder, `020` after `015`, `040` after `035`); after `after`, the number halfway to the entry
+ * following it when one lies between (`015` between `010` and `020`, `012` between `010` and
+ * `015`), else no slot. Never a renumbering: a name an author or another agent already holds
+ * (`rvw add evidence 030`) keeps meaning the entry it meant. */
 export function slotAfter(names: readonly string[], after: string | null): Slot {
   const sorted = names.toSorted(byNumberedName);
   const last = sorted.at(-1);
@@ -251,11 +291,33 @@ export function slotAfter(names: readonly string[], after: string | null): Slot 
   if (next === undefined) {
     return from === null
       ? { ok: false, after: anchor ?? "", next: "" }
-      : { ok: true, prefix: (Math.floor(from / PREFIX_STEP) + 1) * PREFIX_STEP };
+      : { ok: true, prefix: positionPrefix(Math.floor(from / PREFIX_STEP) + 1) };
   }
   const to = prefixNumber(next);
   if (from === null || to === null || to - from < 2) {
     return { ok: false, after: anchor ?? "", next };
   }
   return { ok: true, prefix: from + Math.floor((to - from) / 2) };
+}
+
+/** What `appendedNames` gives: the new names, or the last entry no prefix can follow. */
+export type Appended = { ok: true; names: string[] } | { ok: false; after: string };
+
+/** Names for `texts` appended after a folder's `names`: the first at `slotAfter`'s slot after the
+ * last, the rest ten apart, each slug numbered on past the folder's own. The one way `rvw add
+ * finding` (one text) and `rvw carry --into` (many) name what they add, so the same draft gives
+ * both the same next id, and adding one at a time names exactly what adding all at once does. */
+export function appendedNames(
+  names: readonly string[],
+  texts: readonly string[],
+  fallback: string,
+): Appended {
+  const slot = slotAfter(names, null);
+  if (!slot.ok) {
+    return { ok: false, after: slot.after };
+  }
+  return {
+    ok: true,
+    names: namesFrom(slot.prefix, texts, fallback, new Set(names.map((name) => slugOfName(name)))),
+  };
 }
