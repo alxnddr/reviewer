@@ -8,6 +8,7 @@ import {
   buildContext,
   EXIT_CANNOT_RUN,
   outputErrorExitCode,
+  readStdinUnlessIdle,
   readWholeStdin,
   STDIN_PEEK_MS,
   STDIN_READ_BYTES,
@@ -252,6 +253,46 @@ describe("reading the whole of fd 0", () => {
     it("says none for a read that fails outright", () => {
       const { fd0 } = scripted([errno("EIO")]);
       expect(peekStdin(fd0, () => 0)).toBe("none");
+    });
+  });
+
+  describe("reading a text that must not be waited for (rvw add)", () => {
+    function clock(calls: readonly string[], step: number): () => number {
+      return () => calls.filter((call) => call === "pause").length * step;
+    }
+
+    it("is silent once the deadline passes with nothing on an open stdin, so it never hangs", () => {
+      const silent = Array.from({ length: STDIN_PEEK_MS + 2 }, () => errno("EAGAIN"));
+      const { fd0, calls } = scripted(silent);
+      expect(readStdinUnlessIdle(fd0, clock(calls, 1))).toEqual({ ok: false, reason: "silent" });
+      expect(calls.filter((call) => call === "pause")).toHaveLength(STDIN_PEEK_MS);
+    });
+
+    it("once a first byte came, reads to the end through a writer's pauses past the deadline", () => {
+      const pauses = Array.from({ length: STDIN_PEEK_MS * 2 }, () => errno("EAGAIN"));
+      const { fd0, calls } = scripted([errno("EAGAIN"), "body ", ...pauses, "and the rest", null]);
+      expect(readStdinUnlessIdle(fd0, clock(calls, 1))).toEqual({
+        ok: true,
+        bytes: "body and the rest",
+      });
+    });
+
+    it("decodes a character split across the first read and the next whole", () => {
+      const bytes = new TextEncoder().encode("café");
+      const { fd0 } = scripted([bytes.subarray(0, 4), bytes.subarray(4), null]);
+      expect(readStdinUnlessIdle(fd0, () => 0)).toEqual({ ok: true, bytes: "café" });
+    });
+
+    it("reads an empty stdin as no bytes, never reads a terminal, and fails in the error's words", () => {
+      expect(readStdinUnlessIdle(scripted([null]).fd0, () => 0)).toEqual({ ok: true, bytes: "" });
+      const terminal = scripted([], true);
+      expect(readStdinUnlessIdle(terminal.fd0, () => 0)).toEqual({ ok: false, reason: "tty" });
+      expect(terminal.calls).toEqual(["isTerminal"]);
+      expect(readStdinUnlessIdle(scripted([errno("EIO")]).fd0, () => 0)).toEqual({
+        ok: false,
+        reason: "failed",
+        message: "EIO: from the script, read",
+      });
     });
   });
 });

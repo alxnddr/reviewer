@@ -108,6 +108,7 @@ export function testContext(
       const read = readStdin();
       return read.ok && /[^ \t\n\r]/u.test(read.bytes) ? "text" : "none";
     },
+    readStdinUnlessIdle: readStdin,
     ...overrides,
   };
 }

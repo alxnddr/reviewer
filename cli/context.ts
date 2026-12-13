@@ -28,6 +28,10 @@ export type StdinRead =
   | { readonly ok: false; readonly reason: "tty" }
   | { readonly ok: false; readonly reason: "failed"; readonly message: string };
 
+/** A text read off fd 0 for a verb that needs one and must not wait for it (`rvw add`): what
+ * `StdinRead` holds, or `silent` — the pipe still open and nothing on it by `STDIN_PEEK_MS`. */
+export type StdinText = StdinRead | { readonly ok: false; readonly reason: "silent" };
+
 /** The command context: the process streams Stricli needs, the settable `exitCode` a command
  * uses to declare its outcome, and the rest of the process a verb is allowed to know about.
  * Extends nothing app-specific — the CLI is a thin shell, so there is no session/db to carry. */
@@ -54,6 +58,9 @@ export interface LocalContext {
    * and nothing named a draft, where a piped JSON draft would otherwise be ignored without a word
    * (`peekStdin` says why it is bounded). */
   readonly peekStdin: () => StdinPeek;
+  /** A text on fd 0, read whole once it starts, refused as `silent` when nothing has come by
+   * `STDIN_PEEK_MS` (`readStdinUnlessIdle` says why). */
+  readonly readStdinUnlessIdle: () => StdinText;
 }
 
 /** Adapt the real Node process to the interface above for the shipped entrypoint. The streams
@@ -75,6 +82,7 @@ export function buildContext(nodeProcess: NodeJS.Process): LocalContext {
     home: homedir(),
     readStdin: () => readWholeStdin(processFd0(nodeProcess)),
     peekStdin: () => peekStdin(processFd0(nodeProcess), Date.now),
+    readStdinUnlessIdle: () => readStdinUnlessIdle(processFd0(nodeProcess), Date.now),
   };
 }
 
@@ -134,7 +142,42 @@ export function readWholeStdin(fd0: Fd0): StdinRead {
   if (fd0.isTerminal()) {
     return { ok: false, reason: "tty" };
   }
-  const pieces: Uint8Array[] = [];
+  return readToEnd(fd0, []);
+}
+
+/** fd 0 as `readWholeStdin` reads it, except that a pipe still open with nothing on it by
+ * `STDIN_PEEK_MS` is `silent` instead of waited on. For `rvw add`, whose text is required and
+ * whose caller may have forgotten the `< body.md`: an agent's shell often hands a child an open
+ * stdin nobody writes to or closes, and a read to the end of that hangs the call with nothing on
+ * either stream (measured: killed after 5 s, nothing written). Only the first byte has a deadline.
+ * Once anything arrives the read goes on to the end of input, through a slow writer's pauses, as
+ * `readWholeStdin` does, because a writer that has started is no idle stdin. */
+export function readStdinUnlessIdle(fd0: Fd0, now: () => number): StdinText {
+  if (fd0.isTerminal()) {
+    return { ok: false, reason: "tty" };
+  }
+  const deadline = now() + STDIN_PEEK_MS;
+  const first = new Uint8Array(STDIN_READ_BYTES);
+  for (;;) {
+    let count: number;
+    try {
+      count = fd0.read(first);
+    } catch (error) {
+      if (errnoCode(error) !== "EAGAIN") {
+        return { ok: false, reason: "failed", message: errorMessage(error) };
+      }
+      if (now() >= deadline) {
+        return { ok: false, reason: "silent" };
+      }
+      fd0.pause();
+      continue;
+    }
+    return count === 0 ? { ok: true, bytes: "" } : readToEnd(fd0, [first.subarray(0, count)]);
+  }
+}
+
+/** The rest of fd 0 after `pieces`, to the end of input. */
+function readToEnd(fd0: Fd0, pieces: Uint8Array[]): StdinRead {
   for (;;) {
     // A fresh buffer per read, because the one before it is held in `pieces`.
     const buffer = new Uint8Array(STDIN_READ_BYTES);

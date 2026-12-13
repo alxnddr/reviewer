@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -11,8 +13,10 @@ import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   FIXTURE_ENV,
+  installBundle,
   minimalRepo,
   runCli,
+  rvw,
   SPAWN_SUITE_TIMEOUT_MS,
   type CliResult,
 } from "./fixtures";
@@ -23,6 +27,10 @@ import {
 // a.txt and adds line 4, so the new side's one hunk is a.txt:1-4 and the old side's a.txt:1-3.
 
 vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS });
+
+/** How long the built rvw may take over an add handed an idle stdin: the peek's fifth of a second
+ * plus node's start and two git spawns, with room for a first run macOS scans. A hang is forever. */
+const HANG_BUDGET_MS = 30_000;
 
 type Bench = {
   readonly draft: string;
@@ -101,6 +109,47 @@ describe("rvw add finding", () => {
     const tty = await b.run(["add", "finding", "a.txt:4"]);
     expect(tty.code).toBe(2);
     expect(tty.stderr).toContain("rvw add finding a.txt:4 < body.md");
+  });
+
+  it("refuses a stdin with nothing on it, open or closed, with how to pipe the body, exit 2", async () => {
+    const b = await draft();
+    const nothing = await b.run(["add", "finding", "a.txt:4"], "");
+    expect(nothing.code).toBe(2);
+    expect(nothing.stderr).toContain(
+      "nothing came on stdin, and the finding's body comes there — rvw add finding a.txt:4 < body.md",
+    );
+    const silentBody = await runCli(["add", "finding", "a.txt:4"], {
+      cwd: dirname(dirname(b.draft)),
+      env: FIXTURE_ENV,
+      readStdinUnlessIdle: () => ({ ok: false, reason: "silent" }),
+    });
+    expect(silentBody.code).toBe(2);
+    expect(silentBody.stderr).toContain(
+      "the finding's body comes on stdin, which is open with nothing on it — rvw add finding a.txt:4 < body.md",
+    );
+    expect(readdirSync(b.draft)).not.toContain("findings");
+  });
+
+  it("refuses at once, never hanging, when the built rvw is handed an open pipe nobody writes to", async () => {
+    const cli = installBundle();
+    const repo = minimalRepo();
+    expect(rvw(cli, repo, ["init", "--base", repo.base]).status).toBe(0);
+    const child = spawn("node", [cli.bundle, "add", "finding", "a.txt:4"], { cwd: repo.path });
+    const stderr: string[] = [];
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => stderr.push(chunk));
+    // stdin is left open and never written: an agent's idle shell. Killed if it outlives the
+    // budget, which a hang would, so a regression fails here instead of timing the suite out.
+    const guard = setTimeout(() => child.kill("SIGKILL"), HANG_BUDGET_MS);
+    const status = await new Promise<number | null>((settle) => {
+      child.on("close", (code) => settle(code));
+    });
+    clearTimeout(guard);
+    child.stdin.end();
+    expect(status).toBe(2);
+    expect(stderr.join("")).toContain(
+      "open with nothing on it — rvw add finding a.txt:4 < body.md",
+    );
+    expect(existsSync(join(repo.path, ".rvw", "review", "findings"))).toBe(false);
   });
 });
 

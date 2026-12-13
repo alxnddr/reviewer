@@ -29,7 +29,7 @@ import {
 import { hunkLines } from "../../src/tools/review-coverage";
 import { emitReviewArtifact } from "../../src/tools/review-emit";
 import type { ValidationDeps, ValidationProblem } from "../../src/tools/review-validator";
-import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
+import { EXIT_PROBLEMS, EXIT_READY, type LocalContext, type StdinText } from "../context";
 import { openDraft, pinnedPatch, writeDraftFile, type OpenedDraft } from "../draft";
 import {
   jsonLayout,
@@ -73,9 +73,10 @@ import { defaultReviewPath } from "../review-source";
 //
 // One text per call, on stdin (a finding's body, an evidence, a postable; a layer's description
 // only with `--describe`), so there are never two prose fields in one stream to delimit. The read
-// runs to the end of input: a body is required, and a terminal on stdin is refused rather than
-// waited on. A layer reads stdin only when asked, because an agent's shell often hands a child an
-// open stdin nobody closes, and a layer needs no text.
+// runs to the end of input once a first byte has come: a body is required, and a terminal, a pipe
+// open with nothing on it by `STDIN_PEEK_MS` (`readStdinUnlessIdle`), or no bytes at all is
+// refused with how to pipe it, never waited on. A layer reads stdin only when asked, because a
+// layer needs no text and a pipe that does speak would be read as a description nobody meant.
 //
 // Names are the core's: a new finding goes after the last (`appendedNames`, which `rvw carry --into`
 // names with too, so both give a draft the same next id), a layer after the last or `--after` an
@@ -126,26 +127,32 @@ function noRoomAfter(after: string): CliError {
 }
 
 /** The text on stdin, under the folder's final-newline rule (a file saved with one reads without
- * it), or why there is none. */
+ * it), or why there is none: a terminal, a pipe still open and silent, nothing at all, or a read
+ * that failed. Each says how to pipe the text, because the usual cause is a forgotten `< file`. */
 function stdinText(
   context: LocalContext,
   what: string,
   usage: string,
 ): { ok: true; text: string } | { ok: false; error: CliError } {
-  const read = context.readStdin();
-  if (read.ok) {
+  const read = context.readStdinUnlessIdle();
+  if (read.ok && read.bytes !== "") {
     return { ok: true, text: withoutFinalNewline(read.bytes) };
   }
-  return {
-    ok: false,
-    error: {
-      code: "textUnreadable",
-      message:
-        read.reason === "tty"
-          ? `${what} comes on stdin and a terminal is there — ${usage}`
-          : `cannot read ${what} from stdin: ${read.message}`,
-    },
-  };
+  return { ok: false, error: { code: "textUnreadable", message: noText(read, what, usage) } };
+}
+
+function noText(read: StdinText, what: string, usage: string): string {
+  if (read.ok) {
+    return `nothing came on stdin, and ${what} comes there — ${usage}`;
+  }
+  switch (read.reason) {
+    case "tty":
+      return `${what} comes on stdin and a terminal is there — ${usage}`;
+    case "silent":
+      return `${what} comes on stdin, which is open with nothing on it — ${usage}`;
+    case "failed":
+      return `cannot read ${what} from stdin: ${read.message}`;
+  }
 }
 
 /** The new files read back alone beside the draft's `review.json` — and beside `alongside`, the
