@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Comment } from "../../../shared/review";
-import { findingClaim, findingTarget } from "./finding-link";
+import { findingTarget } from "./finding-link";
 
 // Where a `<Finding>` card goes and what it says, short of React: the catalog's matching rule
-// read over the app's comments, and the claim line read off a body.
+// read over the app's comments.
 
 function comment(id: string, startLine: number, endLine: number, body = "**Claim**"): Comment {
   return {
@@ -50,29 +50,5 @@ describe("findingTarget", () => {
   it("falls quiet, rather than opening an overlapping comment, once the named one is deleted", () => {
     const remaining = [comment("1", 10, 14), comment("3", 30, 30)];
     expect(findingTarget(remaining, at(12, 12))).toBeNull();
-  });
-});
-
-describe("findingClaim", () => {
-  it("reads the bold claim a body opens with, without its markers", () => {
-    expect(findingClaim("**Acks are dropped on reconnect**\n\nThe resume path skips …")).toEqual([
-      { code: false, text: "Acks are dropped on reconnect" },
-    ]);
-  });
-
-  it("keeps code runs flagged and the spaces around them", () => {
-    expect(findingClaim("**`resume()` skips the last ack**\n\nmore")).toEqual([
-      { code: true, text: "resume()" },
-      { code: false, text: " skips the last ack" },
-    ]);
-  });
-
-  it("stops at the first line break of a body that opens with a paragraph", () => {
-    expect(findingClaim("One line\nand the next")).toEqual([{ code: false, text: "One line" }]);
-    expect(findingClaim("Uses `foo` badly.\n\nWhy.")).toEqual([
-      { code: false, text: "Uses " },
-      { code: true, text: "foo" },
-      { code: false, text: " badly." },
-    ]);
   });
 });

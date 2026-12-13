@@ -505,3 +505,26 @@ export function flattenMarkdown(text: string): PlainRun[] {
 
   return runs;
 }
+
+/** The claim a comment's body opens with — its first block, flattened to the words it renders
+ * (`flattenMarkdown`, the rail's own reading, so a `<Finding>` card, the rail row and `rvw show`
+ * cannot disagree about what a body says), up to the first line break. The authoring skill asks every body to open
+ * with a bold claim on a line of its own, and that line is the one a card in the prose has room
+ * for; a body that opens with a paragraph shows that paragraph's first line, which the card
+ * clamps. Code runs keep their flag, so the card sets them mono as the rail does. */
+export function findingClaim(body: string): PlainRun[] {
+  const claim: PlainRun[] = [];
+  for (const run of flattenMarkdown(body)) {
+    const cut = run.text.indexOf("\n");
+    // Only the cut is trimmed: a run that ends in a space before a code run is the sentence's
+    // own spacing ("uses `foo`"), and trimming every run would glue the words together.
+    const text = cut === -1 ? run.text : run.text.slice(0, cut).trimEnd();
+    if (text !== "") {
+      claim.push({ code: run.code, text });
+    }
+    if (cut !== -1) {
+      break;
+    }
+  }
+  return claim;
+}

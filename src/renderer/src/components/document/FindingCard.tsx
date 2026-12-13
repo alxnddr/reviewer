@@ -3,7 +3,8 @@ import { MessageSquare } from "lucide-react";
 import { CommentMeta } from "@/components/CommentMeta";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { lineMarker } from "@/lib/document-figures";
-import { findingClaim, findingTarget } from "@/lib/finding-link";
+import { findingTarget } from "@/lib/finding-link";
+import { findingClaim } from "../../../../shared/markdown";
 import { cn } from "@/lib/utils";
 import { DocumentFiguresContext, InLink } from "./context";
 import type { TagProps } from "./tags";
@@ -13,7 +14,7 @@ import type { TagProps } from "./tags";
 // (the one identity a comment has on the wire — it carries no id until the app stamps one) and
 // the app draws the rest from the comment itself: its severity and tag in the pills the rail and
 // the card in the diff wear (`CommentMeta`), and the claim its body opens with
-// (`lib/finding-link.ts`'s `findingClaim`). Nothing is copied into the prose, so a body the
+// (`shared/markdown.ts`'s `findingClaim`). Nothing is copied into the prose, so a body the
 // reader edits in the app is the body the card shows.
 //
 // Following it is the rail row's own verb (`FindingLinks.onOpen`, `focusComment`): it focuses the

@@ -1,10 +1,10 @@
 import { findingMatches, type TagLocation } from "../../../shared/document-components";
-import { flattenMarkdown, type PlainRun } from "../../../shared/markdown";
 import type { Comment } from "../../../shared/review";
 
 // Where a `<Finding at='path:12-14' />` goes, and what its card says: the one comment whose
 // anchor is exactly the place, by the catalog's own `findingMatches` — the rule `rvw` refused
-// anything but exactly one match by — and the claim that comment's body opens with.
+// anything but exactly one match by. The claim the card shows is `shared/markdown.ts`'s
+// `findingClaim`, the reading `rvw show` lists a finding by.
 //
 // The rule runs here over the session's *live* comments, which are not the artifact's: the
 // reader adds comments in the app (stamped exactly like imported ones, with no origin) and
@@ -31,27 +31,4 @@ export function findingTarget(comments: readonly Comment[], location: TagLocatio
   const matches = findingMatches(comments, location);
   const [comment] = matches;
   return matches.length === 1 && comment !== undefined ? comment : null;
-}
-
-/** The claim a comment's body opens with — its first block, flattened to the words it renders
- * (`flattenMarkdown`, the rail's own reading, so the card and the rail row cannot disagree about
- * what a body says), up to the first line break. The authoring skill asks every body to open
- * with a bold claim on a line of its own, and that line is the one a card in the prose has room
- * for; a body that opens with a paragraph shows that paragraph's first line, which the card
- * clamps. Code runs keep their flag, so the card sets them mono as the rail does. */
-export function findingClaim(body: string): PlainRun[] {
-  const claim: PlainRun[] = [];
-  for (const run of flattenMarkdown(body)) {
-    const cut = run.text.indexOf("\n");
-    // Only the cut is trimmed: a run that ends in a space before a code run is the sentence's
-    // own spacing ("uses `foo`"), and trimming every run would glue the words together.
-    const text = cut === -1 ? run.text : run.text.slice(0, cut).trimEnd();
-    if (text !== "") {
-      claim.push({ code: run.code, text });
-    }
-    if (cut !== -1) {
-      break;
-    }
-  }
-  return claim;
 }

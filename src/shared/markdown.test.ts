@@ -3,6 +3,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import {
+  findingClaim,
   flattenMarkdown,
   isExternalUrl,
   parseMarkdown,
@@ -407,5 +408,29 @@ describe("flattenMarkdown", () => {
   it("returns nothing for an empty or whitespace-only body", () => {
     expect(flattenMarkdown("")).toEqual([]);
     expect(flattenMarkdown("   \n\n  ")).toEqual([]);
+  });
+});
+
+describe("findingClaim", () => {
+  it("reads the bold claim a body opens with, without its markers", () => {
+    expect(findingClaim("**Acks are dropped on reconnect**\n\nThe resume path skips …")).toEqual([
+      { code: false, text: "Acks are dropped on reconnect" },
+    ]);
+  });
+
+  it("keeps code runs flagged and the spaces around them", () => {
+    expect(findingClaim("**`resume()` skips the last ack**\n\nmore")).toEqual([
+      { code: true, text: "resume()" },
+      { code: false, text: " skips the last ack" },
+    ]);
+  });
+
+  it("stops at the first line break of a body that opens with a paragraph", () => {
+    expect(findingClaim("One line\nand the next")).toEqual([{ code: false, text: "One line" }]);
+    expect(findingClaim("Uses `foo` badly.\n\nWhy.")).toEqual([
+      { code: false, text: "Uses " },
+      { code: true, text: "foo" },
+      { code: false, text: " badly." },
+    ]);
   });
 });
