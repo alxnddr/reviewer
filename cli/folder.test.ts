@@ -431,6 +431,32 @@ describe("rvw unpack and rvw pack", () => {
     expect((await b.run(["check"])).code).toBe(0);
   });
 
+  it("--draft of an edited folder names the key and the file it left out", async () => {
+    const b = await writtenDraft();
+    const folder = await emitted(b, "folder");
+    rmSync(b.draft, { recursive: true });
+    const finding = join(folder, "findings", readdirSync(join(folder, "findings"))[0] ?? "");
+    writeFileSync(
+      finding,
+      readFileSync(finding, "utf8").replace("severity: minor\n", "severity: minor\nfoo: bar\n"),
+    );
+    writeFileSync(join(folder, "notes.txt"), "hi\n");
+
+    const run = await b.run(["unpack", folder, "--draft"]);
+    expect(run.code).toBe(0);
+    expect(run.stderr).toBe("warning: left out what this rvw does not read: foo, notes.txt\n");
+
+    rmSync(b.draft, { recursive: true });
+    const json = await b.run(["unpack", folder, "--draft", "--json"]);
+    expect(JSON.parse(json.stdout).leftOut).toEqual({
+      fields: ["foo"],
+      moreFields: 0,
+      wholeFileRanges: 0,
+      files: ["notes.txt"],
+      moreFiles: 0,
+    });
+  });
+
   it("refuses to pack a folder edited since it was sealed", async () => {
     const b = await writtenDraft();
     const folder = await emitted(b, "folder");

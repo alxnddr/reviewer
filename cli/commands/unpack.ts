@@ -52,7 +52,7 @@ type UnpackReport = {
   readonly draft: boolean;
   /** A draft's pins; null for a folder. */
   readonly pinned: DraftReviewJson["pinned"] | null;
-  /** What the tolerant read of a `.reviewer.json` dropped; null when nothing was. */
+  /** What the tolerant read dropped; null when nothing was. */
   readonly leftOut: ReviewLeftOut | null;
 };
 
@@ -201,7 +201,13 @@ async function fromSource(path: string): Promise<Unpacked> {
 }
 
 /** The review as a draft: read as the app reads it, written back as a draft's files — no patch,
- * a draft `review.json` pinned in the checkout the cwd is in. */
+ * a draft `review.json` pinned in the checkout the cwd is in.
+ *
+ * What was left out is named from whichever read dropped it. A `.reviewer.json` was read
+ * tolerantly before it became files (`leftOut`), and the converter's files hold nothing this
+ * build does not know; a folder's or a zip's files are read tolerantly only here (`read.leftOut`),
+ * and reporting the parameter alone wrote the draft without an edited-in key or file and said
+ * nothing. */
 function writeDraft(
   context: LocalContext,
   layout: JsonLayout | null,
@@ -256,7 +262,13 @@ function writeDraft(
       return;
     }
   }
-  report(context, layout, { ok: true, out: root, draft: true, pinned: draft.json.pinned, leftOut });
+  report(context, layout, {
+    ok: true,
+    out: root,
+    draft: true,
+    pinned: draft.json.pinned,
+    leftOut: leftOut ?? read.leftOut,
+  });
 }
 
 function draftOf(
