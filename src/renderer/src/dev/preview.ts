@@ -51,7 +51,7 @@ import {
 import type { GitHubStatus } from "../../../shared/github-posting";
 import { NO_POSTING } from "../lib/github-posting";
 import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores/review";
-import { galleryComments, galleryOverview } from "./component-gallery";
+import { GALLERY_PATCH, galleryComments, galleryOverview } from "./component-gallery";
 import { setDescriptionOpen } from "../lib/description-fold";
 import {
   POSTING_HEAD,
@@ -1883,7 +1883,7 @@ export function applyPreviewState(): void {
       // (`dev/component-gallery.ts`) — over the same fixture as `overview`, so its `<Chapter>`
       // opens the greeting layer, its `<Finding>` the gallery's comment, and its figures cut
       // from the greeting hunk. Its two wide diagrams are the ones to open in the viewer.
-      const files = parsePatch(MULTI_STATUS_PATCH, "preview:overview-components");
+      const files = parsePatch(GALLERY_PATCH, "preview:overview-components");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
         selectedFilePath: files[0]?.path ?? null,

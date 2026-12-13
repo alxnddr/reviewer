@@ -1,3 +1,4 @@
+import { MULTI_STATUS_PATCH } from "../../../shared/diff/fixtures";
 import type { Comment, ReviewOverview } from "../../../shared/review";
 
 // The component gallery: one overview body that draws every tag in the catalog
@@ -12,8 +13,13 @@ import type { Comment, ReviewOverview } from "../../../shared/review";
 // (`components/DiagramViewer.tsx`) exist for, and the one an agent's review produced that
 // overflowed the column before either did.
 //
-// Written over `MULTI_STATUS_PATCH` (`shared/diff/fixtures.ts`), whose `greet.ts` hunk is the one
-// change every figure here cuts from, beside a layer labelled `GALLERY_CHAPTER`, which the
+// A titled `<Diff>` and a titled `<Compare>` name the two deep files `GALLERY_LONG_PLACES` holds,
+// and a titled `<Code>` the file outside the diff `GALLERY_HEAD_PLACE` names, because a caption
+// whose places do not fit (`components/document/FigureCaption.tsx`) is the case an agent's review
+// produced that drew one path over the other, and the `<Code>`'s is the place drawn as a label.
+//
+// Written over `GALLERY_PATCH`, whose `greet.ts` hunk is the change every figure here but the
+// long ones cuts from, beside a layer labelled `GALLERY_CHAPTER`, which the
 // `<Chapter>` opens, and with the one comment `galleryComments` holds, which the `<Finding>`
 // opens. Kept out of `preview.ts` so `component-gallery.test.ts` can hold it to the gate under
 // node: everything here but the two deliberate fallbacks is a body `rvw` would write, so the
@@ -60,6 +66,53 @@ export const GALLERY_WIDE_RELADRAW = [
   'edge gate -> problems "refused"',
 ].join("\n");
 
+/** Two files in one deep directory of `GALLERY_PATCH`, which a titled `<Diff>` and a titled
+ * `<Compare>` name: too long for a figure's caption at any window width, and alike in all but
+ * their names, so a caption that cuts a place anywhere but its directory shows the same stub
+ * twice. */
+export const GALLERY_LONG_PLACES = {
+  styled: "packages/reader/src/features/overview/document/figures/caption/FigureCaption.styled.tsx",
+  component: "packages/reader/src/features/overview/document/figures/caption/FigureCaption.tsx",
+} as const;
+
+/** A file outside the diff, which a titled `<Code>` reads at the head: a place drawn as a label,
+ * not a door, since the diff pane has no such file to open. Its directory starts with a dot, the
+ * one character of a path that `direction: rtl` would move to the far end if the text were left
+ * to the bidi algorithm; long enough to be cut at 800 px and short enough to fit at 1280. */
+export const GALLERY_HEAD_PLACE = ".github/workflows/package-and-check-the-app.yml";
+
+/** A git patch's lines for a file added with `lines`. */
+function newFile(path: string, lines: readonly string[]): string[] {
+  return [
+    `diff --git a/${path} b/${path}`,
+    "new file mode 100644",
+    "index 0000000..5b1d7c2",
+    "--- /dev/null",
+    `+++ b/${path}`,
+    `@@ -0,0 +1,${lines.length} @@`,
+    ...lines.map((line) => `+${line}`),
+  ];
+}
+
+/** The diff the gallery's figures cut from: `MULTI_STATUS_PATCH`, whose `greet.ts` hunk every
+ * figure but the long ones names, and after it the two files of `GALLERY_LONG_PLACES`. Added
+ * here rather than to the shared fixture, which two dozen suites and every other preview scene
+ * read, so the case costs nothing outside the gallery. */
+export const GALLERY_PATCH = [
+  MULTI_STATUS_PATCH.trimEnd(),
+  ...newFile(GALLERY_LONG_PLACES.styled, [
+    "export const captionClass = [",
+    '  "flex items-baseline",',
+    '].join(" ");',
+  ]),
+  ...newFile(GALLERY_LONG_PLACES.component, [
+    "export function FigureCaption(): JSX.Element {",
+    "  return <figcaption className={captionClass} />;",
+    "}",
+  ]),
+  "",
+].join("\n");
+
 /** The comments the gallery's `<Finding>` names — with the app's ids, since the preview seeds
  * them straight into a session; the gate reads the same objects as wire comments. */
 export function galleryComments(): Comment[] {
@@ -94,6 +147,10 @@ export function galleryOverview(): ReviewOverview {
       "<Compare left='greet.ts:1-3@deletions' right='greet.ts:1-3' title='hello → hi' />",
       "The same two ranges side by side, uncoloured — the mode for a mapping or a rewrite:",
       "<Compare left='greet.ts:1-3@deletions' right='greet.ts:5-7' mode='side' title='greet() beside shout()' />",
+      "Places too long for the caption, which give up their directory and keep their names:",
+      `<Diff at='${GALLERY_LONG_PLACES.styled}:1-3' title='The caption is a flex row' />`,
+      `<Compare left='${GALLERY_LONG_PLACES.styled}:1-3' right='${GALLERY_LONG_PLACES.component}:1-3' title='The styled caption against its component' />`,
+      `<Code at='${GALLERY_HEAD_PLACE}:1-3' title='The workflow that packages it' />`,
       "A finding from this review's comments, as a card that opens it:",
       "<Finding at='greet.ts:5-7' />",
       "A figure under a numbered step:",

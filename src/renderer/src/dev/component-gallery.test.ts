@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MULTI_STATUS_PATCH } from "../../../shared/diff/fixtures";
+import { parsePatch } from "../../../shared/diff/patch";
 import { TAG_NAMES } from "../../../shared/document-components";
 import { DIAGRAM_LANGUAGES } from "../../../shared/diagrams";
 import { parseArtifactBytes } from "../../../shared/review";
@@ -18,6 +21,9 @@ import { INLINE_MAX_HEIGHT, inlineScale, svgSize } from "../lib/diagram-view";
 import {
   GALLERY_CHAPTER,
   GALLERY_FALLBACKS,
+  GALLERY_HEAD_PLACE,
+  GALLERY_LONG_PLACES,
+  GALLERY_PATCH,
   GALLERY_WIDE_MERMAID,
   GALLERY_WIDE_RELADRAW,
   galleryComments,
@@ -39,12 +45,17 @@ const OVERVIEW_COLUMN_PX = 768 - 2 * 24;
 
 const overview = galleryOverview();
 
+/** The paths of the files a patch carries, in its order. */
+function paths(patch: string): string[] {
+  return parsePatch(patch, "component-gallery").map((file) => file.path);
+}
+
 /** The gallery as the artifact a review would carry. */
 const GALLERY_ARTIFACT = JSON.stringify({
   repo: "/preview/fixture",
   base: "main",
   head: "feature",
-  patch: MULTI_STATUS_PATCH,
+  patch: GALLERY_PATCH,
   overview,
   // Wire comments: the app's ids are dropped by the parse, as an artifact never carries one.
   comments: galleryComments(),
@@ -68,7 +79,7 @@ async function gate(): Promise<{ problems: ValidationProblem[]; warnings: Valida
     head: { rev: "preview", read: () => ({ kind: "text", lines: 40 }) },
   };
   return {
-    problems: validatePlacement(parsed.artifact, MULTI_STATUS_PATCH, deps),
+    problems: validatePlacement(parsed.artifact, GALLERY_PATCH, deps),
     warnings: reviewWarnings(parsed.artifact, deps),
   };
 }
@@ -103,6 +114,35 @@ describe("the component gallery", () => {
     if (natural !== null) {
       expect(inlineScale(natural, OVERVIEW_COLUMN_PX, INLINE_MAX_HEIGHT)).toBeLessThan(0.75);
     }
+  });
+
+  it("is gated against the patch the preview's gallery scene parses", () => {
+    // The scene is in `preview.ts`, which draws a window and so cannot be imported under node; its
+    // source is read instead, so a scene moved back to the shared fixture fails here.
+    const preview = readFileSync(join(__dirname, "preview.ts"), "utf8");
+    expect(preview).toContain('parsePatch(GALLERY_PATCH, "preview:overview-components")');
+  });
+
+  it("cuts from the shared fixture, with only the two deep files after it", () => {
+    const { styled, component } = GALLERY_LONG_PLACES;
+    expect(paths(GALLERY_PATCH)).toEqual([...paths(MULTI_STATUS_PATCH), styled, component]);
+  });
+
+  it("carries a titled <Diff> and a titled <Compare> over two deep files of one directory", () => {
+    const { styled, component } = GALLERY_LONG_PLACES;
+    expect(styled.slice(0, styled.lastIndexOf("/"))).toBe(
+      component.slice(0, component.lastIndexOf("/")),
+    );
+    expect(overview.body).toContain(`<Diff at='${styled}:1-3' title='`);
+    expect(overview.body).toContain(
+      `<Compare left='${styled}:1-3' right='${component}:1-3' title='`,
+    );
+  });
+
+  it("carries a titled <Code> of a file outside the diff, whose directory starts with a dot", () => {
+    expect(paths(GALLERY_PATCH)).not.toContain(GALLERY_HEAD_PLACE);
+    expect(GALLERY_HEAD_PLACE.startsWith(".")).toBe(true);
+    expect(overview.body).toContain(`<Code at='${GALLERY_HEAD_PLACE}:1-3' title='`);
   });
 
   it("reads back from a review folder as the artifact it is, every tag and fence byte for byte", () => {
