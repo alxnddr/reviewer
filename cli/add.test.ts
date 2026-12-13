@@ -1,0 +1,213 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import {
+  FIXTURE_ENV,
+  minimalRepo,
+  runCli,
+  SPAWN_SUITE_TIMEOUT_MS,
+  type CliResult,
+} from "./fixtures";
+
+// `rvw add` end to end, in process, against a real temp repository: each verb writes one file of
+// the draft only once it reads back as `check` reads it and places against the pinned diff, and
+// what it writes is what `check` and `emit` then pass. `minimalRepo`'s change rewrites line 2 of
+// a.txt and adds line 4, so the new side's one hunk is a.txt:1-4 and the old side's a.txt:1-3.
+
+vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS });
+
+type Bench = {
+  readonly draft: string;
+  run(args: readonly string[], stdin?: string): Promise<CliResult>;
+};
+
+async function draft(): Promise<Bench> {
+  const repo = minimalRepo();
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "rvw-home-")));
+  const run = (args: readonly string[], stdin?: string): Promise<CliResult> =>
+    runCli(args, {
+      cwd: repo.path,
+      home,
+      env: { ...FIXTURE_ENV, RVW_HOME: home },
+      ...(stdin === undefined ? {} : { readStdin: () => ({ ok: true, bytes: stdin }) }),
+    });
+  expect((await run(["init", "--base", repo.base])).code).toBe(0);
+  return { draft: join(repo.path, ".rvw", "review"), run };
+}
+
+function read(root: string, path: string): string {
+  return readFileSync(join(root, path), "utf8");
+}
+
+function put(root: string, path: string, text: string): void {
+  const file = join(root, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
+
+describe("rvw add finding", () => {
+  it("writes the finding at the next id and echoes the lines it landed on, numbered", async () => {
+    const b = await draft();
+    const run = await b.run(
+      ["add", "finding", "a.txt:2-4", "-s", "important", "-t", "bug"],
+      "**Two is shouted**\n\nWhy it matters.\n",
+    );
+    expect(run.stderr).toBe("");
+    expect(run.code).toBe(0);
+    expect(run.stdout).toBe(
+      "findings/010-two-is-shouted.md: a.txt:2-4\n  2 │ TWO\n  3 │ three\n  4 │ four\n",
+    );
+    expect(read(b.draft, "findings/010-two-is-shouted.md")).toBe(
+      "---\nat: a.txt:2-4\nseverity: important\ntag: bug\n---\n**Two is shouted**\n\nWhy it matters.\n",
+    );
+    const next = await b.run(["add", "finding", "a.txt:2@deletions", "--json"], "Old two.");
+    expect(JSON.parse(next.stdout)).toEqual({
+      ok: true,
+      file: "findings/020-old-two.md",
+      id: "020",
+      at: "a.txt:2@deletions",
+      lines: [{ line: 2, text: "two" }],
+    });
+  });
+
+  it("refuses a place that does not place, with the nearest that would, and writes nothing", async () => {
+    const b = await draft();
+    const run = await b.run(["add", "finding", "a.txt:3-9"], "Past the end.\n");
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain("findings/010-past-the-end.md:");
+    expect(run.stderr).toContain("commentAnchorOutdated");
+    expect(run.stderr).toContain("did you mean `a.txt:3-4` (its lines inside the nearest hunk)");
+    expect(readdirSync(b.draft)).not.toContain("findings");
+  });
+
+  it("refuses a place the folder cannot read, located in the file it would have written", async () => {
+    const b = await draft();
+    const run = await b.run(["add", "finding", "a.txt"], "No lines.\n");
+    expect(run.code).toBe(1);
+    expect(run.stderr).toMatch(/^findings\/010-no-lines\.md:2:\d+ /mu);
+  });
+
+  it("refuses an empty body, and a terminal on stdin with exit 2", async () => {
+    const b = await draft();
+    expect((await b.run(["add", "finding", "a.txt:4"], "\n")).code).toBe(1);
+    const tty = await b.run(["add", "finding", "a.txt:4"]);
+    expect(tty.code).toBe(2);
+    expect(tty.stderr).toContain("rvw add finding a.txt:4 < body.md");
+  });
+});
+
+describe("rvw add evidence and postable", () => {
+  it("writes each beside the finding an id names, and refuses a second unless --replace", async () => {
+    const b = await draft();
+    await b.run(["add", "finding", "a.txt:4"], "Four is new.\n");
+    const evidence = await b.run(["add", "evidence", "010"], "$ cat a.txt\nfour\n");
+    expect(evidence.code).toBe(0);
+    expect(evidence.stdout).toBe("findings/010-four-is-new.evidence.md\n");
+    expect(read(b.draft, "findings/010-four-is-new.evidence.md")).toBe("$ cat a.txt\nfour\n");
+
+    const again = await b.run(["add", "evidence", "10"], "other\n");
+    expect(again.code).toBe(2);
+    expect(again.stderr).toContain("--replace");
+    const replaced = await b.run(["add", "evidence", "010-four-is-new", "--replace"], "other\n");
+    expect(replaced.code).toBe(0);
+    expect(read(b.draft, "findings/010-four-is-new.evidence.md")).toBe("other\n");
+
+    expect((await b.run(["add", "postable", "010"], "Line 4 is new: [see](a.txt:4).\n")).code).toBe(
+      0,
+    );
+  });
+
+  it("refuses a postable whose reference does not resolve, and an id no finding has", async () => {
+    const b = await draft();
+    await b.run(["add", "finding", "a.txt:4"], "Four is new.\n");
+    const dead = await b.run(["add", "postable", "010"], "See [x](a.txt:40).\n");
+    expect(dead.code).toBe(1);
+    expect(dead.stderr).toContain("findings/010-four-is-new.postable.md:1:9 referenceOutdated");
+    expect(readdirSync(join(b.draft, "findings"))).toEqual(["010-four-is-new.md"]);
+
+    const none = await b.run(["add", "evidence", "030"], "x\n");
+    expect(none.code).toBe(2);
+    expect(none.stderr).toContain("no finding 030 in the draft — the findings are 010-four-is-new");
+  });
+});
+
+describe("rvw add layer", () => {
+  it("writes a ranges: | block, whole files allowed, after the last layer or between two", async () => {
+    const b = await draft();
+    const first = await b.run([
+      "add",
+      "layer",
+      "The text",
+      "a.txt:1-4 | the new side",
+      "--summary",
+      "One file",
+    ]);
+    expect(first.code).toBe(0);
+    expect(first.stdout).toBe("layers/010-the-text.md: 1 range(s), each places\n");
+    expect(read(b.draft, "layers/010-the-text.md")).toBe(
+      "---\nlabel: The text\nsummary: One file\nranges: |\n  a.txt:1-4 | the new side\n---\n",
+    );
+    expect((await b.run(["add", "layer", "Last", "a.txt"])).code).toBe(0);
+    const between = await b.run(["add", "layer", "Middle", "a.txt:2@deletions", "--after", "010"]);
+    expect(between.code).toBe(0);
+    expect(readdirSync(join(b.draft, "layers")).toSorted()).toEqual([
+      "010-the-text.md",
+      "015-middle.md",
+      "020-last.md",
+    ]);
+  });
+
+  it("reads a description only with --describe", async () => {
+    const b = await draft();
+    expect(
+      (await b.run(["add", "layer", "Text", "a.txt", "--describe"], "Read this.\n")).code,
+    ).toBe(0);
+    expect(read(b.draft, "layers/010-text.md")).toBe(
+      "---\nlabel: Text\nranges: |\n  a.txt\n---\nRead this.\n",
+    );
+  });
+
+  it("refuses a range that does not place, and an insertion with no room, never renumbering", async () => {
+    const b = await draft();
+    const off = await b.run(["add", "layer", "Off", "a.txt:9-12"]);
+    expect(off.code).toBe(1);
+    expect(off.stderr).toContain("layers/010-off.md:");
+    expect(off.stderr).toContain("did you mean `a.txt:1-4` (hunk extent)");
+
+    put(b.draft, "layers/010-a.md", "---\nlabel: A\nranges: |\n  a.txt:1-4\n---\n");
+    put(b.draft, "layers/011-b.md", "---\nlabel: B\nranges: |\n  a.txt:2@deletions\n---\n");
+    const full = await b.run(["add", "layer", "C", "a.txt", "--after", "010"]);
+    expect(full.code).toBe(2);
+    expect(full.stderr).toContain("no id between 010-a and 011-b");
+  });
+});
+
+describe("what rvw add writes, rvw check and rvw emit pass", () => {
+  it("init → add layer → add finding → add evidence → add postable → check → emit --dry-run", async () => {
+    const b = await draft();
+    put(
+      b.draft,
+      "review.md",
+      "---\ntitle: Two and four\nverdict: ready\n---\nTwo is shouted now.\n",
+    );
+    expect((await b.run(["add", "layer", "The text", "a.txt"])).code).toBe(0);
+    expect((await b.run(["add", "finding", "a.txt:4", "-s", "minor"], "Four is new.\n")).code).toBe(
+      0,
+    );
+    expect((await b.run(["add", "evidence", "010"], "four\n")).code).toBe(0);
+    expect((await b.run(["add", "postable", "010"], "Is [four](a.txt:4) meant?\n")).code).toBe(0);
+    const check = await b.run(["check", "--coverage"]);
+    expect(check.stderr).toBe("");
+    expect(check.code).toBe(0);
+    expect(check.stdout).toContain("coverage 100%");
+    expect((await b.run(["emit", "--dry-run", "--no-open"])).code).toBe(0);
+  });
+});

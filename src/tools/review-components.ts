@@ -166,41 +166,115 @@ function attributeLine(attribute: AttributeDoc): string {
 export function componentCatalogText(catalog: ComponentCatalogDoc = componentCatalog()): string[] {
   const lines = [`Components — tags the app draws in ${catalog.fields.join(" and ")}`, ""];
   for (const component of catalog.components) {
-    lines.push(
-      `<${component.name}>  ${component.placement} · ${holds(component.children)}`,
-      `  ${component.description}`,
-    );
-    if (component.attributes.length > 0) {
-      lines.push("  attributes:");
-      for (const attribute of component.attributes) {
-        lines.push(attributeLine(attribute));
-        if (attribute.description !== null) {
-          lines.push(`      ${attribute.description}`);
-        }
-      }
-    }
-    lines.push("  example:");
-    for (const line of component.example.split("\n")) {
-      lines.push(`    ${line}`);
-    }
-    lines.push("");
+    lines.push(...componentLines(component), "");
   }
   lines.push("Diagrams — fenced blocks drawn as pictures, in the same fields");
   for (const fence of catalog.fences) {
-    lines.push(
-      `\`\`\`${fence.language}  ${fence.checked ? "checked by rvw" : "not checked by rvw"}`,
-      `  ${fence.description}`,
-      "  example:",
-    );
-    for (const line of fence.example.split("\n")) {
-      lines.push(`    ${line}`);
-    }
-    lines.push("");
+    lines.push(...fenceLines(fence), "");
   }
-  lines.push(
-    `reladraw on one screen (reladraw ${catalog.reladraw.version}; every example draws with no finding)`,
-  );
-  for (const section of catalog.reladraw.sections) {
+  lines.push(...reladrawLines(catalog.reladraw), "", "Rules");
+  for (const rule of catalog.rules) {
+    lines.push(`  - ${rule}`);
+  }
+  return lines;
+}
+
+/** The entries `rvw components <name>…` asks for: a tag by its name, a diagram fence by its
+ * language, each matched without regard to case (`diff` is `<Diff>`), in the order asked.
+ * `unknown` lists the names that matched nothing, for the verb to refuse with the valid ones. */
+export type CatalogSelection = {
+  components: ComponentDoc[];
+  fences: FenceDoc[];
+  unknown: string[];
+};
+
+export function selectCatalogEntries(
+  names: readonly string[],
+  catalog: ComponentCatalogDoc = componentCatalog(),
+): CatalogSelection {
+  const selection: CatalogSelection = { components: [], fences: [], unknown: [] };
+  for (const name of names) {
+    const wanted = name.replaceAll(/^<|\/?>$/gu, "").toLowerCase();
+    const component = catalog.components.find((each) => each.name.toLowerCase() === wanted);
+    const fence = catalog.fences.find((each) => each.language === wanted);
+    if (component === undefined && fence === undefined) {
+      selection.unknown.push(name);
+    } else if (component !== undefined && !selection.components.includes(component)) {
+      selection.components.push(component);
+    } else if (fence !== undefined && !selection.fences.includes(fence)) {
+      selection.fences.push(fence);
+    }
+  }
+  return selection;
+}
+
+/** Every name `selectCatalogEntries` takes, tags first: what a refusal lists. */
+export function catalogEntryNames(catalog: ComponentCatalogDoc = componentCatalog()): string[] {
+  return [
+    ...catalog.components.map((component) => component.name),
+    ...catalog.fences.map((fence) => fence.language),
+  ];
+}
+
+/** The chosen entries as text: each tag and fence as the whole catalog prints it — the reladraw
+ * cheat sheet with the reladraw fence, since that is what writing one needs — then one line
+ * saying where the rules every tag follows are. */
+export function catalogSelectionText(
+  selection: CatalogSelection,
+  catalog: ComponentCatalogDoc = componentCatalog(),
+): string[] {
+  const lines: string[] = [];
+  for (const component of selection.components) {
+    lines.push(...componentLines(component), "");
+  }
+  for (const fence of selection.fences) {
+    lines.push(...fenceLines(fence), "");
+    if (fence.language === "reladraw") {
+      lines.push(...reladrawLines(catalog.reladraw), "");
+    }
+  }
+  lines.push("The rules every tag follows: rvw components, with no names.");
+  return lines;
+}
+
+function componentLines(component: ComponentDoc): string[] {
+  const lines = [
+    `<${component.name}>  ${component.placement} · ${holds(component.children)}`,
+    `  ${component.description}`,
+  ];
+  if (component.attributes.length > 0) {
+    lines.push("  attributes:");
+    for (const attribute of component.attributes) {
+      lines.push(attributeLine(attribute));
+      if (attribute.description !== null) {
+        lines.push(`      ${attribute.description}`);
+      }
+    }
+  }
+  lines.push("  example:");
+  for (const line of component.example.split("\n")) {
+    lines.push(`    ${line}`);
+  }
+  return lines;
+}
+
+function fenceLines(fence: FenceDoc): string[] {
+  const lines = [
+    `\`\`\`${fence.language}  ${fence.checked ? "checked by rvw" : "not checked by rvw"}`,
+    `  ${fence.description}`,
+    "  example:",
+  ];
+  for (const line of fence.example.split("\n")) {
+    lines.push(`    ${line}`);
+  }
+  return lines;
+}
+
+function reladrawLines(reladraw: ComponentCatalogDoc["reladraw"]): string[] {
+  const lines = [
+    `reladraw on one screen (reladraw ${reladraw.version}; every example draws with no finding)`,
+  ];
+  for (const section of reladraw.sections) {
     lines.push(`  ${section.title}`);
     for (const note of section.notes) {
       lines.push(`    - ${note}`);
@@ -210,10 +284,6 @@ export function componentCatalogText(catalog: ComponentCatalogDoc = componentCat
         lines.push(`      ${line}`);
       }
     }
-  }
-  lines.push("", "Rules");
-  for (const rule of catalog.rules) {
-    lines.push(`  - ${rule}`);
   }
   return lines;
 }

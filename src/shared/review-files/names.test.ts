@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { byNumberedName, classifyPath, numberedNames } from "./names";
+import {
+  byNumberedName,
+  classifyPath,
+  numberedName,
+  numberedNames,
+  prefixNumber,
+  slotAfter,
+  slugOfName,
+} from "./names";
 
 // The grammar's edges a round trip does not reach: names no tool writes, and orders past the
 // prefix width tools start at.
@@ -58,5 +66,47 @@ describe("numberedNames", () => {
     expect(
       numberedNames(["Résumé **parse**", "Résumé parse", "中文", "x".repeat(60)], "layer"),
     ).toEqual(["010-resume-parse", "020-resume-parse-2", "030-layer", `040-${"x".repeat(48)}`]);
+  });
+});
+
+describe("numberedName and slotAfter: one more entry among those there", () => {
+  it("spells a name as numberedNames does, a taken slug numbered on", () => {
+    expect(numberedName(30, "Rerun discards edits!", "finding", new Set())).toBe(
+      "030-rerun-discards-edits",
+    );
+    expect(numberedName(1000, "x", "finding", new Set(["x", "x-2"]))).toBe("1000-x-3");
+    expect(numberedName(40, "—", "finding", new Set())).toBe("040-finding");
+    expect(numberedNames(["A", "A"], "layer")).toEqual(["010-a", "020-a-2"]);
+  });
+
+  it("puts a new entry at the next ten after the last, or at 010 in an empty folder", () => {
+    expect(slotAfter([], null)).toEqual({ ok: true, prefix: 10 });
+    expect(slotAfter(["020-b", "010-a"], null)).toEqual({ ok: true, prefix: 30 });
+    expect(slotAfter(["010-a", "035-c"], null)).toEqual({ ok: true, prefix: 40 });
+  });
+
+  it("inserts halfway between an entry and the next, while a number lies between", () => {
+    expect(slotAfter(["010-a", "020-b"], "010-a")).toEqual({ ok: true, prefix: 15 });
+    expect(slotAfter(["010-a", "015-b", "020-c"], "010-a")).toEqual({ ok: true, prefix: 12 });
+    expect(slotAfter(["010-a", "020-b"], "020-b")).toEqual({ ok: true, prefix: 30 });
+  });
+
+  it("finds no slot between two entries a number apart, and never renumbers", () => {
+    expect(slotAfter(["010-a", "011-b"], "010-a")).toEqual({
+      ok: false,
+      after: "010-a",
+      next: "011-b",
+    });
+    expect(slotAfter(["010-a", "010-b"], "010-a")).toEqual({
+      ok: false,
+      after: "010-a",
+      next: "010-b",
+    });
+  });
+
+  it("reads a prefix as a number, or null past what it can count", () => {
+    expect(prefixNumber("030-x")).toBe(30);
+    expect(prefixNumber(`${"9".repeat(400)}-x`)).toBeNull();
+    expect(slugOfName("030-rerun-x")).toBe("rerun-x");
   });
 });

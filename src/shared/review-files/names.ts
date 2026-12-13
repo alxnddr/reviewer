@@ -197,3 +197,65 @@ export function prefixPosition(name: string): number | null {
   const value = Number(prefixDigits(name));
   return Number.isSafeInteger(value) ? Math.ceil(value / PREFIX_STEP) : null;
 }
+
+/** One numbered name: `prefix` zero-padded to three digits, then the slug of `text` (or
+ * `fallback`), with `-2`, `-3` added while the slug is in `taken`: the spelling `rvw add`, which
+ * names one entry among those already there, writes. */
+export function numberedName(
+  prefix: number,
+  text: string,
+  fallback: string,
+  taken: ReadonlySet<string>,
+): string {
+  const base = slugOf(text) || fallback;
+  let slug = base;
+  for (let copy = 2; taken.has(slug); copy += 1) {
+    slug = `${base}-${copy}`;
+  }
+  return `${String(prefix).padStart(PREFIX_WIDTH, "0")}-${slug}`;
+}
+
+/** A numbered name's slug: everything after its prefix and the `-`. */
+export function slugOfName(name: string): string {
+  return name.replace(/^[0-9]+-/u, "");
+}
+
+/** A numbered name's prefix as a number, or null when it has none or is too long to count — a
+ * prefix nobody's tool writes, which an insertion then treats as leaving no room. */
+export function prefixNumber(name: string): number | null {
+  const digits = /^[0-9]+/u.exec(name)?.[0];
+  if (digits === undefined) {
+    return null;
+  }
+  const value = Number(digits);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+/** Where a new entry goes among a folder's numbered `names` (in any order). */
+export type Slot =
+  | { ok: true; prefix: number }
+  /** `after` is followed by `next` with no free number between their prefixes. */
+  | { ok: false; after: string; next: string };
+
+/** The prefix for a new entry: after the last entry, the next multiple of ten (`010` in an empty
+ * folder, `040` after `035`); after `after`, the number halfway to the entry following it when
+ * one lies between (`015` between `010` and `020`, `012` between `010` and `015`), else no slot.
+ * Never a renumbering: a name an author or another agent already holds (`rvw add evidence 030`)
+ * keeps meaning the entry it meant. */
+export function slotAfter(names: readonly string[], after: string | null): Slot {
+  const sorted = names.toSorted(byNumberedName);
+  const last = sorted.at(-1);
+  const anchor = after ?? last;
+  const next = anchor === undefined ? undefined : sorted[sorted.indexOf(anchor) + 1];
+  const from = anchor === undefined ? 0 : prefixNumber(anchor);
+  if (next === undefined) {
+    return from === null
+      ? { ok: false, after: anchor ?? "", next: "" }
+      : { ok: true, prefix: (Math.floor(from / PREFIX_STEP) + 1) * PREFIX_STEP };
+  }
+  const to = prefixNumber(next);
+  if (from === null || to === null || to - from < 2) {
+    return { ok: false, after: anchor ?? "", next };
+  }
+  return { ok: true, prefix: from + Math.floor((to - from) / 2) };
+}

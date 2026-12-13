@@ -241,7 +241,7 @@ describe("rvw check on a draft", () => {
         column: 1,
         kind: "commentAnchorOutdated",
         message:
-          "comment anchor does not place in the diff: a.txt additions 9-9 — it must sit inside one hunk; nearest on that side: 1-4",
+          "comment anchor does not place in the diff: a.txt additions 9-9 — it must sit inside one hunk; nearest on that side: 1-4; did you mean `a.txt:1-4` (hunk extent)",
       },
     ]);
   });
@@ -483,7 +483,32 @@ describe("which draft a path-less verb means", () => {
 
   it("takes the folder when stdin holds nothing but whitespace", async () => {
     const b = await writtenDraft();
-    expect((await b.run(["emit", "--no-open"], " \n\t\n")).code).toBe(0);
+    const run = await b.run(["emit", "--no-open"], " \n\t\n");
+    expect(run.code).toBe(0);
+    expect(run.stderr).not.toContain("stdin");
+  });
+
+  it("takes the folder from a stdin still open and silent at the peek, and says so once", async () => {
+    const b = await writtenDraft();
+    const silent = (args: readonly string[]): Promise<CliResult> =>
+      runCli(args, {
+        cwd: b.repo.path,
+        home: b.home,
+        env: { ...FIXTURE_ENV, RVW_HOME: b.home },
+        peekStdin: () => "silent",
+      });
+    const text = await silent(["emit", "--no-open", "--dry-run"]);
+    expect(text.code).toBe(0);
+    const said = text.stderr.split("\n").filter((line) => line.includes("stdin"));
+    expect(said).toEqual([
+      `warning: stdin was open with nothing on it after 200ms, so the draft folder at ${b.draft} was used — to emit a JSON draft piped on stdin, pass --draft -`,
+    ]);
+    const json = await silent(["emit", "--no-open", "--dry-run", "--json"]);
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout).warnings).toContainEqual({
+      kind: "stdinIgnored",
+      folder: b.draft,
+    });
   });
 
   it("with no folder, an empty stdin is no draft, pointing at rvw init", async () => {
@@ -559,6 +584,38 @@ describe("where a problem about one of two findings on one anchor sits", () => {
         (at: { file: string; column: number }) => `${at.file}:${at.column}`,
       ),
     ).toEqual(["findings/010-four.postable.md:11", "findings/020-again.postable.md:9"]);
+  });
+
+  it("names the postable holding a definition, not the one linking the same target inline", async () => {
+    const b = await writtenDraft();
+    put(b.draft, "findings/010-four.postable.md", "See [x][r].\n\n[r]: nope.txt:1\n");
+    put(b.draft, "findings/020-again.md", FINDING);
+    put(b.draft, "findings/020-again.postable.md", "And [x](nope.txt:1).\n");
+    const run = await b.run(["check", "--json"]);
+    expect(run.code).toBe(1);
+    expect(
+      JSON.parse(run.stdout).located.map(
+        (at: { file: string; line: number; column: number; kind: string }) =>
+          `${at.file}:${at.line}:${at.column} ${at.kind}`,
+      ),
+    ).toEqual([
+      "findings/010-four.postable.md:3:6 malformedReference",
+      "findings/020-again.postable.md:1:9 referenceNotAtHead",
+    ]);
+  });
+
+  it("tells a definition of nope.txt:1 from one of nope.txt:10", async () => {
+    const b = await writtenDraft();
+    put(b.draft, "findings/010-four.postable.md", "See [x][r].\n\n[r]: nope.txt:10\n");
+    put(b.draft, "findings/020-again.md", FINDING);
+    put(b.draft, "findings/020-again.postable.md", "See [y][s].\n\n[s]: nope.txt:1\n");
+    const run = await b.run(["check", "--json"]);
+    expect(run.code).toBe(1);
+    const located = JSON.parse(run.stdout).located as { file: string; message: string }[];
+    const where = (target: string): string | undefined =>
+      located.find((at) => at.message.includes(`]: ${target} `))?.file;
+    expect(where("nope.txt:10")).toBe("findings/010-four.postable.md");
+    expect(where("nope.txt:1")).toBe("findings/020-again.postable.md");
   });
 });
 

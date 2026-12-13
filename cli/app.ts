@@ -13,6 +13,7 @@ import { packCommand } from "./commands/pack";
 import { briefCommand } from "./commands/brief";
 import { carryCommand } from "./commands/carry";
 import { showCommand } from "./commands/show";
+import { addRoutes } from "./commands/add";
 import { versionLine } from "./version";
 
 // The `rvw` application: one route map over the review verbs, all live. The surface is
@@ -32,6 +33,10 @@ import { versionLine } from "./version";
 // as the prompt the app's Copy as Prompt writes, `carry` maps an earlier review's findings onto
 // the current head. None folds into `check`, which judges a review; these only read one.
 //
+// `add` is a route map of four (`rvw add finding | evidence | postable | layer`): it writes one
+// file of a draft, checked first, so it belongs with none of the verbs that read a whole review,
+// and its second word names which file, the way the folder names its files by kind.
+//
 // `components` is the one verb added since the fold below, and it overlaps none: `schema` is
 // the artifact's JSON shape, which cannot say what is legal *inside* a prose string, and the
 // skill is instructions an agent reads once, where a catalog that grows with the app would go
@@ -49,6 +54,7 @@ import { versionLine } from "./version";
 // bind it to capturing streams.
 
 const routes = buildRouteMap<
+  | "add"
   | "init"
   | "check"
   | "diff"
@@ -65,6 +71,7 @@ const routes = buildRouteMap<
   LocalContext
 >({
   routes: {
+    add: addRoutes,
     init: initCommand,
     check: checkCommand,
     diff: diffCommand,

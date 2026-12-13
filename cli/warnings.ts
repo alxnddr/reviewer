@@ -1,5 +1,5 @@
 import { describeWarning, type ValidationWarning } from "../src/tools/review-validator";
-import type { LocalContext } from "./context";
+import { STDIN_PEEK_MS, type LocalContext } from "./context";
 import { locatedLine, locatedWarning, type FolderMap } from "./located";
 
 // How `rvw` says a warning: advice about an artifact the gate has otherwise passed — an
@@ -46,11 +46,28 @@ export function describeDeprecation(deprecation: Deprecation): string {
   }
 }
 
-export function writeDeprecations(
-  context: LocalContext,
-  deprecations: readonly Deprecation[],
-): void {
-  for (const deprecation of deprecations) {
-    context.process.stderr.write(`warning: ${describeDeprecation(deprecation)}\n`);
+/** `rvw emit` found a draft folder and nothing named a draft, and stdin was a pipe still open and
+ * silent when the bounded peek gave up (`peekStdin`'s `silent`). The folder was used; a JSON draft
+ * that was on its way is dropped, and this is the one line that says so. It is not a refusal: an
+ * agent's idle stdin looks exactly like this, and refusing it would fail every folder emit run
+ * from such a shell. */
+export type StdinIgnored = { readonly kind: "stdinIgnored"; readonly folder: string };
+
+/** Something about the call rather than the review, said on every run whatever its outcome, before
+ * anything else on stderr, or under `--json` as an entry of `warnings`. */
+export type CallNotice = Deprecation | StdinIgnored;
+
+export function describeNotice(notice: CallNotice): string {
+  switch (notice.kind) {
+    case "deprecated":
+      return describeDeprecation(notice);
+    case "stdinIgnored":
+      return `stdin was open with nothing on it after ${STDIN_PEEK_MS}ms, so the draft folder at ${notice.folder} was used — to emit a JSON draft piped on stdin, pass --draft -`;
+  }
+}
+
+export function writeNotices(context: LocalContext, notices: readonly CallNotice[]): void {
+  for (const notice of notices) {
+    context.process.stderr.write(`warning: ${describeNotice(notice)}\n`);
   }
 }

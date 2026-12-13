@@ -1096,11 +1096,11 @@ export function describeProblem(problem: ValidationProblem): string {
     case "missingPatch":
       return "no diff to place anchors against — the range has no changes";
     case "commentAnchorOutdated":
-      return `comment anchor does not place in the diff: ${locator(problem.anchor)}${hunkHint(problem.nearestHunks)}`;
+      return `comment anchor does not place in the diff: ${locator(problem.anchor)}${hunkHint(problem.anchor, problem.nearestHunks)}`;
     case "commentFileAbsent":
       return `comment references a file absent from the diff: ${locator(problem.anchor)}`;
     case "layerRangeOutdated":
-      return `layer ${problem.layer}, range ${problem.range} does not place in the diff: ${locator(problem.anchor)}${hunkHint(problem.nearestHunks)}`;
+      return `layer ${problem.layer}, range ${problem.range} does not place in the diff: ${locator(problem.anchor)}${hunkHint(problem.anchor, problem.nearestHunks)}`;
     case "wholeFileRange":
       return `layer ${problem.layer}, range ${problem.range} names the whole of ${problem.file}, ${wholeFileHint(problem.miss)}`;
     case "nestingTooDeep":
@@ -1110,7 +1110,7 @@ export function describeProblem(problem: ValidationProblem): string {
     case "unresolvedLink":
       return `${proseAt(problem.site)} links [${problem.label}](${problem.url}) — ${problem.path} is not in the diff`;
     case "referenceOutdated":
-      return `${proseAt(problem.site)} references a line range that does not place in the diff: ${locator(problem.anchor)}${hunkHint(problem.nearestHunks)}`;
+      return `${proseAt(problem.site)} references a line range that does not place in the diff: ${locator(problem.anchor)}${hunkHint(problem.anchor, problem.nearestHunks)}`;
     case "referenceNotAtHead":
       return `${proseAt(problem.site)} links [${problem.label}](${problem.url}) — ${problem.path} is not in the diff, so it is read at the head (${revLabel(problem.rev)}): ${headMissHint(problem.miss)}`;
     case "malformedReference":
@@ -1120,7 +1120,7 @@ export function describeProblem(problem: ValidationProblem): string {
     case "documentTag":
       return `${proseAt(problem.site)} ${problem.line}:${problem.column} ${tagIssueHint(problem.tag, problem.issue)}`;
     case "tagLocationOutdated":
-      return `${proseAt(problem.site)} ${problem.line}:${problem.column} <${problem.tag}> ${problem.attribute} does not place in the diff: ${locator(problem.anchor)}${hunkHint(problem.nearestHunks)}`;
+      return `${proseAt(problem.site)} ${problem.line}:${problem.column} <${problem.tag}> ${problem.attribute} does not place in the diff: ${locator(problem.anchor)}${hunkHint(problem.anchor, problem.nearestHunks)}`;
     case "tagLocationNotAtHead":
       return `${proseAt(problem.site)} ${problem.line}:${problem.column} <${problem.tag}> ${problem.attribute} is read at the head${problem.rev === null ? "" : ` (${revLabel(problem.rev)})`}: ${locator(problem.anchor)} — ${headMissHint(problem.miss)}`;
     case "diagramInvalid":
@@ -1340,16 +1340,59 @@ function proseAt(site: ProseSite): string {
 }
 
 /** What to change the lines *to*, appended to an outdated locator. States the rule once (one
- * hunk, never two) because a range that straddles two hunks is the commonest way to miss. */
-function hunkHint(hunks: readonly PlaceableSpan[] | null): string {
+ * hunk, never two) because a range that straddles two hunks is the commonest way to miss, then
+ * offers one place spelt to paste (`nearestPlace`), so the fix is a copy rather than arithmetic. */
+function hunkHint(anchor: AnchorSpan, hunks: readonly PlaceableSpan[] | null): string {
   if (hunks === null) {
     return " — that file is not in the diff";
   }
-  if (hunks.length === 0) {
+  const place = nearestPlace(anchor, hunks);
+  if (place === null) {
     return " — that file has no hunk on that side";
   }
   const spans = hunks.map((span) => `${span.startLine}-${span.endLine}`).join(", ");
-  return ` — it must sit inside one hunk; nearest on that side: ${spans}`;
+  const why = place.fit === "inside" ? "its lines inside the nearest hunk" : "hunk extent";
+  return ` — it must sit inside one hunk; nearest on that side: ${spans}; did you mean \`${placeSpelling(place.anchor)}\` (${why})`;
+}
+
+/** The one place an anchor that did not place most likely meant, on its own file and side: its
+ * lines cut to the nearest hunk when it overlaps one (`inside` — a range that ran past a hunk's
+ * edge, or straddled two), else the nearest hunk whole (`extent`). Nearest is the gate's own
+ * distance (`nearestHunks`); among hunks it overlaps, the one sharing the most lines; then the
+ * earlier. Null when the side has no hunk at all.
+ * Every place it returns sits inside one hunk, so it places by construction. */
+export function nearestPlace(
+  anchor: AnchorSpan,
+  hunks: readonly PlaceableSpan[],
+): { anchor: AnchorSpan; fit: "inside" | "extent" } | null {
+  const distance = (span: PlaceableSpan): number =>
+    Math.max(0, span.startLine - anchor.endLine, anchor.startLine - span.endLine);
+  const shared = (span: PlaceableSpan): number =>
+    Math.min(anchor.endLine, span.endLine) - Math.max(anchor.startLine, span.startLine);
+  const nearer = (a: PlaceableSpan, b: PlaceableSpan): boolean =>
+    distance(a) < distance(b) || (distance(a) === distance(b) && shared(a) > shared(b));
+  let nearest: PlaceableSpan | null = null;
+  for (const span of hunks) {
+    if (nearest === null || nearer(span, nearest)) {
+      nearest = span;
+    }
+  }
+  if (nearest === null) {
+    return null;
+  }
+  const { file, side } = anchor;
+  if (distance(nearest) > 0) {
+    return { anchor: { file, side, ...nearest }, fit: "extent" };
+  }
+  return {
+    anchor: {
+      file,
+      side,
+      startLine: Math.max(anchor.startLine, nearest.startLine),
+      endLine: Math.min(anchor.endLine, nearest.endLine),
+    },
+    fit: "inside",
+  };
 }
 
 function locator(anchor: AnchorSpan): string {

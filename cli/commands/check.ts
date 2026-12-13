@@ -16,7 +16,7 @@ import {
 } from "../../src/tools/review-coverage";
 import { parseJsonDocument, type ReviewArtifact } from "../../src/shared/review";
 import { emitReviewArtifact } from "../../src/tools/review-emit";
-import { coverageSummaryLines } from "../coverage-report";
+import { coverageSummaryLines, uncoveredRanges } from "../coverage-report";
 import { checkPins } from "../draft";
 import { unknownArtifactKeys } from "../draft-keys";
 import { artifactDiff, capturePatch } from "../git";
@@ -43,7 +43,7 @@ import {
   type JsonFlags,
   type JsonLayout,
 } from "../errors";
-import { writeDeprecations, writeWarnings, type Deprecation } from "../warnings";
+import { writeNotices, writeWarnings, type CallNotice } from "../warnings";
 import { diagramDeps, mentionsMermaid } from "../diagrams";
 import { headFailureMessage, headFiles } from "../head-files";
 import { readBodyFile, withOverviewBody } from "../overview-body";
@@ -135,6 +135,8 @@ export type CheckReport = (
       readonly complete: boolean;
       readonly requireComplete: boolean;
       readonly coverage: CoverageReport;
+      /** The uncovered spans as `ranges: |` items to paste into a layer (`uncoveredRanges`). */
+      readonly uncoveredRanges: string[];
       readonly warnings: ValidationWarning[];
     }
 ) & {
@@ -164,8 +166,10 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       "on a valid review and exits 0.",
       "Every run prints `overview prose: N words`: paragraphs, list items and callout text, not",
       "headings, tables, code or tag attributes (overviewWords under --json).",
-      "--coverage adds which changed lines sit in no layer — a headline and a",
-      "per-file rollup in text, the whole report under --json. A gap warns and still exits 0",
+      "--coverage adds which changed lines sit in no layer — a headline, a per-file rollup, and",
+      "each uncovered span as a range to paste under a layer's `ranges: |` (src/x.ts:40-52,",
+      "src/y.ts:7-9@deletions) in text; the whole report and uncoveredRanges under --json. A gap",
+      "warns and still exits 0",
       "(and does not even warn when the review has no layers), unless --require-complete",
       "promotes it to exit 1. Exit 2 when the review cannot be read or its diff cannot be",
       "re-derived, when a file outside the diff it names cannot be read at its head, or when",
@@ -224,7 +228,7 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
   async func(this: LocalContext, flags: CheckFlags, given: string | undefined): Promise<void> {
     const layout = jsonLayout(flags);
     // Said on every run that used the form, refused or not (`Deprecation` says why).
-    const deprecations: Deprecation[] =
+    const deprecations: CallNotice[] =
       flags.body === undefined ? [] : [{ kind: "deprecated", use: "bodyFlag" }];
     let artifact = given;
     if (artifact === undefined) {
@@ -241,7 +245,7 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       return;
     }
     if (read.kind === "refused") {
-      writeDeprecations(this, deprecations);
+      writeNotices(this, deprecations);
       writeValidationFailure(this, layout, artifact, {
         problems: [],
         located: read.problems.map(locatedFileProblem),
@@ -279,7 +283,7 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       writeCannotRun(this, layout, checked.error, deprecations);
       return;
     }
-    writeDeprecations(this, deprecations);
+    writeNotices(this, deprecations);
     if (checked.kind === "problems") {
       writeValidationFailure(this, layout, artifact, checked);
       return;
@@ -325,6 +329,7 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       complete,
       requireComplete,
       coverage: coverage.report,
+      uncoveredRanges: uncoveredRanges(coverage.report),
       warnings,
       overviewWords,
     };
@@ -618,6 +623,13 @@ function writeCoverageOutcome(
   writeWarnings(context, report.warnings, map);
   for (const line of coverageSummaryLines(report.coverage)) {
     context.process.stdout.write(`${line}\n`);
+  }
+  if (report.uncoveredRanges.length > 0) {
+    // Indented as a `ranges: |` block's items are, so the lines paste under the key as they are.
+    context.process.stdout.write("uncovered, as ranges to paste under a layer's `ranges: |`:\n");
+    for (const range of report.uncoveredRanges) {
+      context.process.stdout.write(`  ${range}\n`);
+    }
   }
 
   if (report.complete) {

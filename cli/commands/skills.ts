@@ -1,4 +1,5 @@
 import { buildCommand } from "@stricli/core";
+import { grammarCard } from "../grammar-card";
 import { bundledSkillsRoot, findSkill, listSkills, type SkillSummary } from "../skills";
 import { EXIT_READY, type LocalContext } from "../context";
 import {
@@ -15,8 +16,13 @@ import {
 // skills directory, so a future lens appears by shipping its directory. Naming one prints its
 // path, which the agent then opens for the full instructions: the CLI enumerates and points,
 // it never interprets or executes a skill.
+//
+// `--brief` is the exception that prints rather than points: the review folder's grammar on one
+// screen (`cli/grammar-card.ts`), for an agent that knows the job and needs only the spelling. It
+// is generated from the folder reader's own schemas, so it is part of the binary rather than a
+// skill file that could fall behind it.
 
-type SkillsFlags = JsonFlags;
+type SkillsFlags = JsonFlags & { readonly brief?: boolean };
 
 export const skillsCommand = buildCommand<SkillsFlags, [string | undefined], LocalContext>({
   docs: {
@@ -25,10 +31,12 @@ export const skillsCommand = buildCommand<SkillsFlags, [string | undefined], Loc
       "With no argument, lists every bundled review skill with its description. With a skill",
       "name, prints that skill's absolute path so you can open its instructions. The listing is",
       "read from the skills directory shipped beside the CLI, not from the repo you are",
-      "reviewing, so it is the same wherever you run it. Exit 0 on a listing or a found skill;",
-      "2 when the skills directory cannot be read or no skill claims the name.",
+      "reviewing, so it is the same wherever you run it. --brief prints the review folder's grammar",
+      "card instead: the layout, each file's front-matter keys and the values they take, the place",
+      "syntax and the ranges: | block. Exit 0 on a listing, a found skill or the card; 2 when the",
+      "skills directory cannot be read or no skill claims the name.",
     ].join("\n"),
-    customUsage: ["", "--json", "present-review", "present-review --json"],
+    customUsage: ["", "--brief", "--json", "present-review", "present-review --json"],
   },
   parameters: {
     flags: {
@@ -38,6 +46,11 @@ export const skillsCommand = buildCommand<SkillsFlags, [string | undefined], Loc
         optional: true,
       },
       pretty: PRETTY_FLAG,
+      brief: {
+        kind: "boolean",
+        brief: "Print the review folder's grammar on one screen: layout, keys, places, ranges",
+        optional: true,
+      },
     },
     positional: {
       kind: "tuple",
@@ -53,6 +66,22 @@ export const skillsCommand = buildCommand<SkillsFlags, [string | undefined], Loc
   },
   func(this: LocalContext, flags: SkillsFlags, name: string | undefined): void {
     const layout = jsonLayout(flags);
+    if (flags.brief === true) {
+      if (name !== undefined) {
+        writeCannotRun(this, layout, {
+          code: "flagConflict",
+          message: `--brief prints the folder's grammar, not a skill — drop ${name} or --brief`,
+        });
+        return;
+      }
+      if (layout === null) {
+        this.process.stdout.write(`${grammarCard().join("\n")}\n`);
+      } else {
+        writeJson(this, { brief: grammarCard() }, layout);
+      }
+      this.process.exitCode = EXIT_READY;
+      return;
+    }
     const root = bundledSkillsRoot();
     const result = listSkills(root);
     if (!result.ok) {
