@@ -60,6 +60,8 @@ export function filesOfArtifact(artifact: ReviewArtifact): ReviewFiles {
     const yaml = yamlLines([
       ["title", overview.title],
       ["verdict", overview.verdict],
+      ["because", overview.because],
+      ["about", overview.about],
     ]);
     put(REVIEW_MD, markdownFile(yaml, overview.body));
   }

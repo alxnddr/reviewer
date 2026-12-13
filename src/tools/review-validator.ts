@@ -7,6 +7,7 @@ import {
   type ReviewArtifact,
   type ReviewComment,
   type ReviewLayerInput,
+  type ReviewOverview,
   type ReviewSide,
 } from "../shared/review";
 import { resolveAnchor } from "../shared/diff/anchor";
@@ -206,6 +207,10 @@ export type ValidationProblem =
    * layer there is to unnest — so `depth` is always exactly one past the cap. */
   | { kind: "nestingTooDeep"; layer: string; depth: number }
   | { kind: "layerWalksNothing"; layer: string }
+  /** The overview's `because`, the reason for a verdict, on an overview with no `verdict`: a page
+   * that draws the reason inside the verdict has nowhere to put it. A gate problem rather than a
+   * schema rule, because a reader must still open such a file (`ReviewOverview` says why). */
+  | { kind: "becauseWithoutVerdict" }
   /** A reference naming a file this diff does not carry: the app renders it muted and
    * dead, so the gate refuses it. `url` is the target as written, line suffix included, so the
    * report quotes the link the author has to find; `path` is the file it named. */
@@ -473,6 +478,15 @@ export function validateOutline(layers: readonly ReviewLayerInput[]): Validation
   return problems;
 }
 
+/** What is wrong with an overview that its schema admits: a `because` with no `verdict` to give
+ * the reason for. `validatePlacement` runs it for every gate (a draft's, a sealed folder's, a
+ * `.reviewer.json`'s), and `rvw add overview` asks it before writing. */
+export function validateOverview(overview: ReviewOverview): ValidationProblem[] {
+  return overview.because !== undefined && overview.verdict === undefined
+    ? [{ kind: "becauseWithoutVerdict" }]
+    : [];
+}
+
 /** The layers that reach code — their own ranges, or a descendant's — collected in one
  * post-order pass, so the answer for a parent is read off the answers its children already
  * recorded rather than re-walked from it. Asking each node to re-walk its own subtree instead
@@ -505,7 +519,8 @@ function reachingLayers(layers: readonly ReviewLayerInput[]): ReadonlySet<Review
  * whichever the caller resolved. Carrying a diff is a property of the parsed content, not the
  * bytes' length: a patch that parses to no file describes no change (absent, empty, or prose
  * that was never a diff), so there is nothing to place against — the root `missingPatch`
- * problem, not a silent pass. */
+ * problem, not a silent pass. It also runs `validateOverview`, which needs no diff, because this
+ * is the one pass every gate runs. */
 export function validatePlacement(
   artifact: ReviewArtifact,
   patch: string,
@@ -530,6 +545,7 @@ export function validatePlacement(
   // component, so a link the app would render dead fails the gate here too.
   if (artifact.overview !== undefined) {
     collectDocumentProblems({ at: "overview" }, artifact.overview.body, fields, problems);
+    problems.push(...validateOverview(artifact.overview));
   }
 
   // A comment places the way the app's comment surface places it, and there a file
@@ -1098,6 +1114,8 @@ export function describeProblem(problem: ValidationProblem): string {
       return `layer ${problem.layer} is ${problem.depth} levels deep — nesting stops at ${MAX_LAYER_DEPTH}`;
     case "layerWalksNothing":
       return `layer ${problem.layer} walks no code: it has no ranges, and nothing under it has any`;
+    case "becauseWithoutVerdict":
+      return "the overview's because is the reason for a verdict, and it has none — set verdict, or remove because";
     case "unresolvedLink":
       return `${proseAt(problem.site)} links [${problem.label}](${problem.url}) — ${problem.path} is not in the diff`;
     case "referenceOutdated":

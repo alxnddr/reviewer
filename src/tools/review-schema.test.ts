@@ -2,7 +2,7 @@ import Ajv2020 from "ajv/dist/2020";
 import type { ValidateFunction } from "ajv";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { ReviewArtifact } from "../shared/review";
+import { MAX_ABOUT_LENGTH, MAX_BECAUSE_LENGTH, ReviewArtifact } from "../shared/review";
 import {
   EDGES_ARTIFACT,
   GENERATED_SEEDS,
@@ -132,7 +132,35 @@ describe("reviewArtifactJsonSchema", () => {
     // one: that is the skill's, and the descriptions were cut back to the rule on purpose.
     const document = JSON.stringify(reviewArtifactJsonSchema());
     expect(document).toContain("only the first note is shown");
-    expect(document).toContain("never replaces the verdict sentence");
+    expect(document).toContain("Its reason goes in `because`");
+  });
+
+  it("publishes the verdict's because and the change's about, each one line under its cap", () => {
+    const overview = {
+      title: "t",
+      body: "b",
+      verdict: "caution",
+      because: "One bug drops an upload on restart.",
+      about: "Retries back off per host.",
+    };
+    expect(compiled()({ ...VALID, overview })).toBe(true);
+    expect(ReviewArtifact.safeParse({ ...VALID, overview }).success).toBe(true);
+    for (const refused of [
+      { ...overview, about: "a".repeat(MAX_ABOUT_LENGTH + 1) },
+      { ...overview, because: "b".repeat(MAX_BECAUSE_LENGTH + 1) },
+      { ...overview, about: "two\nlines" },
+      { ...overview, because: "a\rb" },
+      { ...overview, about: "" },
+    ]) {
+      expect({ refused, schemaSays: compiled()({ ...VALID, overview: refused }) }).toEqual({
+        refused,
+        schemaSays: false,
+      });
+      expect(ReviewArtifact.safeParse({ ...VALID, overview: refused }).success).toBe(false);
+    }
+    const document = JSON.stringify(reviewArtifactJsonSchema());
+    expect(document).toContain("Needs `verdict`: the gate refuses `because` without one.");
+    expect(document).toContain("No file reference or tag is read in it");
   });
 
   it("publishes a comment's postable text, and the one rule about who it is written to", () => {
@@ -297,6 +325,9 @@ describe("reviewFolderSchema", () => {
     const refused: readonly (readonly [string, string])[] = [
       ["review.md", "---\ntitle: T\nverdict: maybe\n---\nBody.\n"],
       ["review.md", "---\ntitle: T\nauthor: me\n---\nBody.\n"],
+      ["review.md", `---\ntitle: T\nabout: ${"a".repeat(MAX_ABOUT_LENGTH + 1)}\n---\nBody.\n`],
+      ["review.md", '---\ntitle: T\nbecause: "two\\nlines"\n---\nBody.\n'],
+      ["review.md", '---\ntitle: T\nabout: ""\n---\nBody.\n'],
       ["layers/010-a.md", "---\nlabel: A\nskim: yes\n---\n"],
       ["findings/010-a.md", "---\nat: a.ts:1\nseverity: urgent\n---\nBody.\n"],
       ["findings/010-a.md", "---\nseverity: minor\n---\nBody.\n"],

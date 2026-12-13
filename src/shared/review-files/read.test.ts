@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ReviewArtifact } from "../review";
+import { MAX_ABOUT_LENGTH, MAX_BECAUSE_LENGTH, ReviewArtifact } from "../review";
 import { classifyPath, type ReviewFiles } from "./names";
 import { describeReviewFileProblem, type ReviewFileProblem } from "./problems";
 import { readReviewFiles, reviewFromFiles } from "./read";
@@ -308,6 +308,114 @@ describe("a strict read refuses, located", () => {
     expect(strictProblems(draft)).toEqual([
       { file: "review.json", line: 1, column: 1, kind: "draftNotSealed" },
     ]);
+  });
+});
+
+describe("the overview's because and about", () => {
+  const BECAUSE = "One bug drops an upload when the worker restarts during its last retry.";
+  const ABOUT = "Replaces the three-try loop with backoff: the attempt count is kept on the row.";
+  const KEYED = ReviewArtifact.parse({
+    ...ARTIFACT,
+    overview: { title: "Title", body: "Body.", verdict: "caution", because: BECAUSE, about: ABOUT },
+  });
+  const REVIEW_MD = `---\ntitle: Title\nverdict: caution\nbecause: ${BECAUSE}\nabout: "${ABOUT}"\n---\nBody.\n`;
+
+  it("are written after the verdict, in that order, quoted where YAML needs it", () => {
+    expect(text(filesOfArtifact(KEYED), "review.md")).toBe(REVIEW_MD);
+  });
+
+  it.each(["strict", "tolerant"] as const)(
+    "read back, located at their keys, with nothing left out (%s)",
+    (mode) => {
+      const read = reviewFromFiles(withFiles({ "review.md": REVIEW_MD }), mode);
+      expect(read.ok && read.artifact).toEqual(KEYED);
+      expect(read.ok && read.leftOut).toBeNull();
+      expect(read.ok && read.locations.get("overview.because")).toEqual({
+        file: "review.md",
+        line: 4,
+      });
+      expect(read.ok && read.locations.get("overview.about")).toEqual({
+        file: "review.md",
+        line: 5,
+      });
+    },
+  );
+
+  it("read a value of exactly the cap", () => {
+    const about = "a".repeat(MAX_ABOUT_LENGTH);
+    const read = reviewFromFiles(
+      withFiles({ "review.md": `---\ntitle: Title\nabout: ${about}\n---\nBody.\n` }),
+      "strict",
+    );
+    expect(read.ok && read.artifact.overview?.about).toBe(about);
+  });
+
+  it("read a because with no verdict, which is the gate's to refuse and not the reader's", () => {
+    const read = reviewFromFiles(
+      withFiles({ "review.md": `---\ntitle: Title\nbecause: ${BECAUSE}\n---\nBody.\n` }),
+      "tolerant",
+    );
+    expect(read.ok && read.artifact.overview).toEqual({
+      title: "Title",
+      body: "Body.",
+      because: BECAUSE,
+    });
+  });
+
+  it.each<[string, string, ReviewFileProblem]>([
+    [
+      "a because past the cap",
+      `because: ${"b".repeat(MAX_BECAUSE_LENGTH + 1)}`,
+      {
+        file: "review.md",
+        line: 3,
+        column: 1,
+        kind: "fieldInvalid",
+        key: "because",
+        message: `Too big: expected string to have <=${MAX_BECAUSE_LENGTH} characters`,
+      },
+    ],
+    [
+      "an about past the cap",
+      `about: ${"a".repeat(MAX_ABOUT_LENGTH + 1)}`,
+      {
+        file: "review.md",
+        line: 3,
+        column: 1,
+        kind: "fieldInvalid",
+        key: "about",
+        message: `Too big: expected string to have <=${MAX_ABOUT_LENGTH} characters`,
+      },
+    ],
+    [
+      "a line break",
+      'about: "two\\nlines"',
+      {
+        file: "review.md",
+        line: 3,
+        column: 1,
+        kind: "fieldInvalid",
+        key: "about",
+        message: "one line: it holds a line break",
+      },
+    ],
+    [
+      "an empty value",
+      'because: ""',
+      {
+        file: "review.md",
+        line: 3,
+        column: 1,
+        kind: "fieldInvalid",
+        key: "because",
+        message: "Too small: expected string to have >=1 characters",
+      },
+    ],
+  ])("refuse %s, strict and tolerant alike, at the key", (_, line, problem) => {
+    const files = withFiles({ "review.md": `---\ntitle: Title\n${line}\n---\nBody.\n` });
+    expect(strictProblems(files)).toEqual([problem]);
+    const tolerant = reviewFromFiles(files, "tolerant");
+    expect(tolerant.ok ? [] : tolerant.problems).toEqual([problem]);
   });
 });
 

@@ -90,6 +90,8 @@ export type ReviewFilesRead =
 export const OverviewKeys = z.object({
   title: ReviewOverview.shape.title,
   verdict: ReviewOverview.shape.verdict,
+  because: ReviewOverview.shape.because,
+  about: ReviewOverview.shape.about,
 });
 export const LayerKeys = z.object({
   label: ReviewLayerInput.shape.label,
@@ -495,9 +497,17 @@ function readOverview(bytes: Uint8Array, reading: Reading): ReviewOverview | nul
   locate(reading, "overview", REVIEW_MD, 1);
   locateKey(reading, "overview.title", REVIEW_MD, read.entries.get("title"));
   locateKey(reading, "overview.verdict", REVIEW_MD, read.entries.get("verdict"));
+  locateKey(reading, "overview.because", REVIEW_MD, read.entries.get("because"));
+  locateKey(reading, "overview.about", REVIEW_MD, read.entries.get("about"));
   locate(reading, "overview.body", REVIEW_MD, read.textLine);
-  const { title, verdict } = read.fields;
-  return { title, body: read.text, ...(verdict === undefined ? {} : { verdict }) };
+  const { title, verdict, because, about } = read.fields;
+  return {
+    title,
+    body: read.text,
+    ...(verdict === undefined ? {} : { verdict }),
+    ...(because === undefined ? {} : { because }),
+    ...(about === undefined ? {} : { about }),
+  };
 }
 
 /** A layer's place in the outline while it is read: the folder it sits in (its folder names from

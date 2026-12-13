@@ -369,6 +369,19 @@ export function walkLayerInputs(layers: readonly ReviewLayerInput[]): LayerInput
 export const ReviewVerdict = z.enum(["ready", "caution", "blocked"]);
 export type ReviewVerdict = z.infer<typeof ReviewVerdict>;
 
+/** The longest `about` and `because` may be (`ReviewOverview` says why 220). */
+export const MAX_ABOUT_LENGTH = 220;
+export const MAX_BECAUSE_LENGTH = 220;
+
+/** A value with no line break in it. A regex rather than a refine, so `rvw schema` publishes it as
+ * the field's `pattern` and the schema an agent reads refuses what the reader refuses. */
+const ONE_LINE = /^[^\r\n]*$/u;
+
+/** A non-empty one-line text of at most `max` characters. */
+function oneLine(max: number): z.ZodString {
+  return z.string().min(1).max(max).regex(ONE_LINE, { error: "one line: it holds a line break" });
+}
+
 /** The review's front matter — the tour doc the app opens on, before any diff.
  * `title` names the change the way its author would say it out loud; `body` is the
  * long-form "what this does, why it is shaped this way", written in the *same*
@@ -381,17 +394,42 @@ export type ReviewVerdict = z.infer<typeof ReviewVerdict>;
  * never drift from the layers it introduces. Optional — an artifact without one opens
  * straight onto the diff.
  *
- * `verdict` is the one key here the app did not already have a place for, and the only
- * authored *judgement* anywhere in the artifact: everything else on this doc is either prose
- * or a number the app measured. It is optional and shorthand — the sentence in `body` is
- * still where the reasoning lives. */
+ * `verdict` is the only authored *judgement* anywhere in the artifact: everything else on this
+ * doc is either prose or a number the app measured. `because` is its reason in one sentence and
+ * `about` what the change does and why in one or two, so a page can lead with whether the change
+ * can land and what it is without reading either out of `body`. Both were positions inside the
+ * body by convention (its opening sentence, its closing one), which the app cannot see; reading
+ * prose by position was rejected for tags already (`RESERVED_TAGS`), and deriving them was rejected
+ * because nothing on the overview is derived on the author's behalf (`document-components.ts`).
+ *
+ * All three are optional, so a review written before them opens as it did, and `because` without
+ * `verdict` is a gate problem (`becauseWithoutVerdict` in `tools/review-validator.ts`) and not a
+ * schema one: a reader must still open such a file, and only the author can fix it.
+ *
+ * `because` and `about` are one line each, at most 220 characters, and comment-tier inline
+ * markdown: a code span or emphasis is drawn, while no file reference or tag is read, so the gate
+ * has no link to check in them. 220 is the guided build's measured lede cap: 280 wrapped to four
+ * lines, the paragraph a line at the top exists to replace. One line because they are front-matter
+ * values, and a line break there is written as an escape no author edits by hand (`yamlScalar`).
+ * Not named `lede` or `steps`, which `readOtherBuildShapes` folds into `body` on every tolerant
+ * JSON read, nor `summary`, the layer's key, whose grammar-card note is keyed by name. */
 export const ReviewOverview = z.object({
   title: z.string().min(1),
   body: z.string().min(1),
   verdict: ReviewVerdict.optional().meta({
     description:
-      "Whether this should land: `ready` (as it stands), `caution` (landable once the comments are read), `blocked` (something has to change first). Shown as a chip on the review and on the picker row. It never replaces the verdict sentence in `body`.",
+      "Whether this should land: `ready` (as it stands), `caution` (landable once the comments are read), `blocked` (something has to change first). Shown as a chip on the review and on the picker row. Its reason goes in `because`.",
   }),
+  because: oneLine(MAX_BECAUSE_LENGTH)
+    .optional()
+    .meta({
+      description: `Why the verdict is what it is, in one sentence: one line, at most ${MAX_BECAUSE_LENGTH} characters, inline markdown (code spans, emphasis). Needs \`verdict\`: the gate refuses \`because\` without one. No file reference or tag is read in it, so none is linked or checked.`,
+    }),
+  about: oneLine(MAX_ABOUT_LENGTH)
+    .optional()
+    .meta({
+      description: `What the change does and why, in one or two sentences: one line, at most ${MAX_ABOUT_LENGTH} characters, inline markdown (code spans, emphasis). No file reference or tag is read in it, so none is linked or checked.`,
+    }),
 });
 export type ReviewOverview = z.infer<typeof ReviewOverview>;
 

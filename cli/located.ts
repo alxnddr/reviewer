@@ -142,6 +142,8 @@ function problemLocation(problem: ValidationProblem, map: FolderMap, repeat: num
     case "nestingTooDeep":
     case "layerWalksNothing":
       return fieldStart(map.locations, layerField(problem.layer));
+    case "becauseWithoutVerdict":
+      return fieldStart(map.locations, "overview.because");
     case "unresolvedLink":
     case "referenceNotAtHead":
       return reference(map, problem.site, problem.url, repeat, "link");

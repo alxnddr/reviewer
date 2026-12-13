@@ -1020,6 +1020,37 @@ describe("the overview verdict", () => {
   });
 });
 
+describe("the overview's because and about", () => {
+  const overview = {
+    title: "Back off per host",
+    body: "why it is shaped this way",
+    verdict: "caution",
+    because: "One host's failures still slow every other host.",
+    about: "Retries now back off per host, so one slow host no longer holds the queue.",
+  };
+
+  it("reach the imported review verbatim, with nothing left out", () => {
+    const result = importReview(JSON.stringify(validArtifact({ overview })), fixedStamp());
+    expect(result.ok && result.review.overview).toEqual(overview);
+    expect(result.ok && result.review.leftOut).toBeUndefined();
+  });
+
+  it("are kept beside a guided build's lede, which is folded into the body as before", () => {
+    const { body: _body, ...keys } = overview;
+    const result = importReview(
+      JSON.stringify(validArtifact({ overview: { ...keys, lede: "The lede." } })),
+      fixedStamp(),
+    );
+    expect(result.ok && result.review.overview).toEqual({ ...keys, body: "The lede." });
+    expect(result.ok && result.review.leftOut).toBeUndefined();
+  });
+
+  it("are optional, and absent stays absent", () => {
+    const parsed = ReviewOverview.parse({ title: "t", body: "b" });
+    expect(Object.keys(parsed)).toEqual(["title", "body"]);
+  });
+});
+
 describe("the pull request a review is of", () => {
   const PR = { host: "github.com", owner: "acme", repo: "widgets", number: 42 } as const;
 

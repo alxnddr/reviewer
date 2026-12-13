@@ -747,6 +747,48 @@ describe("the outline contract", () => {
   });
 });
 
+describe("the overview's because and about", () => {
+  const BECAUSE = "One bug drops an upload when the worker restarts.";
+  const problemsFor = (overview: ReviewArtifact["overview"]): ValidationProblem[] => {
+    const report = validate(JSON.stringify(validArtifact({ overview })));
+    return report.ok ? [] : report.problems;
+  };
+
+  it("passes a because beside its verdict, and an about alone", () => {
+    expect(
+      problemsFor({
+        title: "T",
+        body: "Body.",
+        verdict: "caution",
+        because: BECAUSE,
+        about: "Retries back off, and see [nope](missing.ts) — not read as a link here.",
+      }),
+    ).toEqual([]);
+    expect(problemsFor({ title: "T", body: "Body.", about: "What it does." })).toEqual([]);
+  });
+
+  it("refuses a because with no verdict to give the reason for, in a sentence that says the fix", () => {
+    const problems = problemsFor({ title: "T", body: "Body.", because: BECAUSE });
+    expect(problems).toEqual([{ kind: "becauseWithoutVerdict" }]);
+    expect(problems.map((problem) => describeProblem(problem))).toEqual([
+      "the overview's because is the reason for a verdict, and it has none — set verdict, or remove because",
+    ]);
+  });
+
+  it("refuses a value the schema refuses, by its path", () => {
+    const report = validate(
+      JSON.stringify(
+        validArtifact({
+          overview: { title: "T", body: "Body.", verdict: "ready", about: "a\nb" },
+        }),
+      ),
+    );
+    expect(report.ok ? [] : report.problems).toEqual([
+      { kind: "schema", path: "overview.about", message: "one line: it holds a line break" },
+    ]);
+  });
+});
+
 describe("the document tier", () => {
   /** The problems a draft's overview body and one layer's description raise. */
   function problemsOf(body: string, description?: string): ValidationProblem[] {

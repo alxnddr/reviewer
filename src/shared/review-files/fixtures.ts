@@ -5,7 +5,13 @@ import {
   SPACED_NAME_PATCH,
 } from "../diff/fixtures";
 import { MAX_LAYER_DEPTH } from "../layers";
-import { ReviewArtifact, type ReviewComment, type ReviewLayerInput } from "../review";
+import {
+  MAX_ABOUT_LENGTH,
+  MAX_BECAUSE_LENGTH,
+  ReviewArtifact,
+  type ReviewComment,
+  type ReviewLayerInput,
+} from "../review";
 
 // Artifacts that reach every field of the schema and the edges each spelling of a review folder
 // has (a path holding `:` or ` | `, a note holding `: ` or ` #`, a text ending in a newline,
@@ -96,6 +102,10 @@ const SCALAR = [
   "\u007F",
   "\u0085",
 ];
+
+/** What a one-line front-matter value is made of (`about`, `because`): the scalar's tokens without a
+ * line break, which those keys refuse. */
+const ONE_LINE = SCALAR.filter((token) => !/[\r\n]/u.test(token));
 
 /** Path segments: a space, a colon, the note separator, an `@`, a `#`, text outside ASCII. None puts
  * a digit after a colon, so no generated range path holds `:<lines> | ` (`readRangeItem`'s one
@@ -231,6 +241,8 @@ export function generatedArtifact(seed: number): ReviewArtifact {
             ...(chance(next, 0.5)
               ? { verdict: pick(next, ["ready", "caution", "blocked"] as const) }
               : {}),
+            ...(chance(next, 0.5) ? { because: bounded(next, ONE_LINE, MAX_BECAUSE_LENGTH) } : {}),
+            ...(chance(next, 0.5) ? { about: bounded(next, ONE_LINE, MAX_ABOUT_LENGTH) } : {}),
           },
         }
       : {}),
@@ -249,7 +261,13 @@ export const EDGES_ARTIFACT = ReviewArtifact.parse({
   reviewedHead: "0123456789abcdef0123456789abcdef01234567",
   pr: { number: 7, repo: "r", owner: "o", host: "github.com" },
   patch: MULTI_STATUS_PATCH,
-  overview: { title: "Fix #12: the registry", body: "Ends in a newline.\n", verdict: "caution" },
+  overview: {
+    title: "Fix #12: the registry",
+    body: "Ends in a newline.\n",
+    verdict: "caution",
+    because: "`get` returns a stale entry: #12's fix misses one path",
+    about: "- not a list: the registry keys on the *full* name, so two plugins no longer collide",
+  },
   comments: [
     { file: "dir/a:b.ts", side: "additions", startLine: 3, endLine: 3, body: "colon in the path" },
     {

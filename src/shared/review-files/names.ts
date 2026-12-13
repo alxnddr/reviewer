@@ -3,7 +3,8 @@ import { MAX_LAYER_DEPTH } from "../layers";
 // The names a review folder may hold, as a closed grammar, and the order they spell.
 //
 //   review.json                 written by rvw: refs, the reviewed commit, the digest
-//   review.md                   the overview: title and verdict in front matter, body as text
+//   review.md                   the overview: title, verdict, because, about in front matter,
+//                               body as text
 //   patch.diff                  the embedded patch, byte for byte, when there is one
 //   layers/NNN-slug.md          a layer
 //   layers/NNN-slug/index.md    a layer with children: its own fields, beside its children
