@@ -220,7 +220,8 @@ const JSON_WHITESPACE = new Set([0x20, 0x09, 0x0a, 0x0d]);
 /** What a bounded look at fd 0 found: `text`, a byte that is not JSON whitespace; `none`, a
  * terminal, or the end of input with nothing but whitespace before it; `silent`, the deadline
  * passed with the pipe still open, which is either an agent's idle stdin or a writer slower than
- * the deadline — the two cannot be told apart without waiting, so the caller says what it did. */
+ * the deadline — the two cannot be told apart without waiting. `rvw emit` takes `silent` for no
+ * draft and names the draft it read instead of warning (its header says why). */
 export type StdinPeek = "text" | "none" | "silent";
 
 /** What fd 0 holds, decided within `STDIN_PEEK_MS`.
@@ -232,10 +233,10 @@ export type StdinPeek = "text" | "none" | "silent";
  * with exit 0. So this reads only until it has its answer: the first byte that is not
  * whitespace (`text`), the end of input (`none`), or the deadline with nothing more arriving
  * (`silent`). A pipe that stays silent is not taken for a draft, but it is not the end of input
- * either: a draft that arrives a second later is still dropped, so `silent` is kept apart for the
- * caller to say so (`rvw emit` prints one `warning:` line). `EAGAIN` is fd 0 being non-blocking
+ * either: a draft that arrives a second later is still dropped, so it is not called `none`, and a
+ * caller that treats it as no draft does so knowing one may have been on its way. `EAGAIN` is fd 0 being non-blocking
  * (`readWholeStdin` says why it always is), which is what lets the deadline be kept at all. The
- * bytes read are dropped: the answer is used only to refuse or warn, never to read the draft. */
+ * bytes read are dropped: the answer is used only to refuse, never to read the draft. */
 export function peekStdin(fd0: Fd0, now: () => number): StdinPeek {
   if (fd0.isTerminal()) {
     return "none";

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { draftLine } from "./commands/emit";
 import { rangeDiff } from "../src/shared/node/git-diff";
 import type { ReviewArtifact, ReviewLayerInput, ReviewSide } from "../src/shared/review";
 import { coverageOfPatch, type FileUniverse } from "../src/tools/review-coverage";
@@ -168,7 +169,9 @@ describe("rvw diff", () => {
     );
     const out = join(root, "every-hunk.reviewer.json");
     const result = await runCli(["emit", ...range(), "--draft", draft, "--no-open", "--out", out]);
-    expect(result.stderr).toBe(deprecationLines("jsonOutput", "jsonDraft"));
+    expect(result.stderr).toBe(
+      `${deprecationLines("jsonOutput", "jsonDraft")}${draftLine(draft)}\n`,
+    );
     expect(result.code).toBe(0);
   });
 
@@ -224,7 +227,7 @@ describe("rvw diff", () => {
     const draft = join(root, "every-numbered-line.json");
     writeFileSync(draft, JSON.stringify({ comments }));
     const emitted = await runCli(["emit", ...range(), "--draft", draft, "--dry-run"]);
-    expect(emitted.stderr).toBe(deprecationLines("jsonDraft"));
+    expect(emitted.stderr).toBe(`${deprecationLines("jsonDraft")}${draftLine(draft)}\n`);
     expect(emitted.code).toBe(0);
   });
 

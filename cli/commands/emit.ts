@@ -62,7 +62,7 @@ import {
   type JsonFlags,
   type JsonLayout,
 } from "../errors";
-import { writeNotices, writeWarnings, type CallNotice } from "../warnings";
+import { writeDeprecations, writeWarnings, type Deprecation } from "../warnings";
 import {
   diagramDeps,
   diagramPreviewText,
@@ -94,9 +94,13 @@ import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words
 // (`peekStdin`), because an agent's shell often hands a child an open stdin that never
 // closes, and reading it to the end would hang the one call that needs no input. A draft found on
 // it then is two drafts and nothing to say which, exit 2 (`twoDrafts`): the caller names the folder,
-// or takes stdin with `--draft -`. A pipe still open and silent when the peek gives up gets one
-// `warning:` line saying the folder was used and how to take stdin instead. With no folder, an
-// empty stdin is no draft (`noDraft`, naming `rvw init`), not a malformed one.
+// or takes stdin with `--draft -`. A pipe still open and silent when the peek gives up is taken for
+// no draft, without a word: that is what an agent harness's stdin looks like on every call, and a
+// warning there fired on the one path the skill teaches and pointed the agent at the deprecated
+// JSON draft. A writer slower than the peek still loses its draft to the folder, so every written
+// review names the draft it was read from (`draft: <path>` on stderr, `draft` under `--json`), and a
+// refusal's first line names it already. With no folder, an empty stdin is no draft (`noDraft`,
+// naming `rvw init`), not a malformed one.
 //
 // The JSON forms still work and each says it is deprecated (`cli/warnings.ts`'s `Deprecation`): a
 // JSON draft, `--body`, and a `.reviewer.json` output (`--format json`, or an `--out` naming one).
@@ -169,6 +173,8 @@ import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words
 type EmitOutcome =
   | {
       readonly ok: true;
+      /** The draft it was read from: its folder, its file, or `stdin`. */
+      readonly draft: string;
       /** Where the review was written; null under `--dry-run`. */
       readonly out: string | null;
       /** Which form it was (or under `--dry-run` would be) written in. */
@@ -187,7 +193,7 @@ type EmitOutcome =
       readonly postableWithoutPr: number | null;
       readonly coverage: EmitCoverageSummary | null;
       /** Advice that changed nothing about writing it, deprecations first. */
-      readonly warnings: readonly (CallNotice | ValidationWarning)[];
+      readonly warnings: readonly (Deprecation | ValidationWarning)[];
       readonly overviewWords: number;
       readonly diagrams: DiagramPreviewsOutcome | null;
     }
@@ -202,7 +208,7 @@ type EmitOutcome =
       readonly overviewWords: number | null;
       readonly diagrams: DiagramPreviewsOutcome | null;
       /** Deprecations, which are said refused or not. */
-      readonly warnings: readonly CallNotice[];
+      readonly warnings: readonly Deprecation[];
     };
 
 type EmitFlags = JsonFlags & {
@@ -230,8 +236,8 @@ const STDIN = "-";
 
 /** A draft ready for the gate, whichever form it came in. */
 type Prepared = {
-  /** How a refusal names the draft: its folder, its file, or `stdin`. */
-  readonly label: string;
+  /** The draft as the caller handed it over: its folder, its file, or `stdin`. */
+  readonly draft: string;
   readonly content: EmitDraft;
   readonly keyProblems: readonly ValidationProblem[];
   readonly repoPath: string;
@@ -436,7 +442,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       writeCannotRun(this, layout, output.error);
       return;
     }
-    const deprecations: CallNotice[] = [];
+    const deprecations: Deprecation[] = [];
     if (output.kind === "json") {
       deprecations.push({ kind: "deprecated", use: "jsonOutput" });
     }
@@ -570,7 +576,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
         this,
         layout,
         {
-          label: prepared.label,
+          label: `draft ${prepared.draft}`,
           dryRun,
           problems,
           ...(map === null ? {} : { located: locatedProblems(problems, map) }),
@@ -597,7 +603,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
         // (the one text the gate passes and the folder refuses) is named by its JSON path.
         const returns = map === null ? carriageReturns(content) : [];
         writeRefusal(this, layout, {
-          label: prepared.label,
+          label: `draft ${prepared.draft}`,
           dryRun,
           problems: returns,
           ...(returns.length > 0 ? {} : { located: readBack.problems.map(locatedFileProblem) }),
@@ -680,7 +686,8 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       }
       this.process.stdout.write(`${overviewWordsLine(overviewWords ?? 0)}\n`);
       writePreviews(result.warnings.map((warning) => describeWarning(warning)));
-      writeNotices(this, deprecations);
+      writeDeprecations(this, deprecations);
+      this.process.stderr.write(`${draftLine(prepared.draft)}\n`);
       writeWarnings(this, result.warnings, map);
       if (opened) {
         this.process.stdout.write(`opening ${out} in Reviewer\n`);
@@ -688,6 +695,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
     } else {
       const outcome: EmitOutcome = {
         ok: true,
+        draft: prepared.draft,
         out,
         kind: output.kind,
         dryRun,
@@ -744,12 +752,12 @@ function conflict(message: string): Output {
 }
 
 /** The draft, read and paired with its range, whichever form it came in (the precedence is in
- * the header). Adds to `deprecations` the JSON forms it met, and a stdin it peeked at and left. */
+ * the header). Adds to `deprecations` the JSON forms it met. */
 async function prepare(
   context: LocalContext,
   flags: EmitFlags,
   draftPath: string | undefined,
-  deprecations: CallNotice[],
+  deprecations: Deprecation[],
 ): Promise<Preparation> {
   if (draftPath !== undefined && flags.draft !== undefined) {
     return cannotRun("flagConflict", "a draft path and --draft name two drafts — drop one");
@@ -774,17 +782,13 @@ async function prepare(
   if (found.ok) {
     // Two drafts and nothing to say which: the folder winning silently is how a stale folder
     // once shipped in place of the JSON piped beside it. `peekStdin` is bounded, so an open stdin
-    // nobody writes to still costs no hang — and one still open and silent at its deadline is
-    // said in a warning, since a draft a slower writer was about to send is dropped with it.
-    const peek = context.peekStdin();
-    if (peek === "text") {
+    // nobody writes to still costs no hang; one still open and silent at its deadline is taken
+    // for none (the header says why it gets no warning).
+    if (context.peekStdin() === "text") {
       return cannotRun(
         "twoDrafts",
         `two drafts: the folder at ${found.path} and one piped on stdin — name the one to emit: rvw emit ${found.path} for the folder, or rvw emit --draft - for stdin (deprecated)`,
       );
-    }
-    if (peek === "silent") {
-      deprecations.push({ kind: "stdinIgnored", folder: found.path });
     }
     return await prepareFolder(context, flags, found.path);
   }
@@ -852,7 +856,7 @@ async function prepareFolder(
   return {
     kind: "ready",
     prepared: {
-      label: `draft ${review.root}`,
+      draft: review.root,
       content: {
         ...(review.overview === null ? {} : { overview: review.overview }),
         comments: review.comments,
@@ -880,7 +884,7 @@ function prepareJson(
   context: LocalContext,
   flags: EmitFlags,
   source: string | undefined,
-  deprecations: CallNotice[],
+  deprecations: Deprecation[],
   noFolder: CliError | null = null,
 ): Preparation {
   // The draft is read before git runs, because "you gave me nothing to present" is a fact about
@@ -916,7 +920,7 @@ function prepareJson(
   return {
     kind: "ready",
     prepared: {
-      label: draft.label,
+      draft: draftName(source),
       content: { ...draft.content, overview },
       keyProblems: draft.keyProblems,
       repoPath: range.repoPath,
@@ -1080,7 +1084,7 @@ function writeRefusal(
       context.process.stdout.write(`${overviewWordsLine(overviewWords)}\n`);
     }
     writePreviews?.(problems.map((problem) => describeProblem(problem)));
-    writeNotices(context, warnings);
+    writeDeprecations(context, warnings);
     // Name the *draft*. The output path is not a candidate here — nothing was written, and
     // an earlier version of this message printed a timestamped path that never existed,
     // sending the agent to look for a file no run had ever created.
@@ -1228,6 +1232,16 @@ function readDraftBytes(
   return { kind: "bytes", bytes: read.bytes };
 }
 
+/** The stderr line a written review names its draft on (the header says why it is said). */
+export function draftLine(draft: string): string {
+  return `draft: ${draft}`;
+}
+
+/** How a JSON draft is named to the caller: the file `--draft` named, or `stdin`. */
+function draftName(source: string | undefined): string {
+  return source === undefined || source === STDIN ? "stdin" : source;
+}
+
 /** Bytes → the three authored keys, or the reason there is no review to present. Two failures
  * are distinguished on purpose: `draftUnreadable` means the input was malformed, while
  * `draftEmpty` means it parsed perfectly and said nothing — a well-formed `{}` is a caller
@@ -1242,7 +1256,7 @@ export function readDraft(
   if (read.kind === "unreadable") {
     return read;
   }
-  const label = source === undefined || source === STDIN ? "stdin" : source;
+  const label = draftName(source);
 
   const parsed = parseJsonDocument(read.bytes);
   if (!parsed.ok) {

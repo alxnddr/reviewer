@@ -11,6 +11,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { draftLine } from "./commands/emit";
 import { loadReview } from "../src/shared/node/review-store/read";
 import type { ReviewKind } from "../src/shared/review-kind";
 import { DRAFT_EXCLUDE } from "./draft";
@@ -284,9 +285,7 @@ describe("rvw emit from the draft folder", () => {
     const run = await b.run(["emit", "--no-open", "--format", "json"]);
     expect(run.code).toBe(0);
     expect(onlyEntry(b.reviews).endsWith(".reviewer.json")).toBe(true);
-    expect(run.stderr).toBe(
-      "warning: a .reviewer.json is deprecated — rvw emit writes a .reviewer folder by default (--zip for one file to send), and Reviewer opens it the same way\n",
-    );
+    expect(run.stderr).toBe(`${deprecationLines("jsonOutput")}${draftLine(b.draft)}\n`);
   });
 
   it("--dry-run gates the draft and writes nothing", async () => {
@@ -514,7 +513,10 @@ describe("which draft a path-less verb means", () => {
     expect(run.stderr).not.toContain("stdin");
   });
 
-  it("takes the folder from a stdin still open and silent at the peek, and says so once", async () => {
+  it("takes the folder from a stdin still open and silent at the peek, warning nothing and naming the draft", async () => {
+    // An agent harness's stdin is an open pipe nobody writes to, on every call, so this is the
+    // path the skill teaches: it must be quiet. The draft line is what still tells a slow JSON
+    // piper the folder won.
     const b = await writtenDraft();
     const silent = (args: readonly string[]): Promise<CliResult> =>
       runCli(args, {
@@ -525,16 +527,10 @@ describe("which draft a path-less verb means", () => {
       });
     const text = await silent(["emit", "--no-open", "--dry-run"]);
     expect(text.code).toBe(0);
-    const said = text.stderr.split("\n").filter((line) => line.includes("stdin"));
-    expect(said).toEqual([
-      `warning: stdin was open with nothing on it after 200ms, so the draft folder at ${b.draft} was used — to emit a JSON draft piped on stdin, pass --draft -`,
-    ]);
+    expect(text.stderr).toBe(`${draftLine(b.draft)}\n`);
     const json = await silent(["emit", "--no-open", "--dry-run", "--json"]);
     expect(json.code).toBe(0);
-    expect(JSON.parse(json.stdout).warnings).toContainEqual({
-      kind: "stdinIgnored",
-      folder: b.draft,
-    });
+    expect(JSON.parse(json.stdout)).toMatchObject({ draft: b.draft, warnings: [] });
   });
 
   it("with no folder, an empty stdin is no draft, pointing at rvw init", async () => {

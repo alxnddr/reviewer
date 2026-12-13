@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { errorMessage } from "../src/shared/errors";
 import type { ReviewArtifact } from "../src/shared/review";
 import { emitReviewArtifact } from "../src/tools/review-emit";
-import { readDraft } from "./commands/emit";
+import { draftLine, readDraft } from "./commands/emit";
 import { capturePatch } from "./git";
 import {
   deprecationLines,
@@ -121,6 +121,11 @@ function outPath(name: string): string {
 
 /** The explicit-range invocation, so a test that is about something *else* states the range
  * once. `--no-open` everywhere: see the file header. */
+/** The draft file an `explicit` or `emitPr` call names. */
+function draftArg(args: readonly string[]): string {
+  return args[args.indexOf("--draft") + 1] ?? "";
+}
+
 function explicit(draft: Draft, ...extra: readonly string[]): string[] {
   return [
     "emit",
@@ -326,15 +331,14 @@ describe("rvw emit", () => {
     // gamma.ts is unchanged — not in the diff — and has three lines at the head.
     const outside = (body: string): Draft => ({ ...VALID_DRAFT, overview: { title: "T", body } });
     const out = outPath("outside.reviewer.json");
-    const written = await runCli(
-      explicit(
-        outside("Leans on [the helper](gamma.ts:2-3).\n\n<Code at='gamma.ts:1-3' title='Gamma' />"),
-        "--out",
-        out,
-      ),
+    const args = explicit(
+      outside("Leans on [the helper](gamma.ts:2-3).\n\n<Code at='gamma.ts:1-3' title='Gamma' />"),
+      "--out",
+      out,
     );
+    const written = await runCli(args);
     expect(written.code).toBe(0);
-    expect(written.stderr).toBe(JSON_DEPRECATIONS);
+    expect(written.stderr).toBe(`${JSON_DEPRECATIONS}${draftLine(draftArg(args))}\n`);
 
     const beyond = outPath("outside-beyond.reviewer.json");
     const refused = await runCli(
@@ -1269,12 +1273,11 @@ describe("rvw emit --pr", () => {
 
   it("says how many comments have no postable text — on stdout, and without moving the exit code", async () => {
     const target = repoWithOrigin("https://github.com/acme/widgets");
-    const result = await runCli(
-      emitPr(target, "42", POSTED, "--out", outPath("gap.reviewer.json")),
-    );
+    const args = emitPr(target, "42", POSTED, "--out", outPath("gap.reviewer.json"));
+    const result = await runCli(args);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("2 of 3 comments have no postable text\n");
-    expect(result.stderr).toBe(JSON_DEPRECATIONS);
+    expect(result.stderr).toBe(`${JSON_DEPRECATIONS}${draftLine(draftArg(args))}\n`);
 
     // Under --json it is a field of the success document, never a line beside it.
     const asJson = await runCli(

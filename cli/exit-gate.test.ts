@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { draftLine } from "./commands/emit";
 import {
   pinReview,
   ReviewArtifact,
@@ -484,7 +485,9 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       pauseMs,
     );
     expect(result.status, output(result)).toBe(0);
-    expect(result.stderr).toBe(deprecationLines("jsonOutput", "jsonDraft"));
+    expect(result.stderr).toBe(
+      `${deprecationLines("jsonOutput", "jsonDraft")}${draftLine("stdin")}\n`,
+    );
     expect(readArtifact(out).comments).toHaveLength(count);
   });
 

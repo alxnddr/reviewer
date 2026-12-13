@@ -43,7 +43,7 @@ import {
   type JsonFlags,
   type JsonLayout,
 } from "../errors";
-import { writeNotices, writeWarnings, type CallNotice } from "../warnings";
+import { writeDeprecations, writeWarnings, type Deprecation } from "../warnings";
 import { diagramDeps, mentionsMermaid } from "../diagrams";
 import { headFailureMessage, headFiles } from "../head-files";
 import { readBodyFile, withOverviewBody } from "../overview-body";
@@ -228,7 +228,7 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
   async func(this: LocalContext, flags: CheckFlags, given: string | undefined): Promise<void> {
     const layout = jsonLayout(flags);
     // Said on every run that used the form, refused or not (`Deprecation` says why).
-    const deprecations: CallNotice[] =
+    const deprecations: Deprecation[] =
       flags.body === undefined ? [] : [{ kind: "deprecated", use: "bodyFlag" }];
     let artifact = given;
     if (artifact === undefined) {
@@ -245,7 +245,7 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       return;
     }
     if (read.kind === "refused") {
-      writeNotices(this, deprecations);
+      writeDeprecations(this, deprecations);
       writeValidationFailure(this, layout, artifact, {
         problems: [],
         located: read.problems.map(locatedFileProblem),
@@ -283,7 +283,7 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       writeCannotRun(this, layout, checked.error, deprecations);
       return;
     }
-    writeNotices(this, deprecations);
+    writeDeprecations(this, deprecations);
     if (checked.kind === "problems") {
       writeValidationFailure(this, layout, artifact, checked);
       return;

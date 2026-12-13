@@ -1,5 +1,5 @@
 import { EXIT_CANNOT_RUN, type LocalContext } from "./context";
-import { writeNotices, type CallNotice } from "./warnings";
+import { writeDeprecations, type Deprecation } from "./warnings";
 
 // How the CLI reports the failures that are not review verdicts. Exit 1 is a *review* answer
 // and every verb renders it in its own shape; exit 2 is "the shell could not run", and there is
@@ -102,7 +102,7 @@ export type CliError = { readonly code: CliErrorCode; readonly message: string }
 export type CliErrorEnvelope = {
   readonly ok: false;
   readonly error: CliError;
-  readonly warnings?: readonly CallNotice[];
+  readonly warnings?: readonly Deprecation[];
 };
 
 /** How a JSON document is laid out: on one line, or indented by two spaces. */
@@ -153,10 +153,10 @@ export function writeCannotRun(
   context: LocalContext,
   layout: JsonLayout | null,
   error: CliError,
-  deprecations: readonly CallNotice[] = [],
+  deprecations: readonly Deprecation[] = [],
 ): void {
   if (layout === null) {
-    writeNotices(context, deprecations);
+    writeDeprecations(context, deprecations);
     context.process.stderr.write(`${error.message}\n`);
   } else {
     const envelope: CliErrorEnvelope = {

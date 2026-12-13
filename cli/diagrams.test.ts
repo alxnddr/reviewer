@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { draftLine } from "./commands/emit";
 import { DIAGRAM_FENCES, DIAGRAM_LANGUAGES, type DiagramCheck } from "../src/shared/diagrams";
 import { checkMermaid, diagramCheckers, diagramDeps, mentionsMermaid } from "./diagrams";
 import {
@@ -268,7 +269,9 @@ describe("the bundled rvw", () => {
   it("parses every mermaid kind with its layout engines stubbed out, and locates a failure", () => {
     const fences = Object.values(EVERY_KIND).map((source) => `\`\`\`mermaid\n${source}\n\`\`\``);
     const clean = emitBody(fences.join("\n\n"));
-    expect(clean.result.stderr).toBe(deprecationLines("jsonOutput", "jsonDraft"));
+    expect(clean.result.stderr).toBe(
+      `${deprecationLines("jsonOutput", "jsonDraft")}${draftLine("stdin")}\n`,
+    );
     expect(clean.result.status).toBe(0);
     expect(clean.written).toBe(true);
 
