@@ -68,10 +68,35 @@ electronFuses:
   # the app. This re-signs it ad hoc after the flip (verified: without it the app does not launch,
   # with it it does). scripts/check-package.mjs runs `codesign --verify` for exactly this reason.
   resetAdHocDarwinSignature: true
+# A review folder, `x.reviewer`, is a document: Finder shows it as one file, a double-click or a
+# Dock drop opens it here, and the open dialog and the save sheet treat it as one item
+# (`isPackage` is `LSTypeIsPackage`). The exported type below says what the extension is, and that
+# it conforms to `com.apple.package`, which is what makes Finder draw a package rather than a
+# folder; electron-builder writes no type declaration of its own, so it rides in `extendInfo`.
+# Viewer, not Editor: the app never writes a review back. `.zip` is not claimed: Launch Services
+# matches only the last extension, so claiming `.reviewer.zip` would claim every zip, and Archive
+# Utility turning `x.reviewer.zip` into the `x.reviewer` package is one double-click more.
+# scripts/check-package.mjs reads both declarations back out of the built Info.plist.
+fileAssociations:
+  - ext: reviewer
+    name: Reviewer review
+    role: Viewer
+    rank: Owner
+    isPackage: true
 mac:
   category: public.app-category.developer-tools
   entitlementsInherit: build/entitlements.mac.plist
   notarize: false
+  extendInfo:
+    UTExportedTypeDeclarations:
+      - UTTypeIdentifier: dev.al.reviewer.review
+        UTTypeDescription: Reviewer review
+        UTTypeConformsTo:
+          - com.apple.package
+          - public.composite-content
+        UTTypeTagSpecification:
+          public.filename-extension:
+            - reviewer
 dmg:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
