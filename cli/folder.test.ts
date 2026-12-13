@@ -480,6 +480,22 @@ describe("which draft a path-less verb means", () => {
     });
   });
 
+  it("does not read the repository's root as a review because a review.json is there", async () => {
+    const b = await writtenDraft();
+    put(b.repo.path, "review.json", '{"name": "a file this repository happens to have"}\n');
+    const checked = await b.run(["check"]);
+    expect(checked.code).toBe(0);
+    expect(checked.stdout).toContain(`${b.draft}: valid`);
+    expect((await b.run(["emit", "--no-open", "--dry-run"])).code).toBe(0);
+    // Standing in the draft itself still means the draft.
+    const inside = await runCli(["check"], {
+      cwd: b.draft,
+      home: b.home,
+      env: { ...FIXTURE_ENV, RVW_HOME: b.home },
+    });
+    expect(inside.code).toBe(0);
+  });
+
   it("refuses a .reviewer.zip handed to emit as a draft, naming rvw unpack --draft", async () => {
     const b = await writtenDraft();
     const zip = await emitted(b, "zip");
