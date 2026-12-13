@@ -36,6 +36,7 @@ import {
 } from "./fixture";
 import type { ExecAnswer } from "./program-lookup";
 import {
+  CHECK_TIMEOUT_MS,
   checkFrom,
   checkOutputOf,
   createCommandRunner,
@@ -315,7 +316,12 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     runs: join(rig.scratch, "userData", "runs"),
   });
 
-  const makeRunner = (overrides: { shell?: string; runsDir?: string } = {}): CommandRunner => {
+  // The first-word check waits the product's own `CHECK_TIMEOUT_MS` for a real login shell: at
+  // the grace's 300 ms, zsh and bash answered `noAnswer` beside a second full run. Only the test
+  // of a shell that never answers shortens it.
+  const makeRunner = (
+    overrides: { shell?: string; runsDir?: string; checkTimeoutMs?: number } = {},
+  ): CommandRunner => {
     const counted = changes;
     return createCommandRunner({
       account: rig.account(overrides.shell ?? shell),
@@ -328,7 +334,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
         counted.count += 1;
       },
       killGraceMs: GRACE_MS,
-      checkTimeoutMs: GRACE_MS,
+      checkTimeoutMs: overrides.checkTimeoutMs ?? CHECK_TIMEOUT_MS,
     });
   };
 
@@ -745,7 +751,9 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       writeFileSync(hanging, `#!/bin/sh\necho $$ > '${rig.scratch}/hanging.pid'\nexec sleep 30\n`);
       chmodSync(hanging, 0o755);
       command = "review-recorder {worktree}";
-      expect(await makeRunner({ shell: hanging }).check()).toEqual({ kind: "noAnswer" });
+      expect(await makeRunner({ shell: hanging, checkTimeoutMs: GRACE_MS }).check()).toEqual({
+        kind: "noAnswer",
+      });
       const pid = Number(readFileSync(join(rig.scratch, "hanging.pid"), "utf8"));
       started.push(pid);
       await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000, interval: 50 });
