@@ -497,15 +497,19 @@ function postingTable({ repo, diff }) {
   });
 }
 
-/** From the Summary into the diff, where the cards are: `o`, the Summary's own key, which closes
- * it to the full diff (no chapter soloed, so every card can mount), then `n`, the reading key for
- * the next comment, to stand on the first card as a reader walking them would. `n` on the Summary
- * moves its own focused row and stays on the page, so it is pressed only once the diff is up, and
- * again until a comment is focused, because in the diff it is a no-op until the session's diff
- * has loaded, which the Summary does not wait for. */
+/** Into the diff, where the cards are: from the Summary, `o`, the Summary's own key, which closes
+ * it to the full diff (no chapter soloed, so every card can mount); then `n`, the reading key for
+ * the next comment, to stand on the first card as a reader walking them would. `o` is pressed
+ * only while the Summary is up, because it toggles: pressed in the diff (where a jump from the
+ * Summary's sheet leaves a scenario) it goes back to the Summary. `n` on the Summary moves its
+ * own focused row and stays on the page, so it is pressed only once the diff is up, and again
+ * until a comment is focused, because in the diff it is a no-op until the session's diff has
+ * loaded, which the Summary does not wait for. */
 async function enterDiff(run) {
   const identity = run.page.locator('section[aria-label^="Pull request "]');
-  await run.page.keyboard.press("o");
+  if ((await run.page.locator('[data-doc-page="summary"]').count()) > 0) {
+    await run.page.keyboard.press("o");
+  }
   const entered = await until(async () => ((await identity.count()) === 0 ? true : null));
   await walkToFirstComment(run.page);
   return entered;
