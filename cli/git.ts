@@ -171,16 +171,19 @@ export function capturePatch(
 
 /** The diff a finished artifact's anchors place against. Refs-only is the common path
  * the CLI emits: no `patch` is stored, so the diff is re-derived live from the artifact's own
- * `repo`/`base` and the commit it was written against — `reviewedHead` when it records one, else
- * its `head`. Not `head` first: a branch head has moved on by the time a review is checked again,
- * and its anchors were written against the commit `reviewedHead` names, so the branch's new tip
- * would refuse lines that were right (or pass lines that were not) for a reason that is not the
- * review's. It needs the repo present. A rare imported artifact that still carries a frozen
- * `patch` is honored verbatim (no git), so it validates offline exactly as the app renders it
- * frozen. */
+ * `repo`/`base`/`head` — the same `base...head` capture the app renders from, so a
+ * re-validation matches what a reviewer sees, but it needs the repo present. A rare imported
+ * artifact that still carries a frozen `patch` is honored verbatim (no git), so it validates
+ * offline exactly as the app renders it frozen.
+ *
+ * Never `reviewedHead`, though a branch has often moved on from it by the time a review is checked
+ * again: it is provenance, and the app places at `head` (`src/shared/review.ts` says so on the
+ * field). `check` answers "does this open clean?", so a check placed at the commit the review was
+ * written against passed reviews whose anchors the window, at the branch's tip, shows as absent.
+ * A draft is the one review held to the commits it was written against, by its pins. */
 export function artifactDiff(env: NodeJS.ProcessEnv, artifact: ReviewArtifact): PatchCapture {
   if (artifact.patch !== undefined && artifact.patch.length > 0) {
     return { ok: true, patch: artifact.patch };
   }
-  return capturePatch(env, artifact.repo, artifact.base, artifact.reviewedHead ?? artifact.head);
+  return capturePatch(env, artifact.repo, artifact.base, artifact.head);
 }

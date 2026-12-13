@@ -1,4 +1,5 @@
 import { EXIT_CANNOT_RUN, type LocalContext } from "./context";
+import { writeDeprecations, type Deprecation } from "./warnings";
 
 // How the CLI reports the failures that are not review verdicts. Exit 1 is a *review* answer
 // and every verb renders it in its own shape; exit 2 is "the shell could not run", and there is
@@ -78,8 +79,13 @@ export type CliErrorCode =
 export type CliError = { readonly code: CliErrorCode; readonly message: string };
 
 /** The `--json` failure document. `ok: false` sits at the top level, matching the success
- * shapes, so one field decides whether to read the rest. */
-export type CliErrorEnvelope = { readonly ok: false; readonly error: CliError };
+ * shapes, so one field decides whether to read the rest. `warnings` carries the deprecated forms
+ * the run used, present only when it used one (`Deprecation` says why a refused run says them). */
+export type CliErrorEnvelope = {
+  readonly ok: false;
+  readonly error: CliError;
+  readonly warnings?: readonly Deprecation[];
+};
 
 /** How a JSON document is laid out: on one line, or indented by two spaces. */
 export type JsonLayout = "compact" | "pretty";
@@ -129,11 +135,17 @@ export function writeCannotRun(
   context: LocalContext,
   layout: JsonLayout | null,
   error: CliError,
+  deprecations: readonly Deprecation[] = [],
 ): void {
   if (layout === null) {
+    writeDeprecations(context, deprecations);
     context.process.stderr.write(`${error.message}\n`);
   } else {
-    const envelope: CliErrorEnvelope = { ok: false, error };
+    const envelope: CliErrorEnvelope = {
+      ok: false,
+      error,
+      ...(deprecations.length === 0 ? {} : { warnings: deprecations }),
+    };
     writeJson(context, envelope, layout);
   }
   context.process.exitCode = EXIT_CANNOT_RUN;

@@ -444,13 +444,13 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
 
     const prArg = flags.pr === undefined ? null : readPullRequestArg(flags.pr);
     if (prArg !== null && !prArg.ok) {
-      writeCannotRun(this, layout, prArg.error);
+      writeCannotRun(this, layout, prArg.error, deprecations);
       return;
     }
 
     const preparation = await prepare(this, flags, draftPath, deprecations);
     if (preparation.kind === "cannotRun") {
-      writeCannotRun(this, layout, preparation.error);
+      writeCannotRun(this, layout, preparation.error, deprecations);
       return;
     }
     if (preparation.kind === "refused" || preparation.kind === "tooDeep") {
@@ -473,7 +473,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
     if (prArg !== null) {
       const resolvedPr = resolvePullRequest(this.env, repoPath, prArg.arg);
       if (!resolvedPr.ok) {
-        writeCannotRun(this, layout, resolvedPr.error);
+        writeCannotRun(this, layout, resolvedPr.error, deprecations);
         return;
       }
       pr = resolvedPr.pr;
@@ -481,7 +481,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
 
     const capture = capturePatch(this.env, repoPath, prepared.baseSha, prepared.headSha);
     if (!capture.ok) {
-      writeCannotRun(this, layout, { code: "gitFailed", message: capture.message });
+      writeCannotRun(this, layout, { code: "gitFailed", message: capture.message }, deprecations);
       return;
     }
 
@@ -510,10 +510,15 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       mentionsMermaid([content.overview, content.layers]),
     );
     if (!diagramChecks.ok) {
-      writeCannotRun(this, layout, {
-        code: "diagramCheckUnavailable",
-        message: diagramChecks.message,
-      });
+      writeCannotRun(
+        this,
+        layout,
+        {
+          code: "diagramCheckUnavailable",
+          message: diagramChecks.message,
+        },
+        deprecations,
+      );
       return;
     }
     const result = gate(diagramChecks.deps);
@@ -521,10 +526,15 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
     // A file the gate could not read leaves its verdict incomplete, so nothing is written and
     // nothing is reported as if it were the whole answer.
     if (headReads.failures().length > 0) {
-      writeCannotRun(this, layout, {
-        code: "gitFailed",
-        message: headFailureMessage(headReads.failures()),
-      });
+      writeCannotRun(
+        this,
+        layout,
+        {
+          code: "gitFailed",
+          message: headFailureMessage(headReads.failures()),
+        },
+        deprecations,
+      );
       return;
     }
 
@@ -608,7 +618,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
           ? writeJsonArtifact(out, result.bytes)
           : await writeSealed(out, folder.kind, folder.files);
       if (!written.ok) {
-        writeCannotRun(this, layout, written.error);
+        writeCannotRun(this, layout, written.error, deprecations);
         return;
       }
     }
@@ -872,10 +882,14 @@ function prepareJson(
   // The draft is read before git runs, because "you gave me nothing to present" is a fact about
   // the call and costs no spawn to establish.
   const draft = readDraft(context, source, noFolder);
+  // A JSON draft was asked for unless there turned out to be no draft at all, and the deprecation
+  // is said whether or not it could be read.
+  if (draft.kind !== "unreadable" || draft.error.code !== "noDraft") {
+    deprecations.push({ kind: "deprecated", use: "jsonDraft" });
+  }
   if (draft.kind === "unreadable") {
     return { kind: "cannotRun", error: draft.error };
   }
-  deprecations.push({ kind: "deprecated", use: "jsonDraft" });
   // A draft too deep to read is refused before `--body` is folded in or anything else walks it.
   if (draft.kind === "refused") {
     return { kind: "tooDeep", label: draft.label, problems: draft.problems };

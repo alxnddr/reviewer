@@ -15,6 +15,7 @@ import { loadReview } from "../src/shared/node/review-store/read";
 import type { ReviewKind } from "../src/shared/review-kind";
 import { DRAFT_EXCLUDE } from "./draft";
 import {
+  deprecationLines,
   FIXTURE_ENV,
   fixtureGit,
   minimalRepo,
@@ -361,11 +362,25 @@ describe("rvw check on each written form", () => {
     expect(run.stdout).toContain(`${out}: valid`);
   });
 
-  it("places a written review against its reviewedHead, not where its branch is now", async () => {
+  it.each(["folder", "zip", "json"] as const)(
+    "places a written %s at its head, where the app places it, never at reviewedHead",
+    async (kind) => {
+      const b = await writtenDraft();
+      const out = await emitted(b, kind);
+      // Back to the base's text: `base...main` is now an empty diff, so the window shows no
+      // change for the review's anchors to sit on, though reviewedHead still holds one.
+      put(b.repo.path, "a.txt", "one\ntwo\nthree\n");
+      fixtureGit(b.repo.path, "commit", "-qam", "undo");
+      const run = await b.run(["check", out, "--json"]);
+      expect(run.code).toBe(1);
+      expect(JSON.parse(run.stdout).problems).toEqual([{ kind: "missingPatch" }]);
+    },
+  );
+
+  it("places a written review that embeds its diff against that diff, wherever the branch is", async () => {
     const b = await writtenDraft();
-    const out = await emitted(b, "folder");
-    // Back to the base's text: `base...main` is now an empty diff, and only reviewedHead holds
-    // the change the review was written against.
+    expect((await b.run(["emit", "--no-open", "--embed-patch"])).code).toBe(0);
+    const out = onlyEntry(b.reviews);
     put(b.repo.path, "a.txt", "one\ntwo\nthree\n");
     fixtureGit(b.repo.path, "commit", "-qam", "undo");
     expect((await b.run(["check", out])).code).toBe(0);
@@ -626,5 +641,34 @@ describe("what rvw says beside the result", () => {
     expect(existsSync(join(b.draft, "layers", "999-unsorted.md"))).toBe(false);
     expect(run.stdout).not.toContain("layers/999-unsorted.md: 0");
     expect(run.stdout).toContain("no layers/999-unsorted.md was written");
+  });
+
+  it("check warns once that a sealed review was edited since sealing, and still exits 0", async () => {
+    const b = await writtenDraft();
+    const folder = await emitted(b, "folder");
+    const finding = readdirSync(join(folder, "findings"))[0] ?? "";
+    writeFileSync(join(folder, "findings", finding), FINDING.replace("trailing", "any"));
+    const run = await b.run(["check", folder]);
+    expect(run.code).toBe(0);
+    expect(run.stderr.match(/^warning: .*edited since rvw sealed it/gmu)).toHaveLength(1);
+  });
+
+  it("says each deprecated form on a run that could not run, too", async () => {
+    const b = bench();
+    const draft = join(b.home, "draft.json");
+    writeFileSync(draft, JSON.stringify({ comments: [] }));
+    const args = ["emit", "--no-open", "--base", "nope", "--draft", draft, "--format", "json"];
+    const text = await b.run(args);
+    expect(text.code).toBe(2);
+    expect(text.stderr.startsWith(deprecationLines("jsonOutput", "jsonDraft"))).toBe(true);
+    const json = await b.run([...args, "--json"]);
+    expect(json.code).toBe(2);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      error: { code: "badRef" },
+      warnings: [
+        { kind: "deprecated", use: "jsonOutput" },
+        { kind: "deprecated", use: "jsonDraft" },
+      ],
+    });
   });
 });
