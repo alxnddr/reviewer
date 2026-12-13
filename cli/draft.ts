@@ -21,7 +21,7 @@ import {
 import { decodeText } from "../src/shared/review-files/text";
 import type { CliError } from "./errors";
 import { capturePatch, git } from "./git";
-import { sourceError } from "./review-source";
+import { DRAFT_DIR, sourceError } from "./review-source";
 
 // The draft folder's effects: its `review.json`, the pins it holds, writing it, and keeping it out
 // of git. `rvw init` and `rvw unpack --draft` write a draft; `rvw check` and `rvw emit` hold one to
@@ -222,7 +222,17 @@ export async function openDraft(root: string): Promise<DraftOpen> {
   if (!folder.ok) {
     return { ok: false, why: "unreadable", error: sourceError(root, folder) };
   }
-  const bytes = folder.files.get(REVIEW_JSON);
+  const read = draftReviewJsonOf(folder.files.get(REVIEW_JSON));
+  return read.ok
+    ? { ok: true, draft: { root, files: folder.files, reviewJson: read.reviewJson } }
+    : read;
+}
+
+/** A folder's `review.json` bytes read as a draft's: absent or unreadable is `noReviewJson`, a
+ * sealed review's is `written`. */
+function draftReviewJsonOf(
+  bytes: Uint8Array | undefined,
+): { ok: true; reviewJson: DraftReviewJson } | { ok: false; why: "noReviewJson" | "written" } {
   const decoded = bytes === undefined ? null : decodeText(REVIEW_JSON, bytes, "json");
   const read = decoded?.ok === true ? readReviewJson(decoded.text, "strict") : null;
   if (read === null || !read.ok) {
@@ -231,7 +241,59 @@ export async function openDraft(root: string): Promise<DraftOpen> {
   if (!isDraft(read.reviewJson)) {
     return { ok: false, why: "written" };
   }
-  return { ok: true, draft: { root, files: folder.files, reviewJson: read.reviewJson } };
+  return { ok: true, reviewJson: read.reviewJson };
+}
+
+/** The draft the checkout `cwd` (or `repo`) stands in holds, read for its range alone. */
+export type DraftInCheckout =
+  /** Not in a checkout, or no `.rvw/review/review.json` at its toplevel. */
+  | { readonly kind: "none" }
+  | { readonly kind: "draft"; readonly reviewJson: DraftReviewJson }
+  /** A `review.json` is there and is not a draft's: it claims the place and names no range. */
+  | { readonly kind: "unreadable"; readonly error: CliError };
+
+/** The draft at `.rvw/review/` under the toplevel of `repo` (or `cwd`), its `review.json` read and
+ * nothing else — unlike `openDraft`, which reads the whole folder to add to it. `rvw diff` asks
+ * this so that, with no range flag, it prints the range the draft pins rather than a fork point
+ * of its own. */
+export function draftInCheckout(
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  repo: string | undefined,
+): DraftInCheckout {
+  const toplevel = git(env, resolve(cwd, repo ?? "."), {
+    subcommand: "rev-parse",
+    args: ["--show-toplevel"],
+  });
+  if (!toplevel.ok) {
+    return { kind: "none" };
+  }
+  const path = join(toplevel.stdout.trim(), DRAFT_DIR, REVIEW_JSON);
+  if (!existsSync(path)) {
+    return { kind: "none" };
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = readFileSync(path);
+  } catch (error) {
+    return {
+      kind: "unreadable",
+      error: { code: "artifactUnreadable", message: `cannot read ${path}: ${errorMessage(error)}` },
+    };
+  }
+  const read = draftReviewJsonOf(bytes);
+  if (read.ok) {
+    return { kind: "draft", reviewJson: read.reviewJson };
+  }
+  const what =
+    read.why === "written" ? "is a written review's, not a draft's" : "does not read as a draft's";
+  return {
+    kind: "unreadable",
+    error: {
+      code: "noDraft",
+      message: `${path} ${what}, so it pins no range — rvw check says why, or pass --base to name one`,
+    },
+  };
 }
 
 /** Writes one new file of the draft at `root`. `replace` false refuses a file already there

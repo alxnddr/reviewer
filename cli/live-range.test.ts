@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -409,6 +409,103 @@ describe("the default base on a branch that has been pushed", () => {
     const result = await runCli(["diff", "--base", forkSha], { cwd: clone });
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("");
+  });
+});
+
+describe("rvw diff in a checkout holding a draft", () => {
+  // The draft pins the branch `start`, two commits back on main; the fork point a defaulted base would find is
+  // main's tip, one commit later. So the draft's range holds main.ts and feat.ts, and a fresh
+  // default holds feat.ts alone: the two answers differ, which is what the default used to split
+  // between what `rvw diff` showed and what `rvw add` and `rvw check` placed against.
+  let draftRepo: string;
+  let v0: string;
+  let featTip: string;
+
+  beforeAll(async () => {
+    draftRepo = join(root, "drafted");
+    mkdirSync(draftRepo);
+    fixtureGit(draftRepo, "init", "-q", "-b", "main");
+    writeFileSync(join(draftRepo, "main.ts"), "m1\n");
+    fixtureGit(draftRepo, "add", ".");
+    fixtureGit(draftRepo, "commit", "-qm", "v0");
+    fixtureGit(draftRepo, "branch", "start");
+    v0 = fixtureGit(draftRepo, "rev-parse", "HEAD").trim();
+    writeFileSync(join(draftRepo, "main.ts"), "m1\nm2\n");
+    fixtureGit(draftRepo, "commit", "-qam", "main moves on");
+    fixtureGit(draftRepo, "checkout", "-q", "-b", "feat");
+    writeFileSync(join(draftRepo, "feat.ts"), "f1\n");
+    fixtureGit(draftRepo, "add", ".");
+    fixtureGit(draftRepo, "commit", "-qm", "feat");
+    featTip = fixtureGit(draftRepo, "rev-parse", "HEAD").trim();
+    const init = await runCli(["init", "--base", "start"], { cwd: draftRepo });
+    expect(init.code).toBe(0);
+  });
+
+  async function files(args: readonly string[], cwd = draftRepo): Promise<string[]> {
+    const result = await runCli(["diff", ...args, "--json"], { cwd });
+    expect(result.code, result.stderr).toBe(0);
+    return (JSON.parse(result.stdout) as FileUniverse[]).map((file) => file.file);
+  }
+
+  it("prints the draft's pinned range with no range flag, and names it on stderr", async () => {
+    const result = await runCli(["diff"], { cwd: draftRepo });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(
+      (await runCli(["diff", "--repo", draftRepo, "--base", v0, "--head", featTip])).stdout,
+    );
+    expect(result.stderr).toBe(
+      `rvw diff: the draft's pinned range start@${v0.slice(0, 12)}...feat@${featTip.slice(0, 12)}; pass --base to diff another range\n`,
+    );
+    expect(await files([])).toEqual(["feat.ts", "main.ts"]);
+  });
+
+  it("finds the draft from inside it, and from elsewhere through --repo", async () => {
+    expect(await files([], join(draftRepo, ".rvw", "review"))).toEqual(["feat.ts", "main.ts"]);
+    expect(await files(["--repo", draftRepo], root)).toEqual(["feat.ts", "main.ts"]);
+  });
+
+  it("takes --base or --head as the caller's own range, defaulted as before", async () => {
+    const based = await runCli(["diff", "--base", "main"], { cwd: draftRepo });
+    expect(based.code).toBe(0);
+    expect(based.stderr).toBe("");
+    expect(await files(["--base", "main"])).toEqual(["feat.ts"]);
+    const headed = await runCli(["diff", "--head", "feat"], { cwd: draftRepo });
+    expect(headed.stderr).toContain("base is the fork point with main");
+    expect(await files(["--head", "feat"])).toEqual(["feat.ts"]);
+  });
+
+  it("refuses a review.json that is not a draft's, exit 2, rather than guessing a range", async () => {
+    const path = join(draftRepo, ".rvw", "review", "review.json");
+    const kept = readFileSync(path, "utf8");
+    writeFileSync(path, "{ not json");
+    try {
+      const result = await runCli(["diff"], { cwd: draftRepo });
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain("does not read as a draft's, so it pins no range");
+      expect(result.stdout).toBe("");
+    } finally {
+      writeFileSync(path, kept);
+    }
+  });
+
+  it("refuses a draft whose head moved, as rvw add does, until rvw init --repin", async () => {
+    writeFileSync(join(draftRepo, "later.ts"), "l1\n");
+    fixtureGit(draftRepo, "add", ".");
+    fixtureGit(draftRepo, "commit", "-qm", "later");
+    const moved = await runCli(["diff"], { cwd: draftRepo });
+    expect(moved.code).toBe(2);
+    expect(moved.stdout).toBe("");
+    expect(moved.stderr).toContain(`the draft pins head feat at ${featTip.slice(0, 12)}`);
+    expect(moved.stderr).toContain("rvw init --repin");
+    const asJson = await runCli(["diff", "--json"], { cwd: draftRepo });
+    expect(JSON.parse(asJson.stdout)).toMatchObject({ ok: false, error: { code: "pinMoved" } });
+    // The same refusal, word for word, as the verbs that place against the draft.
+    const add = await runCli(["add", "layer", "Feat", "feat.ts"], { cwd: draftRepo });
+    expect(add.code).toBe(2);
+    expect(add.stderr).toBe(moved.stderr);
+
+    expect((await runCli(["init", "--repin"], { cwd: draftRepo })).code).toBe(0);
+    expect(await files([])).toEqual(["feat.ts", "later.ts", "main.ts"]);
   });
 });
 

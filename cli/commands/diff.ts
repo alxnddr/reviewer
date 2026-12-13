@@ -1,6 +1,7 @@
 import { buildCommand } from "@stricli/core";
 import { assertNever } from "../../src/shared/assert";
 import { changedLineUniverse, changedLineUniverseWithLines } from "../../src/tools/review-coverage";
+import { draftInCheckout, pinnedPatch, type DraftInCheckout } from "../draft";
 import { capturePatch } from "../git";
 import { resolveRange } from "../range";
 import { EXIT_READY, type LocalContext } from "../context";
@@ -52,8 +53,8 @@ import {
 //
 // Read-only: nothing is written (a review is `rvw emit`'s, and the one write inside the checkout,
 // the draft folder, is `rvw init`'s — `cli/draft.ts` says why that one is allowed), and the range
-// flags default exactly as `emit`'s do, so what you read here is what you are about to author
-// against.
+// is the one `emit` will gate — a draft's pins, else the flags defaulted exactly as `emit`
+// defaults them — so what you read here is what you are about to author against.
 //
 // A defaulted base is the one decision made here on the caller's behalf, and it used to be
 // invisible: the patch carries no header, and on a pushed branch the base it picked could make
@@ -61,6 +62,15 @@ import {
 // **stderr**, in both modes, because stdout is a patch (or, under `--json`, a bare array an
 // older consumer already parses) and must stay pipeable. Said only when the base was defaulted:
 // a caller who named `--base` already knows.
+//
+// Inside a checkout holding a draft (`.rvw/review/`), no range flag means the draft's range: the
+// pinned commits, captured by the same `pinnedPatch` `rvw add`, `rvw brief` and `rvw check` place
+// against. Defaulting afresh there let an agent read one diff and have its anchors placed against
+// another (the fork point moves when the upstream does; the draft's pins do not), and the skill
+// worked around it by repeating `--base`. A moved pin is refused as `check` refuses it, exit 2
+// naming `rvw init --repin`, rather than quietly showing the commit the ref names now — that would
+// be the same split, in the other direction. Either range flag is the caller's own range and wins,
+// and the stderr line says which range was printed in both cases.
 
 type DiffFlags = JsonFlags & {
   readonly repo?: string;
@@ -91,10 +101,13 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
     fullDescription: [
       "Writes the byte-stable patch for base...head to stdout, verbatim: the same capture `rvw",
       "emit` gates against and the app re-derives on open, so an anchor authored from this diff",
-      "places. Each of --repo/--base/--head defaults to the repo you are standing in, exactly as",
-      "`rvw emit` resolves them: committed history only, the base the fork point with the",
-      "branch's upstream (unless that is its own pushed copy) or the default branch; the ref it",
-      "was measured from is named on stderr.",
+      "places. In a checkout holding a draft (.rvw/review/) and with neither --base nor --head,",
+      "it prints the draft's pinned range, as rvw add and rvw check read it, and says so on",
+      "stderr; a draft whose refs moved is refused (exit 2) until rvw init --repin. Otherwise each",
+      "of --repo/--base/--head defaults to the repo you are standing in, exactly as `rvw emit`",
+      "resolves them: committed history only, the base the fork point with the branch's upstream",
+      "(unless that is its own pushed copy) or the default branch; the ref it was measured from",
+      "is named on stderr.",
       "",
       "--numbered prints the patch with line numbers in a gutter, about the patch's size. Each",
       "file opens with `file <path> (<status>)`, the path as a place names it. Each hunk opens",
@@ -121,9 +134,9 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
       "writes it, or a renamed file's old path. The diff is captured whole first, so a renamed",
       "file keeps its hunks.",
       "",
-      "Exit 0 on a captured range; 2 when the range cannot be resolved, git cannot produce the",
-      "diff, a --file names no file in it, or two flags ask for different outputs (--numbered",
-      "with --json, --pretty, --lines or --stat; --stat with --lines).",
+      "Exit 0 on a captured range; 2 when the range cannot be resolved, the draft's pins moved,",
+      "git cannot produce the diff, a --file names no file in it, or two flags ask for different",
+      "outputs (--numbered with --json, --pretty, --lines or --stat; --stat with --lines).",
     ].join("\n"),
     customUsage: [
       "",
@@ -149,14 +162,16 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
         kind: "parsed",
         placeholder: "ref",
         parse: String,
-        brief: "Range base — any revision git resolves; default the fork point (named on stderr)",
+        brief:
+          "Range base — any revision git resolves; default the draft's pin, else the fork point",
         optional: true,
       },
       head: {
         kind: "parsed",
         placeholder: "ref",
         parse: String,
-        brief: "Range head — any revision git resolves; default the current branch",
+        brief:
+          "Range head — any revision git resolves; default the draft's pin, else the current branch",
         optional: true,
       },
       numbered: {
@@ -201,38 +216,95 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
     }
     const { output } = choice;
 
-    const resolved = resolveRange(this.env, flags, this.cwd);
-    if (!resolved.ok) {
-      writeCannotRun(this, errorLayout, resolved.error);
-      return;
-    }
-    const { repoPath, base, head, baseFrom } = resolved.range;
-
-    const capture = capturePatch(this.env, repoPath, base, head);
-    if (!capture.ok) {
-      writeCannotRun(this, errorLayout, { code: "gitFailed", message: capture.message });
+    const captured = captureRange(this, flags);
+    if (!captured.ok) {
+      writeCannotRun(this, errorLayout, captured.error);
       return;
     }
 
-    const selection = selectFiles(capture.patch, flags.file ?? []);
+    const selection = selectFiles(captured.patch, flags.file ?? []);
     if (!selection.ok) {
       writeCannotRun(this, errorLayout, {
         code: "fileNotInDiff",
-        message: `--file ${selection.missing.join(", ")}: not a file in ${base}...${head} — \`rvw diff --stat\` lists them`,
+        message: `--file ${selection.missing.join(", ")}: not a file in ${captured.range} — \`rvw diff --stat\` lists them`,
       });
       return;
     }
 
-    if (baseFrom !== null) {
-      this.process.stderr.write(
-        `rvw diff: ${base}...${head} — base is the fork point with ${baseFrom}; pass --base to change it\n`,
-      );
+    if (captured.note !== null) {
+      this.process.stderr.write(`rvw diff: ${captured.note}\n`);
     }
 
     writeOutput(this, output, selection.patch);
     this.process.exitCode = EXIT_READY;
   },
 });
+
+/** The patch a run prints, the range it names in a refusal, and the line said on stderr about
+ * where the range came from when the caller did not name it. */
+type CapturedRange =
+  | {
+      readonly ok: true;
+      readonly patch: string;
+      readonly range: string;
+      readonly note: string | null;
+    }
+  | { readonly ok: false; readonly error: CliError };
+
+/** Commits are named by this many hex digits wherever rvw prints a pin. */
+const PIN_DIGITS = 12;
+
+/** With no `--base` or `--head`, the draft's pinned range when the checkout holds one — the bytes
+ * `rvw add` and `rvw check` place against (`pinnedPatch`), refused as they refuse it once a ref has
+ * moved; otherwise the range the flags resolve, defaulted as `emit` defaults it. */
+function captureRange(context: LocalContext, flags: DiffFlags): CapturedRange {
+  const named = flags.base !== undefined || flags.head !== undefined;
+  const draft: DraftInCheckout = named
+    ? { kind: "none" }
+    : draftInCheckout(context.env, context.cwd, flags.repo);
+  switch (draft.kind) {
+    case "unreadable":
+      return { ok: false, error: draft.error };
+    case "draft": {
+      const pinned = pinnedPatch(context.env, draft.reviewJson);
+      if (!pinned.ok) {
+        return pinned;
+      }
+      const { base, head } = draft.reviewJson;
+      // A base that is not a branch is stored as its sha, which is its own pin.
+      const at = (ref: string, sha: string): string =>
+        ref === sha ? sha.slice(0, PIN_DIGITS) : `${ref}@${sha.slice(0, PIN_DIGITS)}`;
+      return {
+        ok: true,
+        patch: pinned.patch,
+        range: `${base}...${head}`,
+        note: `the draft's pinned range ${at(base, pinned.base)}...${at(head, pinned.head)}; pass --base to diff another range`,
+      };
+    }
+    case "none": {
+      const resolved = resolveRange(context.env, flags, context.cwd);
+      if (!resolved.ok) {
+        return resolved;
+      }
+      const { repoPath, base, head, baseFrom } = resolved.range;
+      const capture = capturePatch(context.env, repoPath, base, head);
+      if (!capture.ok) {
+        return { ok: false, error: { code: "gitFailed", message: capture.message } };
+      }
+      return {
+        ok: true,
+        patch: capture.patch,
+        range: `${base}...${head}`,
+        note:
+          baseFrom === null
+            ? null
+            : `${base}...${head} — base is the fork point with ${baseFrom}; pass --base to change it`,
+      };
+    }
+    default:
+      return assertNever(draft);
+  }
+}
 
 /** The one output the flags ask for, or the refusal naming the pair that conflicts. */
 function diffOutput(flags: DiffFlags): DiffOutputChoice {
