@@ -75,6 +75,25 @@ export function filesOfArtifact(artifact: ReviewArtifact): ReviewFiles {
   return files;
 }
 
+/** `comments` as new finding files of a folder that already holds findings up to position
+ * `after` (`prefixPosition`): the names `filesOfArtifact` would give them there, the texts it
+ * would write. The folder's own files are never among them, so a caller that writes these
+ * without replacing anything adds to a draft and changes nothing in it. */
+export function addedFindingFiles(comments: readonly ReviewComment[], after: number): ReviewFiles {
+  const files = new Map<string, Uint8Array>();
+  const names = numberedNames(
+    comments.map((comment) => firstLine(comment)),
+    FINDING_SLUG,
+    after,
+  );
+  comments.forEach((comment, index) => {
+    writeFinding(comment, `${FINDINGS_DIR}/${names[index] ?? ""}`, (path, text) => {
+      files.set(path, encodeText(text));
+    });
+  });
+  return files;
+}
+
 type Put = (path: string, text: string) => void;
 
 /** A sealed `review.json`, keys in one order, the digest last. `pr`'s keys are sorted, so two

@@ -165,11 +165,19 @@ function slugOf(text: string): string {
     .replace(/-+$/u, "");
 }
 
-/** The numbered names a tool gives one folder's entries, in order: position × 10, zero-padded to
- * three digits, then the slug of each entry's text, or `fallback` when the text has no ASCII
- * letter or digit in it. A slug already taken in the folder gets `-2`, `-3`, so `rvw` and an agent
- * can name an entry by its slug alone. Deterministic: the same texts always give the same names. */
-export function numberedNames(texts: readonly string[], fallback: string): string[] {
+/** The prefix a tool gives the entry at 1-based `position` in its folder: position × 10,
+ * zero-padded to three digits. It is also a finding's id wherever no file names it (a
+ * `.reviewer.json`), so `rvw show` names the finding a later `rvw unpack` writes under it. */
+export function numberedPrefix(position: number): string {
+  return String(position * PREFIX_STEP).padStart(PREFIX_WIDTH, "0");
+}
+
+/** The numbered names a tool gives one folder's entries, in order: `numberedPrefix` of each
+ * position, counted on from `after` entries already there, then the slug of each entry's text,
+ * or `fallback` when the text has no ASCII letter or digit in it. A slug already taken among
+ * these gets `-2`, `-3`, so `rvw` and an agent can name an entry by its slug alone.
+ * Deterministic: the same texts always give the same names. */
+export function numberedNames(texts: readonly string[], fallback: string, after = 0): string[] {
   const taken = new Set<string>();
   return texts.map((text, index) => {
     const base = slugOf(text) || fallback;
@@ -178,6 +186,14 @@ export function numberedNames(texts: readonly string[], fallback: string): strin
       slug = `${base}-${copy}`;
     }
     taken.add(slug);
-    return `${String((index + 1) * PREFIX_STEP).padStart(PREFIX_WIDTH, "0")}-${slug}`;
+    return `${numberedPrefix(after + index + 1)}-${slug}`;
   });
+}
+
+/** The 1-based position a numbered name's prefix stands for, rounded up, so the next free
+ * position after a folder's entries is the largest of these. Null for a prefix too long to be a
+ * position (`prefixDigits` compares those as text instead). */
+export function prefixPosition(name: string): number | null {
+  const value = Number(prefixDigits(name));
+  return Number.isSafeInteger(value) ? Math.ceil(value / PREFIX_STEP) : null;
 }
