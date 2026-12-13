@@ -1,7 +1,9 @@
 import { clamp } from "../../../shared/clamp";
 
-// Which tabs in the title-bar strip drop their close button. Pure, so the rule can be tested
-// without a DOM; `components/TabBar.tsx` measures the inputs and applies the answer.
+// Which tabs in the title-bar strip are too squeezed to hold their close button. Pure, so the rule
+// can be tested without a DOM; `components/TabBar.tsx` measures the inputs and applies the answer
+// — to inactive tabs only (the active one always keeps its button), and a narrow tab still shows
+// its button under the pointer (index.css).
 //
 // A tab drops its button when crowding has squeezed it below both the width its name asks for
 // and `narrowBelow`: a short name (a start tab) is under the threshold at its natural width, and

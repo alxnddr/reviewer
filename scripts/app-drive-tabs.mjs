@@ -134,6 +134,44 @@ export const TAB_SCENARIOS = {
 
       await openStartTabs(run.page, CROWDING_TABS);
       await step("crowded", "both drop their close buttons", dropsButton);
+      const crowded = results["crowded"]?.state;
+      const activeTab = await run.page.evaluate(() => {
+        const tab = document.querySelector('[data-tab][aria-selected="true"]');
+        const close = tab?.querySelector("[data-tab-close]");
+        return tab === null || tab === undefined
+          ? null
+          : {
+              narrow: tab.dataset.narrow === "true",
+              closeShown:
+                close !== null &&
+                close !== undefined &&
+                getComputedStyle(close).display !== "none" &&
+                getComputedStyle(close).visibility !== "hidden",
+              width: Math.round(tab.getBoundingClientRect().width),
+            };
+      });
+      run.check(
+        "crowded: the active tab keeps its close button however squeezed",
+        activeTab !== null && !activeTab.narrow && activeTab.closeShown,
+        { activeTab, overflows: crowded?.overflows },
+      );
+      const startId = watched(crowded ?? { tabs: [] }).start?.id;
+      await run.page.hover(`[id="${startId}"]`);
+      const hovered = await run.page.evaluate((id) => {
+        const close = document.getElementById(id)?.querySelector("[data-tab-close]");
+        return (
+          close !== null &&
+          close !== undefined &&
+          getComputedStyle(close).display !== "none" &&
+          getComputedStyle(close).visibility !== "hidden"
+        );
+      }, startId);
+      run.check(
+        "crowded: a narrow inactive tab shows its close button under the pointer",
+        hovered,
+        { startId },
+      );
+      await run.shot("crowded-hover");
 
       await closeExtraStartTabs(run.page);
       await step("uncrowded-again", "both show their close buttons again", showsButton);

@@ -198,7 +198,11 @@ function TabShell({
    * a drag passing under a resting tab can't summon its popup. */
   dragging: boolean;
   /** True while crowding leaves this tab too narrow to spare its close button. Decided for the
-   * whole strip at once (`useNarrowTabs`), since how far one tab is squeezed depends on all. */
+   * whole strip at once (`useNarrowTabs`), since how far one tab is squeezed depends on all —
+   * and never true for the active tab, which always keeps its button: with every tab at the
+   * strip's floor, a rule that spared none left the reader no pointer way to close anything. A
+   * narrow inactive tab still shows its button on hover, over the faded end of its name
+   * (index.css), so it never changes width under the pointer. */
   narrow: boolean;
   onActivate: () => void;
   onClose: () => void;
@@ -261,8 +265,8 @@ function TabShell({
               // The right padding always holds the close button's room (pr-7.5 = px-2.5 +
               // the button), so a tab is the same width hovered or not — reserving it only
               // on hover would make a content-sized tab grow under the pointer and shove
-              // its neighbours. A narrow tab, which has dropped the button, gives it back
-              // (index.css).
+              // its neighbours. A narrow tab gives the padding back and draws the button over
+              // its name only while hovered or focused (index.css).
               // border+bg-clip-padding mirror the shared Button's fill geometry so
               // a filled tab and the adjacent plus button paint the same
               // 30px-in-32px region — without it the tab's full-bleed fill reads
@@ -310,8 +314,8 @@ function TabShell({
           }}
           className={cn(
             // Lifted out of the flow into the tab's reserved right padding, so it
-            // never moves the name; a narrow tab hides it and takes the padding back
-            // (index.css).
+            // never moves the name; a narrow tab takes the padding back and shows it only
+            // under the pointer or focus, over its name's faded end (index.css).
             "absolute right-1 size-5",
             // The dark: twin is required: the ghost variant's dark:hover:bg-muted/50
             // is a separate tailwind-merge group, so hover:bg-border alone loses
@@ -747,7 +751,9 @@ export function TabBar(): ReactElement {
                 dragOffset={drag !== null && sameTabStop(drag.stop, stop) ? drag.offset : null}
                 dragging={drag !== null}
                 revealed={slice !== undefined && slice.id === revealedId}
-                narrow={narrow.has(tabDomId(stop))}
+                narrow={
+                  narrow.has(tabDomId(stop)) && !(current !== null && sameTabStop(stop, current))
+                }
                 onActivate={() => activate(stop)}
                 onClose={() => closeFromPointer(stop)}
                 onPointerDown={(event) => onTabPointerDown(event, stop)}

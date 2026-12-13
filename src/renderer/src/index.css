@@ -262,13 +262,25 @@ html[data-theme="nord"] {
   --diagram-room: 100%;
 }
 
-/* A tab too narrow to spare its close button (`NARROW_TAB_PX` in TabBar.tsx) drops
- * it and takes back the right padding that held its room. */
+/* A tab too narrow to spare its close button (`NARROW_TAB_PX` in TabBar.tsx) takes back the
+ * right padding that held its room, and shows the button only under the pointer or keyboard
+ * focus, drawn over its name's last characters, which fade out of its way. Not hidden outright:
+ * a crowded strip puts every inactive tab here, and a tab with no close button under the pointer
+ * reads as one that cannot be closed. Over the name rather than restoring the padding, because
+ * padding is part of a shrinking tab's basis, and a tab that grew under the pointer would shove
+ * its neighbours. The active tab is never narrow (TabBar.tsx). */
 [data-tab][data-narrow="true"] {
   padding-right: 0.625rem;
 }
-[data-tab][data-narrow="true"] [data-tab-close] {
+[data-tab][data-narrow="true"]:not(:hover, :focus-visible) [data-tab-close] {
   display: none;
+}
+[data-tab][data-narrow="true"]:is(:hover, :focus-visible) [data-tab-title] {
+  mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - 1.5rem),
+    transparent calc(100% - 0.875rem)
+  );
 }
 
 @layer components {
