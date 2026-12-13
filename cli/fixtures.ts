@@ -371,3 +371,25 @@ export function deprecationLines(...uses: readonly Deprecation["use"][]): string
     .map((use) => `warning: ${describeDeprecation({ kind: "deprecated", use })}\n`)
     .join("");
 }
+
+/** Whether `rvw <word>` routes to a route map of its own (`rvw add`), whose next word names the
+ * command — read off the app, so a route map added later is read the same way with no edit here. */
+function isRouteMap(word: string): boolean {
+  const root = app.root;
+  if (!("getRoutingTargetForInput" in root)) {
+    return false;
+  }
+  const target = root.getRoutingTargetForInput(word);
+  return target !== undefined && "getRoutingTargetForInput" in target;
+}
+
+/** The commands `text` writes out: `rvw <verb>` to the end of its code span or line, where a verb
+ * is one word, or two when the first is a route map (`rvw add finding`). */
+export function commandsIn(text: string): { verb: string; rest: string }[] {
+  return [...text.matchAll(/\brvw ([a-z]+)(?: ([a-z]+))?([^`\n]*)/gu)].map((match) => {
+    const [, first = "", second, rest = ""] = match;
+    return second !== undefined && isRouteMap(first)
+      ? { verb: `${first} ${second}`, rest }
+      : { verb: first, rest: `${second === undefined ? "" : ` ${second}`}${rest}` };
+  });
+}

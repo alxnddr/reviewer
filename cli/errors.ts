@@ -44,6 +44,11 @@ import { writeNotices, type CallNotice } from "./warnings";
  * - `writeFailed` — the gate passed but the bytes could not land.
  * - `notInstalled` — the app could not be launched (usually: it is not installed).
  * - `noSuchSkill` / `skillsUnreadable` — the bundled skills could not be named or listed.
+ * - `noSuchComponent` — `rvw components` was asked for a name the catalog does not have.
+ * - `textUnreadable` — `rvw add` takes a text on stdin and a terminal was there, or the read failed:
+ *   pipe the file in (`< body.md`).
+ * - `noSuchEntry` — `rvw add` named a finding or layer id the draft does not have: use one it lists.
+ * - `noRoom` — `rvw add` found no free id between two entries, and does not renumber: rename one.
  * - `diagramCheckUnavailable` — the review has a mermaid diagram and mermaid could not be loaded
  *   to check it: a broken install or bundle, so reinstall `rvw` (or rerun `bun run build:cli`).
  * - `internal` — the cores contradicted each other; a bug, reported rather than asserted away.
@@ -70,6 +75,10 @@ export type CliErrorCode =
   | "notInstalled"
   | "noSuchSkill"
   | "skillsUnreadable"
+  | "noSuchComponent"
+  | "textUnreadable"
+  | "noSuchEntry"
+  | "noRoom"
   | "diagramCheckUnavailable"
   | "internal";
 

@@ -10,6 +10,7 @@ import { skillsCommand } from "./commands/skills";
 import { initCommand } from "./commands/init";
 import { unpackCommand } from "./commands/unpack";
 import { packCommand } from "./commands/pack";
+import { addRoutes } from "./commands/add";
 import { versionLine } from "./version";
 
 // The `rvw` application: one route map over the ten review verbs, all live. The surface is
@@ -41,6 +42,7 @@ import { versionLine } from "./version";
 // bind it to capturing streams.
 
 const routes = buildRouteMap<
+  | "add"
   | "init"
   | "check"
   | "diff"
@@ -54,6 +56,7 @@ const routes = buildRouteMap<
   LocalContext
 >({
   routes: {
+    add: addRoutes,
     init: initCommand,
     check: checkCommand,
     diff: diffCommand,

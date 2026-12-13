@@ -3,26 +3,26 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isTagName, readTag } from "../src/shared/document-components";
 import { documentTags, parseDocument, rawTagOf } from "../src/shared/document";
-import { REPO_ROOT, runCli } from "./fixtures";
+import { commandsIn, REPO_ROOT, runCli } from "./fixtures";
 
 // The agent-facing skill (`skills/present-review/SKILL.md`) held to what it names. It is prose an
 // agent follows literally and nobody proofreads, so a flag renamed in the CLI (the word-text
 // option shipped as `--lines` after a draft called it `--text`) or a tag attribute the catalog
 // refuses would reach the agent as an instruction that fails at run time — exactly the kind of
 // drift the source can be asserted against. What is checked is what the skill *spells*: every
-// `rvw <verb>` is a routed verb, every `--flag` on such a command is one that verb's help lists,
+// `rvw <verb>` is a routed verb (two words for a nested one, `rvw add finding`), every `--flag` on such a command is one that verb's help lists,
 // every other `--flag` is listed by some verb's help, every `<Tag` names a catalog tag, and every
 // whole tag written in a code span reads clean through the catalog (`readTag`) but for where it
 // stands, which a span alone cannot say. Whether the sentences around them are true stays prose.
 
 const SKILL = readFileSync(join(REPO_ROOT, "skills", "present-review", "SKILL.md"), "utf8");
 
-/** Each verb's `--help`, once per suite. */
+/** Each verb's `--help`, once per suite. A two-word verb (`add finding`) is asked as two words. */
 const helps = new Map<string, Promise<string>>();
 function helpOf(verb: string): Promise<string> {
   let help = helps.get(verb);
   if (help === undefined) {
-    help = runCli([verb, "--help"]).then((result) => {
+    help = runCli([...verb.split(" "), "--help"]).then((result) => {
       expect(result.code, `rvw ${verb} --help`).toBe(0);
       return result.stdout;
     });
@@ -31,11 +31,7 @@ function helpOf(verb: string): Promise<string> {
   return help;
 }
 
-/** The commands the skill writes out: `rvw <verb>` to the end of its code span or line. */
-const COMMANDS = [...SKILL.matchAll(/\brvw ([a-z]+)([^`\n]*)/gu)].map((match) => ({
-  verb: match[1] ?? "",
-  rest: match[2] ?? "",
-}));
+const COMMANDS = commandsIn(SKILL);
 
 const flagsIn = (text: string): string[] =>
   [...text.matchAll(/(?<![\w-])--[a-z][a-z-]*/gu)].map((match) => match[0]);
@@ -82,5 +78,17 @@ describe("the present-review skill", () => {
         expect(reading.ok || reading.issue.kind === "placement", source).toBe(true);
       }
     }
+  });
+});
+
+describe("how the skill's commands are read", () => {
+  it("reads a nested verb as two words, so its own flags are the ones checked", async () => {
+    expect(commandsIn("`rvw add finding a.txt:1 -s minor --tag bug`")).toEqual([
+      { verb: "add finding", rest: " a.txt:1 -s minor --tag bug" },
+    ]);
+    expect(commandsIn("`rvw check change.reviewer --coverage`")).toEqual([
+      { verb: "check", rest: " change.reviewer --coverage" },
+    ]);
+    expect(await helpOf("add finding")).toContain("--severity");
   });
 });
