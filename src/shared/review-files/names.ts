@@ -148,6 +148,34 @@ export function prefixIs(name: string, id: string): boolean {
   return /^[0-9]+$/u.test(id) && prefixDigits(name) === prefixDigits(id);
 }
 
+/** What an id names among a folder's entries. */
+export type IdLookup<T> =
+  | { kind: "one"; entry: T }
+  | { kind: "none" }
+  /** Two files share the prefix (two writers inserting at once): each is named whole. */
+  | { kind: "many"; names: string[] };
+
+/** The one reading of an id every verb takes one with: an entry's whole name
+ * (`015-halfway-finding`), or a bare prefix compared as a number (`15`, `015`, `0015`). A whole
+ * name always names one entry, so it is the way out when a prefix names two. */
+export function lookupId<T>(
+  entries: readonly T[],
+  nameOf: (entry: T) => string,
+  id: string,
+): IdLookup<T> {
+  const matches = entries.filter((entry) => {
+    const name = nameOf(entry);
+    return name === id || prefixIs(name, id);
+  });
+  const [only] = matches;
+  if (only === undefined) {
+    return { kind: "none" };
+  }
+  return matches.length === 1
+    ? { kind: "one", entry: only }
+    : { kind: "many", names: matches.map((entry) => nameOf(entry)) };
+}
+
 /** Reading order of two numbered names in one folder: by prefix as a number, then by the whole
  * name, so equal prefixes (two people inserting at once) still give one order everywhere. */
 export function byNumberedName(a: string, b: string): number {

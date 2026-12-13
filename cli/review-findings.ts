@@ -2,9 +2,10 @@ import { describeProblem, parseReviewArtifact } from "../src/tools/review-valida
 import type { ReviewArtifact, ReviewComment } from "../src/shared/review";
 import {
   classifyPath,
+  FINDING_SLUG,
+  findingNameText,
   namePrefix,
-  numberedPrefix,
-  prefixIs,
+  numberedNames,
 } from "../src/shared/review-files/names";
 import type { FileLocations, FolderLayer } from "../src/shared/review-files/read";
 import type { DraftReviewJson } from "../src/shared/review-files/review-json";
@@ -18,13 +19,18 @@ import { defaultReviewPath, readCliReview } from "./review-source";
 //
 // A finding's id is its file's numeric prefix (`010` for `findings/010-rerun-discards.md`), in a
 // draft and in a sealed folder or zip alike, because that is the name an agent sees in the folder
-// and types back. A `.reviewer.json` has no files, so its findings carry the prefix
-// `filesOfArtifact` would give them (`numberedPrefix`: position × 10), which is the file `rvw
-// unpack` writes each one under. One id, so `show`, `brief` and `add evidence` name the same
-// finding.
+// and types back; its whole name is the file's stem. A `.reviewer.json` has no files, so its
+// findings carry the names `filesOfArtifact` would give them, which is the file `rvw unpack` writes
+// each one under. One id and one name, read by one lookup (`cli/entry-id.ts`), so `show`, `brief`
+// and `add evidence` name the same finding the same ways.
 
-/** One finding and the id the verbs name it by. */
-export type IdentifiedFinding = { readonly id: string; readonly comment: ReviewComment };
+/** One finding, the whole name of its file (`015-halfway-finding`) and the id the verbs list it by
+ * (that name's prefix, `015`). Either one names it to `rvw brief` (`entryById`). */
+export type IdentifiedFinding = {
+  readonly id: string;
+  readonly name: string;
+  readonly comment: ReviewComment;
+};
 
 /** What a review's diff is cut from: a draft's pinned commits, or a written review's refs and
  * whatever patch it embeds. */
@@ -83,10 +89,7 @@ export async function readReviewForReading(
         kind: "read",
         review: {
           path,
-          findings: artifact.comments.map((comment, index) => ({
-            id: numberedPrefix(index + 1),
-            comment,
-          })),
+          findings: jsonFindings(artifact.comments),
           layers: artifact.layers,
           origin: { form: "written", artifact },
         },
@@ -130,18 +133,22 @@ function identified(
     if (path.kind !== "finding") {
       return null;
     }
-    findings.push({ id: namePrefix(path.stem), comment });
+    findings.push({ id: namePrefix(path.stem), name: path.stem, comment });
   }
   return findings;
 }
 
-/** The findings `id` names: compared as numbers, so `10` names `010`. Two files may share a
- * prefix (two writers inserting at once), and then an id names both. */
-export function findingsById(
-  findings: readonly IdentifiedFinding[],
-  id: string,
-): IdentifiedFinding[] {
-  return findings.filter((finding) => prefixIs(finding.id, id));
+/** A `.reviewer.json`'s comments under the names `rvw unpack` writes them as (`filesOfArtifact`'s
+ * `numberedNames`), so its ids and whole names are the ones its folder form would have. */
+function jsonFindings(comments: readonly ReviewComment[]): IdentifiedFinding[] {
+  const names = numberedNames(
+    comments.map((comment) => findingNameText(comment.body)),
+    FINDING_SLUG,
+  );
+  return comments.map((comment, index) => {
+    const name = names[index] ?? "";
+    return { id: namePrefix(name), name, comment };
+  });
 }
 
 /** A review that does not read, as every reading verb reports it: exit 1, the count, then each

@@ -41,8 +41,9 @@ import { writeNotices, type CallNotice } from "./warnings";
  * - `draftExists` — `rvw init` found a draft already: `--repin` to re-pin it, or remove it.
  * - `pinMoved` — a ref the draft pinned names another commit now: `rvw init --repin`.
  * - `outExists` — the destination is already there; a review is never replaced: pick another.
- * - `noSuchFinding` — no finding of the review has the id given: `rvw show` lists them.
- * - `sharedFindingId` — two finding files share the id given: rename one's prefix.
+ * - `noSuchFinding` — no finding of the review or draft has the id given (`rvw brief`, `rvw add
+ *   evidence|postable`): the sentence lists the ones it has.
+ * - `sharedFindingId` — two finding files share the id given: name one whole, as the sentence does.
  * - `noReviewedHead` — `rvw carry` was given a review that records no reviewed commit (a draft,
  *   or one an older rvw wrote): there is nothing to carry its lines from.
  * - `writeFailed` — the gate passed but the bytes could not land.
@@ -51,7 +52,8 @@ import { writeNotices, type CallNotice } from "./warnings";
  * - `noSuchComponent` — `rvw components` was asked for a name the catalog does not have.
  * - `textUnreadable` — `rvw add` takes a text on stdin and a terminal was there, or the read failed:
  *   pipe the file in (`< body.md`).
- * - `noSuchEntry` — `rvw add` named a finding or layer id the draft does not have: use one it lists.
+ * - `noSuchEntry` — `rvw add layer --after` named a layer id the draft does not have, or one two
+ *   layers share: use a name it lists.
  * - `noRoom` — `rvw add` found no free id between two entries, and does not renumber: rename one.
  * - `diagramCheckUnavailable` — the review has a mermaid diagram and mermaid could not be loaded
  *   to check it: a broken install or bundle, so reinstall `rvw` (or rerun `bun run build:cli`).

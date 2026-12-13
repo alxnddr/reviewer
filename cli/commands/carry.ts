@@ -444,10 +444,11 @@ function carryText(findings: readonly CarriedFinding[], into: Into | null): stri
       reason: reasonOf(comment, carried),
     };
   });
+  const idWidth = Math.max(0, ...rows.map((row) => row.id.length));
   const placeWidth = Math.max(0, ...rows.map((row) => row.place.length));
   const lines = rows.map(
     (row) =>
-      `${row.id} ${row.status.padEnd(STATUS_WIDTH)}  ${row.place.padEnd(placeWidth)}  ${row.reason}`,
+      `${row.id.padEnd(idWidth)} ${row.status.padEnd(STATUS_WIDTH)}  ${row.place.padEnd(placeWidth)}  ${row.reason}`,
   );
   if (rows.length === 0) {
     lines.push("no findings to carry");

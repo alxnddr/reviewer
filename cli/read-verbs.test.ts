@@ -257,17 +257,54 @@ describe("rvw brief", () => {
       ok: false,
       error: {
         code: "noSuchFinding",
-        message: `${bench.draft} has no finding 070 — rvw show lists its ids`,
+        message: `no finding 070 in ${bench.draft} — the findings are 010-three, 020-nine, 030-six, 040-four, 050-bee`,
       },
     });
   });
 
-  it("refuses an id two finding files share", async () => {
+  it("refuses an id two finding files share as rvw add does, naming both whole, and takes a whole name", async () => {
     const bench = await drafted();
     put(bench.draft, "findings/010-again.md", "---\nat: a.txt:3\n---\nAgain\n");
-    const result = await bench.run(["brief", "010", "--json"]);
-    expect(result.code).toBe(2);
-    expect(JSON.parse(result.stdout)).toMatchObject({ error: { code: "sharedFindingId" } });
+    const shared = "10 names 2 findings (010-again, 010-three) — name one whole, as 010-again";
+    const brief = await bench.run(["brief", "10", "--json"]);
+    expect(brief.code).toBe(2);
+    expect(JSON.parse(brief.stdout)).toEqual({
+      ok: false,
+      error: { code: "sharedFindingId", message: shared },
+    });
+    const postable = await bench.run(["add", "postable", "10", "--json"], "Loud.");
+    expect(postable.code).toBe(2);
+    expect(JSON.parse(postable.stdout)).toEqual({
+      ok: false,
+      error: { code: "sharedFindingId", message: shared },
+    });
+    const whole = await bench.run(["brief", "010-three", "--json"]);
+    expect(whole.code).toBe(0);
+    expect(JSON.parse(whole.stdout)).toMatchObject({ id: "010", place: "a.txt:3" });
+  });
+
+  it("names a finding by its id in any spelling, or by its whole name, in every form", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    const wholeNames: readonly [string | undefined, string][] = [
+      [undefined, "020-nine"],
+      [forms.folder, "020-nine-is-shouted-ten-is-not"],
+      [forms.zip, "020-nine-is-shouted-ten-is-not"],
+      [forms.json, "020-nine-is-shouted-ten-is-not"],
+    ];
+    for (const [path, whole] of wholeNames) {
+      const at = path === undefined ? [] : [path];
+      const prompts = new Set<string>();
+      for (const id of ["20", "020", "0020", whole]) {
+        const result = await bench.run(["brief", id, ...at]);
+        expect(result.code).toBe(0);
+        prompts.add(result.stdout);
+      }
+      expect(prompts.size).toBe(1);
+    }
+    const evidence = await bench.run(["add", "evidence", "040-four"], "$ true\n");
+    expect(evidence.code).toBe(0);
+    expect(readdirSync(join(bench.draft, "findings"))).toContain("040-four.evidence.md");
   });
 });
 

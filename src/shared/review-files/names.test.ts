@@ -8,6 +8,7 @@ import {
   numberedName,
   numberedNames,
   numberedPrefix,
+  lookupId,
   prefixIs,
   prefixNumber,
   slotAfter,
@@ -159,6 +160,18 @@ describe("ids", () => {
     expect(prefixIs("010-x", "100")).toBe(false);
     expect(prefixIs("010-x", "010-x")).toBe(false);
     expect(prefixIs(`${"9".repeat(400)}-x`, "9".repeat(400))).toBe(true);
+  });
+
+  it("looks an id up as a prefix in any spelling or as a whole name, and names a shared prefix's entries", () => {
+    const names = ["010-a", "015-b", "015-c", "020-d"];
+    const lookup = (id: string) => lookupId(names, String, id);
+    for (const id of ["10", "010", "0010", "010-a"]) {
+      expect(lookup(id)).toEqual({ kind: "one", entry: "010-a" });
+    }
+    expect(lookup("15")).toEqual({ kind: "many", names: ["015-b", "015-c"] });
+    expect(lookup("015-c")).toEqual({ kind: "one", entry: "015-c" });
+    expect(lookup("030")).toEqual({ kind: "none" });
+    expect(lookup("010-")).toEqual({ kind: "none" });
   });
 
   it("takes a folder's finding stems from its body files alone", () => {

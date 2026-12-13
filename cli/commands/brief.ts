@@ -13,12 +13,8 @@ import {
   type JsonFlags,
 } from "../errors";
 import { reviewedDiff } from "../git";
-import {
-  findingsById,
-  readReviewForReading,
-  writeUnreadable,
-  type ReviewOrigin,
-} from "../review-findings";
+import { entryById } from "../entry-id";
+import { readReviewForReading, writeUnreadable, type ReviewOrigin } from "../review-findings";
 
 // `rvw brief <id> [<review>]` — one finding as a self-contained prompt for an agent that will fix
 // it: the standing instructions, the place, the claim, the evidence the review recorded, and the
@@ -97,22 +93,12 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
       return;
     }
     const { review } = read;
-    const matches = findingsById(review.findings, id);
-    const [finding, other] = matches;
-    if (finding === undefined) {
-      writeCannotRun(this, layout, {
-        code: "noSuchFinding",
-        message: `${review.path} has no finding ${id} — rvw show lists its ids`,
-      });
+    const found = entryById(review.findings, (each) => each.name, id, "finding", review.path);
+    if (!found.ok) {
+      writeCannotRun(this, layout, found.error);
       return;
     }
-    if (other !== undefined) {
-      writeCannotRun(this, layout, {
-        code: "sharedFindingId",
-        message: `${matches.length} findings of ${review.path} have the id ${id} — rename one file's prefix`,
-      });
-      return;
-    }
+    const finding = found.entry;
     const diff = reviewDiff(this.env, review.origin);
     if (!diff.ok) {
       writeCannotRun(this, layout, diff.error);

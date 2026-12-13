@@ -127,12 +127,14 @@ function showText(report: ShowReport): string {
   if (findings.length === 0) {
     lines.push("no findings");
   }
+  const idWidth = widest(findings.map((finding) => finding.id));
   const severityWidth = widest(findings.map((finding) => finding.severity ?? ""));
   const placeWidth = widest(findings.map((finding) => finding.place));
   for (const finding of findings) {
+    const id = finding.id.padEnd(idWidth);
     const severity = (finding.severity ?? "").padEnd(severityWidth);
     lines.push(
-      `${finding.id} ${severity}  ${finding.place.padEnd(placeWidth)}  ${finding.claim}`.trimEnd(),
+      `${id} ${severity}  ${finding.place.padEnd(placeWidth)}  ${finding.claim}`.trimEnd(),
     );
   }
   if (layers.length > 0) {

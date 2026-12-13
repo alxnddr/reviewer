@@ -15,7 +15,6 @@ import {
   namePrefix,
   numberedName,
   REVIEW_JSON,
-  prefixIs,
   slotAfter,
   slugOfName,
   type ReviewFiles,
@@ -41,6 +40,7 @@ import {
   type JsonFlags,
   type JsonLayout,
 } from "../errors";
+import { entryById } from "../entry-id";
 import { headFailureMessage, headFiles } from "../head-files";
 import {
   locatedFileProblem,
@@ -222,33 +222,6 @@ function topLayerNames(files: ReviewFiles): string[] {
     }
   }
   return [...names];
-}
-
-/** The entry an id names: the whole name (`030-x`), or its prefix as a number (`030`, `30`). */
-function entryById(
-  names: readonly string[],
-  id: string,
-  what: string,
-): { ok: true; name: string } | { ok: false; error: CliError } {
-  const matches = names.filter((name) => name === id || prefixIs(name, id));
-  const [only] = matches;
-  if (matches.length === 1 && only !== undefined) {
-    return { ok: true, name: only };
-  }
-  const known =
-    names.length === 0
-      ? `there are no ${what}s yet`
-      : `the ${what}s are ${names.toSorted().join(", ")}`;
-  return {
-    ok: false,
-    error: {
-      code: "noSuchEntry",
-      message:
-        matches.length === 0
-          ? `no ${what} ${id} in the draft — ${known}`
-          : `${id} names more than one ${what} (${matches.join(", ")}) — name it whole`,
-    },
-  };
 }
 
 /** The finding's lines as `rvw diff --numbered` numbers them, each `12 │ text`: what the anchor
@@ -454,12 +427,12 @@ function siblingCommand(part: "evidence" | "postable") {
         return;
       }
       const { draft } = opened;
-      const found = entryById(findingStems(draft.files.keys()), id, "finding");
+      const found = entryById(findingStems(draft.files.keys()), String, id, "finding", "the draft");
       if (!found.ok) {
         writeCannotRun(this, layout, found.error);
         return;
       }
-      const path = `${FINDINGS_DIR}/${found.name}.${part}.md`;
+      const path = `${FINDINGS_DIR}/${found.entry}.${part}.md`;
       const replace = flags.replace === true;
       if (!replace && draft.files.has(path)) {
         writeCannotRun(this, layout, {
@@ -474,7 +447,7 @@ function siblingCommand(part: "evidence" | "postable") {
         return;
       }
       const file = wholeTextFile(text.text);
-      const bodyPath = `${FINDINGS_DIR}/${found.name}.md`;
+      const bodyPath = `${FINDINGS_DIR}/${found.entry}.md`;
       const read = readBack(draft, new Map([[path, file]]), [bodyPath]);
       // A read refused only for the finding's own body leaves no problem here: `check` names why,
       // and the evidence or postable is still the author's to write.
@@ -602,12 +575,12 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
     const names = topLayerNames(draft.files);
     let after: string | null = null;
     if (flags.after !== undefined) {
-      const found = entryById(names, flags.after, "layer");
+      const found = entryById(names, String, flags.after, "layer", "the draft");
       if (!found.ok) {
         writeCannotRun(this, layout, found.error);
         return;
       }
-      after = found.name;
+      after = found.entry;
     }
     const slot = slotAfter(names, after);
     if (!slot.ok) {
