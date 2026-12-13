@@ -703,6 +703,7 @@ recorders through `app.evaluate`, so nothing is shown on the machine, launches m
 check after the first by emitting `suspend` and `resume` on `powerMonitor` and waiting the real
 ten seconds, so no product constant is shortened; it stubs `BrowserWindow.getFocusedWindow` for
 the one check about a focused window, because a locked screen leaves main with none focused.
+Every launch runs off screen under `REVIEWER_DRIVE_BACKGROUND` (`main/drive-background.ts`: an accessory app with no Dock icon, whose windows are never shown or focused but still lay out and paint; the driver checks it twice per launch), because the driver runs on a machine where someone is working, and a window that appears or takes the keyboard mid-sentence is the driver doing harm. Only an unpackaged build reads the flag: in a packaged one, a variable that hides every window would let any program run Reviewer out of the reader's sight.
 Each launches its own app under Playwright with scratch userData
 (`--user-data-dir`), a scratch `RVW_HOME`, a scratch `HOME` (so main's probe for `gh` and the
 reader's command, both the account's login shell, read no startup file of the reader's), the
