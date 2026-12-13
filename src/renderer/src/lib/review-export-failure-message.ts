@@ -19,10 +19,10 @@ export function reviewExportFailureMessage(failure: ReviewExportFailure): string
       switch (failure.failure.code) {
         case "writeFailed":
           return "The review could not be saved to that location.";
+        case "notRepresentable":
+          return `The review could not be exported as a folder: ${failure.failure.reason}`;
         default:
-          // `.code` (not `failure`) so this still narrows to `never` while the wire
-          // union has a single arm — a new failure code then breaks the build here.
-          return assertNever(failure.failure.code);
+          return assertNever(failure.failure);
       }
     case "diffUnreadable":
       return "The current diff could not be read, so the review was not exported.";

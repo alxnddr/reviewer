@@ -191,7 +191,7 @@ export function installApplicationMenu(): void {
         // {
         //   label: "Export Review…",
         //   accelerator: "CmdOrCtrl+Shift+E",
-        //   click: () => requestMenuCommand(IpcEvent.menuExportReviewJson),
+        //   click: () => requestMenuCommand(IpcEvent.menuExportReview),
         // },
         ...(process.platform === "darwin"
           ? [

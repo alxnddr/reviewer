@@ -3116,29 +3116,29 @@ describe("review export actions", () => {
     const pr = { host: "github.com", owner: "acme", repo: "widgets", number: 42 } as const;
     seed({ ...ORIGIN, pr });
 
-    await store.getState().exportReviewJson();
+    await store.getState().exportReview();
 
-    const request = vi.mocked(bridge.saveReviewJson).mock.calls[0]?.[0];
-    expect(ReviewArtifact.parse(JSON.parse(request?.content ?? "")).pr).toEqual(pr);
+    const request = vi.mocked(bridge.saveReviewZip).mock.calls[0]?.[0];
+    expect(ReviewArtifact.parse(request?.artifact).pr).toEqual(pr);
   });
 
-  it("serializes the curated review and hands schema-valid JSON to the save seam", async () => {
+  it("serializes the curated review and hands a schema-valid artifact to the save seam", async () => {
     const bridge = makeBridge({});
     vi.stubGlobal("window", { reviewer: bridge });
     seed(ORIGIN);
 
-    await store.getState().exportReviewJson();
+    await store.getState().exportReview();
 
-    expect(bridge.saveReviewJson).toHaveBeenCalledTimes(1);
-    const request = vi.mocked(bridge.saveReviewJson).mock.calls[0]?.[0];
-    expect(request?.defaultName).toBe("app-review.reviewer.json");
-    const parsed = ReviewArtifact.safeParse(JSON.parse(request?.content ?? ""));
+    expect(bridge.saveReviewZip).toHaveBeenCalledTimes(1);
+    const request = vi.mocked(bridge.saveReviewZip).mock.calls[0]?.[0];
+    expect(request?.defaultName).toBe("app-review.reviewer.zip");
+    const parsed = ReviewArtifact.safeParse(request?.artifact);
     expect(parsed.success).toBe(true);
     // The authored comment survives, with app-assigned identity stripped.
     expect(parsed.data?.comments).toEqual([
       { file: "src/a.ts", side: "additions", startLine: 1, endLine: 1, body: "needs a guard" },
     ]);
-    expect(request?.content).not.toContain(ID_A);
+    expect(JSON.stringify(request?.artifact)).not.toContain(ID_A);
   });
 
   it("renders the curated review to the markdown save seam", async () => {
@@ -3160,10 +3160,10 @@ describe("review export actions", () => {
     vi.stubGlobal("window", { reviewer: bridge });
     seedSlice({ selection: null });
 
-    await store.getState().exportReviewJson();
+    await store.getState().exportReview();
     await store.getState().exportReviewMarkdown();
 
-    expect(bridge.saveReviewJson).not.toHaveBeenCalled();
+    expect(bridge.saveReviewZip).not.toHaveBeenCalled();
     expect(bridge.saveReviewMarkdown).not.toHaveBeenCalled();
   });
 
@@ -3176,12 +3176,12 @@ describe("review export actions", () => {
       layers: [LAYER],
     });
 
-    await store.getState().exportReviewJson();
+    await store.getState().exportReview();
 
     // A branch comparison round-trips as refs — no frozen patch, so no diff re-read.
     expect(bridge.getDiff).not.toHaveBeenCalled();
-    const request = vi.mocked(bridge.saveReviewJson).mock.calls[0]?.[0];
-    const artifact = ReviewArtifact.parse(JSON.parse(request?.content ?? ""));
+    const request = vi.mocked(bridge.saveReviewZip).mock.calls[0]?.[0];
+    const artifact = ReviewArtifact.parse(request?.artifact);
     expect(artifact.repo).toBe(REPO.path);
     expect(artifact.base).toBe("main");
     expect(artifact.head).toBe("feature");
@@ -3197,7 +3197,7 @@ describe("review export actions", () => {
       comments: [COMMENT],
     });
 
-    await store.getState().exportReviewJson();
+    await store.getState().exportReview();
 
     // The on-screen diff is re-read and frozen so its comments place verbatim; the
     // source records the session HEAD (first committed log entry).
@@ -3205,8 +3205,8 @@ describe("review export actions", () => {
       repoPath: REPO.path,
       selection: { kind: "uncommitted" },
     });
-    const request = vi.mocked(bridge.saveReviewJson).mock.calls[0]?.[0];
-    const artifact = ReviewArtifact.parse(JSON.parse(request?.content ?? ""));
+    const request = vi.mocked(bridge.saveReviewZip).mock.calls[0]?.[0];
+    const artifact = ReviewArtifact.parse(request?.artifact);
     expect(artifact.patch).toBe(MULTI_STATUS_PATCH);
     expect(artifact.repo).toBe(REPO.path);
     expect(artifact.base).toBe(SHA_A);
@@ -3223,20 +3223,20 @@ describe("review export actions", () => {
       comments: [COMMENT],
     });
 
-    await store.getState().exportReviewJson();
+    await store.getState().exportReview();
 
-    expect(bridge.saveReviewJson).not.toHaveBeenCalled();
+    expect(bridge.saveReviewZip).not.toHaveBeenCalled();
     expect(store.getState().reviewExportFailure).toEqual({ kind: "diffUnreadable" });
   });
 
   it("surfaces a failed write rather than swallowing it", async () => {
     const bridge = makeBridge({
-      saveReviewJson: vi.fn().mockResolvedValue({ ok: false, failure: { code: "writeFailed" } }),
+      saveReviewZip: vi.fn().mockResolvedValue({ ok: false, failure: { code: "writeFailed" } }),
     });
     vi.stubGlobal("window", { reviewer: bridge });
     seed(ORIGIN);
 
-    await store.getState().exportReviewJson();
+    await store.getState().exportReview();
 
     expect(store.getState().reviewExportFailure).toEqual({
       kind: "write",
@@ -3395,9 +3395,9 @@ describe("exit gate", () => {
     store.getState().discardComment(discardId);
 
     // Export through the real serializer, then re-import the emitted bytes.
-    await store.getState().exportReviewJson();
-    const content = vi.mocked(bridge.saveReviewJson).mock.calls[0]?.[0]?.content ?? "";
-    const reopened = importReview(content, realStamp());
+    await store.getState().exportReview();
+    const artifact = vi.mocked(bridge.saveReviewZip).mock.calls[0]?.[0]?.artifact;
+    const reopened = importReview(JSON.stringify(artifact), realStamp());
     expect(reopened.ok).toBe(true);
     if (!reopened.ok) {
       return;

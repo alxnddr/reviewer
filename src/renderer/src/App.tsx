@@ -466,7 +466,7 @@ export function App(): ReactElement {
   const hydrate = useReviewStore((state) => state.hydrate);
   const openRepository = useReviewStore((state) => state.openRepository);
   const openReview = useReviewStore((state) => state.openReview);
-  const exportReviewJson = useReviewStore((state) => state.exportReviewJson);
+  const exportReview = useReviewStore((state) => state.exportReview);
   const exportReviewMarkdown = useReviewStore((state) => state.exportReviewMarkdown);
   const copyActiveCommentPrompt = useReviewStore((state) => state.copyActiveCommentPrompt);
   const copyAllCommentsPrompt = useReviewStore((state) => state.copyAllCommentsPrompt);
@@ -514,7 +514,7 @@ export function App(): ReactElement {
     const unsubscribes = [
       bridge.onOpenRepoCommand(() => void openRepository()),
       bridge.onOpenReviewCommand(() => void openReview()),
-      bridge.onExportReviewJsonCommand(() => void exportReviewJson()),
+      bridge.onExportReviewCommand(() => void exportReview()),
       bridge.onExportReviewMarkdownCommand(() => void exportReviewMarkdown()),
       // ⇧⌘C / ⌥⇧⌘C. The return value is dropped here on purpose: the control that speaks
       // for what was copied flashes off the store's own record (`promptCopy`), so a
@@ -536,7 +536,7 @@ export function App(): ReactElement {
   }, [
     openRepository,
     openReview,
-    exportReviewJson,
+    exportReview,
     exportReviewMarkdown,
     copyActiveCommentPrompt,
     copyAllCommentsPrompt,

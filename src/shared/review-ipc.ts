@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { CommitSha, GitFailure, ReviewRef } from "./git";
 import { PullRequest } from "./pull-request";
-import { ReviewVerdict } from "./review";
+import { ReviewArtifact, ReviewVerdict } from "./review";
 import { ReviewProgressSummary } from "./review-progress";
 import { SessionId } from "./session";
 
@@ -145,6 +145,17 @@ export const ReviewSaveRequest = z.object({
 });
 export type ReviewSaveRequest = z.infer<typeof ReviewSaveRequest>;
 
+/** Export's request: the curated review as the artifact it re-emits (`serializeReview`), parsed
+ * here against the strict `ReviewArtifact` like any other untrusted input, and the sheet's
+ * pre-filled name under `ReviewSaveRequest`'s rule. Main turns it into a review folder's files
+ * and writes them as a `.reviewer.zip` (`main/review/save.ts`): an object rather than a JSON
+ * string, so main never parses the renderer's text and the row is the whole check. */
+export const ReviewExportRequest = z.object({
+  artifact: ReviewArtifact,
+  defaultName: ReviewSaveRequest.shape.defaultName,
+});
+export type ReviewExportRequest = z.infer<typeof ReviewExportRequest>;
+
 /** The success shape: a written file names the chosen path; a dismissed sheet is
  * `canceled`, which writes nothing (not a failure). */
 export const ReviewSaveOutcome = z.discriminatedUnion("kind", [
@@ -153,10 +164,14 @@ export const ReviewSaveOutcome = z.discriminatedUnion("kind", [
 ]);
 export type ReviewSaveOutcome = z.infer<typeof ReviewSaveOutcome>;
 
-/** Why a save could not complete. A single code today (any fs error maps here);
- * the union keeps the shape extensible without reshaping the wire, like GitFailure. */
+/** Why a save could not complete: any fs error (`writeFailed`), or, for Export, a review a folder
+ * cannot hold (`notRepresentable`) — a text with a carriage return or a byte order mark, which the
+ * folder refuses rather than changing a comment's identity. `reason` is the folder grammar's
+ * first problem, located in the files the export would have written, composed in main as
+ * `invalidContent`'s is. */
 export const ReviewSaveFailure = z.discriminatedUnion("code", [
   z.object({ code: z.literal("writeFailed") }),
+  z.object({ code: z.literal("notRepresentable"), reason: z.string() }),
 ]);
 export type ReviewSaveFailure = z.infer<typeof ReviewSaveFailure>;
 

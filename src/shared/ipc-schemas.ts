@@ -69,6 +69,7 @@ import {
   ReviewLocateRepoRequest,
   ReviewOpenPathRequest,
   ReviewOpenResponse,
+  ReviewExportRequest,
   ReviewSaveRequest,
   ReviewSaveResponse,
 } from "./review-ipc";
@@ -123,7 +124,7 @@ export const IPC_SCHEMAS = {
   // Answers plainly rather than in a result envelope: "the directory would not open" is a
   // field on the answer (see RecentReviewsResponse), not a failed call.
   "reviews:recent": { request: NoPayload, response: RecentReviewsResponse },
-  "review:save-json": { request: ReviewSaveRequest, response: ReviewSaveResponse },
+  "review:save-zip": { request: ReviewExportRequest, response: ReviewSaveResponse },
   "review:save-markdown": { request: ReviewSaveRequest, response: ReviewSaveResponse },
   "git:branches": { request: RepoRequest, response: BranchesResponse },
   "git:log": { request: LogRequest, response: LogResponse },

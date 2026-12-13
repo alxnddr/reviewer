@@ -36,7 +36,7 @@ export const IpcChannel = {
   // Export the curated review: the renderer serializes it (pure generators) and
   // main shows the native save sheet + writes. One channel per format so each
   // carries its own filter and default filename; both share the write seam.
-  reviewSaveJson: "review:save-json",
+  reviewSaveZip: "review:save-zip",
   reviewSaveMarkdown: "review:save-markdown",
   gitBranches: "git:branches",
   gitLog: "git:log",
@@ -149,7 +149,7 @@ export const IpcEvent = {
   menuOpenPullRequestOnGitHub: "menu:open-pull-request-on-github",
   // Export commands: like the open commands they carry no data — the
   // renderer owns the serialize→save flow the same way it owns the open flow.
-  menuExportReviewJson: "menu:export-review-json",
+  menuExportReview: "menu:export-review",
   menuExportReviewMarkdown: "menu:export-review-markdown",
   // The prompt copies (⇧⌘C / ⌥⇧⌘C). Menu commands rather than renderer key handlers so
   // the chord fires whatever holds focus — including inside the diff's shadow root — and
@@ -256,11 +256,11 @@ export type ReviewerBridge = {
    * every call: the CLI writes into that directory while the app is running, which is the
    * whole point of it, so a cached list would be stale by the time it is looked at. */
   listRecentReviews: () => Promise<IpcResponse<"reviews:recent">>;
-  /** Export the curated review as `.reviewer.json`: main shows the save sheet and
-   * writes the serialized artifact the renderer passes. */
-  saveReviewJson: (
-    request: IpcRequest<"review:save-json">,
-  ) => Promise<IpcResponse<"review:save-json">>;
+  /** Export the curated review as a `.reviewer.zip`: main shows the save sheet and writes the
+   * artifact the renderer passes as a sealed review folder, zipped. */
+  saveReviewZip: (
+    request: IpcRequest<"review:save-zip">,
+  ) => Promise<IpcResponse<"review:save-zip">>;
   /** Export the curated review as Markdown: same save seam, Markdown filter. */
   saveReviewMarkdown: (
     request: IpcRequest<"review:save-markdown">,
@@ -417,8 +417,8 @@ export type ReviewerBridge = {
   onOpenRepoInEditorCommand: (listener: () => void) => () => void;
   /** Subscribes to the File ▸ Open Pull Request on GitHub command; returns unsubscribe. */
   onOpenPullRequestOnGitHubCommand: (listener: () => void) => () => void;
-  /** Subscribes to the File → Export Review (.reviewer.json) command; unsubscribe. */
-  onExportReviewJsonCommand: (listener: () => void) => () => void;
+  /** Subscribes to the File → Export Review (.reviewer.zip) command; unsubscribe. */
+  onExportReviewCommand: (listener: () => void) => () => void;
   /** Subscribes to the File → Export Review as Markdown command; unsubscribe. */
   onExportReviewMarkdownCommand: (listener: () => void) => () => void;
   /** Subscribes to Copy Comment as Prompt (⇧⌘C); returns unsubscribe. */
