@@ -12,6 +12,7 @@ import { createSessionStore, type SessionStore } from "../sessions";
 import type { ReviewOpenRequest } from "./guard";
 import type { ReviewOpenDeps } from "./handlers";
 import type { ProgressStore } from "./progress";
+import { createRecentReads } from "./recent";
 import type { RepoRelocations } from "./relocations";
 import { repinReviewSessions } from "./source";
 
@@ -190,6 +191,7 @@ function emptyProgress(): ProgressStore {
     summaries: () => Promise.resolve(new Map()),
     prune: () => Promise.resolve(),
     readPosted: () => Promise.resolve({ ok: true, record: null }),
+    postedElsewhere: () => Promise.resolve({}),
     writePosted: () => Promise.resolve(true),
   };
 }
@@ -219,6 +221,7 @@ function depsFor(store: SessionStore, overrides: Partial<ReviewOpenDeps> = {}): 
     progress: emptyProgress(),
     relocations: memoryRelocations(),
     worktreesDir: join(root, "worktrees"),
+    recentReads: createRecentReads(),
     ...overrides,
   };
 }

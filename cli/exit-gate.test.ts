@@ -11,7 +11,6 @@ import {
 } from "../src/shared/review";
 import { importReviewFromPath, reviewOpenFromArgv } from "../src/main/review/guard";
 import { loadReview } from "../src/shared/node/review-store/read";
-import { importReview } from "../src/shared/review";
 import { parsePatch } from "../src/shared/diff/patch";
 import { buildDiffItems, type CommentUiState } from "../src/shared/diff/comment-annotations";
 import type { FileUniverse } from "../src/tools/review-coverage";
@@ -576,45 +575,38 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
   });
 
   it.each(["folder", "zip"] as const)(
-    "opens the %s rvw emit writes: read by the shared loader, every comment on its authored line",
+    "opens the %s rvw emit writes through the app's own guard: every comment on its authored line",
     async (kind) => {
-      // The default form and the one to send. The app's guard reads only a `.reviewer.json`
-      // until P6 routes it through `loadReview`, so this drives the loader the guard will use
-      // and the importer the guard already calls, and holds the guard's current refusal as a
-      // tripwire: when P6 lands, the last assertion flips and this test is where it says so.
+      // The default form and the one to send, opened the way the app opens it: argv (as
+      // `rvw open` launches the app) → `reviewOpenFromArgv` → `importReviewFromPath`, the guard
+      // every open funnels through, which reads it with the shared loader.
       const out = kind === "folder" ? "walkthrough.reviewer" : "walkthrough.reviewer.zip";
       const result = emit(COMPLETE_DRAFT, "--out", out);
       expect(result.status, output(result)).toBe(0);
-      const path = join(repo.path, out);
 
-      const loaded = await loadReview(path, "tolerant");
-      expect(loaded).toMatchObject({ ok: true, kind, digest: "matches" });
-      if (!loaded.ok) return;
-      expect(loaded.artifact.reviewedHead).toBe(repo.head);
-      const imported = importReview(JSON.stringify(loaded.artifact), stamp());
-      expect(imported.ok).toBe(true);
-      if (!imported.ok) return;
+      const request = reviewOpenFromArgv(["electron", ".", out], repo.path);
+      expect(request).toEqual({ path: join(repo.path, out), repo: null });
+      if (request === null) return;
+      const opened = await importReviewFromPath(request.path, stamp());
+      expect(opened.ok).toBe(true);
+      if (!opened.ok) return;
+      const review = opened.review;
+      expect(review.reviewedHead).toBe(repo.head);
+      expect(review.digest).toBe("matches");
 
+      const loaded = await loadReview(request.path, "tolerant");
+      if (!loaded.ok) throw new Error(loaded.code);
       const captured = artifactDiff(process.env, loaded.artifact);
       if (!captured.ok) throw new Error(captured.message);
       const items = buildDiffItems(
         parsePatch(captured.patch, `exit-gate-${kind}`),
-        imported.review.comments,
+        review.comments,
         UI,
         false,
       );
       expect(annotationFor(items, "src/engine.ts")).toEqual({ lineNumber: 2, outdated: false });
       expect(annotationFor(items, "src/util.ts")).toEqual({ lineNumber: 2, outdated: false });
-      expect(imported.review.layers.map((layer) => layer.label)).toEqual([
-        "Engine",
-        "Util",
-        "Changelog",
-      ]);
-
-      expect(await importReviewFromPath(path, stamp())).toEqual({
-        ok: false,
-        failure: { code: "wrongExtension" },
-      });
+      expect(review.layers.map((layer) => layer.label)).toEqual(["Engine", "Util", "Changelog"]);
     },
   );
 

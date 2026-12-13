@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { commentFingerprint } from "../../shared/fingerprint";
 import { postableDigest, type GitHubPostRecord } from "../../shared/github-posting";
 import { postableComment } from "../../shared/postable-comment";
-import { githubPullRequestOf } from "../../shared/pull-request";
+import { githubPullRequestOf, samePullRequest, type PullRequest } from "../../shared/pull-request";
 import type { Comment } from "../../shared/review";
 import { NO_PROGRESS } from "../../shared/review-progress";
 import { Session } from "../../shared/session";
@@ -21,7 +21,7 @@ import {
   SHA_HEAD,
   SHA_OTHER,
 } from "./fixtures";
-import { createPoster, PACE_MS, type PostingCredentials } from "./posting";
+import { createPoster, PACE_MS, type PostedEntries, type PostingCredentials } from "./posting";
 import { createPullRequestReader } from "./rest";
 
 // C3's flow against a GitHub that lives in this file: the pull request, its diff, and a GraphQL
@@ -59,7 +59,7 @@ const ALSO = comment("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", { startLine: 5, end
 const OFF = comment("cccccccc-cccc-4ccc-8ccc-cccccccccccc", { startLine: 9, endLine: 9 });
 const NONE = comment("dddddddd-dddd-4ddd-8ddd-dddddddddddd", { postable: undefined });
 
-function session(comments: Comment[]): Session {
+function session(comments: Comment[], reviewPath: string = ARTIFACT): Session {
   return Session.parse({
     id: SESSION_ID,
     source: { kind: "local", repo: { path: "/repo", name: "repo" } },
@@ -77,7 +77,7 @@ function session(comments: Comment[]): Session {
       reviewedHead: SHA_HEAD,
       pr: PR,
     },
-    reviewPath: ARTIFACT,
+    reviewPath,
     ...NO_PROGRESS,
   });
 }
@@ -401,6 +401,8 @@ function harness(
         records.set(path, structuredClone(record));
         return Promise.resolve(true);
       },
+      elsewhere: (path, pr, reviewedHead) =>
+        Promise.resolve(entriesElsewhere(records, path, pr, reviewedHead)),
     },
     includeEvidence: () => options.evidence ?? false,
     exposedBy: () => options.exposedBy ?? [],
@@ -415,6 +417,10 @@ function harness(
     setComments: (comments: Comment[]) => {
       current = session(comments);
     },
+    /** The same review opened from another path: a zip's extracted folder, a JSON's unpacked one. */
+    openCopyAt: (reviewPath: string) => {
+      current = session(current.comments, reviewPath);
+    },
     ask: (comments: Comment[], acceptHead?: string) =>
       poster.post({
         sessionId: SESSION_ID,
@@ -422,6 +428,27 @@ function harness(
         ...(acceptHead === undefined ? {} : { acceptHead }),
       }),
   };
+}
+
+/** The harness's other records' entries for `pr` at `reviewedHead`: the progress store's
+ * `postedElsewhere` over a map, so a test can hold a copy of the review at a second path. */
+function entriesElsewhere(
+  records: ReadonlyMap<string, GitHubPostRecord>,
+  path: string,
+  pr: PullRequest,
+  reviewedHead: string,
+): PostedEntries {
+  const found: PostedEntries = {};
+  for (const [other, record] of records) {
+    if (
+      other !== path &&
+      samePullRequest(record.pullRequest, pr) &&
+      record.reviewedHead === reviewedHead
+    ) {
+      Object.assign(found, record.comments);
+    }
+  }
+  return found;
 }
 
 /** Every request a harness made, and every answer it gave, as one string — for the token checks. */
@@ -708,6 +735,77 @@ describe("posting pending comments", () => {
   });
 });
 
+describe("another copy of the review", () => {
+  /** The folder `rvw unpack` makes of `ARTIFACT`, or Archive Utility of its zip. */
+  const COPY = "/reviews/hello.reviewer";
+
+  it("refuses from the copy a comment submitted from the original, though its own record is empty", async () => {
+    const h = harness();
+    await h.ask([ON]);
+    const review = h.github.state.reviews.get("PRR_review1");
+    if (review !== undefined) {
+      review.state = "COMMENTED";
+    }
+    await h.poster.posted(SESSION_ID);
+    h.openCopyAt(COPY);
+    const threads = (): number =>
+      h.github.names().filter((name) => name === "AddPendingThread").length;
+    const before = threads();
+
+    expect(await h.ask([ON])).toMatchObject({
+      ok: true,
+      value: { outcomes: { [ON.id]: { kind: "failed", failure: { code: "alreadySubmitted" } } } },
+    });
+    expect(threads()).toBe(before);
+  });
+
+  it("finds from the copy a draft the original posted and the reader then edited on GitHub", async () => {
+    // Edited, so the text match cannot find it: only the original's record knows it is there.
+    const h = harness();
+    await h.ask([ON]);
+    const draft = h.github.state.reviews.get("PRR_review1")?.comments[0];
+    if (draft !== undefined) {
+      draft.body = "Reworded on GitHub.";
+    }
+    h.openCopyAt(COPY);
+
+    expect(await h.ask([ON])).toMatchObject({
+      ok: true,
+      value: { outcomes: { [ON.id]: { kind: "alreadyPending" } } },
+    });
+    expect(h.github.names().filter((name) => name === "AddPendingThread")).toHaveLength(1);
+  });
+
+  it("shows the copy's cards as posted from the original's record", async () => {
+    const h = harness();
+    await h.ask([ON]);
+    h.openCopyAt(COPY);
+
+    expect(await h.poster.posted(SESSION_ID)).toMatchObject({
+      ok: true,
+      value: { comments: { [ON.id]: { state: "pending" } }, unverified: null },
+    });
+  });
+
+  it("takes nothing from a record of another pull request or another reviewed commit", async () => {
+    const h = harness();
+    await h.ask([ON]);
+    const original = h.records.get(ARTIFACT);
+    if (original !== undefined) {
+      h.records.set(ARTIFACT, { ...original, reviewedHead: "f".repeat(40) });
+    }
+    h.openCopyAt(COPY);
+
+    expect(await h.ask([ON])).toMatchObject({
+      ok: true,
+      value: { outcomes: { [ON.id]: { kind: "alreadyPending" } } },
+    });
+    // Found by its text in the pending review, not by the other record: the copy's record names
+    // no thread, which only a thread this side added would.
+    expect(h.records.get(COPY)?.comments[commentFingerprint(ON)]?.threadId).toBeNull();
+  });
+});
+
 describe("re-reading what was posted", () => {
   it("asks GitHub nothing when nothing is recorded", async () => {
     const h = harness();
@@ -769,6 +867,7 @@ describe("re-reading what was posted", () => {
       records: {
         read: (path) => Promise.resolve({ ok: true, record: h.records.get(path) ?? null }),
         write: () => Promise.resolve(true),
+        elsewhere: () => Promise.resolve({}),
       },
       includeEvidence: () => false,
       exposedBy: () => [],
@@ -1271,6 +1370,7 @@ describe("posting through the reader's gh", () => {
               records.set(path, structuredClone(record));
               return Promise.resolve(true);
             },
+            elsewhere: () => Promise.resolve({}),
           },
           includeEvidence: () => false,
           exposedBy: () => [],

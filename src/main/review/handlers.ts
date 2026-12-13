@@ -19,7 +19,7 @@ import { worktreePullRequest } from "../pull-request/worktrees";
 import type { SessionStore } from "../sessions";
 import { importReviewFromPath, type ReviewOpenRequest } from "./guard";
 import type { ProgressStore } from "./progress";
-import { listRecentReviews } from "./recent";
+import { listRecentReviews, type RecentReads } from "./recent";
 import type { RepoRelocations } from "./relocations";
 import { checkReviewSource, findReviewSource } from "./source";
 
@@ -42,6 +42,8 @@ export type ReviewOpenDeps = {
   /** Where Review Pull Request… makes its worktrees (`pull-request/worktrees.ts`), unresolved:
    * a review written in one of them is of that worktree's pull request, named or not. */
   worktreesDir: string;
+  /** What the Recent Reviews listing has read, kept across listings (`review/recent.ts`). */
+  recentReads: RecentReads;
 };
 
 /** Identity `importReview` stamps onto each comment: main supplies the real UUID
@@ -191,11 +193,16 @@ export async function openReviewFromPath(
 async function openReviewViaDialog(deps: ReviewOpenDeps): Promise<ReviewOpenResponse> {
   const options = {
     title: "Open Review",
-    properties: ["openFile" as const],
-    // macOS matches only the last extension segment, so `.reviewer.json` files
-    // surface under the `json` filter; the guard still enforces the full
-    // `.reviewer.json` extension on whatever is picked.
-    filters: [{ name: "Reviewer review", extensions: ["reviewer.json", "json"] }],
+    // Files and folders both: a review is a `.reviewer` folder as often as a file. In the packaged
+    // app the folder is a package (`electron-builder.yml` declares it), which the sheet shows and
+    // picks as one file; under `bun dev` nothing declares it, and without `openDirectory` the
+    // folder could not be picked at all. The cost is that any folder can be picked, and the guard
+    // refuses one whose name says no review (`wrongExtension`) before it reads anything.
+    properties: ["openFile" as const, "openDirectory" as const],
+    // macOS matches only the last extension segment, so `.reviewer.zip` and `.reviewer.json`
+    // files surface under `zip` and `json` (every zip and JSON file does too); the guard holds
+    // whatever is picked to the full suffix.
+    filters: [{ name: "Reviewer review", extensions: ["reviewer", "zip", "json"] }],
   };
   const owner = BrowserWindow.getFocusedWindow();
   const picked = await (owner === null

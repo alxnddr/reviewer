@@ -1,5 +1,4 @@
 import {
-  ReviewArtifact,
   type Comment,
   type CommentSeverity,
   type ImportedReview,
@@ -45,11 +44,11 @@ import { layerOwning } from "../../../shared/layers";
  * inverse of what `importReview` derived. Comments drop their app-assigned `id` back to the
  * minimal wire shape; layers are re-nested and drop their stamped `id`/`parent`; the repo
  * goes back to the bare path its display name came from; refs and any embedded `patch` pass
- * through verbatim. `.parse` is the pre-write contract gate: a shape that would not
- * re-import throws here rather than reaching disk. What is *returned* is the draft, not the
- * parsed value — parsing fills the array defaults back in, and an exported artifact should
- * read like a hand-authored one rather than one carrying `"children": []` under every
- * leaf. */
+ * through verbatim. A projection, not a gate: what is returned is the draft, unparsed —
+ * parsing fills the array defaults back in, and an exported artifact should read like a
+ * hand-authored one rather than one carrying `"children": []` under every leaf. The gate is the
+ * caller's `safeParse` (`stores/review/export.ts`), which turns a shape that would not re-import
+ * into a banner; a parse here threw out of an async store action, where nobody saw it. */
 export function serializeReview(review: ImportedReview): ReviewArtifactDraft {
   // The optional four follow the same absent-key rule the artifact's own optionals take:
   // a comment that carries no tag re-emits without the key, never with an empty string. A
@@ -88,7 +87,6 @@ export function serializeReview(review: ImportedReview): ReviewArtifactDraft {
     ...(comments.length === 0 ? {} : { comments }),
     ...(review.layers.length === 0 ? {} : { layers: nestLayers(review.layers) }),
   };
-  ReviewArtifact.parse(artifact);
   return artifact;
 }
 

@@ -13,7 +13,8 @@ type ReviewDropZoneProps = {
   children: ReactNode;
 };
 
-/** Window-wide drop target for `.reviewer.json`. The drop policy — always
+/** Window-wide drop target for a review (a `.reviewer` folder, a `.reviewer.zip`, a
+ * `.reviewer.json`). The drop policy — always
  * preventDefault a file drag, resolve the path in the preload, invoke the guard —
  * lives in `lib/review-drop`; this component owns only the overlay affordance. A
  * drag depth counter keeps the overlay steady as the pointer crosses child
@@ -73,7 +74,7 @@ export function ReviewDropZone({ children }: ReviewDropZoneProps): ReactElement 
       {isDraggingFile && (
         <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-background/75">
           <div className="rounded-xl border-2 border-dashed border-accent-strong bg-surface px-6 py-4 text-sm text-foreground shadow-lg">
-            Drop a .reviewer.json to open the review
+            Drop a review to open it
           </div>
         </div>
       )}

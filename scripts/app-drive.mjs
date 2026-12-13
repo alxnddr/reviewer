@@ -15,6 +15,7 @@ import {
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { COMMAND_SCENARIOS } from "./app-drive-command.mjs";
+import { FORM_SCENARIOS } from "./app-drive-forms.mjs";
 import { GITHUB_SCENARIOS } from "./app-drive-github.mjs";
 import { WATCH_SCENARIOS } from "./app-drive-watch.mjs";
 import {
@@ -138,7 +139,9 @@ import {
 // post-through-gh's review. The reader's command's are `app-drive-command.mjs`'s
 // (`command-confirm`, `command-run`, `command-fail`, `command-outlives-quit`): saved through main's
 // own dialog, run by Review in the reader's login shell, failing, refused, outliving the app and
-// stopped, on a scratch machine of recorders. Main's background check of the review queue is
+// stopped, on a scratch machine of recorders. A review's three forms, a `.reviewer` folder, its
+// `.reviewer.zip` and a `.reviewer.json`, opened and compared, are `app-drive-forms.mjs`'s
+// (`review-forms`). Main's background check of the review queue is
 // `app-drive-watch.mjs`'s (`queue-watch`, `queue-watch-sleep`, `queue-watch-banner`,
 // `queue-watch-paused`): turned on and off, told by the Dock and by a banner, the rows marked
 // New, a click on the notification, sleep and the screen lock, and gh not connected, with main's
@@ -1056,6 +1059,7 @@ const SCENARIOS = {
   ...GITHUB_SCENARIOS,
   ...COMMAND_SCENARIOS,
   ...WATCH_SCENARIOS,
+  ...FORM_SCENARIOS,
 };
 
 /** How long a process group a scenario let outlive the app is waited for once the app is gone. */
@@ -1435,7 +1439,9 @@ async function main(argv) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "rvw-drive-")));
   try {
     const fixtures = buildFixtures(scratch);
-    cpSync(fixtures.prArtifact, join(outDir, "pr-session.reviewer.json"));
+    // Kept in the form `rvw emit` wrote it, a `.reviewer` folder by default, a file if asked.
+    const prForm = /\.reviewer\/?$/u.test(fixtures.prArtifact) ? ".reviewer" : ".reviewer.json";
+    cpSync(fixtures.prArtifact, join(outDir, `pr-session${prForm}`), { recursive: true });
     let failed = 0;
     for (const name of names) {
       const report = await runScenario(name, SCENARIOS[name], fixtures, outDir);

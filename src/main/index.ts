@@ -29,6 +29,7 @@ import { reviewOpenFromArgv } from "./review/guard";
 import { importReviewSessionFromArg, type ReviewOpenDeps } from "./review/handlers";
 import { createReviewOpenQueue } from "./review/open-queue";
 import { createProgressStore } from "./review/progress";
+import { createRecentReads } from "./review/recent";
 import { storeRelocations } from "./review/relocations";
 import { repinReviewSessions } from "./review/source";
 import { createSessionStore } from "./sessions";
@@ -119,6 +120,7 @@ if (app.requestSingleInstanceLock()) {
     // same reason: `~/.rvw` is the CLI's (`main/pull-request/worktrees.ts` has the layout). The
     // open path reads it too, to know the pull request of a review written in one.
     worktreesDir: join(app.getPath("userData"), "worktrees"),
+    recentReads: createRecentReads(),
   };
 
   // Restored reviews are re-decided against what this machine has now — frozen last night, live

@@ -122,6 +122,7 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads 
     records: {
       read: (path) => deps.progress.readPosted(path),
       write: (path, record) => deps.progress.writePosted(path, record),
+      elsewhere: (path, pr, reviewedHead) => deps.progress.postedElsewhere(path, pr, reviewedHead),
     },
     includeEvidence: () => resolved().postableIncludesEvidence,
     exposedBy,
