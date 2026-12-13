@@ -187,3 +187,21 @@ export function artifactDiff(env: NodeJS.ProcessEnv, artifact: ReviewArtifact): 
   }
   return capturePatch(env, artifact.repo, artifact.base, artifact.head);
 }
+
+/** The diff a written review was made against: its embedded patch (`frozen`, so every anchor
+ * places, as the app reads it), else `base...` the commit it records as reviewed — its head when
+ * an older rvw recorded none — captured in `repo`. Unlike `artifactDiff`, which asks whether the
+ * review opens clean at its head now, this is the code the findings were written about: what
+ * `rvw brief` hands a fixer and what `rvw carry` carries a deletions-side finding from. One reading
+ * for both, so the two verbs cannot disagree about one review. */
+export function reviewedDiff(
+  env: NodeJS.ProcessEnv,
+  artifact: ReviewArtifact,
+  repo: string,
+): { ok: true; patch: string; frozen: boolean } | { ok: false; message: string } {
+  if (artifact.patch !== undefined && artifact.patch.length > 0) {
+    return { ok: true, patch: artifact.patch, frozen: true };
+  }
+  const capture = capturePatch(env, repo, artifact.base, artifact.reviewedHead ?? artifact.head);
+  return capture.ok ? { ok: true, patch: capture.patch, frozen: false } : capture;
+}

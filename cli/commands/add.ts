@@ -31,7 +31,7 @@ import { hunkLines } from "../../src/tools/review-coverage";
 import { emitReviewArtifact } from "../../src/tools/review-emit";
 import type { ValidationDeps, ValidationProblem } from "../../src/tools/review-validator";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
-import { checkPins, openDraft, writeDraftFile, type OpenedDraft } from "../draft";
+import { openDraft, pinnedPatch, writeDraftFile, type OpenedDraft } from "../draft";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -41,7 +41,6 @@ import {
   type JsonFlags,
   type JsonLayout,
 } from "../errors";
-import { capturePatch } from "../git";
 import { headFailureMessage, headFiles } from "../head-files";
 import {
   locatedFileProblem,
@@ -147,21 +146,6 @@ function stdinText(
           : `cannot read ${what} from stdin: ${read.message}`,
     },
   };
-}
-
-/** The diff the draft pins, captured. */
-function pinnedPatch(
-  context: LocalContext,
-  draft: OpenedDraft,
-): { ok: true; patch: string; head: string } | { ok: false; error: CliError } {
-  const pins = checkPins(context.env, draft.reviewJson);
-  if (!pins.ok) {
-    return pins;
-  }
-  const capture = capturePatch(context.env, draft.reviewJson.repo, pins.base, pins.head);
-  return capture.ok
-    ? { ok: true, patch: capture.patch, head: pins.head }
-    : { ok: false, error: { code: "gitFailed", message: capture.message } };
 }
 
 /** The new files read back alone beside the draft's `review.json` — and beside `alongside`, the
@@ -382,7 +366,7 @@ const findingCommand = buildCommand<FindingFlags, [string], LocalContext>({
       writeRefusal(this, layout, read.problems.map(locatedFileProblem));
       return;
     }
-    const patch = pinnedPatch(this, draft);
+    const patch = pinnedPatch(this.env, draft.reviewJson);
     if (!patch.ok) {
       writeCannotRun(this, layout, patch.error);
       return;
@@ -499,7 +483,7 @@ function siblingCommand(part: "evidence" | "postable") {
         return;
       }
       if (part === "postable" && read.ok) {
-        const patch = pinnedPatch(this, draft);
+        const patch = pinnedPatch(this.env, draft.reviewJson);
         if (!patch.ok) {
           writeCannotRun(this, layout, patch.error);
           return;
@@ -671,7 +655,7 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
       writeRefusal(this, layout, read.problems.map(locatedFileProblem));
       return;
     }
-    const patch = pinnedPatch(this, draft);
+    const patch = pinnedPatch(this.env, draft.reviewJson);
     if (!patch.ok) {
       writeCannotRun(this, layout, patch.error);
       return;

@@ -17,9 +17,9 @@ import {
 import { parseJsonDocument, type ReviewArtifact } from "../../src/shared/review";
 import { emitReviewArtifact } from "../../src/tools/review-emit";
 import { coverageSummaryLines, uncoveredRanges } from "../coverage-report";
-import { checkPins } from "../draft";
+import { pinnedPatch } from "../draft";
 import { unknownArtifactKeys } from "../draft-keys";
-import { artifactDiff, capturePatch } from "../git";
+import { artifactDiff } from "../git";
 import {
   locatedFileProblem,
   locatedLine,
@@ -468,14 +468,10 @@ async function place(
 /** A draft, checked exactly as `rvw emit` would gate it — its pins held, whole-file ranges
  * expanded — and written nowhere. */
 async function checkDraft(context: LocalContext, draft: DraftFolder): Promise<Checked> {
-  const pins = checkPins(context.env, draft.reviewJson);
+  const { reviewJson } = draft;
+  const pins = pinnedPatch(context.env, reviewJson);
   if (!pins.ok) {
     return { kind: "cannotRun", error: pins.error };
-  }
-  const { reviewJson } = draft;
-  const capture = capturePatch(context.env, reviewJson.repo, pins.base, pins.head);
-  if (!capture.ok) {
-    return { kind: "cannotRun", error: { code: "gitFailed", message: capture.message } };
   }
   const overview = draft.overview ?? undefined;
   const head = headFiles(context.env, reviewJson.repo, pins.head);
@@ -486,7 +482,7 @@ async function checkDraft(context: LocalContext, draft: DraftFolder): Promise<Ch
       head: reviewJson.head,
       reviewedHead: pins.head,
       ...(reviewJson.pr === undefined ? {} : { pr: reviewJson.pr }),
-      patch: capture.patch,
+      patch: pins.patch,
       comments: draft.comments,
       layers: draft.layers,
       overview,
@@ -524,7 +520,7 @@ async function checkDraft(context: LocalContext, draft: DraftFolder): Promise<Ch
   return {
     kind: "clean",
     artifact: result.artifact,
-    patch: capture.patch,
+    patch: pins.patch,
     warnings: result.warnings,
     overviewWords,
     map,

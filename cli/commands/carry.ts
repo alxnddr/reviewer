@@ -22,7 +22,7 @@ import {
   type CliError,
   type JsonFlags,
 } from "../errors";
-import { capturePatch, git, type PatchCapture } from "../git";
+import { capturePatch, git, reviewedDiff } from "../git";
 import { resolveRef } from "../range";
 import {
   readReviewForReading,
@@ -325,7 +325,7 @@ function carryAll(
   const sinceFiles = parsePatch(since.stdout, ANALYSIS_CACHE_KEY);
   let ranges: { readonly earlier: PatchFile[]; readonly current: PatchFile[] } | null = null;
   if (findings.some((finding) => finding.comment.side === "deletions")) {
-    const read = rangeDiffs(env, artifact, reviewedHead, target);
+    const read = rangeDiffs(env, artifact, target);
     if (!read.ok) {
       return read;
     }
@@ -351,18 +351,10 @@ type RangeDiffs =
     }
   | { readonly ok: false; readonly error: CliError };
 
-/** The review's own range (the patch it embeds, else its base to the reviewed commit) and the
+/** The review's own range (`reviewedDiff`: the patch it embeds, else its base to the reviewed commit) and the
  * current one (the same base, resolved now or pinned by the draft, to the current head). */
-function rangeDiffs(
-  env: NodeJS.ProcessEnv,
-  artifact: ReviewArtifact,
-  reviewedHead: string,
-  target: Target,
-): RangeDiffs {
-  const earlier: PatchCapture =
-    artifact.patch !== undefined && artifact.patch.length > 0
-      ? { ok: true, patch: artifact.patch }
-      : capturePatch(env, target.repo, artifact.base, reviewedHead);
+function rangeDiffs(env: NodeJS.ProcessEnv, artifact: ReviewArtifact, target: Target): RangeDiffs {
+  const earlier = reviewedDiff(env, artifact, target.repo);
   if (!earlier.ok) {
     return { ok: false, error: { code: "gitFailed", message: earlier.message } };
   }

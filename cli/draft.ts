@@ -20,7 +20,7 @@ import {
 } from "../src/shared/review-files/review-json";
 import { decodeText } from "../src/shared/review-files/text";
 import type { CliError } from "./errors";
-import { git } from "./git";
+import { capturePatch, git } from "./git";
 import { sourceError } from "./review-source";
 
 // The draft folder's effects: its `review.json`, the pins it holds, writing it, and keeping it out
@@ -81,6 +81,25 @@ export function checkPins(env: NodeJS.ProcessEnv, draft: DraftReviewJson): PinCh
     }
   }
   return { ok: true, base: draft.pinned.base, head: draft.pinned.head };
+}
+
+/** The diff a draft pins, and the commits it was cut between. */
+export type PinnedPatch =
+  | { readonly ok: true; readonly patch: string; readonly base: string; readonly head: string }
+  | { readonly ok: false; readonly error: CliError };
+
+/** The draft's diff, captured between its pins once they are held (`checkPins`): the one reading
+ * `rvw check`, `rvw add` and `rvw brief` cut a draft's diff with, so no two of them can place
+ * one finding against different bytes. */
+export function pinnedPatch(env: NodeJS.ProcessEnv, draft: DraftReviewJson): PinnedPatch {
+  const pins = checkPins(env, draft);
+  if (!pins.ok) {
+    return pins;
+  }
+  const capture = capturePatch(env, draft.repo, pins.base, pins.head);
+  return capture.ok
+    ? { ok: true, patch: capture.patch, base: pins.base, head: pins.head }
+    : { ok: false, error: { code: "gitFailed", message: capture.message } };
 }
 
 /** The commits a draft's refs name now, for `rvw init --repin`; a ref that resolves to nothing is

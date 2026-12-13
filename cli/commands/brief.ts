@@ -3,7 +3,7 @@ import { commentToPrompt, promptCommentOf } from "../../src/shared/comment-promp
 import { ANALYSIS_CACHE_KEY, filesByAnchorPath, parsePatch } from "../../src/shared/diff/patch";
 import { placeSpelling } from "../../src/shared/markdown";
 import { EXIT_READY, type LocalContext } from "../context";
-import { checkPins } from "../draft";
+import { pinnedPatch } from "../draft";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -12,7 +12,7 @@ import {
   type CliError,
   type JsonFlags,
 } from "../errors";
-import { capturePatch } from "../git";
+import { reviewedDiff } from "../git";
 import {
   findingsById,
   readReviewForReading,
@@ -137,30 +137,16 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
 });
 
 /** The diff a review's findings were written against, and whether it is frozen (embedded, so
- * every anchor places, as the app reads it). */
+ * every anchor places, as the app reads it): a draft's pins, or a written review's reviewed diff. */
 type ReviewDiff =
   | { readonly ok: true; readonly patch: string; readonly frozen: boolean }
   | { readonly ok: false; readonly error: CliError };
 
 function reviewDiff(env: NodeJS.ProcessEnv, origin: ReviewOrigin): ReviewDiff {
   if (origin.form === "draft") {
-    const pins = checkPins(env, origin.reviewJson);
-    if (!pins.ok) {
-      return pins;
-    }
-    return captured(capturePatch(env, origin.reviewJson.repo, pins.base, pins.head));
+    const pinned = pinnedPatch(env, origin.reviewJson);
+    return pinned.ok ? { ok: true, patch: pinned.patch, frozen: false } : pinned;
   }
-  const { artifact } = origin;
-  if (artifact.patch !== undefined && artifact.patch.length > 0) {
-    return { ok: true, patch: artifact.patch, frozen: true };
-  }
-  return captured(
-    capturePatch(env, artifact.repo, artifact.base, artifact.reviewedHead ?? artifact.head),
-  );
-}
-
-function captured(capture: ReturnType<typeof capturePatch>): ReviewDiff {
-  return capture.ok
-    ? { ok: true, patch: capture.patch, frozen: false }
-    : { ok: false, error: { code: "gitFailed", message: capture.message } };
+  const diff = reviewedDiff(env, origin.artifact, origin.artifact.repo);
+  return diff.ok ? diff : { ok: false, error: { code: "gitFailed", message: diff.message } };
 }
