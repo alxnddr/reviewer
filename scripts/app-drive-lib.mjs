@@ -878,9 +878,18 @@ async function prepareLaunched(app, userData, log) {
   }
   await checkOffScreen(app, log);
 
-  await app.evaluate(({ shell, session, dialog }, patterns) => {
+  await app.evaluate(({ shell, session, dialog, BrowserWindow, app: electronApp }, patterns) => {
     const rig = { opened: [], blocked: [], dialogs: [], dialogAnswers: [] };
     globalThis.rig = rig;
+    // Off screen whatever is called in main: main stands down at its own sites under
+    // REVIEWER_DRIVE_BACKGROUND (`src/main/drive-background.ts`), and this covers code a scenario
+    // evaluates in main itself. `showInactive` still draws a window, and `maximize` shows one.
+    const offScreen = () => {};
+    for (const method of ["show", "showInactive", "focus", "maximize", "restore", "moveTop"]) {
+      BrowserWindow.prototype[method] = offScreen;
+    }
+    electronApp.focus = offScreen;
+    electronApp.show = offScreen;
     shell.openExternal = (url) => {
       rig.opened.push(url);
       return Promise.resolve();
@@ -1088,8 +1097,8 @@ export function menuItem(app, id) {
 
 /** Make the driven window the focused one, for the page and for main: `navigator.clipboard`
  * writes only from a focused document, and a menu item main sends "to the focused window" goes
- * nowhere without one. The window is never shown or focused for it (`src/main/drive-background.ts`
- * makes both no-ops, so the OS never focuses it). Chromium's focus emulation makes the page focused
+ * nowhere without one. The window is never shown or focused for it (`prepareLaunched` makes both
+ * no-ops, so the OS never focuses it). Chromium's focus emulation makes the page focused
  * as far as the page can tell, and main's `BrowserWindow.getFocusedWindow` is answered with the
  * driven window from here on, as the OS would answer it once the window had been focused. A
  * scenario about the OS moving focus between windows (`focus-refresh`) cannot run this way. */

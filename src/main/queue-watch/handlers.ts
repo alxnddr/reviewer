@@ -3,6 +3,7 @@ import type { ExposingSwitch } from "../../shared/github-posting";
 import { IpcChannel, IpcEvent, type IpcEventName } from "../../shared/ipc";
 import type { RecentReview } from "../../shared/review-ipc";
 import type { QueueReads } from "../github/queue";
+import { bringForward } from "../drive-background";
 import { registerIpcHandler } from "../ipc-registry";
 import { requestMenuCommand } from "../menu";
 import { createTeller, type TellSurface } from "./tell";
@@ -85,11 +86,7 @@ function electronTellSurface(): TellSurface {
     bringForward: () => {
       const existing = BrowserWindow.getAllWindows()[0];
       if (existing !== undefined) {
-        if (existing.isMinimized()) {
-          existing.restore();
-        }
-        existing.show();
-        existing.focus();
+        bringForward(existing);
       }
       requestMenuCommand(IpcEvent.queueWatchShow);
     },

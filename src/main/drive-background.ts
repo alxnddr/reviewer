@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from "electron";
+import { app, type BrowserWindow } from "electron";
 
 // A driven run that never reaches the screen. `scripts/app-drive.mjs` launches the unpackaged app
 // with `REVIEWER_DRIVE_BACKGROUND=1` on a machine where someone is working, and a window that
@@ -7,14 +7,14 @@ import { app, BrowserWindow } from "electron";
 //
 // - The app is an accessory (`setActivationPolicy`): no Dock icon, and macOS never makes it the
 //   active app, so it cannot take focus from the person's.
-// - No window is ever put on screen. `show`, `showInactive`, `focus`, `maximize`, `restore` and
-//   `moveTop` are no-ops on every BrowserWindow, and `app.focus` / `app.show` too, so no call site
-//   main has now or gains later, and no `show()` a driver evaluates in main, can draw one.
-//   `showInactive` is in the list because it does not take focus but still draws the window, and
-//   `maximize` because Electron shows a hidden window it maximizes. Patched on the prototype
-//   rather than guarded at each site: a site-by-site guard is one forgotten site away from a
-//   window on the person's screen.
-// - The hidden window still lays out, paints and runs its timers: Electron paints a window created
+// - main never puts a window on screen. Every place main shows, focuses, restores or maximizes a
+//   window goes through `bringForward` or asks `driveBackground` first (`window.ts`'s
+//   `ready-to-show`), and both stand down. `showInactive` would not do instead: it takes no
+//   focus but still draws the window. Nor would `maximize`, which shows a hidden window.
+//   The driver also makes those window methods no-ops from main's side once the app is up, for
+//   code it evaluates there itself. main cannot do that for itself: `github/never-submit.test.ts`
+//   refuses a patched prototype anywhere in main.
+// - The hidden window still lays out, paints and runs its timers. Electron paints a window created
 //   hidden (`paintWhenInitiallyHidden`, on by default), and `window.ts` turns background
 //   throttling off under the flag, which also keeps the page's visibility `visible`, so rAF,
 //   ResizeObserver and a driver's screenshot behave as on screen.
@@ -31,32 +31,27 @@ export function driveBackground(): boolean {
   return !app.isPackaged && process.env[DRIVE_BACKGROUND_ENV] === "1";
 }
 
-/** The window methods that put a window on screen or in front, each made a no-op. */
-const SHOWING_METHODS = [
-  "show",
-  "showInactive",
-  "focus",
-  "maximize",
-  "restore",
-  "moveTop",
-] as const;
-
-/** Under the flag, make the app an accessory and every way to show a window a no-op. Called at
- * startup, before any window exists, so the Dock icon goes as early as it can, and again once the
- * app is ready, where macOS is sure to honour the policy; doing it twice changes nothing. Does
- * nothing without the flag. */
+/** Under the flag, take the app out of the Dock and out of activation. Called at startup, before
+ * any window exists, so the Dock icon goes as early as it can, and again once the app is ready,
+ * where macOS is sure to honour the policy; doing it twice changes nothing. Does nothing without
+ * the flag, or off macOS. */
 export function keepDrivenRunOffScreen(): void {
-  if (!driveBackground()) {
+  if (!driveBackground() || process.platform !== "darwin") {
     return;
   }
-  if (process.platform === "darwin") {
-    app.setActivationPolicy("accessory");
-    app.dock?.hide();
+  app.setActivationPolicy("accessory");
+  app.dock?.hide();
+}
+
+/** Bring `window` back and in front: restored if minimized, shown, focused. The one way main
+ * does it, so a driven run kept off the screen has one place to stand down. */
+export function bringForward(window: BrowserWindow): void {
+  if (driveBackground()) {
+    return;
   }
-  const noop = (): void => {};
-  for (const method of SHOWING_METHODS) {
-    BrowserWindow.prototype[method] = noop;
+  if (window.isMinimized()) {
+    window.restore();
   }
-  app.focus = noop;
-  app.show = noop;
+  window.show();
+  window.focus();
 }

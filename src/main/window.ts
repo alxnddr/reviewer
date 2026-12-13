@@ -85,13 +85,21 @@ export function createMainWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       webviewTag: false,
-      // A driven run kept off the screen (`drive-background.ts`) is a hidden window for its whole
-      // life, and a throttled one stops its timers and frames.
-      ...(driveBackground() ? { backgroundThrottling: false } : {}),
     },
   });
 
+  // A driven run kept off the screen (`drive-background.ts`) is a hidden window for its whole
+  // life, and a throttled one stops its timers and frames. Set on the contents rather than in
+  // `webPreferences`, which `window-security.test.ts` holds to one fixed list.
+  if (driveBackground()) {
+    window.webContents.setBackgroundThrottling(false);
+  }
+
   window.on("ready-to-show", () => {
+    // Off screen for a driven run: maximizing shows a window too.
+    if (driveBackground()) {
+      return;
+    }
     // Maximize before the window is ever on screen, so a restored-maximized launch does not
     // flash at its restored-down size first. Here rather than straight after construction
     // because `maximize()` shows a hidden window on Windows, which would put a blank frame up

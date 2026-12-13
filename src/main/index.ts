@@ -15,7 +15,7 @@ import {
 } from "./agent-command/handlers";
 import { createCommandRunner } from "./agent-command/runner";
 import { crashLogPath, installCrashHandlers } from "./crash";
-import { keepDrivenRunOffScreen } from "./drive-background";
+import { bringForward, keepDrivenRunOffScreen } from "./drive-background";
 import { createGitRunner } from "./git/runner";
 import { createGitHubClient } from "./github/client";
 import { exposingSwitches } from "./github/exposure";
@@ -59,8 +59,8 @@ app.setName("Reviewer");
 // `app.getPath`, which is why this sits below `setName` and not above it.
 installCrashHandlers(crashLogPath());
 
-// A driven run under REVIEWER_DRIVE_BACKGROUND (unpackaged only) never reaches the screen; before
-// the lock and every window, so nothing is drawn or put in the Dock first (`drive-background.ts`).
+// A driven run under REVIEWER_DRIVE_BACKGROUND (unpackaged only) never reaches the screen; out of
+// the Dock before the lock and every window (`drive-background.ts`).
 keepDrivenRunOffScreen();
 
 if (app.requestSingleInstanceLock()) {
@@ -153,8 +153,7 @@ if (app.requestSingleInstanceLock()) {
     focusWindow: () => {
       const existing = BrowserWindow.getAllWindows()[0];
       if (existing !== undefined) {
-        if (existing.isMinimized()) existing.restore();
-        existing.focus();
+        bringForward(existing);
       }
     },
     whenWindowReady: async () => {
@@ -192,8 +191,7 @@ if (app.requestSingleInstanceLock()) {
     // alive with zero windows; `open -n` / direct exec lands here, not `activate`).
     const existing = BrowserWindow.getAllWindows()[0];
     if (existing) {
-      if (existing.isMinimized()) existing.restore();
-      existing.focus();
+      bringForward(existing);
     } else {
       createMainWindow();
     }
