@@ -219,8 +219,18 @@ function folderEntry(path: string, draft: boolean): ReviewFolderFile | undefined
   return FOLDER.files.find((file) => file.path === wanted);
 }
 
+/** Each entry's validator, compiled once: Ajv compiles a schema to code, which costs far more
+ * than a validation, and the round-trip test validates a few thousand files. */
+const FOLDER_VALIDATORS = new Map(
+  FOLDER.files.map((file) => [file, new Ajv2020({ strict: false }).compile(file.schema)]),
+);
+
 function folderValidator(entry: ReviewFolderFile): ValidateFunction {
-  return new Ajv2020({ strict: false }).compile(entry.schema);
+  const validate = FOLDER_VALIDATORS.get(entry);
+  if (validate === undefined) {
+    throw new Error(`no validator for ${entry.path}`);
+  }
+  return validate;
 }
 
 /** A file's structured data: `review.json`'s document, or a markdown file's front matter. */
