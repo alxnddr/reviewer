@@ -455,6 +455,54 @@ describe("the posted record (Layer C)", () => {
     THOUSANDS_MS,
   );
 
+  it("a zip posted from and then deleted still tells the folder made from it what it posted", async () => {
+    const dir = makeDir();
+    const store = createProgressStore(dir);
+    const entry = POSTED.comments["9d534093"];
+    if (entry === undefined) {
+      throw new Error("the fixture names one comment");
+    }
+    // Finder's flow: post all from the zip, submit on GitHub, let Archive Utility make the folder,
+    // trash the zip; the next Recent Reviews listing sweeps.
+    const zip = makeArtifact("change.reviewer.zip");
+    const folder = join(dirname(zip), "change.reviewer");
+    mkdirSync(folder);
+    const submitted = { ...entry, state: "submitted" as const };
+    await store.writePosted(zip, { ...POSTED, comments: { "9d534093": submitted } });
+    rmSync(zip);
+
+    await store.prune([]);
+
+    expect(await store.postedElsewhere(folder, POSTED.pullRequest, POSTED.reviewedHead)).toEqual({
+      "9d534093": submitted,
+    });
+  });
+
+  it("the sweep keeps a gone review's posting record it cannot parse, and drops an empty one", async () => {
+    const dir = makeDir();
+    const store = createProgressStore(dir);
+    const unparsed = makeArtifact("future.reviewer.zip");
+    const empty = makeArtifact("nothing-posted.reviewer.zip");
+    const record = {
+      version: 1,
+      updated: "2026-01-01T00:00:00.000Z",
+      ...progress(),
+    };
+    const unparsedFile = writeRaw(
+      dir,
+      unparsed,
+      JSON.stringify({ ...record, path: unparsed, github: { shape: "from a later build" } }),
+    );
+    await store.writePosted(empty, { ...POSTED, comments: {} });
+    rmSync(unparsed);
+    rmSync(empty);
+
+    await store.prune([]);
+
+    expect(existsSync(unparsedFile)).toBe(true);
+    expect(existsSync(join(dir, progressFileName(empty)))).toBe(false);
+  });
+
   it("counts the drafts still pending on GitHub for the recents row, not the submitted ones", async () => {
     const store = createProgressStore(makeDir());
     const entry = POSTED.comments["9d534093"];

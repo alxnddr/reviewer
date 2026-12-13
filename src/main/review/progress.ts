@@ -48,7 +48,8 @@ import { reviewIdentity } from "./guard";
 //   when the reader generates real progress to put in its place, which is the one moment
 //   clobbering it is unambiguously right. The orphan sweep obeys the same rule from the other
 //   side: it asks the *artifact*, not the directory it was listed from, so a record may only
-//   be dropped when it parses and the file it names is provably gone. A review opened by path
+//   be dropped when it parses, holds no posted comments (`prune` says why), and the file it
+//   names is provably gone. A review opened by path
 //   from anywhere — `rvw emit --out`, File ▸ Open Review…, an argv open — lives outside
 //   `~/.rvw/reviews` and would otherwise look like an orphan at every listing.
 
@@ -125,7 +126,14 @@ export type ProgressStore = {
   /** Drop records whose artifact is gone from disk. `liveArtifacts` is a fast path, not the
    * rule: a record of one of them is known live without a stat, and every other record is
    * checked against the path it carries rather than assumed orphaned. Called from the one
-   * pass that already knows the whole directory (the recents listing), never on its own. */
+   * pass that already knows the whole directory (the recents listing), never on its own.
+   *
+   * A record that holds posted comments is never dropped, gone artifact or not: it is what
+   * `postedElsewhere` reads for the copies still on disk. Swept, a zip posted from and trashed
+   * once Archive Utility had made the folder left the folder blind to what the zip posted, and
+   * its Post all put those comments on the pull request again. Such records are rare (one per
+   * review posted from) and small (a line per comment), so keeping them for good costs nothing
+   * a reader would see; the read marks beside them stay too, which is harmless. */
   prune: (liveArtifacts: readonly string[]) => Promise<void>;
 };
 
@@ -182,11 +190,6 @@ export function createProgressStore(
     }
   }
 
-  /** One record by its *filename*, whole — including the `path` only the sweep reads. `null`
-   * is every failure collapsed into one answer, because both callers want the same thing
-   * from all of them: missing (the overwhelmingly common case — a review nobody has read
-   * yet), unreadable, not JSON, or a format this build predates. The reader sees no
-   * progress; the sweep sees a record it does not understand and therefore may not touch. */
   /** One record's file as it stands: missing, there but unreadable (not JSON, not a record this
    * build parses, or a `github` value that does not parse — which the record's own schema would
    * quietly drop), or a record, with its `github` value exactly as it was on disk. */
@@ -222,6 +225,18 @@ export function createProgressStore(
     };
   }
 
+  /** Whether a record carries a posting record the sweep must keep: posted comments, or a
+   * `github` value this build cannot parse, which may hold them for the build that can. */
+  function holdsPosted(state: { record: ReviewProgressFile; githubReadable: boolean }): boolean {
+    return !state.githubReadable || Object.keys(state.record.github?.comments ?? {}).length > 0;
+  }
+
+  /** One record by its *filename*, whole. `null` is every failure collapsed into one answer,
+   * because every caller (`read`, the listing's tallies, the cross-copy scan) wants the same thing
+   * from all of them: missing (the overwhelmingly common case — a review nobody has read yet),
+   * unreadable, not JSON, or a format this build predates. The reader sees no progress, and the
+   * scan adds nothing. The sweep reads `readFileState` instead, because it must tell a `github`
+   * value it cannot parse from none. */
   async function readFileRecord(name: string): Promise<ReviewProgressFile | null> {
     let bytes: string;
     try {
@@ -461,8 +476,12 @@ export function createProgressStore(
             // Not listed is not orphaned. Ask the record where its artifact is and look
             // there: a review kept outside the directory this sweep was handed is the
             // normal case, not the exotic one, and the old rule swept every one of them.
-            const record = await readFileRecord(name);
-            if (record === null || !(await artifactIsGone(record.path))) {
+            const state = await readFileState(name);
+            if (
+              state.kind !== "record" ||
+              holdsPosted(state) ||
+              !(await artifactIsGone(state.record.path))
+            ) {
               return;
             }
             try {
