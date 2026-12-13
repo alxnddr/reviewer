@@ -5,7 +5,7 @@ import { errorMessage } from "../../src/shared/errors";
 import { rangeItemSpelling, readRangeItem } from "../../src/shared/markdown";
 import { pullRequestUrl, type PullRequest } from "../../src/shared/pull-request";
 import { rangesYaml, yamlLines } from "../../src/shared/review-files/front-matter";
-import { LAYERS_DIR, REVIEW_JSON, REVIEW_MD } from "../../src/shared/review-files/names";
+import { REVIEW_JSON, REVIEW_MD } from "../../src/shared/review-files/names";
 import {
   isDraft,
   readReviewJson,
@@ -28,6 +28,7 @@ import { capturePatch, git } from "../git";
 import { readPullRequestArg, resolvePullRequest } from "../pull-request";
 import { resolveRange } from "../range";
 import { DRAFT_DIR } from "../review-source";
+import { UNSORTED_LABEL, UNSORTED_LAYER } from "../scaffold";
 
 // `rvw init` — start a review as a folder of files at `.rvw/review/` in the checkout, with the
 // range set once. Every later verb in the draft (`check`, `emit`) reads the range from its
@@ -74,11 +75,6 @@ type InitReport = {
   readonly excluded: boolean;
 };
 
-/** The layer `--layers files` writes: last in the outline, so chapters the author adds sort above
- * it, and named for what it is, the lines no chapter has taken yet. */
-const UNSORTED_LAYER = `${LAYERS_DIR}/999-unsorted.md`;
-const UNSORTED_LABEL = "Unsorted";
-
 /** The overview stub: a title to write and no body, refused by `rvw check` until both are there. */
 const OVERVIEW_STUB = markdownFile("title:\n", undefined);
 
@@ -94,8 +90,9 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
       "an optional NNN-slug.evidence.md and NNN-slug.postable.md beside it; each layer is",
       "layers/NNN-slug.md (label:, summary:, ranges: |, then the description). Then rvw check, and",
       "rvw emit when it passes. `rvw skills present-review` prints the authoring guide's path.",
-      "--layers files adds layers/999-unsorted.md naming every changed file whole: move lines out",
-      "of it into chapters, and what is left there is what no chapter covers yet.",
+      "--layers files adds layers/999-unsorted.md naming every changed file whole, a scaffold: rvw add",
+      "layer numbers new chapters before it, and a draft's coverage counts only chapters, so rvw check",
+      "--coverage lists what is still to place and rvw add layer --rest takes it.",
       "/.rvw/ is added to the repository's info/exclude, so the draft is never untracked work.",
       "check and emit refuse a draft whose ref has moved off its pin (exit 2); --repin resolves the",
       "same refs again and rewrites only the pins, and --repin --head <ref> (or --base) moves the",

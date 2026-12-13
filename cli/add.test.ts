@@ -84,7 +84,91 @@ describe("rvw add finding", () => {
       id: "020",
       at: "a.txt:2@deletions",
       lines: [{ line: 2, text: "two" }],
+      siblings: [],
+      replaced: false,
+      rewrote: [],
     });
+  });
+
+  it("writes a whole finding in one call: the body, and the evidence and postable files named", async () => {
+    const b = await draft();
+    put(b.draft, "../../out.txt", "$ grep TWO a.txt\nTWO\n");
+    put(b.draft, "../../author.md", "Two is loud now.\n");
+    const run = await b.run(
+      [
+        "add",
+        "finding",
+        "a.txt:2",
+        "-s",
+        "minor",
+        "--evidence",
+        "out.txt",
+        "--postable",
+        "author.md",
+      ],
+      "Two is shouted.",
+    );
+    expect(run.stderr).toBe("");
+    expect(run.stdout).toBe(
+      "findings/010-two-is-shouted.md: a.txt:2\n  2 │ TWO\nfindings/010-two-is-shouted.evidence.md\nfindings/010-two-is-shouted.postable.md\n",
+    );
+    expect(read(b.draft, "findings/010-two-is-shouted.evidence.md")).toBe(
+      "$ grep TWO a.txt\nTWO\n",
+    );
+    expect(read(b.draft, "findings/010-two-is-shouted.postable.md")).toBe("Two is loud now.\n");
+  });
+
+  it("writes nothing when a sibling is refused, and says which file could not be read", async () => {
+    const b = await draft();
+    put(b.draft, "../../author.md", "See [it](nowhere.txt:3).\n");
+    const refused = await b.run(
+      ["add", "finding", "a.txt:2", "--postable", "author.md"],
+      "Two is shouted.",
+    );
+    expect(refused.code).toBe(1);
+    expect(existsSync(join(b.draft, "findings"))).toBe(false);
+    const missing = await b.run(["add", "finding", "a.txt:2", "--evidence", "gone.txt"], "Two.");
+    expect(missing.code).toBe(2);
+    expect(missing.stderr).toContain("cannot read --evidence gone.txt");
+  });
+
+  it("--replace keeps the id, the body and what is not given, and moves the cards that named it", async () => {
+    const b = await draft();
+    await b.run(["add", "finding", "a.txt:2", "-s", "important", "-t", "bug"], "Two is shouted.");
+    await b.run(["add", "evidence", "010"], "out\n");
+    put(
+      b.draft,
+      "review.md",
+      "---\ntitle: T\n---\nSee <Finding at='a.txt:2'>the shout</Finding>, and <Finding at='a.txt:4'>x</Finding>.\n",
+    );
+    put(
+      b.draft,
+      "layers/010-text.md",
+      '---\nlabel: Text\nranges: |\n  a.txt\n---\n<Finding at="a.txt:2" />\n',
+    );
+    const moved = await b.run(["add", "finding", "a.txt:2-4", "--replace", "010", "-s", "minor"]);
+    expect(moved.code).toBe(0);
+    expect(moved.stderr).toBe(
+      "rewrote <Finding at='a.txt:2'> to at='a.txt:2-4' in layers/010-text.md, review.md\n",
+    );
+    expect(readdirSync(join(b.draft, "findings"))).toEqual([
+      "010-two-is-shouted.evidence.md",
+      "010-two-is-shouted.md",
+    ]);
+    expect(read(b.draft, "findings/010-two-is-shouted.md")).toBe(
+      "---\nat: a.txt:2-4\nseverity: minor\ntag: bug\n---\nTwo is shouted.\n",
+    );
+    expect(read(b.draft, "review.md")).toBe(
+      "---\ntitle: T\n---\nSee <Finding at='a.txt:2-4'>the shout</Finding>, and <Finding at='a.txt:4'>x</Finding>.\n",
+    );
+    expect(read(b.draft, "layers/010-text.md")).toContain('<Finding at="a.txt:2-4" />');
+    const body = await b.run(["add", "finding", "a.txt:2-4", "--replace", "010"], "Reworded.");
+    expect(body.stderr).toBe("");
+    expect(read(b.draft, "findings/010-two-is-shouted.md")).toBe(
+      "---\nat: a.txt:2-4\nseverity: minor\ntag: bug\n---\nReworded.\n",
+    );
+    const none = await b.run(["add", "finding", "a.txt:2", "--replace", "090"], "x");
+    expect(none.code).toBe(2);
   });
 
   it("refuses a place that does not place, with the nearest that would, and writes nothing", async () => {
@@ -213,6 +297,66 @@ describe("rvw add layer", () => {
       "015-middle.md",
       "020-last.md",
     ]);
+  });
+
+  it("--rest takes every changed line no other layer holds, and refuses when there is none", async () => {
+    const b = await draft();
+    expect((await b.run(["add", "layer", "Two", "a.txt:2-3"])).code).toBe(0);
+    const rest = await b.run(["add", "layer", "The rest", "--rest", "--skim"]);
+    expect(rest.stderr).toBe("");
+    expect(rest.stdout).toBe("layers/020-the-rest.md: 2 range(s), each places\n");
+    expect(read(b.draft, "layers/020-the-rest.md")).toBe(
+      "---\nlabel: The rest\nskim: true\nranges: |\n  a.txt:2@deletions\n  a.txt:4\n---\n",
+    );
+    const none = await b.run(["add", "layer", "Again", "--rest"]);
+    expect(none.code).toBe(2);
+    expect(none.stderr).toContain("--rest found nothing: every changed line is in a layer already");
+    const both = await b.run(["add", "layer", "Both", "a.txt", "--rest"]);
+    expect(both.code).toBe(2);
+  });
+
+  it("--replace keeps the layer's name and what is not given", async () => {
+    const b = await draft();
+    await b.run(["add", "layer", "Text", "a.txt:1-4", "--summary", "One", "--describe"], "Why.\n");
+    const relabelled = await b.run(["add", "layer", "The text", "--replace", "010"]);
+    expect(relabelled.code).toBe(0);
+    expect(relabelled.stdout).toBe("layers/010-text.md: 1 range(s), each places\n");
+    expect(read(b.draft, "layers/010-text.md")).toBe(
+      "---\nlabel: The text\nsummary: One\nranges: |\n  a.txt:1-4\n---\nWhy.\n",
+    );
+    expect(
+      (await b.run(["add", "layer", "The text", "a.txt", "--replace", "010", "--skim"])).code,
+    ).toBe(0);
+    expect(read(b.draft, "layers/010-text.md")).toBe(
+      "---\nlabel: The text\nsummary: One\nskim: true\nranges: |\n  a.txt\n---\nWhy.\n",
+    );
+    expect(readdirSync(join(b.draft, "layers"))).toEqual(["010-text.md"]);
+  });
+
+  it("numbers a new layer before init's Unsorted scaffold, and coverage does not count the scaffold", async () => {
+    const repo = minimalRepo();
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "rvw-home-")));
+    const run = (args: readonly string[]): Promise<CliResult> =>
+      runCli(args, { cwd: repo.path, home, env: { ...FIXTURE_ENV, RVW_HOME: home } });
+    expect((await run(["init", "--base", repo.base, "--layers", "files"])).code).toBe(0);
+    const root = join(repo.path, ".rvw", "review");
+    put(root, "review.md", "---\ntitle: T\n---\nBody.\n");
+    const before = await run(["check", "--coverage", "--json"]);
+    expect(JSON.parse(before.stdout)).toMatchObject({
+      stage: "coverage",
+      complete: false,
+      uncoveredRanges: ["a.txt:2@deletions", "a.txt:2", "a.txt:4"],
+    });
+    expect((await run(["add", "layer", "First", "a.txt:2-3"])).code).toBe(0);
+    expect((await run(["add", "layer", "Second", "--rest"])).code).toBe(0);
+    expect(readdirSync(join(root, "layers"))).toEqual([
+      "010-first.md",
+      "020-second.md",
+      "999-unsorted.md",
+    ]);
+    const after = await run(["check", "--coverage"]);
+    expect(after.code).toBe(0);
+    expect(after.stdout).toContain("ready to hand over — valid and every changed line covered\n");
   });
 
   it("reads a description only with --describe", async () => {

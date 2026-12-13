@@ -27,6 +27,7 @@ import {
   type FolderMap,
   type LocatedProblem,
 } from "../located";
+import { chaptersOf } from "../scaffold";
 import { shownField } from "../shown-text";
 import {
   defaultReviewPath,
@@ -333,7 +334,7 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
     // validation problem above, so coverage always has a universe here. Handled rather than
     // asserted away, because the alternative is a cast — and if the two cores ever disagree,
     // exit 2 says "could not run" instead of reporting a coverage number nobody computed.
-    const coverage = coverageOfPatch(checked.patch, layerExtentsOf(checked.artifact.layers));
+    const coverage = coverageOfPatch(checked.patch, layerExtentsOf(checked.chapters));
     if (!coverage.ok) {
       writeCannotRun(this, layout, {
         code: "internal",
@@ -376,11 +377,15 @@ type Checked =
       readonly warnings: ValidationWarning[];
       readonly overviewWords: number | null;
       readonly map: FolderMap | null;
+      /** The layers coverage counts: a draft's without `rvw init`'s Unsorted scaffold
+       * (`cli/scaffold.ts`), every layer of a written review. */
+      readonly chapters: ReviewArtifact["layers"];
     }
   /** A draft clean but for its overview, not written yet. */
   | {
       readonly kind: "noOverview";
       readonly artifact: ReviewArtifact;
+      readonly chapters: ReviewArtifact["layers"];
       readonly patch: string;
       readonly warnings: ValidationWarning[];
       readonly map: FolderMap;
@@ -491,6 +496,7 @@ async function place(
     warnings: reviewWarnings(artifact, deps),
     overviewWords,
     map,
+    chapters: artifact.layers,
   };
 }
 
@@ -547,10 +553,12 @@ async function checkDraft(context: LocalContext, draft: DraftFolder): Promise<Ch
       overviewWords,
     };
   }
+  const chapters = chaptersOf(result.artifact.layers, draft.locations);
   if (draft.overviewPending) {
     return {
       kind: "noOverview",
       artifact: result.artifact,
+      chapters,
       patch: pins.patch,
       warnings: result.warnings,
       map,
@@ -563,6 +571,7 @@ async function checkDraft(context: LocalContext, draft: DraftFolder): Promise<Ch
     warnings: result.warnings,
     overviewWords,
     map,
+    chapters,
   };
 }
 
@@ -652,7 +661,7 @@ function writeNoOverview(
   checked: Extract<Checked, { kind: "noOverview" }>,
 ): void {
   context.process.exitCode = EXIT_PROBLEMS;
-  const coverage = coverageOfPatch(checked.patch, layerExtentsOf(checked.artifact.layers));
+  const coverage = coverageOfPatch(checked.patch, layerExtentsOf(checked.chapters));
   if (!coverage.ok) {
     writeCannotRun(context, layout, {
       code: "internal",
