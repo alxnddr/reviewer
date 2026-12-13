@@ -1,6 +1,6 @@
 import type { StateCreator } from "zustand";
 import type { ReviewerBridge } from "../../../../shared/ipc";
-import { ReviewArtifact, type ReviewOrigin } from "../../../../shared/review";
+import { firstIssueReason, ReviewArtifact, type ReviewOrigin } from "../../../../shared/review";
 import type { SessionId } from "../../../../shared/session";
 import {
   exportSourceFor,
@@ -101,8 +101,9 @@ export const createExportSlice: StateCreator<ReviewState, [], [], ExportSlice> =
       }
       // The parsed artifact, not the draft `serializeReview` keeps for a hand-authored look: the
       // IPC row is the strict schema's output, and main writes files, where an empty `children`
-      // is no file at all.
-      const artifact = ReviewArtifact.parse(
+      // is no file at all. A refusal is a banner, not a throw: this is an async action, and a
+      // thrown parse would be an unhandled rejection the reader never sees.
+      const parsed = ReviewArtifact.safeParse(
         serializeReview({
           repo: origin.repo,
           base: origin.base,
@@ -115,8 +116,14 @@ export const createExportSlice: StateCreator<ReviewState, [], [], ExportSlice> =
           layers: slice.layers,
         }),
       );
+      if (!parsed.success) {
+        set({
+          reviewExportFailure: { kind: "invalid", reason: firstIssueReason(parsed.error.issues) },
+        });
+        return;
+      }
       const response = await bridge.saveReviewZip({
-        artifact,
+        artifact: parsed.data,
         defaultName: `${reviewFileBase(slice.repo.name)}${reviewSuffix("zip")}`,
       });
       // A cancel or a successful write clears any prior failure; a failed write

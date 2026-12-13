@@ -3229,6 +3229,20 @@ describe("review export actions", () => {
     expect(store.getState().reviewExportFailure).toEqual({ kind: "diffUnreadable" });
   });
 
+  it("surfaces a session the strict schema refuses rather than throwing", async () => {
+    const bridge = makeBridge({});
+    vi.stubGlobal("window", { reviewer: bridge });
+    seedSlice({ reviewOrigin: ORIGIN, comments: [{ ...COMMENT, body: "" }], layers: [LAYER] });
+
+    await expect(store.getState().exportReview()).resolves.toBeUndefined();
+
+    expect(bridge.saveReviewZip).not.toHaveBeenCalled();
+    expect(store.getState().reviewExportFailure).toMatchObject({
+      kind: "invalid",
+      reason: expect.stringContaining("comments[0].body"),
+    });
+  });
+
   it("surfaces a failed write rather than swallowing it", async () => {
     const bridge = makeBridge({
       saveReviewZip: vi.fn().mockResolvedValue({ ok: false, failure: { code: "writeFailed" } }),
