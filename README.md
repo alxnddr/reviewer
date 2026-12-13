@@ -13,7 +13,7 @@ Reviewer keeps your agent and your prompt. It changes only where you read the re
 - Each finding on the lines it is about. `rvw`, the CLI that comes with the app, checks every finding against the real diff before it saves the review, so a comment cannot point at the wrong code.
 - A mark for each finding (addressed, skipped, or disagree), and a button that copies the open findings back to your agent as a fix prompt.
 
-`rvw` has no opinion about what a bug is, and it never tells your agent what to look for. A review is a file on your disk. There is no account and no server.
+`rvw` has no opinion about what a bug is, and it never tells your agent what to look for. A review is a folder of markdown files on your disk. There is no account and no server.
 
 ## Use it
 
@@ -29,11 +29,37 @@ Ask for the review the way you already do, and add one clause that says where th
 
 The start screen lists your recent reviews. **File ▸ Recent Reviews** (⇧⌘R) searches all of them.
 
-A review stores git refs, not a copy of the diff, so it opens only on a machine that has the repository. To send a review to a machine without the repository, run `rvw emit --embed-patch`, which packs the diff into the file. Run `rvw --help` for the other commands.
+A review stores git refs, not a copy of the diff, so it opens only on a machine that has the repository. To send a review to a machine without the repository, run `rvw emit --embed-patch`, which packs the diff into the review.
 
 To read a diff that has no review, choose **File ▸ Open Repository…** (⌘O). Pick a branch, a ref to compare it to, or a range of commits.
 
 **Settings** (⌘,) has the theme, the code font, and the editor that files open in.
+
+## What a review is on disk
+
+The agent writes the review as small files in `.rvw/review/` inside your checkout, which `rvw init` keeps out of git: `review.md` holds the summary, `findings/` one file per finding, and `layers/` one file per chapter. `rvw emit` checks the whole review against the diff, then seals it as a `.reviewer` folder in `~/.rvw/reviews/`. Finder shows a `.reviewer` folder as one file.
+
+Reviewer opens three kinds of review from **File ▸ Open Review…**, Recent Reviews, and `rvw open`:
+
+- A `.reviewer` folder, which `rvw emit` writes. A double-click in Finder opens one too.
+- A `.reviewer.zip`, one file to send. `rvw emit --zip` writes one, and `rvw pack` zips a sealed folder.
+- A `.reviewer.json`, the single file older versions wrote. It still opens. `rvw unpack` turns it into a folder.
+
+If someone edits a sealed review's files by hand, the summary says it was edited since `rvw` wrote it.
+
+These are the commands your agent runs. `rvw --help` lists every flag.
+
+| Command | What it does |
+|---|---|
+| `rvw init` | Starts a review of a commit range in `.rvw/review/` |
+| `rvw diff` | Prints the diff the review is checked against, with line numbers (`--numbered`) |
+| `rvw add` | Writes one part of the review (the summary, a finding, its evidence or text for the author, a chapter), checked first |
+| `rvw check` | Says whether the review opens clean, and with `--coverage` which changed lines no chapter covers |
+| `rvw emit` | Seals the review into `~/.rvw/reviews/` and opens it in the app |
+| `rvw show`, `rvw brief` | List a review's findings, and print one as a prompt for the agent that fixes it |
+| `rvw carry` | Says which findings of an earlier review still sit on unchanged lines |
+| `rvw open`, `rvw pack`, `rvw unpack` | Open a review in the app, zip a folder, turn a zip or a `.reviewer.json` into a folder |
+| `rvw skills`, `rvw components`, `rvw schema` | The skill the agent follows, the figures it can draw, and the files' schemas |
 
 ## Review someone else's pull request
 
