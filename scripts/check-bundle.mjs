@@ -42,6 +42,15 @@ import { fileURLToPath } from "node:url";
 //      string literals (nor the text of a template literal).
 //   3. The marker must be found somewhere. If it is found nowhere the check has gone blind
 //      (the library reworded the sentence, or stopped shipping), and says so instead of passing.
+//
+// A second claim, about the zip code: **nothing the window loads, at launch or later, holds
+// fflate.** A `.reviewer.zip` is read and written only in main and the CLI
+// (`src/shared/node/review-store/zip.ts`), because a zip from anyone is parsed by hand there under
+// caps a renderer has no business re-implementing, and because `tsconfig.web.json` excludes
+// `src/shared/node/`. That exclusion holds the source; this holds the artifact, for the same
+// reason as above: a renderer dependency that bundles its own copy of fflate would pass every
+// typecheck. Its marker is looked for in every chunk, and must be found in fflate's own build, or
+// the check says it has gone blind.
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RENDERER = join(REPO_ROOT, "out", "renderer");
@@ -62,6 +71,17 @@ const LAZY_LIBRARIES = [
     // (`parser.js`: unknown statement "${word}").
     marker: 'unknown statement "',
     loader: "components/document/ReladrawDiagram.tsx",
+  },
+];
+
+/** Libraries no chunk of the window may hold at all, each with the sentence it is recognized by
+ * and the file of its own build that must hold that sentence. */
+const ABSENT_LIBRARIES = [
+  {
+    name: "fflate",
+    // fflate's error for bytes its unzip cannot read, a string literal in its browser build.
+    marker: "invalid zip data",
+    source: "node_modules/fflate/esm/browser.js",
   },
 ];
 
@@ -138,6 +158,29 @@ function check() {
   for (const library of LAZY_LIBRARIES) {
     checkLazy(library, launch, roots, texts);
   }
+  for (const library of ABSENT_LIBRARIES) {
+    checkAbsent(library, texts);
+  }
+}
+
+function checkAbsent({ name, marker, source }, texts) {
+  const own = join(REPO_ROOT, source);
+  if (!existsSync(own) || !readFileSync(own, "utf8").includes(marker)) {
+    problems.push(
+      `${source} does not contain ${JSON.stringify(marker)} — the marker this check recognizes ` +
+        `${name} by is gone, so it can no longer see what it guards. Pick a new string literal out of it.`,
+    );
+    return;
+  }
+  const chunks = [...texts].filter(([, text]) => text.includes(marker)).map(([file]) => file);
+  if (chunks.length > 0) {
+    problems.push(
+      `${name} is in the window's chunks (${chunks.join(", ")}): zip code belongs to main and ` +
+        "the CLI only (src/shared/node/review-store/zip.ts).",
+    );
+    return;
+  }
+  checked.push(`no chunk under out/renderer/assets holds ${name} (${texts.size} scripts)`);
 }
 
 function checkLazy({ name, marker, loader }, launch, roots, texts) {
