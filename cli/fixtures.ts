@@ -104,9 +104,9 @@ export function testContext(
     home: tmpdir(),
     readStdin,
     // The probe sees what the read would, so a suite that pipes a draft has piped it for both.
-    stdinCarriesText: () => {
+    peekStdin: () => {
       const read = readStdin();
-      return read.ok && /[^ \t\n\r]/u.test(read.bytes);
+      return read.ok && /[^ \t\n\r]/u.test(read.bytes) ? "text" : "none";
     },
     ...overrides,
   };

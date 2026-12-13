@@ -50,10 +50,10 @@ export interface LocalContext {
   /** The draft on stdin, read whole. A function rather than a field because reading fd 0 is an
    * effect, and one no verb performs unless the caller actually asked for a piped draft. */
   readonly readStdin: () => StdinRead;
-  /** Whether fd 0 holds a draft: anything but JSON whitespace, within `STDIN_PEEK_MS`. Asked only
-   * when a draft folder was found and nothing named a draft, where a piped JSON draft would
-   * otherwise be ignored without a word (`stdinCarriesText` says why it is bounded). */
-  readonly stdinCarriesText: () => boolean;
+  /** What fd 0 holds within `STDIN_PEEK_MS` (`StdinPeek`). Asked only when a draft folder was found
+   * and nothing named a draft, where a piped JSON draft would otherwise be ignored without a word
+   * (`peekStdin` says why it is bounded). */
+  readonly peekStdin: () => StdinPeek;
 }
 
 /** Adapt the real Node process to the interface above for the shipped entrypoint. The streams
@@ -74,7 +74,7 @@ export function buildContext(nodeProcess: NodeJS.Process): LocalContext {
     platform: nodeProcess.platform,
     home: homedir(),
     readStdin: () => readWholeStdin(processFd0(nodeProcess)),
-    stdinCarriesText: () => stdinCarriesText(processFd0(nodeProcess), Date.now),
+    peekStdin: () => peekStdin(processFd0(nodeProcess), Date.now),
   };
 }
 
@@ -165,7 +165,7 @@ function readOnce(fd0: Fd0, buffer: Uint8Array): number | string {
   }
 }
 
-/** How long `stdinCarriesText` waits for a first byte that is not whitespace. A pipe's writer
+/** How long `peekStdin` waits for a first byte that is not whitespace. A pipe's writer
  * (`cat draft.json |`, `jq … |`) has written by the time the bundle has loaded, so this is slack
  * for a slow one; and it is the whole cost of a folder emit in a shell whose stdin is open and
  * silent, so it stays well under a second. */
@@ -174,20 +174,28 @@ export const STDIN_PEEK_MS = 200;
 /** The bytes JSON allows between tokens: a stdin holding only these holds no draft. */
 const JSON_WHITESPACE = new Set([0x20, 0x09, 0x0a, 0x0d]);
 
-/** Whether fd 0 holds anything but JSON whitespace, decided within `STDIN_PEEK_MS`.
+/** What a bounded look at fd 0 found: `text`, a byte that is not JSON whitespace; `none`, a
+ * terminal, or the end of input with nothing but whitespace before it; `silent`, the deadline
+ * passed with the pipe still open, which is either an agent's idle stdin or a writer slower than
+ * the deadline — the two cannot be told apart without waiting, so the caller says what it did. */
+export type StdinPeek = "text" | "none" | "silent";
+
+/** What fd 0 holds, decided within `STDIN_PEEK_MS`.
  *
  * Bounded because the reason `rvw emit` stopped reading stdin once a draft folder exists still
  * holds: an agent's shell often hands a child an open stdin nobody writes to or closes, and a
  * read to the end would hang the one call that needs no input. Not reading it at all was the
  * other failure: a JSON draft piped beside a stale folder was dropped, and the folder emitted
  * with exit 0. So this reads only until it has its answer: the first byte that is not
- * whitespace (yes), the end of input (no), or the deadline with nothing more arriving (no: a
- * pipe that stays silent is not a draft). `EAGAIN` is fd 0 being non-blocking (`readWholeStdin`
- * says why it always is), which is what lets the deadline be kept at all. The bytes read are
- * dropped: the answer is used only to refuse, never to read the draft. */
-export function stdinCarriesText(fd0: Fd0, now: () => number): boolean {
+ * whitespace (`text`), the end of input (`none`), or the deadline with nothing more arriving
+ * (`silent`). A pipe that stays silent is not taken for a draft, but it is not the end of input
+ * either: a draft that arrives a second later is still dropped, so `silent` is kept apart for the
+ * caller to say so (`rvw emit` prints one `warning:` line). `EAGAIN` is fd 0 being non-blocking
+ * (`readWholeStdin` says why it always is), which is what lets the deadline be kept at all. The
+ * bytes read are dropped: the answer is used only to refuse or warn, never to read the draft. */
+export function peekStdin(fd0: Fd0, now: () => number): StdinPeek {
   if (fd0.isTerminal()) {
-    return false;
+    return "none";
   }
   const deadline = now() + STDIN_PEEK_MS;
   const buffer = new Uint8Array(STDIN_READ_BYTES);
@@ -196,20 +204,23 @@ export function stdinCarriesText(fd0: Fd0, now: () => number): boolean {
     try {
       count = fd0.read(buffer);
     } catch (error) {
-      if (errnoCode(error) !== "EAGAIN" || now() >= deadline) {
-        return false;
+      if (errnoCode(error) !== "EAGAIN") {
+        return "none";
+      }
+      if (now() >= deadline) {
+        return "silent";
       }
       fd0.pause();
       continue;
     }
     if (count === 0) {
-      return false;
+      return "none";
     }
     if (buffer.subarray(0, count).some((byte) => !JSON_WHITESPACE.has(byte))) {
-      return true;
+      return "text";
     }
     if (now() >= deadline) {
-      return false;
+      return "silent";
     }
   }
 }

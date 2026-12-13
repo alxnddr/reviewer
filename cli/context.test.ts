@@ -11,7 +11,7 @@ import {
   readWholeStdin,
   STDIN_PEEK_MS,
   STDIN_READ_BYTES,
-  stdinCarriesText,
+  peekStdin,
   type Fd0,
 } from "./context";
 import { runCli, testContext } from "./fixtures";
@@ -219,26 +219,39 @@ describe("reading the whole of fd 0", () => {
 
     it("never reads a terminal", () => {
       const { fd0, calls } = scripted([], true);
-      expect(stdinCarriesText(fd0, () => 0)).toBe(false);
+      expect(peekStdin(fd0, () => 0)).toBe("none");
       expect(calls).toEqual(["isTerminal"]);
     });
 
     it("says yes at the first byte that is not whitespace, without reading to the end", () => {
       const { fd0, calls } = scripted([errno("EAGAIN"), " \n", '{"overview"']);
-      expect(stdinCarriesText(fd0, clock(calls, 1))).toBe(true);
+      expect(peekStdin(fd0, clock(calls, 1))).toBe("text");
       expect(calls).toEqual(["isTerminal", "read", "pause", "read", "read"]);
     });
 
     it("says no for whitespace and then the end of input", () => {
       const { fd0 } = scripted([" \t\r\n", null]);
-      expect(stdinCarriesText(fd0, () => 0)).toBe(false);
+      expect(peekStdin(fd0, () => 0)).toBe("none");
     });
 
-    it("says no once the deadline passes on a stdin that stays silent, so it never hangs", () => {
+    it("says silent once the deadline passes on a stdin that stays open, so it never hangs", () => {
       const silent = Array.from({ length: STDIN_PEEK_MS + 2 }, () => errno("EAGAIN"));
       const { fd0, calls } = scripted(silent);
-      expect(stdinCarriesText(fd0, clock(calls, 1))).toBe(false);
+      expect(peekStdin(fd0, clock(calls, 1))).toBe("silent");
       expect(calls.filter((call) => call === "pause")).toHaveLength(STDIN_PEEK_MS);
+    });
+
+    it("says silent for whitespace on a pipe still open at the deadline", () => {
+      const { fd0, calls } = scripted([
+        "\n",
+        ...Array.from({ length: STDIN_PEEK_MS + 2 }, () => errno("EAGAIN")),
+      ]);
+      expect(peekStdin(fd0, clock(calls, 1))).toBe("silent");
+    });
+
+    it("says none for a read that fails outright", () => {
+      const { fd0 } = scripted([errno("EIO")]);
+      expect(peekStdin(fd0, () => 0)).toBe("none");
     });
   });
 });

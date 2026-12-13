@@ -483,7 +483,32 @@ describe("which draft a path-less verb means", () => {
 
   it("takes the folder when stdin holds nothing but whitespace", async () => {
     const b = await writtenDraft();
-    expect((await b.run(["emit", "--no-open"], " \n\t\n")).code).toBe(0);
+    const run = await b.run(["emit", "--no-open"], " \n\t\n");
+    expect(run.code).toBe(0);
+    expect(run.stderr).not.toContain("stdin");
+  });
+
+  it("takes the folder from a stdin still open and silent at the peek, and says so once", async () => {
+    const b = await writtenDraft();
+    const silent = (args: readonly string[]): Promise<CliResult> =>
+      runCli(args, {
+        cwd: b.repo.path,
+        home: b.home,
+        env: { ...FIXTURE_ENV, RVW_HOME: b.home },
+        peekStdin: () => "silent",
+      });
+    const text = await silent(["emit", "--no-open", "--dry-run"]);
+    expect(text.code).toBe(0);
+    const said = text.stderr.split("\n").filter((line) => line.includes("stdin"));
+    expect(said).toEqual([
+      `warning: stdin was open with nothing on it after 200ms, so the draft folder at ${b.draft} was used — to emit a JSON draft piped on stdin, pass --draft -`,
+    ]);
+    const json = await silent(["emit", "--no-open", "--dry-run", "--json"]);
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout).warnings).toContainEqual({
+      kind: "stdinIgnored",
+      folder: b.draft,
+    });
   });
 
   it("with no folder, an empty stdin is no draft, pointing at rvw init", async () => {
