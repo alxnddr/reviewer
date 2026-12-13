@@ -41,6 +41,10 @@ import { writeDeprecations, type Deprecation } from "./warnings";
  * - `draftExists` — `rvw init` found a draft already: `--repin` to re-pin it, or remove it.
  * - `pinMoved` — a ref the draft pinned names another commit now: `rvw init --repin`.
  * - `outExists` — the destination is already there; a review is never replaced: pick another.
+ * - `noSuchFinding` — no finding of the review has the id given: `rvw show` lists them.
+ * - `sharedFindingId` — two finding files share the id given: rename one's prefix.
+ * - `noReviewedHead` — `rvw carry` was given a review that records no reviewed commit (a draft,
+ *   or one an older rvw wrote): there is nothing to carry its lines from.
  * - `writeFailed` — the gate passed but the bytes could not land.
  * - `notInstalled` — the app could not be launched (usually: it is not installed).
  * - `noSuchSkill` / `skillsUnreadable` — the bundled skills could not be named or listed.
@@ -66,6 +70,9 @@ export type CliErrorCode =
   | "draftExists"
   | "pinMoved"
   | "outExists"
+  | "noSuchFinding"
+  | "sharedFindingId"
+  | "noReviewedHead"
   | "writeFailed"
   | "notInstalled"
   | "noSuchSkill"

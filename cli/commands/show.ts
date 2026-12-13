@@ -1,0 +1,151 @@
+import { buildCommand } from "@stricli/core";
+import { findingClaim, placeSpelling } from "../../src/shared/markdown";
+import type { FolderLayer } from "../../src/shared/review-files/read";
+import { countLabel } from "../../src/shared/plural";
+import { EXIT_READY, type LocalContext } from "../context";
+import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
+import { readReviewForReading, writeUnreadable, type IdentifiedFinding } from "../review-findings";
+
+// `rvw show [<review>]` — a review's findings, one line each, so an agent addressing them reads
+// a dozen lines instead of a dozen files: the id it names a finding by (`rvw brief 010`), the
+// severity, the place spelled as a finding's `at:` is written, and the claim the body opens
+// with (`findingClaim`, the reading the app's `<Finding>` card shows). Then the layers as an
+// outline, numbered the way the gate names them in a problem (`layer 1.2`), with how many ranges
+// each holds — the shape of the walkthrough, without its prose.
+//
+// It reads any form (`cli/review-findings.ts`), and with no path the draft `rvw check` reads. It
+// judges nothing and runs no git: whether the anchors still place is `rvw check`'s question. A
+// review that does not read at all is exit 1 with its problems, as `check` prints them.
+
+type ShowFlags = JsonFlags;
+
+/** One finding as `--json` gives it: the place spelled as text output spells it. */
+type ShownFinding = {
+  readonly id: string;
+  readonly place: string;
+  readonly severity?: string;
+  readonly tag?: string;
+  readonly claim: string;
+};
+
+/** One layer, flattened depth first: its ordinal (`1.2`), label, and how many ranges it holds. */
+type ShownLayer = { readonly ordinal: string; readonly label: string; readonly ranges: number };
+
+type ShowReport = {
+  readonly ok: true;
+  readonly review: string;
+  readonly findings: readonly ShownFinding[];
+  readonly layers: readonly ShownLayer[];
+};
+
+export const showCommand = buildCommand<ShowFlags, [string | undefined], LocalContext>({
+  docs: {
+    brief: "A review's findings, one line each, and its layers as an outline",
+    fullDescription: [
+      "Prints one line per finding: its id (the numeric prefix of its file; position x 10 in a",
+      ".reviewer.json), severity, place as `at:` spells it, and the first line of its body. Then the",
+      "layers, numbered as rvw check names them, with each one's range count.",
+      "With no path, reads the draft at .rvw/review/ in the checkout; with one, any review: a draft",
+      "folder, a .reviewer folder, a .reviewer.zip or a .reviewer.json. Runs no git and judges",
+      "nothing: rvw check says whether the anchors place. rvw brief <id> prints one finding as a",
+      "prompt for a fixer. Exit 1 when the review does not read, with its problems.",
+    ].join("\n"),
+    customUsage: ["", "change.reviewer", "change.reviewer.json --json"],
+  },
+  parameters: {
+    flags: {
+      json: { kind: "boolean", brief: "Print the findings and layers as JSON", optional: true },
+      pretty: PRETTY_FLAG,
+    },
+    positional: {
+      kind: "tuple",
+      parameters: [
+        {
+          brief:
+            "The review: a draft folder, .reviewer, .reviewer.zip or .reviewer.json; default the draft",
+          parse: String,
+          placeholder: "review",
+          optional: true,
+        },
+      ],
+    },
+  },
+  async func(this: LocalContext, flags: ShowFlags, given: string | undefined): Promise<void> {
+    const layout = jsonLayout(flags);
+    const read = await readReviewForReading(this.env, this.cwd, given);
+    if (read.kind === "cannotRun") {
+      writeCannotRun(this, layout, read.error);
+      return;
+    }
+    if (read.kind === "refused") {
+      writeUnreadable(this, read.path, read.lines);
+      return;
+    }
+    const { review } = read;
+    const report: ShowReport = {
+      ok: true,
+      review: review.path,
+      findings: review.findings.map(shownFinding),
+      layers: outline(review.layers, ""),
+    };
+    this.process.exitCode = EXIT_READY;
+    if (layout === null) {
+      this.process.stdout.write(showText(report));
+    } else {
+      writeJson(this, report, layout);
+    }
+  },
+});
+
+function shownFinding({ id, comment }: IdentifiedFinding): ShownFinding {
+  return {
+    id,
+    place: placeSpelling(comment),
+    ...(comment.severity === undefined ? {} : { severity: comment.severity }),
+    ...(comment.tag === undefined ? {} : { tag: comment.tag }),
+    claim: findingClaim(comment.body)
+      .map((run) => (run.code ? `\`${run.text}\`` : run.text))
+      .join(""),
+  };
+}
+
+function outline(layers: readonly FolderLayer[], prefix: string): ShownLayer[] {
+  return layers.flatMap((layer, index) => {
+    const ordinal = prefix === "" ? String(index + 1) : `${prefix}.${index + 1}`;
+    return [
+      { ordinal, label: layer.label, ranges: layer.ranges.length },
+      ...outline(layer.children, ordinal),
+    ];
+  });
+}
+
+/** The text form: the findings in columns, then the outline under `layers:`. Columns are padded
+ * to the longest cell in them, so the claims start in one column and read down. */
+function showText(report: ShowReport): string {
+  const { findings, layers } = report;
+  const lines: string[] = [];
+  if (findings.length === 0) {
+    lines.push("no findings");
+  }
+  const severityWidth = widest(findings.map((finding) => finding.severity ?? ""));
+  const placeWidth = widest(findings.map((finding) => finding.place));
+  for (const finding of findings) {
+    const severity = (finding.severity ?? "").padEnd(severityWidth);
+    lines.push(
+      `${finding.id} ${severity}  ${finding.place.padEnd(placeWidth)}  ${finding.claim}`.trimEnd(),
+    );
+  }
+  if (layers.length > 0) {
+    lines.push("", "layers:");
+    const ordinalWidth = widest(layers.map((layer) => layer.ordinal));
+    for (const layer of layers) {
+      const count = countLabel(layer.ranges, "range");
+      lines.push(`  ${layer.ordinal.padEnd(ordinalWidth)}  ${layer.label} (${count})`);
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+function widest(cells: readonly string[]): number {
+  return Math.max(0, ...cells.map((cell) => cell.length));
+}

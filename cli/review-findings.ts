@@ -1,0 +1,163 @@
+import { describeProblem, parseReviewArtifact } from "../src/tools/review-validator";
+import type { ReviewArtifact, ReviewComment } from "../src/shared/review";
+import { numberedPrefix } from "../src/shared/review-files/names";
+import type { FileLocations, FolderLayer } from "../src/shared/review-files/read";
+import type { DraftReviewJson } from "../src/shared/review-files/review-json";
+import { EXIT_PROBLEMS, type LocalContext } from "./context";
+import type { CliError } from "./errors";
+import { locatedFileProblem, locatedLine } from "./located";
+import { defaultReviewPath, readCliReview } from "./review-source";
+
+// A review read for the verbs that only read one — `rvw show`, `rvw brief` and `rvw carry` — as
+// its findings, each under its id, its layers, and what its diff is cut from.
+//
+// A finding's id is its file's numeric prefix (`010` for `findings/010-rerun-discards.md`), in a
+// draft and in a sealed folder or zip alike, because that is the name an agent sees in the folder
+// and types back. A `.reviewer.json` has no files, so its findings carry the prefix
+// `filesOfArtifact` would give them (`numberedPrefix`: position × 10), which is the file `rvw
+// unpack` writes each one under. One id, so `show`, `brief` and `add evidence` name the same
+// finding.
+
+/** One finding and the id the verbs name it by. */
+export type IdentifiedFinding = { readonly id: string; readonly comment: ReviewComment };
+
+/** What a review's diff is cut from: a draft's pinned commits, or a written review's refs and
+ * whatever patch it embeds. */
+export type ReviewOrigin =
+  | { readonly form: "draft"; readonly root: string; readonly reviewJson: DraftReviewJson }
+  | { readonly form: "written"; readonly artifact: ReviewArtifact };
+
+export type ReadableReview = {
+  /** The path as the caller named it, or the draft found when it named none. */
+  readonly path: string;
+  readonly findings: readonly IdentifiedFinding[];
+  readonly layers: readonly FolderLayer[];
+  readonly origin: ReviewOrigin;
+};
+
+export type ReadableReviewRead =
+  | { readonly kind: "read"; readonly review: ReadableReview }
+  /** The review is there and does not read: its problems, one line each, for exit 1. */
+  | { readonly kind: "refused"; readonly path: string; readonly lines: readonly string[] }
+  | { readonly kind: "cannotRun"; readonly error: CliError };
+
+/** Reads the review at `given`, or with none the draft `rvw check` would read. */
+export async function readReviewForReading(
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  given: string | undefined,
+): Promise<ReadableReviewRead> {
+  let path = given;
+  if (path === undefined) {
+    const found = defaultReviewPath(env, cwd, undefined);
+    if (!found.ok) {
+      return { kind: "cannotRun", error: found.error };
+    }
+    path = found.path;
+  }
+  const read = await readCliReview(cwd, path);
+  if (read.kind === "cannotRun") {
+    return read;
+  }
+  if (read.kind === "refused") {
+    return {
+      kind: "refused",
+      path,
+      lines: read.problems.map((problem) => locatedLine(locatedFileProblem(problem))),
+    };
+  }
+  const { review } = read;
+  switch (review.form) {
+    case "json": {
+      const parsed = parseReviewArtifact(review.text);
+      if (!parsed.ok) {
+        return { kind: "refused", path, lines: parsed.problems.map(describeProblem) };
+      }
+      const { artifact } = parsed;
+      return {
+        kind: "read",
+        review: {
+          path,
+          findings: artifact.comments.map((comment, index) => ({
+            id: numberedPrefix(index + 1),
+            comment,
+          })),
+          layers: artifact.layers,
+          origin: { form: "written", artifact },
+        },
+      };
+    }
+    case "draft":
+    case "sealed": {
+      const comments = review.form === "draft" ? review.comments : review.artifact.comments;
+      const findings = identified(comments, review.locations);
+      if (findings === null) {
+        return {
+          kind: "cannotRun",
+          error: { code: "internal", message: `${path}: a finding read from no file — a bug` },
+        };
+      }
+      return {
+        kind: "read",
+        review: {
+          path,
+          findings,
+          layers: review.form === "draft" ? review.layers : review.artifact.layers,
+          origin:
+            review.form === "draft"
+              ? { form: "draft", root: review.root, reviewJson: review.reviewJson }
+              : { form: "written", artifact: review.artifact },
+        },
+      };
+    }
+  }
+}
+
+/** The file a finding's body was read from names its id. */
+const FINDING_FILE_PREFIX = /^findings\/(?<id>[0-9]+)-/u;
+
+/** Each comment under the prefix of the file its body was read from; null when the read located
+ * one in no finding file, which `readReviewFiles` never does. */
+function identified(
+  comments: readonly ReviewComment[],
+  locations: FileLocations,
+): IdentifiedFinding[] | null {
+  const findings: IdentifiedFinding[] = [];
+  for (const [index, comment] of comments.entries()) {
+    const file = locations.get(`comments[${index}].body`)?.file ?? "";
+    const id = FINDING_FILE_PREFIX.exec(file)?.groups?.["id"];
+    if (id === undefined) {
+      return null;
+    }
+    findings.push({ id, comment });
+  }
+  return findings;
+}
+
+/** The findings `id` names: compared as numbers, so `10` names `010`. Two files may share a
+ * prefix (two writers inserting at once), and then an id names both. */
+export function findingsById(
+  findings: readonly IdentifiedFinding[],
+  id: string,
+): IdentifiedFinding[] {
+  const wanted = withoutLeadingZeros(id);
+  return findings.filter((finding) => withoutLeadingZeros(finding.id) === wanted);
+}
+
+function withoutLeadingZeros(id: string): string {
+  return id.replace(/^0+(?=[0-9])/u, "");
+}
+
+/** A review that does not read, as every reading verb reports it: exit 1, the count, then each
+ * problem where it sits, the way `rvw check` prints them. */
+export function writeUnreadable(
+  context: LocalContext,
+  path: string,
+  lines: readonly string[],
+): void {
+  context.process.exitCode = EXIT_PROBLEMS;
+  context.process.stderr.write(`${path}: ${lines.length} problem(s) — it does not read\n`);
+  for (const line of lines) {
+    context.process.stderr.write(`${line}\n`);
+  }
+}

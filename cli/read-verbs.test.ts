@@ -1,0 +1,403 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { commentToPrompt, promptCommentOf } from "../src/shared/comment-prompt";
+import { ANALYSIS_CACHE_KEY, filesByAnchorPath, parsePatch } from "../src/shared/diff/patch";
+import { ReviewArtifact } from "../src/shared/review";
+import {
+  FIXTURE_ENV,
+  fixtureGit,
+  runCli,
+  SPAWN_SUITE_TIMEOUT_MS,
+  type CliResult,
+} from "./fixtures";
+
+// `rvw show`, `rvw brief` and `rvw carry` end to end, in process, against one real temp repository:
+// a draft written by `rvw init`, emitted as a sealed folder, a zip and a `.reviewer.json` (each
+// read by all three verbs), then commits on top that move, edit and delete the lines the findings
+// stand on, and `carry` over each written form. Every run's home is a temp directory, so nothing
+// here touches the real `~/.rvw`.
+
+vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS });
+
+const lines = (...values: readonly string[]): string => `${values.join("\n")}\n`;
+
+/** The base: `l1` to `l12`. */
+const BASE_A = lines("l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "l11", "l12");
+/** The change: `l3` and `l9` shouted, `l6` deleted, `l13` added; and a new file `b.txt`. */
+const HEAD_A = lines("l1", "l2", "L3", "l4", "l5", "l7", "l8", "L9", "l10", "l11", "l12", "l13");
+const HEAD_B = lines("b1", "b2");
+/** After the review: `l0` written on top, `l4` and `l5` deleted, `L9` edited; `b.txt` deleted. */
+const FIXED_A = lines("l0", "l1", "l2", "L3", "l7", "l8", "L9!", "l10", "l11", "l12", "l13");
+
+const OVERVIEW = "---\ntitle: Shout two lines\nverdict: ready\n---\nThree and nine are shouted.\n";
+
+/** Each finding's file, by name: on a shouted line, two lines with an edit to come, the deleted
+ * line, two lines to be deleted, and the new file. */
+const FINDINGS: { readonly [name: string]: string } = {
+  "010-three.md":
+    "---\nat: a.txt:3\nseverity: important\ntag: bug\n---\n**Three is shouted**\n\nWhy.\n",
+  "020-nine.md": "---\nat: a.txt:8-9\nseverity: minor\n---\nNine is shouted, `ten` is not\n",
+  "020-nine.evidence.md": "$ grep L9 a.txt\nL9\n",
+  "020-nine.postable.md": "Nine is loud.\n",
+  "030-six.md": "---\nat: a.txt:6@deletions\n---\nSix is gone\n",
+  "040-four.md": "---\nat: a.txt:4-5\n---\nFour and five\n",
+  "050-bee.md": "---\nat: b.txt:1-2\nseverity: blocking\n---\nA new file\n",
+};
+
+const SHOWN = [
+  "010 important  a.txt:3            Three is shouted",
+  "020 minor      a.txt:8-9          Nine is shouted, `ten` is not",
+  "030            a.txt:6@deletions  Six is gone",
+  "040            a.txt:4-5          Four and five",
+  "050 blocking   b.txt:1-2          A new file",
+].join("\n");
+
+type Bench = {
+  readonly repo: string;
+  readonly base: string;
+  readonly draft: string;
+  readonly reviews: string;
+  run(args: readonly string[]): Promise<CliResult>;
+};
+
+function tempDir(prefix: string): string {
+  return realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+}
+
+function put(root: string, path: string, text: string): void {
+  const file = join(root, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
+
+/** The repository with the change committed on `feature`, and a draft of its review. */
+async function drafted(): Promise<Bench> {
+  const repo = tempDir("rvw-read-");
+  const home = tempDir("rvw-home-");
+  fixtureGit(repo, "init", "-q", "-b", "main", ".");
+  put(repo, "a.txt", BASE_A);
+  fixtureGit(repo, "add", ".");
+  fixtureGit(repo, "commit", "-q", "-m", "base");
+  const base = fixtureGit(repo, "rev-parse", "HEAD").trim();
+  fixtureGit(repo, "switch", "-q", "-c", "feature");
+  put(repo, "a.txt", HEAD_A);
+  put(repo, "b.txt", HEAD_B);
+  fixtureGit(repo, "add", ".");
+  fixtureGit(repo, "commit", "-q", "-m", "change");
+  const bench: Bench = {
+    repo,
+    base,
+    draft: join(repo, ".rvw", "review"),
+    reviews: join(home, "reviews"),
+    run: (args) => runCli(args, { cwd: repo, home, env: { ...FIXTURE_ENV, RVW_HOME: home } }),
+  };
+  expect((await bench.run(["init", "--base", base])).code).toBe(0);
+  put(bench.draft, "review.md", OVERVIEW);
+  for (const [name, text] of Object.entries(FINDINGS)) {
+    put(bench.draft, `findings/${name}`, text);
+  }
+  return bench;
+}
+
+/** The draft emitted as each written form, with `--out` so each path is known. */
+async function emitted(bench: Bench): Promise<{ folder: string; zip: string; json: string }> {
+  const folder = join(bench.reviews, "x.reviewer");
+  const zip = join(bench.reviews, "x.reviewer.zip");
+  const json = join(bench.reviews, "x.reviewer.json");
+  mkdirSync(bench.reviews, { recursive: true });
+  for (const out of [folder, zip, json]) {
+    const result = await bench.run(["emit", "--no-open", "--out", out]);
+    expect(result.code).toBe(0);
+  }
+  return { folder, zip, json };
+}
+
+/** The commit on top of the reviewed one that moves, edits and deletes the findings' lines. */
+function fix(bench: Bench): void {
+  put(bench.repo, "a.txt", FIXED_A);
+  fixtureGit(bench.repo, "rm", "-q", "b.txt");
+  fixtureGit(bench.repo, "commit", "-q", "-am", "fix");
+}
+
+describe("rvw show", () => {
+  it("lists a draft's findings by id, severity, place and claim", async () => {
+    const bench = await drafted();
+    const result = await bench.run(["show"]);
+    expect(result).toEqual({ code: 0, stdout: `${SHOWN}\n`, stderr: "" });
+  });
+
+  it("lists the same findings under the same ids in every written form", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    for (const path of [forms.folder, forms.zip, forms.json]) {
+      const result = await bench.run(["show", path]);
+      expect(result).toEqual({ code: 0, stdout: `${SHOWN}\n`, stderr: "" });
+    }
+  });
+
+  it("draws the layers as an outline with their range counts", async () => {
+    const bench = await drafted();
+    put(
+      bench.draft,
+      "layers/010-shouting/index.md",
+      "---\nlabel: Shouting\nranges: |\n  a.txt:3\n  a.txt:8\n---\n",
+    );
+    put(
+      bench.draft,
+      "layers/010-shouting/010-bee.md",
+      "---\nlabel: The new file\nranges: |\n  b.txt\n---\n",
+    );
+    const result = await bench.run(["show"]);
+    expect(result.stdout).toBe(
+      `${SHOWN}\n\nlayers:\n  1    Shouting (2 ranges)\n  1.1  The new file (1 range)\n`,
+    );
+  });
+
+  it("gives the same as compact JSON", async () => {
+    const bench = await drafted();
+    const result = await bench.run(["show", "--json"]);
+    expect(result.stdout).toBe(`${result.stdout.trim()}\n`);
+    expect(JSON.parse(result.stdout)).toEqual({
+      ok: true,
+      review: bench.draft,
+      findings: [
+        {
+          id: "010",
+          place: "a.txt:3",
+          severity: "important",
+          tag: "bug",
+          claim: "Three is shouted",
+        },
+        {
+          id: "020",
+          place: "a.txt:8-9",
+          severity: "minor",
+          claim: "Nine is shouted, `ten` is not",
+        },
+        { id: "030", place: "a.txt:6@deletions", claim: "Six is gone" },
+        { id: "040", place: "a.txt:4-5", claim: "Four and five" },
+        { id: "050", place: "b.txt:1-2", severity: "blocking", claim: "A new file" },
+      ],
+      layers: [],
+    });
+  });
+
+  it("is exit 1 with the problems when the review does not read", async () => {
+    const bench = await drafted();
+    put(bench.draft, "findings/060-bad.md", "---\nat: nowhere\n---\nNo place\n");
+    const result = await bench.run(["show"]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("findings/060-bad.md:2:1 badPlace");
+  });
+});
+
+describe("rvw brief", () => {
+  it("prints the prompt the shared writer gives, with the code at the place", async () => {
+    const bench = await drafted();
+    const result = await bench.run(["brief", "020"]);
+    const patch = fixtureGit(bench.repo, "diff", `${bench.base}...feature`);
+    const file = filesByAnchorPath(parsePatch(patch, ANALYSIS_CACHE_KEY)).get("a.txt") ?? null;
+    const comment = {
+      file: "a.txt",
+      side: "additions" as const,
+      startLine: 8,
+      endLine: 9,
+      body: "Nine is shouted, `ten` is not",
+      severity: "minor" as const,
+      evidence: "$ grep L9 a.txt\nL9",
+      postable: "Nine is loud.",
+    };
+    expect(result).toEqual({
+      code: 0,
+      stdout: commentToPrompt(promptCommentOf(comment, file, false, null)),
+      stderr: "",
+    });
+    expect(result.stdout).toContain("\n```\nL9\nl10\n```\n");
+    expect(result.stdout).not.toContain("Nine is loud.");
+  });
+
+  it("writes the same prompt from every form of the review", async () => {
+    const bench = await drafted();
+    const fromDraft = (await bench.run(["brief", "10"])).stdout;
+    const forms = await emitted(bench);
+    for (const path of [forms.folder, forms.zip, forms.json]) {
+      expect((await bench.run(["brief", "010", path])).stdout).toBe(fromDraft);
+    }
+  });
+
+  it("cuts the code from the reviewed commit, not where the branch is now", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    const before = (await bench.run(["brief", "020", forms.folder])).stdout;
+    fix(bench);
+    expect((await bench.run(["brief", "020", forms.folder])).stdout).toBe(before);
+  });
+
+  it("refuses an id no finding has", async () => {
+    const bench = await drafted();
+    const result = await bench.run(["brief", "070", "--json"]);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout)).toEqual({
+      ok: false,
+      error: {
+        code: "noSuchFinding",
+        message: `${bench.draft} has no finding 070 — rvw show lists its ids`,
+      },
+    });
+  });
+
+  it("refuses an id two finding files share", async () => {
+    const bench = await drafted();
+    put(bench.draft, "findings/010-again.md", "---\nat: a.txt:3\n---\nAgain\n");
+    const result = await bench.run(["brief", "010", "--json"]);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout)).toMatchObject({ error: { code: "sharedFindingId" } });
+  });
+});
+
+/** What `carry` says of the five findings after `fix`. */
+const CARRIED = [
+  "010 unchanged  a.txt:3 → a.txt:4      lines untouched, moved down 1",
+  "020 changed    a.txt:8-9 → a.txt:7-8  lines edited since: re-examine",
+  "030 unchanged  a.txt:6@deletions      lines untouched",
+  "040 gone       a.txt:4-5              lines deleted",
+  "050 gone       b.txt:1-2              file deleted",
+].join("\n");
+
+describe("rvw carry", () => {
+  it("maps each finding of every written form onto the current head", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    fix(bench);
+    for (const path of [forms.folder, forms.zip, forms.json]) {
+      expect(await bench.run(["carry", path])).toEqual({
+        code: 0,
+        stdout: `${CARRIED}\n`,
+        stderr: "",
+      });
+    }
+  });
+
+  it("carries onto --head, and says so as JSON", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    const reviewed = fixtureGit(bench.repo, "rev-parse", "HEAD").trim();
+    fix(bench);
+    const result = await bench.run(["carry", forms.folder, "--head", reviewed, "--json"]);
+    expect(JSON.parse(result.stdout)).toEqual({
+      ok: true,
+      review: forms.folder,
+      head: reviewed,
+      findings: [
+        { id: "010", status: "unchanged", from: "a.txt:3", to: "a.txt:3", moved: 0 },
+        { id: "020", status: "unchanged", from: "a.txt:8-9", to: "a.txt:8-9", moved: 0 },
+        {
+          id: "030",
+          status: "unchanged",
+          from: "a.txt:6@deletions",
+          to: "a.txt:6@deletions",
+          moved: 0,
+        },
+        { id: "040", status: "unchanged", from: "a.txt:4-5", to: "a.txt:4-5", moved: 0 },
+        { id: "050", status: "unchanged", from: "b.txt:1-2", to: "b.txt:1-2", moved: 0 },
+      ],
+    });
+  });
+
+  it("--into writes the findings that are not gone after the draft's own, bodies unchanged", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    fix(bench);
+    expect((await bench.run(["init", "--repin"])).code).toBe(0);
+    const result = await bench.run(["carry", forms.folder, "--into", bench.draft]);
+    expect(result.stdout).toBe(
+      `${CARRIED}\nwrote into ${bench.draft}: 060 (was 010), 070 (was 020), 080 (was 030)\n`,
+    );
+    const findings = join(bench.draft, "findings");
+    expect(
+      readdirSync(findings)
+        .filter((name) => /^0[678]0-/u.test(name))
+        .toSorted(),
+    ).toEqual([
+      "060-three-is-shouted.md",
+      "070-nine-is-shouted-ten-is-not.evidence.md",
+      "070-nine-is-shouted-ten-is-not.md",
+      "070-nine-is-shouted-ten-is-not.postable.md",
+      "080-six-is-gone.md",
+    ]);
+    expect(readFileSync(join(findings, "060-three-is-shouted.md"), "utf8")).toBe(
+      FINDINGS["010-three.md"]?.replace("at: a.txt:3", "at: a.txt:4"),
+    );
+    expect(readFileSync(join(findings, "070-nine-is-shouted-ten-is-not.evidence.md"), "utf8")).toBe(
+      FINDINGS["020-nine.evidence.md"],
+    );
+    expect(readFileSync(join(findings, "070-nine-is-shouted-ten-is-not.postable.md"), "utf8")).toBe(
+      FINDINGS["020-nine.postable.md"],
+    );
+    expect(readFileSync(join(findings, "010-three.md"), "utf8")).toBe(FINDINGS["010-three.md"]);
+  });
+
+  it("--into a fresh draft gives the carried findings the first ids, and the draft checks", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    fix(bench);
+    rmSync(bench.draft, { recursive: true });
+    expect((await bench.run(["init", "--base", bench.base])).code).toBe(0);
+    const result = await bench.run(["carry", forms.json, "--into", bench.draft]);
+    expect(result.stdout).toContain(
+      `wrote into ${bench.draft}: 010 (was 010), 020 (was 020), 030 (was 030)\n`,
+    );
+    put(bench.draft, "review.md", OVERVIEW);
+    const check = await bench.run(["check"]);
+    expect(check.code).toBe(0);
+  });
+
+  it("refuses a review that records no reviewed commit", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    const legacy = join(bench.reviews, "old.reviewer.json");
+    const written = ReviewArtifact.parse(JSON.parse(readFileSync(forms.json, "utf8")));
+    const { reviewedHead: _dropped, ...older } = written;
+    writeFileSync(legacy, JSON.stringify(older));
+    const result = await bench.run(["carry", legacy, "--json"]);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout)).toEqual({
+      ok: false,
+      error: {
+        code: "noReviewedHead",
+        message: `${legacy} records no reviewed commit (an older rvw wrote it), so there is nothing to carry its lines from`,
+      },
+    });
+  });
+
+  it("refuses a draft, which records no reviewed commit either", async () => {
+    const bench = await drafted();
+    const result = await bench.run(["carry", bench.draft, "--json"]);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout)).toMatchObject({ error: { code: "noReviewedHead" } });
+  });
+
+  it("refuses --into beside --head", async () => {
+    const bench = await drafted();
+    const result = await bench.run([
+      "carry",
+      "x.reviewer",
+      "--into",
+      bench.draft,
+      "--head",
+      "HEAD",
+    ]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe("--into carries onto the draft's pinned head — drop --head\n");
+  });
+});

@@ -10,9 +10,12 @@ import { skillsCommand } from "./commands/skills";
 import { initCommand } from "./commands/init";
 import { unpackCommand } from "./commands/unpack";
 import { packCommand } from "./commands/pack";
+import { briefCommand } from "./commands/brief";
+import { carryCommand } from "./commands/carry";
+import { showCommand } from "./commands/show";
 import { versionLine } from "./version";
 
-// The `rvw` application: one route map over the ten review verbs, all live. The surface is
+// The `rvw` application: one route map over the review verbs, all live. The surface is
 // ordered the way it is used — `init` starts a draft folder, `check` and `diff` support writing
 // it, `emit` presents the review, `open` re-opens it, `unpack` and `pack` move a review between
 // its forms, `schema`, `components` and `skills` say what the shapes, the tags the prose may
@@ -23,6 +26,11 @@ import { versionLine } from "./version";
 // a folder, a review into a draft to edit again), `pack` turns a folder into the one file a reader
 // is sent. Each is an errand an agent names in one word; folding `pack` into `emit` would have made
 // an edited folder something emit has to judge without a draft to gate.
+//
+// `show`, `brief` and `carry` are the reading verbs, for an agent addressing a review's findings
+// and reviewing the change again: `show` lists the findings by id, `brief` hands one to a fixer
+// as the prompt the app's Copy as Prompt writes, `carry` maps an earlier review's findings onto
+// the current head. None folds into `check`, which judges a review; these only read one.
 //
 // `components` is the one verb added since the fold below, and it overlaps none: `schema` is
 // the artifact's JSON shape, which cannot say what is legal *inside* a prose string, and the
@@ -48,6 +56,9 @@ const routes = buildRouteMap<
   | "open"
   | "unpack"
   | "pack"
+  | "brief"
+  | "carry"
+  | "show"
   | "schema"
   | "components"
   | "skills",
@@ -61,6 +72,9 @@ const routes = buildRouteMap<
     open: openCommand,
     unpack: unpackCommand,
     pack: packCommand,
+    brief: briefCommand,
+    carry: carryCommand,
+    show: showCommand,
     schema: schemaCommand,
     components: componentsCommand,
     skills: skillsCommand,

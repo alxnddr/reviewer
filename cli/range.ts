@@ -165,7 +165,7 @@ export function resolveRange(env: NodeJS.ProcessEnv, flags: RangeFlags, cwd: str
   };
 }
 
-type RefResult =
+export type RefResult =
   /** `ref` is what the artifact stores; `sha` is what it resolved to. They differ only for a
    * local branch — the one input this module deliberately writes back as written — and
    * carrying both is what lets `emit` record the branch *and* the commit without asking git a
@@ -178,7 +178,12 @@ type RefResult =
  * local branch is written back as written. A remote-tracking ref, a tag, and a rev expression
  * all become the sha they named, because none of them is a thing the reader is meant to follow
  * — and `HEAD`/`@` short-circuit to the sha before the question is even asked. */
-function resolveRef(env: NodeJS.ProcessEnv, repo: string, flag: string, input: string): RefResult {
+export function resolveRef(
+  env: NodeJS.ProcessEnv,
+  repo: string,
+  flag: string,
+  input: string,
+): RefResult {
   if (!usableRevision(input)) {
     return {
       ok: false,
