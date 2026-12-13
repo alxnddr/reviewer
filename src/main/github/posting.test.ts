@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commentFingerprint } from "../../shared/fingerprint";
+import type { CommitSha } from "../../shared/git";
 import { postableDigest, type GitHubPostRecord } from "../../shared/github-posting";
 import { postableComment } from "../../shared/postable-comment";
 import { githubPullRequestOf, samePullRequest, type PullRequest } from "../../shared/pull-request";
@@ -23,6 +27,7 @@ import {
 } from "./fixtures";
 import { createPoster, PACE_MS, type PostedEntries, type PostingCredentials } from "./posting";
 import { createPullRequestReader } from "./rest";
+import { createProgressStore, type ProgressStore } from "../review/progress";
 
 // C3's flow against a GitHub that lives in this file: the pull request, its diff, and a GraphQL
 // endpoint that keeps a pending review the way GitHub does — one per reader, numbered against the
@@ -362,6 +367,8 @@ function harness(
     now?: number;
     /** The record on disk cannot be read. */
     unreadable?: boolean;
+    /** The real progress store, wired as `handlers.ts` wires it, in place of the in-memory map. */
+    store?: ProgressStore;
     exposedBy?: string[];
   } = {},
 ) {
@@ -390,20 +397,23 @@ function harness(
     readPullRequest: reader,
     indexAt: createDiffChecker(client, reader).indexAt,
     findSession: (id) => (id === current.id ? current : undefined),
-    records: {
-      read: (path) =>
-        Promise.resolve(
-          options.unreadable === true
-            ? { ok: false as const }
-            : { ok: true as const, record: records.get(path) ?? null },
-        ),
-      write: (path, record) => {
-        records.set(path, structuredClone(record));
-        return Promise.resolve(true);
-      },
-      elsewhere: (path, pr, reviewedHead) =>
-        Promise.resolve(entriesElsewhere(records, path, pr, reviewedHead)),
-    },
+    records:
+      options.store === undefined
+        ? {
+            read: (path) =>
+              Promise.resolve(
+                options.unreadable === true
+                  ? { ok: false as const }
+                  : { ok: true as const, record: records.get(path) ?? null },
+              ),
+            write: (path, record) => {
+              records.set(path, structuredClone(record));
+              return Promise.resolve(true);
+            },
+            elsewhere: (path, pr, reviewedHead) =>
+              Promise.resolve(entriesElsewhere(records, path, pr, reviewedHead)),
+          }
+        : storeRecords(options.store),
     includeEvidence: () => options.evidence ?? false,
     exposedBy: () => options.exposedBy ?? [],
     pause,
@@ -430,8 +440,19 @@ function harness(
   };
 }
 
+/** The poster's records over the real progress store, exactly as `handlers.ts` hands them in. */
+function storeRecords(store: ProgressStore) {
+  return {
+    read: (path: string) => store.readPosted(path),
+    write: (path: string, record: GitHubPostRecord | null) => store.writePosted(path, record),
+    elsewhere: (path: string, pr: PullRequest, reviewedHead: CommitSha) =>
+      store.postedElsewhere(path, pr, reviewedHead),
+  };
+}
+
 /** The harness's other records' entries for `pr` at `reviewedHead`: the progress store's
- * `postedElsewhere` over a map, so a test can hold a copy of the review at a second path. */
+ * `postedElsewhere` over a map, so a test can hold a copy of the review at a second path. Where
+ * two hold one fingerprint a submitted entry wins, as in the store. */
 function entriesElsewhere(
   records: ReadonlyMap<string, GitHubPostRecord>,
   path: string,
@@ -445,7 +466,11 @@ function entriesElsewhere(
       samePullRequest(record.pullRequest, pr) &&
       record.reviewedHead === reviewedHead
     ) {
-      Object.assign(found, record.comments);
+      for (const [fingerprint, entry] of Object.entries(record.comments)) {
+        if (found[fingerprint]?.state !== "submitted") {
+          found[fingerprint] = entry;
+        }
+      }
     }
   }
   return found;
@@ -462,9 +487,14 @@ function everything(h: Harness, answers: unknown[]): string {
 }
 
 const consoleCalls: unknown[][] = [];
+/** Directories a test made for the real progress store, removed after it. */
+const storeDirs: string[] = [];
 afterEach(() => {
   vi.restoreAllMocks();
   consoleCalls.length = 0;
+  for (const dir of storeDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 function watchConsole(): void {
   for (const method of ["log", "error", "warn", "info", "debug"] as const) {
@@ -801,6 +831,51 @@ describe("another copy of the review", () => {
       value: { outcomes: { [ON.id]: { kind: "failed", failure: { code: "forbidden" } } } },
     });
     expect(h.github.names().filter((name) => name === "AddPendingThread")).toHaveLength(1);
+  });
+
+  it("through the real progress store, copy B's Post all posts nothing copy A recorded", async () => {
+    // The store's scan of other records and the poster's decision, joined as `handlers.ts` joins
+    // them: copy A's record is a file on disk, and copy B's own record is empty.
+    const dir = mkdtempSync(join(tmpdir(), "reviewer-posted-"));
+    storeDirs.push(dir);
+    const store = createProgressStore(join(dir, "progress"));
+    const h = harness({ store });
+    const threads = (): number =>
+      h.github.names().filter((name) => name === "AddPendingThread").length;
+    await h.ask([ON, ALSO]);
+    expect(threads()).toBe(2);
+    // Edited on GitHub, so only copy A's record can say ON is already there.
+    const draft = h.github.state.reviews.get("PRR_review1")?.comments[0];
+    if (draft !== undefined) {
+      draft.body = "Reworded on GitHub.";
+    }
+    h.openCopyAt(COPY);
+    expect(await store.readPosted(COPY)).toEqual({ ok: true, record: null });
+
+    expect(await h.ask([ON, ALSO])).toMatchObject({
+      ok: true,
+      value: {
+        outcomes: { [ON.id]: { kind: "alreadyPending" }, [ALSO.id]: { kind: "alreadyPending" } },
+      },
+    });
+    expect(threads()).toBe(2);
+
+    const review = h.github.state.reviews.get("PRR_review1");
+    if (review !== undefined) {
+      review.state = "COMMENTED";
+    }
+    await h.poster.posted(SESSION_ID);
+    h.openCopyAt("/reviews/third.reviewer");
+    expect(await h.ask([ON, ALSO])).toMatchObject({
+      ok: true,
+      value: {
+        outcomes: {
+          [ON.id]: { kind: "failed", failure: { code: "alreadySubmitted" } },
+          [ALSO.id]: { kind: "failed", failure: { code: "alreadySubmitted" } },
+        },
+      },
+    });
+    expect(threads()).toBe(2);
   });
 
   it("takes nothing from a record of another pull request or another reviewed commit", async () => {
