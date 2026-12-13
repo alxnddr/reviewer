@@ -141,6 +141,14 @@ describe("rvw dispatch surface", () => {
     expect(help.stdout).not.toContain("not yet implemented");
   });
 
+  it("routes add's four second words, each to its own help", async () => {
+    const help = await runCli(["add", "--help"]);
+    for (const verb of ["finding", "evidence", "postable", "layer"]) {
+      expect(help.stdout).toContain(`rvw add ${verb}`);
+      expect((await runCli(["add", verb, "--help"])).code, `rvw add ${verb} --help`).toBe(0);
+    }
+  });
+
   it("no longer routes the verbs that were folded into check and diff", async () => {
     // `validate` is `check` without its second half, `coverage` is `check --coverage`, and
     // `anchors` is `diff --json`. Each stays deleted rather than lingering as an alias: an

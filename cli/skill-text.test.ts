@@ -89,6 +89,11 @@ describe("how the skill's commands are read", () => {
     expect(commandsIn("`rvw check change.reviewer --coverage`")).toEqual([
       { verb: "check", rest: " change.reviewer --coverage" },
     ]);
+    expect(commandsIn("`rvw carry old.reviewer --into .rvw/review` then `rvw brief 010`")).toEqual([
+      { verb: "carry", rest: " old.reviewer --into .rvw/review" },
+      { verb: "brief", rest: " 010" },
+    ]);
     expect(await helpOf("add finding")).toContain("--severity");
+    expect(await helpOf("carry")).toContain("--into");
   });
 });
