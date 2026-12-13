@@ -80,13 +80,11 @@ function overviewColumn(page, title) {
 }
 
 /** What the active review draws, read off the page: the diff's comments once every chapter is
- * in view, then the Guide's column once the diff has loaded, so the counts are settled. A review
- * opens on its Summary, whose Review the diff is the way in, and `⇧O` is the Guide from there. */
+ * in view, then the Guide's chapters and column once the diff has loaded, so the counts are
+ * settled. A review opens on its Summary, whose Review the diff is the way in, and `⇧O` is the
+ * Guide from there. */
 async function drawn(page, title) {
   await page.getByText(title, { exact: true }).first().waitFor();
-  const chapters = await Promise.all(
-    FORMS_DRAFT.layers.map(async (layer) => (await page.getByText(layer.label).count()) > 0),
-  );
   const edited = await page.locator("#summary-edited-since, #rail-edited-since").count();
   await page.getByRole("button", { name: "Review the diff" }).click();
   await page.getByRole("button", { name: "View all" }).first().click();
@@ -97,6 +95,15 @@ async function drawn(page, title) {
     return shown.every(Boolean) ? shown : null;
   });
   await page.keyboard.press("Shift+O");
+  await page.locator('[data-doc-page="guide"]').waitFor();
+  // Read on the Guide, which draws each chapter as a section: on the Summary a label can match
+  // a finding's claim ("The caller ignores …") while the rail's rows are still to come.
+  const chapters = await Promise.all(
+    FORMS_DRAFT.layers.map(
+      async (layer) =>
+        (await page.locator('[data-doc-page="guide"]').getByText(layer.label).count()) > 0,
+    ),
+  );
   const overview = await overviewColumn(page, title);
   return { overview, chapters, comments, edited };
 }
