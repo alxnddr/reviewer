@@ -36,19 +36,24 @@ import { zipReview } from "./zip";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const GUIDED = resolve(HERE, "../../../tools/guided-artifacts");
 
-const roots: string[] = [];
+// One directory for the file's scratch, removed by one `rm` at the end: a root and an `rm` per
+// scratch cost this suite 324 spawns and 2.5 s idle in its `afterAll`, past the 10 s hook timeout
+// under a full run. One `rm` of everything takes 0.6 s idle; `CLEANUP_MS` leaves room for a loaded
+// machine.
+const CLEANUP_MS = 60_000;
+const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "rvw-store-")));
+let scratches = 0;
 
 function scratch(): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rvw-store-")));
-  roots.push(root);
-  return root;
+  scratches += 1;
+  const dir = join(ROOT, String(scratches));
+  mkdirSync(dir);
+  return dir;
 }
 
 afterAll(() => {
-  for (const root of roots) {
-    spawnSync("rm", ["-rf", root]);
-  }
-});
+  spawnSync("rm", ["-rf", ROOT]);
+}, CLEANUP_MS);
 
 function sealed(files: ReviewFiles): ReviewFiles {
   const result = sealedFiles(files);
@@ -441,19 +446,23 @@ describe("the writers", () => {
     );
   }
 
-  it("refuse as many entries as the reader would", async () => {
-    const root = scratch();
-    expect(zipReview(crowd(MAX_REVIEW_ENTRIES - 2), "a.reviewer")).toMatchObject({ ok: true });
-    expect(zipReview(crowd(MAX_REVIEW_ENTRIES - 1), "a.reviewer")).toEqual({
-      ok: false,
-      code: "tooManyEntries",
-    });
-    expect(await writeReviewFolder(join(root, "a.reviewer"), crowd(MAX_REVIEW_ENTRIES))).toEqual({
-      ok: false,
-      code: "tooManyEntries",
-    });
-    expect(readdirSync(root)).toEqual([]);
-  });
+  it(
+    "refuse as many entries as the reader would",
+    async () => {
+      const root = scratch();
+      expect(zipReview(crowd(MAX_REVIEW_ENTRIES - 2), "a.reviewer")).toMatchObject({ ok: true });
+      expect(zipReview(crowd(MAX_REVIEW_ENTRIES - 1), "a.reviewer")).toEqual({
+        ok: false,
+        code: "tooManyEntries",
+      });
+      expect(await writeReviewFolder(join(root, "a.reviewer"), crowd(MAX_REVIEW_ENTRIES))).toEqual({
+        ok: false,
+        code: "tooManyEntries",
+      });
+      expect(readdirSync(root)).toEqual([]);
+    },
+    CROWD_MS,
+  );
 
   it("refuse a folder deeper than the reader walks", async () => {
     const deep = new Map([["layers/1/2/3/4/5/6/010-a.md", new Uint8Array()]]);
@@ -517,5 +526,9 @@ describe("the writers", () => {
 /** `getRandomValues` fills at most this many bytes per call. */
 const RANDOM_FILL_LIMIT = 65_536;
 
-/** Deflating 32 MiB that will not compress takes a second or two; the default 5 s is too close. */
-const INCOMPRESSIBLE_ZIP_MS = 30_000;
+/** Deflating 32 MiB that will not compress: 1–2 s alone, 8 s inside a full run and 5 s beside a
+ * second one, so the default 5 s is too close. */
+const INCOMPRESSIBLE_ZIP_MS = 60_000;
+
+/** Zipping ten thousand entries twice to see them refused: 1.4 s inside a full run. */
+const CROWD_MS = 30_000;

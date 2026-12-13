@@ -27,18 +27,20 @@ import { crc32, readZip } from "./zip";
 // library will not write: a name with `..`, two entries of one name, a declared size that lies, an
 // encrypted flag with no encryption behind it.
 
-const roots: string[] = [];
+// One directory for the file's scratch and one `rm` at the end, as `review-store.test.ts` does
+// and says why.
+const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "rvw-hostile-")));
+let scratches = 0;
 
 function scratch(): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "rvw-hostile-")));
-  roots.push(root);
-  return root;
+  scratches += 1;
+  const dir = join(ROOT, String(scratches));
+  mkdirSync(dir);
+  return dir;
 }
 
 afterAll(() => {
-  for (const root of roots) {
-    spawnSync("rm", ["-rf", root]);
-  }
+  spawnSync("rm", ["-rf", ROOT]);
 });
 
 const UNIX_HOST = 3 << 8;
@@ -175,15 +177,19 @@ describe("a hostile zip", () => {
     expect(read.ok && [...read.files.keys()]).toEqual(["review.json"]);
   });
 
-  it("stops inflating a bomb at its own declared size, and refuses it as corrupt", () => {
-    const zeros = new Uint8Array(REVIEW_MAX_BYTES + 1024 * 1024);
-    const bomb = deflateSync(zeros, { level: 9 });
-    expect(bomb.length).toBeLessThan(200_000);
-    const read = readZip(
-      rawZip([REVIEW_JSON_ENTRY, { name: "review.md", data: bomb, method: 8, size: 100 }]),
-    );
-    expect(read).toEqual({ ok: false, code: "corruptEntry", name: "review.md", reason: "size" });
-  });
+  it(
+    "stops inflating a bomb at its own declared size, and refuses it as corrupt",
+    () => {
+      const zeros = new Uint8Array(REVIEW_MAX_BYTES + 1024 * 1024);
+      const bomb = deflateSync(zeros, { level: 9 });
+      expect(bomb.length).toBeLessThan(200_000);
+      const read = readZip(
+        rawZip([REVIEW_JSON_ENTRY, { name: "review.md", data: bomb, method: 8, size: 100 }]),
+      );
+      expect(read).toEqual({ ok: false, code: "corruptEntry", name: "review.md", reason: "size" });
+    },
+    BOMB_MS,
+  );
 
   it("refuses declared sizes past the cap before inflating anything", () => {
     const read = readZip(
@@ -589,30 +595,34 @@ const FOLDING_RANGES: readonly [number, number][] = [
 ];
 
 describe("two names one file on a Mac", () => {
-  it("calls two names one whenever the volume the test runs on stores them as one", () => {
-    const folder = scratch();
-    const misses: string[] = [];
-    for (const [first, last] of FOLDING_RANGES) {
-      for (let point = first; point <= last; point += 1) {
-        const name = `x${String.fromCodePoint(point)}`;
-        if (name.includes("/")) {
-          continue;
-        }
-        try {
-          closeSync(openSync(join(folder, name), "wx"));
-        } catch (error) {
-          if (errnoCode(error) !== "EEXIST") {
+  it(
+    "calls two names one whenever the volume the test runs on stores them as one",
+    () => {
+      const folder = scratch();
+      const misses: string[] = [];
+      for (const [first, last] of FOLDING_RANGES) {
+        for (let point = first; point <= last; point += 1) {
+          const name = `x${String.fromCodePoint(point)}`;
+          if (name.includes("/")) {
             continue;
           }
-          const stored = basename(realpathSync.native(join(folder, name)));
-          if (sameFileKey(stored) !== sameFileKey(name)) {
-            misses.push(`${name} is ${stored}`);
+          try {
+            closeSync(openSync(join(folder, name), "wx"));
+          } catch (error) {
+            if (errnoCode(error) !== "EEXIST") {
+              continue;
+            }
+            const stored = basename(realpathSync.native(join(folder, name)));
+            if (sameFileKey(stored) !== sameFileKey(name)) {
+              misses.push(`${name} is ${stored}`);
+            }
           }
         }
       }
-    }
-    expect(misses).toEqual([]);
-  });
+      expect(misses).toEqual([]);
+    },
+    FOLDING_MS,
+  );
 
   it.each([
     ["a long s (U+017F)", "x.reviewer/findings/001-a.md", "x.reviewer/findingſ/001-a.md"],
@@ -691,15 +701,19 @@ describe("a hostile folder", () => {
     });
   });
 
-  it("refuses more entries than the cap", async () => {
-    const folder = await writtenFolder();
-    const crowd = join(folder, "crowd");
-    mkdirSync(crowd);
-    for (let index = 0; index <= MAX_REVIEW_ENTRIES; index += 1) {
-      writeFileSync(join(crowd, String(index)), "");
-    }
-    expect(await readReviewSource(folder)).toEqual({ ok: false, code: "tooManyEntries" });
-  });
+  it(
+    "refuses more entries than the cap",
+    async () => {
+      const folder = await writtenFolder();
+      const crowd = join(folder, "crowd");
+      mkdirSync(crowd);
+      for (let index = 0; index <= MAX_REVIEW_ENTRIES; index += 1) {
+        writeFileSync(join(crowd, String(index)), "");
+      }
+      expect(await readReviewSource(folder)).toEqual({ ok: false, code: "tooManyEntries" });
+    },
+    CROWD_MS,
+  );
 
   const mkfifo = "/usr/bin/mkfifo";
   it.skipIf(!existsSync(mkfifo))(
@@ -726,3 +740,13 @@ describe("a hostile folder", () => {
     });
   });
 });
+
+/** Deflating 33 MiB of zeros to build the bomb: 1.1 s beside a second full run (p75-stability). */
+const BOMB_MS = 30_000;
+
+/** Creating a file per code point of the folding ranges: 1.0 s beside a second full run. */
+const FOLDING_MS = 30_000;
+
+/** Writing ten thousand and one files, which the cap needs: 1.4 s inside a full run and 2.7 s
+ * beside a second one, against the default 5 s that it once ran past. */
+const CROWD_MS = 30_000;
