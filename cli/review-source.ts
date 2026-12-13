@@ -1,6 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { errorMessage } from "../src/shared/errors";
 import type { ReviewArtifact, ReviewComment, ReviewOverview } from "../src/shared/review";
 import { readFrontMatter } from "../src/shared/review-files/front-matter";
@@ -245,11 +245,26 @@ export function defaultReviewPath(
   return { ok: true, path };
 }
 
+/** Why `out` may not be written: it is inside a review folder (`enclosingReview`). Null when it
+ * may. One sentence for `emit`, `unpack` and `pack`, which each write a review at an `--out`. */
+export function outInsideReview(out: string): CliError | null {
+  const enclosing = enclosingReview(out);
+  return enclosing === null
+    ? null
+    : {
+        code: "flagConflict",
+        message: `--out ${out} is inside the review folder ${enclosing}, which holds only a review's own files — write it elsewhere`,
+      };
+}
+
 /** The review folder `path` would be written inside — a draft at `.rvw/review/` or a `.reviewer`
  * folder above it — or null. A review folder holds only the names its grammar reads, so a review
  * written into one (`emit --out .rvw/review/x.reviewer`) turns the folder it lands in into one
- * `check` refuses file by file; `emit` and `unpack` refuse such an `--out` before writing. */
-export function enclosingReview(path: string): string | null {
+ * `check` refuses file by file. Judged where the write would land, not where the path's spelling
+ * points: a symbolic link on the way (`--out link/x.reviewer`, the link to `.rvw/review`) is
+ * resolved first, through the nearest part of the path that exists, since the rest does not yet. */
+function enclosingReview(given: string): string | null {
+  const path = landingPath(given);
   for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) {
     if (
       isDraftFolder(dir) ||
@@ -259,6 +274,23 @@ export function enclosingReview(path: string): string | null {
     }
   }
   return null;
+}
+
+/** `path` with the longest part of it that exists resolved to its real path, and the rest, which a
+ * write would create, appended as spelt. A part that cannot be resolved (no permission) leaves the
+ * path as given: the write itself then fails or lands where the spelling says. */
+function landingPath(path: string): string {
+  const created: string[] = [];
+  let existing = path;
+  while (!existsSync(existing) && dirname(existing) !== existing) {
+    created.unshift(basename(existing));
+    existing = dirname(existing);
+  }
+  try {
+    return join(realpathSync(existing), ...created);
+  } catch {
+    return path;
+  }
 }
 
 /** Whether `dir` is a draft where `rvw init` writes one, which may also be a checkout that is no
@@ -307,7 +339,13 @@ export function sourceError(path: string, failure: ReviewSourceFailure): CliErro
     case "badEntryName":
       return unreadable(`the entry ${failure.name} has a name no review holds (${failure.reason})`);
     case "duplicateEntry":
-      return unreadable(`the entry ${failure.name} is in the zip twice`);
+      // A zip can hold one name twice; a folder's listing cannot, so there it is two spellings
+      // that fold to one name (case, or Unicode form), which a case-insensitive disk would merge.
+      return reviewKindOf(path) === "zip"
+        ? unreadable(`the entry ${failure.name} is in the zip twice`)
+        : unreadable(
+            `the entry ${failure.name} is in the folder twice, under two spellings that differ only in case or Unicode form`,
+          );
     case "encryptedEntry":
       return unreadable(`the entry ${failure.name} is encrypted`);
     case "unsupportedMethod":

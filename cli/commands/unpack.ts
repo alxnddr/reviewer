@@ -25,7 +25,7 @@ import {
 } from "../errors";
 import { git } from "../git";
 import { locatedFileProblem, locatedLine, type LocatedProblem } from "../located";
-import { DRAFT_DIR, enclosingReview, sourceError } from "../review-source";
+import { DRAFT_DIR, outInsideReview, sourceError } from "../review-source";
 import { writeLeftOut } from "../warnings";
 import { writtenOrError } from "./emit";
 
@@ -153,16 +153,13 @@ export const unpackCommand = buildCommand<UnpackFlags, [string], LocalContext>({
   },
 });
 
-/** Whether `out` is inside a review folder (`enclosingReview`), refused and said. */
+/** Whether `out` is inside a review folder (`outInsideReview`), refused and said. */
 function insideReview(context: LocalContext, layout: JsonLayout | null, out: string): boolean {
-  const enclosing = enclosingReview(out);
-  if (enclosing === null) {
+  const inside = outInsideReview(out);
+  if (inside === null) {
     return false;
   }
-  writeCannotRun(context, layout, {
-    code: "flagConflict",
-    message: `--out ${out} is inside the review folder ${enclosing}, which holds only a review's own files — write it elsewhere`,
-  });
+  writeCannotRun(context, layout, inside);
   return true;
 }
 

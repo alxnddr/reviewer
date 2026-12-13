@@ -53,7 +53,7 @@ import { resolveRange } from "../range";
 import { readPullRequestArg, resolvePullRequest } from "../pull-request";
 import {
   defaultReviewPath,
-  enclosingReview,
+  outInsideReview,
   NO_OVERVIEW_PROBLEM,
   readCliReview,
 } from "../review-source";
@@ -623,17 +623,9 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
 
     // The dry run stops short of both effects, and reports the rest exactly as a write would.
     const target = outPathFor(this, flags.out, prepared, Date.now(), output.kind);
-    const enclosing = enclosingReview(target);
-    if (enclosing !== null) {
-      writeCannotRun(
-        this,
-        layout,
-        {
-          code: "flagConflict",
-          message: `--out ${target} is inside the review folder ${enclosing}, which holds only a review's own files — write it elsewhere`,
-        },
-        deprecations,
-      );
+    const inside = outInsideReview(target);
+    if (inside !== null) {
+      writeCannotRun(this, layout, inside, deprecations);
       return;
     }
     const out = dryRun ? null : target;

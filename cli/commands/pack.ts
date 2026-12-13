@@ -8,7 +8,7 @@ import { readReviewSource } from "../../src/shared/node/review-store/read";
 import { digestOf, writeReviewZip } from "../../src/shared/node/review-store/write";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
 import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
-import { sourceError } from "../review-source";
+import { outInsideReview, sourceError } from "../review-source";
 import { writtenOrError } from "./emit";
 
 // `rvw pack` — a sealed `.reviewer` folder as one `.reviewer.zip` file to send. The zip holds the
@@ -44,7 +44,7 @@ export const packCommand = buildCommand<PackFlags, [string], LocalContext>({
       "folder's files byte for byte, so the digest rvw emit sealed it with still holds. A folder",
       "edited since it was sealed — its files no longer match its digest — is refused (exit 1), as",
       "is one with no digest or a draft: rvw unpack --draft and rvw emit --zip gate the edit and zip",
-      "the result. An existing destination is refused (exit 2).",
+      "the result. An existing destination, or one inside a review folder, is refused (exit 2).",
     ].join("\n"),
     customUsage: ["change.reviewer", "change.reviewer --out /tmp/change.reviewer.zip"],
   },
@@ -104,6 +104,13 @@ export const packCommand = buildCommand<PackFlags, [string], LocalContext>({
         code: "badArtifactPath",
         message: `--out must end with ${reviewSuffix("zip")}`,
       });
+      return;
+    }
+    // A zip inside the sealed folder it packs, or another review's, is a file that folder's
+    // grammar has no place for: the next `check` of it fails.
+    const inside = outInsideReview(out);
+    if (inside !== null) {
+      writeCannotRun(this, layout, inside);
       return;
     }
     const written = writtenOrError(out, await writeReviewZip(out, source.files));

@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { mkdtempSync } from "node:fs";
@@ -314,6 +315,25 @@ describe("rvw emit from the draft folder", () => {
     expect(unpacked.code).toBe(2);
     expect(unpacked.stderr).toContain(`is inside the review folder ${b.draft}`);
     expect((await b.run(["check"])).code).toBe(0);
+  });
+
+  it("refuses an --out that reaches a review folder through a symbolic link, and pack's inside its own folder", async () => {
+    const b = await writtenDraft();
+    const link = join(b.home, "to-draft");
+    symlinkSync(b.draft, link);
+    const through = join(link, "y.reviewer");
+    const emit = await b.run(["emit", "--no-open", "--out", through]);
+    expect(emit.code).toBe(2);
+    expect(emit.stderr).toContain(`--out ${through} is inside the review folder ${b.draft}`);
+    expect((await b.run(["check"])).code).toBe(0);
+
+    const folder = await emitted(b, "folder");
+    const zip = join(folder, "x.reviewer.zip");
+    const pack = await b.run(["pack", folder, "--out", zip]);
+    expect(pack.code).toBe(2);
+    expect(pack.stderr).toContain(`is inside the review folder ${folder}`);
+    expect(existsSync(zip)).toBe(false);
+    expect((await b.run(["check", folder])).code).toBe(0);
   });
 
   it("writes a sealed .reviewer folder in the managed dir by default", async () => {
