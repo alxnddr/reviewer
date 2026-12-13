@@ -8,7 +8,7 @@ Your agent can already review code. You have a review skill, rules in `CLAUDE.md
 
 Reviewer keeps your agent and your prompt. It changes only where you read the review. You get:
 
-- A summary page the review opens on: which pull request it is, the agent's verdict with its findings counted by how much they matter, and every finding in a list. A finding opens in place, with its text for the author, its evidence and its mark, so you can read and answer the review without opening the diff. Press `O` to go to it from anywhere.
+- A summary page the review opens on: which pull request it is, the agent's verdict with its findings counted by how much they matter, and every finding in a list. A finding opens in place, with the lines it is about, its text for the author, its evidence and its mark, so you can read, answer and post the review without opening the diff. `N` and `P` move down and up the findings, and `Enter` opens the one you are on. Press `O` to go to the summary from anywhere.
 - A guide of what the change does and why, one move away (`⇧O`). It can show the lines it is talking about with the ones that matter emphasised, the code the change relies on, a moved or rewritten function beside its old copy, a finding as a card that opens it, diagrams, and boxed risks and decisions, all drawn in the app's own style. A diagram fits the page and zooms in place with a pinch; double-click it to open it full window.
 - The diff split into chapters that you read in order. The schema comes before the code that uses it, and the fix comes before its tests.
 - Each finding on the lines it is about. `rvw`, the CLI that comes with the app, checks every finding against the real diff before it saves the review, so a comment cannot point at the wrong code.

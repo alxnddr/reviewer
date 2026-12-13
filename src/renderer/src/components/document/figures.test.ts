@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 
 // Three rules about the document tier's code figures (`DiffSlice.tsx`, `CodeFence.tsx`,
 // `Comparison.tsx`, and `HeadLines.tsx`, which `CodeExcerpt.tsx` and `OutsideReference.tsx` draw
-// through) that no type or lint rule can see, asserted against the source the way `DiffView.test.ts` asserts the
+// through, and `FindingSlice.tsx`, the Summary's open finding, which draws through `DiffSlice`'s
+// lines) that no type or lint rule can see, asserted against the source the way `DiffView.test.ts` asserts the
 // diff pane's — there is no DOM here to mount a figure in.
 //
 //   1. Render props are passed by name. Pierre compares a component's render props shallowly,
@@ -38,12 +39,19 @@ describe("document figures", () => {
   it("reads the figures it asserts over", () => {
     // Every guard below is a `toEqual([])`, which passes on an empty read.
     expect([...sources.keys()]).toEqual(
-      expect.arrayContaining(["DiffSlice.tsx", "CodeFence.tsx", "HeadLines.tsx", "Comparison.tsx"]),
+      expect.arrayContaining([
+        "DiffSlice.tsx",
+        "CodeFence.tsx",
+        "HeadLines.tsx",
+        "Comparison.tsx",
+        "FindingSlice.tsx",
+      ]),
     );
     expect(sources.get("DiffSlice.tsx")).toContain("<FileDiff");
     expect(sources.get("Comparison.tsx")).toContain("<FileDiff");
     expect(sources.get("CodeFence.tsx")).toContain("<File ");
     expect(sources.get("HeadLines.tsx")).toContain("<FileDiff");
+    expect(sources.get("FindingSlice.tsx")).toContain("<SliceLines");
   });
 
   it("passes every render prop by name", () => {

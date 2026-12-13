@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ONE_HUNK_PATCH } from "../../../shared/diff/fixtures";
+import { ONE_HUNK_PATCH, RENAME_WITH_EDIT_PATCH } from "../../../shared/diff/fixtures";
 import { parsePatch } from "../../../shared/diff/patch";
 import {
   compareSideText,
@@ -14,6 +14,7 @@ import {
   lineMarker,
   MAX_RESERVED_ROWS,
   planExcerpt,
+  planAnchorSlice,
   planSlice,
   reservedHeight,
   WHOLE_FILE_EXCERPT_LINES,
@@ -100,6 +101,31 @@ describe("planSlice", () => {
   it("says unavailable on a narrowed diff, even where one of its hunks covers the span", () => {
     expect(planSlice({ phase: "loaded", files, whole: false }, "src/foo.ts", at)).toEqual({
       kind: "unavailable",
+    });
+  });
+});
+
+describe("planAnchorSlice", () => {
+  const renamed = parsePatch(RENAME_WITH_EDIT_PATCH, "figures-rename");
+
+  it("cuts a comment's lines as a tag's, from its current path", () => {
+    const anchor = { file: "src/foo.ts", ...at };
+    expect(planAnchorSlice({ phase: "loaded", files, whole: true }, anchor)).toEqual(
+      planSlice({ phase: "loaded", files, whole: true }, "src/foo.ts", at),
+    );
+  });
+
+  it("places an anchor authored before a rename on the renamed file, as anchoring does", () => {
+    const anchor = { file: "newname.txt", side: "deletions" as const, startLine: 2, endLine: 2 };
+    expect(planAnchorSlice({ phase: "loaded", files: renamed, whole: true }, anchor)).toMatchObject(
+      { kind: "drawn" },
+    );
+  });
+
+  it("reserves the anchor's rows while the diff is coming", () => {
+    expect(planAnchorSlice({ phase: "loading" }, { file: "a.ts", ...at })).toEqual({
+      kind: "loading",
+      rows: 3,
     });
   });
 });

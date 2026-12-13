@@ -2901,7 +2901,7 @@ describe("useReviewStore tour doc navigation", () => {
       activeLayerId: "layer-a",
       activeCommentId: TOUR_COMMENT.id,
     });
-    expect(active().history.back).toEqual([{ kind: "summary", top: 820 }]);
+    expect(active().history.back).toEqual([{ kind: "summary", top: 820, commentId: null }]);
 
     store.getState().goBack();
     expect(active()).toMatchObject({
@@ -2944,7 +2944,7 @@ describe("useReviewStore tour doc navigation", () => {
       surface: "guide",
       docReturn: { page: "guide", to: { kind: "top" } },
     });
-    expect(active().history.back).toEqual([{ kind: "summary", top: 640 }]);
+    expect(active().history.back).toEqual([{ kind: "summary", top: 640, commentId: null }]);
 
     store.getState().setDocTop("guide", 2000);
     docAt(2000);
@@ -2956,9 +2956,94 @@ describe("useReviewStore tour doc navigation", () => {
       docReturn: { page: "summary", to: { kind: "position", top: 640 } },
     });
     expect(active().history.back).toEqual([
-      { kind: "summary", top: 640 },
+      { kind: "summary", top: 640, commentId: null },
       { kind: "guide", top: 2000 },
     ]);
+  });
+
+  // ── The Summary's focused row ───────────────────────────────────────────────────────
+  // N and P move it down and up the page's own order; it is the session's focused comment, so
+  // the rail's list follows it; it is reading, not navigation; and Back from the diff returns to
+  // the row the reader left from, whichever comment the diff focused.
+
+  /** Three findings whose page order (by severity) is not their diff order. */
+  function walkComments(): Comment[] {
+    const at = (id: number, line: number, severity?: Comment["severity"]): Comment => ({
+      file: "greet.ts",
+      side: "additions",
+      startLine: line,
+      endLine: line,
+      body: `finding ${id}`,
+      id: `44444444-4444-4444-8444-00000000000${id}`,
+      ...(severity === undefined ? {} : { severity }),
+    });
+    return [at(1, 1, "minor"), at(2, 2), at(3, 4, "blocking")];
+  }
+
+  it("N and P walk the page's own order and stop at both ends", () => {
+    const [minor, unranked, blocking] = walkComments();
+    seedTour({ comments: walkComments(), surface: "summary" });
+    const before = active().history;
+    const focused = (): string | null => active().activeCommentId;
+
+    store.getState().stepFinding(1);
+    expect(focused()).toBe(blocking?.id);
+    store.getState().stepFinding(1);
+    expect(focused()).toBe(minor?.id);
+    store.getState().stepFinding(1);
+    expect(focused()).toBe(unranked?.id);
+    // The last row stays the last: no counter on this page makes a wrap legible.
+    store.getState().stepFinding(1);
+    expect(focused()).toBe(unranked?.id);
+    store.getState().stepFinding(-1);
+    expect(focused()).toBe(minor?.id);
+
+    // Reading in place: the page stays up, nothing is recorded, and the diff owes no jump.
+    expect(active()).toMatchObject({ surface: "summary", pendingScroll: null });
+    expect(active().history).toBe(before);
+  });
+
+  it("P from no focus starts on the last row, and the walk is the Summary's alone", () => {
+    const [, unranked] = walkComments();
+    seedTour({ comments: walkComments(), surface: "summary" });
+    store.getState().stepFinding(-1);
+    expect(active().activeCommentId).toBe(unranked?.id);
+
+    seedTour({ comments: walkComments(), surface: "guide" });
+    store.getState().stepFinding(1);
+    store.getState().focusFinding(unranked?.id ?? null);
+    expect(active().activeCommentId).toBeNull();
+  });
+
+  it("a row focused by hand is where N goes on from, and Esc clears it", () => {
+    const [minor, unranked] = walkComments();
+    seedTour({ comments: walkComments(), surface: "summary" });
+    store.getState().focusFinding(minor?.id ?? null);
+    store.getState().stepFinding(1);
+    expect(active().activeCommentId).toBe(unranked?.id);
+    store.getState().clearActiveComment();
+    expect(active().activeCommentId).toBeNull();
+  });
+
+  it("Open in diff from a focused row, then Back: the same pixel, the same rows open, the same focus", () => {
+    const [minor, unranked, blocking] = walkComments();
+    seedTour({ comments: walkComments(), surface: "summary" });
+    store.getState().toggleFinding(blocking?.id ?? "");
+    store.getState().toggleFinding(unranked?.id ?? "");
+    store.getState().focusFinding(minor?.id ?? null);
+    summaryAt(1310);
+    // The reader opens another row's code than the one the mark is on.
+    store.getState().openLayerComment("layer-a", unranked?.id ?? "");
+    expect(active()).toMatchObject({ surface: "diff", activeCommentId: unranked?.id });
+
+    store.getState().goBack();
+    expect(active()).toMatchObject({
+      surface: "summary",
+      activeCommentId: minor?.id,
+      pendingScroll: null,
+      docReturn: { page: "summary", to: { kind: "position", top: 1310 } },
+    });
+    expect([...active().openFindings].toSorted()).toEqual([blocking?.id, unranked?.id].toSorted());
   });
 
   it("the Summary opens where it was left even with a chapter soloed; the Guide on the chapter", () => {

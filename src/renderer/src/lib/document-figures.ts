@@ -1,9 +1,10 @@
 import { EXTENSION_TO_FILE_FORMAT, type SupportedLanguages } from "@pierre/diffs";
-import type { PatchFile } from "../../../shared/diff/patch";
+import { filesByAnchorPath, type PatchFile } from "../../../shared/diff/patch";
 import { fnv1a } from "../../../shared/fingerprint";
 import type { ReferenceSpan } from "../../../shared/markdown";
 import { fileLines, headFileOf } from "../../../shared/head-file";
 import type { CompareMode } from "../../../shared/document-components";
+import type { ReviewAnchor } from "../../../shared/review";
 import {
   compareColumns,
   compareFigure,
@@ -93,6 +94,24 @@ export const MAX_RESERVED_ROWS = 500;
 /** The rows a range reserves before its lines arrive: its length, up to `MAX_RESERVED_ROWS`. */
 function reservedRows(span: ReferenceSpan): number {
   return Math.min(span.endLine - span.startLine + 1, MAX_RESERVED_ROWS);
+}
+
+/** A comment's anchor as a slice: the lines a finding is about, for the Summary's open row. The
+ * one difference from a tag's location is the path: an anchor authored before a rename names the
+ * old path and still places on the renamed file (`filesByAnchorPath`, the anchoring rule), where
+ * a tag names the current path alone. So the file is looked up the way the anchor is placed and
+ * the slice is then the tag's own (`planSlice`), with the same reservation while the diff is
+ * coming and the same refusal on a narrowed session. */
+export function planAnchorSlice(figures: FigureFiles, anchor: ReviewAnchor): SlicePlan {
+  const path =
+    figures.phase === "loaded"
+      ? (filesByAnchorPath(figures.files).get(anchor.file)?.path ?? anchor.file)
+      : anchor.file;
+  return planSlice(figures, path, {
+    side: anchor.side,
+    startLine: anchor.startLine,
+    endLine: anchor.endLine,
+  });
 }
 
 /** What a `<Diff>` tag draws. `loading` carries the rows to reserve — the range's own length

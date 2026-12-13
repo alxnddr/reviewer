@@ -42,6 +42,7 @@ describe("SHORTCUT_SHEET", () => {
     expect(SHORTCUT_SHEET.map((group) => group.id)).toEqual([
       "reading",
       "comments",
+      "summary",
       "layers",
       "find",
       "windows",
@@ -54,7 +55,7 @@ describe("SHORTCUT_SHEET", () => {
   });
 
   it("names every group that only answers while something holds focus", () => {
-    for (const id of ["layers", "tabs", "commits", "recents", "editor", "diagram"]) {
+    for (const id of ["summary", "layers", "tabs", "commits", "recents", "editor", "diagram"]) {
       const group = SHORTCUT_SHEET.find((entry) => entry.id === id);
       expect(group?.note).toBeTypeOf("string");
     }
@@ -88,6 +89,15 @@ describe("SHORTCUT_SHEET", () => {
       "⌃⇥",
       "⌘W",
     ]);
+  });
+});
+
+// The Summary's rows take the comment keys, and the sheet says so under a heading of its own —
+// the same four keys the window handler gives a meaning there, and no key for Open in diff.
+describe("the Summary's keys", () => {
+  it("lists N, P, ⏎ and Esc under the page they answer on", () => {
+    const summary = SHORTCUT_SHEET.find((group) => group.id === "summary");
+    expect(summary?.shortcuts.map((entry) => entry.keys)).toEqual([["N"], ["P"], ["⏎"], ["Esc"]]);
   });
 });
 

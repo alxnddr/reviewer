@@ -2,7 +2,12 @@ import { tallyResolutions, resolutionOf } from "../../../shared/comment-resoluti
 import type { CommentResolutions } from "../../../shared/comment-resolution";
 import type { PostedCommentState } from "../../../shared/github-posting";
 import { firstLayerCovering } from "../../../shared/layers";
-import { findingClaim, parseMarkdown, type PlainRun } from "../../../shared/markdown";
+import {
+  findingClaim,
+  flattenMarkdown,
+  parseMarkdown,
+  type PlainRun,
+} from "../../../shared/markdown";
 import { parseDocument } from "../../../shared/document";
 import {
   CommentSeverity,
@@ -96,7 +101,7 @@ export function summaryModel(input: SummaryInput): SummaryModel {
   const { entries, layers, resolutions, posting } = input;
   const rows = entries.map((entry) => summaryRow(entry, layers, resolutions, posting));
   const ranked = rows.some((row) => row.comment.severity !== undefined);
-  const groups = ranked ? severityGroups(rows) : flatGroup(rows);
+  const groups = pageGroups(rows);
   const comments = entries.map((entry) => entry.comment);
   return {
     ranked,
@@ -109,17 +114,46 @@ export function summaryModel(input: SummaryInput): SummaryModel {
   };
 }
 
-/** The unranked page's one group, holding every row in diff order, or none for no findings. */
-function flatGroup(rows: readonly SummaryRow[]): SummaryGroup[] {
-  return rows.length === 0 ? [] : [{ severity: "unranked", rows }];
+/** The page's order alone — what `N` and `P` walk on the Summary — from the comments in diff
+ * order. The store asks for it at the press, where building every row would be work thrown
+ * away; it goes through the one grouping the page draws with (`pageGroups`), so the walk and the
+ * rows on screen cannot come to disagree about which finding is next. */
+export function summaryOrder(entries: readonly CommentNavEntry[]): Comment["id"][] {
+  return pageGroups(entries).flatMap((group) => group.rows.map((entry) => entry.comment.id));
 }
 
-/** The ranked page's groups: one per severity that has a finding, in `SEVERITY_GROUPS` order. */
-function severityGroups(rows: readonly SummaryRow[]): SummaryGroup[] {
+/** The groups the page draws, for anything carrying its comment: ranked, one per severity that
+ * has a finding, in `SEVERITY_GROUPS` order; unranked, one flat group in diff order; none for no
+ * findings. */
+function pageGroups<Row extends { comment: Comment }>(
+  rows: readonly Row[],
+): { severity: SeverityGroup; rows: readonly Row[] }[] {
+  if (!rows.some((row) => row.comment.severity !== undefined)) {
+    return rows.length === 0 ? [] : [{ severity: "unranked", rows }];
+  }
   return SEVERITY_GROUPS.map((severity) => ({
     severity,
     rows: rows.filter((row) => (row.comment.severity ?? "unranked") === severity),
   })).filter((group) => group.rows.length > 0);
+}
+
+/** Where the focus goes on the Summary for one press of `N` (1) or `P` (-1): from no focus, the
+ * first row or the last; from a row, the next one along. It stops at both ends rather than
+ * wrapping as the diff's walk does — the diff's counter ("7 of 7" becoming "1 of 7") is what
+ * makes its wrap legible, and this page draws no counter (the two orders argument above), so a
+ * wrap here would be a jump from the bottom of the page to its top with nothing to say why. A
+ * focus on a comment the page does not list (one focused in the diff and since discarded, say)
+ * is treated as none. Null when there is nothing to walk. */
+export function stepInOrder(
+  order: readonly Comment["id"][],
+  current: Comment["id"] | null,
+  direction: 1 | -1,
+): Comment["id"] | null {
+  const at = current === null ? -1 : order.indexOf(current);
+  if (at === -1) {
+    return (direction === 1 ? order[0] : order.at(-1)) ?? null;
+  }
+  return order[Math.min(Math.max(at + direction, 0), order.length - 1)] ?? null;
 }
 
 function summaryRow(
@@ -165,6 +199,48 @@ export function summaryLead(overview: ReviewOverview): string | null {
     return null;
   }
   return overview.body.slice(start, end);
+}
+
+/** A finding's body as its open row draws it, under the claim the row's header already shows in
+ * full: the body without its first block when the claim is that whole block, the body as written
+ * when the claim is only the block's first line, and null when nothing would be left.
+ *
+ * Without it an open row said its first sentence twice — once as the header's claim, once as
+ * the body's opening paragraph straight under it — which is most findings, since the authoring
+ * skill asks every body to open with a claim on a line of its own. Dropping the block only when
+ * it *is* the claim keeps every word the author wrote on screen: a paragraph whose first line is
+ * the claim and whose second goes on stays whole, because the header has only the first line.
+ *
+ * "The whole block" is decided by the claim's own reading (`findingClaim`, `flattenMarkdown`)
+ * of that block, so the header and this cut cannot disagree about where the claim ends. The cut
+ * is by the parser's offsets, as `summaryLead`'s is, and takes out only the block's own source:
+ * what stands before it (a link definition) and after it (the rest, and definitions the rest's
+ * reference-style links still need) is kept as written. Read with plain CommonMark + GFM, the
+ * comment tier `CommentBody` draws a body with. */
+export function bodyAfterClaim(body: string): string | null {
+  const blocks = parseMarkdown(body).children;
+  const first = blocks.find((block) => block.type !== "definition");
+  const start = first?.position?.start.offset;
+  const end = first?.position?.end.offset;
+  if (start === undefined || end === undefined) {
+    return body;
+  }
+  // The block read with the body's link definitions beside it, as it is read in the body: alone,
+  // a `[label][ref]` defined further down is its brackets, and would never match the claim.
+  const definitions = blocks
+    .filter((block) => block.type === "definition")
+    .map((block) => body.slice(block.position?.start.offset, block.position?.end.offset));
+  const opening = [body.slice(start, end), ...definitions].join("\n\n");
+  const claim = runsText(findingClaim(body));
+  if (claim === "" || runsText(flattenMarkdown(opening)) !== claim) {
+    return body;
+  }
+  const rest = `${body.slice(0, start)}${body.slice(end)}`.trim();
+  return parseMarkdown(rest).children.every((block) => block.type === "definition") ? null : rest;
+}
+
+function runsText(runs: readonly PlainRun[]): string {
+  return runs.map((run) => run.text).join("");
 }
 
 /** A group's heading on the page. A closed switch, so a fourth severity is a compile error here

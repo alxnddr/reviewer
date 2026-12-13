@@ -4,7 +4,15 @@ import { commentFingerprint } from "../../../shared/fingerprint";
 import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
 import type { CommentNavEntry } from "./diff/comment-navigation";
 import { NO_POSTING, type PostingState } from "./github-posting";
-import { countPhrase, summaryLead, summaryModel, type SummaryInput } from "./summary";
+import {
+  bodyAfterClaim,
+  countPhrase,
+  stepInOrder,
+  summaryLead,
+  summaryModel,
+  summaryOrder,
+  type SummaryInput,
+} from "./summary";
 
 let seq = 0;
 function comment(overrides: Partial<Comment> = {}): Comment {
@@ -203,6 +211,84 @@ describe("summaryLead", () => {
     expect(summaryLead({ title: "t", body: "Opens plainly.\n\n<Chapter label='x'>" })).toBe(
       "Opens plainly.",
     );
+  });
+});
+
+describe("summaryOrder", () => {
+  it("is the page's own order, the rows the model draws, by severity then diff order", () => {
+    const entries = [
+      comment({ severity: "minor" }),
+      comment(),
+      comment({ severity: "blocking" }),
+      comment({ severity: "minor" }),
+    ].map((finding) => placed(finding));
+    expect(summaryOrder(entries)).toEqual(summaryModel(input({ entries })).order);
+  });
+
+  it("is diff order when nothing is ranked, and empty for no findings", () => {
+    const entries = [comment(), comment()].map((finding) => placed(finding));
+    expect(summaryOrder(entries)).toEqual(entries.map((entry) => entry.comment.id));
+    expect(summaryOrder([])).toEqual([]);
+  });
+});
+
+describe("stepInOrder", () => {
+  const order = ["a", "b", "c"];
+
+  it("starts at the first row going down and the last going up", () => {
+    expect(stepInOrder(order, null, 1)).toBe("a");
+    expect(stepInOrder(order, null, -1)).toBe("c");
+  });
+
+  it("steps one row and stops at both ends rather than wrapping", () => {
+    expect(stepInOrder(order, "a", 1)).toBe("b");
+    expect(stepInOrder(order, "b", -1)).toBe("a");
+    expect(stepInOrder(order, "c", 1)).toBe("c");
+    expect(stepInOrder(order, "a", -1)).toBe("a");
+  });
+
+  it("treats a focus the page does not list as none, and has nowhere to go on an empty page", () => {
+    expect(stepInOrder(order, "gone", 1)).toBe("a");
+    expect(stepInOrder([], null, 1)).toBeNull();
+  });
+});
+
+describe("bodyAfterClaim", () => {
+  it("leaves nothing for a body that is one paragraph, the claim itself", () => {
+    expect(bodyAfterClaim("The retry loop drops the last attempt.")).toBeNull();
+    expect(bodyAfterClaim("**[BUG]** the header is written `first`.\n")).toBeNull();
+  });
+
+  it("drops a one-line opening paragraph and keeps the rest as written", () => {
+    expect(
+      bodyAfterClaim("**Jitter is added after the cap**\n\nThe cap is `MAX`.\n\n- one\n- two"),
+    ).toBe("The cap is `MAX`.\n\n- one\n- two");
+  });
+
+  it("keeps the body whole when the claim is only the first line of a longer paragraph", () => {
+    const body = "The retry loop drops the last attempt,\nbecause the counter starts at one.";
+    expect(bodyAfterClaim(body)).toBe(body);
+  });
+
+  it("drops an opening heading that is the claim", () => {
+    expect(bodyAfterClaim("## Off by one in the loader\n\nIt stops at the fifth line.")).toBe(
+      "It stops at the fifth line.",
+    );
+  });
+
+  it("keeps a list or a fence whose first line is all the claim holds", () => {
+    const list = "- move the write under the open\n- drop the partial";
+    expect(bodyAfterClaim(list)).toBe(list);
+    const fence = "```\n$ bun test\n1 failed\n```\n\nThe writer test fails.";
+    expect(bodyAfterClaim(fence)).toBe(fence);
+  });
+
+  it("keeps the link definitions the rest still needs, wherever they stand", () => {
+    expect(
+      bodyAfterClaim("The loader stops early.\n\nSee [the loop][loop].\n\n[loop]: src/load.ts:4"),
+    ).toBe("See [the loop][loop].\n\n[loop]: src/load.ts:4");
+    // A body whose only other content is a definition has nothing left to draw.
+    expect(bodyAfterClaim("The loader [stops][s] early.\n\n[s]: src/load.ts:4")).toBeNull();
   });
 });
 

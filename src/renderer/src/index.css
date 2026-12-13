@@ -9,6 +9,12 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* A short window: the app allows one 500px tall (`MIN_WINDOW_SIZE`), and a page laid out for
+ * 800 shows its title and little else there. The Summary tightens under this (its header in
+ * `components/SummaryScreen.tsx` says what gives way); 640 is past the height at which its title,
+ * verdict and first findings stop fitting, and short of the 700-odd of a laptop's default. */
+@custom-variant short (@media (max-height: 640px));
+
 /* The diff-signal content colours (--diff-*) are per-theme, keyed by html[data-theme] — each theme's
  * shell bands match the Pierre/Shiki surface beside them.
  * Only the theme-independent Pierre surface typography lives here. */

@@ -33,12 +33,15 @@ import type { DiffAnchor, DocPage, DocTops } from "./scroll";
 
 /** One place the reader can be, with where they were in it. The Summary and the Guide are
  * each one page, so a pixel position on either is exact (`DocPage.tsx` says why a page is its
- * final height when the position is served). The diff is many things at once — which chapter is
+ * final height when the position is served). The Summary also keeps its focused row
+ * (`commentId`, the one `N`/`P` move): a reader who leaves for the diff from one row and comes
+ * back expects to stand on that row, and the diff they went to focuses whichever comment they
+ * opened, which need not be it. The diff is many things at once — which chapter is
  * soloed, which file and comment have the focus — and its scroll is a `DiffAnchor`, not a pixel
  * total, for the reason that type states. `anchor` is null when the pane had not laid out (a diff
  * still loading), and the return then lands on the focused file. */
 export type Place =
-  | { kind: "summary"; top: number }
+  | { kind: "summary"; top: number; commentId: string | null }
   | { kind: "guide"; top: number }
   | {
       kind: "diff";
@@ -85,11 +88,17 @@ export type PlaceView = {
  * and the diff to no anchor, which are the best the slice alone knows. */
 export function placeOf(view: PlaceView, live: LivePosition | null): Place {
   switch (view.surface) {
-    case "summary":
+    case "summary": {
+      const top = live?.kind === "summary" ? live.top : view.docTops.summary;
+      return {
+        kind: "summary",
+        top: Math.max(0, Math.round(top)),
+        commentId: view.activeCommentId,
+      };
+    }
     case "guide": {
-      const page = view.surface;
-      const top = live?.kind === page ? live.top : view.docTops[page];
-      return { kind: page, top: Math.max(0, Math.round(top)) };
+      const top = live?.kind === "guide" ? live.top : view.docTops.guide;
+      return { kind: "guide", top: Math.max(0, Math.round(top)) };
     }
     case "diff":
       return {
@@ -108,8 +117,9 @@ export function placeOf(view: PlaceView, live: LivePosition | null): Place {
 export function samePlace(a: Place, b: Place): boolean {
   switch (a.kind) {
     case "summary":
+      return b.kind === "summary" && a.top === b.top && a.commentId === b.commentId;
     case "guide":
-      return b.kind === a.kind && a.top === b.top;
+      return b.kind === "guide" && a.top === b.top;
     case "diff":
       return (
         b.kind === "diff" &&

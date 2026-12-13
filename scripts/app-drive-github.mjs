@@ -497,24 +497,33 @@ function postingTable({ repo, diff }) {
   });
 }
 
-/** From the Summary into the diff, where the cards are: `n`, the reading key for the next
- * comment (a review with no layers has no chapter to open, and the rail's file tree is the trees
- * library's own surface). Pressed again until the Summary gives way, because the key is a no-op
- * until the session's diff has loaded, which the Summary does not wait for. */
+/** From the Summary into the diff, where the cards are: `o`, the Summary's own key, which closes
+ * it to the full diff (no chapter soloed, so every card can mount), then `n`, the reading key for
+ * the next comment, to stand on the first card as a reader walking them would. `n` on the Summary
+ * moves its own focused row and stays on the page, so it is pressed only once the diff is up, and
+ * again until a comment is focused, because in the diff it is a no-op until the session's diff
+ * has loaded, which the Summary does not wait for. */
 async function enterDiff(run) {
   const identity = run.page.locator('section[aria-label^="Pull request "]');
-  const entered = await until(async () => {
-    await run.page.keyboard.press("n");
-    await run.page.waitForTimeout(300);
-    return (await identity.count()) === 0;
+  await run.page.keyboard.press("o");
+  const entered = await until(async () => ((await identity.count()) === 0 ? true : null));
+  await walkToFirstComment(run.page);
+  return entered;
+}
+
+/** In the diff: `n` until the walk has landed on a comment (its stepper shows), then the stepper
+ * put away — it floats over the bottom of the pane, over the cards a click is meant for, and the
+ * reader would put it away the same way. */
+async function walkToFirstComment(page) {
+  const stepper = page.getByRole("button", { name: "Stop navigating comments" });
+  await until(async () => {
+    await page.keyboard.press("n");
+    await page.waitForTimeout(300);
+    return (await stepper.count()) > 0 ? true : null;
   });
-  // The comment stepper floats over the bottom of the pane, over the cards a click is meant for;
-  // the reader would put it away the same way.
-  const stepper = run.page.getByRole("button", { name: "Stop navigating comments" });
   if ((await stepper.count()) > 0) {
     await stepper.first().click();
   }
-  return entered;
 }
 
 /** The posted marks on screen: whether each is a link (a button). The innermost element holding
@@ -1521,19 +1530,13 @@ function diffRestore({ standIn, settings, argv, at }) {
     settings,
     argv,
     run: async (run) => {
-      // `n` from the Summary, again until the diff is on screen: the first may arrive before
-      // the review has loaded its comments. Then the stepper is put away, as `enterDiff` does.
+      // `o` closes the Summary to the full diff (`n` there moves the page's own focused row and
+      // stays), then `n` onto the first card as `enterDiff` does, and the stepper put away.
       await run.page.locator('[data-doc-page="summary"]').first().waitFor();
       const diff = run.page.locator('[role="region"][aria-label="Diff"]');
-      await until(async () => {
-        await run.page.keyboard.press("n");
-        await run.page.waitForTimeout(300);
-        return (await diff.count()) > 0;
-      });
-      const stepper = run.page.getByRole("button", { name: "Stop navigating comments" });
-      if ((await stepper.count()) > 0) {
-        await stepper.first().click();
-      }
+      await run.page.keyboard.press("o");
+      await until(async () => ((await diff.count()) > 0 ? true : null));
+      await walkToFirstComment(run.page);
       // The review's tab, by its place in the strip: the new tab opens after it.
       const tabs = run.page.getByRole("tab");
       const selected = await tabs.evaluateAll((all) =>

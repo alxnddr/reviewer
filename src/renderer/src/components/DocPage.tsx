@@ -177,7 +177,9 @@ export function DocPageFrame({ page, children, overlay }: DocPageFrameProps): Re
             page has to be able to scroll clear of the pill, or the last thing a reader
             reaches is permanently half-covered by the control that took them there. The
             Summary keeps the same foot so the two pages end alike. */}
-        <div className="mx-auto max-w-3xl px-6 pt-10 pb-28 select-text">{children}</div>
+        {/* A short window keeps half the inset: the title still clears the chrome, and the
+            page's first screen has the room for what it is for (`SummaryScreen.tsx`). */}
+        <div className="mx-auto max-w-3xl px-6 pt-10 pb-28 select-text short:pt-5">{children}</div>
       </div>
       {overlay}
     </div>

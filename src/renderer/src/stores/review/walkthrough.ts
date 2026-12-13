@@ -10,6 +10,7 @@ import {
   orderedComments,
 } from "../../lib/diff/comment-navigation";
 import { withCollapsed } from "../../lib/read-progress";
+import { stepInOrder, summaryOrder } from "../../lib/summary";
 import { soloedDiff } from "../../lib/soloed-diff";
 import { samePendingScroll, type DocPage, type PendingScroll } from "../../lib/scroll";
 import {
@@ -18,6 +19,7 @@ import {
   lineFocus,
   moveSlice,
   navigate,
+  rowFocus,
   setSlice,
   sliceSolo,
   toDiff,
@@ -97,6 +99,16 @@ export type WalkthroughSlice = {
   /** Open a finding on the Summary page, or shut it. Not navigation: the reader is reading in
    * place, and an opened row is no place Back should stop at. */
   toggleFinding: (commentId: string, sessionId?: SessionId) => void;
+  /** Focus a row on the Summary — a click on it, or Tab onto it — or pass null for none. Not
+   * navigation, like opening one: the reader is pointing within the page, and the diff owes no
+   * jump for it (`rowFocus`). A no-op off the Summary. */
+  focusFinding: (commentId: string | null, sessionId?: SessionId) => void;
+  /** `N` (1) and `P` (-1) on the Summary: move the focused row down or up the page's own order
+   * (`summaryOrder`: by severity, diff order inside a group), stopping at both ends
+   * (`stepInOrder` says why it does not wrap). The page, not the diff: the reader stays where
+   * they are, so it is no step in history. A no-op off the Summary, where `stepComment` is what
+   * the keys mean. */
+  stepFinding: (direction: 1 | -1, sessionId?: SessionId) => void;
   /** Drop the focused comment back to none — dismisses the counter and the ring. */
   clearActiveComment: (sessionId?: SessionId) => void;
   /** Go where a prose reference points — `[the caller](src/worker.ts:40-44)`, and the
@@ -317,6 +329,33 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
         openFindings.add(commentId);
       }
       setSlice(set, get, id, { openFindings });
+    });
+  },
+
+  focusFinding: (commentId, sessionId) => {
+    withSlice(get, sessionId, (slice, id) => {
+      if (slice.surface !== "summary") {
+        return;
+      }
+      setSlice(set, get, id, rowFocus(commentId));
+    });
+  },
+
+  stepFinding: (direction, sessionId) => {
+    withSlice(get, sessionId, (slice, id) => {
+      if (slice.surface !== "summary") {
+        return;
+      }
+      // The page's own reading of the comments: the whole loaded diff (the page lists every
+      // finding, whatever was soloed before it opened), and with no diff yet every comment
+      // unplaced in path order — which is what the page draws, row for row.
+      const frozen = slice.reviewDiff?.kind === "frozenPatch";
+      const files = slice.diff.phase === "loaded" ? slice.diff.files : [];
+      const order = summaryOrder(orderedComments(files, slice.comments, frozen));
+      const next = stepInOrder(order, slice.activeCommentId, direction);
+      if (next !== null) {
+        setSlice(set, get, id, rowFocus(next));
+      }
     });
   },
 

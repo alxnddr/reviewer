@@ -45,3 +45,16 @@ export function chordOrTyping(
 export function shortcutBlocked(event: KeyboardEvent): boolean {
   return chordOrTyping(event) || modalOpen();
 }
+
+/** A control that answers ⏎ itself — a button, a link, a menu item. A window handler that gives
+ * ⏎ a meaning of its own (the Summary's: open the focused row) stands down on one, because the
+ * browser presses the focused control on the same keydown, and the two together would be one
+ * press doing two things — on the focused row's own button, opening it and shutting it again. */
+export function answersEnter(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(
+      'button, a[href], summary, select, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="option"]',
+    ) !== null
+  );
+}

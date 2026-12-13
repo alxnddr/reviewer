@@ -36,6 +36,11 @@ type ShortcutGroup = { id: string; title: string; note?: string };
 const GROUPS = [
   { id: "reading", title: "Reading" },
   { id: "comments", title: "Comments" },
+  // The comment keys again, with the meaning they take on the page a review opens on: there the
+  // findings are rows, so N and P move along them and the reader stays on the page. A group of
+  // its own because one heading is one context, and these keys are live on the Summary *instead*
+  // of the rows above (`App.tsx`'s window handler reads the surface at the press).
+  { id: "summary", title: "Summary", note: "On the summary page" },
   // The tree owns these while it has focus, which F6 is how you give it.
   { id: "layers", title: "Layers", note: "While the layer list has focus" },
   { id: "find", title: "Find", note: "⏎, ⇧⏎ and Esc work in the find field" },
@@ -158,6 +163,17 @@ const SHORTCUTS = {
     label: "Copy every comment in the review as a prompt",
     short: "Copy all comments as a prompt",
   },
+
+  // No key of its own for Open in diff: none in the vocabulary already means "go to this
+  // comment's code" (E is the editor, ⇧G is GitHub), and the open row's door is one Tab away.
+  "summary.next": { group: "summary", keys: ["N"], label: "Focus the next finding" },
+  "summary.previous": { group: "summary", keys: ["P"], label: "Focus the previous finding" },
+  "summary.openFinding": {
+    group: "summary",
+    keys: ["⏎"],
+    label: "Open or close the focused finding",
+  },
+  "summary.clearFocus": { group: "summary", keys: ["Esc"], label: "Clear the focus" },
 
   "layer.step": { group: "layers", keys: ["↑", "↓"], label: "Step the list" },
   "layer.fold": { group: "layers", keys: ["→", "←"], label: "Open or fold a group" },

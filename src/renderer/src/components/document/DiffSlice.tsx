@@ -1,8 +1,14 @@
 import { useContext, useMemo, type ReactElement } from "react";
 import { FileDiff, type FileDiffProps } from "@pierre/diffs/react";
+import type { LineSpan, ReviewSide } from "../../../../shared/review";
 import { focusSelection, sliceDiffStyle, sliceRows } from "@/lib/diff/slice";
 import { useSurfaceAppearance } from "@/lib/diff/use-diff-options";
-import { FIGURE_PADDING_PX, planSlice, reservedHeight } from "@/lib/document-figures";
+import {
+  FIGURE_PADDING_PX,
+  planSlice,
+  reservedHeight,
+  type SlicePlan,
+} from "@/lib/document-figures";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
 import { DocumentFiguresContext } from "./context";
 import { FigureCaption } from "./FigureCaption";
@@ -38,15 +44,35 @@ function Absent({ children }: { children: string }): ReactElement {
 
 export function DiffSlice({ attributes }: TagProps<"Diff">): ReactElement {
   const { files, links } = useContext(DocumentFiguresContext);
-  const appearance = useSurfaceAppearance();
-  const preference = useUiPrefsStore((state) => state.diffStyle);
   const { path, span } = attributes.at;
   const plan = useMemo(() => planSlice(files, path, span), [files, path, span]);
+  return (
+    <figure className="overflow-hidden rounded-md border border-border bg-diff-surface">
+      <FigureCaption title={attributes.title} places={[{ path, span }]} links={links} />
+      <SliceLines plan={plan} side={span.side} focus={attributes.focus} />
+    </figure>
+  );
+}
+
+type SliceLinesProps = {
+  plan: SlicePlan;
+  /** The side the range is numbered on, which `focus` is read in. */
+  side: ReviewSide;
+  /** The author's lines to emphasise, inside the range; none for a slice with no emphasis. */
+  focus: LineSpan | undefined;
+};
+
+/** A slice's lines under whatever frame holds them: the `<Diff>` figure above, and the Summary's
+ * open finding (`FindingSlice.tsx`), which cuts its anchor's lines with this same code so a
+ * finding's lines on the Summary are drawn exactly as a slice in the prose is — one renderer,
+ * one reservation, one set of quiet lines for what cannot be drawn. */
+export function SliceLines({ plan, side, focus }: SliceLinesProps): ReactElement {
+  const appearance = useSurfaceAppearance();
+  const preference = useUiPrefsStore((state) => state.diffStyle);
   const style = plan.kind === "drawn" ? sliceDiffStyle(preference, plan.slice) : preference;
-  const { focus } = attributes;
   const selection = useMemo(
-    () => (plan.kind === "drawn" ? focusSelection(plan.slice.fileDiff, span.side, focus) : null),
-    [plan, span.side, focus],
+    () => (plan.kind === "drawn" ? focusSelection(plan.slice.fileDiff, side, focus) : null),
+    [plan, side, focus],
   );
 
   const options = useMemo(
@@ -67,31 +93,22 @@ export function DiffSlice({ attributes }: TagProps<"Diff">): ReactElement {
 
   // A value-returning switch with no `default`: a fifth plan is a compile error here, not a
   // figure that silently draws nothing.
-  const body = ((): ReactElement => {
-    switch (plan.kind) {
-      case "loading":
-        return <div aria-busy="true" style={{ minHeight: reserve(plan.rows) }} />;
-      case "drawn":
-        return (
-          <div style={{ minHeight: reserve(sliceRows(plan.slice, style)) }}>
-            <FileDiff
-              fileDiff={plan.slice.fileDiff}
-              options={options}
-              {...(selection === null ? {} : { selectedLines: selection })}
-            />
-          </div>
-        );
-      case "missing":
-        return <Absent>These lines are not in the diff as it stands now.</Absent>;
-      case "unavailable":
-        return <Absent>The diff these lines come from is not loaded.</Absent>;
-    }
-  })();
-
-  return (
-    <figure className="overflow-hidden rounded-md border border-border bg-diff-surface">
-      <FigureCaption title={attributes.title} places={[{ path, span }]} links={links} />
-      {body}
-    </figure>
-  );
+  switch (plan.kind) {
+    case "loading":
+      return <div aria-busy="true" style={{ minHeight: reserve(plan.rows) }} />;
+    case "drawn":
+      return (
+        <div style={{ minHeight: reserve(sliceRows(plan.slice, style)) }}>
+          <FileDiff
+            fileDiff={plan.slice.fileDiff}
+            options={options}
+            {...(selection === null ? {} : { selectedLines: selection })}
+          />
+        </div>
+      );
+    case "missing":
+      return <Absent>These lines are not in the diff as it stands now.</Absent>;
+    case "unavailable":
+      return <Absent>The diff these lines come from is not loaded.</Absent>;
+  }
 }

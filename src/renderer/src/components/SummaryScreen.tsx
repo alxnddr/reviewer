@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useLayoutEffect, useMemo, useState, type ReactElement } from "react";
 import { ArrowRight, BookOpen, ChevronDown, ChevronRight, History } from "lucide-react";
 import type { Comment, ReviewLayer, ReviewVerdict } from "../../../shared/review";
 import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
@@ -10,6 +10,7 @@ import { buildOverview } from "@/lib/overview";
 import { reviewDrift } from "@/lib/review-drift";
 import { NO_READ_FILES } from "@/lib/read-progress";
 import {
+  bodyAfterClaim,
   countPhrase,
   groupTitle,
   summaryModel,
@@ -23,10 +24,11 @@ import { activityView, descriptionView, readerLogin } from "@/lib/pull-request-a
 import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
 import { usePullRequestMoved } from "@/lib/use-pull-request-moved";
 import { editedSinceAt, leftOutAt } from "@/lib/left-out";
-import { figureFiles } from "@/lib/document-figures";
+import { figureFiles, type FigureFiles } from "@/lib/document-figures";
 import { headSource } from "@/lib/head-files";
 import type { ChapterLinks } from "@/lib/chapter-link";
 import type { FindingLinks } from "@/lib/finding-link";
+import { useScrollIntoViewById } from "@/lib/use-scroll-into-view";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -39,8 +41,10 @@ import { SeverityDot, TagPill } from "@/components/CommentMeta";
 import { CommentPostable } from "@/components/CommentPostable";
 import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
 import { DocPageFrame } from "@/components/DocPage";
+import { FindingSlice } from "@/components/document/FindingSlice";
 import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
 import { Markdown } from "@/components/Markdown";
+import { OpenCommentOnGitHubButton } from "@/components/OpenOnGitHub";
 import { PostReadyButton, readyToPostOffered, usePostingView } from "@/components/PostSheet";
 import { PullRequestActivity } from "@/components/PullRequestActivity";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
@@ -74,6 +78,19 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 //
 // Every number on it is measured here, against the comments, the marks and the loaded diff: the
 // artifact's prose is never asked to state a count it would then have to keep in sync.
+//
+// **In a small window** — 800×500 is the smallest the app allows, and with the rail open the
+// column is under 500px wide — the page still answers its three questions on the first screen:
+// for a review of a local branch the title, the verdict with its counts and the first two
+// findings are in view without a scroll, and for a review of a pull request, whose block takes
+// the top, the first finding is. What gives way, under the `short` variant (`index.css`), is
+// what can be had another way: the frame's top inset and the gaps between the header's parts
+// tighten, and the lead paragraph stops after two lines — its end is the Guide's opening, which
+// Read the guide, right under it, is the door to (the inline "Continue in the guide" can be cut
+// off with the rest, and nothing is lost that is not one click away). The verdict, the counts
+// and the stat row with its two doors never give way: they are the page's answer. The stat row
+// wraps its doors under the counts rather than shrinking them. Across the width, a row's claim
+// keeps the room and its place and then its tag give way (`FindingRow`).
 
 const EMPTY_COMMENTS: Comment[] = [];
 const EMPTY_LAYERS: ReviewLayer[] = [];
@@ -103,6 +120,7 @@ export function SummaryScreen(): ReactElement | null {
   const openFindings = useReviewStore(
     (state) => selectActiveSlice(state)?.openFindings ?? NO_OPEN_FINDINGS,
   );
+  const focusedId = useReviewStore((state) => selectActiveSlice(state)?.activeCommentId ?? null);
   // What the open left out of a file another build of rvw wrote, and whether a sealed folder was
   // edited since: on the origin because a relaunch reopens the session without reading the file.
   const leftOut = useReviewStore(
@@ -232,7 +250,7 @@ export function SummaryScreen(): ReactElement | null {
           Guide's renderer so a reference or a code span in them works as it does there, and a
           way on to the rest of what they wrote. */}
       {model.lead !== null && (
-        <div className="mt-4 text-base leading-relaxed text-foreground">
+        <div className="mt-4 text-base leading-relaxed text-foreground short:mt-3 short:line-clamp-2">
           <Markdown
             text={model.lead}
             links={{ paths: filePaths, onSelect: focusReference }}
@@ -253,7 +271,7 @@ export function SummaryScreen(): ReactElement | null {
           </Button>
         </div>
       )}
-      <ChangeStats className="mt-4" counts={counts}>
+      <ChangeStats className="mt-4 short:mt-3" counts={counts}>
         <TooltipHint content={<ShortcutHint id="guide.toggle" />} side="bottom" align="center">
           <Button variant="outline" size="sm" onClick={() => openPage("guide")}>
             <BookOpen aria-hidden="true" data-icon="inline-start" />
@@ -277,6 +295,8 @@ export function SummaryScreen(): ReactElement | null {
         counted={overview.verdict === undefined}
         postDoor={postDoor}
         openFindings={openFindings}
+        focusedId={focusedId}
+        figures={figures}
       />
     </DocPageFrame>
   );
@@ -295,7 +315,7 @@ function VerdictBlock({
   return (
     <div
       className={cn(
-        "mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border px-4 py-3",
+        "mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border px-4 py-3 short:mt-3 short:py-2",
         verdictWash(verdict),
       )}
     >
@@ -343,17 +363,59 @@ type FindingsProps = {
   counted: boolean;
   postDoor: ReactElement | null;
   openFindings: ReadonlySet<string>;
+  /** The row `N`/`P` stand on — the session's focused comment — or null. */
+  focusedId: string | null;
+  /** The diff an open row's lines are cut from. */
+  figures: FigureFiles;
 };
+
+/** The DOM id of a row's header, for the scroll that follows the focus. A comment id is data, so
+ * it is looked up with `getElementById`, never a selector (`dom-ids.test.ts`). */
+function findingRowDomId(commentId: string): string {
+  return `summary-finding-${commentId}`;
+}
 
 /** The findings, under one heading. Ranked, a group per severity under its own small heading;
  * unranked, one list with none; none at all, one quiet line. */
-function Findings({ model, counted, postDoor, openFindings }: FindingsProps): ReactElement {
+function Findings({
+  model,
+  counted,
+  postDoor,
+  openFindings,
+  focusedId,
+  figures,
+}: FindingsProps): ReactElement {
   // The postable's editor open on one row, if any: one at a time, as in the diff
   // (`DiffCommentSlots`). The page's own state, not the session's — an editor closed by leaving
   // the page loses nothing it had not saved, and is no height a return has to match.
   const [editing, setEditing] = useState<string | null>(null);
+  // The focused row follows `N`/`P` into view, the rail's comment list's way. On a mount this
+  // runs before the page frame serves the position it owes (a child's layout effect runs before
+  // its parent's), so Back's exact pixel wins over it and a return is never pulled to the row.
+  useScrollIntoViewById(
+    focusedId === null ? null : findingRowDomId(focusedId),
+    { block: "nearest" },
+    [focusedId],
+  );
+  // The keyboard's focus goes with the row's when it was already on a row: a reader who
+  // clicked one and then walked with `N` presses ⏎ on the row the mark is on, not the row
+  // they clicked. Only from a row — focus in a field or on another control is left where it is.
+  useLayoutEffect(() => {
+    const here = document.activeElement;
+    if (
+      focusedId === null ||
+      !(here instanceof HTMLElement) ||
+      here.dataset.findingRow === undefined
+    ) {
+      return;
+    }
+    const row = document.getElementById(findingRowDomId(focusedId));
+    if (row !== null && row !== here) {
+      row.focus({ preventScroll: true });
+    }
+  }, [focusedId]);
   return (
-    <section aria-labelledby="summary-findings" className="mt-10">
+    <section aria-labelledby="summary-findings" className="mt-10 short:mt-6">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 id="summary-findings" className="text-base font-medium text-foreground">
           Findings
@@ -377,7 +439,7 @@ function Findings({ model, counted, postDoor, openFindings }: FindingsProps): Re
         </p>
       ) : (
         model.groups.map((group) => (
-          <div key={group.severity} className="mt-4">
+          <div key={group.severity} className="mt-4 short:mt-2">
             {model.ranked && (
               <h3 className="px-2 pb-1 text-xs text-text-muted">{groupTitle(group.severity)}</h3>
             )}
@@ -387,6 +449,8 @@ function Findings({ model, counted, postDoor, openFindings }: FindingsProps): Re
                   key={row.comment.id}
                   row={row}
                   open={openFindings.has(row.comment.id)}
+                  focused={focusedId === row.comment.id}
+                  figures={figures}
                   editingPostable={editing === row.comment.id}
                   onEditPostable={(editingNow) => setEditing(editingNow ? row.comment.id : null)}
                 />
@@ -402,62 +466,130 @@ function Findings({ model, counted, postDoor, openFindings }: FindingsProps): Re
 type FindingRowProps = {
   row: SummaryRow;
   open: boolean;
+  focused: boolean;
+  figures: FigureFiles;
   editingPostable: boolean;
   onEditPostable: (editing: boolean) => void;
 };
 
 /** One finding: a row that opens in place. Takes its row and reads only the store's verbs, by
- * the rail's rule (rows take props). */
-function FindingRow({ row, open, editingPostable, onEditPostable }: FindingRowProps): ReactElement {
+ * the rail's rule (rows take props).
+ *
+ * **The header** is the row's one button: a click opens or shuts it and makes it the focused
+ * row, and so does Tab onto it — the focus is the session's (`activeCommentId`), so `N`/`P`
+ * walk on from wherever the reader last pointed, by key or by hand. The focused row wears the
+ * kit's focus shape (an accent edge inside a soft halo, the jumped-to card's own) whether or not
+ * the pointer is near it, which is what makes `N` legible on a page with no counter.
+ *
+ * Closed, the claim is one line and gives up its end before anything else gives up room; open,
+ * it is the whole claim, wrapped, and the body under it drops the block that *is* that claim
+ * (`bodyAfterClaim`), so the sentence is said once. Beside the claim, in a narrow column (a
+ * small window with the rail open), the place goes first and then the tag — each hidden at a
+ * width of the row, never drawn over the claim or past the row's edge.
+ *
+ * **Open**, it is the diff card's own pieces in the card's order — the body, the lines it is
+ * about (`FindingSlice`, whose header is the way into the diff), the text for the author with
+ * every way it leaves (`CommentPostable`: Post, Copy, Copy & open on GitHub, the posting state
+ * and its failure line, by the card's own rules, all read from the store), the evidence, then
+ * the mark menu, Copy as prompt and — on a review of a pull request, for a finding with no text
+ * for the author — the card's pull request glyph. A finding whose anchor no longer places draws
+ * the card's Outdated line and no lines, and keeps an Open in diff of its own at the end, since
+ * it has no slice header to carry one. */
+function FindingRow({
+  row,
+  open,
+  focused,
+  figures,
+  editingPostable,
+  onEditPostable,
+}: FindingRowProps): ReactElement {
   const toggleFinding = useReviewStore((state) => state.toggleFinding);
+  const focusFinding = useReviewStore((state) => state.focusFinding);
   const openLayerComment = useReviewStore((state) => state.openLayerComment);
   const focusComment = useReviewStore((state) => state.focusComment);
   const editComment = useReviewStore((state) => state.editComment);
   const setCommentResolution = useReviewStore((state) => state.setCommentResolution);
   const { comment } = row;
+  const rest = useMemo(() => (open ? bodyAfterClaim(comment.body) : null), [open, comment.body]);
   // Answered or sent, the row goes quiet in place — never struck through, never moved
   // (`CommentThread` has the argument) — and full ink is one hover away.
   const quiet = row.mark !== null || row.posted !== null;
   const Chevron = open ? ChevronDown : ChevronRight;
+  const openInDiff = (): void => {
+    if (row.layerId === null) {
+      focusComment(comment.id);
+    } else {
+      openLayerComment(row.layerId, comment.id);
+    }
+  };
   return (
     <li
       className={cn(
-        "transition-opacity",
+        // A size container, so the header's place and tag can give way at widths of the row
+        // itself rather than of the window, which the rail's width makes a poor guess at.
+        "@container/finding transition-opacity",
         quiet && "opacity-55 hover:opacity-100 focus-within:opacity-100",
       )}
     >
       <button
         type="button"
+        id={findingRowDomId(comment.id)}
+        data-finding-row=""
         aria-expanded={open}
-        onClick={() => toggleFinding(comment.id)}
-        className="flex h-11 w-full min-w-0 items-center gap-3 rounded-md px-2 text-left outline-none hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/50"
+        // The row `N`/`P` stand on, for assistive technology as the mark is for the eye.
+        aria-current={focused ? "true" : undefined}
+        onClick={() => {
+          focusFinding(comment.id);
+          toggleFinding(comment.id);
+        }}
+        onFocus={() => focusFinding(comment.id)}
+        className={cn(
+          // Every item on the line sits in a 24px box, the claim's own line height, so the dot,
+          // the tag and the place stay on the claim's first line when an open row wraps it.
+          "flex w-full min-w-0 items-start gap-3 rounded-md px-2 py-2.5 text-left outline-none hover:bg-foreground/5",
+          focused && "bg-foreground/5 ring-1 ring-primary ring-inset",
+        )}
       >
-        <SeverityDot severity={comment.severity} />
-        <span className={cn("min-w-0 truncate text-base text-foreground", open && "font-medium")}>
+        <span className="flex h-6 shrink-0 items-center">
+          <SeverityDot severity={comment.severity} />
+        </span>
+        <span
+          className={cn(
+            "min-w-0 flex-1 text-base leading-6 text-foreground",
+            open ? "font-medium break-words" : "truncate",
+          )}
+        >
           <Claim runs={row.claim} />
         </span>
-        {comment.tag !== undefined && <TagPill tag={comment.tag} />}
-        <span className="ml-auto flex shrink-0 items-center gap-3">
+        {comment.tag !== undefined && (
+          <span className="hidden h-6 shrink-0 items-center @sm/finding:flex">
+            <TagPill tag={comment.tag} />
+          </span>
+        )}
+        <span className="flex h-6 shrink-0 items-center gap-3">
           <RowState row={row} />
           <TooltipHint content={row.location} side="top" align="end">
-            <span className="font-mono text-xs text-text-faint">{row.place}</span>
+            <span className="hidden font-mono text-xs text-text-faint @xl/finding:inline">
+              {row.place}
+            </span>
           </TooltipHint>
           <Chevron aria-hidden="true" className="size-4 text-text-faint" />
         </span>
       </button>
       {open && (
-        <div className="pr-2 pb-5 pl-7">
+        <div className="space-y-3 pr-2 pb-5 pl-7">
           {row.outdated && (
             // The card's own Outdated line: the anchor no longer places, so there are no lines
             // to show here and Open in diff lands on the file.
-            <p className="mb-2 flex items-center gap-1.5 text-xs text-warning">
+            <p className="flex items-center gap-1.5 text-xs text-warning">
               <History aria-hidden="true" className="size-3 shrink-0" />
               Outdated
             </p>
           )}
-          <CommentBody body={comment.body} />
+          {rest !== null && <CommentBody body={rest} />}
+          {!row.outdated && <FindingSlice files={figures} anchor={comment} onOpen={openInDiff} />}
           {(comment.postable !== undefined || comment.evidence !== undefined) && (
-            <div className="mt-3 divide-y divide-border-strong overflow-hidden rounded-lg border border-border-strong bg-comment-surface empty:hidden">
+            <div className="divide-y divide-border-strong overflow-hidden rounded-lg border border-border-strong bg-comment-surface empty:hidden">
               <CommentPostable
                 comment={comment}
                 editing={editingPostable}
@@ -471,25 +603,27 @@ function FindingRow({ row, open, editingPostable, onEditPostable }: FindingRowPr
               {comment.evidence !== undefined && <CommentEvidence evidence={comment.evidence} />}
             </div>
           )}
-          <div className="mt-3 flex items-center gap-1">
+          <div className="flex items-center gap-1">
             <CommentMarkMenu
               resolution={row.mark}
               onSetResolution={(resolution) => setCommentResolution(comment.id, resolution)}
             />
             <CopyCommentPromptButton commentId={comment.id} />
-            <Button
-              variant="ghost"
-              size="sm"
-              className="ml-auto text-primary"
-              onClick={() =>
-                row.layerId === null
-                  ? focusComment(comment.id)
-                  : openLayerComment(row.layerId, comment.id)
-              }
-            >
-              Open in diff
-              <ArrowRight aria-hidden="true" data-icon="inline-end" />
-            </Button>
+            <OpenCommentOnGitHubButton
+              comment={comment}
+              className="text-text-muted hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10"
+            />
+            {row.outdated && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="ml-auto text-primary"
+                onClick={openInDiff}
+              >
+                Open in diff
+                <ArrowRight aria-hidden="true" data-icon="inline-end" />
+              </Button>
+            )}
           </div>
         </div>
       )}

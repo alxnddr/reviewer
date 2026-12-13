@@ -28,7 +28,7 @@ import { shouldRefreshOnFocus, shouldRefreshQueueOnFocus } from "@/lib/focus-ref
 import { readerFor } from "@/lib/github-connection";
 import { startStopFor } from "@/lib/queue-watch-visit";
 import { rereadGitHubSignIn } from "@/lib/github-recheck";
-import { isEditable, modalOpen, shortcutBlocked } from "@/lib/shortcut-guard";
+import { answersEnter, isEditable, modalOpen, shortcutBlocked } from "@/lib/shortcut-guard";
 import { useAgentCommandStore } from "@/stores/agent-command";
 import { useEditorStore } from "@/stores/editor";
 import { useGitHubStore } from "@/stores/github";
@@ -88,7 +88,8 @@ function usePageShortcuts(): void {
   }, [hasOverview, surface, openPage, closePage]);
 }
 
-/** j/k step the focused file, n/p walk the comments, Escape ends the walk, r marks the focused
+/** j/k step the focused file, n/p walk the comments (on the Summary, its rows), ⏎ opens the
+ * Summary's focused row, Escape ends the walk, r marks the focused
  * file read and ⇧R marks it and moves on to the next unread one, e opens the focused file (or
  * the focused comment's line) in the chosen editor, g and ⇧G open the pull request and the
  * focused file in it on GitHub — the review's whole letter vocabulary, all of it acting on the
@@ -103,6 +104,8 @@ function usePageShortcuts(): void {
 function useReviewShortcuts(): void {
   const selectAdjacentFile = useReviewStore((state) => state.selectAdjacentFile);
   const stepComment = useReviewStore((state) => state.stepComment);
+  const stepFinding = useReviewStore((state) => state.stepFinding);
+  const toggleFinding = useReviewStore((state) => state.toggleFinding);
   const clearActiveComment = useReviewStore((state) => state.clearActiveComment);
   const toggleFileRead = useReviewStore((state) => state.toggleFileRead);
   const markFileReadAndAdvance = useReviewStore((state) => state.markFileReadAndAdvance);
@@ -147,11 +150,36 @@ function useReviewShortcuts(): void {
           event.preventDefault();
           selectAdjacentFile(event.key === "j" ? 1 : -1);
           break;
+        // On the Summary the comments are its rows, so n/p move the focused row down and up
+        // the page and the reader stays on it; everywhere else they walk the diff's comments,
+        // leaving a page for the card. Which one is read at the press, like `e`.
         case "n":
-        case "p":
+        case "p": {
           event.preventDefault();
-          stepComment(event.key === "n" ? 1 : -1);
+          const direction = event.key === "n" ? 1 : -1;
+          if (selectActiveSlice(useReviewStore.getState())?.surface === "summary") {
+            stepFinding(direction);
+          } else {
+            stepComment(direction);
+          }
           break;
+        }
+        // ⏎ opens or shuts the focused row on the Summary, and means nothing elsewhere. A focused
+        // button or link presses itself on ⏎, so this stands down on one (`answersEnter`) — the
+        // row's own button among them, whose click is the same toggle.
+        case "Enter": {
+          const slice = selectActiveSlice(useReviewStore.getState());
+          if (
+            slice?.surface !== "summary" ||
+            slice.activeCommentId === null ||
+            answersEnter(event.target)
+          ) {
+            break;
+          }
+          event.preventDefault();
+          toggleFinding(slice.activeCommentId);
+          break;
+        }
         // Marking does not move: a reader who marks the file they are looking at is still
         // looking at it, and a surface that jumped out from under that press would make the
         // whole gesture something to be careful with.
@@ -184,6 +212,8 @@ function useReviewShortcuts(): void {
   }, [
     selectAdjacentFile,
     stepComment,
+    stepFinding,
+    toggleFinding,
     clearActiveComment,
     toggleFileRead,
     markFileReadAndAdvance,

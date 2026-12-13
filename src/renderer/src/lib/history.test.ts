@@ -14,7 +14,7 @@ import {
 
 const DOC_TOP: Place = { kind: "guide", top: 0 };
 const DOC_DEEP: Place = { kind: "guide", top: 3000 };
-const SUMMARY_DEEP: Place = { kind: "summary", top: 3000 };
+const SUMMARY_DEEP: Place = { kind: "summary", top: 3000, commentId: null };
 
 type DiffPlace = Extract<Place, { kind: "diff" }>;
 
@@ -56,12 +56,25 @@ describe("placeOf", () => {
     expect(placeOf(ON_SUMMARY, { kind: "summary", top: 88.2 })).toEqual<Place>({
       kind: "summary",
       top: 88,
+      commentId: null,
     });
   });
 
   it("falls back to that page's own report when it has no reader mounted", () => {
     expect(placeOf(ON_GUIDE, null)).toEqual<Place>({ kind: "guide", top: 1200 });
-    expect(placeOf(ON_SUMMARY, null)).toEqual<Place>({ kind: "summary", top: 640 });
+    expect(placeOf(ON_SUMMARY, null)).toEqual<Place>({
+      kind: "summary",
+      top: 640,
+      commentId: null,
+    });
+  });
+
+  it("keeps the Summary's focused row with its pixel", () => {
+    expect(placeOf({ ...ON_SUMMARY, activeCommentId: "c3" }, null)).toEqual<Place>({
+      kind: "summary",
+      top: 640,
+      commentId: "c3",
+    });
   });
 
   it("takes the diff's chapter, focus and live anchor", () => {
@@ -98,7 +111,9 @@ describe("samePlace", () => {
   it("tells the two pages apart at the same pixel", () => {
     expect(samePlace(SUMMARY_DEEP, DOC_DEEP)).toBe(false);
     expect(samePlace(DOC_DEEP, SUMMARY_DEEP)).toBe(false);
-    expect(samePlace(SUMMARY_DEEP, { kind: "summary", top: 3000 })).toBe(true);
+    expect(samePlace(SUMMARY_DEEP, { kind: "summary", top: 3000, commentId: null })).toBe(true);
+    // The focused row is part of the place: Back to the Summary puts the reader on that row.
+    expect(samePlace(SUMMARY_DEEP, { ...SUMMARY_DEEP, commentId: "c" })).toBe(false);
     expect(samePlace(diff(null, 0), SUMMARY_DEEP)).toBe(false);
   });
 

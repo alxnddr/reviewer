@@ -326,7 +326,18 @@ export function fileFocus(path: string): Pick<SessionSlice, "activeCommentId" | 
   return { activeCommentId: null, pendingScroll: { kind: "file", path } };
 }
 
-/** The fourth mover of the focus pair, and the only one the reader does not aim: going back or
+/** The Summary's mover of the pair: a row focused on the page, by `N`/`P`, a click or Tab, or
+ * restored by Back. The page is no diff, so it owes no jump — the row is on screen, and the page
+ * scrolls it into view itself — and any jump still owed to the diff is dropped with the focus it
+ * was for: a request left standing would be served the next time the diff mounts, landing the
+ * reader on a card they had walked past on the Summary. */
+export function rowFocus(
+  commentId: string | null,
+): Pick<SessionSlice, "activeCommentId" | "pendingScroll"> {
+  return { activeCommentId: commentId, pendingScroll: null };
+}
+
+/** The fifth mover of the focus pair, and the only one the reader does not aim: going back or
  * forward to a place on the diff. The focus comes back as it was — the comment that was ringed
  * is ringed again, so a walk through the findings interrupted by a reference resumes where it
  * stood — and the scroll is the place's own anchor rather than the comment's line, because the
@@ -463,12 +474,19 @@ export function travelTo(
   const { history, to } = travelled;
   switch (to.kind) {
     case "summary":
-    case "guide":
       return move({
-        surface: to.kind,
+        surface: "summary",
         activeLayerId: null,
         history,
-        docReturn: { page: to.kind, to: docPosition(to.top) },
+        docReturn: { page: "summary", to: docPosition(to.top) },
+        ...rowFocus(to.commentId),
+      });
+    case "guide":
+      return move({
+        surface: "guide",
+        activeLayerId: null,
+        history,
+        docReturn: { page: "guide", to: docPosition(to.top) },
       });
     case "diff":
       return move({
