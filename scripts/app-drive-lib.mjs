@@ -850,7 +850,7 @@ export async function launch({ userData, rvwHome, settings, argv, env, log }) {
   child.stdout?.on("data", (chunk) => log.push(String(chunk)));
   child.stderr?.on("data", (chunk) => log.push(String(chunk)));
   try {
-    return await prepareLaunched(app, userData);
+    return await prepareLaunched(app, userData, log);
   } catch (error) {
     // Started, then something on the way to a usable window threw: the caller never gets the
     // app, so it is quit here, and how it went rides on the error for the scenario's report.
@@ -862,7 +862,7 @@ export async function launch({ userData, rvwHome, settings, argv, env, log }) {
 }
 
 /** The checks and recorders a launched app gets before a scenario may use it. */
-async function prepareLaunched(app, userData) {
+async function prepareLaunched(app, userData, log) {
   const where = await app.evaluate(({ app: electronApp }) => ({
     userData: electronApp.getPath("userData"),
     sessionData: electronApp.getPath("sessionData"),
@@ -876,7 +876,7 @@ async function prepareLaunched(app, userData) {
   ) {
     throw new Error(`the app is not on the scratch userData: ${JSON.stringify(where)}`);
   }
-  await checkOffScreen(app);
+  await checkOffScreen(app, log);
 
   await app.evaluate(({ shell, session, dialog }, patterns) => {
     const rig = { opened: [], blocked: [], dialogs: [], dialogAnswers: [] };
@@ -916,7 +916,7 @@ async function prepareLaunched(app, userData) {
       window.reviewer !== undefined &&
       (document.getElementById("root")?.childElementCount ?? 0) > 0,
   );
-  await checkOffScreen(app);
+  await checkOffScreen(app, log);
   return { app, page, where };
 }
 
@@ -933,12 +933,14 @@ export function offScreenState(app) {
 
 /** Throws unless the app is a background run with no window on screen and no Dock icon. Every
  * launch is checked twice, before its window exists and once the page is up, and the caller quits
- * an app that fails it: the driver runs on a machine where someone is working. */
-async function checkOffScreen(app) {
+ * an app that fails it: the driver runs on a machine where someone is working. Each passed check
+ * is a line in the scenario's main log, so the log of a run says it stayed off screen. */
+async function checkOffScreen(app, log) {
   const state = await offScreenState(app);
   if (!state.background || state.visibleWindows > 0 || state.dockVisible === true) {
     throw new Error(`the app is on screen: ${JSON.stringify(state)}`);
   }
+  log.push(`[driver] off screen under REVIEWER_DRIVE_BACKGROUND: ${JSON.stringify(state)}\n`);
 }
 
 export function recorded(app) {
@@ -1084,11 +1086,18 @@ export function menuItem(app, id) {
   }, id);
 }
 
-/** Make the page focused: `navigator.clipboard` writes only from a focused document. The window
- * is never shown or focused for it (`src/main/drive-background.ts` makes both no-ops); Chromium's
- * focus emulation makes the page focused as far as the page can tell, which is what the clipboard
- * and `document.hasFocus()` ask. */
+/** Make the driven window the focused one, for the page and for main: `navigator.clipboard`
+ * writes only from a focused document, and a menu item main sends "to the focused window" goes
+ * nowhere without one. The window is never shown or focused for it (`src/main/drive-background.ts`
+ * makes both no-ops, so the OS never focuses it). Chromium's focus emulation makes the page focused
+ * as far as the page can tell, and main's `BrowserWindow.getFocusedWindow` is answered with the
+ * driven window from here on, as the OS would answer it once the window had been focused. A
+ * scenario about the OS moving focus between windows (`focus-refresh`) cannot run this way. */
 export async function focusWindow(run) {
+  await run.app.evaluate(({ BrowserWindow }) => {
+    const driven = BrowserWindow.getAllWindows()[0] ?? null;
+    BrowserWindow.getFocusedWindow = () => (driven?.isDestroyed() === false ? driven : null);
+  });
   const devtools = await run.page.context().newCDPSession(run.page);
   await devtools.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   return until(() => run.page.evaluate(() => document.hasFocus()), 5000);
