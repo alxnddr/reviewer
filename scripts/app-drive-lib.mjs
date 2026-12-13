@@ -811,9 +811,11 @@ export function checkGhCalls(check, audit) {
 /** The environment the app starts with: this one, minus what would change how it runs or point
  * it at the reader's files, plus `extra` — which always carries the scenario's scratch `HOME`
  * (`app-drive.mjs`'s header says what follows it). `XDG_CONFIG_HOME` goes because git reads its
- * global config there before `~/.gitconfig`. */
+ * global config there before `~/.gitconfig`. `REVIEWER_DRIVE_BACKGROUND` keeps every launch off
+ * the screen (`src/main/drive-background.ts`); it is set after `extra`, so no scenario can turn
+ * it off. */
 function appEnv(rvwHome, extra) {
-  const env = { ...process.env, RVW_HOME: rvwHome, ...extra };
+  const env = { ...process.env, RVW_HOME: rvwHome, ...extra, REVIEWER_DRIVE_BACKGROUND: "1" };
   for (const name of [
     "ELECTRON_RENDERER_URL",
     "ELECTRON_RUN_AS_NODE",
@@ -874,6 +876,7 @@ async function prepareLaunched(app, userData) {
   ) {
     throw new Error(`the app is not on the scratch userData: ${JSON.stringify(where)}`);
   }
+  await checkOffScreen(app);
 
   await app.evaluate(({ shell, session, dialog }, patterns) => {
     const rig = { opened: [], blocked: [], dialogs: [], dialogAnswers: [] };
@@ -913,7 +916,29 @@ async function prepareLaunched(app, userData) {
       window.reviewer !== undefined &&
       (document.getElementById("root")?.childElementCount ?? 0) > 0,
   );
+  await checkOffScreen(app);
   return { app, page, where };
+}
+
+/** What main says about being on screen: whether the run is the background one, whether any
+ * window is visible, and whether the Dock shows the app. */
+export function offScreenState(app) {
+  return app.evaluate(({ app: electronApp, BrowserWindow }) => ({
+    background: process.env.REVIEWER_DRIVE_BACKGROUND === "1" && !electronApp.isPackaged,
+    windows: BrowserWindow.getAllWindows().length,
+    visibleWindows: BrowserWindow.getAllWindows().filter((window) => window.isVisible()).length,
+    dockVisible: process.platform === "darwin" ? (electronApp.dock?.isVisible() ?? null) : null,
+  }));
+}
+
+/** Throws unless the app is a background run with no window on screen and no Dock icon. Every
+ * launch is checked twice, before its window exists and once the page is up, and the caller quits
+ * an app that fails it: the driver runs on a machine where someone is working. */
+async function checkOffScreen(app) {
+  const state = await offScreenState(app);
+  if (!state.background || state.visibleWindows > 0 || state.dockVisible === true) {
+    throw new Error(`the app is on screen: ${JSON.stringify(state)}`);
+  }
 }
 
 export function recorded(app) {
@@ -1059,14 +1084,13 @@ export function menuItem(app, id) {
   }, id);
 }
 
-/** Bring the window to the front: `navigator.clipboard` writes only from a focused document, and
- * a driven window is not always the one the system last focused. */
+/** Make the page focused: `navigator.clipboard` writes only from a focused document. The window
+ * is never shown or focused for it (`src/main/drive-background.ts` makes both no-ops); Chromium's
+ * focus emulation makes the page focused as far as the page can tell, which is what the clipboard
+ * and `document.hasFocus()` ask. */
 export async function focusWindow(run) {
-  await run.app.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows()[0];
-    window?.show();
-    window?.focus();
-  });
+  const devtools = await run.page.context().newCDPSession(run.page);
+  await devtools.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   return until(() => run.page.evaluate(() => document.hasFocus()), 5000);
 }
 

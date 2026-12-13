@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { is } from "@electron-toolkit/utils";
 import appIcon from "../../build/icon.png?asset";
 import { IpcEvent } from "../shared/ipc";
+import { driveBackground } from "./drive-background";
 import { openExternalUrl } from "./external-links";
 import { getWindowBackground } from "./theme";
 import { MIN_WINDOW_SIZE, restoreWindowPlacement, trackWindowState } from "./window-state";
@@ -84,6 +85,9 @@ export function createMainWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       webviewTag: false,
+      // A driven run kept off the screen (`drive-background.ts`) is a hidden window for its whole
+      // life, and a throttled one stops its timers and frames.
+      ...(driveBackground() ? { backgroundThrottling: false } : {}),
     },
   });
 

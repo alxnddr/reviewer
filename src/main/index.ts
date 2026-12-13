@@ -15,6 +15,7 @@ import {
 } from "./agent-command/handlers";
 import { createCommandRunner } from "./agent-command/runner";
 import { crashLogPath, installCrashHandlers } from "./crash";
+import { keepDrivenRunOffScreen } from "./drive-background";
 import { createGitRunner } from "./git/runner";
 import { createGitHubClient } from "./github/client";
 import { exposingSwitches } from "./github/exposure";
@@ -57,6 +58,10 @@ app.setName("Reviewer");
 // rejection is logged where it can be retrieved instead of vanishing. `crashLogPath` reads
 // `app.getPath`, which is why this sits below `setName` and not above it.
 installCrashHandlers(crashLogPath());
+
+// A driven run under REVIEWER_DRIVE_BACKGROUND (unpackaged only) never reaches the screen; before
+// the lock and every window, so nothing is drawn or put in the Dock first (`drive-background.ts`).
+keepDrivenRunOffScreen();
 
 if (app.requestSingleInstanceLock()) {
   const gitRunner = createGitRunner();
@@ -206,6 +211,7 @@ if (app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(() => {
+    keepDrivenRunOffScreen();
     app.on("browser-window-created", (_, window) => {
       optimizer.watchWindowShortcuts(window);
     });
