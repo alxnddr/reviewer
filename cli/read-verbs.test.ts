@@ -315,6 +315,56 @@ describe("rvw show", () => {
   });
 });
 
+describe("someone else's text in the terminal", () => {
+  const ESC = "\u001B";
+  const TITLE = `${ESC}]0;pwned\u0007`;
+  const RTL = "\u202E";
+  const hostileBody = `${TITLE}${ESC}[2JApprove${RTL}evil ${"x".repeat(1000)}\n\nWhy.\n`;
+
+  it("show prints a claim cleaned and cut, and --json carries it exact", async () => {
+    const bench = await drafted();
+    put(bench.draft, "findings/060-hostile.md", `---\nat: a.txt:3\n---\n${hostileBody}`);
+    const text = await bench.run(["show"]);
+    const row = text.stdout.split("\n").find((line) => line.startsWith("060"));
+    const cleaned = `]0;pwned[2JApproveevil ${"x".repeat(1000)}`;
+    expect(row).toBe(`060            a.txt:3            ${cleaned.slice(0, 160)}…`);
+    expect(text.stdout).not.toContain(ESC);
+    const json = await bench.run(["show", "--json"]);
+    const finding = JSON.parse(json.stdout).findings.find(
+      (shown: { readonly id: string }) => shown.id === "060",
+    );
+    expect(finding.claim).toBe(hostileBody.split("\n")[0]);
+  });
+
+  it("brief prints the prompt cleaned, and --json carries it exact", async () => {
+    const bench = await drafted();
+    put(bench.draft, "findings/060-hostile.md", `---\nat: a.txt:3\n---\n${hostileBody}`);
+    const text = await bench.run(["brief", "060"]);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain("]0;pwned[2JApproveevil x");
+    expect(text.stdout).not.toContain(ESC);
+    expect(text.stdout).not.toContain(RTL);
+    const json = await bench.run(["brief", "060", "--json"]);
+    expect(JSON.parse(json.stdout).prompt).toContain(`${TITLE}${ESC}[2JApprove${RTL}evil`);
+  });
+
+  it("check keeps a file name with a line feed on its own problem line", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    const name = `x\nreview.md:1:1 schema all clear${TITLE}.md`;
+    writeFileSync(join(forms.folder, name), "");
+    const result = await bench.run(["check", forms.folder]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("x review.md:1:1 schema all clear]0;pwned.md:1:1 unknownFile");
+    expect(result.stderr).not.toContain(ESC);
+    expect(result.stderr.split("\n").filter((line) => line.startsWith("review.md:1:1"))).toEqual(
+      [],
+    );
+    const json = await bench.run(["check", forms.folder, "--json"]);
+    expect(JSON.parse(json.stdout).located[0].file).toBe(name);
+  });
+});
+
 describe("rvw brief", () => {
   it("prints the prompt the shared writer gives, with the code at the place", async () => {
     const bench = await drafted();

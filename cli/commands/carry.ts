@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { buildCommand } from "@stricli/core";
 import type { ReviewLeftOut } from "../../src/shared/review-left-out";
 import { writeLeftOut } from "../warnings";
+import { shownField } from "../shown-text";
 import { ANALYSIS_CACHE_KEY, parsePatch, type PatchFile } from "../../src/shared/diff/patch";
 import { placeSpelling } from "../../src/shared/markdown";
 import type { AnchorSpan, ReviewArtifact, ReviewComment } from "../../src/shared/review";
@@ -503,7 +504,7 @@ function carryText(findings: readonly CarriedFinding[], into: Into | null): stri
     return {
       id,
       status: carried.status,
-      place: to === from ? from : `${from} → ${to}`,
+      place: shownField(to === from ? from : `${from} → ${to}`),
       reason: reasonOf(comment, carried),
     };
   });

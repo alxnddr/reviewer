@@ -1,5 +1,5 @@
 import { MAX_LAYER_DEPTH } from "../../layers";
-import { withoutUnshowable } from "../../unshowable";
+import { withinOneLine } from "../../unshowable";
 
 // The caps a review on disk is held to before the pure core (`shared/review-files/`) sees a byte,
 // and the closed set of refusals a shell answers with. A folder, a zip and a `.reviewer.json` are
@@ -34,9 +34,10 @@ export const MAX_FOLDER_DEPTH = MAX_LAYER_DEPTH + 1;
 /** The longest name a failure shows, as `review-left-out.ts` bounds a file it left out. */
 const MAX_SHOWN_NAME = 80;
 
-/** Someone else's file name as a failure shows it: what is not text stripped, cut to a line. */
+/** Someone else's file name as a failure shows it: what is not text stripped, a line feed made a
+ * space so the name cannot forge a line of the message it sits in, and cut to a line's length. */
 export function shownName(name: string): string {
-  const clean = withoutUnshowable(name);
+  const clean = withinOneLine(name);
   return clean.length > MAX_SHOWN_NAME ? `${clean.slice(0, MAX_SHOWN_NAME)}…` : clean;
 }
 

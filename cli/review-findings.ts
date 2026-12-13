@@ -25,6 +25,7 @@ import { EXIT_PROBLEMS, type LocalContext } from "./context";
 import { openDraft } from "./draft";
 import type { CliError } from "./errors";
 import { locatedFileProblem, locatedLine } from "./located";
+import { shownField } from "./shown-text";
 import { defaultReviewPath, readCliReview, type CliReview } from "./review-source";
 
 // A review read for the verbs that only read one — `rvw show`, `rvw brief` and `rvw carry` — as
@@ -140,7 +141,7 @@ function readable(path: string, review: CliReview): ReadableReviewRead {
         return {
           kind: "refused",
           path,
-          lines: parsed.issues.map((issue) => describeProblem(problemOfIssue(issue))),
+          lines: parsed.issues.map((issue) => shownField(describeProblem(problemOfIssue(issue)))),
         };
       }
       const { artifact } = parsed;

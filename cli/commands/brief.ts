@@ -1,3 +1,4 @@
+import { asShowableBlock } from "../../src/shared/unshowable";
 import { buildCommand } from "@stricli/core";
 import type { ReviewLeftOut } from "../../src/shared/review-left-out";
 import { writeLeftOut } from "../warnings";
@@ -125,7 +126,9 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
     this.process.exitCode = EXIT_READY;
     if (layout === null) {
       writeLeftOut(this, review.leftOut);
-      this.process.stdout.write(prompt);
+      // Scrubbed for the terminal it may print to (`cli/shown-text.ts`); `--json` carries the
+      // prompt exact, byte for byte the app's.
+      this.process.stdout.write(asShowableBlock(prompt));
     } else {
       const report: BriefReport = {
         ok: true,

@@ -23,3 +23,21 @@ const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
 export function withoutUnshowable(text: string): string {
   return text.replaceAll(UNSHOWABLE, "").replaceAll(LONE_SURROGATE, "\uFFFD");
 }
+
+/** `text` cleaned to sit inside one line: unshowable characters removed and each line feed made a
+ * space. For a name or a value printed in a line of the app's or `rvw`'s own (a left-out file, a
+ * problem's location, a finding's claim beside its id), where a line feed would let the text start
+ * a line that reads as one the program wrote. */
+export function withinOneLine(text: string): string {
+  return withoutUnshowable(text).replaceAll("\n", " ");
+}
+
+/** `text` cleaned to print as a block of lines: unshowable characters removed, but the tab kept
+ * with the line feed, because the block may quote code whose indentation is tabs. For text printed
+ * whole on lines of its own (a finding's body in a prompt). */
+export function asShowableBlock(text: string): string {
+  return text
+    .split("\t")
+    .map((part) => withoutUnshowable(part))
+    .join("\t");
+}

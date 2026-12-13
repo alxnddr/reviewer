@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { withoutUnshowable } from "./unshowable";
+import { withinOneLine } from "./unshowable";
 
 // What the app leaves out of an artifact it opens, and the JSON-level steps that decide it.
 //
@@ -304,7 +304,7 @@ function shownNames(names: readonly string[], maxLength: number): ShownNames {
   const shown = new Set<string>();
   let more = 0;
   for (const name of new Set(names)) {
-    const clean = withoutUnshowable(name).trim();
+    const clean = withinOneLine(name).trim();
     const bounded = clean.length > maxLength ? `${clean.slice(0, maxLength)}…` : clean;
     if (shown.has(bounded)) {
       continue;

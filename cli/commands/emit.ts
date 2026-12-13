@@ -48,6 +48,7 @@ import {
   type FolderMap,
   type LocatedProblem,
 } from "../located";
+import { shownField } from "../shown-text";
 import { resolveRange } from "../range";
 import { readPullRequestArg, resolvePullRequest } from "../pull-request";
 import { defaultReviewPath, readCliReview } from "../review-source";
@@ -1090,7 +1091,7 @@ function writeRefusal(
     // sending the agent to look for a file no run had ever created.
     const lines =
       located === undefined
-        ? problems.map((problem) => `  - ${describeProblem(problem)}`)
+        ? problems.map((problem) => `  - ${shownField(describeProblem(problem))}`)
         : located.map((problem) => locatedLine(problem));
     context.process.stderr.write(
       `${label} refused: ${lines.length} problem(s) — nothing written\n`,

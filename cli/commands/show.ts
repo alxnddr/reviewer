@@ -1,6 +1,7 @@
 import { buildCommand } from "@stricli/core";
 import type { ReviewLeftOut } from "../../src/shared/review-left-out";
 import { writeLeftOut } from "../warnings";
+import { shownField } from "../shown-text";
 import { findingClaim, placeSpelling } from "../../src/shared/markdown";
 import { countLabel } from "../../src/shared/plural";
 import { EXIT_READY, type LocalContext } from "../context";
@@ -144,6 +145,10 @@ function outline(layers: readonly IdentifiedLayer[], prefix: string): ShownLayer
   });
 }
 
+/** How much of a finding's claim a row of the text form prints: about a terminal line and a half,
+ * enough to tell one finding from the next. `--json` carries the claim whole. */
+const MAX_SHOWN_CLAIM = 160;
+
 /** The text form: the findings in columns, then the outline under `layers:`. Columns are padded
  * to the longest cell in them, so the claims start in one column and read down. */
 function showText(report: ShowReport): string {
@@ -154,12 +159,14 @@ function showText(report: ShowReport): string {
   }
   const idWidth = widest(findings.map((finding) => finding.id));
   const severityWidth = widest(findings.map((finding) => finding.severity ?? ""));
-  const placeWidth = widest(findings.map((finding) => finding.place));
-  for (const finding of findings) {
+  const places = findings.map((finding) => shownField(finding.place));
+  const placeWidth = widest(places);
+  for (const [index, finding] of findings.entries()) {
+    const place = places[index] ?? "";
     const id = finding.id.padEnd(idWidth);
     const severity = (finding.severity ?? "").padEnd(severityWidth);
     lines.push(
-      `${id} ${severity}  ${finding.place.padEnd(placeWidth)}  ${finding.claim}`.trimEnd(),
+      `${id} ${severity}  ${place.padEnd(placeWidth)}  ${shownField(finding.claim, MAX_SHOWN_CLAIM)}`.trimEnd(),
     );
   }
   if (layers.length > 0) {
@@ -169,7 +176,7 @@ function showText(report: ShowReport): string {
     for (const layer of layers) {
       const count = countLabel(layer.ranges, "range");
       lines.push(
-        `  ${layer.id.padEnd(layerIdWidth)}  ${layer.ordinal.padEnd(ordinalWidth)}  ${layer.label} (${count})`,
+        `  ${layer.id.padEnd(layerIdWidth)}  ${layer.ordinal.padEnd(ordinalWidth)}  ${shownField(layer.label)} (${count})`,
       );
     }
   }

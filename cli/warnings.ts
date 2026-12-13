@@ -2,6 +2,7 @@ import { describeWarning, type ValidationWarning } from "../src/tools/review-val
 import type { ReviewLeftOut } from "../src/shared/review-left-out";
 import type { LocalContext } from "./context";
 import { locatedLine, locatedWarning, type FolderMap } from "./located";
+import { shownField } from "./shown-text";
 
 // How `rvw` says a warning: advice about an artifact the gate has otherwise passed — an
 // overview body past its word budget, and whatever a later check finds worth saying without
@@ -20,7 +21,9 @@ export function writeWarnings(
 ): void {
   for (const warning of warnings) {
     const said =
-      map === null ? describeWarning(warning) : locatedLine(locatedWarning(warning, map));
+      map === null
+        ? shownField(describeWarning(warning))
+        : locatedLine(locatedWarning(warning, map));
     context.process.stderr.write(`warning: ${said}\n`);
   }
 }
@@ -65,7 +68,7 @@ export function writeLeftOut(context: LocalContext, leftOut: ReviewLeftOut | nul
   if (leftOut === null) {
     return;
   }
-  const named = [...leftOut.fields, ...(leftOut.files ?? [])];
+  const named = [...leftOut.fields, ...(leftOut.files ?? [])].map((name) => shownField(name));
   context.process.stderr.write(
     `warning: left out what this rvw does not read: ${named.join(", ") || `${leftOut.wholeFileRanges} whole-file range(s)`}\n`,
   );

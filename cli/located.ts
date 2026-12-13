@@ -15,6 +15,7 @@ import {
   type ValidationProblem,
   type ValidationWarning,
 } from "../src/tools/review-validator";
+import { shownField } from "./shown-text";
 
 // Where in a review folder a problem sits, so `rvw check` and `rvw emit` print it as
 // `<file>:<line>:<column> <kind> <message>` and an author opens the one file to fix.
@@ -114,10 +115,15 @@ export function locatedWarning(warning: ValidationWarning, map: FolderMap): Loca
   };
 }
 
-/** One line of text output: the location, then the kind, then the sentence. */
+/** One line of text output: the location, then the kind, then the sentence. The file name and
+ * the sentence may quote someone else's text, so both are cleaned to stay on this one line
+ * (`cli/shown-text.ts`); `--json` reports the record exact. */
 export function locatedLine(problem: LocatedProblem): string {
-  return `${problem.file}:${problem.line}:${problem.column} ${problem.kind} ${problem.message}`;
+  return `${shownField(problem.file, MAX_SHOWN_PATH)}:${problem.line}:${problem.column} ${problem.kind} ${shownField(problem.message)}`;
 }
+
+/** The longest file name a problem line prints, as long as any name the grammar reads. */
+const MAX_SHOWN_PATH = 160;
 
 /** `repeat` is how many identical reports came before this one (the header says why). */
 function problemLocation(problem: ValidationProblem, map: FolderMap, repeat: number): FileLocation {

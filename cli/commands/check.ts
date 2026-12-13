@@ -27,6 +27,7 @@ import {
   type FolderMap,
   type LocatedProblem,
 } from "../located";
+import { shownField } from "../shown-text";
 import {
   defaultReviewPath,
   readCliReview,
@@ -595,7 +596,7 @@ function writeValidationFailure(
   writeWordsLine(context, overviewWords);
   const lines =
     located === null
-      ? problems.map((problem) => `  - ${describeProblem(problem)}`)
+      ? problems.map((problem) => `  - ${shownField(describeProblem(problem))}`)
       : located.map((problem) => locatedLine(problem));
   context.process.stderr.write(`${artifact}: ${lines.length} problem(s) — not ready\n`);
   for (const line of lines) {
