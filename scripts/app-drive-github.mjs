@@ -52,19 +52,20 @@ import {
 //   post-through-gh      a review of acme/widget#42 whose comments carry text for the author, gh
 //                        ready. The stand-in serves every read posting makes — the pull request,
 //                        GitHub's diff for the diff check, the pending-review lookup — and answers
-//                        the two mutations with canned ids and addresses. First the overview:
-//                        its pending line says 3 comments ready with Post to GitHub…, the rail
-//                        foot's name for the same door, which opens this review's sheet. From the
-//                        overview, widget.ts:4 is opened twice, by the rail's comment row and by the
+//                        the two mutations with canned ids and addresses. First the Summary:
+//                        its Findings heading offers Post 3 to GitHub…, which opens this review's
+//                        sheet, and the pull request block draws no pending line. From the
+//                        Summary, widget.ts:4 is opened twice, by the rail's comment row and by the
 //                        sheet's location, and each time its card is wholly on screen with the
 //                        title bar's Back enabled: the diff those doors mount aims before it has
 //                        measured itself (`lib/diff/use-diff-scroll.ts`). The owner's sentence, acted out in the Post
 //                        to GitHub sheet opened from the rail's foot: every comment listed in its
 //                        group, one held back, one posted from its row, the rest posted with the
 //                        primary button; the sheet opened again shows them On GitHub; the
-//                        held-back one included, then the overview's pending line read with two
-//                        drafts pending and one ready, a row each, and its Post to GitHub… used
-//                        to post it; with nothing ready the line is the drafts alone. The stand-in's call log
+//                        held-back one included, then the Summary read with two drafts pending on
+//                        the pull request block's line and Post 1 to GitHub… on the Findings
+//                        heading, used to post it; with nothing ready the line is the drafts alone
+//                        and the Summary's door is gone. The stand-in's call log
 //                        holds exactly one thread per comment sent, none sent twice. Each Pending
 //                        mark on a card links to the address GitHub gave. Then the app is started
 //                        again on the same userData and the marks are still there, links and all:
@@ -83,12 +84,13 @@ import {
 //                        (`lib/diff/use-diff-scroll.ts`).
 //   diff-restore-long    the same on a review of six long files, scrolled 3000px down.
 //   history              the six long files under a long overview: Back and Forward drawn and
-//                        disabled on opening; the overview wheeled 1200px down, `n` into the diff
-//                        (a step), the diff wheeled 3000px down, `o` to the overview (a step); the
+//                        disabled on opening on the Summary; `⇧O` to the Guide (a step), the Guide
+//                        wheeled 1200px down, `n` into the diff (a step), the diff wheeled 3000px
+//                        down, `⇧O` to the Guide (a step); the
 //                        title bar's Back puts the line that was at the top of the diff back
 //                        there and holds it while the freshly mounted diff measures itself (the
 //                        line, not the pixel total: `topLine` says why); Back again returns the
-//                        overview to its pixel, with Back now disabled and Forward enabled; and
+//                        Guide to its pixel, with Back (the Summary) and Forward enabled; and
 //                        Go ▸ Forward returns the diff with the same line at the top. No gh.
 //   post-stopped-last    post-through-gh's review, its three ready comments posted as one batch
 //                        from the sheet, and gh's sign-in refused on the third write: the line
@@ -117,7 +119,7 @@ import {
 //                        as before — HEAD, branch, index, untracked files, every ref but the ones
 //                        the flow writes.
 //   fetch-new-commits    the same pull request, two commits on: a review of the worktree emitted
-//                        by the real CLI, opened; the overview's callout says it moved and offers
+//                        by the real CLI, opened; the Summary's callout says it moved and offers
 //                        Fetch new commits. With an uncommitted change in the worktree the fetch
 //                        leaves both alone and says why, naming the worktree by its pull request
 //                        and not by its path; without it the worktree moves to the new head and
@@ -130,12 +132,12 @@ import {
 //                        comment is, two closing issues, and a description with a template
 //                        comment, a heading, a link and an image. Each item of the status strip is
 //                        read by its text and its links, and the issues and the overlap with the
-//                        review's comment are held absent from the overview; the fold is opened;
+//                        review's comment are held absent from the Summary; the fold is opened;
 //                        the name, the checks and the conversations are clicked and the URLs the
 //                        app asks the OS to open recorded. The call log holds exactly one activity
 //                        query, on stdin, the constant's text byte for byte. Then the app is
 //                        started again in a dark theme, set in its settings file, and the
-//                        overview and Settings ▸ GitHub are shot once in the dark.
+//                        Summary and Settings ▸ GitHub are shot once in the dark.
 //   pr-activity-anonymous
 //                        the same review with no gh and no token: the name and nothing of the
 //                        activity, the stand-in never run, and the anonymous pull request read —
@@ -495,10 +497,10 @@ function postingTable({ repo, diff }) {
   });
 }
 
-/** From the overview into the diff, where the cards are: `n`, the reading key for the next
- * comment (a review with no layers has no "Start reviewing", and the rail's file tree is the
- * trees library's own surface). Pressed again until the overview gives way, because the key is a
- * no-op until the session's diff has loaded, which the overview does not wait for. */
+/** From the Summary into the diff, where the cards are: `n`, the reading key for the next
+ * comment (a review with no layers has no chapter to open, and the rail's file tree is the trees
+ * library's own surface). Pressed again until the Summary gives way, because the key is a no-op
+ * until the session's diff has loaded, which the Summary does not wait for. */
 async function enterDiff(run) {
   const identity = run.page.locator('section[aria-label^="Pull request "]');
   const entered = await until(async () => {
@@ -543,13 +545,28 @@ function countPendingMarks(page, count) {
 /** The rail foot's one way into the sheet (`components/GitHubPosting.tsx`), with or without the
  * ready count its accessible name carries. */
 const SHEET_ENTRY = /^Post to GitHub…(, \d+ comments? ready)?$/u;
-/** The overview's way into the sheet, at the end of its pending line (`PostSheet.tsx`'s
- * `ReadyToPost`). It has the rail foot's name, so it is found inside the pull request block: with
- * nothing ready the rail's accessible name is the same words exactly. */
-function overviewEntry(page) {
+/** The Summary's way into the sheet, on its Findings heading (`PostSheet.tsx`'s
+ * `PostReadyButton`), "Post 3 to GitHub…", drawn only while a comment is ready. */
+function summaryEntry(page) {
   return page
-    .locator('section[aria-label^="Pull request "]')
-    .getByRole("button", { name: "Post to GitHub…", exact: true });
+    .locator('section[aria-labelledby="summary-findings"]')
+    .getByRole("button", { name: /^Post \d+ to GitHub…$/u });
+}
+
+/** The Summary's door's words once it reads exactly `expected`, or null. */
+function summaryEntryReads(page, expected) {
+  return until(async () => {
+    const entry = summaryEntry(page);
+    return (await entry.count()) === 1 && (await entry.innerText()).trim() === expected
+      ? expected
+      : null;
+  }, 20_000);
+}
+
+/** The Summary's door's words now, or null with none drawn. */
+async function summaryEntryText(page) {
+  const entry = summaryEntry(page);
+  return (await entry.count()) === 1 ? (await entry.innerText()).trim() : null;
 }
 
 /** The sheet's group headings, in the order it draws them (`components/PostSheet.tsx`). */
@@ -604,8 +621,10 @@ function sheetRow(page, location) {
     .filter({ has: page.getByRole("button", { name: location, exact: true }) });
 }
 
-/** The overview's pending line, one text per row ("2 drafts pending on GitHub, …  Finish on
- * GitHub", "1 comment ready to post.  Post to GitHub…"), or an empty list with neither. */
+/** The pull request block's pending line, one text per row ("2 drafts pending on GitHub, …
+ * Finish on GitHub"), or an empty list with none. A "ready to post" row is read too, so one that
+ * came back to the block, which since the Summary holds the ready count on its Findings heading
+ * draws none, would fail the reads that expect it gone. */
 function pendingRows(page) {
   return page.evaluate(() => {
     const section = document.querySelector('section[aria-label^="Pull request "]');
@@ -615,7 +634,7 @@ function pendingRows(page) {
   });
 }
 
-/** Waits until the overview's pending line reads exactly `expected`, row by row. */
+/** Waits until the pull request block's pending line reads exactly `expected`, row by row. */
 function pendingRowsRead(page, expected) {
   const want = JSON.stringify(expected);
   return until(async () => {
@@ -625,7 +644,7 @@ function pendingRowsRead(page, expected) {
 }
 
 /** Waits for a jump to a comment to land: the card whose body is `body`, inside the diff, wholly
- * within the window, and the way back to the overview there — the title bar's Back enabled, since
+ * within the window, and the way back to the Summary there — the title bar's Back enabled, since
  * the jump was a step in the tab's history (`lib/history.ts`). What it saw either way. */
 async function jumpLanded(page, body) {
   const read = () =>
@@ -1240,7 +1259,7 @@ async function openFromIdentity(run, names) {
 }
 
 /** The items pr-activity and pr-activity-withheld both draw apart from the checks, and what the
- * overview no longer draws: the issues the pull request closes, and the open conversation that
+ * Summary does not draw: the issues the pull request closes, and the open conversation that
  * sits where the review comments (it belongs where the comment is posted). */
 function checkActivityRows(run, lines) {
   const reviewers = rowStarting(lines, "kim requested changes");
@@ -1502,9 +1521,9 @@ function diffRestore({ standIn, settings, argv, at }) {
     settings,
     argv,
     run: async (run) => {
-      // `n` from the overview, again until the diff is on screen: the first may arrive before
+      // `n` from the Summary, again until the diff is on screen: the first may arrive before
       // the review has loaded its comments. Then the stepper is put away, as `enterDiff` does.
-      await run.page.locator("[data-overview-doc]").first().waitFor();
+      await run.page.locator('[data-doc-page="summary"]').first().waitFor();
       const diff = run.page.locator('[role="region"][aria-label="Diff"]');
       await until(async () => {
         await run.page.keyboard.press("n");
@@ -1585,13 +1604,13 @@ function diffRestore({ standIn, settings, argv, at }) {
       const { page } = run;
       await until(async () =>
         (await page.locator('[role="region"][aria-label="Diff"]').count()) > 0 ||
-        (await page.locator("[data-overview-doc]").count()) > 0
+        (await page.locator('[data-doc-page="summary"]').count()) > 0
           ? true
           : null,
       );
-      // A review opens on its overview; `o` closes it on the diff the session was left on, with
+      // A review opens on its Summary; `o` closes it on the diff the session was left on, with
       // no jump of its own.
-      if ((await page.locator("[data-overview-doc]").count()) > 0) {
+      if ((await page.locator('[data-doc-page="summary"]').count()) > 0) {
         await page.keyboard.press("o");
       }
       const afterRelaunch = await scrollSeries(page, [100, 1000, 3000]);
@@ -1608,10 +1627,10 @@ function diffRestore({ standIn, settings, argv, at }) {
 
 // --- history -----------------------------------------------------------------------------------
 
-/** The overview's scroll container's position, or null with no overview on screen. */
+/** The Guide's scroll container's position, or null with no Guide on screen. */
 function docScrollTop(page) {
   return page.evaluate(() => {
-    const doc = document.querySelector("[data-overview-doc]");
+    const doc = document.querySelector('[data-doc-page="guide"]');
     return doc === null ? null : Math.round(doc.scrollTop);
   });
 }
@@ -1627,7 +1646,7 @@ function travelButtons(page) {
   });
 }
 
-/** How far the overview may land from the pixel it was left at: none but rounding, because a
+/** How far the Guide may land from the pixel it was left at: none but rounding, because a
  * return to it is a `docReturn` position (`lib/history.ts`). */
 const DOC_RETURN_TOLERANCE_PX = 4;
 
@@ -1711,7 +1730,7 @@ function lineHeld(seen, want, from) {
   );
 }
 
-/** The long fixture's six files under an overview long enough to scroll. */
+/** The long fixture's six files under an overview whose Guide is long enough to scroll. */
 function historyFixture(fixtures) {
   const kept = fixtures.shared.get("history");
   if (kept !== undefined) {
@@ -1744,18 +1763,28 @@ const HISTORY = {
   argv: (fixtures) => [historyFixture(fixtures).artifact],
   run: async (run) => {
     const { page } = run;
-    const doc = page.locator("[data-overview-doc]");
+    const doc = page.locator('[data-doc-page="guide"]');
     const diff = page.locator('[role="region"][aria-label="Diff"]');
-    await doc.first().waitFor();
+    await page.locator('[data-doc-page="summary"]').first().waitFor();
     const atStart = await travelButtons(page);
     run.observe("buttonsAtStart", atStart);
     run.check(
-      "a review tab opens with Back and Forward drawn and both disabled",
+      "a review tab opens on its Summary with Back and Forward drawn and both disabled",
       atStart.back === false && atStart.forward === false,
       atStart,
     );
 
-    // The overview scrolled with the wheel, as the reader scrolls it.
+    // `⇧O` to the Guide, which draws the whole overview: a step, so Back is the Summary.
+    await page.keyboard.press("Shift+O");
+    await doc.first().waitFor();
+    const onGuide = await travelButtons(page);
+    run.check(
+      "⇧O opens the Guide as a step: Back is enabled and Forward is not",
+      onGuide.back === true && onGuide.forward === false,
+      onGuide,
+    );
+
+    // The Guide scrolled with the wheel, as the reader scrolls it.
     const docBox = await doc.first().boundingBox();
     await page.mouse.move(docBox.x + docBox.width / 2, docBox.y + docBox.height / 2);
     await page.mouse.wheel(0, HISTORY_DOC_AT);
@@ -1764,7 +1793,7 @@ const HISTORY = {
     // A wheel over the document is not exact to the pixel the way the diff's is (it lands at
     // 1200 or 1226), so the check is that it moved well down; the return is held to the pixel.
     run.check(
-      `the wheel takes the overview about ${HISTORY_DOC_AT}px down (the fixture scrolls)`,
+      `the wheel takes the Guide about ${HISTORY_DOC_AT}px down (the fixture scrolls)`,
       docLeft !== null && docLeft >= HISTORY_DOC_AT / 2,
       docLeft,
     );
@@ -1805,8 +1834,8 @@ const HISTORY = {
     );
     await run.shot("diff-left");
 
-    // `o` to the overview: another step, recording the diff where the wheel left it.
-    await page.keyboard.press("o");
+    // `⇧O` to the Guide: another step, recording the diff where the wheel left it.
+    await page.keyboard.press("Shift+O");
     await doc.first().waitFor();
 
     // Back, by the title bar's ‹: the diff, mounted afresh, at the place it was left.
@@ -1815,13 +1844,13 @@ const HISTORY = {
     const diffBack = await lineSeries(page, [100, 500, 1500, 3000]);
     run.observe("diffAfterBack", { lineLeft, diffBack });
     run.check(
-      "Back from the overview puts the line the reader left at the top of the diff back there, and it stays",
+      "Back from the Guide puts the line the reader left at the top of the diff back there, and it stays",
       lineHeld(diffBack, lineLeft, 500),
       { lineLeft, diffBack },
     );
     await run.shot("diff-after-back");
 
-    // Back again: the overview at the pixel it was left at, and nothing further back.
+    // Back again: the Guide at the pixel it was left at, and the Summary it opened on behind it.
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await doc.first().waitFor();
     const docBack = await until(async () => {
@@ -1831,13 +1860,13 @@ const HISTORY = {
     const atFirst = await travelButtons(page);
     run.observe("docAfterBack", { docLeft, docBack, buttons: atFirst });
     run.check(
-      "a second Back returns the overview to the pixel it was left at",
+      "a second Back returns the Guide to the pixel it was left at",
       docBack !== null && Math.abs(docBack - docLeft) <= DOC_RETURN_TOLERANCE_PX,
       { docLeft, docBack },
     );
     run.check(
-      "at the first place, Back is disabled and Forward is enabled",
-      atFirst.back === false && atFirst.forward === true,
+      "on the Guide again, Back (the Summary) and Forward are both enabled",
+      atFirst.back === true && atFirst.forward === true,
       atFirst,
     );
     await run.shot("doc-after-back");
@@ -1892,7 +1921,7 @@ function batchStopped({ answers, held, line, holdingFirst = false }) {
     run: async (run) => {
       const { page } = run;
       await page.locator('section[aria-label^="Pull request "]').first().waitFor();
-      await overviewEntry(page).click();
+      await summaryEntry(page).click();
       const primary = page.getByRole("dialog").getByRole("button", { name: "Post 3 as drafts" });
       await primary.waitFor({ timeout: 20_000 });
       await primary.click();
@@ -2550,49 +2579,49 @@ export const GITHUB_SCENARIOS = {
     argv: (fixtures) => [postingFixture(fixtures).artifact],
     run: async (run) => {
       await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
-      // The overview's way into the sheet: with nothing on GitHub yet, the pending line is the
-      // count ready and Post to GitHub…, and the sheet it opens is this review's.
-      const readyAlone = await pendingRowsRead(run.page, [
-        "3 comments ready to post. Post to GitHub…",
-      ]);
-      run.observe("overviewPendingLine", readyAlone ?? (await pendingRows(run.page)));
+      // The Summary's way into the sheet: with nothing on GitHub yet, the pull request block
+      // draws no pending line, the Findings heading offers Post 3 to GitHub…, and the sheet it
+      // opens is this review's.
+      const readyAlone = await summaryEntryReads(run.page, "Post 3 to GitHub…");
+      const pendingAlone = await pendingRows(run.page);
+      run.observe("summaryReady", { entry: await summaryEntryText(run.page), pendingAlone });
       run.check(
-        "with nothing pending, the overview's pending line says 3 comments ready to post, with Post to GitHub…",
-        readyAlone !== null,
-        readyAlone ?? (await pendingRows(run.page)),
+        "with nothing pending, the Findings heading offers Post 3 to GitHub… and the pull request block draws no pending line",
+        readyAlone !== null && pendingAlone.length === 0,
+        { entry: await summaryEntryText(run.page), pendingAlone },
       );
-      await run.shot("overview-ready");
-      await overviewEntry(run.page).click();
+      await run.shot("summary-ready");
+      await summaryEntry(run.page).click();
       const fromOverview = await sheetShows(run.page, {
         Ready: ["retry.ts:1-2", "retry.ts:6", "widget.ts:4"],
         "Can't post": [`${LEFT_OUT}:3`],
       });
-      run.observe("sheetFromOverview", fromOverview ?? (await sheetGroups(run.page)));
+      run.observe("sheetFromSummary", fromOverview ?? (await sheetGroups(run.page)));
       run.check(
-        "the overview's Post to GitHub… opens this review's sheet, the three under Ready",
+        "the Summary's Post 3 to GitHub… opens this review's sheet, the three under Ready",
         fromOverview !== null,
         fromOverview ?? (await sheetGroups(run.page)),
       );
       await run.page.keyboard.press("Escape");
       await until(async () => ((await sheetGroups(run.page)) === null ? true : null));
-      // A jump from the overview to a card a few screens down, by the two doors that are not the
-      // overview's own: the rail's comment row, and the sheet's location. Each closes the
-      // overview, mounts the diff, and must land the card on screen with Back enabled.
+      // A jump from the Summary to a card a few screens down, by the two doors that are not the
+      // Summary's own: the rail's comment row, and the sheet's location. Each closes the
+      // Summary, mounts the diff, and must land the card on screen with Back enabled.
       const magic = "Three is a magic number.";
       const railRow = run.page.locator("button[aria-current]").filter({ hasText: magic });
       await run.page.getByText("4 comments", { exact: true }).click();
       await railRow.click();
       const fromRail = await jumpLanded(run.page, magic);
-      run.observe("jumpFromOverviewByRail", fromRail);
+      run.observe("jumpFromSummaryByRail", fromRail);
       run.check(
-        "from the overview, the rail's row for widget.ts:4 opens the diff with its card on screen and Back enabled",
+        "from the Summary, the rail's row for widget.ts:4 opens the diff with its card on screen and Back enabled",
         fromRail.landed,
         fromRail,
       );
       await run.page.getByText("4 comments", { exact: true }).click();
       await run.page.keyboard.press("o");
       await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
-      await overviewEntry(run.page).click();
+      await summaryEntry(run.page).click();
       await sheetShows(run.page, {
         Ready: ["retry.ts:1-2", "retry.ts:6", "widget.ts:4"],
         "Can't post": [`${LEFT_OUT}:3`],
@@ -2604,13 +2633,13 @@ export const GITHUB_SCENARIOS = {
       // The sheet fades out, so it is gone a moment after the click rather than at it.
       const sheetClosed =
         (await until(async () => ((await sheetGroups(run.page)) === null ? true : null))) === true;
-      run.observe("jumpFromOverviewBySheet", { ...fromSheet, sheetClosed });
+      run.observe("jumpFromSummaryBySheet", { ...fromSheet, sheetClosed });
       run.check(
-        "from the overview, the sheet's widget.ts:4 closes the sheet and opens the diff with its card on screen and Back enabled",
+        "from the Summary, the sheet's widget.ts:4 closes the sheet and opens the diff with its card on screen and Back enabled",
         fromSheet.landed && sheetClosed,
         { ...fromSheet, sheetClosed },
       );
-      await run.shot("jump-from-overview-by-sheet");
+      await run.shot("jump-from-summary-by-sheet");
       await enterDiff(run);
       const posts = run.page.getByRole("button", { name: POST_LABEL });
       // The diff check lands, and the comment on the file GitHub's diff leaves out says so.
@@ -2812,30 +2841,34 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("sheet-included");
 
-      // The same moment from the overview: two drafts pending and one ready, each with its own
-      // action on its own row, and Post to GitHub… back into the same sheet.
+      // The same moment from the Summary: the two drafts pending on the pull request block's
+      // line with Finish on GitHub, the one ready on the Findings heading's Post 1 to GitHub…,
+      // back into the same sheet.
       await page.keyboard.press("Escape");
       await until(async () => ((await sheetGroups(page)) === null ? true : null));
       await page.keyboard.press("o");
       const both = await pendingRowsRead(page, [
         "2 drafts pending on GitHub, visible only to you. Finish on GitHub",
-        "1 comment ready to post. Post to GitHub…",
       ]);
-      run.observe("overviewPendingAndReady", both ?? (await pendingRows(page)));
+      const oneReady = await summaryEntryReads(page, "Post 1 to GitHub…");
+      run.observe("summaryPendingAndReady", {
+        rows: both ?? (await pendingRows(page)),
+        entry: await summaryEntryText(page),
+      });
       run.check(
-        "with two pending and one ready, the overview's pending line has a row for each: the drafts with Finish on GitHub, the ready one with Post to GitHub…",
-        both !== null,
-        both ?? (await pendingRows(page)),
+        "with two pending and one ready, the pull request block's pending line is the drafts with Finish on GitHub, and the Findings heading offers Post 1 to GitHub…",
+        both !== null && oneReady !== null,
+        { rows: both ?? (await pendingRows(page)), entry: await summaryEntryText(page) },
       );
-      await run.shot("overview-pending-and-ready");
-      await overviewEntry(page).click();
+      await run.shot("summary-pending-and-ready");
+      await summaryEntry(page).click();
       const reopenedFromOverview = await sheetShows(page, {
         Ready: [held],
         "On GitHub": [fromRow, byButton],
         "Can't post": [leftOut],
       });
       run.check(
-        `the overview's Post to GitHub… opens the sheet again, ${held} under Ready`,
+        `the Summary's Post 1 to GitHub… opens the sheet again, ${held} under Ready`,
         reopenedFromOverview !== null,
         reopenedFromOverview ?? (await sheetGroups(page)),
       );
@@ -2853,16 +2886,17 @@ export const GITHUB_SCENARIOS = {
       await run.shot("sheet-all-sent");
       await page.keyboard.press("Escape");
       await until(async () => ((await sheetGroups(page)) === null ? true : null));
-      // Nothing left ready: the overview says only the drafts, and offers no way into the sheet.
+      // Nothing left ready: the pull request block says only the drafts, and the Summary offers
+      // no way into the sheet.
       const draftsAlone = await pendingRowsRead(page, [
         "3 drafts pending on GitHub, visible only to you. Finish on GitHub",
       ]);
-      const overviewEntryLeft = await overviewEntry(page).count();
-      run.observe("overviewWithNothingReady", draftsAlone ?? (await pendingRows(page)));
+      const summaryEntryLeft = await summaryEntry(page).count();
+      run.observe("summaryWithNothingReady", draftsAlone ?? (await pendingRows(page)));
       run.check(
-        "with nothing ready, the overview's pending line is the drafts alone, and its Post to GitHub… is gone",
-        draftsAlone !== null && overviewEntryLeft === 0,
-        { rows: draftsAlone ?? (await pendingRows(page)), overviewEntryLeft },
+        "with nothing ready, the pull request block's pending line is the drafts alone, and the Summary's Post to GitHub… is gone",
+        draftsAlone !== null && summaryEntryLeft === 0,
+        { rows: draftsAlone ?? (await pendingRows(page)), summaryEntryLeft },
       );
       await enterDiff(run);
 
@@ -3247,7 +3281,7 @@ export const GITHUB_SCENARIOS = {
       const moved = await movedLine(run, (text) => text.includes("Fetch new commits"));
       run.observe("movedLine", moved);
       run.check(
-        "the overview says 2 commits were pushed after this review and offers Fetch new commits",
+        "the Summary says 2 commits were pushed after this review and offers Fetch new commits",
         moved?.includes("2 commits were pushed after this review.") === true,
         moved,
       );
@@ -3400,7 +3434,7 @@ export const GITHUB_SCENARIOS = {
       checkActivityQueries(run, 1);
 
       // The same screens in a dark theme, once: the app started again on this userData with the
-      // theme set in its settings file, the overview with the activity lines, then Settings ▸
+      // theme set in its settings file, the Summary with the activity lines, then Settings ▸
       // GitHub connected through gh.
       await run.relaunch({ argv: [run.fixtures.prArtifact], settings: { theme: DARK_THEME } });
       const theme = await run.page.evaluate(() => document.documentElement.dataset.theme ?? null);
@@ -3408,7 +3442,7 @@ export const GITHUB_SCENARIOS = {
       run.check(`started again, the window draws ${DARK_THEME}`, theme === DARK_THEME, theme);
       const darkLines = await activityShown(run, "2 of 4 checks failing");
       run.check(
-        "in the dark theme, the overview draws the activity lines",
+        "in the dark theme, the Summary draws the activity lines",
         darkLines !== null,
         darkLines?.rows ?? null,
       );
@@ -3452,7 +3486,7 @@ export const GITHUB_SCENARIOS = {
       run.observe("identityLines", lines);
       const name = await run.page.locator(IDENTITY).first().getAttribute("aria-label");
       run.check(
-        "the overview names acme/widget #42",
+        "the Summary names acme/widget #42",
         name === `Pull request ${PR.owner}/${PR.repo} #${PR.number}`,
         name,
       );
@@ -3697,8 +3731,8 @@ export const GITHUB_SCENARIOS = {
       await run.page.waitForTimeout(500);
       await run.page.keyboard.press("Escape");
       run.observe("githubStatusAfterTurningGhOff", off);
-      // The overview draws the activity only while the window's own status names someone to ask
-      // as (`OverviewScreen`'s `canAskActivity`), so the lines going away is the window agreeing.
+      // The Summary draws the activity only while the window's own status names someone to ask
+      // as (`SummaryScreen`'s `canAskActivity`), so the lines going away is the window agreeing.
       const quiet = await until(async () => {
         const lines = await identityLines(run.page);
         return lines !== null && rowStarting(lines, "kim requested changes") === undefined

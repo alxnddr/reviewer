@@ -71,7 +71,7 @@ function formsReviews(fixtures) {
   return { reviews, same, edited: join(reviews, "edited.reviewer") };
 }
 
-/** The overview's column as text: the title, the stat row, the body and every chapter, with
+/** The Guide's column as text: the title, the stat row, the body and every chapter, with
  * each chapter's file and comment counts. Not the window's text, which holds the tab strip (one
  * tab more per launch, the earlier ones restored) and the rail's comment rows, whose
  * "Outdated" reads whatever the diff has loaded by then. */
@@ -80,13 +80,15 @@ function overviewColumn(page, title) {
 }
 
 /** What the active review draws, read off the page: the diff's comments once every chapter is
- * in view, then the overview's column once the diff has loaded, so the counts are settled. */
+ * in view, then the Guide's column once the diff has loaded, so the counts are settled. A review
+ * opens on its Summary, whose Review the diff is the way in, and `⇧O` is the Guide from there. */
 async function drawn(page, title) {
   await page.getByText(title, { exact: true }).first().waitFor();
   const chapters = await Promise.all(
     FORMS_DRAFT.layers.map(async (layer) => (await page.getByText(layer.label).count()) > 0),
   );
-  await page.getByRole("button", { name: /Start reviewing|Continue reviewing/u }).click();
+  const edited = await page.locator("#summary-edited-since, #rail-edited-since").count();
+  await page.getByRole("button", { name: "Review the diff" }).click();
   await page.getByRole("button", { name: "View all" }).first().click();
   const comments = await until(async () => {
     const shown = await Promise.all(
@@ -94,8 +96,7 @@ async function drawn(page, title) {
     );
     return shown.every(Boolean) ? shown : null;
   });
-  const edited = await page.locator("#overview-edited-since, #rail-edited-since").count();
-  await page.keyboard.press("o");
+  await page.keyboard.press("Shift+O");
   const overview = await overviewColumn(page, title);
   return { overview, chapters, comments, edited };
 }
@@ -177,13 +178,13 @@ export const FORM_SCENARIOS = {
         .first()
         .click();
       const line = await until(async () => {
-        const found = run.page.locator("#overview-edited-since");
+        const found = run.page.locator("#summary-edited-since");
         return (await found.count()) > 0 ? (await found.innerText()).trim() : null;
       });
       run.observe("editedLine", line);
       run.observe("editedPath", edited);
       run.check(
-        "the folder edited after rvw sealed it opens, and its overview says so",
+        "the folder edited after rvw sealed it opens, and its Summary says so",
         line === EDITED_LINE,
         line,
       );

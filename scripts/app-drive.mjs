@@ -90,7 +90,7 @@ import {
 //               folds the token block and Advanced, and Review Pull Request… draws no inbox:
 //               with gh ready the start screen's queue is the reader's list (`review-queue`).
 //   pr-session  a review emitted by the real CLI with `--pr acme/widget#42`, opened the way
-//               `rvw open` opens one (on the app's argv): the overview, its callout saying the
+//               `rvw open` opens one (on the app's argv): the Summary, its callout saying the
 //               pull request's head moved two commits past the reviewed one, which the review
 //               does not cover (the stand-in serves the pull request and the compare), its facts
 //               line and the rail's bar spelling the branches alike, the CLI notice — up exactly when the files main
@@ -116,8 +116,8 @@ import {
 //               which uses everything that build added: the overview's lede, steps and flow
 //               picture, a layer's focus and skeleton picture, whole-file ranges), alone in a
 //               reviews directory of its own: the start screen lists it by its title, it opens
-//               from there with its chapters, its lede and its two comments drawn, the overview
-//               says in one line what this build left out of it, the whole-file ranges' files are
+//               from there on its Summary, which says in one line what this build left out of it,
+//               its Guide draws its chapters and its lede, the diff its two comments, the whole-file ranges' files are
 //               under Not covered, and the line is still there after the app is quit and started
 //               again. Beside it the guided build's bare-title file (`title-only`), whose overview
 //               this build leaves out whole: it opens on the diff, and the line is at the head of
@@ -259,9 +259,9 @@ async function textsShown(page, texts) {
   return shown;
 }
 
-/** The left-out line once it is drawn, or null: `#overview-left-out` under the overview's title,
- * `#rail-left-out` at the head of the rail (`components/LeftOutLine.tsx`). */
-function leftOutLine(page, id = "overview-left-out") {
+/** The left-out line once it is drawn, or null: `#summary-left-out` on the Summary, under the
+ * change's facts, `#rail-left-out` at the head of the rail (`components/LeftOutLine.tsx`). */
+function leftOutLine(page, id = "summary-left-out") {
   const line = page.locator(`#${id}`);
   return until(async () => ((await line.count()) > 0 ? (await line.innerText()).trim() : null));
 }
@@ -504,7 +504,7 @@ async function drivePullRequestSession(run, home) {
   const overviewName = shown ? await identity.first().getAttribute("aria-label") : null;
   run.observe("overviewIdentity", shown ? await identity.first().innerText() : null);
   run.check(
-    "the overview names acme/widget #42",
+    "the Summary names acme/widget #42",
     overviewName === "Pull request acme/widget #42",
     overviewName,
   );
@@ -871,14 +871,19 @@ const SCENARIOS = {
       const said = await leftOutLine(page);
       run.observe("leftOutLine", said);
       run.check(
-        "the overview says what this build left out of the file",
+        "the Summary says what this build left out of the file",
         said === GUIDED_LINE,
         said,
       );
+      await run.shot("summary");
+
+      // The Guide, `⇧O` from the Summary, is the page that draws every chapter.
+      await page.keyboard.press("Shift+O");
+      await page.locator('[data-doc-page="guide"]').waitFor();
       const overview = await textsShown(page, [...GUIDED_CHAPTERS, GUIDED_LEDE, "Not covered"]);
       run.observe("overviewShows", overview);
       run.check(
-        "the overview draws every chapter and the lede, read into its body",
+        "the Guide draws every chapter and the lede, read into its body",
         [...GUIDED_CHAPTERS, GUIDED_LEDE].every((text) => overview[text]),
         overview,
       );
@@ -887,7 +892,7 @@ const SCENARIOS = {
         overview["Not covered"],
         overview,
       );
-      await run.shot("overview");
+      await run.shot("guide");
 
       await page.getByRole("button", { name: /Start reviewing|Continue reviewing/u }).click();
       // Start reviewing opens the first chapter alone, and neither comment is on its file: one is
@@ -906,18 +911,18 @@ const SCENARIOS = {
       // reads what was left out (the file is not read again).
       await run.relaunch();
       const reopened = await until(async () => {
-        const line = run.page.locator("#overview-left-out");
+        const line = run.page.locator("#summary-left-out");
         if ((await line.count()) > 0) {
           return (await line.innerText()).trim();
         }
-        // The tab reopens where it was left, on the diff; `o` is the way back to the overview.
+        // The tab reopens where it was left, on the diff; `o` is the way back to the Summary.
         await run.page.keyboard.press("o");
         await run.page.waitForTimeout(300);
         return null;
       });
       run.observe("leftOutLineAfterRelaunch", reopened);
       run.check(
-        "after the app is quit and started again, the overview still says what was left out",
+        "after the app is quit and started again, the Summary still says what was left out",
         reopened === GUIDED_LINE,
         reopened,
       );
@@ -936,7 +941,7 @@ const SCENARIOS = {
       );
       await titleOnlyRow.click();
       const onRail = await leftOutLine(run.page, "rail-left-out");
-      const onOverview = await run.page.locator("#overview-left-out").count();
+      const onOverview = await run.page.locator("#summary-left-out").count();
       run.observe("titleOnlyRailLine", onRail);
       run.check(
         "a file whose overview was left out says so at the head of the rail, and only there",
@@ -1011,7 +1016,7 @@ const SCENARIOS = {
 
       // A review that names no pull request: the item stays disabled and `g` opens nothing.
       await run.relaunch({ argv: [run.fixtures.plainArtifact] });
-      await run.page.getByRole("button", { name: /Start reviewing|Continue reviewing/u }).waitFor();
+      await run.page.getByRole("button", { name: "Review the diff" }).waitFor();
       const onPlain = await menuItem(run.app, "open-pull-request-on-github");
       run.observe("menuItemOnPlainReview", onPlain);
       run.check(

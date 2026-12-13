@@ -105,7 +105,7 @@ export const TAB_SCENARIOS = {
     argv: (fixtures) => [fixtures.plainArtifact],
     run: async (run) => {
       await resize(run.app, DRIVER_WINDOW);
-      await run.page.getByRole("button", { name: /Start reviewing|Continue reviewing/u }).waitFor();
+      await run.page.getByRole("button", { name: "Review the diff" }).waitFor();
       const shortArtifact = emitReview(
         run.fixtures.scratch,
         run.fixtures.rvwHome,
