@@ -264,10 +264,15 @@ function draftOf(
   repo: string,
   artifact: ReviewArtifact,
 ): { ok: true; json: DraftReviewJson } | { ok: false; error: CliError } {
+  // The head is pinned where the review was written when it says so, and that commit is resolved
+  // here too: written unresolved, a review unpacked in another repository pinned a commit that
+  // repository lacks, and the `rvw init --repin` the next check asked for would have moved the
+  // review onto that repository's unrelated branch.
+  const headRef = artifact.reviewedHead ?? artifact.head;
   const base = resolveCommit(env, repo, artifact.base);
-  const head = artifact.reviewedHead ?? resolveCommit(env, repo, artifact.head);
+  const head = resolveCommit(env, repo, headRef);
   if (base === null || head === null) {
-    const [end, ref] = base === null ? ["base", artifact.base] : ["head", artifact.head];
+    const [end, ref] = base === null ? ["base", artifact.base] : ["head", headRef];
     return {
       ok: false,
       error: {

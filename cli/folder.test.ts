@@ -546,3 +546,27 @@ describe("where a problem about one of two findings on one anchor sits", () => {
     ).toEqual(["findings/010-four.postable.md:11", "findings/020-again.postable.md:9"]);
   });
 });
+
+describe("rvw unpack --draft in another repository", () => {
+  it("refuses to pin a head that repository does not have", async () => {
+    const a = await writtenDraft();
+    // A clone holds the base, so the head is the one thing it lacks once the review moves on to a
+    // commit made after it was cloned.
+    const clone = join(realpathSync(mkdtempSync(join(tmpdir(), "rvw-clone-"))), "repo");
+    fixtureGit(a.home, "clone", "-q", a.repo.path, clone);
+    fixtureGit(a.repo.path, "commit", "--amend", "-qm", "only in the original");
+    expect((await a.run(["init", "--repin"])).code).toBe(0);
+    const folder = await emitted(a, "folder");
+
+    const run = await runCli(["unpack", folder, "--draft", "--json"], {
+      cwd: clone,
+      home: a.home,
+      env: { ...FIXTURE_ENV, RVW_HOME: a.home },
+    });
+    expect(run.code).toBe(2);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      error: { code: "badRef", message: expect.stringContaining("head") },
+    });
+    expect(existsSync(join(clone, ".rvw"))).toBe(false);
+  });
+});
