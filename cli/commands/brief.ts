@@ -1,4 +1,6 @@
 import { buildCommand } from "@stricli/core";
+import type { ReviewLeftOut } from "../../src/shared/review-left-out";
+import { writeLeftOut } from "../warnings";
 import { commentToPrompt, promptCommentOf } from "../../src/shared/comment-prompt";
 import { ANALYSIS_CACHE_KEY, filesByAnchorPath, parsePatch } from "../../src/shared/diff/patch";
 import { placeSpelling } from "../../src/shared/markdown";
@@ -39,6 +41,8 @@ type BriefReport = {
   readonly id: string;
   readonly place: string;
   readonly prompt: string;
+  /** What reading a written review left out, present only when it left something out. */
+  readonly leftOut?: ReviewLeftOut;
 };
 
 export const briefCommand = buildCommand<BriefFlags, [string, string | undefined], LocalContext>({
@@ -120,6 +124,7 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
     const prompt = commentToPrompt(promptCommentOf(comment, file ?? null, diff.frozen, null));
     this.process.exitCode = EXIT_READY;
     if (layout === null) {
+      writeLeftOut(this, review.leftOut);
       this.process.stdout.write(prompt);
     } else {
       const report: BriefReport = {
@@ -127,6 +132,7 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
         id: finding.id,
         place: placeSpelling(comment),
         prompt,
+        ...(review.leftOut === null ? {} : { leftOut: review.leftOut }),
       };
       writeJson(this, report, layout);
     }

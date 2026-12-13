@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { commentToPrompt, promptCommentOf } from "../src/shared/comment-prompt";
 import { ANALYSIS_CACHE_KEY, filesByAnchorPath, parsePatch } from "../src/shared/diff/patch";
@@ -254,6 +255,54 @@ describe("rvw show", () => {
     );
     const absent = await bench.run(["brief", "70"]);
     expect(absent.stderr).toContain(`no finding 70 in ${bench.draft}`);
+  });
+
+  it("reads a file the guided build wrote as the app opens it, naming what it left out", async () => {
+    const bench = await drafted();
+    const guided = join(
+      dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "src",
+      "tools",
+      "guided-artifacts",
+      "everything.reviewer.json",
+    );
+    // The premise: the author's gate refuses this file, which the app opens.
+    expect((await bench.run(["check", guided])).code).toBe(1);
+
+    const text = await bench.run(["show", guided]);
+    expect(text.code).toBe(0);
+    expect(text.stderr).toBe("warning: left out what this rvw does not read: visual, focus\n");
+    expect(text.stdout).toContain("Nothing reconnects when the socket drops.");
+    const json = await bench.run(["show", guided, "--json"]);
+    expect(JSON.parse(json.stdout).leftOut).toEqual({
+      fields: ["visual", "focus"],
+      moreFields: 0,
+      wholeFileRanges: 2,
+    });
+  });
+
+  it("reads a sealed folder holding a file it has no place for, as the app opens it", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    // What Finder leaves in a folder given a custom icon.
+    writeFileSync(join(forms.folder, "Icon\r"), "");
+    const warning = "warning: left out what this rvw does not read: Icon\n";
+
+    const shown = await bench.run(["show", forms.folder]);
+    expect(shown).toEqual({ code: 0, stdout: `${SHOWN}\n`, stderr: warning });
+    const briefed = await bench.run(["brief", "010", forms.folder]);
+    expect(briefed.code).toBe(0);
+    expect(briefed.stderr).toBe(warning);
+    const carried = await bench.run(["carry", forms.folder, "--json"]);
+    expect(carried.code).toBe(0);
+    expect(JSON.parse(carried.stdout).leftOut).toEqual({
+      fields: [],
+      moreFields: 0,
+      wholeFileRanges: 0,
+      files: ["Icon"],
+      moreFiles: 0,
+    });
   });
 
   it("is exit 1 with the problems when a written review does not read", async () => {

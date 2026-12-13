@@ -1,6 +1,8 @@
 import { existsSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildCommand } from "@stricli/core";
+import type { ReviewLeftOut } from "../../src/shared/review-left-out";
+import { writeLeftOut } from "../warnings";
 import { ANALYSIS_CACHE_KEY, parsePatch, type PatchFile } from "../../src/shared/diff/patch";
 import { placeSpelling } from "../../src/shared/markdown";
 import type { AnchorSpan, ReviewArtifact, ReviewComment } from "../../src/shared/review";
@@ -78,6 +80,8 @@ type CarryReport = {
   readonly head: string;
   readonly findings: readonly ReportedFinding[];
   readonly into?: Into;
+  /** What reading the earlier review left out, present only when it left something out. */
+  readonly leftOut?: ReviewLeftOut;
 };
 
 /** One finding as `--json` gives it: its places spelled as text output spells them. */
@@ -221,8 +225,10 @@ export const carryCommand = buildCommand<CarryFlags, [string], LocalContext>({
       ...(draft === null || written === null
         ? {}
         : { into: { draft: draft.root, written: written.written } }),
+      ...(earlier.leftOut === null ? {} : { leftOut: earlier.leftOut }),
     };
     if (layout === null) {
+      writeLeftOut(this, earlier.leftOut);
       this.process.stdout.write(carryText(carried.findings, report.into ?? null));
     } else {
       writeJson(this, report, layout);

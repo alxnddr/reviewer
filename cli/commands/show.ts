@@ -1,4 +1,6 @@
 import { buildCommand } from "@stricli/core";
+import type { ReviewLeftOut } from "../../src/shared/review-left-out";
+import { writeLeftOut } from "../warnings";
 import { findingClaim, placeSpelling } from "../../src/shared/markdown";
 import { countLabel } from "../../src/shared/plural";
 import { EXIT_READY, type LocalContext } from "../context";
@@ -52,6 +54,8 @@ type ShowReport = {
   readonly layers: readonly ShownLayer[];
   /** A draft's problem count, present only when it has some. */
   readonly problems?: number;
+  /** What reading a written review left out, present only when it left something out. */
+  readonly leftOut?: ReviewLeftOut;
 };
 
 export const showCommand = buildCommand<ShowFlags, [string | undefined], LocalContext>({
@@ -106,9 +110,11 @@ export const showCommand = buildCommand<ShowFlags, [string | undefined], LocalCo
       findings: review.findings.map(shownFinding),
       layers: outline(review.layers, ""),
       ...(review.problems === 0 ? {} : { problems: review.problems }),
+      ...(review.leftOut === null ? {} : { leftOut: review.leftOut }),
     };
     this.process.exitCode = EXIT_READY;
     if (layout === null) {
+      writeLeftOut(this, review.leftOut);
       this.process.stdout.write(showText(report));
     } else {
       writeJson(this, report, layout);

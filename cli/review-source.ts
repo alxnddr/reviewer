@@ -4,7 +4,7 @@ import { join, resolve, sep } from "node:path";
 import { errorMessage } from "../src/shared/errors";
 import type { ReviewArtifact, ReviewComment, ReviewOverview } from "../src/shared/review";
 import { REVIEW_JSON, type ReviewFiles } from "../src/shared/review-files/names";
-import type { ReviewFileProblem } from "../src/shared/review-files/problems";
+import type { ReadMode, ReviewFileProblem } from "../src/shared/review-files/problems";
 import {
   readReviewFiles,
   reviewFromFiles,
@@ -12,6 +12,7 @@ import {
   type FolderLayer,
 } from "../src/shared/review-files/read";
 import { isDraft, type DraftReviewJson } from "../src/shared/review-files/review-json";
+import type { ReviewLeftOut } from "../src/shared/review-left-out";
 import { reviewKindOf } from "../src/shared/review-kind";
 import { readFolder } from "../src/shared/node/review-store/folder";
 import type { ReviewSourceFailure } from "../src/shared/node/review-store/limits";
@@ -32,8 +33,9 @@ import { git } from "./git";
 // A folder is told a draft or sealed by its `review.json` (`pinned` or not), never by its name: a
 // draft may sit anywhere `--draft` or a path says, and a sealed folder may have lost its suffix
 // on the way. The disk is read by the shared shells (`shared/node/review-store/`), under every
-// cap they hold a review to, and the files by the shared core in strict mode, because the reader
-// here is the author, who can fix what the format has no place for.
+// cap they hold a review to, and the files by the shared core in strict mode by default, because
+// the reader here is usually the author, who can fix what the format has no place for. The verbs
+// that only read a written review (`cli/review-findings.ts`) ask for `tolerant`, as the app opens.
 
 /** Where `rvw init` writes the draft, under the checkout's toplevel. Excluded from git through
  * `info/exclude` (`cli/draft.ts`), so it never shows as untracked work. */
@@ -57,6 +59,8 @@ export type SealedReview = {
   readonly kind: "folder" | "zip";
   readonly path: string;
   readonly artifact: ReviewArtifact;
+  /** What a tolerant read dropped and named; null when nothing, and always for a strict read. */
+  readonly leftOut: ReviewLeftOut | null;
   readonly locations: FileLocations;
   readonly digest: DigestStatus;
   readonly files: ReviewFiles;
@@ -79,12 +83,17 @@ export type CliReviewRead =
 const jsonDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 /** Reads the review at `path`, resolved against `cwd`. A path whose name says no kind is read as
- * a folder when it is one, which is how a draft at `.rvw/review/` is named. */
-export async function readCliReview(cwd: string, path: string): Promise<CliReviewRead> {
+ * a folder when it is one, which is how a draft at `.rvw/review/` is named. `mode` is how a folder's
+ * or a zip's files are read; a `.reviewer.json` is handed back as text whatever it is. */
+export async function readCliReview(
+  cwd: string,
+  path: string,
+  mode: ReadMode = "strict",
+): Promise<CliReviewRead> {
   const absolute = resolve(cwd, path);
   const kind = reviewKindOf(absolute);
   if (kind === null) {
-    return await unnamedFolder(absolute);
+    return await unnamedFolder(absolute, mode);
   }
   const source = await readReviewSource(absolute);
   if (!source.ok) {
@@ -96,10 +105,10 @@ export async function readCliReview(cwd: string, path: string): Promise<CliRevie
       review: { form: "json", path: absolute, text: jsonDecoder.decode(source.bytes) },
     };
   }
-  return fromFiles(source.realPath, source.kind, source.files);
+  return fromFiles(source.realPath, source.kind, source.files, mode);
 }
 
-async function unnamedFolder(absolute: string): Promise<CliReviewRead> {
+async function unnamedFolder(absolute: string, mode: ReadMode): Promise<CliReviewRead> {
   let root;
   try {
     root = await realpath(absolute);
@@ -126,11 +135,16 @@ async function unnamedFolder(absolute: string): Promise<CliReviewRead> {
   if (!folder.ok) {
     return { kind: "cannotRun", error: sourceError(root, folder) };
   }
-  return fromFiles(root, "folder", folder.files);
+  return fromFiles(root, "folder", folder.files, mode);
 }
 
-function fromFiles(path: string, kind: "folder" | "zip", files: ReviewFiles): CliReviewRead {
-  const read = readReviewFiles(files, "strict");
+function fromFiles(
+  path: string,
+  kind: "folder" | "zip",
+  files: ReviewFiles,
+  mode: ReadMode,
+): CliReviewRead {
+  const read = readReviewFiles(files, mode);
   if (!read.ok) {
     return { kind: "refused", problems: read.problems };
   }
@@ -148,7 +162,7 @@ function fromFiles(path: string, kind: "folder" | "zip", files: ReviewFiles): Cl
       },
     };
   }
-  const sealed = reviewFromFiles(files, "strict");
+  const sealed = reviewFromFiles(files, mode);
   if (!sealed.ok) {
     return { kind: "refused", problems: sealed.problems };
   }
@@ -160,6 +174,7 @@ function fromFiles(path: string, kind: "folder" | "zip", files: ReviewFiles): Cl
       kind,
       path,
       artifact: sealed.artifact,
+      leftOut: sealed.leftOut,
       locations: sealed.locations,
       digest: digest === undefined ? "absent" : digestOf(files) === digest ? "matches" : "differs",
       files,

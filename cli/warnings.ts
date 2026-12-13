@@ -1,4 +1,5 @@
 import { describeWarning, type ValidationWarning } from "../src/tools/review-validator";
+import type { ReviewLeftOut } from "../src/shared/review-left-out";
 import type { LocalContext } from "./context";
 import { locatedLine, locatedWarning, type FolderMap } from "./located";
 
@@ -55,4 +56,17 @@ export function writeDeprecations(
   for (const deprecation of deprecations) {
     context.process.stderr.write(`warning: ${describeDeprecation(deprecation)}\n`);
   }
+}
+
+/** What a tolerant read of a review left out, said on stderr by the verbs that read one as the app
+ * opens it (`rvw unpack`, `show`, `brief`, `carry`); nothing when it left out nothing. Under `--json`
+ * each verb reports the record as a `leftOut` field instead. */
+export function writeLeftOut(context: LocalContext, leftOut: ReviewLeftOut | null): void {
+  if (leftOut === null) {
+    return;
+  }
+  const named = [...leftOut.fields, ...(leftOut.files ?? [])];
+  context.process.stderr.write(
+    `warning: left out what this rvw does not read: ${named.join(", ") || `${leftOut.wholeFileRanges} whole-file range(s)`}\n`,
+  );
 }

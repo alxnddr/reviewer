@@ -26,6 +26,7 @@ import {
 import { git } from "../git";
 import { locatedFileProblem, locatedLine, type LocatedProblem } from "../located";
 import { DRAFT_DIR, sourceError } from "../review-source";
+import { writeLeftOut } from "../warnings";
 import { writtenOrError } from "./emit";
 
 // `rvw unpack` — a review in another form, as a folder. Three errands, one verb, because each is
@@ -337,10 +338,5 @@ function report(context: LocalContext, layout: JsonLayout | null, out: UnpackRep
       `pinned: base ${out.pinned.base.slice(0, 12)}, head ${out.pinned.head.slice(0, 12)} — rvw check, then rvw emit\n`,
     );
   }
-  if (out.leftOut !== null) {
-    const named = [...out.leftOut.fields, ...(out.leftOut.files ?? [])];
-    context.process.stderr.write(
-      `warning: left out what this rvw does not read: ${named.join(", ") || `${out.leftOut.wholeFileRanges} whole-file range(s)`}\n`,
-    );
-  }
+  writeLeftOut(context, out.leftOut);
 }

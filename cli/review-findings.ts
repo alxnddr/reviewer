@@ -1,6 +1,11 @@
 import { resolve } from "node:path";
-import { describeProblem, parseReviewArtifact } from "../src/tools/review-validator";
-import type { ReviewArtifact, ReviewComment } from "../src/shared/review";
+import { describeProblem, problemOfIssue } from "../src/tools/review-validator";
+import {
+  parseArtifactTolerantly,
+  type ReviewArtifact,
+  type ReviewComment,
+} from "../src/shared/review";
+import type { ReviewLeftOut } from "../src/shared/review-left-out";
 import {
   classifyPath,
   FINDING_SLUG,
@@ -20,7 +25,7 @@ import { EXIT_PROBLEMS, type LocalContext } from "./context";
 import { openDraft } from "./draft";
 import type { CliError } from "./errors";
 import { locatedFileProblem, locatedLine } from "./located";
-import { defaultReviewPath, readCliReview } from "./review-source";
+import { defaultReviewPath, readCliReview, type CliReview } from "./review-source";
 
 // A review read for the verbs that only read one — `rvw show`, `rvw brief` and `rvw carry` — as
 // its findings, each under its id, its layers, and what its diff is cut from.
@@ -31,6 +36,13 @@ import { defaultReviewPath, readCliReview } from "./review-source";
 // findings carry the names `filesOfArtifact` would give them, which is the file `rvw unpack` writes
 // each one under. One id and one name, read by one lookup (`cli/entry-id.ts`), so `show`, `brief`
 // and `add evidence` name the same finding the same ways.
+//
+// A written review is read the way the app opens it: tolerantly, what this build does not know
+// dropped and named (`leftOut`, said as a `warning:` line). These verbs read; they never author,
+// so refusing a review over a key another build wrote, or an `Icon\r` Finder left in a folder, would
+// leave a reader who can open it in the app unable to brief or carry it — and the re-review step
+// carries whatever review the history names. A draft is read strictly first, because it is the
+// author's, and `rvw show` says how many problems `rvw check` would list.
 
 /** One finding, the whole name of its file (`015-halfway-finding`) and the id the verbs list it by
  * (that name's prefix, `015`). Either one names it to `rvw brief` (`entryById`). */
@@ -67,6 +79,8 @@ export type ReadableReview = {
   readonly unreadFindings: readonly string[];
   readonly layers: readonly IdentifiedLayer[];
   readonly origin: ReviewOrigin;
+  /** What the tolerant read of a written review dropped; null when nothing, and for a draft. */
+  readonly leftOut: ReviewLeftOut | null;
   /** How many problems `rvw check` would report: a draft is listed while it is being written,
    * with what reads; every other form is listed only when it reads whole, so this is 0. */
   readonly problems: number;
@@ -92,26 +106,42 @@ export async function readReviewForReading(
     }
     path = found.path;
   }
-  const read = await readCliReview(cwd, path);
-  if (read.kind === "cannotRun") {
-    return read;
+  const strict = await readCliReview(cwd, path);
+  if (strict.kind === "cannotRun") {
+    return strict;
   }
-  if (read.kind === "refused") {
-    const partly = await draftInProgress(cwd, path, read.problems.length);
-    return (
-      partly ?? {
-        kind: "refused",
-        path,
-        lines: read.problems.map((problem) => locatedLine(locatedFileProblem(problem))),
-      }
-    );
+  if (strict.kind === "read") {
+    return readable(path, strict.review);
   }
-  const { review } = read;
+  const partly = await draftInProgress(cwd, path, strict.problems.length);
+  if (partly !== null) {
+    return partly;
+  }
+  // Read again only when the strict read refused: one that passed has nothing to leave out.
+  const read = await readCliReview(cwd, path, "tolerant");
+  if (read.kind !== "read") {
+    return read.kind === "cannotRun"
+      ? read
+      : {
+          kind: "refused",
+          path,
+          lines: read.problems.map((problem) => locatedLine(locatedFileProblem(problem))),
+        };
+  }
+  return readable(path, read.review);
+}
+
+/** A review that read, listed; a `.reviewer.json`'s text is parsed here, tolerantly. */
+function readable(path: string, review: CliReview): ReadableReviewRead {
   switch (review.form) {
     case "json": {
-      const parsed = parseReviewArtifact(review.text);
+      const parsed = parseArtifactTolerantly(review.text);
       if (!parsed.ok) {
-        return { kind: "refused", path, lines: parsed.problems.map(describeProblem) };
+        return {
+          kind: "refused",
+          path,
+          lines: parsed.issues.map((issue) => describeProblem(problemOfIssue(issue))),
+        };
       }
       const { artifact } = parsed;
       return {
@@ -122,6 +152,7 @@ export async function readReviewForReading(
           unreadFindings: [],
           layers: jsonLayers(artifact.layers),
           origin: { form: "written", artifact },
+          leftOut: parsed.leftOut,
           problems: 0,
         },
       };
@@ -152,6 +183,7 @@ export async function readReviewForReading(
             review.form === "draft"
               ? { form: "draft", root: review.root, reviewJson: review.reviewJson }
               : { form: "written", artifact: review.artifact },
+          leftOut: review.form === "draft" ? null : review.leftOut,
           problems: 0,
         },
       };
@@ -189,6 +221,7 @@ async function draftInProgress(
       unreadFindings: findingStems(draft.files.keys()).filter((stem) => !read.has(stem)),
       layers,
       origin: { form: "draft", root: draft.root, reviewJson: draft.reviewJson },
+      leftOut: null,
       problems,
     },
   };
