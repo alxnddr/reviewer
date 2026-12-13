@@ -787,6 +787,22 @@ describe("another copy of the review", () => {
     });
   });
 
+  it("posts nothing from the copy for a comment the original recorded in a review GitHub will not say anything about", async () => {
+    // The one path where a record from elsewhere is "asked about": GitHub is asked, not the
+    // reader, and no answer means no post.
+    const h = harness();
+    await h.ask([ON]);
+    h.github.state.reviews.delete("PRR_review1");
+    h.github.state.forbidNodes = true;
+    h.openCopyAt(COPY);
+
+    expect(await h.ask([ON])).toMatchObject({
+      ok: true,
+      value: { outcomes: { [ON.id]: { kind: "failed", failure: { code: "forbidden" } } } },
+    });
+    expect(h.github.names().filter((name) => name === "AddPendingThread")).toHaveLength(1);
+  });
+
   it("takes nothing from a record of another pull request or another reviewed commit", async () => {
     const h = harness();
     await h.ask([ON]);
