@@ -9,9 +9,11 @@ import type { FitToContentRefs } from "@/lib/fit-panel";
 import { orderedComments, type CommentNavEntry } from "@/lib/diff/comment-navigation";
 import { CopyAllCommentsPromptButton } from "@/components/CopyPromptButton";
 import { PostingFoot } from "@/components/GitHubPosting";
+import { ElidedDirectory } from "@/components/ElidedDirectory";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { commentLocation } from "@/lib/comment-location";
+import { splitPath } from "@/lib/split-path";
 import { commentMetaLabel, SeverityPill } from "@/components/CommentMeta";
 import { CommentMarkGlyph, commentMarkLabel } from "@/components/CommentMark";
 import { useScrollIntoViewById } from "@/lib/use-scroll-into-view";
@@ -86,15 +88,6 @@ function PlainBody({ body }: { body: string }): ReactElement {
       )}
     </>
   );
-}
-
-/** A path split for the group heading: the name is what the reader scans for, the
- * directory only disambiguates two files sharing one name. */
-function splitPath(path: string): { dir: string; name: string } {
-  const cut = path.lastIndexOf("/");
-  return cut === -1
-    ? { dir: "", name: path }
-    : { dir: path.slice(0, cut), name: path.slice(cut + 1) };
 }
 
 /** Consecutive entries sharing a file, in the order `orderedComments` produced —
@@ -308,17 +301,8 @@ function FileHeading({ path }: { path: string }): ReactElement {
               text this column had accumulated. Weight and full ink are what separate it
               from the rows, which is the same pair the file tree uses. */}
           <span className="shrink-0 truncate text-sm font-medium text-foreground">{name}</span>
-          {dir !== "" && (
-            // A directory elides from the *front* (`…/lib/diff`): its tail is the part
-            // that says which one it is, and the head is the part every path in the
-            // repo shares. `direction: rtl` moves the ellipsis to the start — the text
-            // itself has no strong RTL characters, so the segments keep their order —
-            // and `text-left` keeps a short directory beside its name instead of
-            // drifting to the far edge.
-            <span className="min-w-0 truncate text-left text-xs text-text-faint [direction:rtl]">
-              {dir}
-            </span>
-          )}
+          {/* The directory elides from its front (`…/lib/diff`), by `ElidedDirectory`. */}
+          {dir !== "" && <ElidedDirectory dir={dir} className="text-xs text-text-faint" />}
         </span>
       </TooltipHint>
     </RailCaption>
