@@ -138,10 +138,17 @@ function problemLocation(problem: ValidationProblem, map: FolderMap, repeat: num
       return fieldStart(map.locations, layerField(problem.layer));
     case "unresolvedLink":
     case "referenceNotAtHead":
+      return reference(map, problem.site, problem.url, repeat, "link");
     case "malformedReference":
-      return reference(map, problem.site, problem.url, repeat);
+      return reference(
+        map,
+        problem.site,
+        problem.url,
+        repeat,
+        problem.why === "definition" ? "definition" : "link",
+      );
     case "referenceOutdated":
-      return reference(map, problem.site, placeSpelling(problem.anchor), repeat);
+      return reference(map, problem.site, placeSpelling(problem.anchor), repeat, "link");
     case "documentSyntax":
     case "documentTag":
     case "tagLocationOutdated":
@@ -223,12 +230,43 @@ function insideField(map: FolderMap, field: string, line: number, column: number
 /** A prose field the gate may have read a reference in: its dot-path and its text. */
 type SiteText = { readonly field: string; readonly text: string | undefined };
 
-/** A reference located by its target: the `repeat`-th `](target)` across the texts the site can
- * mean, else the `repeat`-th bare `target`, else the start of the first of those fields. */
-function reference(map: FolderMap, site: ProseSite, target: string, repeat: number): FileLocation {
+/** How a reference was written: inline, `[label](target)`, or as a reference-style definition,
+ * `[label]: target`. */
+type ReferenceForm = "link" | "definition";
+
+/** The spelling each form is searched for first. A definition's target runs to the end of its
+ * line or to a title after a space, so what follows it is checked rather than spelt:
+ * `]: nope.txt:1` must not match the start of `]: nope.txt:10`. */
+const FORM_NEEDLE: Record<ReferenceForm, { before: string; after: string }> = {
+  link: { before: "](", after: ")" },
+  definition: { before: "]: ", after: "" },
+};
+
+/** Whether a definition's target ends where the match does. */
+function endsTarget(text: string, end: number): boolean {
+  const next = text[end];
+  return next === undefined || next === "\n" || next === " " || next === "\t";
+}
+
+/** A reference located by its target: the `repeat`-th place it is written in its own form across
+ * the texts the site can mean, else the `repeat`-th bare `target`, else the start of the first of
+ * those fields. The form matters once the texts are several postables: a definition in one and the
+ * same target linked inline in another are two problems, and searching both for `](target)` put the
+ * definition's problem on the other postable's link. */
+function reference(
+  map: FolderMap,
+  site: ProseSite,
+  target: string,
+  repeat: number,
+  form: ReferenceForm,
+): FileLocation {
   const texts = siteTexts(map, site);
-  const linked = occurrences(texts, `](${target})`, 2);
-  const found = linked.length > 0 ? linked : occurrences(texts, target, 0);
+  const spelt = FORM_NEEDLE[form];
+  const needle = `${spelt.before}${target}${spelt.after}`;
+  const written = occurrences(texts, needle, spelt.before.length).filter(
+    (at) => form === "link" || endsTarget(at.text, at.offset + target.length),
+  );
+  const found = written.length > 0 ? written : occurrences(texts, target, 0);
   const at = found[Math.min(repeat, found.length - 1)];
   if (at === undefined) {
     return fieldStart(map.locations, texts[0]?.field ?? "comments");
