@@ -26,11 +26,11 @@ import { reviewKindOf } from "../../shared/review-kind";
 // stamping every kind shares (`importArtifact`).
 //
 // The read runs on main's event loop, and is kept there knowingly. The largest zip the caps admit
-// (10,000 entries, about 32 MiB inflated) held main for 1.7 to 1.9 s in the built app, measured by
-// app-drive's `review-zip-time`: a settings request sent 50 ms into the open waited as long.
-// The window stays drawn and scrollable (the renderer is its own process); menus and every other
-// IPC answer wait. A review an agent writes is a few dozen files, so a
-// worker for the cap's edge would buy little; if that edge becomes common, the read moves to a
+// (10,000 entries, about 32 MiB inflated) held main for 1.2 to 1.9 s in the built app, six opens
+// over two runs of app-drive's `review-zip-time`: a settings request sent 50 ms into the open
+// waited as long. The window stays drawn and scrollable (the renderer is its own process); menus
+// and every other IPC answer wait. A review an agent writes is a few dozen files, so a worker for
+// the cap's edge would buy little; if that edge becomes common, the read moves to a
 // `worker_threads` worker here, and nothing above this seam changes.
 
 export type ReviewImportResult =
