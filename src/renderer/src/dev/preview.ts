@@ -269,6 +269,115 @@ function summaryComments(): Comment[] {
   ];
 }
 
+/** Three more findings beside `summaryComments`, for the Summary's open-row scenes: one whose
+ * anchor drifted past the end of its file (the Outdated line, no slice), and two on unchanged
+ * context lines, so ten findings can be opened at once. */
+function moreSummaryComments(): Comment[] {
+  return [
+    {
+      id: "c5000000-0000-4000-8000-000000000008",
+      file: "greet.ts",
+      side: "additions",
+      startLine: 30,
+      endLine: 31,
+      body: "The fallback greeting this pointed at has moved since the review was written.",
+      severity: "minor",
+    },
+    {
+      id: "c5000000-0000-4000-8000-000000000009",
+      file: "notes.txt",
+      side: "additions",
+      startLine: 3,
+      endLine: 4,
+      body: "**`c` and `d` are untouched**\n\nNoted only because the loader's fifth-line cut-off counts them.",
+      severity: "minor",
+      tag: "question",
+    },
+    {
+      id: "c5000000-0000-4000-8000-000000000010",
+      file: "greet.ts",
+      side: "additions",
+      startLine: 1,
+      endLine: 1,
+      body: "`greet` keeps its signature, so no caller has to change.",
+    },
+  ];
+}
+
+/** The Summary of a review of a pull request with its findings in each posting state — one
+ * pending on GitHub, one whose post failed, one submitted, the rest ready — shared by the
+ * Summary's scene and the diff's, so the open row and the card can be compared for one finding
+ * with the same data under them. `connected` holds a token for the owner, so Post is offered;
+ * without it the author's text leaves by hand. */
+function seedSummaryPosting(surface: "summary" | "diff", connected: boolean): void {
+  useGitHubStore.setState({
+    status: {
+      tokens: connected
+        ? [{ kind: "fineGrained", login: "you", owner: "acme", expiresAt: null }]
+        : [],
+      gh: { kind: "missing" },
+      exposedBy: [],
+    },
+  });
+  const files = parsePatch(MULTI_STATUS_PATCH, `preview:summary-posting-${surface}`);
+  const comments = summaryComments();
+  const [question, blocking, decision, unshared] = comments;
+  seedSession({
+    diff: { phase: "loaded", loadId: 1, files },
+    selectedFilePath: "added.txt",
+    comments,
+    layers: fixtureLayers(),
+    overview: { ...fixtureOverview(), verdict: "blocked" },
+    surface: surface === "summary" ? "summary" : "diff",
+    reviewDiff: { kind: "refs", base: "main", head: "ws-queue" },
+    reviewOrigin: {
+      repo: { path: "/preview/fixture", name: "fixture" },
+      base: "main",
+      head: "ws-queue",
+      patch: null,
+      reviewedHead: null,
+      pr: PREVIEW_PR,
+    },
+    reviewPath: "/preview/fixture.reviewer.json",
+    openFindings: new Set(
+      [blocking, decision, unshared, question].flatMap((comment) =>
+        comment === undefined ? [] : [comment.id],
+      ),
+    ),
+    posting: {
+      ...NO_POSTING,
+      posted: {
+        comments: {
+          ...(question === undefined
+            ? {}
+            : {
+                [question.id]: {
+                  state: "pending" as const,
+                  postable: null,
+                  url: "https://github.com/acme/widget/pull/482#discussion_r1910000001",
+                },
+              }),
+          ...(decision === undefined
+            ? {}
+            : {
+                [decision.id]: {
+                  state: "submitted" as const,
+                  postable: null,
+                  url: "https://github.com/acme/widget/pull/482#discussion_r1910000003",
+                },
+              }),
+        },
+        unverified: null,
+      },
+      outcomes:
+        blocking === undefined
+          ? {}
+          : { [blocking.id]: { kind: "failed", failure: { code: "network" } } },
+    },
+  });
+  seedFacts(PREVIEW_PR, { phase: "loaded", value: previewInfo(), fetchedAt: Date.now() });
+}
+
 /** The paths a review-sized comment load spreads over: deep and shallow, two files
  * sharing a name, one long enough that its directory has to give way in the rail. */
 const MANY_COMMENT_PATHS = [
@@ -2025,6 +2134,48 @@ export function applyPreviewState(): void {
             }
           : {}),
       });
+      break;
+    }
+    case "summary-focused":
+    case "summary-slices":
+    case "summary-ten": {
+      // The Summary's open rows with their code. `-focused` has the blocking finding open and
+      // the second row focused, as `N` `N` leaves it; `-slices` opens an added line, two
+      // deletion-side findings and one whose anchor drifted (the Outdated line, no slice);
+      // `-ten` is ten findings, every one open, for the page with ten slices in the pool at once.
+      const files = parsePatch(MULTI_STATUS_PATCH, `preview:${state}`);
+      const comments = [...summaryComments(), ...moreSummaryComments()];
+      const id = (n: number): string =>
+        `c5000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+      const open =
+        state === "summary-ten"
+          ? comments.map((comment) => comment.id)
+          : state === "summary-slices"
+            ? [id(2), id(6), id(7), id(8)]
+            : [id(2)];
+      seedSession({
+        diff: { phase: "loaded", loadId: 1, files },
+        selectedFilePath: files[0]?.path ?? null,
+        comments: state === "summary-focused" ? summaryComments() : comments,
+        layers: fixtureLayers(),
+        overview: { ...fixtureOverview(), verdict: "caution" },
+        surface: "summary",
+        openFindings: new Set(open),
+        activeCommentId: state === "summary-focused" ? id(4) : null,
+      });
+      break;
+    }
+    case "summary-pr-posting":
+    case "summary-pr-posting-diff":
+    case "summary-pr-offline":
+    case "summary-pr-offline-diff": {
+      // The open rows of a review of a pull request beside the diff's cards for the same
+      // findings: connected (a token for the owner, so Post) and not (Copy, Copy & open on
+      // GitHub), with one finding pending, one failed and one submitted.
+      seedSummaryPosting(
+        state.endsWith("-diff") ? "diff" : "summary",
+        state.startsWith("summary-pr-posting"),
+      );
       break;
     }
     case "summary-pr": {
