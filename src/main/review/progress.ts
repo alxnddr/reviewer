@@ -62,12 +62,11 @@ export function progressFileName(artifactPath: string): string {
   return `${createHash("sha256").update(artifactPath).digest("hex").slice(0, 32)}.json`;
 }
 
-/** The most records `postedElsewhere` reads. One record exists per review ever opened and not since
- * swept (`prune`), a few hundred bytes each; a reader with a thousand reviews on disk is far past
- * any real machine, and reading a thousand small files costs well under a second. Past the bound
- * the scan stops rather than slow every Post by the size of the directory; what it did not read
- * is still caught, for a draft, by the poster's text match against the reader's pending review. */
-export const MAX_RECORDS_SCANNED = 1000;
+/** Records `postedElsewhere` has open at once: enough to overlap the reads, far below a process's
+ * limit on open descriptors. Unbatched, a directory of a few thousand records would open them all
+ * together, and a read refused with `EMFILE` would be skipped as unreadable — a copy's posted
+ * comments silently missed, which is the double post the scan exists to stop. */
+const SCAN_BATCH = 32;
 
 /** Posted entries by comment fingerprint, as a posting record keeps them. */
 type PostedEntries = GitHubPostRecord["comments"];
@@ -114,9 +113,10 @@ export type ProgressStore = {
    * fingerprint: the same review kept at another path (a zip and the folder extracted from it, a
    * JSON and the folder unpacked from it) has its own record, and the poster must not post a
    * comment one of them already did (`main/github/posting.ts`). Where two others hold one
-   * fingerprint, a submitted entry wins over a pending one. Reads at most `MAX_RECORDS_SCANNED`
-   * records, without joining their write queues: a record is replaced by a rename, so a read sees
-   * the whole old one or the whole new one. A record it cannot read adds nothing. */
+   * fingerprint, a submitted entry wins over a pending one. Reads every record, without joining
+   * their write queues: a record is replaced by a rename, so a read sees the whole old one or the
+   * whole new one. A record it cannot read (not JSON, a version this build does not parse) adds
+   * nothing, exactly as `read` answers no progress for one. */
   postedElsewhere: (
     artifactPath: string,
     pr: PullRequest,
@@ -413,24 +413,30 @@ export function createProgressStore(
       } catch {
         return {};
       }
-      const others = names
-        .filter((name) => name.endsWith(".json") && name !== own)
-        .toSorted()
-        .slice(0, MAX_RECORDS_SCANNED);
-      const records = await Promise.all(others.map((name) => readFileRecord(name)));
+      // Every record, with no bound. This used to stop at the first thousand by name, and which
+      // copies fell past it was fixed by the hash of their path, so the same reviews were never
+      // seen: a comment the reader had submitted from one copy was posted again from another.
+      // Each record is a few hundred bytes, one exists per review opened and not swept, and
+      // this runs once per Post, so reading them all is the price of the guarantee.
+      const others = names.filter((name) => name.endsWith(".json") && name !== own);
       const found: PostedEntries = {};
-      for (const record of records) {
-        const github = record?.github;
-        if (
-          github === undefined ||
-          !samePullRequest(github.pullRequest, pr) ||
-          github.reviewedHead !== reviewedHead
-        ) {
-          continue;
-        }
-        for (const [fingerprint, entry] of Object.entries(github.comments)) {
-          if (found[fingerprint]?.state !== "submitted") {
-            found[fingerprint] = entry;
+      for (let start = 0; start < others.length; start += SCAN_BATCH) {
+        const records = await Promise.all(
+          others.slice(start, start + SCAN_BATCH).map((name) => readFileRecord(name)),
+        );
+        for (const record of records) {
+          const github = record?.github;
+          if (
+            github === undefined ||
+            !samePullRequest(github.pullRequest, pr) ||
+            github.reviewedHead !== reviewedHead
+          ) {
+            continue;
+          }
+          for (const [fingerprint, entry] of Object.entries(github.comments)) {
+            if (found[fingerprint]?.state !== "submitted") {
+              found[fingerprint] = entry;
+            }
           }
         }
       }
