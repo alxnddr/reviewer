@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { countLabel } from "../../../shared/plural";
-import type { SnippetLine } from "@/lib/diff/snippet";
+import type { SnippetLine } from "../../../shared/diff/snippet";
 import { cn } from "@/lib/utils";
 
 // A few real lines of a diff, rendered as plain rows: line numbers, the `+`/`−` marker in

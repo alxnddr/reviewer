@@ -1,6 +1,6 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { ReviewAnchor } from "../../../../shared/review";
-import { walkFileLines } from "../../../../shared/diff/walk";
+import type { ReviewAnchor } from "../review";
+import { walkFileLines } from "./walk";
 
 // The few lines of real code an anchor points at, lifted straight out of the parsed
 // diff — the taste of a layer the overview embeds beside its file list, so a reader
@@ -9,6 +9,9 @@ import { walkFileLines } from "../../../../shared/diff/walk";
 // returns plain text rows the caller styles. Deliberately not a diff view: no syntax
 // highlighting, no hunk chrome, no expansion — those belong to the code view the card
 // navigates to.
+//
+// The same rows are the code a prompt for a fixer carries (`shared/comment-prompt.ts`), which
+// the app's Copy as Prompt and `rvw brief` both write, which is why this lives in `shared/`.
 
 export type SnippetLineKind = "addition" | "deletion" | "context";
 

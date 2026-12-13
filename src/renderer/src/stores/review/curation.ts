@@ -1,12 +1,8 @@
 import type { StateCreator } from "zustand";
 import { Comment, type CommentProse, type ReviewAnchor } from "../../../../shared/review";
 import type { SessionId } from "../../../../shared/session";
-import {
-  commentsToPrompt,
-  commentToPrompt,
-  promptCommentsFrom,
-  type PromptComment,
-} from "../../lib/review-export";
+import { commentsToPrompt, promptCommentsFrom } from "../../lib/review-export";
+import { commentToPrompt, type PromptComment } from "../../../../shared/comment-prompt";
 import { isResolved } from "../../../../shared/comment-resolution";
 import { hasPostable } from "../../../../shared/postable-comment";
 import { commentFocus, setSlice, withSlice, type SessionSlice } from "./slice";

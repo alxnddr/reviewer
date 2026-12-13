@@ -20,17 +20,19 @@ import {
 } from "../../../shared/diff/fixtures";
 import { parsePatch } from "../../../shared/diff/patch";
 import {
-  commentsToPrompt,
   commentToPrompt,
+  PROMPT_SNIPPET_MAX_LINES,
+  type ExportedComment,
+  type PromptComment,
+} from "../../../shared/comment-prompt";
+import {
+  commentsToPrompt,
   exportSourceFor,
   markdownCommentsFrom,
   nestLayers,
-  PROMPT_SNIPPET_MAX_LINES,
   promptCommentsFrom,
   reviewToMarkdown,
   serializeReview,
-  type MarkdownComment,
-  type PromptComment,
   type PromptReview,
 } from "./review-export";
 
@@ -365,12 +367,12 @@ describe("nestLayers", () => {
 describe("reviewToMarkdown", () => {
   const comment = (
     file: string,
-    side: MarkdownComment["side"],
+    side: ExportedComment["side"],
     startLine: number,
     endLine: number,
     body: string,
     outdated = false,
-  ): MarkdownComment => ({ file, side, startLine, endLine, body, outdated });
+  ): ExportedComment => ({ file, side, startLine, endLine, body, outdated });
 
   const REPO: RepoInfo = { path: "/repos/app", name: "app" };
   const HEAD = "a".repeat(40);

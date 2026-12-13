@@ -3,7 +3,7 @@ import type { Comment, ReviewLayer } from "../../../shared/review";
 import { UNCOVERED_LAYER_ID } from "./coverage";
 import { ONE_HUNK_PATCH } from "../../../shared/diff/fixtures";
 import { parsePatch, type PatchFile } from "../../../shared/diff/patch";
-import { snippetForAnchor } from "./diff/snippet";
+import { snippetForAnchor } from "../../../shared/diff/snippet";
 import { NO_READ_FILES } from "./read-progress";
 import { buildOverview, chapterCommentLabel } from "./overview";
 

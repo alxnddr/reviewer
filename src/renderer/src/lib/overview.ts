@@ -3,7 +3,7 @@ import { countLabel } from "../../../shared/plural";
 import { changedLines, type ChangedLines } from "../../../tools/review-coverage";
 import { effectiveLayers } from "./coverage";
 import type { FileChangeStatus, PatchFile } from "../../../shared/diff/patch";
-import { snippetForAnchor, type DiffSnippet } from "./diff/snippet";
+import { snippetForAnchor, type DiffSnippet } from "../../../shared/diff/snippet";
 import { layerOutline, layerOwning, resolveLayerScroll } from "../../../shared/layers";
 import {
   layerTally,
