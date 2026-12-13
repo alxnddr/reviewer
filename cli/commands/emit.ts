@@ -44,7 +44,7 @@ import { launchReviewer } from "../launch";
 import {
   locatedFileProblem,
   locatedLine,
-  locatedProblem,
+  locatedProblems,
   type FolderMap,
   type LocatedProblem,
 } from "../located";
@@ -563,9 +563,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
           label: prepared.label,
           dryRun,
           problems,
-          ...(map === null
-            ? {}
-            : { located: problems.map((problem) => locatedProblem(problem, map)) }),
+          ...(map === null ? {} : { located: locatedProblems(problems, map) }),
           overviewWords,
           diagrams,
           warnings: deprecations,

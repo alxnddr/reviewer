@@ -23,7 +23,7 @@ import { artifactDiff, capturePatch } from "../git";
 import {
   locatedFileProblem,
   locatedLine,
-  locatedProblem,
+  locatedProblems,
   type FolderMap,
   type LocatedProblem,
 } from "../located";
@@ -431,7 +431,7 @@ async function place(
     return {
       kind: "problems",
       problems,
-      located: map === null ? null : problems.map((problem) => locatedProblem(problem, map)),
+      located: map === null ? null : locatedProblems(problems, map),
       overviewWords,
     };
   }
@@ -497,7 +497,7 @@ async function checkDraft(context: LocalContext, draft: DraftFolder): Promise<Ch
     return {
       kind: "problems",
       problems: result.problems,
-      located: result.problems.map((problem) => locatedProblem(problem, map)),
+      located: locatedProblems(result.problems, map),
       overviewWords,
     };
   }
