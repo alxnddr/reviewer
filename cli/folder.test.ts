@@ -232,7 +232,7 @@ describe("rvw check on a draft", () => {
     const run = await b.run(["check"]);
     expect(run).toEqual({
       code: 0,
-      stdout: `${b.draft}: valid — every anchor places, every link resolves\noverview prose: 8 words\n`,
+      stdout: `${b.draft}: valid — every anchor places, every link resolves\noverview prose: 8 words (aim 100–250; warns past 400)\n`,
       stderr: "",
     });
   });

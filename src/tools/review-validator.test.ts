@@ -9,7 +9,6 @@ import {
 } from "../shared/diff/fixtures";
 import {
   DIFF_SLICE_LINE_BUDGET,
-  OVERVIEW_WORD_BUDGET,
   describeProblem,
   describeWarning,
   nearestPlace,
@@ -20,6 +19,7 @@ import {
   type ValidationProblem,
   type ValidationReport,
 } from "./review-validator";
+import { OVERVIEW_WORD_BUDGET } from "./review-words";
 import type { DiagramCheckers } from "../shared/diagrams";
 import type { HeadFile, HeadLookup } from "../shared/head-file";
 

@@ -56,7 +56,7 @@ import {
 import { isHeadPath, type HeadLookup } from "../shared/head-file";
 import { MAX_LAYER_DEPTH } from "../shared/layers";
 import type { Root } from "mdast";
-import { overviewProseWords } from "./review-words";
+import { OVERVIEW_WORD_BUDGET, overviewProseWords } from "./review-words";
 
 // The pre-handoff check an agent runs on a `.reviewer.json` before giving it over. It reuses
 // the review domain rather than re-deriving it: the *same* `resolveAnchor`/`parsePatch`/
@@ -943,15 +943,6 @@ function headMiss(
         : { why: "beyond", lines: file.lines };
   }
 }
-
-/** The overview body's length budget, in words of running prose (`overviewProseWords` in
- * `tools/review-words.ts` says which words those are). Past roughly this the overview stops
- * being the page a reader reads before the diff and becomes one they skim, and what it says is
- * better said in the chapter it is about (a layer description), where it sits beside the code.
- * A warning and not a rule, and a *default*: a large change can earn a longer overview, and so
- * can a prompt that asks for a longer shape — the gate cannot see the prompt, so the warning
- * says the number may be exceeded on purpose rather than reading as a refusal in waiting. */
-export const OVERVIEW_WORD_BUDGET = 400;
 
 /** The longest code figure — a `<Diff>` slice or a `<Code>` excerpt — in lines of its range,
  * before it is a warning. A slice is a

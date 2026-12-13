@@ -327,7 +327,7 @@ describe("rvw check — the validation half", () => {
     };
     const text = await runCli(["check", artifactFile(counted)]);
     expect(text.code).toBe(0);
-    expect(text.stdout).toContain("overview prose: 3 words\n");
+    expect(text.stdout).toContain("overview prose: 3 words (aim 100–250; warns past 400)\n");
     const json = await runCli(["check", artifactFile(counted), "--coverage", "--json"]);
     expect(JSON.parse(json.stdout)).toMatchObject({ stage: "coverage", overviewWords: 3 });
 
@@ -336,7 +336,7 @@ describe("rvw check — the validation half", () => {
       artifactFile({ ...MIS_ANCHORED, overview: counted.overview }),
     ]);
     expect(refused.code).toBe(1);
-    expect(refused.stdout).toContain("overview prose: 3 words\n");
+    expect(refused.stdout).toContain("overview prose: 3 words (aim 100–250; warns past 400)\n");
     // Bytes that are not JSON have nothing to count, and say nothing about it.
     const garbage = await runCli(["check", artifactFile("}{ not json"), "--json"]);
     expect(JSON.parse(garbage.stdout)).toMatchObject({ ok: false, overviewWords: null });

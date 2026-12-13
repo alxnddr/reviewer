@@ -581,7 +581,7 @@ describe("rvw emit --dry-run", () => {
       const result = await runCli(args, { env: { ...FIXTURE_ENV, RVW_HOME: store } });
       expect(result.code).toBe(0);
       expect(result.stdout).toContain("dry run: nothing written — every anchor places");
-      expect(result.stdout).toContain("overview prose: 0 words");
+      expect(result.stdout).toContain("overview prose: 0 words (aim 100–250; warns past 400)");
       expect(result.stdout).not.toContain("opening");
       expect(existsSync(join(store, "reviews"))).toBe(false);
 
@@ -628,7 +628,7 @@ describe("rvw emit — the overview word count", () => {
     const tour: Draft = { ...VALID_DRAFT, overview: { title: "T", body } };
     const written = await runCli(explicit(tour, "--out", outPath("words.reviewer.json")));
     expect(written.code).toBe(0);
-    expect(written.stdout).toContain("overview prose: 3 words\n");
+    expect(written.stdout).toContain("overview prose: 3 words (aim 100–250; warns past 400)\n");
     const asJson = await runCli(explicit(tour, "--dry-run", "--json"));
     expect(JSON.parse(asJson.stdout)).toMatchObject({ overviewWords: 3 });
 
@@ -636,7 +636,7 @@ describe("rvw emit — the overview word count", () => {
       explicit({ ...MIS_ANCHORED_DRAFT, overview: { title: "T", body } }, "--dry-run"),
     );
     expect(refused.code).toBe(1);
-    expect(refused.stdout).toContain("overview prose: 3 words\n");
+    expect(refused.stdout).toContain("overview prose: 3 words (aim 100–250; warns past 400)\n");
   });
 
   it("says in the warning what it counted, and that the budget is a default", async () => {

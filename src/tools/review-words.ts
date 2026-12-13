@@ -66,10 +66,24 @@ export function overviewWordsOf(value: unknown): number | null {
   return typeof body === "string" ? overviewProseWords(body) : null;
 }
 
+/** The overview body's length budget, in words of running prose (`overviewProseWords` in
+ * `tools/review-words.ts` says which words those are). Past roughly this the overview stops
+ * being the page a reader reads before the diff and becomes one they skim, and what it says is
+ * better said in the chapter it is about (a layer description), where it sits beside the code.
+ * A warning and not a rule, and a *default*: a large change can earn a longer overview, and so
+ * can a prompt that asks for a longer shape — the gate cannot see the prompt, so the warning
+ * says the number may be exceeded on purpose rather than reading as a refusal in waiting. */
+export const OVERVIEW_WORD_BUDGET = 400;
+
+/** The length `skills/present-review` asks an overview's prose to be, in the same words. */
+export const OVERVIEW_WORD_AIM = { least: 100, most: 250 } as const;
+
 /** The line every gated run prints, so the number is in front of the author before the
- * warning ever fires. */
+ * warning ever fires, with the target beside it: a bare count left an author guessing against
+ * the skill. */
 export function overviewWordsLine(words: number): string {
-  return `overview prose: ${words} ${words === 1 ? "word" : "words"}`;
+  const { least, most } = OVERVIEW_WORD_AIM;
+  return `overview prose: ${words} ${words === 1 ? "word" : "words"} (aim ${least}–${most}; warns past ${OVERVIEW_WORD_BUDGET})`;
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {

@@ -49,7 +49,7 @@ describe("overviewWordsOf", () => {
 
 describe("overviewWordsLine", () => {
   it("is the one line every gated run prints", () => {
-    expect(overviewWordsLine(312)).toBe("overview prose: 312 words");
-    expect(overviewWordsLine(1)).toBe("overview prose: 1 word");
+    expect(overviewWordsLine(312)).toBe("overview prose: 312 words (aim 100–250; warns past 400)");
+    expect(overviewWordsLine(1)).toBe("overview prose: 1 word (aim 100–250; warns past 400)");
   });
 });
