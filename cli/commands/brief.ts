@@ -1,4 +1,3 @@
-import { asShowableBlock } from "../../src/shared/unshowable";
 import { buildCommand } from "@stricli/core";
 import type { ReviewLeftOut } from "../../src/shared/review-left-out";
 import { writeLeftOut } from "../warnings";
@@ -18,6 +17,7 @@ import {
 import { reviewedDiff } from "../git";
 import { entryById } from "../entry-id";
 import { readReviewForReading, writeUnreadable, type ReviewOrigin } from "../review-findings";
+import { shownBlock } from "../shown-text";
 
 // `rvw brief <id> [<review>]` — one finding as a self-contained prompt for an agent that will fix
 // it: the standing instructions, the place, the claim, the evidence the review recorded, and the
@@ -128,7 +128,7 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
       writeLeftOut(this, review.leftOut);
       // Scrubbed for the terminal it may print to (`cli/shown-text.ts`); `--json` carries the
       // prompt exact, byte for byte the app's.
-      this.process.stdout.write(asShowableBlock(prompt));
+      this.process.stdout.write(shownBlock(prompt));
     } else {
       const report: BriefReport = {
         ok: true,

@@ -348,6 +348,18 @@ describe("someone else's text in the terminal", () => {
     expect(JSON.parse(json.stdout).prompt).toContain(`${TITLE}${ESC}[2JApprove${RTL}evil`);
   });
 
+  it("brief cuts a body line no terminal should scroll through, and --json carries it whole", async () => {
+    const bench = await drafted();
+    const line = "y".repeat(200_000);
+    put(bench.draft, "findings/060-long.md", `---\nat: a.txt:3\n---\nLong.\n\n${line}\n`);
+    const text = await bench.run(["brief", "060"]);
+    expect(text.code).toBe(0);
+    expect(Math.max(...text.stdout.split("\n").map((each) => each.length))).toBe(1001);
+    expect(text.stdout).toContain(`${"y".repeat(1000)}…\n`);
+    const json = await bench.run(["brief", "060", "--json"]);
+    expect(JSON.parse(json.stdout).prompt).toContain(line);
+  });
+
   it("check keeps a file name with a line feed on its own problem line", async () => {
     const bench = await drafted();
     const forms = await emitted(bench);
