@@ -100,7 +100,9 @@ export function PullRequestIdentity({
   return (
     <section
       aria-label={`Pull request ${name}`}
-      className="mb-8 border-b border-border pb-6 text-sm leading-5"
+      // A short window keeps the hairline and gives up some of the space around it, so the
+      // Summary's first finding is still on its first screen (`SummaryScreen.tsx`'s header).
+      className="mb-8 border-b border-border pb-6 text-sm leading-5 short:mb-4 short:pb-3"
     >
       <div className="flex min-w-0 items-center gap-2">
         <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-text-muted" />

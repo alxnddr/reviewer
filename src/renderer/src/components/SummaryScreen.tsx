@@ -87,7 +87,10 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 // what can be had another way: the frame's top inset and the gaps between the header's parts
 // tighten, and the lead paragraph stops after two lines — its end is the Guide's opening, which
 // Read the guide, right under it, is the door to (the inline "Continue in the guide" can be cut
-// off with the rest, and nothing is lost that is not one click away). The verdict, the counts
+// off with the rest, and nothing is lost that is not one click away). Under a pull request's
+// block the lead goes altogether: the block already says which change this is (GitHub's title,
+// the author's description one click open), and with its checks and conversations loaded it is
+// tall enough that two lines of lead would push the first finding off the screen. The verdict, the counts
 // and the stat row with its two doors never give way: they are the page's answer. The stat row
 // wraps its doors under the counts rather than shrinking them. Across the width, a row's claim
 // keeps the room and its place and then its tag give way (`FindingRow`).
@@ -250,7 +253,12 @@ export function SummaryScreen(): ReactElement | null {
           Guide's renderer so a reference or a code span in them works as it does there, and a
           way on to the rest of what they wrote. */}
       {model.lead !== null && (
-        <div className="mt-4 text-base leading-relaxed text-foreground short:mt-3 short:line-clamp-2">
+        <div
+          className={cn(
+            "mt-4 text-base leading-relaxed text-foreground short:mt-3 short:line-clamp-2",
+            pr !== null && "short:hidden",
+          )}
+        >
           <Markdown
             text={model.lead}
             links={{ paths: filePaths, onSelect: focusReference }}
@@ -415,7 +423,7 @@ function Findings({
     }
   }, [focusedId]);
   return (
-    <section aria-labelledby="summary-findings" className="mt-10 short:mt-6">
+    <section aria-labelledby="summary-findings" className="mt-10 short:mt-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 id="summary-findings" className="text-base font-medium text-foreground">
           Findings
