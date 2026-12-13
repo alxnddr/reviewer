@@ -315,8 +315,6 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       "--embed-patch --no-open --out review.reviewer.zip",
       "path/to/draft --json",
       "--dry-run --diagrams /tmp/rvw-diagrams",
-      "--draft draft.json --body overview.md",
-      "--base main --draft draft.json --format json --out change.reviewer.json",
     ],
   },
   parameters: {

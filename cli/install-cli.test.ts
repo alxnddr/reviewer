@@ -152,7 +152,10 @@ describe("install-cli.sh", () => {
 
       const schema = launch(home, repo.path, ["schema", "--json"]);
       expect(schema.status, schema.stderr).toBe(0);
-      expect(JSON.parse(schema.stdout)).toMatchObject({ title: ".reviewer.json" });
+      expect(JSON.parse(schema.stdout)).toMatchObject({
+        title: "Reviewer review folder",
+        format: 2,
+      });
 
       const out = join(repo.path, "change.reviewer.json");
       const draft = JSON.stringify({

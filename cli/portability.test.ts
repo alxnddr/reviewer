@@ -212,7 +212,7 @@ describe("rvw runs from a repo that is not the Reviewer checkout", () => {
 
     const schema = rvw(cli, foreign, ["schema", "--json"]);
     expect(schema.status, output(schema)).toBe(0);
-    expect(JSON.parse(schema.stdout)).toMatchObject({ title: ".reviewer.json" });
+    expect(JSON.parse(schema.stdout)).toMatchObject({ title: "Reviewer review folder", format: 2 });
   });
 
   it("reports its version and the file it is running out of, with no package.json anywhere near it", () => {

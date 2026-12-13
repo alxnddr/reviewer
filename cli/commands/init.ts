@@ -325,7 +325,9 @@ function report(
     write(`${UNSORTED_LAYER}: ${out.unsorted} changed file(s) to sort into chapters`);
   }
   if (!out.repinned) {
-    write("next: write review.md, findings/ and layers/, then rvw check; rvw emit when it passes");
+    write(
+      "next: rvw add overview, rvw add finding, rvw add layer (or write the files: rvw skills --brief), then rvw check; rvw emit when it passes",
+    );
   }
   context.process.exitCode = EXIT_READY;
 }

@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { ZodType } from "zod";
 import { isTagName, readTag } from "../src/shared/document-components";
 import { documentTags, parseDocument, rawTagOf } from "../src/shared/document";
+import { FindingKeys, LayerKeys, OverviewKeys } from "../src/shared/review-files/read";
 import { commandsIn, REPO_ROOT, runCli } from "./fixtures";
 
 // The agent-facing skill (`skills/present-review/SKILL.md`) held to what it names. It is prose an
@@ -11,9 +13,16 @@ import { commandsIn, REPO_ROOT, runCli } from "./fixtures";
 // refuses would reach the agent as an instruction that fails at run time — exactly the kind of
 // drift the source can be asserted against. What is checked is what the skill *spells*: every
 // `rvw <verb>` is a routed verb (two words for a nested one, `rvw add finding`), every `--flag` on such a command is one that verb's help lists,
-// every other `--flag` is listed by some verb's help, every `<Tag` names a catalog tag, and every
-// whole tag written in a code span reads clean through the catalog (`readTag`) but for where it
-// stands, which a span alone cannot say. Whether the sentences around them are true stays prose.
+// every other `--flag` is listed by some verb's help, every `<Tag` names a catalog tag, every whole
+// tag written in a code span reads clean through the catalog (`readTag`) but for where it stands,
+// which a span alone cannot say, and every front-matter `key: value` in a code span is one the
+// folder reader takes. Whether the sentences around them are true stays prose.
+//
+// The skill teaches the folder loop and nothing else: the JSON draft is deprecated, and an agent
+// follows the first form it is shown. So the test also holds that the skill names every verb of
+// the loop, and that the JSON draft's spellings (`--draft`, `--body`, `--format json`, a
+// `.reviewer.json`, a heredoc of JSON, the draft's keys) appear only under its one "Deprecated"
+// heading.
 
 const SKILL = readFileSync(join(REPO_ROOT, "skills", "present-review", "SKILL.md"), "utf8");
 
@@ -32,6 +41,60 @@ function helpOf(verb: string): Promise<string> {
 }
 
 const COMMANDS = commandsIn(SKILL);
+
+/** The one section that may name the JSON draft: from its heading to the next `## ` or the end. */
+const DEPRECATED_HEADING = "## Deprecated";
+
+function outsideDeprecated(text: string): string {
+  const start = text.indexOf(DEPRECATED_HEADING);
+  if (start === -1) {
+    return text;
+  }
+  const next = text.indexOf("\n## ", start + DEPRECATED_HEADING.length);
+  return text.slice(0, start) + (next === -1 ? "" : text.slice(next));
+}
+
+/** What only the JSON draft is spelled with. */
+const JSON_DRAFT_SPELLINGS = [
+  "--draft",
+  "--body",
+  "--format",
+  ".reviewer.json",
+  "<<'JSON'",
+  '"overview"',
+  '"comments"',
+  '"layers"',
+  '"startLine"',
+  '{ "file"',
+];
+
+/** The verbs of the loop the skill teaches, in order: start, read, write, gate, publish, address. */
+const LOOP_VERBS = [
+  "init",
+  "diff",
+  "add overview",
+  "add finding",
+  "add evidence",
+  "add postable",
+  "add layer",
+  "check",
+  "emit",
+  "show",
+  "brief",
+  "carry",
+];
+
+/** Every front-matter key the folder reader takes, in any file, with the schema of its value. */
+const FRONT_MATTER_FIELDS = new Map<string, ZodType>(
+  [OverviewKeys, LayerKeys, FindingKeys].flatMap((keys) => Object.entries(keys.shape)),
+);
+
+/** Every code span that is one front-matter line, a key and its value: `skim: true`. (A bare
+ * `key:` is too like a line prefix the CLI prints, `warning:`, to be read as one.) */
+const KEY_SPANS = [...SKILL.matchAll(/`([a-z]+): ([^`]+)`/gu)].map((match) => ({
+  key: match[1] ?? "",
+  value: match[2] ?? "",
+}));
 
 const flagsIn = (text: string): string[] =>
   [...text.matchAll(/(?<![\w-])--[a-z][a-z-]*/gu)].map((match) => match[0]);
@@ -81,7 +144,35 @@ describe("the present-review skill", () => {
   });
 });
 
+describe("the present-review skill teaches the review folder", () => {
+  it("names every verb of the loop", () => {
+    const named = new Set(COMMANDS.map((command) => command.verb));
+    expect(LOOP_VERBS.filter((verb) => !named.has(verb))).toEqual([]);
+  });
+
+  it("spells the JSON draft only under its Deprecated heading", () => {
+    expect(SKILL).toContain(DEPRECATED_HEADING);
+    const outside = outsideDeprecated(SKILL);
+    expect(JSON_DRAFT_SPELLINGS.filter((spelling) => outside.includes(spelling))).toEqual([]);
+  });
+
+  it("writes each front-matter key as the folder reader takes it", () => {
+    expect(KEY_SPANS.length).toBeGreaterThan(0);
+    for (const { key, value } of KEY_SPANS) {
+      const field = FRONT_MATTER_FIELDS.get(key);
+      expect(field, `${key}:`).toBeDefined();
+      expect(field?.safeParse(value).success, `${key}: ${value}`).toBe(true);
+    }
+  });
+});
+
 describe("how the skill's commands are read", () => {
+  it("finds the JSON draft outside its section, and not inside it", () => {
+    const text =
+      "Write `rvw emit --draft d.json`.\n\n## Deprecated: JSON\n\n`--body` here.\n\n## Next\n";
+    expect(outsideDeprecated(text)).toBe("Write `rvw emit --draft d.json`.\n\n\n## Next\n");
+  });
+
   it("reads a nested verb as two words, so its own flags are the ones checked", async () => {
     expect(commandsIn("`rvw add finding a.txt:1 -s minor --tag bug`")).toEqual([
       { verb: "add finding", rest: " a.txt:1 -s minor --tag bug" },

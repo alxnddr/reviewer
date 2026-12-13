@@ -183,7 +183,7 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       "--require-complete --json",
       "change.reviewer",
       "change.reviewer.zip --coverage",
-      "change.reviewer.json --body overview.md",
+      "change.reviewer.json",
     ],
   },
   parameters: {
