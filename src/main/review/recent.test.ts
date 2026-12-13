@@ -1,8 +1,10 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -22,6 +24,7 @@ import { NO_PROGRESS } from "../../shared/review-progress";
 import { reviewsDir } from "../../shared/node/reviews-dir";
 import { createProgressStore, type ProgressStore } from "./progress";
 import {
+  createRecentReads,
   listRecentReviews,
   RECENT_MAX,
   summarizeArtifact,
@@ -65,7 +68,11 @@ function worktreesIn(home: string): string {
 }
 
 function sourcesIn(home: string): RecentSources {
-  return { progress: progressIn(home), worktreesDir: worktreesIn(home) };
+  return {
+    progress: progressIn(home),
+    worktreesDir: worktreesIn(home),
+    recentReads: createRecentReads(),
+  };
 }
 
 /** No worktrees directory and no drafts: what an artifact's row knows from the artifact alone. */
@@ -355,7 +362,7 @@ describe("listRecentReviews", () => {
     });
 
     const result = await listRecentReviews(
-      { progress, worktreesDir: worktreesIn(home) },
+      { progress, worktreesDir: worktreesIn(home), recentReads: createRecentReads() },
       env,
       home,
     );
@@ -389,7 +396,7 @@ describe("listRecentReviews", () => {
     await progress.writePosted(opened, PENDING_ONE);
 
     const result = await listRecentReviews(
-      { progress, worktreesDir: worktreesIn(home) },
+      { progress, worktreesDir: worktreesIn(home), recentReads: createRecentReads() },
       env,
       home,
     );
@@ -423,7 +430,11 @@ describe("listRecentReviews", () => {
       },
     };
 
-    await listRecentReviews({ progress, worktreesDir: worktreesIn(home) }, env, home);
+    await listRecentReviews(
+      { progress, worktreesDir: worktreesIn(home), recentReads: createRecentReads() },
+      env,
+      home,
+    );
     await swept;
 
     expect((await store.read(opened)).readTotal).toBe(2);
@@ -449,7 +460,11 @@ describe("listRecentReviews", () => {
       resolvedComments: {},
     });
 
-    await listRecentReviews({ progress, worktreesDir: worktreesIn(home) }, env, home);
+    await listRecentReviews(
+      { progress, worktreesDir: worktreesIn(home), recentReads: createRecentReads() },
+      env,
+      home,
+    );
 
     // The listing is the one pass that knows the whole artifact directory, so it is the one
     // place an orphan can be recognized. Fire-and-forget, hence the poll rather than an await.
@@ -475,7 +490,7 @@ describe("listRecentReviews", () => {
     });
 
     const result = await listRecentReviews(
-      { progress, worktreesDir: worktreesIn(home) },
+      { progress, worktreesDir: worktreesIn(home), recentReads: createRecentReads() },
       env,
       home,
     );
@@ -552,5 +567,66 @@ describe("listRecentReviews", () => {
     expect(result.reviews.map((review) => review.path)).not.toContain(
       join(dir, `r${count - 1}.reviewer.json`),
     );
+  });
+});
+
+describe("what the listing keeps between refreshes", () => {
+  it("does not read an unchanged zip again, and reads it once it changes", async () => {
+    const { env, home, dir } = makeHome();
+    const sources = sourcesIn(home);
+    const path = await writeSealed(
+      dir,
+      "kept.reviewer.zip",
+      artifact({ overview: { title: "Kept", body: "b" } }),
+      20,
+    );
+    const titles = async (): Promise<(string | null | undefined)[]> =>
+      (await listRecentReviews(sources, env, home)).reviews.map((review) => review.summary?.title);
+    expect(await titles()).toEqual(["Kept"]);
+
+    // Same real path, size and mtime, other bytes: nothing a stamp can see moved, so the row is
+    // what the first read found. Only a read could tell, and reading is the cost being saved.
+    const before = statSync(path);
+    writeFileSync(path, new Uint8Array(before.size));
+    utimesSync(path, before.atime, before.mtime);
+    expect(await titles()).toEqual(["Kept"]);
+
+    const later = new Date(before.mtimeMs + 1000);
+    utimesSync(path, later, later);
+    expect(await titles()).toEqual([undefined]);
+  });
+
+  it("reads a folder again once a file inside it is edited, though the folder's own mtime stays", async () => {
+    const { env, home, dir } = makeHome();
+    const sources = sourcesIn(home);
+    const path = await writeSealed(
+      dir,
+      "edited.reviewer",
+      artifact({ overview: { title: "Before", body: "b" } }),
+      20,
+    );
+    const titles = async (): Promise<(string | null | undefined)[]> =>
+      (await listRecentReviews(sources, env, home)).reviews.map((review) => review.summary?.title);
+    expect(await titles()).toEqual(["Before"]);
+
+    const folderTime = statSync(path).mtime;
+    const reviewMd = join(path, "review.md");
+    writeFileSync(reviewMd, readFileSync(reviewMd, "utf8").replace("Before", "After, edited"));
+    utimesSync(path, folderTime, folderTime);
+    expect(await titles()).toEqual(["After, edited"]);
+  });
+
+  it("keeps a refusal like a summary, and forgets a path the directory no longer lists", async () => {
+    const { env, home, dir } = makeHome();
+    const sources = sourcesIn(home);
+    const path = write(dir, "broken.reviewer.zip", "not a zip", 10);
+
+    const first = await listRecentReviews(sources, env, home);
+    expect(first.reviews.map((review) => review.summary)).toEqual([null]);
+    expect([...sources.recentReads.keys()]).toEqual([path]);
+
+    rmSync(path);
+    await listRecentReviews(sources, env, home);
+    expect(sources.recentReads.size).toBe(0);
   });
 });

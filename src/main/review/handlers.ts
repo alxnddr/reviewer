@@ -19,7 +19,7 @@ import { worktreePullRequest } from "../pull-request/worktrees";
 import type { SessionStore } from "../sessions";
 import { importReviewFromPath, type ReviewOpenRequest } from "./guard";
 import type { ProgressStore } from "./progress";
-import { listRecentReviews } from "./recent";
+import { listRecentReviews, type RecentReads } from "./recent";
 import type { RepoRelocations } from "./relocations";
 import { checkReviewSource, findReviewSource } from "./source";
 
@@ -42,6 +42,8 @@ export type ReviewOpenDeps = {
   /** Where Review Pull Request… makes its worktrees (`pull-request/worktrees.ts`), unresolved:
    * a review written in one of them is of that worktree's pull request, named or not. */
   worktreesDir: string;
+  /** What the Recent Reviews listing has read, kept across listings (`review/recent.ts`). */
+  recentReads: RecentReads;
 };
 
 /** Identity `importReview` stamps onto each comment: main supplies the real UUID
