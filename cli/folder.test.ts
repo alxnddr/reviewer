@@ -176,14 +176,28 @@ describe("rvw init", () => {
 });
 
 describe("rvw check on a draft", () => {
-  it("with no path reads .rvw/review/ and says what the stub still needs, at its line", async () => {
+  it("with no path reads .rvw/review/, says the overview is not written yet, and reports coverage anyway", async () => {
     const b = bench();
     await b.run(["init", "--base", b.repo.base]);
     const run = await b.run(["check"]);
     expect(run.code).toBe(1);
     expect(run.stderr).toBe(
-      `${b.draft}: 1 problem(s) — not ready\nreview.md:2:1 fieldInvalid "title": Too small: expected string to have >=1 characters\n`,
+      `${b.draft}: 1 problem(s) — not ready\nreview.md:1:1 noOverview no overview yet — write it last: rvw add overview --title 'The change in one line' < overview.md\n`,
     );
+    expect(run.stdout).toContain(
+      `${b.draft}: everything else is valid — every anchor places, every link resolves\n`,
+    );
+    expect(run.stdout).toContain("uncovered, as ranges to paste under a layer's `ranges: |`:\n");
+    const json = await b.run(["check", "--json"]);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      ok: false,
+      stage: "overview",
+      located: [{ file: "review.md", line: 1, column: 1, kind: "noOverview" }],
+      complete: false,
+    });
+    const dryRun = await b.run(["emit", "--no-open", "--dry-run"]);
+    expect(dryRun.code).toBe(1);
+    expect(dryRun.stderr).toContain("review.md:1:1 noOverview no overview yet");
   });
 
   it("passes a draft that places", async () => {

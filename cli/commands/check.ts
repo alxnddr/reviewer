@@ -30,6 +30,7 @@ import {
 import { shownField } from "../shown-text";
 import {
   defaultReviewPath,
+  NO_OVERVIEW_PROBLEM,
   readCliReview,
   type DraftFolder,
   type SealedReview,
@@ -137,6 +138,18 @@ export type CheckReport = (
       readonly requireComplete: boolean;
       readonly coverage: CoverageReport;
       /** The uncovered spans as `ranges: |` items to paste into a layer (`uncoveredRanges`). */
+      readonly uncoveredRanges: string[];
+      readonly warnings: ValidationWarning[];
+    }
+  /** A draft that passes everything but has no overview yet (review.md is still `rvw init`'s
+   * placeholder): `located` holds that one problem, and coverage is reported whether asked for or
+   * not, because the skill writes the overview last and an agent checks its layers before it. */
+  | {
+      readonly ok: false;
+      readonly stage: "overview";
+      readonly located: LocatedProblem[];
+      readonly complete: boolean;
+      readonly coverage: CoverageReport;
       readonly uncoveredRanges: string[];
       readonly warnings: ValidationWarning[];
     }
@@ -249,7 +262,10 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       writeDeprecations(this, deprecations);
       writeValidationFailure(this, layout, artifact, {
         problems: [],
-        located: read.problems.map(locatedFileProblem),
+        located: [
+          ...(read.overviewPending ? [NO_OVERVIEW_PROBLEM] : []),
+          ...read.problems.map(locatedFileProblem),
+        ],
         overviewWords: null,
       });
       return;
@@ -287,6 +303,10 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
     writeDeprecations(this, deprecations);
     if (checked.kind === "problems") {
       writeValidationFailure(this, layout, artifact, checked);
+      return;
+    }
+    if (checked.kind === "noOverview") {
+      writeNoOverview(this, layout, artifact, checked);
       return;
     }
     const { overviewWords, warnings, map } = checked;
@@ -356,6 +376,14 @@ type Checked =
       readonly warnings: ValidationWarning[];
       readonly overviewWords: number | null;
       readonly map: FolderMap | null;
+    }
+  /** A draft clean but for its overview, not written yet. */
+  | {
+      readonly kind: "noOverview";
+      readonly artifact: ReviewArtifact;
+      readonly patch: string;
+      readonly warnings: ValidationWarning[];
+      readonly map: FolderMap;
     };
 
 /** A refusal: the gate's problems, and for a folder each problem where it sits. */
@@ -510,12 +538,22 @@ async function checkDraft(context: LocalContext, draft: DraftFolder): Promise<Ch
     overviewBody: overview?.body ?? null,
   };
   const overviewWords = overviewWordsOf({ overview });
+  const pending = draft.overviewPending ? [NO_OVERVIEW_PROBLEM] : [];
   if (!result.ok) {
     return {
       kind: "problems",
       problems: result.problems,
-      located: locatedProblems(result.problems, map),
+      located: [...pending, ...locatedProblems(result.problems, map)],
       overviewWords,
+    };
+  }
+  if (draft.overviewPending) {
+    return {
+      kind: "noOverview",
+      artifact: result.artifact,
+      patch: pins.patch,
+      warnings: result.warnings,
+      map,
     };
   }
   return {
@@ -601,6 +639,55 @@ function writeValidationFailure(
   context.process.stderr.write(`${artifact}: ${lines.length} problem(s) — not ready\n`);
   for (const line of lines) {
     context.process.stderr.write(`${line}\n`);
+  }
+}
+
+/** A draft clean but for its overview: the one problem on stderr, exit 1, then the coverage report
+ * as `--coverage` prints it, because that is what an agent writing layers checks for before the
+ * overview exists. */
+function writeNoOverview(
+  context: LocalContext,
+  layout: JsonLayout | null,
+  artifact: string,
+  checked: Extract<Checked, { kind: "noOverview" }>,
+): void {
+  context.process.exitCode = EXIT_PROBLEMS;
+  const coverage = coverageOfPatch(checked.patch, layerExtentsOf(checked.artifact.layers));
+  if (!coverage.ok) {
+    writeCannotRun(context, layout, {
+      code: "internal",
+      message: `${artifact}: placed but has no diff to score — this is a bug`,
+    });
+    return;
+  }
+  const report: CheckReport = {
+    ok: false,
+    stage: "overview",
+    located: [NO_OVERVIEW_PROBLEM],
+    complete: isFullyCovered(coverage.report),
+    coverage: coverage.report,
+    uncoveredRanges: uncoveredRanges(coverage.report),
+    warnings: checked.warnings,
+    overviewWords: null,
+  };
+  if (layout !== null) {
+    writeJson(context, report, layout);
+    return;
+  }
+  context.process.stderr.write(`${artifact}: 1 problem(s) — not ready\n`);
+  context.process.stderr.write(`${locatedLine(NO_OVERVIEW_PROBLEM)}\n`);
+  context.process.stdout.write(
+    `${artifact}: everything else is valid — every anchor places, every link resolves\n`,
+  );
+  writeWarnings(context, checked.warnings, checked.map);
+  for (const line of coverageSummaryLines(coverage.report)) {
+    context.process.stdout.write(`${line}\n`);
+  }
+  if (report.uncoveredRanges.length > 0) {
+    context.process.stdout.write("uncovered, as ranges to paste under a layer's `ranges: |`:\n");
+    for (const range of report.uncoveredRanges) {
+      context.process.stdout.write(`  ${range}\n`);
+    }
   }
 }
 

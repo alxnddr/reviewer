@@ -2,7 +2,7 @@ import { buildCommand, buildRouteMap } from "@stricli/core";
 import { ANALYSIS_CACHE_KEY, filesByAnchorPath, parsePatch } from "../../src/shared/diff/patch";
 import { placeSpelling } from "../../src/shared/markdown";
 import { ReviewComment, ReviewVerdict, type AnchorSpan } from "../../src/shared/review";
-import { rangesYaml, readFrontMatter, yamlLines } from "../../src/shared/review-files/front-matter";
+import { rangesYaml, yamlLines } from "../../src/shared/review-files/front-matter";
 import {
   appendedNames,
   classifyPath,
@@ -20,16 +20,10 @@ import {
   slugOfName,
   type ReviewFiles,
 } from "../../src/shared/review-files/names";
+import { readReviewFiles, type FolderLayer } from "../../src/shared/review-files/read";
 import {
-  OverviewKeys,
-  readReviewFiles,
-  type FolderLayer,
-} from "../../src/shared/review-files/read";
-import {
-  decodeText,
   encodeText,
   markdownFile,
-  splitFrontMatter,
   wholeTextFile,
   withoutFinalNewline,
 } from "../../src/shared/review-files/text";
@@ -56,7 +50,7 @@ import {
   type FolderMap,
   type LocatedProblem,
 } from "../located";
-import { defaultReviewPath } from "../review-source";
+import { defaultReviewPath, existingOverview } from "../review-source";
 
 // `rvw add finding | evidence | postable | layer | overview` — write one file of the draft at
 // `.rvw/review/`, checked before it is written. The folder can be written by hand and still is;
@@ -683,53 +677,6 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
   },
 });
 
-/** What review.md holds before `add overview` writes it. */
-type ExistingOverview =
-  | { readonly kind: "none" }
-  /** `rvw init`'s: an empty title and nothing else, there to be written over. */
-  | { readonly kind: "placeholder" }
-  | {
-      readonly kind: "authored";
-      readonly title: string;
-      readonly verdict: string | undefined;
-      readonly body: string;
-    }
-  /** It does not read as front matter at all: `check` says why. */
-  | { readonly kind: "unreadable" };
-
-/** review.md as its front matter and body say, read only as far as telling `rvw init`'s placeholder
- * from an overview someone wrote: the strict read refuses the placeholder's empty title, so it
- * cannot be the one asked. */
-function existingOverview(draft: OpenedDraft): ExistingOverview {
-  const bytes = draft.files.get(REVIEW_MD);
-  if (bytes === undefined) {
-    return { kind: "none" };
-  }
-  const decoded = decodeText(REVIEW_MD, bytes, "markdown");
-  const split = decoded.ok ? splitFrontMatter(REVIEW_MD, decoded.text) : null;
-  if (split === null || !split.ok) {
-    return { kind: "unreadable" };
-  }
-  const keys = readFrontMatter(
-    REVIEW_MD,
-    split.split.yaml,
-    new Set(Object.keys(OverviewKeys.shape)),
-  );
-  if (!keys.ok) {
-    return { kind: "unreadable" };
-  }
-  const text = (key: string): string | undefined => {
-    const entry = keys.entries.get(key);
-    return entry?.value.kind === "text" ? entry.value.value : undefined;
-  };
-  const title = text("title") ?? "";
-  const verdict = text("verdict");
-  const { text: body } = split.split;
-  const untouched =
-    title === "" && verdict === undefined && body === "" && keys.unknownKeys.length === 0;
-  return untouched ? { kind: "placeholder" } : { kind: "authored", title, verdict, body };
-}
-
 /** The `--verdict` value that removes the verdict: the reader's verdict enum has no "none", so a
  * flag value that is not a verdict is the one spelling that cannot be mistaken for one. */
 const NO_VERDICT = "none";
@@ -805,7 +752,7 @@ const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
       return;
     }
     const { draft } = opened;
-    const existing = existingOverview(draft);
+    const existing = existingOverview(draft.files);
     const replace = flags.replace === true;
     if (!replace && (existing.kind === "authored" || existing.kind === "unreadable")) {
       writeCannotRun(this, layout, {

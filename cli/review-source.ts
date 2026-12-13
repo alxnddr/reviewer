@@ -3,15 +3,18 @@ import { realpath, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { errorMessage } from "../src/shared/errors";
 import type { ReviewArtifact, ReviewComment, ReviewOverview } from "../src/shared/review";
-import { REVIEW_JSON, type ReviewFiles } from "../src/shared/review-files/names";
+import { readFrontMatter } from "../src/shared/review-files/front-matter";
+import { REVIEW_JSON, REVIEW_MD, type ReviewFiles } from "../src/shared/review-files/names";
 import type { ReadMode, ReviewFileProblem } from "../src/shared/review-files/problems";
 import {
+  OverviewKeys,
   readReviewFiles,
   reviewFromFiles,
   type FileLocations,
   type FolderLayer,
 } from "../src/shared/review-files/read";
 import { isDraft, type DraftReviewJson } from "../src/shared/review-files/review-json";
+import { decodeText, splitFrontMatter } from "../src/shared/review-files/text";
 import type { ReviewLeftOut } from "../src/shared/review-left-out";
 import { reviewKindOf } from "../src/shared/review-kind";
 import { readFolder } from "../src/shared/node/review-store/folder";
@@ -48,6 +51,10 @@ export type DraftFolder = {
   readonly root: string;
   readonly reviewJson: DraftReviewJson;
   readonly overview: ReviewOverview | null;
+  /** review.md still holds `rvw init`'s placeholder: no overview written yet, which `check` and
+   * `emit` report as the one problem `noOverview` instead of the schema's error about an empty
+   * title. `overview` is then null. */
+  readonly overviewPending: boolean;
   readonly layers: FolderLayer[];
   readonly comments: ReviewComment[];
   readonly locations: FileLocations;
@@ -73,8 +80,13 @@ export type CliReview = DraftFolder | SealedReview | JsonReview;
 
 export type CliReviewRead =
   | { readonly kind: "read"; readonly review: CliReview }
-  /** The files are there and the format refuses them: review problems, exit 1. */
-  | { readonly kind: "refused"; readonly problems: readonly ReviewFileProblem[] }
+  /** The files are there and the format refuses them: review problems, exit 1. `overviewPending`
+   * as on `DraftFolder`: one more problem, `NO_OVERVIEW_PROBLEM`, for the verb to add. */
+  | {
+      readonly kind: "refused";
+      readonly problems: readonly ReviewFileProblem[];
+      readonly overviewPending: boolean;
+    }
   /** Nothing to judge: exit 2. */
   | { readonly kind: "cannotRun"; readonly error: CliError };
 
@@ -144,9 +156,17 @@ function fromFiles(
   files: ReviewFiles,
   mode: ReadMode,
 ): CliReviewRead {
-  const read = readReviewFiles(files, mode);
+  // A draft is read without `rvw init`'s placeholder review.md, which is "not written yet" rather
+  // than an overview with an empty title; a sealed review is read whole, placeholder or not.
+  const pending = existingOverview(files).kind === "placeholder";
+  const withoutPlaceholder = new Map([...files].filter(([name]) => !pending || name !== REVIEW_MD));
+  const draftRead = readReviewFiles(withoutPlaceholder, mode);
+  const read =
+    pending && draftRead.ok && !isDraft(draftRead.reviewJson)
+      ? readReviewFiles(files, mode)
+      : draftRead;
   if (!read.ok) {
-    return { kind: "refused", problems: read.problems };
+    return { kind: "refused", problems: read.problems, overviewPending: pending };
   }
   if (isDraft(read.reviewJson)) {
     return {
@@ -156,6 +176,7 @@ function fromFiles(
         root: path,
         reviewJson: read.reviewJson,
         overview: read.overview,
+        overviewPending: pending,
         layers: read.layers,
         comments: read.comments,
         locations: read.locations,
@@ -164,7 +185,7 @@ function fromFiles(
   }
   const sealed = reviewFromFiles(files, mode);
   if (!sealed.ok) {
-    return { kind: "refused", problems: sealed.problems };
+    return { kind: "refused", problems: sealed.problems, overviewPending: false };
   }
   const { digest } = sealed.reviewJson;
   return {
@@ -283,3 +304,64 @@ export function sourceError(path: string, failure: ReviewSourceFailure): CliErro
       );
   }
 }
+
+/** What a draft's review.md holds: nothing, `rvw init`'s placeholder, an overview someone wrote, or
+ * text that does not read. `add overview` writes over the placeholder freely, and `check` and `emit`
+ * read the placeholder as "no overview yet", one problem rather than the schema's length error. */
+export type ExistingOverview =
+  | { readonly kind: "none" }
+  /** `rvw init`'s: an empty title and nothing else, there to be written over. */
+  | { readonly kind: "placeholder" }
+  | {
+      readonly kind: "authored";
+      readonly title: string;
+      readonly verdict: string | undefined;
+      readonly body: string;
+    }
+  /** It does not read as front matter at all: `check` says why. */
+  | { readonly kind: "unreadable" };
+
+/** review.md as its front matter and body say, read only as far as telling `rvw init`'s placeholder
+ * from an overview someone wrote: the strict read refuses the placeholder's empty title, so it
+ * cannot be the one asked. */
+export function existingOverview(files: ReviewFiles): ExistingOverview {
+  const bytes = files.get(REVIEW_MD);
+  if (bytes === undefined) {
+    return { kind: "none" };
+  }
+  const decoded = decodeText(REVIEW_MD, bytes, "markdown");
+  const split = decoded.ok ? splitFrontMatter(REVIEW_MD, decoded.text) : null;
+  if (split === null || !split.ok) {
+    return { kind: "unreadable" };
+  }
+  const keys = readFrontMatter(
+    REVIEW_MD,
+    split.split.yaml,
+    new Set(Object.keys(OverviewKeys.shape)),
+  );
+  if (!keys.ok) {
+    return { kind: "unreadable" };
+  }
+  const text = (key: string): string | undefined => {
+    const entry = keys.entries.get(key);
+    return entry?.value.kind === "text" ? entry.value.value : undefined;
+  };
+  const title = text("title") ?? "";
+  const verdict = text("verdict");
+  const { text: body } = split.split;
+  const untouched =
+    title === "" && verdict === undefined && body === "" && keys.unknownKeys.length === 0;
+  return untouched ? { kind: "placeholder" } : { kind: "authored", title, verdict, body };
+}
+
+/** The one problem a draft whose review.md is still `rvw init`'s placeholder has about its overview:
+ * the skill writes the overview last, so this is where a draft being written stands, and `check`
+ * says it in one line and goes on to report the rest. */
+export const NO_OVERVIEW_PROBLEM = {
+  file: REVIEW_MD,
+  line: 1,
+  column: 1,
+  kind: "noOverview",
+  message:
+    "no overview yet — write it last: rvw add overview --title 'The change in one line' < overview.md",
+} as const;

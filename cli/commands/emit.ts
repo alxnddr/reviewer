@@ -51,7 +51,7 @@ import {
 import { shownField } from "../shown-text";
 import { resolveRange } from "../range";
 import { readPullRequestArg, resolvePullRequest } from "../pull-request";
-import { defaultReviewPath, readCliReview } from "../review-source";
+import { defaultReviewPath, NO_OVERVIEW_PROBLEM, readCliReview } from "../review-source";
 import { REVIEW_EXTENSION, reviewFileName, reviewsDir } from "../../src/shared/node/reviews-dir";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
 import {
@@ -842,12 +842,18 @@ async function prepareFolder(
     return {
       kind: "refused",
       label: `draft ${path}`,
-      located: read.problems.map(locatedFileProblem),
+      located: [
+        ...(read.overviewPending ? [NO_OVERVIEW_PROBLEM] : []),
+        ...read.problems.map(locatedFileProblem),
+      ],
     };
   }
   const review = read.review;
   if (review.form !== "draft") {
     return writtenNotDraft(path);
+  }
+  if (review.overviewPending) {
+    return { kind: "refused", label: `draft ${path}`, located: [NO_OVERVIEW_PROBLEM] };
   }
   const pins = checkPins(context.env, review.reviewJson);
   if (!pins.ok) {

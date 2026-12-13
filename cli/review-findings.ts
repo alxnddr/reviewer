@@ -114,7 +114,11 @@ export async function readReviewForReading(
   if (strict.kind === "read") {
     return readable(path, strict.review);
   }
-  const partly = await draftInProgress(cwd, path, strict.problems.length);
+  const partly = await draftInProgress(
+    cwd,
+    path,
+    strict.problems.length + (strict.overviewPending ? 1 : 0),
+  );
   if (partly !== null) {
     return partly;
   }
@@ -185,7 +189,8 @@ function readable(path: string, review: CliReview): ReadableReviewRead {
               ? { form: "draft", root: review.root, reviewJson: review.reviewJson }
               : { form: "written", artifact: review.artifact },
           leftOut: review.form === "draft" ? null : review.leftOut,
-          problems: 0,
+          // What `rvw check` would count: a draft with no overview yet has that one problem.
+          problems: review.form === "draft" && review.overviewPending ? 1 : 0,
         },
       };
     }
