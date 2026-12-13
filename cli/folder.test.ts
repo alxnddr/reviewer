@@ -297,6 +297,25 @@ async function emitted(b: Bench, kind: ReviewKind): Promise<string> {
 }
 
 describe("rvw emit from the draft folder", () => {
+  it("refuses an --out inside the draft, and unpack an --out inside a review folder, writing nothing", async () => {
+    const b = await writtenDraft();
+    const inside = join(b.draft, "inner.reviewer");
+    for (const args of [
+      ["emit", "--no-open", "--out", inside],
+      ["emit", "--no-open", "--dry-run", "--out", inside],
+    ]) {
+      const run = await b.run(args);
+      expect(run.code).toBe(2);
+      expect(run.stderr).toContain(`--out ${inside} is inside the review folder ${b.draft}`);
+    }
+    expect(existsSync(inside)).toBe(false);
+    const zip = await emitted(b, "zip");
+    const unpacked = await b.run(["unpack", zip, "--out", join(b.draft, "layers", "x.reviewer")]);
+    expect(unpacked.code).toBe(2);
+    expect(unpacked.stderr).toContain(`is inside the review folder ${b.draft}`);
+    expect((await b.run(["check"])).code).toBe(0);
+  });
+
   it("writes a sealed .reviewer folder in the managed dir by default", async () => {
     const b = await writtenDraft();
     const run = await b.run(["emit", "--no-open", "--json"]);

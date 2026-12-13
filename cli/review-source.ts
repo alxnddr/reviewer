@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { errorMessage } from "../src/shared/errors";
 import type { ReviewArtifact, ReviewComment, ReviewOverview } from "../src/shared/review";
 import { readFrontMatter } from "../src/shared/review-files/front-matter";
@@ -243,6 +243,22 @@ export function defaultReviewPath(
     };
   }
   return { ok: true, path };
+}
+
+/** The review folder `path` would be written inside — a draft at `.rvw/review/` or a `.reviewer`
+ * folder above it — or null. A review folder holds only the names its grammar reads, so a review
+ * written into one (`emit --out .rvw/review/x.reviewer`) turns the folder it lands in into one
+ * `check` refuses file by file; `emit` and `unpack` refuse such an `--out` before writing. */
+export function enclosingReview(path: string): string | null {
+  for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) {
+    if (
+      isDraftFolder(dir) ||
+      (reviewKindOf(dir) === "folder" && existsSync(join(dir, REVIEW_JSON)))
+    ) {
+      return dir;
+    }
+  }
+  return null;
 }
 
 /** Whether `dir` is a draft where `rvw init` writes one, which may also be a checkout that is no

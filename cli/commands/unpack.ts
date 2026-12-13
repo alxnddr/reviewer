@@ -25,7 +25,7 @@ import {
 } from "../errors";
 import { git } from "../git";
 import { locatedFileProblem, locatedLine, type LocatedProblem } from "../located";
-import { DRAFT_DIR, sourceError } from "../review-source";
+import { DRAFT_DIR, enclosingReview, sourceError } from "../review-source";
 import { writeLeftOut } from "../warnings";
 import { writtenOrError } from "./emit";
 
@@ -141,6 +141,9 @@ export const unpackCommand = buildCommand<UnpackFlags, [string], LocalContext>({
       return;
     }
     const out = resolve(this.cwd, flags.out ?? siblingFolder(path));
+    if (insideReview(this, layout, out)) {
+      return;
+    }
     const written = writtenOrError(out, await writeReviewFolder(out, unpacked.files));
     if (!written.ok) {
       writeCannotRun(this, layout, written.error);
@@ -149,6 +152,19 @@ export const unpackCommand = buildCommand<UnpackFlags, [string], LocalContext>({
     report(this, layout, { ok: true, out, draft: false, pinned: null, leftOut: unpacked.leftOut });
   },
 });
+
+/** Whether `out` is inside a review folder (`enclosingReview`), refused and said. */
+function insideReview(context: LocalContext, layout: JsonLayout | null, out: string): boolean {
+  const enclosing = enclosingReview(out);
+  if (enclosing === null) {
+    return false;
+  }
+  writeCannotRun(context, layout, {
+    code: "flagConflict",
+    message: `--out ${out} is inside the review folder ${enclosing}, which holds only a review's own files — write it elsewhere`,
+  });
+  return true;
+}
 
 /** `x.reviewer.json` or `x.reviewer.zip` → `x.reviewer`, beside it. */
 function siblingFolder(path: string): string {
@@ -242,6 +258,9 @@ function writeDraft(
   draftFiles.delete(PATCH_DIFF);
   draftFiles.set(REVIEW_JSON, encodeText(draftReviewJsonText(draft.json)));
   const root = out === undefined ? join(repo, DRAFT_DIR) : resolve(context.cwd, out);
+  if (insideReview(context, layout, root)) {
+    return;
+  }
   const written = writeDraftFolder(root, draftFiles);
   if (!written.ok) {
     writeCannotRun(

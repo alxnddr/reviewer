@@ -51,7 +51,12 @@ import {
 import { shownField } from "../shown-text";
 import { resolveRange } from "../range";
 import { readPullRequestArg, resolvePullRequest } from "../pull-request";
-import { defaultReviewPath, NO_OVERVIEW_PROBLEM, readCliReview } from "../review-source";
+import {
+  defaultReviewPath,
+  enclosingReview,
+  NO_OVERVIEW_PROBLEM,
+  readCliReview,
+} from "../review-source";
 import { REVIEW_EXTENSION, reviewFileName, reviewsDir } from "../../src/shared/node/reviews-dir";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
 import {
@@ -617,7 +622,21 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
     }
 
     // The dry run stops short of both effects, and reports the rest exactly as a write would.
-    const out = dryRun ? null : outPathFor(this, flags.out, prepared, Date.now(), output.kind);
+    const target = outPathFor(this, flags.out, prepared, Date.now(), output.kind);
+    const enclosing = enclosingReview(target);
+    if (enclosing !== null) {
+      writeCannotRun(
+        this,
+        layout,
+        {
+          code: "flagConflict",
+          message: `--out ${target} is inside the review folder ${enclosing}, which holds only a review's own files — write it elsewhere`,
+        },
+        deprecations,
+      );
+      return;
+    }
+    const out = dryRun ? null : target;
     if (out !== null) {
       const written =
         folder === null
