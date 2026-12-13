@@ -5,7 +5,15 @@ import { draftInCheckout, pinnedPatch, type DraftInCheckout } from "../draft";
 import { capturePatch } from "../git";
 import { resolveRange } from "../range";
 import { EXIT_READY, type LocalContext } from "../context";
-import { fileStats, numberedLines, selectFiles, statLines } from "../diff-views";
+import {
+  AT_CONTEXT_LINES,
+  fileStats,
+  numberedLines,
+  numberedLinesAt,
+  selectFiles,
+  statLines,
+} from "../diff-views";
+import { readPlace, type Place } from "../../src/shared/markdown";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -80,6 +88,7 @@ type DiffFlags = JsonFlags & {
   readonly numbered?: boolean;
   readonly stat?: boolean;
   readonly file?: readonly string[];
+  readonly at?: Place;
 };
 
 /** What one run prints. The flags can ask for two at once, so they are read into exactly one of
@@ -87,7 +96,7 @@ type DiffFlags = JsonFlags & {
  * than one of them silently winning. */
 type DiffOutput =
   | { readonly kind: "patch" }
-  | { readonly kind: "numbered" }
+  | { readonly kind: "numbered"; readonly at: Place | null }
   | { readonly kind: "stat"; readonly layout: JsonLayout | null }
   | { readonly kind: "universe"; readonly layout: JsonLayout; readonly lines: boolean };
 
@@ -130,6 +139,9 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
       "not on) and its text. --numbered says the same numbers in a fraction of the bytes.",
       "--stat --json prints the stat per file as JSON. JSON is one line; --pretty indents it.",
       "",
+      `--numbered --at <place> prints only the rows within ${AT_CONTEXT_LINES} lines of the place (path:12-30, or`,
+      "path:7@deletions for the old side's numbers) from that file's hunks, under each hunk's header:",
+      "the code around an anchor without paging a whole file.",
       "--file <path>, repeatable, limits any of these to the files named: a path as a place",
       "writes it, or a renamed file's old path. The diff is captured whole first, so a renamed",
       "file keeps its hunks.",
@@ -142,6 +154,7 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
       "",
       "--numbered",
       "--numbered --file src/a.ts --file src/b.ts",
+      "--numbered --at src/a.ts:390-420",
       "--stat",
       "--json",
       "--lines --file src/a.ts",
@@ -192,6 +205,13 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
         brief: "Limit the output to this file (repeatable)",
         optional: true,
       },
+      at: {
+        kind: "parsed",
+        placeholder: "place",
+        parse: atPlace,
+        brief: `With --numbered, only the rows within ${AT_CONTEXT_LINES} lines of this place (path:12-30)`,
+        optional: true,
+      },
       json: {
         kind: "boolean",
         brief: "Print per file the changed spans and hunk extents as JSON instead of the patch",
@@ -235,7 +255,13 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
       this.process.stderr.write(`rvw diff: ${captured.note}\n`);
     }
 
-    writeOutput(this, output, selection.patch);
+    if (!writeOutput(this, output, selection.patch)) {
+      writeCannotRun(this, errorLayout, {
+        code: "fileNotInDiff",
+        message: `--at ${flags.at?.file ?? ""}: not a file in ${captured.range} — \`rvw diff --stat\` lists them`,
+      });
+      return;
+    }
     this.process.exitCode = EXIT_READY;
   },
 });
@@ -306,6 +332,15 @@ function captureRange(context: LocalContext, flags: DiffFlags): CapturedRange {
   }
 }
 
+/** `--at`'s place, read as a finding's `at:` is read: lines required. */
+function atPlace(input: string): Place {
+  const place = readPlace(input);
+  if (place === null) {
+    throw new Error(`"${input}" is not a place — it reads path:12-30, or path:7@deletions`);
+  }
+  return place;
+}
+
 /** The one output the flags ask for, or the refusal naming the pair that conflicts. */
 function diffOutput(flags: DiffFlags): DiffOutputChoice {
   const layout = jsonLayout(flags);
@@ -320,7 +355,13 @@ function diffOutput(flags: DiffFlags): DiffOutputChoice {
     if (others.length > 0) {
       return conflict(`--numbered is the patch as text; it does not take ${others.join(", ")}`);
     }
-    return { ok: true, output: { kind: "numbered" } };
+    if (flags.at !== undefined && flags.file !== undefined) {
+      return conflict("--at names its file; it does not take --file");
+    }
+    return { ok: true, output: { kind: "numbered", at: flags.at ?? null } };
+  }
+  if (flags.at !== undefined) {
+    return conflict("--at cuts the numbered form — pass --numbered with it");
   }
   if (flags.stat === true) {
     if (lines) {
@@ -338,31 +379,40 @@ function conflict(message: string): DiffOutputChoice {
   return { ok: false, error: { code: "flagConflict", message } };
 }
 
-function writeOutput(context: LocalContext, output: DiffOutput, patch: string): void {
+function writeOutput(context: LocalContext, output: DiffOutput, patch: string): boolean {
   switch (output.kind) {
     case "patch":
       // Verbatim, and nothing else on the channel — no header naming the range, because the
       // point of this verb is that its stdout *is* a patch, pipeable into anything that reads
       // one. The range it resolved is `rvw emit --json`'s to report.
       context.process.stdout.write(patch);
-      return;
-    case "numbered":
-      writeLines(context, numberedLines(patch));
-      return;
+      return true;
+    case "numbered": {
+      if (output.at === null) {
+        writeLines(context, numberedLines(patch));
+        return true;
+      }
+      const lines = numberedLinesAt(patch, output.at);
+      if (lines === null) {
+        return false;
+      }
+      writeLines(context, lines);
+      return true;
+    }
     case "stat":
       if (output.layout === null) {
         writeLines(context, statLines(fileStats(patch)));
       } else {
         writeJson(context, fileStats(patch), output.layout);
       }
-      return;
+      return true;
     case "universe":
       writeJson(
         context,
         output.lines ? changedLineUniverseWithLines(patch) : changedLineUniverse(patch),
         output.layout,
       );
-      return;
+      return true;
     default:
       assertNever(output);
   }

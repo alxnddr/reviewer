@@ -1,5 +1,7 @@
+import type { Place } from "../src/shared/markdown";
 import {
   ANALYSIS_CACHE_KEY,
+  filesByAnchorPath,
   parsePatch,
   type FileChangeStatus,
   type PatchFile,
@@ -17,7 +19,8 @@ import { describeReason } from "./coverage-report";
 
 // The cheap readings of a range's diff that `rvw diff` prints beside the patch itself: the
 // patch cut down to named files (`--file`), the patch with line numbers in a gutter
-// (`--numbered`), and one line per file (`--stat`). Pure: each takes the captured patch, or its
+// (`--numbered`), the same cut to the rows around one place (`--numbered --at`), and one line per
+// file (`--stat`). Pure: each takes the captured patch, or its
 // parse, and returns text or data, so the command owns the stream and the exit code.
 //
 // They exist because the forms that came before were expensive in the one currency an agent
@@ -201,6 +204,41 @@ export function numberedLines(patch: string): string[] {
       }
     });
   }
+  return lines;
+}
+
+/** How many lines on each side of a place `numberedLinesAt` keeps: enough to read the code around
+ * an anchor and see where the next change starts, far less than a whole file's hunks. */
+export const AT_CONTEXT_LINES = 8;
+
+/** `numberedLines` cut to one place: the file's header, and from each hunk the rows within
+ * `AT_CONTEXT_LINES` of the place's lines on its side, under the hunk's header. A row with no
+ * number on that side (a deletion, read on the new side) sits where the row before it does. Null
+ * when the diff has no file at `place.file`. */
+export function numberedLinesAt(patch: string, place: Place): string[] | null {
+  const file = filesByAnchorPath(parsePatch(patch, ANALYSIS_CACHE_KEY)).get(place.file);
+  if (file === undefined) {
+    return null;
+  }
+  const side = place.span.side === "additions" ? "new" : "old";
+  const from = place.span.startLine - AT_CONTEXT_LINES;
+  const to = place.span.endLine + AT_CONTEXT_LINES;
+  const width = String(largestLineNumber(file)).length;
+  const lines = [fileHeader(file)];
+  const hunks = file.fileDiff.hunks;
+  hunkLines(file).forEach((hunk, at) => {
+    let position = (side === "new" ? hunk.additions : hunk.deletions)?.startLine ?? 0;
+    const kept = hunk.lines.filter((line) => {
+      position = line[side] ?? position;
+      return position >= from && position <= to;
+    });
+    if (kept.length > 0) {
+      lines.push(
+        hunkHeader(hunk, hunks[at]?.hunkContext),
+        ...kept.map((line) => numberedLine(line, width)),
+      );
+    }
+  });
   return lines;
 }
 

@@ -10,6 +10,7 @@ import { changedLineUniverseWithLines } from "../src/tools/review-coverage";
 import {
   fileStats,
   numberedLines,
+  numberedLinesAt,
   patchSections,
   selectFiles,
   statLines,
@@ -90,6 +91,46 @@ describe("numberedLines", () => {
       );
       expect(rows.map((row, at) => row.slice(0, gutters[at]?.length))).toEqual(gutters);
     }
+  });
+});
+
+describe("numberedLinesAt", () => {
+  const file = "src/two-hunks.txt";
+
+  it("keeps only the hunks with rows near the place, under their headers", () => {
+    expect(
+      numberedLinesAt(TWO_HUNKS_PATCH, {
+        file,
+        span: { side: "additions", startLine: 2, endLine: 3 },
+      }),
+    ).toEqual([
+      `file ${file} (modified)`,
+      "@@ old 1-6 new 1-6 @@",
+      " 1  1  line1",
+      " 2  2  line2",
+      " 3    -line3",
+      "    3 +line3 changed",
+      " 4  4  line4",
+      " 5  5  line5",
+      " 6  6  line6",
+    ]);
+  });
+
+  it("reads an old-side place by the old numbers, and answers null for a file not in the diff", () => {
+    const lines = numberedLinesAt(TWO_HUNKS_PATCH, {
+      file,
+      span: { side: "deletions", startLine: 30, endLine: 30 },
+    });
+    expect(lines?.slice(0, 2)).toEqual([
+      `file ${file} (modified)`,
+      "@@ old 27-33 new 27-33 @@ line26",
+    ]);
+    expect(
+      numberedLinesAt(TWO_HUNKS_PATCH, {
+        file: "nowhere.ts",
+        span: { side: "additions", startLine: 1, endLine: 1 },
+      }),
+    ).toBe(null);
   });
 });
 
