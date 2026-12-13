@@ -151,11 +151,38 @@ describe("rvw init", () => {
     expect((await b.run(["check"])).code).toBe(0);
   });
 
-  it("refuses --repin with a range flag", async () => {
+  it("refuses --repin with --pr or --layers, which are for a new draft", async () => {
     const b = bench();
-    const run = await b.run(["init", "--repin", "--base", "main", "--json"]);
-    expect(run.code).toBe(2);
-    expect(JSON.parse(run.stdout)).toMatchObject({ error: { code: "flagConflict" } });
+    for (const flag of [
+      ["--pr", "1"],
+      ["--layers", "files"],
+    ]) {
+      const run = await b.run(["init", "--repin", ...flag, "--json"]);
+      expect(run.code).toBe(2);
+      expect(JSON.parse(run.stdout)).toMatchObject({ error: { code: "flagConflict" } });
+    }
+  });
+
+  it("--repin --head <the pinned commit> keeps a draft whose head branch was deleted", async () => {
+    const b = bench();
+    fixtureGit(b.repo.path, "branch", "topic", b.repo.head);
+    expect((await b.run(["init", "--base", b.repo.base, "--head", "topic"])).code).toBe(0);
+    put(b.draft, "review.md", OVERVIEW);
+    put(b.draft, "findings/010-four.md", FINDING);
+    fixtureGit(b.repo.path, "branch", "-D", "topic");
+
+    const gone = await b.run(["check"]);
+    expect(gone.code).toBe(2);
+    expect(gone.stderr).toContain(
+      `topic no longer resolves — rvw init --repin --head ${b.repo.head} keeps reviewing the pinned commit, or --repin --head <ref> moves the draft onto another ref; its files are kept either way`,
+    );
+    expect((await b.run(["init", "--repin", "--head", b.repo.head])).code).toBe(0);
+    expect(JSON.parse(readFileSync(join(b.draft, "review.json"), "utf8"))).toMatchObject({
+      head: b.repo.head,
+      pinned: { base: b.repo.base, head: b.repo.head },
+    });
+    expect(readFileSync(join(b.draft, "findings", "010-four.md"), "utf8")).toBe(FINDING);
+    expect((await b.run(["check"])).code).toBe(0);
   });
 
   it("in a linked worktree writes the draft there and the exclude line in the common git dir", async () => {

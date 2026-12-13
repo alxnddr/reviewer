@@ -98,9 +98,18 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
       "of it into chapters, and what is left there is what no chapter covers yet.",
       "/.rvw/ is added to the repository's info/exclude, so the draft is never untracked work.",
       "check and emit refuse a draft whose ref has moved off its pin (exit 2); --repin resolves the",
-      "same refs again and rewrites only the pins. An existing draft is otherwise refused (exit 2).",
+      "same refs again and rewrites only the pins, and --repin --head <ref> (or --base) moves the",
+      "draft onto another ref first, keeping its files: for a head branch deleted after its merge,",
+      "--head <the pinned commit> keeps reviewing what was reviewed. An existing draft is otherwise",
+      "refused (exit 2).",
     ].join("\n"),
-    customUsage: ["", "--base main", "--base main --pr 123 --layers files", "--repin"],
+    customUsage: [
+      "",
+      "--base main",
+      "--base main --pr 123 --layers files",
+      "--repin",
+      "--repin --head 3f2a9c1e",
+    ],
   },
   parameters: {
     flags: {
@@ -141,7 +150,8 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
       },
       repin: {
         kind: "boolean",
-        brief: "Pin the draft's refs to the commits they name now; nothing else changes",
+        brief:
+          "Pin the draft's refs (or the --base/--head given) to the commits they name now; the files are kept",
         optional: true,
       },
       json: {
@@ -156,17 +166,11 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
   func(this: LocalContext, flags: InitFlags): void {
     const layout = jsonLayout(flags);
     const repin = flags.repin === true;
-    if (
-      repin &&
-      (flags.base !== undefined ||
-        flags.head !== undefined ||
-        flags.pr !== undefined ||
-        flags.layers !== undefined)
-    ) {
+    if (repin && (flags.pr !== undefined || flags.layers !== undefined)) {
       writeCannotRun(this, layout, {
         code: "flagConflict",
         message:
-          "--repin keeps the draft's refs and files and moves only the pins — to review another range, remove .rvw/review and run rvw init again",
+          "--repin keeps the draft's files and moves its pins (and with --base or --head, its refs) — --pr and --layers are for a new draft: remove .rvw/review and run rvw init again",
       });
       return;
     }
@@ -188,7 +192,7 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
     const root = join(repoPath, DRAFT_DIR);
 
     if (repin) {
-      const repinned = repinDraft(this.env, root);
+      const repinned = repinDraft(this.env, root, { base: flags.base, head: flags.head });
       if (!repinned.ok) {
         writeCannotRun(this, layout, repinned.error);
         return;
@@ -360,10 +364,16 @@ function unsortedLayer(ranges: readonly string[]): string {
   return markdownFile(yamlLines([["label", UNSORTED_LABEL]]) + rangesYaml(ranges), undefined);
 }
 
-/** The draft at `root` with its pins moved to the commits its refs name now. */
+/** Refs `--repin` moves the draft onto; an end left undefined keeps the draft's own. */
+type RepinRefs = { readonly base: string | undefined; readonly head: string | undefined };
+
+/** The draft at `root` with its pins moved to the commits its refs name now, after replacing the
+ * refs `refs` gives: a head branch deleted after its merge can no longer be re-pinned where it is,
+ * and `--head <sha>` (the pinned commit, while it exists) or another ref keeps the draft's files. */
 function repinDraft(
   env: NodeJS.ProcessEnv,
   root: string,
+  refs: RepinRefs,
 ): { ok: true; draft: DraftReviewJson } | { ok: false; error: CliError } {
   const path = join(root, REVIEW_JSON);
   let text: string;
@@ -388,11 +398,16 @@ function repinDraft(
       },
     };
   }
-  const now = checkPinsNow(env, read.reviewJson);
+  const moved: DraftReviewJson = {
+    ...read.reviewJson,
+    base: refs.base ?? read.reviewJson.base,
+    head: refs.head ?? read.reviewJson.head,
+  };
+  const now = checkPinsNow(env, moved);
   if (!now.ok) {
     return now;
   }
-  const draft: DraftReviewJson = { ...read.reviewJson, pinned: now.pinned };
+  const draft: DraftReviewJson = { ...moved, pinned: now.pinned };
   try {
     writeFileSync(path, draftReviewJsonText(draft));
   } catch (error) {

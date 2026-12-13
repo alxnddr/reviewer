@@ -70,14 +70,14 @@ export function checkPins(env: NodeJS.ProcessEnv, draft: DraftReviewJson): PinCh
   for (const [end, ref, pinned] of ends) {
     const now = resolveCommit(env, draft.repo, ref);
     if (now !== pinned) {
-      const where = now === null ? "no longer resolves" : `is now at ${now.slice(0, 12)}`;
-      return {
-        ok: false,
-        error: {
-          code: "pinMoved",
-          message: `the draft pins ${end} ${ref} at ${pinned.slice(0, 12)}, and ${ref} ${where} — run rvw init --repin to review the commit it names now`,
-        },
-      };
+      // A ref that no longer resolves (a head branch deleted after merge) cannot be re-pinned
+      // where it is, so the advice names the two ways that keep the draft: the pinned commit,
+      // which still names exactly what was reviewed while it exists, or another ref.
+      const message =
+        now === null
+          ? `the draft pins ${end} ${ref} at ${pinned.slice(0, 12)}, and ${ref} no longer resolves — rvw init --repin --${end} ${pinned} keeps reviewing the pinned commit, or --repin --${end} <ref> moves the draft onto another ref; its files are kept either way`
+          : `the draft pins ${end} ${ref} at ${pinned.slice(0, 12)}, and ${ref} is now at ${now.slice(0, 12)} — run rvw init --repin to review the commit it names now`;
+      return { ok: false, error: { code: "pinMoved", message } };
     }
   }
   return { ok: true, base: draft.pinned.base, head: draft.pinned.head };
@@ -111,12 +111,15 @@ export function checkPinsNow(
   const base = resolveCommit(env, draft.repo, draft.base);
   const head = resolveCommit(env, draft.repo, draft.head);
   if (base === null || head === null) {
-    const [end, ref] = base === null ? ["base", draft.base] : ["head", draft.head];
+    const [end, ref, pinned] =
+      base === null
+        ? (["base", draft.base, draft.pinned.base] as const)
+        : (["head", draft.head, draft.pinned.head] as const);
     return {
       ok: false,
       error: {
         code: "badRef",
-        message: `the draft's ${end} ${ref} names no commit in ${draft.repo} now — remove .rvw/review and run rvw init with a range that resolves`,
+        message: `the draft's ${end} ${ref} names no commit in ${draft.repo} now — rvw init --repin --${end} ${pinned} keeps reviewing the commit it was pinned at, or --repin --${end} <ref> names one that resolves; the draft's files are kept`,
       },
     };
   }
