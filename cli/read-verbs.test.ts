@@ -198,10 +198,27 @@ describe("rvw show", () => {
     });
   });
 
-  it("is exit 1 with the problems when the review does not read", async () => {
+  it("lists a draft being written by what of it reads, and counts the problems rvw check lists", async () => {
     const bench = await drafted();
+    put(bench.draft, "review.md", "---\ntitle:\n---\n");
     put(bench.draft, "findings/060-bad.md", "---\nat: nowhere\n---\nNo place\n");
     const result = await bench.run(["show"]);
+    expect(result.stderr).toBe("");
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(`${SHOWN}\n\n2 problems — rvw check lists them\n`);
+    const json = await bench.run(["show", "--json"]);
+    expect(JSON.parse(json.stdout)).toMatchObject({ problems: 2 });
+    expect((await bench.run(["check"])).stderr).toContain("2 problem");
+    const brief = await bench.run(["brief", "010"]);
+    expect(brief.code).toBe(0);
+    expect(brief.stdout).toContain("Three is shouted");
+  });
+
+  it("is exit 1 with the problems when a written review does not read", async () => {
+    const bench = await drafted();
+    const forms = await emitted(bench);
+    put(forms.folder, "findings/060-bad.md", "---\nat: nowhere\n---\nNo place\n");
+    const result = await bench.run(["show", forms.folder]);
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("findings/060-bad.md:2:1 badPlace");
   });

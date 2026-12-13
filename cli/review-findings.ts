@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { describeProblem, parseReviewArtifact } from "../src/tools/review-validator";
 import type { ReviewArtifact, ReviewComment } from "../src/shared/review";
 import {
@@ -7,9 +8,14 @@ import {
   namePrefix,
   numberedNames,
 } from "../src/shared/review-files/names";
-import type { FileLocations, FolderLayer } from "../src/shared/review-files/read";
+import {
+  readDraftEntries,
+  type FileLocations,
+  type FolderLayer,
+} from "../src/shared/review-files/read";
 import type { DraftReviewJson } from "../src/shared/review-files/review-json";
 import { EXIT_PROBLEMS, type LocalContext } from "./context";
+import { openDraft } from "./draft";
 import type { CliError } from "./errors";
 import { locatedFileProblem, locatedLine } from "./located";
 import { defaultReviewPath, readCliReview } from "./review-source";
@@ -44,6 +50,9 @@ export type ReadableReview = {
   readonly findings: readonly IdentifiedFinding[];
   readonly layers: readonly FolderLayer[];
   readonly origin: ReviewOrigin;
+  /** How many problems `rvw check` would report: a draft is listed while it is being written,
+   * with what reads; every other form is listed only when it reads whole, so this is 0. */
+  readonly problems: number;
 };
 
 export type ReadableReviewRead =
@@ -71,11 +80,14 @@ export async function readReviewForReading(
     return read;
   }
   if (read.kind === "refused") {
-    return {
-      kind: "refused",
-      path,
-      lines: read.problems.map((problem) => locatedLine(locatedFileProblem(problem))),
-    };
+    const partly = await draftInProgress(cwd, path, read.problems.length);
+    return (
+      partly ?? {
+        kind: "refused",
+        path,
+        lines: read.problems.map((problem) => locatedLine(locatedFileProblem(problem))),
+      }
+    );
   }
   const { review } = read;
   switch (review.form) {
@@ -92,6 +104,7 @@ export async function readReviewForReading(
           findings: jsonFindings(artifact.comments),
           layers: artifact.layers,
           origin: { form: "written", artifact },
+          problems: 0,
         },
       };
     }
@@ -115,10 +128,42 @@ export async function readReviewForReading(
             review.form === "draft"
               ? { form: "draft", root: review.root, reviewJson: review.reviewJson }
               : { form: "written", artifact: review.artifact },
+          problems: 0,
         },
       };
     }
   }
+}
+
+/** A draft the strict read refused, listed by what of it reads (`readDraftEntries`), with how many
+ * problems that read had; null when `path` is no draft or its `review.json` does not read, which
+ * stays a refusal. A draft is the one form an agent reads while still writing it, and `rvw init`'s
+ * empty title alone would otherwise hide every finding it has written. */
+async function draftInProgress(
+  cwd: string,
+  path: string,
+  problems: number,
+): Promise<ReadableReviewRead | null> {
+  const opened = await openDraft(resolve(cwd, path));
+  if (!opened.ok) {
+    return null;
+  }
+  const { draft } = opened;
+  const entries = readDraftEntries(draft.files);
+  const findings = entries === null ? null : identified(entries.comments, entries.locations);
+  if (entries === null || findings === null) {
+    return null;
+  }
+  return {
+    kind: "read",
+    review: {
+      path,
+      findings,
+      layers: entries.layers,
+      origin: { form: "draft", root: draft.root, reviewJson: draft.reviewJson },
+      problems,
+    },
+  };
 }
 
 /** Each comment under the prefix of the file its body was read from; null when the read located

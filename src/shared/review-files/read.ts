@@ -172,6 +172,40 @@ export function readReviewFiles(files: ReviewFiles, mode: ReadMode): ReviewFiles
   };
 }
 
+/** What a draft still being written holds: every layer and finding that reads, and nothing else. */
+export type DraftEntries = {
+  reviewJson: ReviewJson;
+  layers: FolderLayer[];
+  comments: ReviewComment[];
+  locations: FileLocations;
+};
+
+/** The entries of a draft that read, tolerantly, beside those that do not: for `rvw show` and
+ * `rvw brief`, which list a draft while it is being written, when `rvw init`'s empty title or a
+ * finding not yet finished would otherwise hide every finding that is. `readReviewFiles` drops
+ * what it read the moment one problem is found, which is right for a review someone opens and
+ * wrong for one an agent is halfway through. The overview is not read: neither verb shows it.
+ * Null when `review.json` does not read, since without it there is no diff to name anything in.
+ * Whether the draft is ready stays the strict read's to say (`rvw check`). */
+export function readDraftEntries(files: ReviewFiles): DraftEntries | null {
+  const reading: Reading = {
+    mode: "tolerant",
+    problems: [],
+    droppedKeys: [],
+    droppedFiles: [],
+    wholeFileRanges: 0,
+    locations: new Map(),
+  };
+  const sorted = sortFiles(files, reading);
+  const reviewJson = readJson(sorted.reviewJson, reading);
+  if (reviewJson === null) {
+    return null;
+  }
+  const layers = readLayers(sorted.layers, isDraft(reviewJson), reading);
+  const comments = readFindings(sorted.findings, reading);
+  return { reviewJson, layers, comments, locations: reading.locations };
+}
+
 export type ReviewFromFiles =
   | {
       ok: true;

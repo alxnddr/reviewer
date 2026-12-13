@@ -15,7 +15,10 @@ import { readReviewForReading, writeUnreadable, type IdentifiedFinding } from ".
 //
 // It reads any form (`cli/review-findings.ts`), and with no path the draft `rvw check` reads. It
 // judges nothing and runs no git: whether the anchors still place is `rvw check`'s question. A
-// review that does not read at all is exit 1 with its problems, as `check` prints them.
+// draft is listed while it is being written — what of it reads, then one line counting the
+// problems `check` would list — because an agent asks for the list mid-draft, before `rvw init`'s
+// empty title is filled in. Any other form that does not read is exit 1 with its problems, as
+// `check` prints them.
 
 type ShowFlags = JsonFlags;
 
@@ -36,6 +39,8 @@ type ShowReport = {
   readonly review: string;
   readonly findings: readonly ShownFinding[];
   readonly layers: readonly ShownLayer[];
+  /** A draft's problem count, present only when it has some. */
+  readonly problems?: number;
 };
 
 export const showCommand = buildCommand<ShowFlags, [string | undefined], LocalContext>({
@@ -48,7 +53,8 @@ export const showCommand = buildCommand<ShowFlags, [string | undefined], LocalCo
       "With no path, reads the draft at .rvw/review/ in the checkout; with one, any review: a draft",
       "folder, a .reviewer folder, a .reviewer.zip or a .reviewer.json. Runs no git and judges",
       "nothing: rvw check says whether the anchors place. rvw brief <id> prints one finding as a",
-      "prompt for a fixer. Exit 1 when the review does not read, with its problems.",
+      "prompt for a fixer. A draft is listed while it is being written: what of it reads, then how",
+      "many problems rvw check would list. Exit 1 when any other form does not read, with its problems.",
     ].join("\n"),
     customUsage: ["", "change.reviewer", "change.reviewer.json --json"],
   },
@@ -87,6 +93,7 @@ export const showCommand = buildCommand<ShowFlags, [string | undefined], LocalCo
       review: review.path,
       findings: review.findings.map(shownFinding),
       layers: outline(review.layers, ""),
+      ...(review.problems === 0 ? {} : { problems: review.problems }),
     };
     this.process.exitCode = EXIT_READY;
     if (layout === null) {
@@ -144,6 +151,9 @@ function showText(report: ShowReport): string {
       const count = countLabel(layer.ranges, "range");
       lines.push(`  ${layer.ordinal.padEnd(ordinalWidth)}  ${layer.label} (${count})`);
     }
+  }
+  if (report.problems !== undefined) {
+    lines.push("", `${countLabel(report.problems, "problem")} — rvw check lists them`);
   }
   return `${lines.join("\n")}\n`;
 }
