@@ -190,6 +190,7 @@ function emptyProgress(): ProgressStore {
     summaries: () => Promise.resolve(new Map()),
     prune: () => Promise.resolve(),
     readPosted: () => Promise.resolve({ ok: true, record: null }),
+    postedElsewhere: () => Promise.resolve({}),
     writePosted: () => Promise.resolve(true),
   };
 }

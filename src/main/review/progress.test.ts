@@ -389,6 +389,32 @@ describe("the posted record (Layer C)", () => {
     },
   };
 
+  it("answers what other reviews posted to the same pull request at the same commit, never its own", async () => {
+    const store = createProgressStore(makeDir());
+    const entry = POSTED.comments["9d534093"];
+    if (entry === undefined) {
+      throw new Error("the fixture names one comment");
+    }
+    const copy = "/Users/dev/Desktop/app-main-feature.reviewer";
+    const elsewhereCommit = "/Users/dev/Desktop/older.reviewer";
+    const third = "/Users/dev/Desktop/third.reviewer.zip";
+    await store.writePosted(REVIEW, { ...POSTED, comments: { "00000001": entry } });
+    await store.writePosted(copy, { ...POSTED, comments: { "00000002": entry } });
+    await store.writePosted(third, {
+      ...POSTED,
+      comments: { "00000002": { ...entry, state: "submitted" } },
+    });
+    await store.writePosted(elsewhereCommit, {
+      ...POSTED,
+      reviewedHead: "b".repeat(40),
+      comments: { "00000003": entry },
+    });
+
+    expect(await store.postedElsewhere(REVIEW, POSTED.pullRequest, POSTED.reviewedHead)).toEqual({
+      "00000002": { ...entry, state: "submitted" },
+    });
+  });
+
   it("counts the drafts still pending on GitHub for the recents row, not the submitted ones", async () => {
     const store = createProgressStore(makeDir());
     const entry = POSTED.comments["9d534093"];
