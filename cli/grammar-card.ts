@@ -196,11 +196,12 @@ export function grammarCard(): string[] {
     ...indented(CARD_LAYER),
     "",
     "Write with rvw add, which places what it writes before writing it; a text comes on stdin:",
-    "  rvw add overview --title 'Parse: headers end early' --verdict caution < overview.md",
-    "  rvw add finding src/parse.ts:40-44 -s important -t bug < body.md",
-    "  rvw add evidence 030 < out.txt",
-    "  rvw add postable 030 < author.md",
+    "  rvw add finding src/parse.ts:40-44 -s important -t bug --evidence out.txt --postable author.md < body.md",
     "  rvw add layer 'The parser' --after 010 src/parse.ts:12-60 docs/format.md [--describe < text.md]",
-    "Then rvw check (--coverage prints the lines no layer has yet), and rvw emit.",
+    "  rvw add layer 'Everything else' --rest --skim",
+    "  rvw add overview --title 'Parse: headers end early' --verdict caution < overview.md",
+    "Edit by id: rvw add finding <new place> --replace 030 (body, -s, -t kept unless given; its",
+    "<Finding> cards follow), rvw add layer 'Label' --replace 010, rvw add evidence 030 --replace.",
+    "Then rvw check (it prints coverage until the overview is written; after, --coverage), rvw emit.",
   ];
 }

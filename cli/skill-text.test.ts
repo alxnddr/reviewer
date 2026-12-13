@@ -84,6 +84,18 @@ const LOOP_VERBS = [
   "carry",
 ];
 
+/** The flags that make the loop short, each with the verb that must be shown taking it: a whole
+ * finding in one call, editing by id, the remainder as a layer, the rows around one place. A skill
+ * that stopped showing one would send the agent back to one text per call. */
+const LOOP_FLAGS: readonly (readonly [string, string])[] = [
+  ["add finding", "--evidence"],
+  ["add finding", "--postable"],
+  ["add finding", "--replace"],
+  ["add layer", "--replace"],
+  ["add layer", "--rest"],
+  ["diff", "--at"],
+];
+
 /** Every front-matter key the folder reader takes, in any file, with the schema of its value. */
 const FRONT_MATTER_FIELDS = new Map<string, ZodType>(
   [OverviewKeys, LayerKeys, FindingKeys].flatMap((keys) => Object.entries(keys.shape)),
@@ -148,6 +160,14 @@ describe("the present-review skill teaches the review folder", () => {
   it("names every verb of the loop", () => {
     const named = new Set(COMMANDS.map((command) => command.verb));
     expect(LOOP_VERBS.filter((verb) => !named.has(verb))).toEqual([]);
+  });
+
+  it("shows each flag of the short loop on the verb that takes it", () => {
+    const missing = LOOP_FLAGS.filter(
+      ([verb, flag]) =>
+        !COMMANDS.some((command) => command.verb === verb && flagsIn(command.rest).includes(flag)),
+    );
+    expect(missing).toEqual([]);
   });
 
   it("spells the JSON draft only under its Deprecated heading", () => {

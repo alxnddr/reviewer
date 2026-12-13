@@ -15,36 +15,39 @@ You have already reviewed the change. This skill turns your findings into a revi
 A review is a folder of small files: `review.md` (the overview), `findings/NNN-slug.md` (one per finding, with optional `.evidence.md` and `.postable.md` beside it) and `layers/NNN-slug.md` (one per chapter). `rvw add` writes each file and checks it first; you can also write the files yourself, and `rvw skills --brief` prints their exact spelling on one screen.
 
 1. Start the draft from the checkout you reviewed: `rvw init --base main`. It writes `.rvw/review/` in the checkout (kept out of git) and pins the range. For a pull request, pass its base (`--base origin/main`) and `--pr` with its URL or `owner/repo#123`.
-2. Read the diff with line numbers: `rvw diff --numbered`, or one file with `--file src/queue.ts`. `rvw diff --stat` lists the files and which ones a layer can cover. Inside the checkout `rvw diff` prints the range the draft pinned, the one `rvw add` and `rvw check` place against, and names it on stderr.
-3. Write the review with `rvw add`. Each text comes on stdin, one per call. Use a heredoc with a quoted delimiter (`<<'MD'`) so `$` and backticks arrive as written:
+2. Read the diff with line numbers: `rvw diff --numbered`, or one file with `--file src/queue.ts`, or only the rows around one place with `rvw diff --numbered --at src/queue.ts:80-95`. `rvw diff --stat` lists the files and which ones a layer can cover. Inside the checkout `rvw diff` prints the range the draft pinned, the one `rvw add` and `rvw check` place against, and names it on stderr.
+3. Write the review with `rvw add`, one call per finding and one per layer. A finding's body comes on stdin; its evidence and postable come from files named by `--evidence` and `--postable`, so write those files first. Use a heredoc with a quoted delimiter (`<<'MD'`) so `$` and backticks arrive as written:
 
    ```
-   rvw add finding src/queue.ts:88-91 -s blocking -t bug <<'MD'
+   cat > /tmp/evidence.txt <<'MD'
+   …
+   MD
+   cat > /tmp/postable.md <<'MD'
+   …
+   MD
+   rvw add finding src/queue.ts:88-91 -s blocking -t bug --evidence /tmp/evidence.txt --postable /tmp/postable.md <<'MD'
    **A reconnect replays every acked event**
 
    Why, in a few sentences.
    MD
-   rvw add evidence 010 <<'MD'
-   …
-   MD
-   rvw add postable 010 <<'MD'
-   …
-   MD
    rvw add layer 'Subscription contract' --summary 'Events carry a sequence number so a reconnect can resume' src/protocol.ts:12-30 'src/acks.ts:4-9@deletions | the old offset' --describe <<'MD'
    …
    MD
+   rvw add layer 'Everything else' --rest --skim
    rvw add overview --title 'Replace the polling loop with a socket subscription' --verdict caution <<'MD'
    …
    MD
    ```
 
-   `rvw add finding` prints the file it wrote (`findings/010-…md`, so its id is `010`) and the lines its place landed on; `rvw add evidence 010` and `rvw add postable 010` attach to that finding. A place that does not land is refused with the nearest place that would, and nothing is written. Write over an existing file with `--replace`.
-4. Run `rvw check` until it prints no problem. `rvw check --coverage` also lists every changed line no layer covers yet, as range lines to paste.
+   `rvw add finding` prints the file it wrote (`findings/010-…md`, so its id is `010`), the lines its place landed on, and the evidence and postable written beside it. A place that does not land, or a postable reference that does not resolve, is refused with the nearest place that would, and nothing is written.
+4. Run `rvw check` until it prints no problem. Until the overview exists it prints the one problem `noOverview`, and still lists every changed line no layer covers yet, as range lines to paste; `rvw check --coverage` lists them once it is written.
+
+To change what you wrote, edit by id. `rvw add finding src/queue.ts:90-94 --replace 010` moves finding 010 and keeps its id, body, severity, tag, evidence and postable unless the call gives new ones; every `<Finding>` card that named the old place is rewritten to the new one. `rvw add layer 'A better label' --replace 020` relabels layer 020 and keeps its ranges, summary and description unless given. `rvw add evidence 010 --replace`, `rvw add postable 010 --replace` and `rvw add overview --replace` write over that one file. You can also edit the files by hand.
 5. Publish with `rvw emit`. It runs the same gate, seals the review into `~/.rvw/reviews/`, where the app's Recent Reviews (⇧⌘R) finds it, and opens it in the app.
 
 A place is `path:12-30` (lines of the new side) or `path:12-30@deletions` (lines of the old side). It sits inside one hunk of the diff, and context lines count. A layer range may also be a path alone: every changed line of that file, both sides. A tag is at most 24 characters, a range note at most 120, and layers nest at most 5 deep. If a refusal surprises you, `rvw schema` has every key's rule.
 
-**Name the range you reviewed.** The diff is `base...head`, what `head` adds since it forked from `base`, and holds committed history only: uncommitted edits are never in it. `--head` defaults to the current branch. Without `--base`, `rvw` guesses a fork point and prints the ref it used; check it. If the branch moves after `rvw init`, `rvw diff`, `rvw add`, `rvw check` and `rvw emit` refuse (exit 2) until `rvw init --repin`.
+**Name the range you reviewed.** The diff is `base...head`, what `head` adds since it forked from `base`, and holds committed history only: uncommitted edits are never in it. `--head` defaults to the current branch. Without `--base`, `rvw` guesses a fork point and prints the ref it used; check it. If the branch moves after `rvw init`, `rvw diff`, `rvw add`, `rvw check` and `rvw emit` refuse (exit 2) until `rvw init --repin`. If the head branch was deleted (merged), `rvw init --repin --head <the pinned commit>` keeps the draft; the refusal prints that commit.
 
 Prose is markdown (CommonMark plus GFM): the overview body, a layer description, a finding's body, its evidence and its postable. The overview body and layer descriptions also take components (see "Figures"). A link to a path is a file reference, and it can name lines: `[the caller](src/worker.ts:88)`, `[…](src/worker.ts:88-91)`, or the old side with `[…](src/worker.ts:88-91@deletions)`; any other suffix is refused. In the overview body, a layer description and a postable, a reference takes the reader to the line, and the gate refuses one whose lines do not place. A reference may name a file the diff does not touch: it is read at the reviewed commit, so the file must exist there and the lines must be inside it, with no `@deletions` (an unchanged file has one side), and the app opens those lines over the prose instead of in the diff. Write it inline: the gate refuses a reference-style definition (`[label]: path`). In a finding's body and in evidence, a reference shows only its label and nothing checks it, so write a location there in backticks: `src/worker.ts:88`. An `https://` link opens in the browser.
 
@@ -144,12 +147,12 @@ When the prompt names a history file, the pull request was reviewed in Reviewer 
 
 **Write layers by default.** They make the review a tour instead of a list: the diff cut into chapters, in an order you choose. Leave them out only when the user or the project asked for findings alone, or when the change is a single hunk or a config bump. When in doubt, write them: a fix and its test are two short chapters.
 
-`rvw add layer` takes the label, then each range; it puts the layer after the last one, or `--after 010` to slot it in. A layer's summary, description and range notes are optional.
+`rvw add layer` takes the label, then each range; it puts the layer after the last one, or `--after 010` to slot it in. `--rest` takes as its ranges every changed line no other layer holds yet. A layer's summary, description and range notes are optional.
 
 - Group by what changed and why (a capability added, a bug fixed, a migration, a constraint now enforced). Never by folder, file type or filename, and never one layer per file. One layer can span many files, and one file can appear in several layers when it plays several parts.
 - Order the chapters so each is understandable from the ones before it: the contract (a type, schema or config) before its consumers, the behavior change before the call sites it forced, the fix before the tests that pin it.
 - Cover every changed line once, in the chapter whose reasoning it belongs to. A range sits inside one hunk, so a file with three hunks takes three ranges, or the path alone when the whole file belongs to the chapter. Coverage counts each side separately: a hunk that removes lines needs an `@deletions` range beside its new-side one, or its removed lines read as uncovered. `rvw check --coverage` lists what no layer covers yet, and the app lists it as "Not covered by layers"; leave a gap only on purpose.
-- Put the mechanical remainder (lockfiles, generated output, a rename sweep, a formatting pass) in one trailing layer written with `rvw add layer … --skim`, which puts `skim: true` in its front matter. The app opens its files folded and still counts them as covered. It means "nothing here to read", never "a lot here to read".
+- Put the mechanical remainder (lockfiles, generated output, a rename sweep, a formatting pass) in one trailing layer written with `rvw add layer 'Mechanical' --rest --skim` once the other chapters exist, which puts `skim: true` in its front matter. The app opens its files folded and still counts them as covered. It means "nothing here to read", never "a lot here to read".
 - Keep the list flat. Nest only when the parent makes a point of its own and each child is a step in it; `rvw add layer` writes top-level layers, and `rvw skills --brief` shows how a parent's folder holds its children.
 - Make the summary claim something: "Retries now back off per host", not "Updates to client.ts".
 - Use the description for what you would say before the reader looks: why the slice exists, what to notice, where it gets subtle. It adds to the summary and must make sense before the diff is open, so no "below" or "as shown". Leave it off when the summary is enough.
