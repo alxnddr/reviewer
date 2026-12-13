@@ -118,9 +118,10 @@ describe("rvw dispatch surface", () => {
     expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, error: { code: "noDraft" } });
   });
 
-  it("routes all ten review verbs — no verb is left an unimplemented seam", async () => {
+  it("routes every review verb — no verb is left an unimplemented seam", async () => {
     const help = await runCli(["--help"]);
     for (const verb of [
+      "add",
       "init",
       "check",
       "diff",

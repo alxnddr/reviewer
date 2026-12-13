@@ -13,7 +13,7 @@ import { packCommand } from "./commands/pack";
 import { addRoutes } from "./commands/add";
 import { versionLine } from "./version";
 
-// The `rvw` application: one route map over the ten review verbs, all live. The surface is
+// The `rvw` application: one route map over the review verbs, all live. The surface is
 // ordered the way it is used — `init` starts a draft folder, `check` and `diff` support writing
 // it, `emit` presents the review, `open` re-opens it, `unpack` and `pack` move a review between
 // its forms, `schema`, `components` and `skills` say what the shapes, the tags the prose may
@@ -24,6 +24,10 @@ import { versionLine } from "./version";
 // a folder, a review into a draft to edit again), `pack` turns a folder into the one file a reader
 // is sent. Each is an errand an agent names in one word; folding `pack` into `emit` would have made
 // an edited folder something emit has to judge without a draft to gate.
+//
+// `add` is a route map of four (`rvw add finding | evidence | postable | layer`): it writes one
+// file of a draft, checked first, so it belongs with none of the verbs that read a whole review,
+// and its second word names which file, the way the folder names its files by kind.
 //
 // `components` is the one verb added since the fold below, and it overlaps none: `schema` is
 // the artifact's JSON shape, which cannot say what is legal *inside* a prose string, and the
