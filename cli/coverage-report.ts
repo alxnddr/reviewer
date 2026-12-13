@@ -1,4 +1,5 @@
 import { assertNever } from "../src/shared/assert";
+import { rangeItemSpelling } from "../src/shared/markdown";
 import type { AnchorSpan, ReviewSide } from "../src/shared/review";
 import {
   isFullyCovered,
@@ -8,13 +9,12 @@ import {
   type NonCoverableReason,
 } from "../src/tools/review-coverage";
 
-// The human rendering of a `CoverageReport`: a headline percentage and a per-file rollup, and
-// deliberately nothing more. It used to also flatten every uncovered span, which on a real
-// range meant ~200 lines of output for a caller who asked one yes/no question — pure context
-// burn for an agent and a wall for a human. The spans are still computed and still shipped
-// under `--json`, where a consumer that wants them can read them; the text channel is a
-// summary, so it is written like one, capped so that a diff touching eighty files cannot
-// swamp the answer it is attached to.
+// The human rendering of a `CoverageReport`: a headline percentage and a per-file rollup, capped
+// so that a diff touching eighty files cannot swamp the answer it is attached to, and the
+// uncovered spans as the `ranges: |` items that would cover them (`uncoveredRanges`). The spans
+// were once flattened as locators (`src/foo.ts additions 11-13`), ~200 lines on a real range that
+// told an author what was wrong and left the spelling of the fix to them; printed as the items to
+// paste, each line is the fix. `--json` carries both the spans and the items.
 //
 // Pure: it returns lines, so the command owns the stream and the exit code.
 //
@@ -49,6 +49,17 @@ export function coverageSummaryLines(report: CoverageReport): string[] {
     lines.push(`  … and ${hidden} more file(s) — \`--json\` lists every one`);
   }
   return lines;
+}
+
+/** Every uncovered span as a `ranges: |` item, spelt as the folder's reader reads one
+ * (`rangeItemSpelling`): `src/x.ts:40-52`, `src/y.ts:7-9@deletions`. What `rvw check --coverage`
+ * prints under its rollup for an author to paste into a layer, and `uncoveredRanges` under `--json`.
+ * Not capped like the rollup: the rollup is a summary, and this is the fix, which is only pasteable
+ * whole. Each span is a run of changed lines on one side, and two hunks are always parted by an
+ * unchanged line, which takes a number on both sides, so every span sits inside one hunk and
+ * places as a range. */
+export function uncoveredRanges(report: CoverageReport): string[] {
+  return report.uncoveredSpans.map((span) => rangeItemSpelling(span));
 }
 
 /** Whole-number percentage of covered over coverable; a diff with nothing coverable is

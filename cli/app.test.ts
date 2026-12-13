@@ -370,12 +370,15 @@ describe("rvw check --coverage — the scoring half", () => {
     expect(result.stderr).toContain("warning: a coverable changed line is in no layer");
   });
 
-  it("never flattens the uncovered spans into the text report", async () => {
-    // The reason this verb was trimmed: on a real range the flattened spans were ~200 lines of
-    // output for a caller who asked whether the review was ready. They are still in --json.
+  it("prints the uncovered spans only as ranges to paste under a layer's ranges: |", async () => {
+    // The text report once flattened every span as a locator (`src/foo.ts additions 11-13`), ~200
+    // lines a reader could do nothing with. A span is now printed only as the line that fixes it,
+    // indented as a `ranges: |` item, so the block pastes under the key as it stands.
     const text = await runCli(["check", artifactFile(GAP), "--coverage"]);
-    expect(text.stdout).not.toContain("uncovered spans:");
     expect(text.stdout).not.toContain("src/foo.ts additions 11-13");
+    expect(text.stdout).toContain(
+      "uncovered, as ranges to paste under a layer's `ranges: |`:\n  src/foo.ts:11@deletions\n  src/foo.ts:11-13\n",
+    );
 
     const json = await runCli(["check", artifactFile(GAP), "--coverage", "--json"]);
     expect(JSON.parse(json.stdout)).toMatchObject({
@@ -385,7 +388,13 @@ describe("rvw check --coverage — the scoring half", () => {
           { file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13 },
         ],
       },
+      uncoveredRanges: ["src/foo.ts:11@deletions", "src/foo.ts:11-13"],
     });
+  });
+
+  it("prints no ranges to paste when every changed line is covered", async () => {
+    const covered = await runCli(["check", artifactFile(FULLY_COVERED), "--coverage"]);
+    expect(covered.stdout).not.toContain("ranges to paste");
   });
 
   it("caps the per-file rollup and says how many files it left out", async () => {
@@ -394,8 +403,9 @@ describe("rvw check --coverage — the scoring half", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("f00.ts");
     expect(result.stdout).toContain("f09.ts");
-    // Eleventh onward is a count, not a line each — the whole point of the cap.
-    expect(result.stdout).not.toContain("f10.ts");
+    // Eleventh onward is a count, not a rollup line each — the whole point of the cap. (Its
+    // uncovered lines are still printed below, as ranges to paste.)
+    expect(result.stdout).not.toMatch(/^ {2}\S+ +f10\.ts \(/mu);
     expect(result.stdout).toContain("… and 4 more file(s)");
 
     // --json is unaffected: a caller that wants all fourteen asks for the document.
