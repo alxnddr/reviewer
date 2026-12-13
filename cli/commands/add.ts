@@ -4,7 +4,12 @@ import { buildCommand, buildRouteMap } from "@stricli/core";
 import { errorMessage } from "../../src/shared/errors";
 import { ANALYSIS_CACHE_KEY, filesByAnchorPath, parsePatch } from "../../src/shared/diff/patch";
 import { placeSpelling, rangeItemSpelling } from "../../src/shared/markdown";
-import { ReviewComment, ReviewVerdict, type AnchorSpan } from "../../src/shared/review";
+import {
+  ReviewComment,
+  ReviewVerdict,
+  type AnchorSpan,
+  type ReviewArtifact,
+} from "../../src/shared/review";
 import { rangesYaml, yamlLines } from "../../src/shared/review-files/front-matter";
 import {
   appendedNames,
@@ -36,7 +41,7 @@ import {
 } from "../../src/shared/review-files/text";
 import { coverageOfPatch, hunkLines, layerExtentsOf } from "../../src/tools/review-coverage";
 import { emitReviewArtifact } from "../../src/tools/review-emit";
-import type { ValidationDeps, ValidationProblem } from "../../src/tools/review-validator";
+import type { ValidationProblem } from "../../src/tools/review-validator";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext, type StdinText } from "../context";
 import {
   openDraft,
@@ -200,25 +205,51 @@ function readBack(
     : { ok: false, problems: read.problems.filter((problem) => added.has(problem.file)) };
 }
 
-/** The gate run over the new part alone: no overview, and only the comments and layers given.
- * `deps` is the head read a postable's references outside the diff need. */
-function gate(
+/** What a write is judged on: findings (their anchors and postables) and layers (their ranges). */
+type WritePart = { comments: readonly ReviewComment[]; layers: readonly FolderLayer[] };
+
+/** The one gate every `add` verb runs before it writes, so none can refuse what `rvw check`
+ * accepts: `check`'s own gate (`emitReviewArtifact` against the pinned diff), over only the fields
+ * whose verdict needs nothing but that diff and the head — a finding's anchor, its postable's
+ * references, a layer's ranges — and with everything `check` hands the gate for them, the head
+ * lookup included, so a reference to a file the change leaves alone resolves here as it does there.
+ * A layer's description is dropped before the gate: its `<Finding>`, `<Chapter>` and `<Code>` tags
+ * name findings, layers and files this call does not hold, and an author writes a draft in any
+ * order, so the document tier is `check`'s alone. Each verb used to assemble its own partial gate,
+ * and `--rest` handed it every description with no findings and no head, refusing the cards and
+ * references `check` then passed. A head read git could not make is exit 2, as in `check`. */
+function writeGate(
+  env: NodeJS.ProcessEnv,
   draft: OpenedDraft,
-  patch: string,
-  part: { comments: readonly ReviewComment[]; layers: readonly FolderLayer[] },
-  deps: ValidationDeps = {},
-): ValidationProblem[] {
+  pinned: { patch: string; head: string },
+  part: WritePart,
+): WriteGate {
+  const head = headFiles(env, draft.reviewJson.repo, pinned.head);
   const result = emitReviewArtifact({
     repo: draft.reviewJson.repo,
     base: draft.reviewJson.base,
     head: draft.reviewJson.head,
-    patch,
+    patch: pinned.patch,
     comments: part.comments,
-    layers: part.layers,
-    deps,
+    layers: part.layers.map(({ description: _description, ...layer }) => layer),
+    deps: head.deps,
   });
-  return result.ok ? [] : result.problems;
+  if (head.failures().length > 0) {
+    return {
+      kind: "cannotRun",
+      error: { code: "gitFailed", message: headFailureMessage(head.failures()) },
+    };
+  }
+  return result.ok
+    ? { kind: "placed", artifact: result.artifact }
+    : { kind: "refused", problems: result.problems };
 }
+
+/** The write-time gate's answer: it could not run, or refused, or placed the part. */
+type WriteGate =
+  | { kind: "cannotRun"; error: CliError }
+  | { kind: "refused"; problems: ValidationProblem[] }
+  | { kind: "placed"; artifact: ReviewArtifact };
 
 /** A refusal, exit 1: each problem where it would sit, nothing written. */
 function writeRefusal(
@@ -520,23 +551,13 @@ const findingCommand = buildCommand<FindingFlags, [string], LocalContext>({
       writeCannotRun(this, layout, patch.error);
       return;
     }
-    // A postable's references outside the diff are read at the head, as `add postable` reads them.
-    const head = headFiles(this.env, draft.reviewJson.repo, patch.head);
-    const problems = gate(
-      draft,
-      patch.patch,
-      { comments: read.comments, layers: [] },
-      flags.postable === undefined ? {} : head.deps,
-    );
-    if (head.failures().length > 0) {
-      writeCannotRun(this, layout, {
-        code: "gitFailed",
-        message: headFailureMessage(head.failures()),
-      });
+    const gated = writeGate(this.env, draft, patch, { comments: read.comments, layers: [] });
+    if (gated.kind === "cannotRun") {
+      writeCannotRun(this, layout, gated.error);
       return;
     }
-    if (problems.length > 0) {
-      writeRefusal(this, layout, locatedProblems(problems, folderMap(read)));
+    if (gated.kind === "refused") {
+      writeRefusal(this, layout, locatedProblems(gated.problems, folderMap(read)));
       return;
     }
     const encoded = new Map([...added].map(([name, file]) => [name, encodeText(file)]));
@@ -696,24 +717,14 @@ function siblingCommand(part: "evidence" | "postable") {
           writeCannotRun(this, layout, patch.error);
           return;
         }
-        const head = headFiles(this.env, draft.reviewJson.repo, patch.head);
-        const problems = gate(
-          draft,
-          patch.patch,
-          { comments: read.comments, layers: [] },
-          head.deps,
-        );
-        // A read the gate could not make leaves its answer incomplete, as in `check`: exit 2.
-        if (head.failures().length > 0) {
-          writeCannotRun(this, layout, {
-            code: "gitFailed",
-            message: headFailureMessage(head.failures()),
-          });
+        const gated = writeGate(this.env, draft, patch, { comments: read.comments, layers: [] });
+        if (gated.kind === "cannotRun") {
+          writeCannotRun(this, layout, gated.error);
           return;
         }
         // Only what the postable says: whether the finding's own anchor places is `add finding`'s
         // and `check`'s to say.
-        const about = problems.filter(
+        const about = (gated.kind === "refused" ? gated.problems : []).filter(
           (problem) => "site" in problem && problem.site.at === "comment",
         );
         if (about.length > 0) {
@@ -777,8 +788,9 @@ function existingLayer(draft: OpenedDraft, path: string): FolderLayer | null {
  * lists as uncovered, with `rvw init`'s Unsorted scaffold not counted (`cli/scaffold.ts`).
  * `without` is a layer being replaced, whose own lines are taken again. */
 function restOfDiff(
+  env: NodeJS.ProcessEnv,
   draft: OpenedDraft,
-  patch: string,
+  pinned: { patch: string; head: string },
   without: string | null,
 ): { ok: true; ranges: string[] } | { ok: false; error: CliError } {
   // A layer being replaced is left out with its children, so its own lines count as the rest.
@@ -798,16 +810,11 @@ function restOfDiff(
     };
   }
   const chapters = chaptersOf(read.layers, read.locations);
-  const placed = emitReviewArtifact({
-    repo: draft.reviewJson.repo,
-    base: draft.reviewJson.base,
-    head: draft.reviewJson.head,
-    patch,
-    comments: [],
-    layers: chapters,
-    deps: {},
-  });
-  if (!placed.ok) {
+  const gated = writeGate(env, draft, pinned, { comments: [], layers: chapters });
+  if (gated.kind === "cannotRun") {
+    return { ok: false, error: gated.error };
+  }
+  if (gated.kind === "refused") {
     return {
       ok: false,
       error: {
@@ -816,7 +823,7 @@ function restOfDiff(
       },
     };
   }
-  const coverage = coverageOfPatch(patch, layerExtentsOf(placed.artifact.layers));
+  const coverage = coverageOfPatch(pinned.patch, layerExtentsOf(gated.artifact.layers));
   const ranges = coverage.ok ? uncoveredRanges(coverage.report) : [];
   if (ranges.length === 0) {
     return {
@@ -955,7 +962,7 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
     }
     let ranges = given;
     if (flags.rest === true) {
-      const rest = restOfDiff(draft, patch.patch, existing === null ? null : path);
+      const rest = restOfDiff(this.env, draft, patch, existing === null ? null : path);
       if (!rest.ok) {
         writeCannotRun(this, layout, rest.error);
         return;
@@ -984,10 +991,13 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
       writeRefusal(this, layout, read.problems.map(locatedFileProblem));
       return;
     }
-    const layers = read.layers.map(({ description: _description, ...layer }) => layer);
-    const problems = gate(draft, patch.patch, { comments: [], layers });
-    if (problems.length > 0) {
-      writeRefusal(this, layout, locatedProblems(problems, folderMap(read)));
+    const gated = writeGate(this.env, draft, patch, { comments: [], layers: read.layers });
+    if (gated.kind === "cannotRun") {
+      writeCannotRun(this, layout, gated.error);
+      return;
+    }
+    if (gated.kind === "refused") {
+      writeRefusal(this, layout, locatedProblems(gated.problems, folderMap(read)));
       return;
     }
     const written = writeDraftFile(draft.root, path, encodeText(text), existing !== null);

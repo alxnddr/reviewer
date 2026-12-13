@@ -38,8 +38,8 @@ type Bench = {
   run(args: readonly string[], stdin?: string): Promise<CliResult>;
 };
 
-async function draft(): Promise<Bench> {
-  const repo = minimalRepo();
+async function draft(unchanged: Readonly<Record<string, string>> = {}): Promise<Bench> {
+  const repo = minimalRepo(unchanged);
   const home = realpathSync(mkdtempSync(join(tmpdir(), "rvw-home-")));
   const run = (args: readonly string[], stdin?: string): Promise<CliResult> =>
     runCli(args, {
@@ -521,6 +521,54 @@ describe("what rvw add writes, rvw check and rvw emit pass", () => {
     expect(check.stderr).toBe("");
     expect(check.code).toBe(0);
     expect(check.stdout).toContain("coverage 100%");
+    expect((await b.run(["emit", "--dry-run", "--no-open"])).code).toBe(0);
+  });
+
+  it("no add verb refuses a draft check accepts: cards, <Code> and references at the head, chapter links", async () => {
+    // Every text that can name something beyond its own file names something here — a finding, a
+    // layer, a file the change leaves alone — so a verb whose gate sees less than `check` does
+    // refuses where `check` passes. `--rest` once did, on the description's card and reference.
+    const b = await draft({ "README.md": "r1\nr2\nr3\n" });
+    const prose = [
+      "See [the readme](README.md:1-2) and <Chapter label='The rest'>the rest</Chapter>.",
+      "",
+      "<Finding at='a.txt:2' />",
+      "",
+      "<Code at='README.md:2-3' />",
+    ].join("\n");
+    put(b.draft, "../../author.md", "As [the readme](README.md:2) says.\n");
+    put(b.draft, "../../out.txt", "TWO\n");
+    const steps: [readonly string[], string?][] = [
+      [["add", "finding", "a.txt:2", "-s", "minor", "--postable", "author.md"], "Two is shouted."],
+      [["add", "layer", "The text", "a.txt:2-3", "--describe"], prose],
+      [["add", "layer", "The rest", "--rest", "--skim"]],
+      [["add", "overview", "--title", "Two and four"], prose],
+      [["add", "evidence", "010"], "TWO\n"],
+      [["add", "postable", "010", "--replace"], "Per [the readme](README.md:1-3)."],
+      [
+        [
+          "add",
+          "finding",
+          "a.txt:2",
+          "--replace",
+          "010",
+          "-s",
+          "important",
+          "--evidence",
+          "out.txt",
+        ],
+      ],
+      [["add", "layer", "The text", "--replace", "010", "--summary", "Line two"]],
+      [["add", "layer", "The rest", "--rest", "--replace", "020"]],
+      [["add", "overview", "--replace", "--verdict", "caution"], prose],
+    ];
+    for (const [args, stdin] of steps) {
+      const run = await b.run(args, stdin);
+      expect({ args, stderr: run.stderr, code: run.code }).toEqual({ args, stderr: "", code: 0 });
+    }
+    const check = await b.run(["check", "--coverage"]);
+    expect(check.stderr).toBe("");
+    expect(check.code).toBe(0);
     expect((await b.run(["emit", "--dry-run", "--no-open"])).code).toBe(0);
   });
 });

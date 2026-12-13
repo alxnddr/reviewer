@@ -285,10 +285,14 @@ function initRepo(prefix: string): string {
 }
 
 /** The smallest foreign repo that still has both sides of a diff: one file, one rewritten line
- * and one appended line. Enough to prove the bundle runs and captures a real range. */
-export function minimalRepo(): ForeignRepo {
+ * and one appended line. Enough to prove the bundle runs and captures a real range. `unchanged`
+ * adds files the change leaves alone, for a reference or a `<Code>` read at the head. */
+export function minimalRepo(unchanged: Readonly<Record<string, string>> = {}): ForeignRepo {
   const root = initRepo("rvw-foreign-");
   write(root, "a.txt", "one\ntwo\nthree\n");
+  for (const [path, contents] of Object.entries(unchanged)) {
+    write(root, path, contents);
+  }
   return commitPair(root, (head) => write(head, "a.txt", "one\nTWO\nthree\nfour\n"));
 }
 
