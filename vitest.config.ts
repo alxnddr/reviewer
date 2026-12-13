@@ -21,6 +21,13 @@ export default defineConfig({
     // The CLI suites spawn the distributed bundle; one build before any worker starts keeps
     // parallel files from writing and reading `dist/rvw.js` at the same time.
     globalSetup: ["./cli/bundle.setup.ts"],
+    // No test runs Electron, but `electron-store` imports `electron`, which under node answers
+    // the binary's path — and Electron 43 downloads the binary on that first import when it is
+    // absent, as it is after `bun install` in a fresh checkout or on CI. Three suites importing
+    // it at once then race one extraction into `node_modules/electron/dist`, and the losers fail
+    // to load ("Electron failed to install correctly"). Naming the path skips the check and the
+    // download; nothing reads the path.
+    env: { ELECTRON_OVERRIDE_DIST_PATH: resolve(ROOT, "node_modules/electron/dist") },
     // Configured but not enabled: `bun run test:coverage` turns it on. Nothing here fails on the
     // number — there are no thresholds — so charging every `bun run test` ~15% and a hundred lines
     // of table, which push the pass/fail summary off the screen, buys a figure nobody acts on.
