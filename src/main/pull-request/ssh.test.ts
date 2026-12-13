@@ -8,6 +8,9 @@ import { createSshRunner } from "./ssh";
 
 vi.setConfig({ testTimeout: 30_000 });
 
+/** Longer than `ssh -G` takes to print a host's configuration and exit (tens of ms here). */
+const SSH_EXITS_WITHIN_MS = 1_000;
+
 describe.skipIf(!existsSync(SSH_BINARY))("createSshRunner", () => {
   it("answers ssh's configuration for a host", async () => {
     const ssh = createSshRunner(process.env);
@@ -27,6 +30,17 @@ describe.skipIf(!existsSync(SSH_BINARY))("createSshRunner", () => {
   it("answers nothing for a run stopped at quit", async () => {
     const ssh = createSshRunner(process.env);
     const answer = ssh.run("github.com");
+    ssh.terminateAll();
+    expect(await answer).toBeNull();
+  });
+
+  it("answers nothing for a run stopped at quit after ssh had already exited", async () => {
+    const ssh = createSshRunner(process.env);
+    const answer = ssh.run("github.com");
+    // Holds the event loop while ssh prints and exits, so its `close` is still queued when quit
+    // comes — the order a busy main process meets at quit, and the one that once delivered the
+    // answer. A slower ssh is killed instead, which answers nothing too.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SSH_EXITS_WITHIN_MS);
     ssh.terminateAll();
     expect(await answer).toBeNull();
   });
