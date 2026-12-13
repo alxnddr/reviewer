@@ -12,9 +12,9 @@ import type { TagProps } from "./tags";
 // the two kinds of "go there" in a sentence look like the same kind of thing.
 //
 // Following it is the store's own layer navigation (`ChapterLinks.onOpen`, `setActiveLayer`):
-// it solos the chapter and leaves the document through `leaveDoc`, so from the overview it
-// starts a trip back exactly as a section heading's click does, and `doc-trip.test.ts` has
-// nothing new to hold — no `overviewOpen` is written here or anywhere near it.
+// it solos the chapter and leaves the document as one step in history, exactly as a section
+// heading's click does, and `navigation.test.ts` has nothing new to hold — no location is
+// written here or anywhere near it.
 //
 // A label that names no one layer (an artifact nobody gated), or a surface that does not
 // navigate, draws the words alone, with the label in the hint: the author's sentence still reads.

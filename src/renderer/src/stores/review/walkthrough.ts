@@ -10,18 +10,23 @@ import {
   orderedComments,
 } from "../../lib/diff/comment-navigation";
 import { withCollapsed } from "../../lib/read-progress";
+import { soloedDiff } from "../../lib/soloed-diff";
 import { samePendingScroll, type PendingScroll } from "../../lib/scroll";
 import {
   commentFocus,
-  endDocTrip,
-  enterDoc,
   fileFocus,
-  leaveDoc,
   lineFocus,
+  moveSlice,
+  navigate,
   setSlice,
   sliceSolo,
   withSlice,
+  type Destination,
+  type Getter,
+  type NavigationKind,
   type SessionSlice,
+  type Setter,
+  type SliceWrite,
 } from "./slice";
 import type { ReviewState } from "./state";
 
@@ -33,9 +38,11 @@ import type { ReviewState } from "./state";
 // (`openLayerFile`, `openLayerComment`), which also move the file focus, and that half
 // persists like any other navigation.
 //
-// Leaving and entering the doc is spelled `leaveDoc` / `enterDoc` (`slice.ts`) at every site
-// here, never as the literal: those two carry the trip rule, and `doc-trip.test.ts` holds the
-// spelling against the source.
+// Every action here that moves the reader does it through `navigate` and `moveSlice`
+// (`slice.ts`), which records the step history needs — the compiler holds that (`setSlice`
+// cannot write a location), and `navigation.test.ts` backs it against the source. Each says
+// whether it is a *jump* or a *walk* (`NavigationKind`): the doors are jumps, the in-order
+// steps — the chapter chevrons, `n`/`p` — are walks.
 
 export type WalkthroughSlice = {
   /** Solo a layer by id, or pass null to clear back to the full diff.
@@ -45,9 +52,10 @@ export type WalkthroughSlice = {
    * the trailhead. */
   setActiveLayer: (layerId: string | null, sessionId?: SessionId) => void;
   /** Open the tour doc — the review's first stop. Clears the soloed layer so the rail has
-   * exactly one selected stop, and plans where the document opens (`enterDoc`): where the
-   * reader left it while their trip is live, the chapter they are in once they have moved on.
-   * A no-op on a session with no doc, and on one whose doc is already up. */
+   * exactly one selected stop, and plans where the document opens (`navigate` →
+   * `planDocReturn`): the chapter the reader is in, else where they last were on it. Going
+   * *back* to the document is `goBack`, which returns to its exact position instead. A no-op on
+   * a session with no doc, and on one whose doc is already up. */
   openOverview: (sessionId?: SessionId) => void;
   /** Leave the tour doc for the full diff — the "browse all files" way out, and what the
    * `o` toggle does from inside the doc. */
@@ -70,21 +78,17 @@ export type WalkthroughSlice = {
    * wrapping at both ends. A no-op when there are none. */
   stepComment: (direction: 1 | -1, sessionId?: SessionId) => void;
   /** The doc's file row: solo the chapter and land on one of its files, as **one** write.
-   * It was two calls (`setActiveLayer`, then `selectFile`), and under the trip rule the second
-   * would arrive with the document already closed — a navigation act, ending the trip the
-   * first had just started. One `setSlice`, one `leaveDoc`, one trip. */
+   * It was two calls (`setActiveLayer`, then `selectFile`), and two calls are two steps in
+   * history: Back from the file would have landed on the chapter's top, a place the reader
+   * never stood in, before a second Back reached the overview. One move, one step. */
   openLayerFile: (layerId: string, path: string, sessionId?: SessionId) => void;
-  /** The doc's comment door, one write for the same reason: solo the chapter and focus one
+  /** The doc's comment door, one move for the same reason: solo the chapter and focus one
    * of its findings. An id that names no comment still opens the chapter. */
   openLayerComment: (layerId: string, commentId: string, sessionId?: SessionId) => void;
-  /** The Back pill's ×: end the trip where the reader stands, without navigating. The pill
-   * goes and the document is a hub again, exactly as if they had moved on (`endDocTrip`).
-   * A no-op off a trip. */
-  dismissDocTrip: (sessionId?: SessionId) => void;
   /** The tour doc reporting where it is scrolled to. Not navigation — reading never is — so
-   * it neither starts nor ends a trip, and it schedules no write-back: the position is
-   * ephemeral. It also spends `docReturn`, which is what makes a bare remount restore this
-   * position instead of replaying the request the document was last opened with. */
+   * it records no step, and it schedules no write-back: the position is ephemeral. It also
+   * spends `docReturn`, which is what makes a bare remount restore this position instead of
+   * replaying the request the document was last opened with. */
   setDocScrollTop: (scrollTop: number, sessionId?: SessionId) => void;
   /** Drop the focused comment back to none — dismisses the counter and the ring. */
   clearActiveComment: (sessionId?: SessionId) => void;
@@ -106,10 +110,18 @@ export type WalkthroughSlice = {
   scrollServed: (pending: PendingScroll, sessionId?: SessionId) => void;
 };
 
-/** What focusing a comment writes, short of leaving the doc — shared by `focusComment` and
- * the doc's comment door so the two cannot come to differ about what a jump to a finding
- * does. Null when the id names no comment. */
-function commentJump(slice: SessionSlice, commentId: string): Partial<SessionSlice> | null {
+/** What focusing a comment does, short of moving: the chapter to show and the focus to write —
+ * shared by `focusComment`, `stepComment` and the doc's comment door so they cannot come to
+ * differ about what a jump to a finding does. Null when the id names no comment.
+ *
+ * `layerId` is the chapter the move would otherwise show — the one soloed now, or the one the
+ * doc's comment door is about to solo — and the answer's `layerId` is that, or null when that
+ * chapter would hide the finding. */
+function commentJump(
+  slice: SessionSlice,
+  commentId: string,
+  layerId: string | null = slice.activeLayerId,
+): { layerId: string | null; focus: SliceWrite } | null {
   const comment = slice.comments.find((candidate) => candidate.id === commentId);
   if (comment === undefined) {
     return null;
@@ -127,9 +139,11 @@ function commentJump(slice: SessionSlice, commentId: string): Partial<SessionSli
   // first (the panel lists every comment, soloed-out ones included). The full
   // diff is unaffected, so this only fires when a solo is actually hiding it.
   const clearsSolo =
-    slice.activeLayerId !== null &&
+    layerId !== null &&
     slice.diff.phase === "loaded" &&
-    !sliceSolo(slice).files.some((file) => file.path === hostPath);
+    !soloedDiff(slice.diff.files, slice.layers, layerId).files.some(
+      (file) => file.path === hostPath,
+    );
   // A folded file renders no lines, so its comment cards are not mounted and there is
   // nothing to scroll to — the same reason a solo that hides the file is cleared above.
   // Unfold it rather than refuse the jump: the reader asked for this finding.
@@ -137,11 +151,35 @@ function commentJump(slice: SessionSlice, commentId: string): Partial<SessionSli
   // The active id is ephemeral (no write-back); the file focus moves with it so
   // the tree and j/k stay on the comment's file — that half persists.
   return {
-    ...commentFocus(commentId),
-    selectedFilePath: hostPath,
-    ...(collapsedFiles === slice.collapsedFiles ? {} : { collapsedFiles }),
-    ...(clearsSolo ? { activeLayerId: null } : {}),
+    layerId: clearsSolo ? null : layerId,
+    focus: {
+      ...commentFocus(commentId),
+      selectedFilePath: hostPath,
+      ...(collapsedFiles === slice.collapsedFiles ? {} : { collapsedFiles }),
+    },
   };
+}
+
+/** Focus a comment and put the diff on it — the one body behind `focusComment` (a jump: the
+ * rail's row, a `<Finding>`) and `stepComment` (a walk: `n`/`p`), which differ only in whether
+ * moving inside one chapter is a step. Going to a comment is diff navigation, so it leaves the
+ * doc — the card is about to be scrolled to, and it lives on the diff surface. */
+function goToComment(
+  set: Setter,
+  get: Getter,
+  sessionId: SessionId | undefined,
+  commentId: string,
+  kind: NavigationKind,
+): void {
+  withSlice(get, sessionId, (slice, id) => {
+    const jump = commentJump(slice, commentId);
+    if (jump === null) {
+      return;
+    }
+    const to: Destination = { surface: "diff", layerId: jump.layerId };
+    moveSlice(set, get, id, navigate(slice, get().herePlace(slice), to, kind), jump.focus);
+    get().scheduleSessionWriteBack(id);
+  });
 }
 
 export const createWalkthroughSlice: StateCreator<ReviewState, [], [], WalkthroughSlice> = (
@@ -156,19 +194,22 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
       // No write-back: the active layer is a derived view, never a persisted input
       // (it is absent from `persistedSession`), so soloing costs zero bridge calls
       // and a relaunch always reopens on the full diff.
-      setSlice(set, get, id, { activeLayerId: layerId, ...leaveDoc(slice) });
+      const to: Destination = { surface: "diff", layerId };
+      moveSlice(set, get, id, navigate(slice, get().herePlace(slice), to, "jump"));
     });
   },
 
   openOverview: (sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
-      // Already up is a no-op, and has to be said: `enterDoc` plans a fresh return each
-      // call, so without this the rail's Overview row clicked from the document would hand
-      // the mounted document a request nothing is going to serve.
+      // Already up is a no-op, and has to be said: `navigate` plans a fresh return and
+      // records a step each call, so without this the rail's Overview row clicked from the
+      // document would hand the mounted document a request nothing is going to serve, and
+      // put a Back on the title bar that goes nowhere.
       if (slice.overview === null || slice.overviewOpen) {
         return;
       }
-      setSlice(set, get, id, enterDoc(slice));
+      const to: Destination = { surface: "overview" };
+      moveSlice(set, get, id, navigate(slice, get().herePlace(slice), to, "jump"));
     });
   },
 
@@ -177,19 +218,25 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
       if (!slice.overviewOpen) {
         return;
       }
-      setSlice(set, get, id, leaveDoc(slice));
+      const to: Destination = { surface: "diff", layerId: null };
+      moveSlice(set, get, id, navigate(slice, get().herePlace(slice), to, "jump"));
     });
   },
 
   stepLayer: (direction, sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
       const layers = sliceSolo(slice).layers;
+      // A walk, though every arm below changes the surface or the chapter and so is a step
+      // regardless: named for what the gesture is, so the rule stays in one place (`navigate`).
+      const walk = (to: Destination): void => {
+        moveSlice(set, get, id, navigate(slice, get().herePlace(slice), to, "walk"));
+      };
       if (slice.overviewOpen) {
         // From stop zero, forward enters the first chapter; back is the start of the
         // walkthrough, so it stays put rather than wrapping to the end.
         const first = direction === 1 ? (layers[0]?.id ?? null) : null;
         if (first !== null) {
-          setSlice(set, get, id, { activeLayerId: first, ...leaveDoc(slice) });
+          walk({ surface: "diff", layerId: first });
         }
         return;
       }
@@ -201,40 +248,28 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
         slice.activeLayerId !== null &&
         layers[0]?.id === slice.activeLayerId
       ) {
-        setSlice(set, get, id, enterDoc(slice));
+        walk({ surface: "overview" });
         return;
       }
       const next = stepLayerId(layers, slice.activeLayerId, direction);
       if (next === null || next === slice.activeLayerId) {
         return;
       }
-      // The document is already closed here, so `leaveDoc` changes nothing on screen — it is
-      // spread for its other half: stepping chapters is the reader moving on, and ends a trip.
-      setSlice(set, get, id, { activeLayerId: next, ...leaveDoc(slice) });
+      walk({ surface: "diff", layerId: next });
     });
   },
 
   focusComment: (commentId, sessionId) => {
-    withSlice(get, sessionId, (slice, id) => {
-      const jump = commentJump(slice, commentId);
-      if (jump === null) {
-        return;
-      }
-      // Stepping to a comment is diff navigation, so it leaves the doc — the card is
-      // about to be scrolled to, and it lives on the diff surface.
-      setSlice(set, get, id, { ...jump, ...leaveDoc(slice) });
-      get().scheduleSessionWriteBack(id);
-    });
+    goToComment(set, get, sessionId, commentId, "jump");
   },
 
   openLayerFile: (layerId, path, sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
-      // `setActiveLayer` and `selectFile`, as the one write they have to be.
-      setSlice(set, get, id, {
-        activeLayerId: layerId,
+      // `setActiveLayer` and `selectFile`, as the one move they have to be.
+      const to: Destination = { surface: "diff", layerId };
+      moveSlice(set, get, id, navigate(slice, get().herePlace(slice), to, "jump"), {
         selectedFilePath: path,
         ...fileFocus(path),
-        ...leaveDoc(slice),
       });
       get().scheduleSessionWriteBack(id);
     });
@@ -242,24 +277,15 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
 
   openLayerComment: (layerId, commentId, sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
-      // The jump is worked out against the slice as the solo will leave it, which is what
-      // calling `focusComment` second used to see: a chapter that does not cover its own
-      // finding's file (a comment on a file a rollup's child claims) still clears the solo.
-      // `jump` is spread after the layer so that clearing wins.
-      const jump = commentJump({ ...slice, activeLayerId: layerId }, commentId);
-      setSlice(set, get, id, { activeLayerId: layerId, ...jump, ...leaveDoc(slice) });
+      // The jump is worked out against the chapter the door solos, which is what calling
+      // `focusComment` second used to see: a chapter that does not cover its own finding's
+      // file (a comment on a file a rollup's child claims) still clears the solo.
+      const jump = commentJump(slice, commentId, layerId);
+      const to: Destination = { surface: "diff", layerId: jump === null ? layerId : jump.layerId };
+      moveSlice(set, get, id, navigate(slice, get().herePlace(slice), to, "jump"), jump?.focus);
       if (jump !== null) {
         get().scheduleSessionWriteBack(id);
       }
-    });
-  },
-
-  dismissDocTrip: (sessionId) => {
-    withSlice(get, sessionId, (slice, id) => {
-      if (!slice.docTrip) {
-        return;
-      }
-      setSlice(set, get, id, endDocTrip());
     });
   },
 
@@ -298,7 +324,7 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
           : (current + direction + entries.length) % entries.length;
       const next = entries[nextIndex];
       if (next !== undefined) {
-        get().focusComment(next.comment.id, id);
+        goToComment(set, get, id, next.comment.id, "walk");
       }
     });
   },
@@ -332,12 +358,13 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
         return;
       }
       const collapsedFiles = withCollapsed(slice.collapsedFiles, [path], false);
-      setSlice(set, get, id, {
+      // Following a reference is diff navigation, so it leaves the doc the chip was on — and a
+      // jump, so a reference followed from line 40 to line 900 of one file is a step Back undoes.
+      const to: Destination = { surface: "diff", layerId: slice.activeLayerId };
+      moveSlice(set, get, id, navigate(slice, get().herePlace(slice), to, "jump"), {
         ...lineFocus({ path, line: resolution.line, side: span.side }),
         selectedFilePath: path,
         ...(collapsedFiles === slice.collapsedFiles ? {} : { collapsedFiles }),
-        // Following a reference is diff navigation, so it leaves the doc the chip was on.
-        ...leaveDoc(slice),
       });
       get().scheduleSessionWriteBack(id);
     });

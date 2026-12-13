@@ -226,6 +226,7 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     onNewTabCommand: vi.fn().mockReturnValue(() => {}),
     onCloseTabCommand: vi.fn().mockReturnValue(() => {}),
     onCycleTabCommand: vi.fn().mockReturnValue(() => {}),
+    onHistoryCommand: vi.fn().mockReturnValue(() => {}),
     onActivateTabCommand: vi.fn().mockReturnValue(() => {}),
     ...overrides,
   };

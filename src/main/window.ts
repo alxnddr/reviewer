@@ -2,6 +2,7 @@ import { BrowserWindow, nativeTheme, type WebContents } from "electron";
 import { join } from "node:path";
 import { is } from "@electron-toolkit/utils";
 import appIcon from "../../build/icon.png?asset";
+import { IpcEvent } from "../shared/ipc";
 import { openExternalUrl } from "./external-links";
 import { getWindowBackground } from "./theme";
 import { MIN_WINDOW_SIZE, restoreWindowPlacement, trackWindowState } from "./window-state";
@@ -99,6 +100,23 @@ export function createMainWindow(): BrowserWindow {
 
   // From here on every move, resize, and maximize is written back for the next launch.
   trackWindowState(window);
+
+  // A trackpad swipe as Back / Forward, on the Go menu's own two channels so the renderer has one
+  // way in for both. The caveat is macOS's, not ours: Electron's `swipe` is the old discrete
+  // gesture, and it only fires when System Settings ▸ Trackpad ▸ More Gestures ▸ "Swipe between
+  // pages" is set to include three fingers — the default two-finger, content-follows-fingers
+  // swipe is a scroll Chromium does not hand us as a gesture. Wired because it costs four lines
+  // and the readers who have that setting expect it everywhere; nobody else is affected.
+  //
+  // Left is Back, right is Forward, as Electron reports the direction — the mapping VS Code uses
+  // on the same event. If that ever reads backwards on a real trackpad, the swap is here.
+  window.on("swipe", (_event, direction) => {
+    if (direction === "left") {
+      window.webContents.send(IpcEvent.menuGoBack);
+    } else if (direction === "right") {
+      window.webContents.send(IpcEvent.menuGoForward);
+    }
+  });
 
   // Registered before the load below, so `whenPageLoaded` can never miss the event it waits on.
   window.webContents.on("did-finish-load", () => {

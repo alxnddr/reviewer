@@ -57,8 +57,8 @@ export function CommentNavIndicator({
       // Still a pill, not a panel: the find bar owns the rounded-rect-with-a-field shape at
       // the top right, and the two overlays must stay tellable apart at a glance.
       //
-      // It does not place itself: `DiffView` owns the bottom-centre of the pane, because the
-      // way back to the overview (`DocReturnPill`) can be there at the same time.
+      // It does not place itself: `DiffView` owns the bottom-centre of the pane, which is where
+      // anything else that floats over the diff would have to be negotiated.
       className="pointer-events-auto flex items-center gap-0.5 rounded-full p-1 text-popover-foreground"
     >
       <TooltipHint content={<ShortcutHint id="comment.previous" />} side="top" align="center">

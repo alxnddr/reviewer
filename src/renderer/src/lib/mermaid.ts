@@ -200,11 +200,11 @@ export function renderedOutcome(svg: string): DiagramOutcome {
 /** Diagrams already drawn, so a fence that mounts again is its diagram in the *first* render
  * rather than a beat later.
  *
- * The overview replaces the diff pane, so every trip out of it and back remounts every
+ * The overview replaces the diff pane, so every way out of it and back remounts every
  * diagram on the page. Drawn afresh each time, each one was its fence for a few frames and
  * then its SVG, and the two are different heights: the page changed height under a reader
- * who had just been put back on the paragraph they left (`planDocReturn`), and they landed
- * tens of px off. Restoring the position cannot fix that from its side — at mount the page is
+ * who had just been put back on the paragraph they left (Back, `lib/history.ts`, or the
+ * position `planDocReturn` falls back to), and they landed tens of px off. Restoring the position cannot fix that from its side — at mount the page is
  * not yet the page the position was measured on. Remembering the drawing does.
  *
  * Keyed by theme as well as source, because mermaid bakes the palette into the SVG: last

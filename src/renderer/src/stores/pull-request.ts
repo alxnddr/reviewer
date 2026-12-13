@@ -84,13 +84,14 @@ export type CheckoutState =
  * disabled while another runs. */
 export type PullRequestBusy = "locating" | "picking" | "cloning" | "preparing" | null;
 
-/** How the dialog's prompt is written once the worktree is made and the history written: the
- * dialog decides which prompt (`lib/review-queue.ts`'s `queueActionFor`, from what it reads of the
+/** How the dialog's prompt is written once the worktree is made and the history written
+ * (`historyValue`: what `{history}` becomes, `PromptHistory`'s `value`): the dialog decides which
+ * prompt (`lib/review-queue.ts`'s `queueActionFor`, from what it reads of the
  * queue and the reviews here), so this store reads no other store. */
 export type DialogPrompt = (
   pr: PullRequest,
   prepared: PreparedPullRequest,
-  history: string,
+  historyValue: string,
 ) => string;
 
 /** The worktree made, the prompt built for it, and the sentence to show about the prompt's

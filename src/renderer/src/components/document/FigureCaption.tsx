@@ -14,8 +14,8 @@ import { cn } from "@/lib/utils";
 //
 // The place is the way *into* the code when the surface navigates: the same verb a reference's
 // chip takes (`ProseLinks.onSelect`), so a figure and a sentence that name the same lines land
-// the reader on the same place, by the same store action, ending or starting a trip from the
-// overview exactly as a chip does. Where the surface cannot go there — a file outside the
+// the reader on the same place, by the same store action, recording the same step in history
+// as a chip does. Where the surface cannot go there — a file outside the
 // soloed chapter, a surface with no links — it is a label and not a dead button.
 
 // A `<Compare>` names two places, left then right, joined by an arrow in the faint ink — the

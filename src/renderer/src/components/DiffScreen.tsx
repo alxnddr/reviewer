@@ -21,7 +21,12 @@ import { GitFailureText } from "@/components/GitFailureText";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
-import { selectActiveSlice, selectSoloedDiff, useReviewStore } from "@/stores/review";
+import {
+  selectActiveSlice,
+  selectSoloedDiff,
+  useReviewStore,
+  type PlaceReader,
+} from "@/stores/review";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
 
 // A stable empty array: a fresh [] per render would make the comments selector
@@ -150,9 +155,6 @@ export function DiffScreen(): ReactElement | null {
   // back to it, and stepping back off the first chapter lands there.
   const hasOverview = useReviewStore((state) => selectActiveSlice(state)?.overview != null);
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
-  // Whether the reader is on a trip from that doc — the diff then carries the way back
-  // (`DocReturnPill`). Read here, not in the pill: rows and pills take props.
-  const docTrip = useReviewStore((state) => selectActiveSlice(state)?.docTrip ?? false);
   // A frozen review pins its embedded patch: its anchors place directly, never
   // re-resolved against a re-derived diff.
   const frozen = useReviewStore(
@@ -197,8 +199,7 @@ export function DiffScreen(): ReactElement | null {
   // for both of them (the data rule, `ReviewRail.tsx`).
   const stepLayer = useReviewStore((state) => state.stepLayer);
   const focusReference = useReviewStore((state) => state.focusReference);
-  const openOverview = useReviewStore((state) => state.openOverview);
-  const dismissDocTrip = useReviewStore((state) => state.dismissDocTrip);
+  const registerPlaceReader = useReviewStore((state) => state.registerPlaceReader);
   // Collapsing the prose drops the resize panel entirely (nothing to size), so the
   // parent — not LayerIntro — owns this.
   const [layerIntroCollapsed, setLayerIntroCollapsed] = useState(false);
@@ -217,8 +218,13 @@ export function DiffScreen(): ReactElement | null {
   const onScrollServed = useSessionBound(scrollServed, activeSessionId);
   const onSetFileCollapsed = useSessionBound(setFileCollapsed, activeSessionId);
   const onSelectReference = useSessionBound(focusReference, activeSessionId);
-  const onReturnToDoc = useSessionBound(openOverview, activeSessionId);
-  const onDismissReturn = useSessionBound(dismissDocTrip, activeSessionId);
+  // Not `useSessionBound`, which drops what the action answers: registering answers the
+  // unregister the surface calls on unmount. With no session there is nothing to register for.
+  const onRegisterPlaceReader = useCallback(
+    (reader: PlaceReader): (() => void) =>
+      activeSessionId === null ? () => {} : registerPlaceReader(activeSessionId, reader),
+    [registerPlaceReader, activeSessionId],
+  );
   const onResetReviewSubrange = useSessionBound(resetReviewSubrange, activeSessionId);
 
   const loadedFiles = diff !== null && diff.phase === "loaded" ? diff.files : null;
@@ -384,9 +390,7 @@ export function DiffScreen(): ReactElement | null {
           onStepComment={onStepComment}
           onClearActiveComment={onClearActiveComment}
           onScrollServed={onScrollServed}
-          returning={docTrip}
-          onReturnToDoc={onReturnToDoc}
-          onDismissReturn={onDismissReturn}
+          registerPlaceReader={onRegisterPlaceReader}
           onFollowMove={onSelectReference}
         />
       );

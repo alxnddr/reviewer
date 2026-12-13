@@ -13,8 +13,9 @@ import type { ReviewLayer } from "../../../shared/review";
 // (`components/document/ChapterLink.tsx`).
 
 /** What a surface that navigates hands its chapters' links: the session's layers, and the
- * store's own layer navigation (`setActiveLayer`), which leaves the document through `leaveDoc`
- * and so starts a trip back to it exactly as the rail's rows and a section heading do. */
+ * store's own layer navigation (`setActiveLayer`), which leaves the document as one step in
+ * history — Back returns to the line the link was clicked from — exactly as the rail's rows and
+ * a section heading do. */
 export type ChapterLinks = {
   layers: readonly ReviewLayer[];
   onOpen: (layerId: string) => void;

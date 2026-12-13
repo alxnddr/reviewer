@@ -8,13 +8,18 @@ import { isFileRead, markFilesRead, nextUnreadFile, withCollapsed } from "../../
 import { withResolution } from "../../../../shared/comment-resolution";
 import {
   fileFocus,
-  leaveDoc,
+  moveSlice,
+  navigate,
   setSlice,
   sliceSolo,
   withSlice,
+  type Destination,
   type Getter,
+  type Move,
+  type NavigationKind,
   type SessionSlice,
   type Setter,
+  type SliceWrite,
 } from "./slice";
 import type { ReviewState } from "./state";
 
@@ -22,6 +27,11 @@ import type { ReviewState } from "./state";
 // file, the scroll position that rides with it, the read marks, the folds the marks pull
 // along, and what they decided about each finding. All of it persists — this is the half of
 // a session that a relaunch owes back.
+//
+// Picking a file is the reader moving, so the three actions that do it — the tree's row (and
+// every bare-path reference, which routes here), j/k and ⇧R — go through `navigate` like every
+// other move (`slice.ts`). The tree's row is a jump, a step in history; j/k and ⇧R are walks,
+// which inside one chapter are reading, and a step only when they leave the overview.
 //
 // The comment marks sit here rather than in `curation.ts` beside the comment edits, and the
 // line between the two is what a write means. Curation changes the review; this records what
@@ -92,18 +102,19 @@ export type ProgressSlice = {
  * persisted, through the same debounced write-back as every other session input, so a reader
  * who quits mid-review comes back to the review mid-read.
  *
- * `also` is for the one gesture that marks *and* moves (`⇧R`): it rides in the same patch so
- * the mark, the fold and the new focus are one store write and one render rather than three
- * — and so the write-back that carries them is one too. Whether anything moved is `setSlice`'s
- * answer, not a comparison repeated here, because a patch this function does not know the
- * shape of is exactly what a hand-written guard would go stale against. */
+ * `also` is for the one gesture that marks *and* moves (`⇧R`): the move and the new focus ride
+ * in the same write so the mark, the fold and the focus are one store write and one render
+ * rather than three — and so the write-back that carries them is one too. Whether anything
+ * moved is `setSlice`'s (or `moveSlice`'s) answer, not a comparison repeated here, because a
+ * patch this function does not know the shape of is exactly what a hand-written guard would go
+ * stale against. */
 function applyRead(
   set: Setter,
   get: Getter,
   sessionId: SessionId,
   files: readonly PatchFile[],
   read: boolean,
-  also?: Partial<SessionSlice>,
+  also?: { move: Move; focus: SliceWrite },
 ): void {
   const slice = get().sessions[sessionId];
   if (slice === undefined) {
@@ -115,9 +126,21 @@ function applyRead(
     files.map((file) => file.path),
     read,
   );
-  if (setSlice(set, get, sessionId, { readFiles, collapsedFiles, ...also })) {
+  const write = { readFiles, collapsedFiles, ...also?.focus };
+  const wrote =
+    also === undefined
+      ? setSlice(set, get, sessionId, write)
+      : moveSlice(set, get, sessionId, also.move, write);
+  if (wrote) {
     get().scheduleSessionWriteBack(sessionId);
   }
+}
+
+/** The move every file pick makes: onto the diff, in whatever chapter is soloed — the full diff
+ * from the overview, where nothing is (its invariant) — as a jump or a walk. */
+function fileMove(get: Getter, slice: SessionSlice, kind: NavigationKind): Move {
+  const to: Destination = { surface: "diff", layerId: slice.activeLayerId };
+  return navigate(slice, get().herePlace(slice), to, kind);
 }
 
 export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlice> = (
@@ -133,10 +156,9 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
       // And it asks the surface for the scroll rather than leaving it to notice: leaving
       // the doc *mounts* the diff pane, so the only sites that can see this jump coming are
       // the ones on this side of it (`fileFocus`).
-      setSlice(set, get, id, {
+      moveSlice(set, get, id, fileMove(get, slice, "jump"), {
         selectedFilePath: path,
         ...fileFocus(path),
-        ...leaveDoc(slice),
       });
       get().scheduleSessionWriteBack(id);
     });
@@ -167,11 +189,11 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
         // j/k is plain file navigation — it dismisses the comment step-through. It is also
         // live on the tour doc (nothing in `App.tsx`'s switch stands down there), so it
         // leaves the doc and mounts the diff pane, and asks for its scroll the same way
-        // `selectFile` does rather than trusting the surface to notice.
-        setSlice(set, get, id, {
+        // `selectFile` does rather than trusting the surface to notice. A walk: the next file
+        // is reading on, and only leaving the doc makes it a step.
+        moveSlice(set, get, id, fileMove(get, slice, "walk"), {
           selectedFilePath: next.path,
           ...fileFocus(next.path),
-          ...leaveDoc(slice),
         });
         get().scheduleSessionWriteBack(id);
       }
@@ -244,7 +266,10 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
         // as j/k do, since a reader who asked for the next file is asking to see it.
         next === null
           ? undefined
-          : { selectedFilePath: next, ...fileFocus(next), ...leaveDoc(slice) },
+          : {
+              move: fileMove(get, slice, "walk"),
+              focus: { selectedFilePath: next, ...fileFocus(next) },
+            },
       );
     });
   },

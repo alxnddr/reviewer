@@ -182,6 +182,12 @@ export const IpcEvent = {
   menuCloseTab: "menu:close-tab",
   menuNextTab: "menu:next-tab",
   menuPreviousTab: "menu:previous-tab",
+  // ⌘[ / ⌘] — Go ▸ Back / Forward, through the active tab's history. Menu commands for the reason
+  // the tab chords are: they must fire with focus inside the diff's shadow root. A trackpad swipe
+  // arrives on the same two channels (`main/window.ts`), so the renderer has one way in for both.
+  // Two channels rather than a direction payload, like the tab cycle: a command carries no data.
+  menuGoBack: "menu:go-back",
+  menuGoForward: "menu:go-forward",
   menuActivateTab1: "menu:activate-tab-1",
   menuActivateTab2: "menu:activate-tab-2",
   menuActivateTab3: "menu:activate-tab-3",
@@ -199,6 +205,10 @@ export type IpcEventName = (typeof IpcEvent)[keyof typeof IpcEvent];
 export type TabOrdinal = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
 export type TabCycleDirection = "next" | "previous";
+
+/** Which way through a tab's history a Go command moves; derived from the channel in the
+ * preload, never read off the wire. */
+export type HistoryCommandDirection = "back" | "forward";
 
 /** An ordinal may only pair with its own channel — a mispaired entry (say,
  * `[1, menuActivateTab2]`) fails to typecheck. */
@@ -447,6 +457,9 @@ export type ReviewerBridge = {
   /** Subscribes to the ⌃Tab / ⌃⇧Tab cycle commands; the direction is derived
    * from the channel in the preload, not read off the wire. */
   onCycleTabCommand: (listener: (direction: TabCycleDirection) => void) => () => void;
+  /** Subscribes to Go ▸ Back / Forward (⌘[ / ⌘]) and the trackpad swipe main maps onto them; the
+   * direction is derived from the channel in the preload. Returns unsubscribe. */
+  onHistoryCommand: (listener: (direction: HistoryCommandDirection) => void) => () => void;
   /** Subscribes to the ⌘1…⌘9 jump commands; the ordinal is derived from the
    * channel in the preload, not read off the wire. */
   onActivateTabCommand: (listener: (ordinal: TabOrdinal) => void) => () => void;

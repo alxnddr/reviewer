@@ -85,7 +85,8 @@ function StatRow({ children }: { children: ReactElement[] }): ReactElement {
   );
 }
 
-/** The document's scroll position: reported while it is up, served when it mounts.
+/** The document's scroll position: reported while it is up, read at the moment it is left,
+ * served when it mounts.
  *
  * The document replaces the diff pane, so every way out of it unmounts it and every way back
  * is a fresh mount at 0. It used to answer that with one effect — scroll to the section of the
@@ -96,15 +97,14 @@ function StatRow({ children }: { children: ReactElement[] }): ReactElement {
  * left two moves earlier.
  *
  * Now the position is always recorded, and where the mount lands is a plan the *store* made
- * when it opened the document (`enterDoc` → `planDocReturn`): the exact position while the
- * reader's trip is live — they have not navigated by their own hand since the document closed
- * — and the hub's old landing, the section of the chapter they are in, once they have. Position
- * outranks the chapter on a live trip because the exits that solo a chapter are as easy to hit
- * by accident as any other, and an accident has to undo to the line it was made from; the
- * chapter outranks the position after a departure because a reader who went on to review
- * chapter 9 is done with the paragraph they left from. The plan is read once, at mount: it is a
- * request this mount owes, not a value the document follows, and nothing re-scrolls a
- * document somebody is reading.
+ * when it opened the document. Two kinds of open, two plans. Going *back* (the title bar's ‹,
+ * ⌘[) returns to the exact position the history entry recorded when the reader left — which is
+ * read from this scroller itself at that moment (`registerPlaceReader`), not from the debounced
+ * report below, because the click that leaves is routinely made the instant scrolling stops.
+ * Going *to* the document (`o`, the rail's row) is the hub's landing: the section of the chapter
+ * the reader is in, else where they last were (`planDocReturn`). The plan is read once, at
+ * mount: it is a request this mount owes, not a value the document follows, and nothing
+ * re-scrolls a document somebody is reading.
  *
  * Pixels, not `{ section, offset }`. What made that a question is the mermaid fence, which
  * used to draw a beat after mount and move everything under it; `MermaidDiagram` now
@@ -121,6 +121,7 @@ function StatRow({ children }: { children: ReactElement[] }): ReactElement {
 function useDocPosition(): { ref: RefObject<HTMLDivElement | null>; onScroll: () => void } {
   const ref = useRef<HTMLDivElement>(null);
   const setDocScrollTop = useReviewStore((state) => state.setDocScrollTop);
+  const registerPlaceReader = useReviewStore((state) => state.registerPlaceReader);
   const [mount] = useState(() => {
     const state = useReviewStore.getState();
     const slice = selectActiveSlice(state);
@@ -149,6 +150,18 @@ function useDocPosition(): { ref: RefObject<HTMLDivElement | null>; onScroll: ()
     [mount, setDocScrollTop],
   );
   useEffect(() => () => capture.flush(), [capture]);
+
+  // The store's window onto this scroller, for the session this mounted for. Falls back to the
+  // last report if the element is somehow gone, which is the best the slice knows anyway.
+  useEffect(() => {
+    if (mount.sessionId === null) {
+      return;
+    }
+    return registerPlaceReader(mount.sessionId, () => ({
+      surface: "overview",
+      top: ref.current?.scrollTop ?? mount.docScrollTop,
+    }));
+  }, [mount, registerPlaceReader]);
 
   return {
     ref,
@@ -264,13 +277,14 @@ export function OverviewScreen(): ReactElement | null {
     [frozen, repoPath, reviewedHead, reviewHeadRef],
   );
   // What a `<Chapter>` in the prose opens: a layer, by the store's own navigation — the one a
-  // section heading's click takes, so it leaves the document and starts a trip back the same way.
+  // section heading's click takes, so it leaves the document and records the step Back undoes
+  // the same way.
   const chapters = useMemo(
     (): ChapterLinks => ({ layers, onOpen: setActiveLayer }),
     [layers, setActiveLayer],
   );
   // What a `<Finding>` in the prose opens: a comment, by the rail row's own verb — it leaves the
-  // document through `leaveDoc` and starts a trip back, as a reference chip does.
+  // document as a step in history, as a reference chip does.
   const findings = useMemo(
     (): FindingLinks => ({ comments, onOpen: focusComment }),
     [comments, focusComment],
@@ -317,8 +331,8 @@ export function OverviewScreen(): ReactElement | null {
 
   // A layer is opened by soloing it. The file and comment doors solo it *and* point the diff
   // at the exact place the reader clicked, and each is one store action rather than two calls
-  // from here: the second call would find the document already closed, which makes it a
-  // navigation act, which ends the trip the first call started (`openLayerFile`).
+  // from here: two calls would be two steps in history, and Back from the file would stop on a
+  // chapter top the reader never stood on (`openLayerFile`).
   const openLayer = (layerId: string): void => setActiveLayer(layerId);
 
   return (

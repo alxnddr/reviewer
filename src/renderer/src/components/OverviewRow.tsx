@@ -27,14 +27,16 @@ import { ShortcutHint } from "@/components/ui/kbd";
 //
 // ── No mark ──────────────────────────────────────────────────────────────────────────────
 // The row always opens the overview, and says nothing about *where* the document will open.
-// For one commit it did: while the reader was on a trip (`docTrip` in `stores/review/
-// slice.ts`) it trailed a ↩ and its hint read "Back to where you were", and that mark was the
-// whole visible surface of the return. It was the wrong place for it — the reader who needs
-// the way back has just clicked something in the page and is looking at the page, not at a
-// glyph in the rail, and with the sidebar hidden there was nothing at all. The way back is
-// now a pill floating over the diff (`DocReturnPill.tsx`, which holds the argument), and this
-// row is the plain door again. It still returns to the exact place during a trip, as `o`
-// does; it just does not advertise it, so there is one surface for that and not two.
+// For one commit it did: while the reader was on a *trip* away from the overview it trailed a
+// ↩ and its hint read "Back to where you were", and that mark was the whole visible surface of
+// the return. It was the wrong place for it — the reader who needs the way back has just
+// clicked something in the page and is looking at the page, not at a glyph in the rail, and
+// with the sidebar hidden there was nothing at all. A pill floating over the diff replaced it,
+// and history replaced the pill: the way back is now the title bar's ‹ and ⌘[
+// (`HistoryButtons.tsx`), which return to the exact place from anywhere. This row is the plain
+// door — an ordinary navigation, a step like any other, landing on the hub's place
+// (`planDocReturn`) — and it does not advertise a return, so there is one surface for that and
+// not two.
 
 type OverviewRowProps = {
   /** Whether the doc is the reader's current stop — the store clears the soloed layer when

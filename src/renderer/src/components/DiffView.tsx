@@ -4,7 +4,6 @@ import type { FileDiffContentsLoader } from "@pierre/diffs";
 import type { CommentProse, ReviewAnchor } from "../../../shared/review";
 import { CommentNavIndicator } from "@/components/CommentNavIndicator";
 import { DiffSearch } from "@/components/DiffSearch";
-import { DocReturnPill } from "@/components/DocReturnPill";
 import { useCommentSlots } from "@/components/diff/DiffCommentSlots";
 import {
   renderHeaderMetadata,
@@ -22,6 +21,7 @@ import type { CommentResolution } from "../../../shared/review-progress";
 import type { PatchFile } from "../../../shared/diff/patch";
 import { useDiffOptions } from "@/lib/diff/use-diff-options";
 import { useDiffScroll } from "@/lib/diff/use-diff-scroll";
+import type { LivePosition } from "@/lib/history";
 import type { PendingScroll } from "@/lib/scroll";
 import type { DiffStyle } from "@/stores/ui-prefs";
 import type { Comment } from "../../../shared/review";
@@ -40,7 +40,8 @@ type DiffViewProps = {
    * activation, and later updates to it are this component's own captures. */
   restoreScrollTop: number;
   /** The soloed layer, or null for the full diff. Its *change* resets the diff to the
-   * top (in `useDiffScroll`); solo filtering of `files` is done upstream. */
+   * top (in `useDiffScroll`) unless a scroll was asked for with it; solo filtering of `files`
+   * is done upstream. */
   activeLayerId: string | null;
   /** The comment the reader is focused on (via `n`/`p` or the sidebar list), or
    * null. Rings its card and positions the floating counter; the ring itself is driven
@@ -86,11 +87,9 @@ type DiffViewProps = {
   onClearActiveComment: () => void;
   /** Clears the pending scroll once this surface has served it. */
   onScrollServed: (pending: PendingScroll) => void;
-  /** Whether the reader is on a trip from the overview (`docTrip`), which is when the way
-   * back floats over the diff — and its two verbs, routed to the owning session's slice. */
-  returning: boolean;
-  onReturnToDoc: () => void;
-  onDismissReturn: () => void;
+  /** Lends the owning session's history a reader of where this pane is scrolled to, so a move
+   * away records the place with its scroll (`useDiffScroll`). */
+  registerPlaceReader: (reader: () => LivePosition) => () => void;
   /** Go to a moved block's other end — the same action a prose reference's chip takes,
    * routed to the same store verb. */
   onFollowMove: (path: string, span: ReferenceSpan) => void;
@@ -133,9 +132,7 @@ export function DiffView({
   onStepComment,
   onClearActiveComment,
   onScrollServed,
-  returning,
-  onReturnToDoc,
-  onDismissReturn,
+  registerPlaceReader,
   onFollowMove,
 }: DiffViewProps): ReactElement {
   const handleRef = useRef<CodeViewHandle<DiffSlot>>(null);
@@ -217,6 +214,7 @@ export function DiffView({
     entries,
     onScrollTop,
     onScrollServed,
+    registerPlaceReader,
   });
 
   // The diff is the largest thing on screen and, until this, the only region of the app a
@@ -242,27 +240,24 @@ export function DiffView({
   // bar stays put while the diff scrolls beneath it.
   return (
     <div className="relative h-full">
-      {/* The bottom-centre of the pane, which two pills can want at once: a finding opened
-          from the overview starts a trip *and* a comment walk. One column rather than two
-          absolutely placed boxes, so they cannot land on each other. The stepper keeps the
-          lower slot — it is the one that stays: the way back above it goes on the reader's
-          next step, and nothing under their pointer moves when it does.
+      {/* The bottom-centre of the pane: the comment stepper's, alone. It shared the slot with
+          a "← Back to overview" pill for as long as the overview had a *trip*; the way back is
+          the title bar's ‹ now (`HistoryButtons`), which goes back from anywhere to anywhere
+          and covers no code. Don't bring a second floating way back here — two controls that
+          both mean Back, one of them only sometimes, is what the history replaced.
 
-          The row is `pointer-events-none`, as the overview's island's is: only the pills take
-          the pointer, and the diff beside them is still the diff's. */}
-      {(returning || navActive !== null) && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2">
-          {returning && <DocReturnPill onBack={onReturnToDoc} onDismiss={onDismissReturn} />}
-          {navActive !== null && (
-            <CommentNavIndicator
-              position={navIndex + 1}
-              count={navEntries.length}
-              onPrevious={() => onStepComment(-1)}
-              onNext={() => onStepComment(1)}
-              onRecenter={() => scrollToComment(navActive)}
-              onClose={onClearActiveComment}
-            />
-          )}
+          The row is `pointer-events-none`, as the overview's island's is: only the pill takes
+          the pointer, and the diff beside it is still the diff's. */}
+      {navActive !== null && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center">
+          <CommentNavIndicator
+            position={navIndex + 1}
+            count={navEntries.length}
+            onPrevious={() => onStepComment(-1)}
+            onNext={() => onStepComment(1)}
+            onRecenter={() => scrollToComment(navActive)}
+            onClose={onClearActiveComment}
+          />
         </div>
       )}
       {search.open && (

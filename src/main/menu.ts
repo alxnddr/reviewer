@@ -254,6 +254,31 @@ export function installApplicationMenu(): void {
         { role: "togglefullscreen" },
       ],
     },
+    // Finder's menu and Finder's chords: Go ▸ Back ⌘[ / Forward ⌘], through the active tab's
+    // history (`renderer/src/lib/history.ts`). A menu rather than a window key handler because the
+    // chord has to fire with focus inside the diff's shadow root, as every other chord here does.
+    // Through the tab command — history belongs to a tab, and with no window there is none.
+    //
+    // Never disabled here, though the title bar's ‹ › are when there is nowhere to go: the history
+    // lives in the renderer's memory, so greying these would take a message to main on every step
+    // and tab switch (`syncPullRequestMenuItem` above follows the session snapshot main already
+    // receives; nothing like it carries history), and a Back with nowhere to go is already a no-op
+    // in the store.
+    {
+      label: "Go",
+      submenu: [
+        {
+          label: "Back",
+          accelerator: "CmdOrCtrl+[",
+          click: () => requestTabCommand(IpcEvent.menuGoBack),
+        },
+        {
+          label: "Forward",
+          accelerator: "CmdOrCtrl+]",
+          click: () => requestTabCommand(IpcEvent.menuGoForward),
+        },
+      ],
+    },
     {
       label: "Window",
       submenu: [

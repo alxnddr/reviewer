@@ -19,8 +19,8 @@ import type { Comment } from "../../../shared/review";
 // (`components/document/FindingCard.tsx`).
 
 /** What a surface that navigates hands its findings' cards: the session's comments, and the
- * store's own way to a comment (`focusComment`, the rail row's), which leaves the document
- * through `leaveDoc` and so starts a trip back to it exactly as the rail's row does. */
+ * store's own way to a comment (`focusComment`, the rail row's), which leaves the document as
+ * one step in history exactly as the rail's row does. */
 export type FindingLinks = {
   comments: readonly Comment[];
   onOpen: (commentId: string) => void;

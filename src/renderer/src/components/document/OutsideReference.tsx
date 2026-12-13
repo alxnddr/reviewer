@@ -13,7 +13,7 @@ import { HeadLines } from "./HeadLines";
 // open where the reference is, in a popover over the prose, read at the review's head and drawn
 // by the same body a `<Code>` excerpt is (`HeadLines`). The reader reads them and is still in the
 // sentence they were reading; Escape or a click away puts the page back exactly as it was, which
-// is also why this is not a navigation and starts no trip from the overview.
+// is also why this is not a navigation and records no step in history.
 //
 // The chip is the in-diff chip's twin (`Markdown`'s `FileChip`: the file's glyph, the label, the
 // line marker in mono) with a dashed edge — the one mark that says "not in this diff, opens here"

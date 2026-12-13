@@ -18,11 +18,19 @@ import type { ReadFiles } from "../../lib/read-progress";
 import type { CommentResolutions } from "../../../../shared/comment-resolution";
 import type { BrushRange } from "../../lib/selection";
 import {
+  docPosition,
   planDocReturn,
   type DocReturn,
   type LineTarget,
   type PendingScroll,
 } from "../../lib/scroll";
+import {
+  recordStep,
+  travel,
+  type History,
+  type HistoryDirection,
+  type Place,
+} from "../../lib/history";
 import type { BranchesState, DiffState, LogState } from "../../lib/load-state";
 import type { GitHubCheckState } from "../../lib/github-links";
 import type { PostingState } from "../../lib/github-posting";
@@ -66,12 +74,15 @@ export type SessionSlice = {
    * comments/layers beside it, so a round-trip export re-emits it. */
   overview: ReviewOverview | null;
   /** Whether the tour doc — stop zero of the walkthrough — is the surface on screen.
-   * Derived view state exactly like `activeLayerId`: never persisted, and every setter
-   * that targets the diff (soloing a layer, focusing a comment, picking a file) clears
-   * it, so "the doc is open" and "a layer is soloed" can never both read true. A
-   * restored review session starts here whenever it has a doc to show — the review
-   * begins at its overview, not mid-diff. Invariant: true implies
-   * `activeLayerId === null`, which makes the rail's selection unambiguous. */
+   * Derived view state exactly like `activeLayerId`: never persisted, and every move that
+   * targets the diff (soloing a layer, focusing a comment, picking a file) clears it, so "the
+   * doc is open" and "a layer is soloed" can never both read true. A restored review session
+   * starts here whenever it has a doc to show — the review begins at its overview, not
+   * mid-diff. Invariant: true implies `activeLayerId === null`, which makes the rail's
+   * selection unambiguous.
+   *
+   * A *location* field (`LocationKey`): written only through `navigate` and `travelTo` below,
+   * which `setSlice`'s parameter type enforces. */
   overviewOpen: boolean;
   /** Where the tour doc was last scrolled to, as the document itself reported it
    * (`setDocScrollTop`, debounced and flushed on unmount exactly like the diff pane's
@@ -80,22 +91,17 @@ export type SessionSlice = {
    * all — it replaces the diff pane, so every way out unmounts it and every way back mounted
    * it at 0, and even `o`,`o` lost the reader's place. */
   docScrollTop: number;
-  /** Whether the reader is on a *trip*: the document closed and they have not navigated by
-   * their own hand since. It is the one bit that tells a glance from a departure, and the app
-   * never has to guess it at the click — an accidental click and a long look at some code are
-   * the same thing (nothing navigated), and a departure is whatever navigates next. While it
-   * is true the document reopens exactly where it was left and the diff wears the pill that
-   * says so (`components/DocReturnPill.tsx`); once it is false the document is a hub again
-   * (`lib/scroll.ts`'s `planDocReturn` holds the ranking and the argument).
-   *
-   * Written through `leaveDoc`, `enterDoc` and `endDocTrip` below and nowhere else. True implies
-   * `overviewOpen === false`. Ephemeral, and per session — a tab switched away from and back
-   * is still on its trip, like a browser tab's history. */
-  docTrip: boolean;
+  /** Where the reader has been in this tab, and where Back left them able to go again: the
+   * browser-style back and forward stacks (`lib/history.ts` holds the model and the argument).
+   * Pushed by `navigate` on every step and moved by `travelTo`, nowhere else — a location field
+   * like the two it records. Ephemeral and per session: a tab switched away from and back keeps
+   * its history, a closed tab drops it with the slice, and a relaunch starts empty. */
+  history: History;
   /** The place the document owes the reader on its next mount, or null when it owes none.
    * A request the mount serves rather than a value it watches, for `pendingScroll`'s reason:
-   * opening the document *is* mounting it. Planned by `enterDoc` at the moment of the return,
-   * because that is the last moment the soloed chapter is still known.
+   * opening the document *is* mounting it. Planned by `navigate` at the moment of the open,
+   * because that is the last moment the soloed chapter is still known, or carried by the history
+   * entry `travelTo` returns to.
    *
    * Spent by the document's next position report (`setDocScrollTop`) rather than by a
    * separate "served" call: once the document has said where it is, that is the truth, and a
@@ -153,7 +159,8 @@ export type SessionSlice = {
   /** The soloed layer, or null for the full diff. Derived view state: it
    * never persists (absent from `persistedSession`) and its setters schedule no
    * write-back, so layer navigation is additive over the session, never a
-   * mutation of `selection`/`selectedFilePath`/`scrollTop`. */
+   * mutation of `selection`/`selectedFilePath`/`scrollTop`. A location field, like
+   * `overviewOpen`. */
   activeLayerId: string | null;
   /** The comment the reviewer is stepping through / has focused, or null. Derived
    * view state exactly like `activeLayerId`: never persisted (absent from
@@ -308,51 +315,136 @@ export function fileFocus(path: string): Pick<SessionSlice, "activeCommentId" | 
   return { activeCommentId: null, pendingScroll: { kind: "file", path } };
 }
 
-/** Closing the tour doc, as one value — the only spelling of `overviewOpen: false` outside
- * this file and the slice factory, which `doc-trip.test.ts` holds against the source.
- *
- * Every action that targets the diff spreads this, and the one expression is both halves of
- * the trip rule (`docTrip`): if the document was open, this act is what closed it, and a trip
- * starts — whatever the act was, a chip, a heading, `j`, a rail row, since a click made while
- * the document is up is as easy to make by accident from the rail as from the page. If it was
- * already closed, this act is the reader navigating by their own hand, and the trip is over.
- *
- * That is why it is a helper and not a field each site remembers: a new navigation action
- * that wrote the literal would leave the document correctly and silently never end a trip,
- * and the diff would go on floating a way back (`DocReturnPill`) the reader has plainly
- * walked away from.
- * Scrolling, folding, marking and find do not spread this, and must not. */
-export function leaveDoc(slice: SessionSlice): Pick<SessionSlice, "overviewOpen" | "docTrip"> {
-  return { overviewOpen: false, docTrip: slice.overviewOpen };
-}
-
-/** Opening the tour doc, as one value, for the same reason: two actions open it
- * (`openOverview`, and `stepLayer` stepping back off the first chapter) and both must plan the
- * return *from the slice as it stands*, before the solo this clears is gone — written out by
- * hand, the natural order is to clear first and ask afterwards.
- *
- * The doc is a stop, not an overlay: it clears the solo rather than hiding it, so the rail has
- * exactly one selected row and there is no remembered state to surprise the reader when they
- * come back down into the diff. Arriving also ends any trip — there is nothing left to return
- * to. */
-export function enterDoc(
-  slice: SessionSlice,
-): Pick<SessionSlice, "overviewOpen" | "activeLayerId" | "docTrip" | "docReturn"> {
+/** The fourth mover of the focus pair, and the only one the reader does not aim: going back or
+ * forward to a place on the diff. The focus comes back as it was — the comment that was ringed
+ * is ringed again, so a walk through the findings interrupted by a reference resumes where it
+ * stood — and the scroll is the place's own anchor rather than the comment's line, because the
+ * reader had scrolled off the card before they left, and where they *were* is what Back means.
+ * With no anchor (the pane had not laid out) the focused file stands in, as a picked file does. */
+export function placeFocus(
+  place: Extract<Place, { kind: "diff" }>,
+): Pick<SessionSlice, "activeCommentId" | "pendingScroll"> {
   return {
-    overviewOpen: true,
-    activeLayerId: null,
-    docTrip: false,
-    docReturn: planDocReturn(slice.docTrip, slice.docScrollTop, slice.activeLayerId),
+    activeCommentId: place.commentId,
+    pendingScroll: placeScroll(place),
   };
 }
 
-/** Ending a trip without going anywhere — the pill's ×, the reader saying "I am staying here"
- * instead of the app inferring it from their next navigation. The same bit `leaveDoc` clears,
- * so everything downstream is what it already was for a reader who has moved on: the pill is
- * gone and the document is a hub again. A helper for the reason the other two are: `docTrip`
- * has three writers and all of them live in this file. */
-export function endDocTrip(): Pick<SessionSlice, "docTrip"> {
-  return { docTrip: false };
+function placeScroll(place: Extract<Place, { kind: "diff" }>): PendingScroll | null {
+  if (place.anchor !== null) {
+    return { kind: "anchor", ...place.anchor };
+  }
+  return place.filePath === null ? null : { kind: "file", path: place.filePath };
+}
+
+// ── Location ────────────────────────────────────────────────────────────────────────────
+//
+// Where the reader is — which surface, which chapter — and how they got there. Three fields
+// (`LocationKey`), and the rule that keeps them honest is that nothing writes them except the
+// two functions below: `navigate`, for every move the reader makes, and `travelTo`, for Back and
+// Forward. That is what makes history total. An action that set `activeLayerId` by hand would
+// typecheck, pass every test about where it lands, and silently never record a step, so Back
+// would skip the place the reader was standing in. The overview's old *trip* held the same rule
+// for one field — `leaveDoc` was the only spelling of closing the document — and this carries it
+// over to a model with more fields to forget.
+//
+// Enforced by the compiler first: `setSlice` takes a `SliceWrite`, which has no location keys,
+// and the writer that does — `moveSlice` — takes only a `Move`, which only these two functions
+// mint. `navigation.test.ts` is the backstop against the source, for the cast that would get
+// round both.
+
+/** The fields a move writes and an ordinary write may not. */
+export type LocationKey = "overviewOpen" | "activeLayerId" | "history";
+
+/** Every slice write that is not a move: anything but the location. */
+export type SliceWrite = Partial<Omit<SessionSlice, LocationKey>>;
+
+/** Where a move goes. The diff names its chapter — null for the full diff — and nothing else: the
+ * file, the focus and the scroll request a move also carries ride beside it as a `SliceWrite`,
+ * because they are what the gesture was *about*, and the location is only what it changed. */
+export type Destination = { surface: "overview" } | { surface: "diff"; layerId: string | null };
+
+/** Whether a move is a step in history. A *jump* always is — a rail row, a chapter link, a
+ * reference followed, a file picked, the overview opened. A *walk* is the reader moving through
+ * the review in order (j/k, n/p, ⇧R, the chapter chevrons), and is a step only when it changes
+ * the surface or the soloed chapter: `j` inside one chapter is reading, like a scroll, and fifty
+ * of them would bury the place the reader actually came from; `j` from the overview leaves it,
+ * and Back has to be able to return there. */
+export type NavigationKind = "jump" | "walk";
+
+declare const MOVE: unique symbol;
+
+/** A location write, as only `navigate` and `travelTo` can make one. The brand is type-level
+ * only — nothing at runtime carries it — and is what keeps `moveSlice` from accepting a literal. */
+export type Move = { readonly [MOVE]: true; readonly fields: Partial<SessionSlice> };
+
+function move(fields: Partial<SessionSlice>): Move {
+  return { fields } as Move;
+}
+
+/** Every move the reader makes, as one value: the location it leaves the slice in, the step it
+ * records, and — for the overview — where the document will open.
+ *
+ * `here` is where the reader stands at the moment of the move, scroll included, which the
+ * caller gets from `get().herePlace(slice)` (`history.ts` — only the store can ask the mounted
+ * surface). Read before the write, because the write is what unmounts the surface that knows.
+ *
+ * The overview is a stop, not an overlay: opening it clears the solo rather than hiding it, so
+ * the rail has exactly one selected row and nothing remembered surprises the reader when they
+ * come back down into the diff. Its landing is planned here, *from the slice as it stands*,
+ * because the solo this clears is what `planDocReturn` reads — written out at each call site,
+ * the natural order is to clear first and ask afterwards. */
+export function navigate(
+  slice: SessionSlice,
+  here: Place,
+  to: Destination,
+  kind: NavigationKind,
+): Move {
+  const changesPlace =
+    to.surface === "overview"
+      ? !slice.overviewOpen
+      : slice.overviewOpen || to.layerId !== slice.activeLayerId;
+  const history = kind === "jump" || changesPlace ? recordStep(slice.history, here) : slice.history;
+  if (to.surface === "overview") {
+    return move({
+      overviewOpen: true,
+      activeLayerId: null,
+      history,
+      docReturn: planDocReturn(slice.docScrollTop, slice.activeLayerId),
+    });
+  }
+  return move({ overviewOpen: false, activeLayerId: to.layerId, history });
+}
+
+/** Back or Forward, as one value, or null when there is nowhere to go. Restores the place the
+ * entry recorded — the overview at its exact pixel, or the diff's chapter, file, focus and
+ * anchor — and pushes nothing: the stacks moving is the whole of it (`lib/history.ts`'s
+ * `travel`). */
+export function travelTo(
+  slice: SessionSlice,
+  here: Place,
+  direction: HistoryDirection,
+): Move | null {
+  const travelled = travel(slice.history, here, direction);
+  if (travelled === null) {
+    return null;
+  }
+  const { history, to } = travelled;
+  if (to.kind === "overview") {
+    return move({
+      overviewOpen: true,
+      activeLayerId: null,
+      history,
+      docReturn: docPosition(to.top),
+    });
+  }
+  return move({
+    overviewOpen: false,
+    activeLayerId: to.layerId,
+    history,
+    selectedFilePath: to.filePath ?? slice.selectedFilePath,
+    ...placeFocus(to),
+  });
 }
 
 /** The slice's soloed diff: the authored layers plus the inferred "not covered by layers"
@@ -403,6 +495,28 @@ export type Getter = () => ReviewState;
  * added to its patch would silently fall out of. Callers with nothing to do afterwards
  * ignore it. */
 export function setSlice(
+  set: Setter,
+  get: Getter,
+  sessionId: SessionId,
+  partial: SliceWrite,
+): boolean {
+  return writeSlice(set, get, sessionId, partial);
+}
+
+/** `setSlice` for a move: the location a `Move` carries, plus whatever the gesture was about
+ * (`also` — the file, the focus, the scroll request, a read mark), as one write and one render.
+ * The only writer of a `LocationKey`. Answers whether it wrote, like `setSlice`. */
+export function moveSlice(
+  set: Setter,
+  get: Getter,
+  sessionId: SessionId,
+  { fields }: Move,
+  also?: SliceWrite,
+): boolean {
+  return writeSlice(set, get, sessionId, { ...also, ...fields });
+}
+
+function writeSlice(
   set: Setter,
   get: Getter,
   sessionId: SessionId,
