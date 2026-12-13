@@ -531,6 +531,17 @@ describe("the overview's because and about", () => {
     expect(emit.stderr).toContain(`${BECAUSE_LINE}\n`);
   });
 
+  it("check and emit refuse a because with no verdict on an overview with no body, beside the body", async () => {
+    const b = await writtenDraft();
+    put(b.draft, "review.md", `---\ntitle: Capitalise two\nbecause: ${BECAUSE}\n---\n`);
+    for (const args of [["check"], ["emit", "--dry-run"]]) {
+      const run = await b.run(args);
+      expect(run.code).toBe(1);
+      expect(run.stderr).toContain("review.md:5:1 emptyText");
+      expect(run.stderr).toContain(`${BECAUSE_LINE}\n`);
+    }
+  });
+
   it("check refuses a because with no verdict in a .reviewer.json, by its path", async () => {
     const b = await writtenDraft();
     put(b.draft, "review.md", KEYED);

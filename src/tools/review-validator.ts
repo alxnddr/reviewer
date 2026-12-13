@@ -7,7 +7,6 @@ import {
   type ReviewArtifact,
   type ReviewComment,
   type ReviewLayerInput,
-  type ReviewOverview,
   type ReviewSide,
 } from "../shared/review";
 import { resolveAnchor } from "../shared/diff/anchor";
@@ -478,11 +477,18 @@ export function validateOutline(layers: readonly ReviewLayerInput[]): Validation
   return problems;
 }
 
-/** What is wrong with an overview that its schema admits: a `because` with no `verdict` to give
- * the reason for. `validatePlacement` runs it for every gate (a draft's, a sealed folder's, a
- * `.reviewer.json`'s), and `rvw add overview` asks it before writing. */
-export function validateOverview(overview: ReviewOverview): ValidationProblem[] {
-  return overview.because !== undefined && overview.verdict === undefined
+/** What is wrong with an overview's keys that its schema admits: a `because` with no `verdict` to
+ * give the reason for. It takes the two keys alone, as strings, so it can judge a `review.md` the
+ * strict read refuses, one with no body yet among them, whose keys never reach an artifact: a
+ * verdict the enum refuses is still a verdict to this rule, and its own problem says the rest.
+ * `validatePlacement` runs it for every gate that reads (a draft's, a sealed folder's, a
+ * `.reviewer.json`'s); `cli/review-source.ts`'s `overviewKeyProblems` runs it on the front matter
+ * for `rvw add overview` before it writes, and for `check` and `emit` when the read refuses. */
+export function validateOverview(keys: {
+  readonly verdict?: string | undefined;
+  readonly because?: string | undefined;
+}): ValidationProblem[] {
+  return keys.because !== undefined && keys.verdict === undefined
     ? [{ kind: "becauseWithoutVerdict" }]
     : [];
 }
@@ -520,7 +526,7 @@ function reachingLayers(layers: readonly ReviewLayerInput[]): ReadonlySet<Review
  * bytes' length: a patch that parses to no file describes no change (absent, empty, or prose
  * that was never a diff), so there is nothing to place against — the root `missingPatch`
  * problem, not a silent pass. It also runs `validateOverview`, which needs no diff, because this
- * is the one pass every gate runs. */
+ * is the one pass every gate runs on a review that reads. */
 export function validatePlacement(
   artifact: ReviewArtifact,
   patch: string,

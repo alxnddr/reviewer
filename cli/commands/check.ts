@@ -266,6 +266,7 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
         located: [
           ...(read.overviewPending ? [NO_OVERVIEW_PROBLEM] : []),
           ...read.problems.map(locatedFileProblem),
+          ...read.overviewProblems,
         ],
         overviewWords: null,
       });

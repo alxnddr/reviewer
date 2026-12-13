@@ -87,7 +87,7 @@ Keep full sentences with their articles and verbs (no arrows standing in for ver
 
 ## The overview
 
-The overview is what the reader reads before the diff. Write `--about`, `--verdict` and `--because` on every review, and a severity on every finding: the app's first page is built from them, leading with the about, then the verdict with its reason, then the findings grouped by severity.
+The overview is what the reader reads before the diff. Write `--about`, `--verdict` and `--because` on every review, and a severity on every finding: the app's first page is built from them: under the title, the verdict with its reason, then the about, then the findings grouped by severity.
 
 - Title the review with the change, not a category ("Networking changes").
 - `--about` says what the change does and why it exists: the bug, limit or pressure that forced the work, in one or two sentences on one line. If you cannot write it, you do not yet know what the change is.

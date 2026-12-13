@@ -3,7 +3,7 @@ import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { errorMessage } from "../src/shared/errors";
 import type { ReviewArtifact, ReviewComment, ReviewOverview } from "../src/shared/review";
-import { readFrontMatter } from "../src/shared/review-files/front-matter";
+import { readFrontMatter, type FrontMatter } from "../src/shared/review-files/front-matter";
 import { REVIEW_JSON, REVIEW_MD, type ReviewFiles } from "../src/shared/review-files/names";
 import type { ReadMode, ReviewFileProblem } from "../src/shared/review-files/problems";
 import {
@@ -21,8 +21,10 @@ import { readFolder } from "../src/shared/node/review-store/folder";
 import type { ReviewSourceFailure } from "../src/shared/node/review-store/limits";
 import { readReviewSource, type DigestStatus } from "../src/shared/node/review-store/read";
 import { digestOf } from "../src/shared/node/review-store/write";
+import { validateOverview } from "../src/tools/review-validator";
 import type { CliError } from "./errors";
 import { git } from "./git";
+import { locatedProblems, type LocatedProblem } from "./located";
 
 // What `rvw` is pointed at, read and told apart. A review now comes in four forms, and the verbs
 // that read one (`check`, `emit`, `unpack`, `pack`) all start here:
@@ -81,11 +83,14 @@ export type CliReview = DraftFolder | SealedReview | JsonReview;
 export type CliReviewRead =
   | { readonly kind: "read"; readonly review: CliReview }
   /** The files are there and the format refuses them: review problems, exit 1. `overviewPending`
-   * as on `DraftFolder`: one more problem, `NO_OVERVIEW_PROBLEM`, for the verb to add. */
+   * as on `DraftFolder`: one more problem, `NO_OVERVIEW_PROBLEM`, for the verb to add.
+   * `overviewProblems` are the gate's rule on review.md's own keys, which a refused read never
+   * hands the gate (`overviewKeyProblems`), for the verbs that gate (`check`, `emit`) to add. */
   | {
       readonly kind: "refused";
       readonly problems: readonly ReviewFileProblem[];
       readonly overviewPending: boolean;
+      readonly overviewProblems: readonly LocatedProblem[];
     }
   /** Nothing to judge: exit 2. */
   | { readonly kind: "cannotRun"; readonly error: CliError };
@@ -166,7 +171,12 @@ function fromFiles(
       ? readReviewFiles(files, mode)
       : draftRead;
   if (!read.ok) {
-    return { kind: "refused", problems: read.problems, overviewPending: pending };
+    return {
+      kind: "refused",
+      problems: read.problems,
+      overviewPending: pending,
+      overviewProblems: overviewKeyProblems(files),
+    };
   }
   if (isDraft(read.reviewJson)) {
     return {
@@ -185,7 +195,12 @@ function fromFiles(
   }
   const sealed = reviewFromFiles(files, mode);
   if (!sealed.ok) {
-    return { kind: "refused", problems: sealed.problems, overviewPending: false };
+    return {
+      kind: "refused",
+      problems: sealed.problems,
+      overviewPending: false,
+      overviewProblems: overviewKeyProblems(files),
+    };
   }
   const { digest } = sealed.reviewJson;
   return {
@@ -377,10 +392,19 @@ export type ExistingOverview =
   /** It does not read as front matter at all: `check` says why. */
   | { readonly kind: "unreadable" };
 
-/** review.md as its front matter and body say, read only as far as telling `rvw init`'s placeholder
- * from an overview someone wrote: the strict read refuses the placeholder's empty title, so it
- * cannot be the one asked. */
-export function existingOverview(files: ReviewFiles): ExistingOverview {
+/** review.md's front matter and body, read without the strict read's judgement of either: absent,
+ * not front matter at all, or its entries as written. */
+type OverviewText =
+  | { readonly kind: "none" }
+  | { readonly kind: "unreadable" }
+  | {
+      readonly kind: "read";
+      readonly entries: FrontMatter;
+      readonly unknownKeys: number;
+      readonly body: string;
+    };
+
+function overviewText(files: ReviewFiles): OverviewText {
   const bytes = files.get(REVIEW_MD);
   if (bytes === undefined) {
     return { kind: "none" };
@@ -395,28 +419,75 @@ export function existingOverview(files: ReviewFiles): ExistingOverview {
     split.split.yaml,
     new Set(Object.keys(OverviewKeys.shape)),
   );
-  if (!keys.ok) {
-    return { kind: "unreadable" };
+  return keys.ok
+    ? {
+        kind: "read",
+        entries: keys.entries,
+        unknownKeys: keys.unknownKeys.length,
+        body: split.split.text,
+      }
+    : { kind: "unreadable" };
+}
+
+/** A front-matter key's value as written, when it is one line of text. */
+function textOf(entries: FrontMatter, key: string): string | undefined {
+  const entry = entries.get(key);
+  return entry?.value.kind === "text" ? entry.value.value : undefined;
+}
+
+/** review.md as its front matter and body say, read only as far as telling `rvw init`'s placeholder
+ * from an overview someone wrote: the strict read refuses the placeholder's empty title, so it
+ * cannot be the one asked. */
+export function existingOverview(files: ReviewFiles): ExistingOverview {
+  const read = overviewText(files);
+  if (read.kind !== "read") {
+    return read;
   }
-  const text = (key: string): string | undefined => {
-    const entry = keys.entries.get(key);
-    return entry?.value.kind === "text" ? entry.value.value : undefined;
-  };
-  const title = text("title") ?? "";
-  const verdict = text("verdict");
-  const because = text("because");
-  const about = text("about");
-  const { text: body } = split.split;
+  const { entries, body } = read;
+  const title = textOf(entries, "title") ?? "";
+  const verdict = textOf(entries, "verdict");
+  const because = textOf(entries, "because");
+  const about = textOf(entries, "about");
   const untouched =
     title === "" &&
     verdict === undefined &&
     because === undefined &&
     about === undefined &&
     body === "" &&
-    keys.unknownKeys.length === 0;
+    read.unknownKeys === 0;
   return untouched
     ? { kind: "placeholder" }
     : { kind: "authored", title, verdict, because, about, body };
+}
+
+/** The gate's rule on the overview's own keys (`validateOverview`: a because needs a verdict),
+ * judged on review.md's front matter as written and located at the `because` line. The gate judges
+ * it on an overview that reads; a review.md the strict read refuses never reaches the gate, and one
+ * with no body yet is the common case, written by `add overview --title` before the findings are
+ * in. So `add overview` asks this of the text it is about to write, and `check` and `emit` of a
+ * folder whose read refused, and the rule is said whether or not the body exists. Empty when
+ * review.md is absent or is not front matter: the read's own problem says that. */
+export function overviewKeyProblems(files: ReviewFiles): LocatedProblem[] {
+  const read = overviewText(files);
+  if (read.kind !== "read") {
+    return [];
+  }
+  // A key written in any form counts as there: a verdict written as a list is refused by its own
+  // problem, and is no missing verdict.
+  const written = (key: string): string | undefined =>
+    read.entries.has(key) ? (textOf(read.entries, key) ?? "") : undefined;
+  const problems = validateOverview({ verdict: written("verdict"), because: written("because") });
+  const because = read.entries.get("because");
+  return locatedProblems(problems, {
+    locations: new Map(
+      because === undefined
+        ? []
+        : [["overview.because", { file: REVIEW_MD, line: because.at.line }]],
+    ),
+    comments: [],
+    layers: [],
+    overviewBody: null,
+  });
 }
 
 /** The one problem a draft whose review.md is still `rvw init`'s placeholder has about its overview:

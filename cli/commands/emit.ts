@@ -856,6 +856,7 @@ async function prepareFolder(
       located: [
         ...(read.overviewPending ? [NO_OVERVIEW_PROBLEM] : []),
         ...read.problems.map(locatedFileProblem),
+        ...read.overviewProblems,
       ],
     };
   }

@@ -574,6 +574,34 @@ describe("rvw add overview", () => {
     }
   });
 
+  it("refuses a because with no verdict on an overview with no body yet, and writes one with a verdict", async () => {
+    const b = await draft();
+    const before = read(b.draft, "review.md");
+    const refused = await b.run(["add", "overview", "--title", "T", "--because", "A reason."]);
+    expect({ code: refused.code, stderr: refused.stderr }).toEqual({
+      code: 1,
+      stderr:
+        "1 problem(s) — nothing written\nreview.md:3:1 becauseWithoutVerdict the overview's because is the reason for a verdict, and it has none — set verdict, or remove because\n",
+    });
+    expect(read(b.draft, "review.md")).toBe(before);
+    const flags = [
+      "add",
+      "overview",
+      "--title",
+      "T",
+      "--verdict",
+      "caution",
+      "--because",
+      "A reason.",
+    ];
+    const written = await b.run(flags);
+    expect(written.stderr).toBe("");
+    expect(written.code).toBe(0);
+    expect(read(b.draft, "review.md")).toBe(
+      "---\ntitle: T\nverdict: caution\nbecause: A reason.\n---\n",
+    );
+  });
+
   it("asks for --title when there is no overview to keep one from", async () => {
     const b = await draft();
     const run = await b.run(["add", "overview", "--verdict", "ready"], "A body.\n");

@@ -41,7 +41,7 @@ import {
 } from "../../src/shared/review-files/text";
 import { coverageOfPatch, hunkLines, layerExtentsOf } from "../../src/tools/review-coverage";
 import { emitReviewArtifact } from "../../src/tools/review-emit";
-import { validateOverview, type ValidationProblem } from "../../src/tools/review-validator";
+import type { ValidationProblem } from "../../src/tools/review-validator";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext, type StdinText } from "../context";
 import {
   openDraft,
@@ -71,7 +71,7 @@ import {
   type FolderMap,
   type LocatedProblem,
 } from "../located";
-import { defaultReviewPath, existingOverview } from "../review-source";
+import { defaultReviewPath, existingOverview, overviewKeyProblems } from "../review-source";
 
 // `rvw add finding | evidence | postable | layer | overview` — write one file of the draft at
 // `.rvw/review/`, checked before it is written. The folder can be written by hand and still is;
@@ -1230,29 +1230,27 @@ const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
       ]),
       body === "" ? undefined : body,
     );
+    const bytes = encodeText(text);
     const back = readBack(draft, new Map([[REVIEW_MD, text]]));
     // An overview with no body yet is `check`'s to refuse, as `rvw init`'s placeholder is: the title
-    // is often written first, and the body once the findings are in. Such an overview does not read
-    // back, so the gate's rule on it (`validateOverview`: a because needs a verdict) waits for
-    // `check` with the body.
-    const problems = back.ok
-      ? locatedProblems(
-          back.overview === null ? [] : validateOverview(back.overview),
-          folderMap(back),
-        )
-      : back.problems
-          .filter((problem) => !(problem.kind === "emptyText" && problem.field === "overview body"))
-          .map((problem) => locatedFileProblem(problem));
+    // is often written first, and the body once the findings are in. The keys' own rule (a because
+    // needs a verdict) is judged on the text about to be written, not on what reads back, because
+    // an overview with no body does not read back and the rule needs only the two keys.
+    const problems = [
+      ...(back.ok
+        ? []
+        : back.problems
+            .filter(
+              (problem) => !(problem.kind === "emptyText" && problem.field === "overview body"),
+            )
+            .map((problem) => locatedFileProblem(problem))),
+      ...overviewKeyProblems(new Map([[REVIEW_MD, bytes]])),
+    ];
     if (problems.length > 0) {
       writeRefusal(this, layout, problems);
       return;
     }
-    const written = writeDraftFile(
-      draft.root,
-      REVIEW_MD,
-      encodeText(text),
-      existing.kind !== "none",
-    );
+    const written = writeDraftFile(draft.root, REVIEW_MD, bytes, existing.kind !== "none");
     if (!written.ok) {
       writeCannotRun(this, layout, written.error);
       return;
