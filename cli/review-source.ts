@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { errorMessage } from "../src/shared/errors";
 import type { ReviewArtifact, ReviewComment, ReviewOverview } from "../src/shared/review";
 import { REVIEW_JSON, type ReviewFiles } from "../src/shared/review-files/names";
@@ -167,19 +167,20 @@ function fromFiles(path: string, kind: "folder" | "zip", files: ReviewFiles): Cl
   };
 }
 
-/** Where the review a path-less verb means sits: `cwd` itself when it is a review folder (a
- * `.reviewer`, or any folder holding a `review.json`), else the draft at `.rvw/review/` in the
- * checkout `repo` (or `cwd`) belongs to. A draft that is not there is `noDraft`, naming where it
- * was looked for and how to make one. */
+/** Where the review a path-less verb means sits: `cwd` itself when it is a `.reviewer` folder or
+ * a draft at `.rvw/review/`, else the draft at `.rvw/review/` in the checkout `repo` (or `cwd`)
+ * belongs to. A draft that is not there is `noDraft`, naming where it was looked for and how to
+ * make one.
+ *
+ * Not "any folder holding a `review.json`": that name is common enough that a repository whose
+ * root tracks one was read as a review from its root, its work tree walked as review files, and
+ * the real draft at `.rvw/review/` ignored. */
 export function defaultReviewPath(
   env: NodeJS.ProcessEnv,
   cwd: string,
   repo: string | undefined,
 ): { ok: true; path: string } | { ok: false; error: CliError } {
-  if (
-    repo === undefined &&
-    (reviewKindOf(cwd) === "folder" || existsSync(join(cwd, REVIEW_JSON)))
-  ) {
+  if (repo === undefined && (reviewKindOf(cwd) === "folder" || isDraftFolder(cwd))) {
     return { ok: true, path: cwd };
   }
   const toplevel = git(env, resolve(cwd, repo ?? "."), {
@@ -206,6 +207,12 @@ export function defaultReviewPath(
     };
   }
   return { ok: true, path };
+}
+
+/** Whether `dir` is a draft where `rvw init` writes one, which may also be a checkout that is no
+ * longer a git repository (a copied tree). */
+function isDraftFolder(dir: string): boolean {
+  return dir.endsWith(`${sep}${DRAFT_DIR}`) && existsSync(join(dir, REVIEW_JSON));
 }
 
 /** A shell's refusal as the sentence and code a caller reads. */

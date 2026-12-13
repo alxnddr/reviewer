@@ -44,7 +44,7 @@ import { launchReviewer } from "../launch";
 import {
   locatedFileProblem,
   locatedLine,
-  locatedProblem,
+  locatedProblems,
   type FolderMap,
   type LocatedProblem,
 } from "../located";
@@ -90,9 +90,12 @@ import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words
 // Draft precedence, which is the one decision the folder added: a positional path or `--draft`
 // naming a folder is that folder; `--draft` naming a file is a JSON draft, and `--draft -` a JSON
 // draft on stdin; with neither, the folder at `.rvw/review/` when there is one, and only then
-// stdin. The folder wins without stdin being read, because an agent's shell often hands a child an
-// open stdin that never closes, and reading it would hang the one call that needs no input. A JSON
-// draft piped while a folder draft exists is taken only as `--draft -`.
+// stdin. With a folder there, stdin is only peeked at, for a bounded moment
+// (`stdinCarriesText`), because an agent's shell often hands a child an open stdin that never
+// closes, and reading it to the end would hang the one call that needs no input. A draft found on
+// it then is two drafts and nothing to say which, exit 2 (`twoDrafts`): the caller names the folder,
+// or takes stdin with `--draft -`. With no folder, an empty stdin is no draft (`noDraft`, naming
+// `rvw init`), not a malformed one.
 //
 // The JSON forms still work and each says it is deprecated (`cli/warnings.ts`'s `Deprecation`): a
 // JSON draft, `--body`, and a `.reviewer.json` output (`--format json`, or an `--out` naming one).
@@ -270,7 +273,8 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       "(~/.rvw/reviews, or $RVW_HOME/reviews), sealed with the digest of its files, and hands it to the",
       "installed Reviewer; --no-open writes it and stops. --zip writes one .reviewer.zip file instead,",
       "to send. --out names the destination, and its suffix (.reviewer, .reviewer.zip) is the form; an",
-      "existing destination is refused, never replaced. --embed-patch carries the diff inside the",
+      "existing folder or zip is refused, never replaced (a deprecated .reviewer.json output is",
+      "overwritten, as it always was). --embed-patch carries the diff inside the",
       "review so it opens on a machine without the repo (CI, a remote box); the app still reads from",
       "the checkout wherever it has one.",
       "--pr records the pull request the review is of — its URL, owner/repo#123, or its number, whose",
@@ -292,7 +296,8 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       "A relative <dir> is under the cwd, usually the checkout under review: name one outside it, or the",
       "SVGs are left untracked in that tree (and a Review Pull Request… worktree holding them is dirty).",
       "Deprecated, each with a warning that never changes the exit code: a JSON draft (--draft <file>,",
-      "--draft - or piped stdin when there is no draft folder; its keys are overview, comments and",
+      "--draft - or piped stdin when there is no draft folder, while beside one a piped draft is exit 2",
+      "until a path or --draft names the one to emit; its keys are overview, comments and",
       "layers; the range is then --repo/--base/--head, defaulting to the branch you are on and its fork",
       "point), --body <file> (overview.body for a JSON draft), and a .reviewer.json output (--format",
       "json, or an --out ending .reviewer.json).",
@@ -439,13 +444,13 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
 
     const prArg = flags.pr === undefined ? null : readPullRequestArg(flags.pr);
     if (prArg !== null && !prArg.ok) {
-      writeCannotRun(this, layout, prArg.error);
+      writeCannotRun(this, layout, prArg.error, deprecations);
       return;
     }
 
     const preparation = await prepare(this, flags, draftPath, deprecations);
     if (preparation.kind === "cannotRun") {
-      writeCannotRun(this, layout, preparation.error);
+      writeCannotRun(this, layout, preparation.error, deprecations);
       return;
     }
     if (preparation.kind === "refused" || preparation.kind === "tooDeep") {
@@ -468,7 +473,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
     if (prArg !== null) {
       const resolvedPr = resolvePullRequest(this.env, repoPath, prArg.arg);
       if (!resolvedPr.ok) {
-        writeCannotRun(this, layout, resolvedPr.error);
+        writeCannotRun(this, layout, resolvedPr.error, deprecations);
         return;
       }
       pr = resolvedPr.pr;
@@ -476,7 +481,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
 
     const capture = capturePatch(this.env, repoPath, prepared.baseSha, prepared.headSha);
     if (!capture.ok) {
-      writeCannotRun(this, layout, { code: "gitFailed", message: capture.message });
+      writeCannotRun(this, layout, { code: "gitFailed", message: capture.message }, deprecations);
       return;
     }
 
@@ -505,10 +510,15 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       mentionsMermaid([content.overview, content.layers]),
     );
     if (!diagramChecks.ok) {
-      writeCannotRun(this, layout, {
-        code: "diagramCheckUnavailable",
-        message: diagramChecks.message,
-      });
+      writeCannotRun(
+        this,
+        layout,
+        {
+          code: "diagramCheckUnavailable",
+          message: diagramChecks.message,
+        },
+        deprecations,
+      );
       return;
     }
     const result = gate(diagramChecks.deps);
@@ -516,10 +526,15 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
     // A file the gate could not read leaves its verdict incomplete, so nothing is written and
     // nothing is reported as if it were the whole answer.
     if (headReads.failures().length > 0) {
-      writeCannotRun(this, layout, {
-        code: "gitFailed",
-        message: headFailureMessage(headReads.failures()),
-      });
+      writeCannotRun(
+        this,
+        layout,
+        {
+          code: "gitFailed",
+          message: headFailureMessage(headReads.failures()),
+        },
+        deprecations,
+      );
       return;
     }
 
@@ -559,9 +574,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
           label: prepared.label,
           dryRun,
           problems,
-          ...(map === null
-            ? {}
-            : { located: problems.map((problem) => locatedProblem(problem, map)) }),
+          ...(map === null ? {} : { located: locatedProblems(problems, map) }),
           overviewWords,
           diagrams,
           warnings: deprecations,
@@ -581,11 +594,14 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
     if (folder !== null) {
       const readBack = reviewFromFiles(folder.files, "strict");
       if (!readBack.ok) {
+        // A JSON draft's author wrote JSON fields, not the folder's files, so a carriage return
+        // (the one text the gate passes and the folder refuses) is named by its JSON path.
+        const returns = map === null ? carriageReturns(content) : [];
         writeRefusal(this, layout, {
           label: prepared.label,
           dryRun,
-          problems: [],
-          located: readBack.problems.map(locatedFileProblem),
+          problems: returns,
+          ...(returns.length > 0 ? {} : { located: readBack.problems.map(locatedFileProblem) }),
           overviewWords,
           diagrams,
           warnings: deprecations,
@@ -602,7 +618,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
           ? writeJsonArtifact(out, result.bytes)
           : await writeSealed(out, folder.kind, folder.files);
       if (!written.ok) {
-        writeCannotRun(this, layout, written.error);
+        writeCannotRun(this, layout, written.error, deprecations);
         return;
       }
     }
@@ -744,17 +760,40 @@ async function prepare(
     return prepareJson(context, flags, STDIN, deprecations);
   }
   if (named !== undefined) {
-    return isDirectory(resolve(context.cwd, named))
-      ? await prepareFolder(context, flags, named)
-      : prepareJson(context, flags, named, deprecations);
+    if (isDirectory(resolve(context.cwd, named))) {
+      return await prepareFolder(context, flags, named);
+    }
+    // A zip is only ever a written review; read as a JSON draft it would fail on its first byte
+    // with a sentence about JSON. (A `.reviewer` folder is a directory, and `prepareFolder` says
+    // the same of it once its review.json shows it sealed.)
+    if (reviewKindOf(named) === "zip") {
+      return writtenNotDraft(named);
+    }
+    return prepareJson(context, flags, named, deprecations);
   }
   const found = defaultReviewPath(context.env, context.cwd, flags.repo);
   if (found.ok) {
+    // Two drafts and nothing to say which: the folder winning silently is how a stale folder
+    // once shipped in place of the JSON piped beside it. `stdinCarriesText` is bounded, so an
+    // open stdin nobody writes to still costs no hang.
+    if (context.stdinCarriesText()) {
+      return cannotRun(
+        "twoDrafts",
+        `two drafts: the folder at ${found.path} and one piped on stdin — name the one to emit: rvw emit ${found.path} for the folder, or rvw emit --draft - for stdin (deprecated)`,
+      );
+    }
     return await prepareFolder(context, flags, found.path);
   }
-  // No folder: stdin, deprecated, when something was piped; with a terminal there, the folder's
-  // own sentence says where a draft was looked for and how to start one.
+  // No folder: stdin, deprecated, when something was piped; with a terminal there, or nothing on
+  // it, the folder's own sentence says where a draft was looked for and how to start one.
   return prepareJson(context, flags, undefined, deprecations, found.error);
+}
+
+function writtenNotDraft(path: string): Preparation {
+  return cannotRun(
+    "badArtifactPath",
+    `${path} is a written review, not a draft — rvw unpack --draft ${path} makes an editable draft of it`,
+  );
 }
 
 function isDirectory(path: string): boolean {
@@ -799,10 +838,7 @@ async function prepareFolder(
   }
   const review = read.review;
   if (review.form !== "draft") {
-    return cannotRun(
-      "badArtifactPath",
-      `${path} is a written review, not a draft — rvw unpack --draft makes an editable draft of it`,
-    );
+    return writtenNotDraft(path);
   }
   const pins = checkPins(context.env, review.reviewJson);
   if (!pins.ok) {
@@ -846,10 +882,14 @@ function prepareJson(
   // The draft is read before git runs, because "you gave me nothing to present" is a fact about
   // the call and costs no spawn to establish.
   const draft = readDraft(context, source, noFolder);
+  // A JSON draft was asked for unless there turned out to be no draft at all, and the deprecation
+  // is said whether or not it could be read.
+  if (draft.kind !== "unreadable" || draft.error.code !== "noDraft") {
+    deprecations.push({ kind: "deprecated", use: "jsonDraft" });
+  }
   if (draft.kind === "unreadable") {
     return { kind: "cannotRun", error: draft.error };
   }
-  deprecations.push({ kind: "deprecated", use: "jsonDraft" });
   // A draft too deep to read is refused before `--body` is folded in or anything else walks it.
   if (draft.kind === "refused") {
     return { kind: "tooDeep", label: draft.label, problems: draft.problems };
@@ -885,6 +925,35 @@ function prepareJson(
       map: null,
     },
   };
+}
+
+/** Every string in a JSON draft holding a carriage return, as a problem at its JSON path. Walks
+ * the draft as the author wrote it (keys in their order, arrays by index), which the depth bound
+ * `parseJsonDocument` read it under keeps shallow. */
+function carriageReturns(draft: EmitDraft): ValidationProblem[] {
+  const found: ValidationProblem[] = [];
+  const walk = (value: unknown, path: string): void => {
+    if (typeof value === "string") {
+      if (value.includes("\r")) {
+        found.push({
+          kind: "schema",
+          path,
+          message:
+            "holds a carriage return, which the folder form refuses — write LF line endings (--format json, deprecated, still writes it)",
+        });
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach((item, index) => walk(item, `${path}[${index}]`));
+    } else if (typeof value === "object" && value !== null) {
+      for (const [key, item] of Object.entries(value)) {
+        walk(item, `${path}.${key}`);
+      }
+    }
+  };
+  for (const [key, value] of Object.entries(draft)) {
+    walk(value, key);
+  }
+  return found;
 }
 
 type Written = { ok: true } | { ok: false; error: CliError };
@@ -1135,19 +1204,24 @@ function readDraftBytes(
   }
 
   const read = context.readStdin();
-  if (read.ok) {
-    return { kind: "bytes", bytes: read.bytes };
+  if (!read.ok) {
+    if (read.reason === "failed") {
+      return unreadable(`cannot read draft from stdin: ${read.message}`);
+    }
+    return {
+      kind: "unreadable",
+      error: noFolder ?? {
+        code: "noDraft",
+        message: "no draft on stdin: a terminal is there, and nothing was piped",
+      },
+    };
   }
-  if (read.reason === "failed") {
-    return unreadable(`cannot read draft from stdin: ${read.message}`);
+  // An empty stdin that is not a terminal is the usual agent shell, not a malformed draft: when
+  // nothing named stdin, where a draft was looked for is the sentence, as it is for a terminal.
+  if (source === undefined && noFolder !== null && read.bytes.trim() === "") {
+    return { kind: "unreadable", error: noFolder };
   }
-  return {
-    kind: "unreadable",
-    error: noFolder ?? {
-      code: "noDraft",
-      message: "no draft on stdin: a terminal is there, and nothing was piped",
-    },
-  };
+  return { kind: "bytes", bytes: read.bytes };
 }
 
 /** Bytes → the three authored keys, or the reason there is no review to present. Two failures

@@ -10,6 +10,7 @@ import type { FileLocations, TextLocation } from "../src/shared/review-files/rea
 import {
   describeProblem,
   describeWarning,
+  type DocumentSite,
   type ProseSite,
   type ValidationProblem,
   type ValidationWarning,
@@ -35,6 +36,13 @@ import {
 // carries only the link's target, and a range that does not place carries only its index. The
 // first is found by searching the field's text for the target as written, the second by the
 // range's own line; either falls back to the line the field starts on, never to a guess.
+//
+// A comment the gate names only by its anchor, and two comments may share one. The gate walks the
+// comments in order and reports each the same way, so identical reports are told apart by count:
+// the second report of a problem is the second comment on that anchor it could be about (for an
+// anchor that does not place, the second comment on it; for a dead reference, the second place
+// among those comments' postables where that target is written). That is why the gate's problems
+// are located as one list, `locatedProblems`, and never one at a time.
 
 /** A problem as the folder form prints it and `--json` reports it: one flat record an agent can
  * act on without knowing which checker found it. `kind` is the checker's own kind. */
@@ -78,12 +86,24 @@ export function locatedFileProblem(problem: ReviewFileProblem): LocatedProblem {
   };
 }
 
-export function locatedProblem(problem: ValidationProblem, map: FolderMap): LocatedProblem {
-  return {
-    ...problemLocation(problem, map),
-    kind: problem.kind,
-    message: describeProblem(problem),
-  };
+/** The gate's problems, each where it sits, in the order the gate reported them. */
+export function locatedProblems(
+  problems: readonly ValidationProblem[],
+  map: FolderMap,
+): LocatedProblem[] {
+  // How many times each report has been seen: the gate's problems are plain data, so one that
+  // repeats another field for field is the same finding about the next thing it could name.
+  const seen = new Map<string, number>();
+  return problems.map((problem) => {
+    const key = JSON.stringify(problem);
+    const repeat = seen.get(key) ?? 0;
+    seen.set(key, repeat + 1);
+    return {
+      ...problemLocation(problem, map, repeat),
+      kind: problem.kind,
+      message: describeProblem(problem),
+    };
+  });
 }
 
 export function locatedWarning(warning: ValidationWarning, map: FolderMap): LocatedProblem {
@@ -99,7 +119,8 @@ export function locatedLine(problem: LocatedProblem): string {
   return `${problem.file}:${problem.line}:${problem.column} ${problem.kind} ${problem.message}`;
 }
 
-function problemLocation(problem: ValidationProblem, map: FolderMap): FileLocation {
+/** `repeat` is how many identical reports came before this one (the header says why). */
+function problemLocation(problem: ValidationProblem, map: FolderMap, repeat: number): FileLocation {
   switch (problem.kind) {
     case "invalidJson":
     case "missingPatch":
@@ -108,7 +129,7 @@ function problemLocation(problem: ValidationProblem, map: FolderMap): FileLocati
       return fieldStart(map.locations, problem.path);
     case "commentAnchorOutdated":
     case "commentFileAbsent":
-      return fieldStart(map.locations, commentField(map, problem.anchor));
+      return fieldStart(map.locations, commentField(map, problem.anchor, repeat));
     case "layerRangeOutdated":
     case "wholeFileRange":
       return fieldStart(map.locations, `${layerField(problem.layer)}.ranges[${problem.range - 1}]`);
@@ -118,9 +139,9 @@ function problemLocation(problem: ValidationProblem, map: FolderMap): FileLocati
     case "unresolvedLink":
     case "referenceNotAtHead":
     case "malformedReference":
-      return reference(map, problem.site, problem.url);
+      return reference(map, problem.site, problem.url, repeat);
     case "referenceOutdated":
-      return reference(map, problem.site, placeSpelling(problem.anchor));
+      return reference(map, problem.site, placeSpelling(problem.anchor), repeat);
     case "documentSyntax":
     case "documentTag":
     case "tagLocationOutdated":
@@ -129,7 +150,7 @@ function problemLocation(problem: ValidationProblem, map: FolderMap): FileLocati
     case "chapterUnresolved":
     case "findingUnresolved":
     case "linkInLink":
-      return insideField(map, siteField(map, problem.site), problem.line, problem.column);
+      return insideField(map, siteField(problem.site), problem.line, problem.column);
   }
 }
 
@@ -139,7 +160,7 @@ function warningLocation(warning: ValidationWarning, map: FolderMap): FileLocati
       return fieldStart(map.locations, "overview.body");
     case "sliceLong":
     case "diagramFinding":
-      return insideField(map, siteField(map, warning.site), warning.line, warning.column);
+      return insideField(map, siteField(warning.site), warning.line, warning.column);
   }
 }
 
@@ -151,33 +172,28 @@ export function layerField(ordinal: string): string {
     .join("");
 }
 
-/** The dot-path of the first comment on exactly this anchor — the gate's only name for a comment.
- * Two comments on one anchor are told apart by nothing the gate reports, so the first is named. */
-function commentField(map: FolderMap, anchor: AnchorSpan): string {
-  const index = commentIndex(map, anchor);
-  return index === -1 ? "comments" : `comments[${index}]`;
+/** The dot-path of the `repeat`-th comment on exactly this anchor (the last one, past them all). */
+function commentField(map: FolderMap, anchor: AnchorSpan, repeat: number): string {
+  const indexes = commentIndexes(map, anchor);
+  const index = indexes[Math.min(repeat, indexes.length - 1)];
+  return index === undefined ? "comments" : `comments[${index}]`;
 }
 
-function commentIndex(map: FolderMap, anchor: AnchorSpan): number {
-  return map.comments.findIndex(
-    (comment) =>
-      comment.file === anchor.file &&
-      comment.side === anchor.side &&
-      comment.startLine === anchor.startLine &&
-      comment.endLine === anchor.endLine,
+/** Every comment on exactly this anchor — the gate's only name for a comment — in folder order. */
+function commentIndexes(map: FolderMap, anchor: AnchorSpan): number[] {
+  return map.comments.flatMap((comment, index) =>
+    comment.file === anchor.file &&
+    comment.side === anchor.side &&
+    comment.startLine === anchor.startLine &&
+    comment.endLine === anchor.endLine
+      ? [index]
+      : [],
   );
 }
 
-/** The field a prose site is. */
-function siteField(map: FolderMap, site: ProseSite): string {
-  switch (site.at) {
-    case "overview":
-      return "overview.body";
-    case "layer":
-      return `${layerField(site.layer)}.description`;
-    case "comment":
-      return `${commentField(map, site.anchor)}.postable`;
-  }
+/** The field a document-tier site is: the overview's body or a layer's description. */
+function siteField(site: DocumentSite): string {
+  return site.at === "overview" ? "overview.body" : `${layerField(site.layer)}.description`;
 }
 
 /** The last segment of a dot-path: `.key`, `["key"]` or `[3]`. */
@@ -204,33 +220,61 @@ function insideField(map: FolderMap, field: string, line: number, column: number
     : { file: start.file, line: start.line + line - 1, column };
 }
 
-/** A reference located by its target: the first `](target)` in the field's text, else the first
- * bare `target`, else the field's start. */
-function reference(map: FolderMap, site: ProseSite, target: string): FileLocation {
-  const field = siteField(map, site);
-  const text = siteText(map, site);
-  if (text === undefined) {
-    return fieldStart(map.locations, field);
+/** A prose field the gate may have read a reference in: its dot-path and its text. */
+type SiteText = { readonly field: string; readonly text: string | undefined };
+
+/** A reference located by its target: the `repeat`-th `](target)` across the texts the site can
+ * mean, else the `repeat`-th bare `target`, else the start of the first of those fields. */
+function reference(map: FolderMap, site: ProseSite, target: string, repeat: number): FileLocation {
+  const texts = siteTexts(map, site);
+  const linked = occurrences(texts, `](${target})`, 2);
+  const found = linked.length > 0 ? linked : occurrences(texts, target, 0);
+  const at = found[Math.min(repeat, found.length - 1)];
+  if (at === undefined) {
+    return fieldStart(map.locations, texts[0]?.field ?? "comments");
   }
-  const linked = text.indexOf(`](${target})`);
-  const offset = linked === -1 ? text.indexOf(target) : linked + 2;
-  if (offset === -1) {
-    return fieldStart(map.locations, field);
-  }
-  const before = text.slice(0, offset);
+  const before = at.text.slice(0, at.offset);
   const line = before.split("\n").length;
-  const column = offset - before.lastIndexOf("\n");
-  return insideField(map, field, line, column);
+  const column = at.offset - before.lastIndexOf("\n");
+  return insideField(map, at.field, line, column);
 }
 
-function siteText(map: FolderMap, site: ProseSite): string | undefined {
+/** Every place `needle` is written in `texts`, in order, each at `skip` characters into it. */
+function occurrences(
+  texts: readonly SiteText[],
+  needle: string,
+  skip: number,
+): { field: string; text: string; offset: number }[] {
+  const found: { field: string; text: string; offset: number }[] = [];
+  for (const { field, text } of texts) {
+    if (text === undefined) {
+      continue;
+    }
+    for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) {
+      found.push({ field, text, offset: at + skip });
+    }
+  }
+  return found;
+}
+
+/** The texts a site can mean: one for the overview and a layer; for a comment, the postable of
+ * every comment on its anchor. */
+function siteTexts(map: FolderMap, site: ProseSite): SiteText[] {
   switch (site.at) {
     case "overview":
-      return map.overviewBody ?? undefined;
+      return [{ field: "overview.body", text: map.overviewBody ?? undefined }];
     case "layer":
-      return layerAt(map.layers, site.layer)?.description;
+      return [
+        {
+          field: `${layerField(site.layer)}.description`,
+          text: layerAt(map.layers, site.layer)?.description,
+        },
+      ];
     case "comment":
-      return map.comments[commentIndex(map, site.anchor)]?.postable;
+      return commentIndexes(map, site.anchor).map((index) => ({
+        field: `comments[${index}].postable`,
+        text: map.comments[index]?.postable,
+      }));
   }
 }
 

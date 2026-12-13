@@ -9,7 +9,9 @@ import {
   EXIT_CANNOT_RUN,
   outputErrorExitCode,
   readWholeStdin,
+  STDIN_PEEK_MS,
   STDIN_READ_BYTES,
+  stdinCarriesText,
   type Fd0,
 } from "./context";
 import { runCli, testContext } from "./fixtures";
@@ -207,6 +209,37 @@ describe("reading the whole of fd 0", () => {
       message: "EIO: from the script, read",
     });
     expect(calls).toEqual(["isTerminal", "read", "read"]);
+  });
+
+  describe("peeking for a draft beside a draft folder", () => {
+    /** A clock that moves only when fd 0 is paused on, by `step` ms each time. */
+    function clock(calls: readonly string[], step: number): () => number {
+      return () => calls.filter((call) => call === "pause").length * step;
+    }
+
+    it("never reads a terminal", () => {
+      const { fd0, calls } = scripted([], true);
+      expect(stdinCarriesText(fd0, () => 0)).toBe(false);
+      expect(calls).toEqual(["isTerminal"]);
+    });
+
+    it("says yes at the first byte that is not whitespace, without reading to the end", () => {
+      const { fd0, calls } = scripted([errno("EAGAIN"), " \n", '{"overview"']);
+      expect(stdinCarriesText(fd0, clock(calls, 1))).toBe(true);
+      expect(calls).toEqual(["isTerminal", "read", "pause", "read", "read"]);
+    });
+
+    it("says no for whitespace and then the end of input", () => {
+      const { fd0 } = scripted([" \t\r\n", null]);
+      expect(stdinCarriesText(fd0, () => 0)).toBe(false);
+    });
+
+    it("says no once the deadline passes on a stdin that stays silent, so it never hangs", () => {
+      const silent = Array.from({ length: STDIN_PEEK_MS + 2 }, () => errno("EAGAIN"));
+      const { fd0, calls } = scripted(silent);
+      expect(stdinCarriesText(fd0, clock(calls, 1))).toBe(false);
+      expect(calls.filter((call) => call === "pause")).toHaveLength(STDIN_PEEK_MS);
+    });
   });
 });
 

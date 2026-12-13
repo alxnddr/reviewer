@@ -23,7 +23,7 @@ import { artifactDiff, capturePatch } from "../git";
 import {
   locatedFileProblem,
   locatedLine,
-  locatedProblem,
+  locatedProblems,
   type FolderMap,
   type LocatedProblem,
 } from "../located";
@@ -43,7 +43,7 @@ import {
   type JsonFlags,
   type JsonLayout,
 } from "../errors";
-import { writeDeprecations, writeWarnings } from "../warnings";
+import { writeDeprecations, writeWarnings, type Deprecation } from "../warnings";
 import { diagramDeps, mentionsMermaid } from "../diagrams";
 import { headFailureMessage, headFiles } from "../head-files";
 import { readBodyFile, withOverviewBody } from "../overview-body";
@@ -53,9 +53,11 @@ import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words
 // this open clean? With no path it is the draft the agent is writing (`.rvw/review/`, or the review
 // folder it is standing in); with one, any form (`cli/review-source.ts`): a draft is gated exactly
 // as `rvw emit` would gate it, held to its pins; a sealed folder or zip, and a `.reviewer.json`, are
-// placed against the diff they were written against (`artifactDiff`: `reviewedHead`, not wherever
-// the branch is now). A folder's problems are printed where they sit (`cli/located.ts`); a JSON
-// artifact's keep their JSON paths, as before.
+// placed where the app places them (`artifactDiff`: at `head`, wherever the branch is now, or
+// against the diff they embed — never at `reviewedHead`, which is provenance). A sealed review whose
+// files no longer match its digest is checked as it stands, with one `warning:` line saying so. A
+// folder's problems are printed where they sit (`cli/located.ts`); a JSON artifact's keep their
+// JSON paths, as before.
 // It is the whole of the old `validate` (parse + placement, hard-fail) with
 // the old `coverage` folded in behind `--coverage`, over one diff re-derived from the
 // artifact's own repo/refs — a rare embedded/frozen artifact supplies it directly.
@@ -148,9 +150,10 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       "With no path, checks the draft at .rvw/review/ in the checkout (or the review folder you are",
       "standing in); with one, any review: a draft folder, a .reviewer folder, a .reviewer.zip or a",
       ".reviewer.json. Runs the same parse and placement check the app anchors with, over the diff the",
-      "review was written against: a draft's pinned commits (exit 2 when a ref has moved off its pin:",
-      "rvw init --repin), a written review's reviewedHead (else its head), or the diff it embeds. So",
-      "the repo must be present unless the diff is embedded. An anchor that does not place, a",
+      "review is read against: a draft's pinned commits (exit 2 when a ref has moved off its pin:",
+      "rvw init --repin); a written review's head as it is now, as the app places it, or the diff it",
+      "embeds. So the repo must be present unless the diff is embedded. A written review edited since",
+      "rvw sealed it is checked as it stands, with a warning. An anchor that does not place, a",
       "description link that does not resolve (a link to a file outside the diff, and a <Code>, are",
       "read at the review's head: the file must be there and the lines inside it), a component tag",
       "the app cannot draw (`rvw components` lists them), a ```mermaid or ```reladraw diagram that",
@@ -220,21 +223,25 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
   },
   async func(this: LocalContext, flags: CheckFlags, given: string | undefined): Promise<void> {
     const layout = jsonLayout(flags);
+    // Said on every run that used the form, refused or not (`Deprecation` says why).
+    const deprecations: Deprecation[] =
+      flags.body === undefined ? [] : [{ kind: "deprecated", use: "bodyFlag" }];
     let artifact = given;
     if (artifact === undefined) {
       const found = defaultReviewPath(this.env, this.cwd, undefined);
       if (!found.ok) {
-        writeCannotRun(this, layout, found.error);
+        writeCannotRun(this, layout, found.error, deprecations);
         return;
       }
       artifact = found.path;
     }
     const read = await readCliReview(this.cwd, artifact);
     if (read.kind === "cannotRun") {
-      writeCannotRun(this, layout, read.error);
+      writeCannotRun(this, layout, read.error, deprecations);
       return;
     }
     if (read.kind === "refused") {
+      writeDeprecations(this, deprecations);
       writeValidationFailure(this, layout, artifact, {
         problems: [],
         located: read.problems.map(locatedFileProblem),
@@ -244,10 +251,15 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
     }
     const review = read.review;
     if (review.form !== "json" && flags.body !== undefined) {
-      writeCannotRun(this, layout, {
-        code: "flagConflict",
-        message: "--body is for a .reviewer.json — a folder's overview body is review.md's text",
-      });
+      writeCannotRun(
+        this,
+        layout,
+        {
+          code: "flagConflict",
+          message: "--body is for a .reviewer.json — a folder's overview body is review.md's text",
+        },
+        deprecations,
+      );
       return;
     }
     let checked: Checked;
@@ -258,13 +270,16 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
     } else {
       checked = await checkSealed(this, review);
     }
-    if (flags.body !== undefined) {
-      writeDeprecations(this, [{ kind: "deprecated", use: "bodyFlag" }]);
+    if (review.form === "sealed" && review.digest === "differs") {
+      this.process.stderr.write(
+        `warning: ${artifact} was edited since rvw sealed it — its files are not the ones the gate passed\n`,
+      );
     }
     if (checked.kind === "cannotRun") {
-      writeCannotRun(this, layout, checked.error);
+      writeCannotRun(this, layout, checked.error, deprecations);
       return;
     }
+    writeDeprecations(this, deprecations);
     if (checked.kind === "problems") {
       writeValidationFailure(this, layout, artifact, checked);
       return;
@@ -431,7 +446,7 @@ async function place(
     return {
       kind: "problems",
       problems,
-      located: map === null ? null : problems.map((problem) => locatedProblem(problem, map)),
+      located: map === null ? null : locatedProblems(problems, map),
       overviewWords,
     };
   }
@@ -497,7 +512,7 @@ async function checkDraft(context: LocalContext, draft: DraftFolder): Promise<Ch
     return {
       kind: "problems",
       problems: result.problems,
-      located: result.problems.map((problem) => locatedProblem(problem, map)),
+      located: locatedProblems(result.problems, map),
       overviewWords,
     };
   }
