@@ -19,9 +19,11 @@ import { ReviewLayerRange } from "../src/shared/review";
 // the file names are `names.ts`'s constants, and each key row is read off the very zod object the
 // folder reader parses that file's front matter with (`read.ts`'s `OverviewKeys`, `LayerKeys`,
 // `FindingKeys`) through `z.toJSONSchema`, as `rvw components` reads tag attributes. What cannot
-// be read off a schema — the place syntax, the block, the text rules — is written here once, and
-// `grammar-card.test.ts` holds it: every example on the card reads back clean through the folder
-// reader, every key and value of each schema is on it, and every `rvw` command it names routes.
+// be read off a schema — the place syntax, the block, the text rules, when a value needs quotes —
+// is written here once, and `grammar-card.test.ts` holds it: every example on the card reads back
+// clean through the folder reader (each quoted one as the value it promises, and refused or misread
+// without its quotes), every key and value of each schema is on it, and every `rvw` command it
+// names routes.
 
 /** The slice of JSON Schema a key row is read from, parsed rather than cast (zod's output; a shape
  * it stops producing should fail in a test, not print a wrong card). */
@@ -42,7 +44,8 @@ const KEY_NOTES: Readonly<Record<string, string>> = {
   title: "the overview's headline",
   label: "the layer's name in the outline",
   summary: "one line under the label",
-  ranges: "the lines the layer walks: a `ranges: |` block (below)",
+  ranges:
+    "the lines the layer walks: a `ranges: |` block (below); a layer with no child layers needs one",
   at: "the place the finding is about, with lines (below)",
   tag: "free-form pill, e.g. bug, pre-existing, decision, question",
 };
@@ -76,6 +79,44 @@ function frontMatterLines(): string[] {
     ];
   });
 }
+
+/** What a front-matter value may not start with unless it is double-quoted: YAML reads each as
+ * syntax (a quote, a flow collection, an anchor, alias or tag, a block scalar, a directive, a
+ * reserved indicator, a comment, a flow separator). Measured against the reader (yaml 2.9.0,
+ * failsafe): each of these written plain is refused or read as other text, and the card's rule is
+ * held to that both ways by `grammar-card.test.ts`. */
+export const QUOTE_FIRST = [
+  "'",
+  '"',
+  "[",
+  "]",
+  "{",
+  "}",
+  "&",
+  "*",
+  "!",
+  "|",
+  ">",
+  "%",
+  "@",
+  "`",
+  "#",
+  ",",
+];
+
+/** Values the card shows quoted, each as written and as read: one per kind of trap an agent
+ * writing by hand walks into. `grammar-card.test.ts` reads each back through the folder reader. */
+export const QUOTED_EXAMPLES: readonly { readonly written: string; readonly value: string }[] = [
+  { written: '"Parse: headers"', value: "Parse: headers" },
+  { written: '"Fix #12 first"', value: "Fix #12 first" },
+  { written: `"'raw' stays quoted"`, value: "'raw' stays quoted" },
+  { written: '"@owner asked for this"', value: "@owner asked for this" },
+  { written: '"- not a list"', value: "- not a list" },
+  { written: '"\\"Quoted\\" at the start"', value: '"Quoted" at the start' },
+];
+
+/** Values the card shows plain, read exactly as written: what needs no quotes. */
+export const PLAIN_EXAMPLES = ["it's 100% a:b", 'say "hi"', "2024", "true", "x | y, -1 ?"];
 
 /** A finding as the card shows it: the example `grammar-card.test.ts` reads back through the
  * folder reader, so the card's own spelling is one the reader takes. */
@@ -124,8 +165,14 @@ export function grammarCard(): string[] {
     `  ${PATCH_DIFF.padEnd(34)}written by rvw emit --embed-patch, never by hand`,
     "  NNN is the order (010, 020, …: sparse, so 015 goes between); the slug is lower-case a-z, 0-9 and -.",
     "",
-    "Front matter: between a first line of --- and the next line of ---, one `key: value` per line,",
-    "each value read as the text written: no quotes needed, and ` #` would start a comment, which is refused.",
+    "Front matter: between a first line of --- and the next line of ---, one `key: value` per line.",
+    "A value is read as the text written, except that it must be double-quoted when it holds `: ` or",
+    "` #` (a tab counts as a space), ends in `:`, starts or ends with a space, starts with `- `, `? `",
+    "or `: `, or starts with one of",
+    `  ${QUOTE_FIRST.join(" ")}`,
+    'Inside double quotes write \\" for " and \\\\ for \\. The add verbs quote what they write.',
+    `  quoted: ${QUOTED_EXAMPLES.map((example) => example.written).join("   ")}`,
+    `  plain:  ${PLAIN_EXAMPLES.join("   ")}`,
     ...frontMatterLines(),
     "",
     "Places",
@@ -139,7 +186,8 @@ export function grammarCard(): string[] {
     `  then optionally \` | \` and a note of at most ${ReviewLayerRange.shape.note.unwrap().maxLength ?? 0} characters, kept as written.`,
     "",
     "Texts: everything after the closing --- is the text. One final newline is dropped; a carriage",
-    "return or a byte order mark is refused; a body, evidence or postable may not be empty.",
+    "return or a byte order mark is refused; the overview's body, a finding's body, evidence or",
+    "postable may not be empty.",
     "",
     `Example: ${FINDINGS_DIR}/030-empty-line-ends-header.md`,
     ...indented(CARD_FINDING),
@@ -148,6 +196,7 @@ export function grammarCard(): string[] {
     ...indented(CARD_LAYER),
     "",
     "Write with rvw add, which places what it writes before writing it; a text comes on stdin:",
+    "  rvw add overview --title 'Parse: headers end early' --verdict caution < overview.md",
     "  rvw add finding src/parse.ts:40-44 -s important -t bug < body.md",
     "  rvw add evidence 030 < out.txt",
     "  rvw add postable 030 < author.md",

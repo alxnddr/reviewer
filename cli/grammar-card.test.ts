@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { describe, expect, it } from "vitest";
+import { yamlLines } from "../src/shared/review-files/front-matter";
 import { REVIEW_JSON } from "../src/shared/review-files/names";
 import {
   FindingKeys,
@@ -10,7 +11,14 @@ import {
 import { encodeText } from "../src/shared/review-files/text";
 import { catalogEntryNames } from "../src/tools/review-components";
 import { commandsIn, runCli } from "./fixtures";
-import { CARD_FINDING, CARD_LAYER, grammarCard } from "./grammar-card";
+import {
+  CARD_FINDING,
+  CARD_LAYER,
+  grammarCard,
+  PLAIN_EXAMPLES,
+  QUOTE_FIRST,
+  QUOTED_EXAMPLES,
+} from "./grammar-card";
 
 // `rvw skills --brief` and `rvw components <name>…`: the two short answers an agent mid-draft
 // asks for instead of the guide and the whole catalog. The card is held to the code it describes:
@@ -27,6 +35,19 @@ const DRAFT_JSON = JSON.stringify({
   head: "topic",
   pinned: { base: "a".repeat(40), head: "b".repeat(40) },
 });
+
+/** `title: <written>` as review.md's front matter, read by the folder reader: the title it reads,
+ * or null when it refuses the file. */
+function titleRead(written: string): string | null {
+  const read = readReviewFiles(
+    new Map([
+      [REVIEW_JSON, encodeText(DRAFT_JSON)],
+      ["review.md", encodeText(`---\ntitle: ${written}\n---\nBody\n`)],
+    ]),
+    "strict",
+  );
+  return read.ok ? (read.overview?.title ?? null) : null;
+}
 
 describe("rvw skills --brief", () => {
   it("prints the card, exit 0, and the same lines under --json", async () => {
@@ -59,6 +80,59 @@ describe("rvw skills --brief", () => {
       { file: "src/parse.ts", side: "deletions", startLine: 8, endLine: 9 },
       { file: "docs/format.md" },
     ]);
+  });
+
+  it("states the quoting rule the reader keeps: each quoted example reads as promised, and needed its quotes", () => {
+    for (const { written, value } of QUOTED_EXAMPLES) {
+      expect(CARD).toContain(written);
+      expect(titleRead(written), written).toBe(value);
+      expect(titleRead(value), value).not.toBe(value);
+    }
+    for (const value of PLAIN_EXAMPLES) {
+      expect(CARD).toContain(value);
+      expect(titleRead(value), value).toBe(value);
+    }
+  });
+
+  it("names every trigger that needs quotes, and no plain value that does not", () => {
+    const needQuotes = [
+      ...QUOTE_FIRST.map((first) => `${first}x y`),
+      "a: b",
+      "a:\tb",
+      "a #b",
+      "a\t#b",
+      "ends:",
+      " lead",
+      "trail ",
+      "- a",
+      "? a",
+      ": a",
+    ];
+    for (const value of needQuotes) {
+      expect(titleRead(value), value).not.toBe(value);
+    }
+    // The rule's edges: the same characters where it does not name them read as written.
+    for (const value of ["a:b", "a#b", "x]", "x}", "-x", "?x", ":x", "x, y", "100%", "it's"]) {
+      expect(titleRead(value), value).toBe(value);
+    }
+  });
+
+  it("writes front matter, as rvw add does, that reads back as the value given, quoted where needed", () => {
+    const values = [
+      ...QUOTED_EXAMPLES.map((example) => example.value),
+      ...PLAIN_EXAMPLES,
+      ...QUOTE_FIRST.map((first) => `${first}x y`),
+      "Parse: headers",
+      "a #b",
+      " lead",
+      "trail ",
+    ];
+    for (const value of values) {
+      const line = yamlLines([["title", value]])
+        .replace(/^title: /u, "")
+        .replace(/\n$/u, "");
+      expect(titleRead(line), value).toBe(value);
+    }
   });
 
   it("names every front-matter key and every value each one takes", () => {

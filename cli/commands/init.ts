@@ -88,7 +88,8 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
     fullDescription: [
       "Writes .rvw/review/ in the checkout: review.json (the range: --repo/--base/--head resolved as",
       "rvw emit resolves them, and the commits each ref names, pinned), and review.md with an empty",
-      "title. Write the overview's title and verdict in review.md's front matter and its body below;",
+      "title. Write the overview's title and verdict in review.md's front matter and its body below",
+      "(rvw add overview writes it; rvw add writes each file below, checked first);",
       "each finding is findings/NNN-slug.md (front matter at:, severity:, tag:, then the body) with",
       "an optional NNN-slug.evidence.md and NNN-slug.postable.md beside it; each layer is",
       "layers/NNN-slug.md (label:, summary:, ranges: |, then the description). Then rvw check, and",
