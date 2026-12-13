@@ -19,17 +19,10 @@ import { reviewSuffix } from "../review-kind";
 // excluded from `tsconfig.web.json`, so `node:path` is available here and a renderer module that
 // reached for this file would not compile.
 
-/** The on-disk identity of a review artifact: the one extension every `.reviewer.json`
- * carries. Both open paths gate on it — main's import guard (a dropped/picked/argv path is
- * rejected before a byte is read) and the CLI's `rvw open` (a launch is refused before the app
- * is asked to open a non-review) — so the string lives here once and cannot drift between the
- * two sides. It sits in this module rather than one of its own because a file's extension and
- * its name are the same subject: `reviewFileName` below is what puts it there in the first
- * place, and every program that reads the constant is one of the two that read this file.
- *
- * Now the legacy kind of three (`shared/review-kind.ts` spells every suffix): the readers that
- * dispatch on the kind move to `reviewKindOf`, and this name stays until the last caller that
- * means only a `.reviewer.json` has moved. */
+/** The `.reviewer.json` suffix: what `reviewFileName` below ends the managed directory's names
+ * with, and what `rvw emit` cuts off one to put a folder's or a zip's suffix in its place. The open
+ * paths no longer gate on it; they tell the three kinds apart with `shared/review-kind.ts`'s
+ * `reviewKindOf`. */
 export const REVIEW_EXTENSION = reviewSuffix("json");
 
 /** The switch that carries a local checkout for the artifact beside it on the app's argv — `rvw

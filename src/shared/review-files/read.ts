@@ -34,9 +34,10 @@ import { decodeText, splitFrontMatter, withoutFinalNewline } from "./text";
 
 // The one importer: a review folder's files → the review they spell. Pure and node-free, so main,
 // the CLI and the tests share it; the shells that walk a folder or open a zip own every byte of
-// I/O and every cap, and hand this a map of root-relative paths to bytes. A legacy `.reviewer.json`
-// reaches here too, as `parseArtifactTolerantly` → `filesOfArtifact` → this, so every reader after
-// it sees one shape whatever the input was.
+// I/O and every cap, and hand this a map of root-relative paths to bytes. A `.reviewer.json` does
+// not come through here when it is opened: the open path reads it with the JSON read alone
+// (`node/review-store/read.ts` says why). Only `rvw unpack` and Export convert one to files, through
+// `legacy.ts`, and read those back here.
 //
 // Every prose field is a whole file's text, never cut out of another's markdown by headings or
 // sentinel lines: `body` and `evidence` may hold any heading or line (evidence is verbatim tool
