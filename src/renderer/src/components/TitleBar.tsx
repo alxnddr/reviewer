@@ -32,9 +32,16 @@ export function TitleBar({ hasSidebar }: TitleBarProps): ReactElement {
           DiffStyleToggle follows — a control appears with the thing it acts on and is absent
           at every dead end. */}
       {hasSidebar && <SidebarToggle />}
-      {hasTabs ? <TabBar /> : <h1 className="text-sm">Reviewer</h1>}
-      {/* Draggable filler: the window must keep dragging right of the tab strip. */}
-      <div className="min-w-6 flex-1" />
+      {/* The tab bar carries its own draggable filler, which it measures its room by; the name
+          gets one here so the trailing controls stay at the right edge. */}
+      {hasTabs ? (
+        <TabBar />
+      ) : (
+        <>
+          <h1 className="text-sm">Reviewer</h1>
+          <div className="min-w-6 flex-1" />
+        </>
+      )}
       {/* The header's gap-3 is sized for the tab strip; the trailing icon buttons
           already carry their own padding, so they group tighter than that.
 

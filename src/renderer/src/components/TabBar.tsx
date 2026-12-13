@@ -23,6 +23,8 @@ import { ShortcutHint } from "@/components/ui/kbd";
 import { tabHint, tabNames, type TabSubject } from "@/lib/tab-name";
 import { useOverflowing } from "@/lib/use-overflowing";
 import { useScrollIntoViewById } from "@/lib/use-scroll-into-view";
+import { px } from "@/lib/css-pixels";
+import { narrowTabs } from "@/lib/tab-narrow";
 import { cn } from "@/lib/utils";
 import { clamp } from "../../../shared/clamp";
 import type { SessionId } from "../../../shared/session";
@@ -171,6 +173,7 @@ function TabShell({
   dragOffset,
   dragging,
   revealed,
+  narrow,
   onActivate,
   onClose,
   onPointerDown,
@@ -194,6 +197,9 @@ function TabShell({
   /** True while *any* tab is being dragged — suppresses tooltips strip-wide, so
    * a drag passing under a resting tab can't summon its popup. */
   dragging: boolean;
+  /** True while crowding leaves this tab too narrow to spare its close button. Decided for the
+   * whole strip at once (`useNarrowTabs`), since how far one tab is squeezed depends on all. */
+  narrow: boolean;
   onActivate: () => void;
   onClose: () => void;
   onPointerDown: (event: PointerEvent<HTMLDivElement>) => void;
@@ -203,7 +209,6 @@ function TabShell({
   // so a comfortable strip shows hard-edged names. Re-measured on every resize, which
   // is what shrinking tabs produce as siblings open and close.
   const clipped = useOverflowing(nameRef, name);
-  const narrow = useNarrowTab(nameRef, name);
 
   return (
     // The hover delay rides on the trigger, not a shared provider: a provider
@@ -349,41 +354,85 @@ type DragState = {
   gap: number;
 };
 
-/** True while the tab holding `nameRef` has been squeezed too narrow to spare its close
- * button — squeezed being the operative word. A tab with a short name (a start tab) is under
- * `NARROW_TAB_PX` at its natural width, and reading the width alone dropped its close button in
- * an uncrowded strip; so a tab is narrow only when crowding has shrunk it below the width its
- * name asks for *and* below the threshold. The name's own width is read off a Range over its
- * text, because the span is `flex-1` and its box is whatever the tab gave it.
+/** The element ids of the tabs too narrow to spare their close button, decided for the whole
+ * strip by `lib/tab-narrow.ts` (its header says why the inputs are only what the answer cannot
+ * move). This hook is the measuring half: each tab's width with its button (its name, read off a
+ * Range over the text because the span is `flex-1` and its box is whatever the tab gave it, plus
+ * `TAB_CHROME_PX`), the strip's floor, cap and gap off the laid-out elements, and the room.
+ *
+ * The room is the strip's width plus what the trailing filler holds over its own minimum. The
+ * filler is the strip's sibling in this component, so that sum is the room the title bar leaves
+ * the strip whether the tabs fill it (the filler at its minimum) or not (the strip at its content
+ * width) — and a tab dropping its button only moves width between the two.
  *
  * Measured, not a container query: a query container's width is computed without its content
  * (`container-type: inline-size` is size containment), so a content-sized tab that was one would
- * collapse to its floor. It cannot flip back and forth at the threshold: the width asked for is
- * always counted with the button's room, and dropping the button only shrinks the tab's basis,
- * so a narrow tab stays narrower than what it asks for. */
-function useNarrowTab(nameRef: RefObject<HTMLSpanElement | null>, name: string): boolean {
-  const [narrow, setNarrow] = useState(false);
+ * collapse to its floor. */
+function useNarrowTabs(
+  stripRef: RefObject<HTMLDivElement | null>,
+  fillerRef: RefObject<HTMLDivElement | null>,
+  layoutKey: string,
+): ReadonlySet<string> {
+  const [narrow, setNarrow] = useState<ReadonlySet<string>>(NO_TABS);
   useEffect(() => {
-    const title = nameRef.current;
-    const tab = title?.parentElement;
-    if (title === null || title === undefined || tab === null || tab === undefined) {
+    const strip = stripRef.current;
+    const box = strip?.parentElement;
+    const filler = fillerRef.current;
+    if (strip === null || box === null || box === undefined || filler === null) {
       return;
     }
-    const text = document.createRange();
-    text.selectNodeContents(title);
     const measure = (): void => {
-      const width = tab.getBoundingClientRect().width;
-      // The tab's preferred width with the close button's room: the name, the left padding,
-      // the right padding that holds the button, and the 1px border either side.
-      const asked = text.getBoundingClientRect().width + TAB_CHROME_PX;
-      setNarrow(width < NARROW_TAB_PX && width < asked - 1);
+      const tabs = [...strip.querySelectorAll<HTMLElement>("[data-tab]")];
+      const first = tabs[0];
+      if (first === undefined) {
+        setNarrow(NO_TABS);
+        return;
+      }
+      const tabStyle = getComputedStyle(first);
+      const geometry = {
+        floor: px(tabStyle.minWidth),
+        cap: px(tabStyle.maxWidth),
+        gap: px(getComputedStyle(strip).columnGap),
+        narrowBelow: NARROW_TAB_PX,
+      };
+      const room =
+        box.getBoundingClientRect().width +
+        filler.getBoundingClientRect().width -
+        px(getComputedStyle(filler).minWidth);
+      const asked = tabs.map((tab) => nameWidth(tab) + TAB_CHROME_PX);
+      const answer = narrowTabs(asked, room, geometry);
+      const next = new Set(tabs.flatMap((tab, index) => (answer[index] === true ? [tab.id] : [])));
+      setNarrow((previous) => (sameMembers(previous, next) ? previous : next));
     };
     measure();
+    // The room moves with the title bar (a window resize, the sidebar toggle coming and going),
+    // and a name's width with its font loading; each moves one of these boxes.
     const observer = new ResizeObserver(measure);
-    observer.observe(tab);
+    observer.observe(box);
+    observer.observe(filler);
+    for (const tab of strip.querySelectorAll("[data-tab]")) {
+      observer.observe(tab);
+    }
     return () => observer.disconnect();
-  }, [nameRef, name]);
+  }, [stripRef, fillerRef, layoutKey]);
   return narrow;
+}
+
+const NO_TABS: ReadonlySet<string> = new Set();
+
+/** The width of a tab's name as set, however much of it the tab shows. */
+function nameWidth(tab: HTMLElement): number {
+  const title = tab.querySelector("[data-tab-title]");
+  if (title === null) {
+    return 0;
+  }
+  const text = document.createRange();
+  text.selectNodeContents(title);
+  return text.getBoundingClientRect().width;
+}
+
+function sameMembers(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every((id) => b.has(id));
 }
 
 /** One tab per stop in the title-bar chrome — a session, or a start screen. Switching only
@@ -428,6 +477,15 @@ export function TabBar(): ReactElement {
   const focusIndex = activeIndex === -1 ? 0 : activeIndex;
 
   const stripRef = useRef<HTMLDivElement>(null);
+  const fillerRef = useRef<HTMLDivElement>(null);
+  // What the narrow decision is re-measured on besides a resize: which tabs there are, and the
+  // names they carry, which change a tab's ask without always resizing anything observed.
+  const layoutKey = tabs
+    .map((stop) =>
+      stop.kind === "start" ? tabDomId(stop) : `${tabDomId(stop)}:${names.get(stop.id) ?? ""}`,
+    )
+    .join("\n");
+  const narrow = useNarrowTabs(stripRef, fillerRef, layoutKey);
   const [clipped, setClipped] = useState({ start: false, end: false });
   const dragRef = useRef<DragState | null>(null);
   const [drag, setDrag] = useState<{ stop: TabStop; offset: number } | null>(null);
@@ -642,10 +700,13 @@ export function TabBar(): ReactElement {
   };
 
   return (
-    <div className="app-region-no-drag flex min-w-0 items-center gap-1">
+    // flex-1 on a zero basis: this box is what the title bar leaves between its fixed controls,
+    // whatever the tabs hold, which is what lets `useNarrowTabs` read the strip's room. Only the
+    // strip and `+` refuse the window drag; the filler after them keeps it.
+    <div className="flex min-w-0 flex-1 items-center gap-1">
       {/* Wrapper exists to hang the edge fades over the scroll box; the scroll box
           itself can't host them, since they would scroll away with the tabs. */}
-      <div className="relative flex min-w-0 items-center">
+      <div className="app-region-no-drag relative flex min-w-0 items-center">
         <div
           ref={stripRef}
           role="tablist"
@@ -686,6 +747,7 @@ export function TabBar(): ReactElement {
                 dragOffset={drag !== null && sameTabStop(drag.stop, stop) ? drag.offset : null}
                 dragging={drag !== null}
                 revealed={slice !== undefined && slice.id === revealedId}
+                narrow={narrow.has(tabDomId(stop))}
                 onActivate={() => activate(stop)}
                 onClose={() => closeFromPointer(stop)}
                 onPointerDown={(event) => onTabPointerDown(event, stop)}
@@ -719,12 +781,15 @@ export function TabBar(): ReactElement {
           variant="chrome"
           size="icon"
           aria-label="New tab"
-          className="shrink-0"
+          className="app-region-no-drag shrink-0"
           onClick={openStartTab}
         >
           <PlusIcon />
         </Button>
       </TooltipHint>
+      {/* Draggable filler: the window must keep dragging right of the tab strip. ml-2 on gap-1
+          keeps the title bar's 12px gap before it; its minimum is where crowding starts. */}
+      <div ref={fillerRef} className="ml-2 min-w-6 flex-1" />
     </div>
   );
 }

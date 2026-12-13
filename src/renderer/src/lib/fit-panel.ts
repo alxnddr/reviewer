@@ -7,6 +7,7 @@ import {
   type LayoutChangedMeta,
   type PanelImperativeHandle,
 } from "react-resizable-panels";
+import { px } from "./css-pixels";
 
 // Two surfaces size a resize panel to the content it holds rather than to a share of
 // the pane: the sidebar's layers list and the diff's layer intro. Both open fitted to
@@ -14,12 +15,6 @@ import {
 // draggable from there until the content they size to changes. react-resizable-panels
 // has no content-based size (px/%/em/rem/vh/vw only), so the fit is measured and
 // applied through the imperative API; this is the one place that does it.
-
-function px(value: string): number {
-  // oxlint-disable-next-line unicorn/prefer-number-coercion -- the input is a computed style ("40px"); `Number()` would give NaN where `parseFloat` gives 40
-  const parsed = Number.parseFloat(value);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
 
 /** The height the panel needs for `content` to show in full.
  *
