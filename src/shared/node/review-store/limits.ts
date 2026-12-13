@@ -50,8 +50,10 @@ export type SizeMeasure = "onDisk" | "declared";
  * to the tool that extracts the zip (Archive Utility, `unzip`) than to this reader. */
 export type BadNameReason = "absolute" | "parent" | "backslash" | "nul" | "malformed" | "notUtf8";
 
-/** Why a zip is not one this reader takes as a whole. */
-export type ZipShapeReason = "noEndRecord" | "truncated" | "zip64" | "multiDisk";
+/** Why a zip is not one this reader takes as a whole. `strayBytes`: bytes that no entry and no
+ * directory record accounts for, before, between or after them, where a second zip that another
+ * extractor would read can sit. */
+export type ZipShapeReason = "noEndRecord" | "truncated" | "zip64" | "multiDisk" | "strayBytes";
 
 /** Why one entry is refused: its local header (or data descriptor) disagrees with the central
  * directory, so a tool reading one and a tool reading the other would see different files; its
@@ -129,6 +131,20 @@ export function badNameReason(name: string): BadNameReason | null {
  * runs on. */
 export function sameFileKey(path: string): string {
   return path.normalize("NFKD").toLowerCase().toUpperCase().toLowerCase().normalize("NFKC");
+}
+
+/** The first of `names`, the entries of one folder, that a Mac's volume would store as the same
+ * file as an earlier one (`sameFileKey`); null when no two fold together. */
+export function foldedTwin(names: readonly string[]): string | null {
+  const seen = new Set<string>();
+  for (const name of names) {
+    const key = sameFileKey(name);
+    if (seen.has(key)) {
+      return name;
+    }
+    seen.add(key);
+  }
+  return null;
 }
 
 /** Why a writer refuses files: its own reader would refuse what it wrote. */

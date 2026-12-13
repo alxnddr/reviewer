@@ -191,6 +191,9 @@ function readDirectory(bytes: Uint8Array, view: DataView, end: number): Director
   if (directoryEnd > end) {
     return { ok: false, code: "notAZip", reason: "truncated" };
   }
+  if (directoryEnd < end) {
+    return { ok: false, code: "notAZip", reason: "strayBytes" };
+  }
   const entries: Entry[] = [];
   let offset = start;
   for (let index = 0; index < total; index += 1) {
@@ -200,6 +203,9 @@ function readDirectory(bytes: Uint8Array, view: DataView, end: number): Director
     }
     entries.push(record.entry);
     offset = record.next;
+  }
+  if (offset !== directoryEnd) {
+    return { ok: false, code: "notAZip", reason: "strayBytes" };
   }
   return { ok: true, entries, start };
 }
@@ -294,21 +300,11 @@ const ROOT_FOLDERS: ReadonlySet<string> = new Set(["layers", "findings"]);
 type Placement = { ok: true; files: Placed[] } | ReviewSourceFailure;
 
 /** Each file entry's root-relative path: duplicates refused, what Finder adds left out, and the
- * one top folder taken off when every entry sits under it.
- *
- * Duplicates are compared without a directory's slash and by `sameFileKey`. The grammar is all
- * lower-case ASCII, so no two names it reads are one file on a Mac; but a zip holding both of two
- * such names (`findings/` and `findingſ/`) reads here as a different review from the folder Archive
- * Utility extracts from it, which keeps one of them, and the same goes for a file and a folder of
- * one name. */
+ * one top folder taken off when every entry sits under it. */
 function placeEntries(entries: readonly Located[]): Placement {
-  const seen = new Set<string>();
-  for (const entry of entries) {
-    const key = sameFileKey(entry.path);
-    if (seen.has(key)) {
-      return { ok: false, code: "duplicateEntry", name: shownName(entry.path) };
-    }
-    seen.add(key);
+  const twin = duplicateOf(entries);
+  if (twin !== null) {
+    return { ok: false, code: "duplicateEntry", name: shownName(twin) };
   }
   const kept = entries.filter((entry) => classifyPath(entry.path).kind !== "ignored");
   const prefix = topFolder(kept);
@@ -331,6 +327,49 @@ function placeEntries(entries: readonly Located[]): Placement {
     }
   }
   return { ok: true, files: files.toSorted((a, b) => byPath(a.path, b.path)) };
+}
+
+/** How a path is spelt in the zip, and whether it is a folder there (a directory entry, or the
+ * folder a deeper entry's name implies). */
+type Spelling = { path: string; folder: boolean };
+
+/** The first path in `entries` that names, on a Mac's volume, a file or folder an earlier entry
+ * already named another way; null when there is none.
+ *
+ * Compared without a directory's slash and by `sameFileKey`, and for every folder each name
+ * implies as well as the name itself. The grammar is all lower-case ASCII, so no two names it reads
+ * are one file on a Mac; but a zip holding two such spellings reads here as a different review
+ * from the folder Archive Utility extracts from it. Two entries of one name (`findings/` and
+ * `findingſ/`) keep one; two folders only their deeper names spell (`FINDINGS/005-x.md` beside
+ * `findings/010-y.md`) are merged by `ditto` into one folder holding both, so a finding the reader
+ * here left out arrives in the extracted review; and a file beside a folder of one name keeps
+ * whichever comes first. A directory entry and the folder deeper names imply are one spelling when
+ * they agree byte for byte. */
+function duplicateOf(entries: readonly Entry[]): string | null {
+  const entryKeys = new Set<string>();
+  const spelt = new Map<string, Spelling>();
+  for (const entry of entries) {
+    const key = sameFileKey(entry.path);
+    if (entryKeys.has(key)) {
+      return entry.path;
+    }
+    entryKeys.add(key);
+    const segments = entry.path.split("/");
+    const spellings: Spelling[] = segments.map((_, index) => ({
+      path: segments.slice(0, index + 1).join("/"),
+      folder: index < segments.length - 1 || entry.directory,
+    }));
+    for (const spelling of spellings) {
+      const folded = sameFileKey(spelling.path);
+      const earlier = spelt.get(folded);
+      if (earlier === undefined) {
+        spelt.set(folded, spelling);
+      } else if (earlier.path !== spelling.path || earlier.folder !== spelling.folder) {
+        return spelling.path;
+      }
+    }
+  }
+  return null;
 }
 
 /** What to take off the front of every kept entry's path: `""` when the review's files sit at the
@@ -361,7 +400,16 @@ type Location = { ok: true; entries: Located[] } | ReviewSourceFailure;
 /** Every entry's local header checked against its record, and its local region against the
  * others': regions may not overlap, and all of them lie before the central directory. Directory
  * entries and the ones Finder adds are never inflated, but they are checked too, because they are
- * in the file whatever this reader skips. */
+ * in the file whatever this reader skips.
+ *
+ * The regions must also tile the file from its first byte to the central directory, with nothing
+ * before, between or after them, as the directory must run exactly to the end record
+ * (`readDirectory`). A byte no record accounts for is where a second zip can hide: two zips
+ * concatenated read here by the last end record's directory, while `unzip` scans from the front
+ * and extracts the other review, with only a warning about "extra bytes". Finder's Compress,
+ * `ditto -c -k`, Info-ZIP's `zip` (to a file or a pipe) and `zipReview` all write the regions back
+ * to back, so the rule costs no zip a person makes; a self-extracting stub or a prepended header is
+ * refused with the same `strayBytes`. */
 function locateEntries(
   bytes: Uint8Array,
   view: DataView,
@@ -382,12 +430,18 @@ function locateEntries(
     regions.push({ path: entry.path, start: entry.localOffset, end: local.end });
   }
   const ordered = regions.toSorted((a, b) => a.start - b.start);
-  for (let index = 1; index < ordered.length; index += 1) {
-    const before = ordered[index - 1];
-    const region = ordered[index];
-    if (before !== undefined && region !== undefined && region.start < before.end) {
+  let covered = 0;
+  for (const region of ordered) {
+    if (region.start < covered) {
       return corrupt(region.path, "overlap");
     }
+    if (region.start > covered) {
+      return { ok: false, code: "notAZip", reason: "strayBytes" };
+    }
+    covered = region.end;
+  }
+  if (covered !== directoryStart) {
+    return { ok: false, code: "notAZip", reason: "strayBytes" };
   }
   return { ok: true, entries: located };
 }

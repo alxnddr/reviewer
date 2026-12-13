@@ -17,7 +17,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { EDGES_ARTIFACT } from "../../review-files/fixtures";
 import { filesOfArtifact } from "../../review-files/write";
 import { errnoCode } from "../../errors";
-import { MAX_REVIEW_ENTRIES, REVIEW_MAX_BYTES, sameFileKey } from "./limits";
+import { foldedTwin, MAX_REVIEW_ENTRIES, REVIEW_MAX_BYTES, sameFileKey } from "./limits";
 import { readReviewSource } from "./read";
 import { sealedFiles, writeReviewFolder } from "./write";
 import { crc32, readZip } from "./zip";
@@ -74,11 +74,15 @@ type RawEntry = {
   at?: number;
   /** Write the directory record only, for a record pointing into another entry's region. */
   noLocal?: boolean;
+  /** Bytes no record accounts for, written after this entry's region. */
+  padAfter?: number;
 };
 
 type LocalLie = { flags?: number; crc?: number; compressedSize?: number; size?: number };
 
-type RawEnd = { disk?: number; total?: number };
+/** `prefix`: bytes before the first local header, every offset moved past them as a
+ * self-extractor's are. `beforeEnd`: bytes between the central directory and the end record. */
+type RawEnd = { disk?: number; total?: number; prefix?: number; beforeEnd?: number };
 
 function bytesOf(name: string | Uint8Array): Uint8Array {
   return typeof name === "string" ? encoder.encode(name) : name;
@@ -86,9 +90,9 @@ function bytesOf(name: string | Uint8Array): Uint8Array {
 
 /** A zip of `entries`: local headers and data, the central directory, the end record. */
 function rawZip(entries: readonly RawEntry[], end: RawEnd = {}): Uint8Array {
-  const parts: Uint8Array[] = [];
+  const parts: Uint8Array[] = [new Uint8Array(end.prefix ?? 0)];
   const central: Uint8Array[] = [];
-  let offset = 0;
+  let offset = end.prefix ?? 0;
   for (const entry of entries) {
     const content = entry.content ?? new Uint8Array();
     const data = entry.data ?? content;
@@ -117,8 +121,9 @@ function rawZip(entries: readonly RawEntry[], end: RawEnd = {}): Uint8Array {
     ]);
     const here = offset;
     if (entry.noLocal !== true) {
-      parts.push(new Uint8Array(local.buffer), localName, data, descriptor);
-      offset += 30 + localName.length + data.length + descriptor.length;
+      const pad = new Uint8Array(entry.padAfter ?? 0);
+      parts.push(new Uint8Array(local.buffer), localName, data, descriptor, pad);
+      offset += 30 + localName.length + data.length + descriptor.length + pad.length;
     }
     const record = new DataView(new ArrayBuffer(46));
     record.setUint32(0, 0x02_01_4b_50, true);
@@ -143,7 +148,12 @@ function rawZip(entries: readonly RawEntry[], end: RawEnd = {}): Uint8Array {
   tail.setUint16(10, end.total ?? entries.length, true);
   tail.setUint32(12, directorySize, true);
   tail.setUint32(16, offset, true);
-  const all = [...parts, ...central, new Uint8Array(tail.buffer)];
+  const all = [
+    ...parts,
+    ...central,
+    new Uint8Array(end.beforeEnd ?? 0),
+    new Uint8Array(tail.buffer),
+  ];
   const out = new Uint8Array(all.reduce((sum, part) => sum + part.length, 0));
   let at = 0;
   for (const part of all) {
@@ -430,6 +440,37 @@ function overlappingBomb(count: number, kernelBytes: number): Uint8Array {
   ]);
 }
 
+describe("a zip holding bytes no record accounts for", () => {
+  const stray = { ok: false, code: "notAZip", reason: "strayBytes" };
+  const honest = rawZip([REVIEW_JSON_ENTRY, { name: "review.md", content: encoder.encode("x") }]);
+
+  it("refuses two zips concatenated, which unzip reads from the front and this reader from the back", () => {
+    const evil = rawZip([REVIEW_JSON_ENTRY, { name: "review.md", content: encoder.encode("y") }]);
+    const both = new Uint8Array(honest.length + evil.length);
+    both.set(evil);
+    both.set(honest, evil.length);
+    expect(readZip(both)).toEqual(stray);
+  });
+
+  it("refuses bytes before the first local header, even with every offset moved past them", () => {
+    expect(readZip(rawZip([REVIEW_JSON_ENTRY], { prefix: 16 }))).toEqual(stray);
+  });
+
+  it("refuses bytes between two entries", () => {
+    expect(readZip(rawZip([{ ...REVIEW_JSON_ENTRY, padAfter: 8 }, { name: "review.md" }]))).toEqual(
+      stray,
+    );
+  });
+
+  it("refuses bytes after the last entry, before the central directory", () => {
+    expect(readZip(rawZip([{ ...REVIEW_JSON_ENTRY, padAfter: 8 }]))).toEqual(stray);
+  });
+
+  it("refuses bytes between the central directory and the end record", () => {
+    expect(readZip(rawZip([REVIEW_JSON_ENTRY], { beforeEnd: 8 }))).toEqual(stray);
+  });
+});
+
 describe("a zip whose entries overlap", () => {
   it("refuses an overlapping zip bomb, whose entries run on through one shared kernel", () => {
     expect(readZip(overlappingBomb(40, 1024 * 1024))).toEqual({
@@ -645,6 +686,49 @@ describe("two names one file on a Mac", () => {
     );
     expect(read).toEqual({ ok: false, code: "duplicateEntry", name: second });
   });
+
+  it.each([
+    [
+      "a folder only deeper names spell, beside its lower-case twin, which ditto merges",
+      ["x.reviewer/findings/010-a.md", "x.reviewer/FINDINGS/005-b.md"],
+      "x.reviewer/FINDINGS",
+    ],
+    [
+      "a file beside a folder of its name",
+      ["x.reviewer/findings", "x.reviewer/findings/010-a.md"],
+      "x.reviewer/findings",
+    ],
+    [
+      "a directory entry spelt unlike the folder its files imply",
+      ["x.reviewer/layers/010-a.md", "x.reviewer/Layers/"],
+      "x.reviewer/Layers",
+    ],
+  ])("refuses %s, naming the second spelling", (_, names, shown) => {
+    const read = readZip(
+      rawZip([
+        { ...REVIEW_JSON_ENTRY, name: "x.reviewer/review.json" },
+        ...names.map((name) => ({ name })),
+      ]),
+    );
+    expect(read).toEqual({ ok: false, code: "duplicateEntry", name: shown });
+  });
+
+  it("reads a directory entry spelt as the folder its files imply", () => {
+    const read = readZip(
+      rawZip([
+        { name: "x.reviewer/" },
+        { ...REVIEW_JSON_ENTRY, name: "x.reviewer/review.json" },
+        { name: "x.reviewer/findings/" },
+        { name: "x.reviewer/findings/010-a.md" },
+      ]),
+    );
+    expect(read.ok && [...read.files.keys()]).toEqual(["findings/010-a.md", "review.json"]);
+  });
+
+  it("names the second of two names one folder holds that fold to one file", () => {
+    expect(foldedTwin(["findings", "layers", "FINDINGS"])).toBe("FINDINGS");
+    expect(foldedTwin(["findings", "layers", "review.md"])).toBe(null);
+  });
 });
 
 async function writtenFolder(): Promise<string> {
@@ -657,7 +741,29 @@ async function writtenFolder(): Promise<string> {
   return folder;
 }
 
+/** Whether the scratch volume stores `a` and `A` as two files: a case-sensitive volume (Linux, or
+ * a case-sensitive APFS) is the only kind that can hold two folders one Mac volume would merge. */
+function caseSensitiveScratch(): boolean {
+  const folder = scratch();
+  closeSync(openSync(join(folder, "a"), "wx"));
+  return !existsSync(join(folder, "A"));
+}
+
 describe("a hostile folder", () => {
+  it.skipIf(!caseSensitiveScratch())(
+    "refuses two folders whose names fold to one file on a Mac (case-sensitive volumes only)",
+    async () => {
+      const folder = await writtenFolder();
+      mkdirSync(join(folder, "FINDINGS"));
+      writeFileSync(join(folder, "FINDINGS", "005-hidden.md"), "x");
+      expect(await readReviewSource(folder)).toEqual({
+        ok: false,
+        code: "duplicateEntry",
+        name: "findings",
+      });
+    },
+  );
+
   it("refuses a symlink to a file inside it", async () => {
     const folder = await writtenFolder();
     symlinkSync("/etc/hosts", join(folder, "findings", "999-link.md"));

@@ -293,7 +293,42 @@ describe("zips other tools make", () => {
     },
   );
 
+  it.skipIf(!existsSync(ditto))(
+    "reads what Finder's Compress makes, `ditto -c -k --sequesterRsrc --keepParent` (macOS only)",
+    async () => {
+      const paths = await threeForms("{}", filesOfArtifact(EDGES_ARTIFACT));
+      const made = join(dirname(paths.folder), "compressed.reviewer.zip");
+      const run = spawnSync(ditto, [
+        "-c",
+        "-k",
+        "--sequesterRsrc",
+        "--keepParent",
+        paths.folder,
+        made,
+      ]);
+      expect(run.status).toBe(0);
+      const read = loaded(await loadReview(made, "strict"));
+      expect(read.artifact).toEqual(EDGES_ARTIFACT);
+      expect(read.kind !== "json" && read.digest).toBe("matches");
+    },
+  );
+
   const infoZip = "/usr/bin/zip";
+  it.skipIf(!existsSync(infoZip))(
+    "reads what Info-ZIP's `zip -r` writes to a file (needs /usr/bin/zip, which macOS ships)",
+    async () => {
+      const paths = await threeForms("{}", filesOfArtifact(EDGES_ARTIFACT));
+      const made = join(dirname(paths.folder), "zipped.reviewer.zip");
+      const run = spawnSync(infoZip, ["-q", "-r", made, "a.reviewer"], {
+        cwd: dirname(paths.folder),
+      });
+      expect(run.status).toBe(0);
+      const read = loaded(await loadReview(made, "strict"));
+      expect(read.artifact).toEqual(EDGES_ARTIFACT);
+      expect(read.kind !== "json" && read.digest).toBe("matches");
+    },
+  );
+
   it.skipIf(!existsSync(infoZip))(
     "reads what Info-ZIP's `zip -r -` streams to a pipe, sizes after the data (needs /usr/bin/zip, which macOS ships)",
     async () => {

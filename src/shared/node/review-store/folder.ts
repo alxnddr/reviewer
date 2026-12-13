@@ -5,6 +5,7 @@ import { errnoCode } from "../../errors";
 import { classifyPath, type ReviewFiles } from "../../review-files/names";
 import {
   byPath,
+  foldedTwin,
   MAX_FOLDER_DEPTH,
   MAX_REVIEW_ENTRIES,
   REVIEW_MAX_BYTES,
@@ -18,6 +19,11 @@ import {
 // `lstat` sizes before a byte is read. Names Finder adds (`.DS_Store`, `__MACOSX/`) are passed over
 // by the core's own rule (`classifyPath`), so the folder and its zip read the same files; any other
 // name is handed to the core, which refuses it or names it as left out, by mode.
+//
+// Two names in one folder that a Mac's volume stores as one file (`FINDINGS/` beside `findings/`,
+// which only a case-sensitive volume can hold) are refused, as the zip reader refuses them: copied
+// to a Mac, or zipped and extracted there, the two merge, and the review that arrives is not the one
+// read here.
 //
 // Nothing inside is followed, as far as node lets a path-based walk promise that. Covered: a link
 // the walk meets is refused (`lstat`); a file is opened with `O_NOFOLLOW`, non-blocking, and its
@@ -136,6 +142,11 @@ async function walkFolder(root: string): Promise<FolderWalk> {
     entries += names.length;
     if (entries > MAX_REVIEW_ENTRIES) {
       return { ok: false, code: "tooManyEntries" };
+    }
+    const twin = foldedTwin(names.toSorted());
+    if (twin !== null) {
+      const path = folder.path === "" ? twin : `${folder.path}/${twin}`;
+      return { ok: false, code: "duplicateEntry", name: shownName(path) };
     }
     const listed = await Promise.all(
       names.toSorted().map(async (name) => {
