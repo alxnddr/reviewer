@@ -241,7 +241,7 @@ describe("rvw check on a draft", () => {
         column: 1,
         kind: "commentAnchorOutdated",
         message:
-          "comment anchor does not place in the diff: a.txt additions 9-9 — it must sit inside one hunk; nearest on that side: 1-4",
+          "comment anchor does not place in the diff: a.txt additions 9-9 — it must sit inside one hunk; nearest on that side: 1-4; did you mean `a.txt:1-4` (hunk extent)",
       },
     ]);
   });
