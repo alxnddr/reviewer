@@ -68,7 +68,7 @@ type InitReport = {
   readonly pinned: DraftReviewJson["pinned"];
   readonly pr: PullRequest | null;
   readonly repinned: boolean;
-  /** How many files `--layers files` named; null without it. */
+  /** How many files `--layers files` named; null without it, 0 when it wrote no layer file. */
   readonly unsorted: number | null;
   /** Whether this run added `/.rvw/` to `info/exclude`. */
   readonly excluded: boolean;
@@ -315,7 +315,12 @@ function report(
   if (out.pr !== null) {
     write(`pull request: ${pullRequestUrl(out.pr)}`);
   }
-  if (out.unsorted !== null) {
+  // No coverable file means no layer file was written, so none is named.
+  if (out.unsorted === 0) {
+    write(
+      `--layers files: no changed file has lines to range over, so no ${UNSORTED_LAYER} was written`,
+    );
+  } else if (out.unsorted !== null) {
     write(`${UNSORTED_LAYER}: ${out.unsorted} changed file(s) to sort into chapters`);
   }
   if (!out.repinned) {

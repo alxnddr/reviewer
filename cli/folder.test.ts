@@ -570,3 +570,61 @@ describe("rvw unpack --draft in another repository", () => {
     expect(existsSync(join(clone, ".rvw"))).toBe(false);
   });
 });
+
+describe("what rvw says beside the result", () => {
+  it("emit's help says which destinations are replaced", async () => {
+    const help = await runCli(["emit", "--help"]);
+    expect(help.stdout).not.toContain("an existing destination is refused, never replaced");
+    expect(help.stdout).toContain("existing folder or zip is refused, never replaced");
+    expect(help.stdout).toContain("overwritten");
+  });
+
+  it("names the JSON field holding a carriage return, and --format json still writes it", async () => {
+    const b = bench();
+    const draft = join(b.home, "draft.json");
+    writeFileSync(
+      draft,
+      JSON.stringify({ overview: { title: "T", body: "Line one.\r\nLine two." } }),
+    );
+    const run = await b.run([
+      "emit",
+      "--no-open",
+      "--draft",
+      draft,
+      "--base",
+      b.repo.base,
+      "--json",
+    ]);
+    expect(run.code).toBe(1);
+    const report = JSON.parse(run.stdout);
+    expect(report.problems).toEqual([
+      expect.objectContaining({ kind: "schema", path: "overview.body" }),
+    ]);
+    expect(report.problems[0].message).toContain("--format json");
+    expect(report).not.toHaveProperty("located");
+    const json = await b.run([
+      "emit",
+      "--no-open",
+      "--draft",
+      draft,
+      "--base",
+      b.repo.base,
+      "--format",
+      "json",
+    ]);
+    expect(json.code).toBe(0);
+  });
+
+  it("init --layers files names no layer file it did not write", async () => {
+    const b = bench();
+    // A range whose one change is a binary: nothing to range over.
+    put(b.repo.path, "blob.bin", "\u0000\u0001\u0002binary\u0000");
+    fixtureGit(b.repo.path, "add", "blob.bin");
+    fixtureGit(b.repo.path, "commit", "-qm", "binary");
+    const run = await b.run(["init", "--base", b.repo.head, "--layers", "files"]);
+    expect(run.code).toBe(0);
+    expect(existsSync(join(b.draft, "layers", "999-unsorted.md"))).toBe(false);
+    expect(run.stdout).not.toContain("layers/999-unsorted.md: 0");
+    expect(run.stdout).toContain("no layers/999-unsorted.md was written");
+  });
+});

@@ -273,7 +273,8 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       "(~/.rvw/reviews, or $RVW_HOME/reviews), sealed with the digest of its files, and hands it to the",
       "installed Reviewer; --no-open writes it and stops. --zip writes one .reviewer.zip file instead,",
       "to send. --out names the destination, and its suffix (.reviewer, .reviewer.zip) is the form; an",
-      "existing destination is refused, never replaced. --embed-patch carries the diff inside the",
+      "existing folder or zip is refused, never replaced (a deprecated .reviewer.json output is",
+      "overwritten, as it always was). --embed-patch carries the diff inside the",
       "review so it opens on a machine without the repo (CI, a remote box); the app still reads from",
       "the checkout wherever it has one.",
       "--pr records the pull request the review is of — its URL, owner/repo#123, or its number, whose",
@@ -583,11 +584,14 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
     if (folder !== null) {
       const readBack = reviewFromFiles(folder.files, "strict");
       if (!readBack.ok) {
+        // A JSON draft's author wrote JSON fields, not the folder's files, so a carriage return
+        // (the one text the gate passes and the folder refuses) is named by its JSON path.
+        const returns = map === null ? carriageReturns(content) : [];
         writeRefusal(this, layout, {
           label: prepared.label,
           dryRun,
-          problems: [],
-          located: readBack.problems.map(locatedFileProblem),
+          problems: returns,
+          ...(returns.length > 0 ? {} : { located: readBack.problems.map(locatedFileProblem) }),
           overviewWords,
           diagrams,
           warnings: deprecations,
@@ -907,6 +911,35 @@ function prepareJson(
       map: null,
     },
   };
+}
+
+/** Every string in a JSON draft holding a carriage return, as a problem at its JSON path. Walks
+ * the draft as the author wrote it (keys in their order, arrays by index), which the depth bound
+ * `parseJsonDocument` read it under keeps shallow. */
+function carriageReturns(draft: EmitDraft): ValidationProblem[] {
+  const found: ValidationProblem[] = [];
+  const walk = (value: unknown, path: string): void => {
+    if (typeof value === "string") {
+      if (value.includes("\r")) {
+        found.push({
+          kind: "schema",
+          path,
+          message:
+            "holds a carriage return, which the folder form refuses — write LF line endings (--format json, deprecated, still writes it)",
+        });
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach((item, index) => walk(item, `${path}[${index}]`));
+    } else if (typeof value === "object" && value !== null) {
+      for (const [key, item] of Object.entries(value)) {
+        walk(item, `${path}.${key}`);
+      }
+    }
+  };
+  for (const [key, value] of Object.entries(draft)) {
+    walk(value, key);
+  }
+  return found;
 }
 
 type Written = { ok: true } | { ok: false; error: CliError };
