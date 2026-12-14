@@ -479,10 +479,12 @@ describe("relocating a review's repository", () => {
     const relocations = memoryRelocations();
     const path = writeReview("box.reviewer.json", artifactFor(BOX_REPO));
 
-    const session = await importReviewSessionFromArg(
-      depsFor(store, { relocations }),
-      open(path, join(repo, "src")),
-    );
+    const session = (
+      await importReviewSessionFromArg(
+        depsFor(store, { relocations }),
+        open(path, join(repo, "src")),
+      )
+    )?.opened;
 
     expect(session?.reviewDiff).toEqual({ kind: "refs", base, head });
     expect(session?.source.repo.path).toBe(repo);
@@ -533,10 +535,9 @@ describe("relocating a review's repository", () => {
     const relocations = memoryRelocations();
     const path = writeReview("wrong.reviewer.json", artifactFor(BOX_REPO, { patch }));
 
-    const session = await importReviewSessionFromArg(
-      depsFor(store, { relocations }),
-      open(path, stranger),
-    );
+    const session = (
+      await importReviewSessionFromArg(depsFor(store, { relocations }), open(path, stranger))
+    )?.opened;
 
     expect(session?.reviewDiff).toEqual({ kind: "frozenPatch", patch });
     expect(relocations.entries.size).toBe(0);
@@ -548,7 +549,7 @@ describe("relocating a review's repository", () => {
     const path = writeReview("reopen.reviewer.json", artifactFor(BOX_REPO, { patch }));
     await openReviewFromPath(deps, open(path));
 
-    const session = await importReviewSessionFromArg(deps, open(path, repo));
+    const session = (await importReviewSessionFromArg(deps, open(path, repo)))?.opened;
 
     expect(createFromReview).toHaveBeenCalledTimes(1);
     expect(session?.id).toBe(CREATED_ID);
@@ -746,6 +747,7 @@ describe("one tab per artifact", () => {
     expect(createFromReview).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ path: realpathSync(path), progress: recorded }),
+      "front",
     );
   });
 });
@@ -755,10 +757,22 @@ describe("importReviewSessionFromArg", () => {
     const { store, createFromReview } = spyStore();
     const path = writeReview("x.reviewer.json", artifactFor(repo));
 
-    const session = await importReviewSessionFromArg(depsFor(store), open(path));
+    const session = (await importReviewSessionFromArg(depsFor(store), open(path)))?.opened;
 
     expect(session?.id).toBe(CREATED_ID);
     expect(createFromReview).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a pull request's review behind the reader's tab, and a branch's in front", async () => {
+    const { store, createFromReview } = spyStore();
+    const pr = { host: "github.com", owner: "acme", repo: "widget", number: 7 };
+    const ofPr = writeReview("pr.reviewer.json", artifactFor(repo, { pr }));
+    const ofBranch = writeReview("branch.reviewer.json", artifactFor(repo));
+
+    expect((await importReviewSessionFromArg(depsFor(store), open(ofPr)))?.behind).toBe(true);
+    expect(createFromReview.mock.calls[0]?.[2]).toBe("background");
+    expect((await importReviewSessionFromArg(depsFor(store), open(ofBranch)))?.behind).toBe(false);
+    expect(createFromReview.mock.calls[1]?.[2]).toBe("front");
   });
 
   it("returns null (no session, logged) for a bad launch arg", async () => {
@@ -766,9 +780,9 @@ describe("importReviewSessionFromArg", () => {
     const path = writeReview("x.txt", artifactFor(repo));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    const session = await importReviewSessionFromArg(depsFor(store), open(path));
+    const arrival = await importReviewSessionFromArg(depsFor(store), open(path));
 
-    expect(session).toBeNull();
+    expect(arrival).toBeNull();
     expect(createFromReview).not.toHaveBeenCalled();
     errorSpy.mockRestore();
   });
@@ -778,9 +792,9 @@ describe("importReviewSessionFromArg", () => {
     const path = writeReview("hostile.reviewer.json", artifactFor(secrets));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    const session = await importReviewSessionFromArg(depsFor(store), open(path));
+    const arrival = await importReviewSessionFromArg(depsFor(store), open(path));
 
-    expect(session).toBeNull();
+    expect(arrival).toBeNull();
     expect(createFromReview).not.toHaveBeenCalled();
     errorSpy.mockRestore();
   });

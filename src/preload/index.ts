@@ -118,6 +118,7 @@ const bridge: ReviewerBridge = {
   onAgentCommandRunsChanged: (listener) => subscribeCommand(IpcEvent.commandRunsChanged, listener),
   onQueueWatchChanged: (listener) => subscribeCommand(IpcEvent.queueWatchChanged, listener),
   onQueueWatchShow: (listener) => subscribeCommand(IpcEvent.queueWatchShow, listener),
+  onReviewShow: (listener) => subscribeCommand(IpcEvent.reviewShow, listener),
   onNewTabCommand: (listener) => subscribeCommand(IpcEvent.menuNewTab, listener),
   onCloseTabCommand: (listener) => subscribeCommand(IpcEvent.menuCloseTab, listener),
   onCycleTabCommand: (listener) => {

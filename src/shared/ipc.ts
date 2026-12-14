@@ -173,6 +173,9 @@ export const IpcEvent = {
   // A click on the background check's notification: bring the start screen forward. Carries
   // nothing; which pull requests are new is `queue-watch:status`'s to say.
   queueWatchShow: "queue-watch:show",
+  // A click on "Review ready", the banner for a review that opened behind: show the session main
+  // just made active, whatever tab the window was on. Carries nothing; the re-list says which.
+  reviewShow: "review:show",
   // ⌘T. The start screen as a tab of its own: the strip's `+` by the keyboard, and the
   // reason this is a menu command rather than a DOM handler is the reason every other one
   // is — the chord has to fire whatever holds focus, including inside the diff's shadow root.
@@ -444,6 +447,7 @@ export type ReviewerBridge = {
   /** Subscribes to a click on the background check's notification; the listener brings the start
    * screen forward. Returns unsubscribe. */
   onQueueWatchShow: (listener: () => void) => () => void;
+  onReviewShow: (listener: () => void) => () => void;
   /** Subscribes to the ⌘T New Tab menu command; returns unsubscribe. */
   onNewTabCommand: (listener: () => void) => () => void;
   /** Subscribes to the ⌘W Close Tab menu command; returns unsubscribe. */

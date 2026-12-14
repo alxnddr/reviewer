@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NO_PROGRESS } from "../../shared/review-progress";
 import type { Session } from "../../shared/session";
 import type { ReviewOpenRequest } from "./guard";
+import type { ReviewArrival } from "./handlers";
 import { createReviewOpenQueue, type ReviewOpenQueueDeps } from "./open-queue";
 
 // The delivery-side ordering: a path arriving before ready is drained exactly once
@@ -38,15 +39,18 @@ function open(path: string): ReviewOpenRequest {
 
 function makeDeps() {
   return {
-    importSession: vi
-      .fn<ReviewOpenQueueDeps["importSession"]>()
-      .mockResolvedValue(fakeSession("s1")),
+    importSession: vi.fn<ReviewOpenQueueDeps["importSession"]>().mockResolvedValue(front("s1")),
     hasWindow: vi.fn<ReviewOpenQueueDeps["hasWindow"]>().mockReturnValue(true),
     createWindow: vi.fn(),
     focusWindow: vi.fn(),
     whenWindowReady: vi.fn<ReviewOpenQueueDeps["whenWindowReady"]>().mockResolvedValue(undefined),
     notifySessionsChanged: vi.fn(),
+    announce: vi.fn(),
   };
+}
+
+function front(id: string): ReviewArrival {
+  return { opened: fakeSession(id), behind: false };
 }
 
 /** A promise the test resolves by hand, to hold one of the queue's awaits open. */
@@ -138,7 +142,7 @@ describe("createReviewOpenQueue", () => {
 
   it("pushes straight away for an import slower than page load", async () => {
     const deps = makeDeps();
-    const slowImport = deferred<Session | null>();
+    const slowImport = deferred<ReviewArrival | null>();
     deps.importSession.mockReturnValue(slowImport.promise);
     const queue = createReviewOpenQueue(deps);
 
@@ -149,7 +153,7 @@ describe("createReviewOpenQueue", () => {
     expect(deps.notifySessionsChanged).not.toHaveBeenCalled();
 
     // The page won that race, so the gate is already open when the session lands.
-    slowImport.resolve(fakeSession("s1"));
+    slowImport.resolve(front("s1"));
     await flush();
 
     expect(deps.notifySessionsChanged).toHaveBeenCalledTimes(1);
@@ -192,5 +196,20 @@ describe("createReviewOpenQueue", () => {
       path: "/abs/x.reviewer.json",
       repo: "/src/app",
     });
+  });
+
+  it("re-lists a review that opened behind without taking focus, and announces it", async () => {
+    const deps = makeDeps();
+    const arrival = { opened: fakeSession("s1"), behind: true };
+    deps.importSession.mockResolvedValue(arrival);
+    const queue = createReviewOpenQueue(deps);
+    queue.markReady();
+
+    queue.enqueue(open("/abs/x.reviewer"));
+    await flush();
+
+    expect(deps.focusWindow).not.toHaveBeenCalled();
+    expect(deps.notifySessionsChanged).toHaveBeenCalledTimes(1);
+    expect(deps.announce).toHaveBeenCalledWith(arrival.opened);
   });
 });

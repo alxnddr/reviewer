@@ -221,6 +221,7 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     onAgentCommandRunsChanged: vi.fn().mockReturnValue(() => {}),
     onQueueWatchChanged: vi.fn().mockReturnValue(() => {}),
     onQueueWatchShow: vi.fn().mockReturnValue(() => {}),
+    onReviewShow: vi.fn().mockReturnValue(() => {}),
     onNewTabCommand: vi.fn().mockReturnValue(() => {}),
     onCloseTabCommand: vi.fn().mockReturnValue(() => {}),
     onCycleTabCommand: vi.fn().mockReturnValue(() => {}),

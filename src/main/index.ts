@@ -28,6 +28,7 @@ import { pullRequestDeps } from "./pull-request/handlers";
 import { createSshRunner } from "./pull-request/ssh";
 import { reviewOpenFromArgv } from "./review/guard";
 import { importReviewSessionFromArg, type ReviewOpenDeps } from "./review/handlers";
+import { createArrivalNotice } from "./review/arrival-notice";
 import { createReviewOpenQueue } from "./review/open-queue";
 import { createProgressStore } from "./review/progress";
 import { createRecentReads } from "./review/recent";
@@ -170,6 +171,7 @@ if (app.requestSingleInstanceLock()) {
         window.webContents.send(IpcEvent.sessionsChanged);
       }
     },
+    announce: createArrivalNotice((session) => sessionStore.setActive(session.id)),
   });
 
   app.on("open-file", (event, filePath) => {

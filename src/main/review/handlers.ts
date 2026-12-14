@@ -57,7 +57,10 @@ type ImportSessionResult =
    * The renderer needs the distinction: a session it already has a slice for must be
    * *activated*, not added, and the tab it lands on should say so rather than appearing to
    * ignore the click. */
-  { ok: true; session: Session; created: boolean } | { ok: false; failure: ReviewOpenFailure };
+  | { ok: true; session: Session; created: false }
+  /** `behind`: the session opened without becoming the active one. */
+  | { ok: true; session: Session; created: true; behind: boolean }
+  | { ok: false; failure: ReviewOpenFailure };
 
 const CANCELED: ReviewOpenResponse = { ok: true, value: { kind: "canceled" } };
 
@@ -83,6 +86,7 @@ const CANCELED: ReviewOpenResponse = { ok: true, value: { kind: "canceled" } };
 async function importSession(
   deps: ReviewOpenDeps,
   request: ReviewOpenRequest,
+  arrival: "front" | "behindIfPullRequest" = "front",
 ): Promise<ImportSessionResult> {
   const result = await importReviewFromPath(request.path, reviewStamp());
   if (!result.ok) {
@@ -101,7 +105,9 @@ async function importSession(
       return { ok: true, session: open, created: false };
     }
     const relocated = await relocateSession(deps, open, open.reviewOrigin, request.repo);
-    return relocated.ok ? { ok: true, session: relocated.session, created: false } : relocated;
+    return relocated.ok
+      ? { ok: true, session: relocated.session, created: false as const }
+      : relocated;
   }
 
   const review = result.review;
@@ -112,19 +118,26 @@ async function importSession(
   if (!pin.ok) {
     return { ok: false, failure: pin.failure };
   }
+  // Asked only when the artifact names none: an authored `pr` is the agent's word and wins.
+  // Asked of the path the artifact names, which is where `rvw emit` ran.
+  const fromWorktree =
+    review.pr === null ? await worktreePullRequest(deps.worktreesDir, review.repo.path) : null;
+  const behind = arrival === "behindIfPullRequest" && (review.pr ?? fromWorktree) !== null;
   return {
     ok: true,
     created: true,
-    session: deps.store.createFromReview(review, {
-      path: result.path,
-      progress: await deps.progress.read(result.path),
-      repo: pin.repo,
-      reviewDiff: pin.reviewDiff,
-      // Asked only when the artifact names none: an authored `pr` is the agent's word and wins.
-      // Asked of the path the artifact names, which is where `rvw emit` ran.
-      worktreePullRequest:
-        review.pr === null ? await worktreePullRequest(deps.worktreesDir, review.repo.path) : null,
-    }),
+    session: deps.store.createFromReview(
+      review,
+      {
+        path: result.path,
+        progress: await deps.progress.read(result.path),
+        repo: pin.repo,
+        reviewDiff: pin.reviewDiff,
+        worktreePullRequest: fromWorktree,
+      },
+      behind ? "background" : "front",
+    ),
+    behind,
   };
 }
 
@@ -281,13 +294,20 @@ export function registerReviewIpcHandlers(deps: ReviewOpenDeps): void {
 export async function importReviewSessionFromArg(
   deps: ReviewOpenDeps,
   request: ReviewOpenRequest,
-): Promise<Session | null> {
-  const result = await importSession(deps, request);
+): Promise<ReviewArrival | null> {
+  // A review of a pull request arrives while the reader does something else: they pressed Review
+  // and went on. It opens as a tab behind, without the window or the active tab, and the queue
+  // row turns Ready. A review of a local branch was asked for at a terminal, and comes to the
+  // front as it always did.
+  const result = await importSession(deps, request, "behindIfPullRequest");
   if (!result.ok) {
     console.error(`Open review from launch arg failed: ${result.failure.code}`);
     return null;
   }
   // An already-open review answers with its existing session, which the caller focuses — so
   // `rvw open` on a review the reader already has up raises that tab instead of a duplicate.
-  return result.session;
+  return { opened: result.session, behind: result.created && result.behind };
 }
+
+/** A launch import's session, and whether it opened behind the reader's tab. */
+export type ReviewArrival = { opened: Session; behind: boolean };

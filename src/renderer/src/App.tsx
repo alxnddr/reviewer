@@ -609,6 +609,15 @@ export function App(): ReactElement {
       bridge.onCopyAllCommentsPromptCommand(() => void copyAllCommentsPrompt()),
       // A CLI/`open-file` import wrote a session in main; re-list to surface it.
       bridge.onSessionsChanged(() => void syncSessions()),
+      // A click on "Review ready": main made that review active; show it even over a start tab.
+      bridge.onReviewShow(() => {
+        void syncSessions().then(() => {
+          const shown = useReviewStore.getState();
+          if (shown.activeSessionId !== null) {
+            shown.activateSession(shown.activeSessionId);
+          }
+        });
+      }),
       bridge.onNewTabCommand(openStartTab),
       bridge.onCloseTabCommand(() => closeSession()),
       bridge.onCycleTabCommand(cycleActiveSession),

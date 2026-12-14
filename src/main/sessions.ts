@@ -61,7 +61,11 @@ export type SessionStore = {
    * where the review sits on this machine — the repo the session reads and the diff it pins,
    * which the open path decided from what is here (`pinReview`), not from the artifact's shape;
    * and the pull request its checkout was made for, when the agent did not name one. */
-  createFromReview: (review: ImportedReview, opened: OpenedReview) => Session;
+  createFromReview: (
+    review: ImportedReview,
+    opened: OpenedReview,
+    arrival?: "front" | "background",
+  ) => Session;
   /** The live session opened from `path`, if there is one. The dedupe lookup: one tab per
    * artifact, so two tabs can never fight over one review's progress record. */
   findByReviewPath: (path: string) => Session | null;
@@ -280,13 +284,14 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
     options.onChange?.({ sessions: state.sessions, activeSessionId: state.activeSessionId });
   }
 
-  // A newly opened project/review is what the user is looking at — insertion
-  // activates it and schedules the debounced persist.
-  function addSession(session: Session): Session {
+  // A newly opened project/review is what the user is looking at — insertion activates it and
+  // schedules the debounced persist. A review of a pull request that arrives while the reader is
+  // elsewhere opens behind (`review/handlers.ts`'s `importReviewSessionFromArg`).
+  function addSession(session: Session, arrival: "front" | "background" = "front"): Session {
     state = {
       ...state,
       sessions: [...state.sessions, session],
-      activeSessionId: session.id,
+      activeSessionId: arrival === "front" ? session.id : state.activeSessionId,
     };
     schedulePersist();
     return session;
@@ -297,7 +302,7 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
 
     create: (source) => addSession(buildSession(source, EMPTY_REVIEW_SEED)),
 
-    createFromReview: (review, opened) =>
+    createFromReview: (review, opened, arrival) =>
       addSession(
         buildSession(
           { kind: "local", repo: opened.repo },
@@ -311,6 +316,7 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
             progress: opened.progress,
           },
         ),
+        arrival,
       ),
 
     findByReviewPath: (path) =>
