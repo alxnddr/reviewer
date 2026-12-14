@@ -40,11 +40,10 @@ To read a diff that has no review, choose **File ▸ Open Repository…** (⌘O)
 
 The agent writes the review as small files in `.rvw/review/` inside your checkout, which `rvw init` keeps out of git: `review.md` holds the overview (a title, a verdict and the one reason for it, a line on what the change does and why, and the agent's account of the change), `findings/` one file per finding, and `layers/` one file per chapter. `rvw emit` checks the whole review against the diff, then seals it as a `.reviewer` folder in `~/.rvw/reviews/`. Finder shows a `.reviewer` folder as one file.
 
-Reviewer opens three kinds of review from **File ▸ Open Review…**, Recent Reviews, and `rvw open`:
+Reviewer opens two kinds of review from **File ▸ Open Review…**, Recent Reviews, and `rvw open`:
 
 - A `.reviewer` folder, which `rvw emit` writes. A double-click in Finder opens one too.
 - A `.reviewer.zip`, one file to send. `rvw emit --zip` writes one, and `rvw pack` zips a sealed folder.
-- A `.reviewer.json`, the single file older versions wrote. It still opens. `rvw unpack` turns it into a folder.
 
 If someone edits a sealed review's files by hand, the summary says it was edited since `rvw` wrote it.
 
@@ -59,7 +58,7 @@ These are the commands your agent runs. `rvw --help` lists every flag.
 | `rvw emit` | Seals the review into `~/.rvw/reviews/` and opens it in the app |
 | `rvw show`, `rvw brief` | List a review's findings, and print one as a prompt for the agent that fixes it |
 | `rvw carry` | Says which findings of an earlier review still sit on unchanged lines |
-| `rvw open`, `rvw pack`, `rvw unpack` | Open a review in the app, zip a folder, turn a zip or a `.reviewer.json` into a folder |
+| `rvw open`, `rvw pack`, `rvw unpack` | Open a review in the app, zip a folder, turn a zip into a folder |
 | `rvw skills`, `rvw components`, `rvw schema` | The skill the agent follows, the figures it can draw, and the files' schemas |
 
 ## Review someone else's pull request
