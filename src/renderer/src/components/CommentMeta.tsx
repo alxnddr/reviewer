@@ -1,5 +1,6 @@
 import { type ReactElement } from "react";
 import { type Comment, type CommentSeverity, reservedTag } from "../../../shared/review";
+import { SeverityGlyph } from "@/components/StatusGlyph";
 import { cn } from "@/lib/utils";
 import { groupTitle } from "@/lib/summary";
 
@@ -11,11 +12,8 @@ import { groupTitle } from "@/lib/summary";
 //
 // Two fields, two different kinds of thing, and the split is the whole point:
 //
-// - `severity` is a closed enum (`shared/review.ts`), so the app may colour it. Three
-//   levels, three tones already in the ramp — `--destructive` is what the app uses for the
-//   irreversible, `--warning` for drift, and muted ink for everything it will not raise its
-//   voice about. No new token: `design/README.md` is emphatic that the palette is
-//   hand-maintained, and three findings' worth of chrome does not earn a fourth hue.
+// - `severity` is a closed enum (`shared/review.ts`), so the app may draw it: a glyph whose shape
+//   says the level (`StatusGlyph.tsx`), coloured only when it blocks, and its word in muted ink.
 // - `tag` is free text, so it gets exactly one style whatever it says. Colouring a label by
 //   what it appears to mean would be the app claiming to understand a vocabulary it has
 //   never seen; the README's promise is that `rvw` has no opinion about what a bug is.
@@ -25,23 +23,13 @@ import { groupTitle } from "@/lib/summary";
 // than how much it matters, so they are drawn *quieter* than a label the author invented.
 // That is the entire extent of the app's opinion, and it lives in one `reservedTag` call.
 
-/** Severity → its ink, the Summary's rule: only the one that blocks takes a colour. A `switch`
- * with no `default`, so a fourth level is a compile error here (the closed-union rule). */
-function severityInk(severity: CommentSeverity): string {
-  switch (severity) {
-    case "blocking":
-      return "font-medium text-destructive";
-    case "important":
-      return "font-medium text-foreground";
-    case "minor":
-      return "text-text-muted";
-  }
-}
-
-/** The severity as a word, in the Summary's own heading for it ("Blocking"). */
-export function SeverityWord({ severity }: { severity: CommentSeverity }): ReactElement {
+/** The severity's glyph and its word, the Summary's group heading in small. */
+function SeverityWord({ severity }: { severity: CommentSeverity }): ReactElement {
   return (
-    <span className={cn("shrink-0 text-xs", severityInk(severity))}>{groupTitle(severity)}</span>
+    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <SeverityGlyph severity={severity} />
+      {groupTitle(severity)}
+    </span>
   );
 }
 
@@ -52,7 +40,7 @@ export function TagWord({ tag }: { tag: string }): ReactElement {
     <span
       className={cn(
         "max-w-32 truncate text-xs",
-        reservedTag(tag) === null ? "text-text-muted" : "text-text-faint",
+        reservedTag(tag) === null ? "text-muted-foreground" : "text-text-faint",
       )}
     >
       {tag}

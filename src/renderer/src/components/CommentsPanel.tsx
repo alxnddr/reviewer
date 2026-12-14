@@ -14,7 +14,9 @@ import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { commentLocation } from "@/lib/comment-location";
 import { splitPath } from "@/lib/split-path";
-import { commentMetaLabel, SeverityWord } from "@/components/CommentMeta";
+import { commentMetaLabel } from "@/components/CommentMeta";
+import { SeverityGlyph } from "@/components/StatusGlyph";
+import { groupTitle } from "@/lib/summary";
 import { CommentMarkGlyph, commentMarkLabel } from "@/components/CommentMark";
 import { useScrollIntoViewById } from "@/lib/use-scroll-into-view";
 import { flattenMarkdown } from "../../../shared/markdown";
@@ -368,21 +370,11 @@ const CommentRow = memo(function CommentRow({
       // comments. Dimming buys the same triage without moving anything.
       className={cn("group gap-2", resolution !== null && "opacity-55")}
     >
-      {/* The severity, and *only* the severity — the card shows the tag as well. The rail
-          is 256px: two pills ahead of a preview leave it four or five words, and looking at
-          that is what settled the split. Severity is the axis a reader scans the column by
-          ("which of these block?"), so it earns the space; a tag is a label read on the
-          finding itself, which is where the card and the hover hint both carry it.
-
-          Outside the hint rather than inside it: the hint is about the body, and the row's
-          own flex gap already spaces these. The preview is what gives way (`min-w-0` +
-          `truncate` against the pill's `shrink-0`).
-
-          The rows are *not* re-ordered by severity. `orderedComments` is the single order
-          the panel, the `i/N` counter and the `n`/`p` walk all read, and it is diff order:
-          what makes this column navigable is that it matches what scrolling past the cards
-          shows. A pill the reader can scan buys the same triage without moving anything. */}
-      {comment.severity !== undefined && <SeverityWord severity={comment.severity} />}
+      {/* The severity alone, as its glyph with the word as its name: at 256px a word ahead of the
+          preview costs it most of its room, and the card and the hover hint carry the tag. */}
+      {comment.severity !== undefined && (
+        <SeverityGlyph severity={comment.severity} title={groupTitle(comment.severity)} />
+      )}
       {/* Greyscale, at the head of the row where a severity pill would be — the mark is the
           reader's answer to the pill and belongs on the same edge. A glyph rather than the
           word: at 256px the word would cost the preview four more characters, and the hint
