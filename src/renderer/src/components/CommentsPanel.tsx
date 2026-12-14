@@ -9,7 +9,7 @@ import type { FitToContentRefs } from "@/lib/fit-panel";
 import { orderedComments, type CommentNavEntry } from "@/lib/diff/comment-navigation";
 import { CopyAllCommentsPromptButton } from "@/components/CopyPromptButton";
 import { PostingFoot } from "@/components/GitHubPosting";
-import { ElidedDirectory } from "@/components/ElidedDirectory";
+import { Elided } from "@/components/Elided";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { commentLocation } from "@/lib/comment-location";
@@ -301,8 +301,8 @@ function FileHeading({ path }: { path: string }): ReactElement {
               text this column had accumulated. Weight and full ink are what separate it
               from the rows, which is the same pair the file tree uses. */}
           <span className="shrink-0 truncate text-sm font-medium text-foreground">{name}</span>
-          {/* The directory elides from its front (`…/lib/diff`), by `ElidedDirectory`. */}
-          {dir !== "" && <ElidedDirectory dir={dir} className="text-xs text-text-faint" />}
+          {/* The directory elides from its front (`…/lib/diff`), by `Elided`. */}
+          {dir !== "" && <Elided text={dir} from="front" className="text-xs text-text-faint" />}
         </span>
       </TooltipHint>
     </RailCaption>

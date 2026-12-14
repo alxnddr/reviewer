@@ -2,11 +2,10 @@ import type { ReactElement } from "react";
 import type { ReferenceSpan } from "../../../../shared/markdown";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { ElidedDirectory } from "@/components/ElidedDirectory";
+import { ElidedPath, WholePath } from "@/components/ElidedPath";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import type { ProseLinks } from "@/components/Markdown";
 import { lineMarker } from "@/lib/document-figures";
-import { splitPath } from "@/lib/split-path";
 import { cn } from "@/lib/utils";
 
 // The line over a code figure in the document: the author's caption when they wrote one, and
@@ -23,22 +22,34 @@ import { cn } from "@/lib/utils";
 // A `<Compare>` names two places, left then right, joined by an arrow in the faint ink — the
 // direction a reader reads the comparison in. Each is its own door, by the same rule.
 
-// A place that does not fit gives up its directory, from the front, and keeps its name and line
-// marker: `…/caption/FigureCaption.tsx:1-3`. Cut from the right instead, two files of one deep
-// directory — the usual pair in a `<Compare>` — read as the same stub twice, and the line marker,
-// the one part a figure adds to the path, goes first. The directory is the rail heading's
-// (`components/ElidedDirectory.tsx`, over `lib/split-path.ts`'s split), and the name sits in a
-// box that never shrinks below itself (`shrink-0`) but never grows past the place either, so only
-// once the directory is down to its ellipsis, and the name and marker still do not fit, does the
-// name take an ellipsis too. The directory never goes below its ellipsis (`DIRECTORY_KEEPS`): cut
-// to nothing, the slash the name carries would lead the place, and `/FigureCaption.tsx` reads as
-// a file at the root; `…/FigureCaption.tsx` says a directory was cut. The name's box leaves that
-// much room (`NAME_LEAVES`), or a long name would push the ellipsis out of the place.
-// Every place is also `overflow-hidden`, so whatever the room, no glyph is drawn outside it.
-// The two places of a `<Compare>` shrink in proportion to their widths, so the order holds within
-// each place, not across them: a short place can reach its name while a long one keeps some of
-// its directory. CSS has no priority between two flex items' children, and the usual pair, two
-// files of one directory, is near enough in width for that not to show.
+// A place is its file's glyph and its path, which `ElidedPath` draws: when the place is narrow
+// the path gives up its directory from the front, then its name from the end, and never its line
+// marker; a cut part always shows its ellipsis; and a copy of it is one line. Every place is also
+// `overflow-hidden`, so whatever the room, no glyph is drawn outside it.
+//
+// How much room a place gets is this caption's rule, and it is the one decision here: each place
+// is promised `PLACE_ROOM` (8rem) on its line, the icon, the path's two ellipses, its slash and a
+// marker of twelve characters (`:10000-10099`) with a little to spare, or the caption gives it a
+// line of its own. So, measured against the caption's own width (it is a size container), with a
+// title the places share its line only while they would get that much beside it inside their 60%
+// (`PLACES_BESIDE_TITLE`: 13.5rem for one place, 30rem for a pair); narrower, they go on a line of
+// their own under the title. A `<Compare>`'s two places share a line only while each would get it
+// (`PAIR_ON_ONE_LINE`, 18rem); narrower, they stack, the right one under the left, led by its arrow,
+// unless both are short enough to fit together anyway. The two share their line equally (`basis-0
+// grow`), a short one handing what it does not need to the long one (`max-w-max`), because shrunk
+// in proportion to their widths a short place lost its marker beside a long one. Thresholds in rem,
+// not in the paths' lengths, because CSS can measure a box but not choose between a place's
+// minimum and its content; a short caption therefore moves under its title a little sooner than it
+// had to, which is the price of one rule that holds for every path. A caption that wraps is one or
+// two lines taller; it is laid out in the same first layout as the reservation under it
+// (`lib/document-figures.ts` reserves the code's rows, not the caption), so the page is at its
+// final height on mount and the overview's scroll return is unaffected.
+//
+// The promise holds down to a figure 202px wide: the narrowest a figure is drawn at the smallest
+// window (800px) with the rail dragged as wide as it goes, nested in a list item inside a callout
+// inside a list item, is 242px, and the rule keeps a 40px margin under that. Narrower still (a
+// deeper nesting), a place has less than its least and clips its marker at its own edge; nothing
+// is drawn outside its box, and nothing overlaps.
 //
 // The trap this replaced: a linked place is a `Button`, whose base classes (`ui/button.tsx`) say
 // `shrink-0` and `inline-flex`. A caption that handed it `min-w-0 truncate` set neither property,
@@ -56,48 +67,41 @@ type FigureCaptionProps = {
   links: ProseLinks | undefined;
 };
 
-const OPEN_IN_DIFF = "Open in the diff";
-
-/** The least a cut directory keeps: room for its ellipsis and no glyph beside it. Geist's
- * ellipsis is 0.572em wide and the narrowest glyph a path holds, `.`, 0.202em (measured at the
- * caption's 12px), so 0.65em draws the ellipsis alone. */
-const DIRECTORY_KEEPS = "min-w-[0.65em]";
-/** The most the name and marker take beside a directory: the place less `DIRECTORY_KEEPS`, so
- * the ellipsis is never pushed out of the place by a name that does not fit either. */
-const NAME_LEAVES = "max-w-[calc(100%_-_0.65em)]";
-
-/** One place, as a door into the diff where the surface can go there, else as a label. */
-function Place({
-  place: { path, span },
-  links,
-}: {
+type PlaceProps = {
   place: FigurePlace;
   links: ProseLinks | undefined;
-}): ReactElement {
-  const { dir, name } = splitPath(path);
+};
+
+const OPEN_IN_DIFF = "Open in the diff";
+
+/** A titled caption's places beside the title, capped so the title keeps 40%, unless the caption
+ * is narrower than `PLACES_BESIDE_TITLE`, where they take a line of their own under it. Two places
+ * need 2 × `PLACE_ROOM` and the arrow (18rem) inside 60%, so 30rem; one place needs `PLACE_ROOM`
+ * (8rem), so 13.5rem. Tailwind reads class names whole, so each threshold is spelt out. */
+const PLACES_BESIDE_TITLE = {
+  one: "ml-auto max-w-[60%] shrink-0 @max-[13.5rem]:ml-0 @max-[13.5rem]:max-w-none @max-[13.5rem]:basis-full",
+  pair: "ml-auto max-w-[60%] shrink-0 @max-[30rem]:ml-0 @max-[30rem]:max-w-none @max-[30rem]:basis-full",
+} as const;
+
+/** One place of a pair: an equal share of the line, never more than it needs, and under 18rem
+ * (2 × `PLACE_ROOM` and the arrow) a line of its own unless both fit at their full width. */
+const PAIR_ON_ONE_LINE = "basis-0 grow max-w-max @max-[18rem]:basis-full";
+
+/** One place, as a door into the diff where the surface can go there, else as a label. */
+function Place({ place: { path, span }, links }: PlaceProps): ReactElement {
   const marker = lineMarker(span);
   const label = (
     <>
       {/* A flex row sets a glyph's bottom on the text's baseline; `top-[0.2em]` lowers it to
           where an inline glyph at `align-[-0.2em]` sits, a reference chip's (`Markdown.tsx`). */}
       <FileTypeIcon path={path} className="relative top-[0.2em] mr-1 size-3.5 shrink-0" />
-      <span className="flex min-w-0 items-baseline">
-        {dir !== "" && <ElidedDirectory dir={dir} className={DIRECTORY_KEEPS} />}
-        <span
-          className={cn("flex shrink-0 items-baseline", dir === "" ? "max-w-full" : NAME_LEAVES)}
-        >
-          {/* The slash rides with the name, outside the directory's rtl box, where a trailing
-              neutral would be laid out at the box's left end. */}
-          <span className="min-w-0 truncate">{dir === "" ? name : `/${name}`}</span>
-          <span className="shrink-0 font-mono text-text-faint">{marker}</span>
-        </span>
-      </span>
+      <ElidedPath path={path} marker={marker} />
     </>
   );
-  // Only a place with a directory can lose anything to the narrowing, so only that one names
-  // itself whole in its tooltip — the rail heading's rule; on a root-level file it would repeat
-  // the caption.
-  const whole = dir === "" ? null : `${path}${marker}`;
+  // A place with a directory names itself whole in its tooltip, the rail heading's rule; on a
+  // root-level file it would repeat the caption. The path may break after a slash, and inside a
+  // segment only when the segment alone is wider than the tooltip.
+  const whole = path.includes("/") ? <WholePath path={path} marker={marker} /> : null;
   return links !== undefined && links.paths.includes(path) ? (
     <TooltipHint
       content={
@@ -105,14 +109,14 @@ function Place({
           OPEN_IN_DIFF
         ) : (
           <span className="flex flex-col">
-            <span>{whole}</span>
+            {whole}
             <span className="opacity-70">{OPEN_IN_DIFF}</span>
           </span>
         )
       }
       side="top"
       align="center"
-      className="break-all"
+      className="wrap-break-word"
     >
       <Button
         type="button"
@@ -125,29 +129,39 @@ function Place({
       </Button>
     </TooltipHint>
   ) : (
-    <TooltipHint content={whole} side="top" align="center" className="break-all">
-      <span className="flex min-w-0 items-baseline overflow-hidden leading-5">{label}</span>
+    // `select-all`: a selection that touches a label takes the whole place, so a copy of it is
+    // the path and marker as drawn, ready for a terminal, never a fragment of a cut path.
+    <TooltipHint content={whole} side="top" align="center" className="wrap-break-word">
+      <span className="flex min-w-0 items-baseline overflow-hidden leading-5 select-all">
+        {label}
+      </span>
     </TooltipHint>
   );
 }
 
 export function FigureCaption({ title, places, links }: FigureCaptionProps): ReactElement {
   return (
-    <figcaption className="flex min-w-0 items-baseline gap-3 border-b border-border bg-border/20 px-3 py-1 text-xs text-text-muted">
+    <figcaption className="@container flex min-w-0 flex-wrap items-baseline gap-x-3 border-b border-border bg-border/20 px-3 py-1 text-xs text-text-muted">
       {title !== undefined && (
         <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
       )}
       {/* With a title the places step aside to the right; without one they are the caption. */}
       <span
         className={cn(
-          "flex min-w-0 items-baseline gap-1.5",
-          title !== undefined && "ml-auto max-w-[60%] shrink-0",
+          "flex min-w-0 flex-wrap items-baseline gap-x-1.5",
+          title !== undefined && PLACES_BESIDE_TITLE[places.length > 1 ? "pair" : "one"],
         )}
       >
         {places.map((place, index) => (
           // A figure's places are fixed by its attributes and never reorder, so the position is
           // the identity; two places may name the same file.
-          <span key={index} className="flex min-w-0 items-baseline gap-1.5">
+          <span
+            key={index}
+            className={cn(
+              "flex min-w-0 items-baseline gap-1.5",
+              places.length > 1 && PAIR_ON_ONE_LINE,
+            )}
+          >
             {index > 0 && (
               <span aria-hidden="true" className="text-text-faint">
                 →
