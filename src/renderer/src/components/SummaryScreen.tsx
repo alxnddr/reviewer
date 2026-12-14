@@ -86,28 +86,37 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 //
 // **In a small window** — 800×500 is the smallest the app allows, and with the rail open the
 // column is under 500px wide — what the first screen holds depends on what stands above the
-// findings, so this says what was measured (a 460 px scroller, the preview's scenes) rather than
-// promising more:
+// findings. Each number below is how far the first finding's row ends above the bottom of the
+// 460 px scroller, measured in the preview scene named beside it (`dev/preview.ts`,
+// `dev/preview-activity.ts`). A number belongs to its scene, not to every review that looks
+// like it: a scene added later with a taller head needs measuring on its own.
 //
-// - For a review of a local branch, the title, the verdict with its counts and the first finding
-//   are on the first screen: its row ends 82 to 153 px clear of the bottom across the Summary
-//   scenes, both keys at their two-line limit among them.
+// - For a review of a local branch, the rule is that the title, the verdict with its counts and
+//   the first finding are on the first screen, with both keys at their two-line limit too. The
+//   tightest local scenes, `summary-focused`, `summary-open`, `summary-slices` and
+//   `summary-ten`, leave 81 px under the first row.
 // - Under a pull request's block, the first finding is on the first screen while the block is at
 //   its usual height: the description folded, no callout that the pull request moved past the
-//   reviewed commit, no "branch is now at" line. Its row ends 99 px clear under the bare block,
-//   41 with the activity strip (checks, reviewers, conversations; 15 with the drift line too),
-//   and 16 with the strip and the pending line. Three things make the block taller and push the
-//   findings down, and nothing further gives way for them: the drift line beside the strip and
-//   the pending line puts the first row's end 10 px past the screen; the moved callout puts it
-//   past too, though the Findings heading still shows (34 px clear beside the strip and the
-//   pending line); and a description the reader opened takes the screen, the heading with it.
-//   The callout says the review is stale, which outranks any one finding, and the description
-//   and the drift line are what the reader asked for or needs; what is left on the page under
-//   them — the title, the verdict, the counts, the stat row with its two doors — is the page's
-//   answer, and is not squeezed. The block's four inner gaps, tightened a step, bought 16 px
-//   beside the strip, the pending line and the callout (the unit's `a3-measure.mjs`); more would
-//   come out of the space that sets the block apart from the review's own title and the title
-//   from its verdict, which is what lets the head read as parts.
+//   reviewed commit, no "branch is now at" drift line. The row ends 99 px clear under the bare
+//   block (`summary-pr`), 41 with the activity strip of checks, reviewers and conversations
+//   (`overview-pr-activity-threads` less its drift line), and 16 with the strip and the pending
+//   line (`overview-pr-activity-everything` less its callout and drift line).
+// - Three things make the block taller and push the findings down, and nothing further gives way
+//   for them. The drift line leaves the row 15 px clear beside the strip
+//   (`overview-pr-activity-threads`), and puts it 10 px past the screen beside the strip and the
+//   pending line (`overview-pr-activity-everything` less its callout). The moved callout leaves
+//   the row 45 px clear over a strip with no pending line (`overview-pr-moved-ahead`), and puts
+//   it 38 px past beside the strip and the pending line, where the Findings heading is still
+//   34 px clear (`overview-pr-activity-everything`). A description the reader opened takes the
+//   Findings heading off the screen too, in each `overview-pr-activity-*` scene it was opened in.
+//
+// The callout says the review is stale, which outranks any one finding, and the description and
+// the drift line are what the reader asked for or needs; what is left on the page under them —
+// the title, the verdict, the counts, the stat row with its two doors — is the page's answer,
+// and is not squeezed. The block's four inner gaps, tightened a step, bought 16 px beside the
+// strip, the pending line and the callout (`overview-pr-activity-everything`); more would come
+// out of the space that sets the block apart from the review's own title and the title from its
+// verdict, which is what lets the head read as parts.
 //
 // What a short window costs, under the `short` variant (`index.css`): the frame's top inset and
 // the gaps between the header's parts tighten, and the two sentences under the title — the
@@ -117,9 +126,9 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 // under it, because the Guide opens with that paragraph. An `about` and a `because` are drawn on
 // this page alone, so their clamped ends are seen only in a taller window. Under a pull request's
 // block both keys are hidden: that is the price of the first finding staying on the first screen
-// in the usual case above (the threads scene's row ends 15 px clear with neither drawn), and the
-// block already says which change this is (GitHub's title, the author's description one click
-// open). The stat row wraps its doors under the counts rather than shrinking them. Across the
+// in the cases above (`overview-pr-activity-threads`, with the strip and the drift line, ends its
+// first row 15 px clear with neither drawn), and the block already says which change this is
+// (GitHub's title, the author's description one click open). The stat row wraps its doors under the counts rather than shrinking them. Across the
 // width, a row's claim keeps the room and its place and then its tag give way (`FindingRow`).
 
 const EMPTY_COMMENTS: Comment[] = [];

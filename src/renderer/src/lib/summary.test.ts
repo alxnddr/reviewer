@@ -208,8 +208,9 @@ describe("a row's words", () => {
   });
 
   it("is the first words the body holds when its opening block has none", () => {
-    // A link definition, an image with no alt text, an empty emphasis, a rule and an empty
-    // fence each leave the shared claim empty, which drew a row with nothing in its header.
+    // A link definition, an image with no alt text, a rule (`---`, or spaced asterisks such as
+    // `**  **`) and an empty fence each leave the shared claim empty, which drew a row with
+    // nothing in its header.
     expect(claimOf("[ref]: https://example.com\n\nSee [the docs][ref] for why.\n\nMore.")).toEqual([
       { code: false, text: "See the docs for why." },
     ]);
@@ -400,7 +401,7 @@ describe("a row whose body opens with a block of no words", () => {
     "a rule": "---",
     "an empty fence": "```\n```",
     "an image with no alt text": "![](https://example.com/x.png)",
-    "an empty emphasis": "** **",
+    "a rule of spaced asterisks": "** **",
     "an empty link": "[](https://example.com)",
   };
   const PLACE = "src/queue/worker.ts:10-12";

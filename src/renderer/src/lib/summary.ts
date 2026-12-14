@@ -224,7 +224,8 @@ type SourceSpan = { start: number; end: number };
  * The words come from one block: the first that holds any. They are the claim the body opens with
  * when it has one (`findingClaim`, the rail's, the `<Finding>` card's and `rvw show`'s), which is
  * always that block's first line. When the claim is empty — the first block holds no words (a link
- * definition, a rule, an empty fence, an image with no alt text, an empty emphasis or link), or
+ * definition, a rule (`---`, or spaced asterisks such as `** **`), an empty fence, an image with
+ * no alt text, an empty link), or
  * none on its first line — the header says that block's first line of words instead.
  * `findingClaim` is left as it is, because three other surfaces read it and a card in the prose
  * that named words from further down would be quoting out of order where nothing says so; here
