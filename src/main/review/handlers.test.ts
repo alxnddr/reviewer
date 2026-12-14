@@ -762,8 +762,8 @@ describe("importReviewSessionFromArg", () => {
   it("opens a pull request's review behind the reader's tab, and a branch's in front", async () => {
     const { store, createFromReview } = spyStore();
     const pr = { host: "github.com", owner: "acme", repo: "widget", number: 7 };
-    const ofPr = writeReview("pr.reviewer.json", artifactFor(repo, { pr }));
-    const ofBranch = writeReview("branch.reviewer.json", artifactFor(repo));
+    const ofPr = writeReview("pr.reviewer.zip", artifactFor(repo, { pr }));
+    const ofBranch = writeReview("branch.reviewer.zip", artifactFor(repo));
 
     expect((await importReviewSessionFromArg(depsFor(store), open(ofPr)))?.behind).toBe(true);
     expect(createFromReview.mock.calls[0]?.[2]).toBe("background");
