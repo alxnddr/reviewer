@@ -28,6 +28,7 @@ import {
 } from "../../lib/scroll";
 import {
   recordStep,
+  sameMembers,
   travel,
   type History,
   type HistoryDirection,
@@ -97,10 +98,10 @@ export type SessionSlice = {
    * it at 0, and even `o`,`o` lost the reader's place. */
   docTops: DocTops;
   /** The findings open on the Summary page, by comment id. Session state rather than the
-   * page's, so the page is its final height on the mount that serves a return — Back from a
-   * finding opened in the diff lands on the pixel it left, with the rows that were open still
-   * open. In memory only, like history: a closed tab drops it, and a relaunch opens them all
-   * shut. */
+   * page's, so the page is its final height on the mount that serves a return: a Summary history
+   * entry records the set beside its pixel, and Back puts it back in the write that owes the
+   * pixel (`travelTo`), so the page mounts with the rows the pixel was measured on. In memory
+   * only, like history: a closed tab drops it, and a relaunch opens them all shut. */
   openFindings: ReadonlySet<Comment["id"]>;
   /** Where the reader has been in this tab, and where Back left them able to go again: the
    * browser-style back and forward stacks (`lib/history.ts` holds the model and the argument).
@@ -479,6 +480,7 @@ export function travelTo(
         activeLayerId: null,
         history,
         docReturn: { page: "summary", to: docPosition(to.top) },
+        openFindings: restoredOpenRows(slice, to.openFindings),
         ...rowFocus(to.commentId),
       });
     case "guide":
@@ -497,6 +499,19 @@ export function travelTo(
         ...placeFocus(to),
       });
   }
+}
+
+/** The rows a Summary entry recorded as open, put back with the position they were measured
+ * on, in the same write — the page then mounts at that height. A row whose finding was deleted
+ * since has nothing to draw and is dropped. A set holding what the slice already holds is the
+ * slice's own, so the no-op guard in `writeSlice` sees no change and nothing re-renders. */
+function restoredOpenRows(
+  slice: SessionSlice,
+  recorded: ReadonlySet<Comment["id"]>,
+): ReadonlySet<Comment["id"]> {
+  const ids = new Set(slice.comments.map((comment) => comment.id));
+  const open = new Set([...recorded].filter((id) => ids.has(id)));
+  return sameMembers(open, slice.openFindings) ? slice.openFindings : open;
 }
 
 /** The slice's soloed diff: the authored layers plus the inferred "not covered by layers"

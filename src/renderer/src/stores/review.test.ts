@@ -26,6 +26,7 @@ import { UNCOVERED_LAYER_ID } from "../lib/coverage";
 import { tallyRead } from "../lib/read-progress";
 import { figureFiles, planSlice } from "../lib/document-figures";
 import { createScrollCapture, SCROLL_CAPTURE_DEBOUNCE_MS } from "../lib/scroll";
+import type { LivePosition } from "../lib/history";
 import {
   BRANCH_LIST,
   commitEntry,
@@ -2901,7 +2902,9 @@ describe("useReviewStore page navigation", () => {
       activeLayerId: "layer-a",
       activeCommentId: TOUR_COMMENT.id,
     });
-    expect(active().history.back).toEqual([{ kind: "summary", top: 820, commentId: null }]);
+    expect(active().history.back).toEqual([
+      { kind: "summary", top: 820, commentId: null, openFindings: new Set([TOUR_COMMENT.id]) },
+    ]);
 
     store.getState().goBack();
     expect(active()).toMatchObject({
@@ -2944,7 +2947,9 @@ describe("useReviewStore page navigation", () => {
       surface: "guide",
       docReturn: { page: "guide", to: { kind: "position", top: 0 } },
     });
-    expect(active().history.back).toEqual([{ kind: "summary", top: 640, commentId: null }]);
+    expect(active().history.back).toEqual([
+      { kind: "summary", top: 640, commentId: null, openFindings: new Set() },
+    ]);
 
     store.getState().setDocTop("guide", 2000);
     docAt(2000);
@@ -2956,7 +2961,7 @@ describe("useReviewStore page navigation", () => {
       docReturn: { page: "summary", to: { kind: "position", top: 640 } },
     });
     expect(active().history.back).toEqual([
-      { kind: "summary", top: 640, commentId: null },
+      { kind: "summary", top: 640, commentId: null, openFindings: new Set() },
       { kind: "guide", top: 2000 },
     ]);
   });
@@ -3044,6 +3049,77 @@ describe("useReviewStore page navigation", () => {
       docReturn: { page: "summary", to: { kind: "position", top: 1310 } },
     });
     expect([...active().openFindings].toSorted()).toEqual([blocking?.id, unranked?.id].toSorted());
+  });
+
+  // ── The Summary's open rows, per entry ─────────────────────────────────────────────
+  // A Summary entry's pixel was measured on the rows open when it was recorded, so the entry
+  // carries them and Back serves the pixel on those rows, not on whatever is open now.
+
+  it("Back two hops to a Summary entry returns the rows open when it was recorded", () => {
+    const [minor, unranked, blocking] = walkComments();
+    seedTour({ comments: walkComments(), surface: "summary" });
+    let live: LivePosition = { kind: "summary", top: 2000 };
+    store.getState().registerPlaceReader(SESSION_ID, () => live);
+    store.getState().toggleFinding(blocking?.id ?? "");
+    store.getState().toggleFinding(minor?.id ?? "");
+    store.getState().openPage("guide");
+    live = { kind: "guide", top: 0 };
+    store.getState().openPage("summary");
+    live = { kind: "summary", top: 0 };
+    // The reader shuts both rows, opens another, and is at the top.
+    store.getState().toggleFinding(blocking?.id ?? "");
+    store.getState().toggleFinding(minor?.id ?? "");
+    store.getState().toggleFinding(unranked?.id ?? "");
+
+    store.getState().goBack();
+    store.getState().goBack();
+    expect(active()).toMatchObject({
+      surface: "summary",
+      docReturn: { page: "summary", to: { kind: "position", top: 2000 } },
+    });
+    expect([...active().openFindings].toSorted()).toEqual([blocking?.id, minor?.id].toSorted());
+
+    // Forward after Back: the Guide, then the Summary as Back left it — the top, one row open.
+    live = { kind: "summary", top: 2000 };
+    store.getState().goForward();
+    live = { kind: "guide", top: 0 };
+    store.getState().goForward();
+    expect(active()).toMatchObject({
+      surface: "summary",
+      docReturn: { page: "summary", to: { kind: "position", top: 0 } },
+    });
+    expect([...active().openFindings]).toEqual([unranked?.id]);
+  });
+
+  it("a row whose finding was deleted since is dropped on the way back", () => {
+    const [minor, unranked] = walkComments();
+    seedTour({ comments: walkComments(), surface: "summary" });
+    store.getState().toggleFinding(minor?.id ?? "");
+    store.getState().toggleFinding(unranked?.id ?? "");
+    summaryAt(900);
+    store.getState().closePage();
+    store.setState({
+      sessions: {
+        [SESSION_ID]: {
+          ...active(),
+          comments: active().comments.filter((c) => c.id !== minor?.id),
+        },
+      },
+    });
+    store.getState().goBack();
+    expect(active().surface).toBe("summary");
+    expect([...active().openFindings]).toEqual([unranked?.id]);
+  });
+
+  it("rows restored as they are held keep the set the slice already holds", () => {
+    const [minor] = walkComments();
+    seedTour({ comments: walkComments(), surface: "summary" });
+    store.getState().toggleFinding(minor?.id ?? "");
+    const held = active().openFindings;
+    summaryAt(900);
+    store.getState().closePage();
+    store.getState().goBack();
+    expect(active().openFindings).toBe(held);
   });
 
   it("the Summary opens where it was left even with a chapter soloed; the Guide on the chapter", () => {

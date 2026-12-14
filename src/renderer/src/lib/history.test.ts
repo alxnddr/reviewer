@@ -14,7 +14,13 @@ import {
 
 const DOC_TOP: Place = { kind: "guide", top: 0 };
 const DOC_DEEP: Place = { kind: "guide", top: 3000 };
-const SUMMARY_DEEP: Place = { kind: "summary", top: 3000, commentId: null };
+const NONE_OPEN: ReadonlySet<string> = new Set();
+const SUMMARY_DEEP: Place = {
+  kind: "summary",
+  top: 3000,
+  commentId: null,
+  openFindings: NONE_OPEN,
+};
 
 type DiffPlace = Extract<Place, { kind: "diff" }>;
 
@@ -34,6 +40,7 @@ const ON_GUIDE: PlaceView = {
   activeLayerId: null,
   selectedFilePath: "a.ts",
   activeCommentId: null,
+  openFindings: NONE_OPEN,
 };
 
 const ON_SUMMARY: PlaceView = { ...ON_GUIDE, surface: "summary" };
@@ -44,6 +51,7 @@ const ON_DIFF: PlaceView = {
   activeLayerId: "layer-2",
   selectedFilePath: "b.ts",
   activeCommentId: "c1",
+  openFindings: new Set(["c1"]),
 };
 
 describe("placeOf", () => {
@@ -57,6 +65,7 @@ describe("placeOf", () => {
       kind: "summary",
       top: 88,
       commentId: null,
+      openFindings: NONE_OPEN,
     });
   });
 
@@ -66,14 +75,19 @@ describe("placeOf", () => {
       kind: "summary",
       top: 640,
       commentId: null,
+      openFindings: NONE_OPEN,
     });
   });
 
-  it("keeps the Summary's focused row with its pixel", () => {
-    expect(placeOf({ ...ON_SUMMARY, activeCommentId: "c3" }, null)).toEqual<Place>({
+  it("keeps the Summary's focused row and its open rows with its pixel", () => {
+    const open = new Set(["c3", "c4"]);
+    expect(
+      placeOf({ ...ON_SUMMARY, activeCommentId: "c3", openFindings: open }, null),
+    ).toEqual<Place>({
       kind: "summary",
       top: 640,
       commentId: "c3",
+      openFindings: open,
     });
   });
 
@@ -111,10 +125,25 @@ describe("samePlace", () => {
   it("tells the two pages apart at the same pixel", () => {
     expect(samePlace(SUMMARY_DEEP, DOC_DEEP)).toBe(false);
     expect(samePlace(DOC_DEEP, SUMMARY_DEEP)).toBe(false);
-    expect(samePlace(SUMMARY_DEEP, { kind: "summary", top: 3000, commentId: null })).toBe(true);
+    expect(
+      samePlace(SUMMARY_DEEP, {
+        kind: "summary",
+        top: 3000,
+        commentId: null,
+        openFindings: new Set(),
+      }),
+    ).toBe(true);
     // The focused row is part of the place: Back to the Summary puts the reader on that row.
     expect(samePlace(SUMMARY_DEEP, { ...SUMMARY_DEEP, commentId: "c" })).toBe(false);
     expect(samePlace(diff(null, 0), SUMMARY_DEEP)).toBe(false);
+  });
+
+  it("tells the Summary's open rows apart by membership, not by the set's identity", () => {
+    // The pixel was measured on those rows: the same pixel on other rows is another page height.
+    const open = { ...SUMMARY_DEEP, openFindings: new Set(["a", "b"]) };
+    expect(samePlace(open, { ...SUMMARY_DEEP, openFindings: new Set(["b", "a"]) })).toBe(true);
+    expect(samePlace(open, { ...SUMMARY_DEEP, openFindings: new Set(["a"]) })).toBe(false);
+    expect(samePlace(open, { ...SUMMARY_DEEP, openFindings: new Set(["a", "c"]) })).toBe(false);
   });
 
   it("tells chapter, file and focus apart, and an anchor from none", () => {
@@ -145,6 +174,13 @@ describe("recordStep", () => {
   it("does not push a place identical to the one on top", () => {
     const history: History = { back: [DOC_DEEP], forward: [] };
     expect(recordStep(history, { kind: "guide", top: 3000 })).toBe(history);
+  });
+
+  it("pushes the Summary at the same pixel when other rows are open", () => {
+    const history: History = { back: [SUMMARY_DEEP], forward: [] };
+    const opened = { ...SUMMARY_DEEP, openFindings: new Set(["a"]) };
+    expect(recordStep(history, opened).back).toEqual([SUMMARY_DEEP, opened]);
+    expect(recordStep(history, { ...SUMMARY_DEEP, openFindings: new Set() })).toBe(history);
   });
 
   it("still drops the forward stack when the top is identical: the reader did navigate", () => {

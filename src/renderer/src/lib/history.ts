@@ -36,12 +36,20 @@ import type { DiffAnchor, DocPage, DocTops } from "./scroll";
  * final height when the position is served). The Summary also keeps its focused row
  * (`commentId`, the one `N`/`P` move): a reader who leaves for the diff from one row and comes
  * back expects to stand on that row, and the diff they went to focuses whichever comment they
- * opened, which need not be it. The diff is many things at once — which chapter is
- * soloed, which file and comment have the focus — and its scroll is a `DiffAnchor`, not a pixel
- * total, for the reason that type states. `anchor` is null when the pane had not laid out (a diff
+ * opened, which need not be it. And it keeps the rows that were open (`openFindings`), because
+ * its pixel was measured on them: the session holds one set of open rows, not one per entry, so
+ * without them an entry two moves back would serve its pixel on a page of another height —
+ * rows opened or shut since — and land the reader somewhere they never were. The diff is many
+ * things at once — which chapter is soloed, which file and comment have the focus — and its
+ * scroll is a `DiffAnchor`, not a pixel total, for the reason that type states. `anchor` is null when the pane had not laid out (a diff
  * still loading), and the return then lands on the focused file. */
 export type Place =
-  | { kind: "summary"; top: number; commentId: string | null }
+  | {
+      kind: "summary";
+      top: number;
+      commentId: string | null;
+      openFindings: ReadonlySet<string>;
+    }
   | { kind: "guide"; top: number }
   | {
       kind: "diff";
@@ -80,6 +88,7 @@ export type PlaceView = {
   activeLayerId: string | null;
   selectedFilePath: string | null;
   activeCommentId: string | null;
+  openFindings: ReadonlySet<string>;
 };
 
 /** Where the reader is: the surface on screen, and how far into it the live reader says they
@@ -94,6 +103,7 @@ export function placeOf(view: PlaceView, live: LivePosition | null): Place {
         kind: "summary",
         top: Math.max(0, Math.round(top)),
         commentId: view.activeCommentId,
+        openFindings: view.openFindings,
       };
     }
     case "guide": {
@@ -117,7 +127,12 @@ export function placeOf(view: PlaceView, live: LivePosition | null): Place {
 export function samePlace(a: Place, b: Place): boolean {
   switch (a.kind) {
     case "summary":
-      return b.kind === "summary" && a.top === b.top && a.commentId === b.commentId;
+      return (
+        b.kind === "summary" &&
+        a.top === b.top &&
+        a.commentId === b.commentId &&
+        sameMembers(a.openFindings, b.openFindings)
+      );
     case "guide":
       return b.kind === "guide" && a.top === b.top;
     case "diff":
@@ -183,6 +198,12 @@ export function travel(
  * would be calling into the DOM from a selector, so this is the honest cheap answer. */
 export function canTravel(history: History, direction: HistoryDirection): boolean {
   return (direction === "back" ? history.back : history.forward).length > 0;
+}
+
+/** Whether two sets hold the same ids — the open rows compared as the page they draw, which a
+ * set rebuilt by a toggle and toggled back is, though it is not the same object. */
+export function sameMembers(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every((id) => b.has(id));
 }
 
 function capped(stack: readonly Place[]): readonly Place[] {

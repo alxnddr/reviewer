@@ -46,9 +46,10 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
  *
  * Pixels, not `{ section, offset }`. What made that a question is the mermaid fence, which used
  * to draw a beat after mount and move everything under it; `MermaidDiagram` now redraws a diagram
- * it has drawn before in its first render, and the Summary keeps which findings are open on the
- * session (`openFindings`), so by the time this layout effect runs the page is the height it was
- * when the position was recorded.
+ * it has drawn before in its first render, and a Summary history entry carries the rows open when
+ * it was recorded, which Back puts back on the session (`openFindings`) in the write that owes the
+ * position, so by the time this layout effect runs the page is the height it was when the
+ * position was recorded.
  *
  * Capture is the diff pane's (`createScrollCapture`: debounced, flushed on unmount so the last
  * scroll before a click is never lost), bound to the session this mounted for — the flush runs
