@@ -315,7 +315,10 @@ type VerdictBlockProps = {
 
 function VerdictBlock({ verdict, model, underPullRequest }: VerdictBlockProps): ReactElement {
   return (
-    <div data-verdict-block className="mt-5 short:mt-3">
+    <div
+      data-verdict-block
+      className="mt-5 rounded-xl border border-border/60 bg-muted/50 px-4 py-3 short:mt-3 short:py-2"
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="flex items-center gap-2">
           <VerdictGlyph verdict={verdict.verdict} size={16} />
