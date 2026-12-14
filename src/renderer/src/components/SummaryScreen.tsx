@@ -1,15 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { ArrowRight, BookOpen, ChevronDown, ChevronRight, History } from "lucide-react";
-import type { Comment, ReviewLayer } from "../../../shared/review";
 import type { PullRequest } from "../../../shared/pull-request";
 import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
 import { countLabel } from "../../../shared/plural";
 import type { PlainRun } from "../../../shared/markdown";
 import { orderedComments } from "@/lib/diff/comment-navigation";
 import { NO_POSTING, pendingCount, unverifiedReason } from "@/lib/github-posting";
-import { buildOverview } from "@/lib/overview";
-import { reviewDrift } from "@/lib/review-drift";
-import { NO_READ_FILES } from "@/lib/read-progress";
 import {
   bodyAfterClaim,
   countPhrase,
@@ -26,10 +22,9 @@ import { readerFor } from "@/lib/github-connection";
 import { identityFacts } from "@/lib/pull-request-facts";
 import { activityView, descriptionView, readerLogin } from "@/lib/pull-request-activity";
 import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
-import { usePullRequestMoved } from "@/lib/use-pull-request-moved";
 import { editedSinceAt, leftOutAt } from "@/lib/left-out";
-import { figureFiles, type FigureFiles } from "@/lib/document-figures";
-import { headSource, type HeadSource } from "@/lib/head-files";
+import type { FigureFiles } from "@/lib/document-figures";
+import type { HeadSource } from "@/lib/head-files";
 import type { ChapterLinks } from "@/lib/chapter-link";
 import type { FindingLinks } from "@/lib/finding-link";
 import { cn } from "@/lib/utils";
@@ -43,7 +38,7 @@ import { CommentMark, CommentMarkMenu } from "@/components/CommentMark";
 import { SeverityDot, TagPill } from "@/components/CommentMeta";
 import { CommentPostable } from "@/components/CommentPostable";
 import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
-import { DocPageFrame } from "@/components/DocPage";
+import { DocPageFrame, useDocumentProse } from "@/components/DocPage";
 import { FindingSlice } from "@/components/document/FindingSlice";
 import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
 import { InlineProse, Markdown, type ProseLinks } from "@/components/Markdown";
@@ -131,27 +126,28 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 // (GitHub's title, the author's description one click open). The stat row wraps its doors under the counts rather than shrinking them. Across the
 // width, a row's claim keeps the room and its place and then its tag give way (`FindingRow`).
 
-const EMPTY_COMMENTS: Comment[] = [];
-const EMPTY_LAYERS: ReviewLayer[] = [];
-
 export function SummaryScreen(): ReactElement | null {
-  const overview = useReviewStore((state) => selectActiveSlice(state)?.overview ?? null);
-  const layers = useReviewStore((state) => selectActiveSlice(state)?.layers ?? EMPTY_LAYERS);
-  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
-  const diff = useReviewStore((state) => selectActiveSlice(state)?.diff ?? null);
-  const frozen = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
-  );
-  const reviewDiff = useReviewStore((state) => selectActiveSlice(state)?.reviewDiff ?? null);
-  const log = useReviewStore((state) => selectActiveSlice(state)?.log ?? null);
-  const reviewedHead = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
-  );
-  const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
-  const reviewHeadRef = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewOrigin?.head ?? null,
-  );
-  const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
+  const {
+    overview,
+    layers,
+    comments,
+    files,
+    frozen,
+    overviewModel,
+    filePaths,
+    figures,
+    head,
+    chapters,
+    findings,
+    pr,
+    reviewedHead,
+    moved,
+    worktree,
+    progress,
+    drift,
+    setActiveLayer,
+    focusReference,
+  } = useDocumentProse();
   const resolutions = useReviewStore(
     (state) => selectActiveSlice(state)?.resolvedComments ?? NO_RESOLUTIONS,
   );
@@ -166,9 +162,8 @@ export function SummaryScreen(): ReactElement | null {
     (state) => selectActiveSlice(state)?.reviewOrigin?.leftOut ?? null,
   );
   const digest = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.digest ?? null);
-  // The pull request the review is of, and what the session last heard about the drafts the
-  // reader left on it — each a value, so the pull request block repaints only when one changes.
-  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  // What the session last heard about the drafts the reader left on the pull request — each a
+  // value, so the pull request block repaints only when one changes.
   const pendingDrafts = useReviewStore((state) => {
     const slicePosting = selectActiveSlice(state)?.posting;
     return slicePosting === undefined ? 0 : pendingCount(slicePosting);
@@ -177,25 +172,16 @@ export function SummaryScreen(): ReactElement | null {
     const slicePosting = selectActiveSlice(state)?.posting;
     return slicePosting === undefined || unverifiedReason(slicePosting) === null;
   });
-  // What GitHub says of that pull request, and who it was asked as — for the block's second line,
+  // What GitHub says of the pull request, and who it was asked as — for the block's second line,
   // and, while someone is signed in to ask as, what is happening on it (`PullRequestActivity`).
   const githubStatus = useGitHubStore((state) => state.status);
   const canAskActivity = pr !== null && readerFor(githubStatus, pr.owner).kind !== "anonymous";
   const prFacts = usePullRequestFacts(pr, canAskActivity);
-  const { moved, worktree, progress } = usePullRequestMoved(pr, reviewedHead, repoPath);
   // The Ready group, for the Findings heading's door: the same view the rail's foot and the sheet
   // read, so the three cannot count differently.
   const postingView = usePostingView();
-  const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const openPage = useReviewStore((state) => state.openPage);
-  const focusReference = useReviewStore((state) => state.focusReference);
-  const focusComment = useReviewStore((state) => state.focusComment);
 
-  const files = diff !== null && diff.phase === "loaded" ? diff.files : null;
-  const overviewModel = useMemo(
-    () => buildOverview({ layers, files: files ?? [], comments, frozen, readFiles }),
-    [layers, files, comments, frozen, readFiles],
-  );
   // The findings in diff order over the whole loaded diff — the rail's own order — before the
   // model groups them; with no diff yet every comment is unplaced and keeps its path order.
   const entries = useMemo(
@@ -207,23 +193,6 @@ export function SummaryScreen(): ReactElement | null {
       overview === null ? null : summaryModel({ overview, entries, layers, resolutions, posting }),
     [overview, entries, layers, resolutions, posting],
   );
-  const filePaths = useMemo(() => (files ?? []).map((file) => file.path), [files]);
-  const narrowed = useReviewStore(
-    (state) => (selectActiveSlice(state)?.reviewSubrange ?? null) !== null,
-  );
-  const figures = useMemo(() => figureFiles(diff, narrowed), [diff, narrowed]);
-  const head = useMemo(
-    () => headSource({ frozen, repoPath, reviewedHead, head: reviewHeadRef }),
-    [frozen, repoPath, reviewedHead, reviewHeadRef],
-  );
-  const chapters = useMemo(
-    (): ChapterLinks => ({ layers, onOpen: setActiveLayer }),
-    [layers, setActiveLayer],
-  );
-  const findings = useMemo(
-    (): FindingLinks => ({ comments, onOpen: focusComment }),
-    [comments, focusComment],
-  );
 
   if (overview === null || model === null) {
     return null;
@@ -232,12 +201,6 @@ export function SummaryScreen(): ReactElement | null {
   // this one is; the rail draws it for a review without one (`ReviewRail`).
   const leftOutHere = leftOutAt("summary", leftOut, true);
   const editedHere = editedSinceAt("summary", digest, true);
-  // The branch line says less than the moved callout once that shows, so the page says it once,
-  // and waits until the callout is decided so it never shows and then gives way to it.
-  const drift =
-    moved === null && progress === "settled"
-      ? reviewDrift({ reviewedHead, reviewDiff, log })
-      : null;
   // Review the diff goes where the Guide's island would: the first chapter with something unread,
   // else the first chapter, else — a review with no layers — the full diff.
   const diffStop = overviewModel.resumeLayerId ?? layers[0]?.id ?? null;

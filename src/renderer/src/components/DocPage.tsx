@@ -9,9 +9,24 @@ import {
   type RefObject,
 } from "react";
 import { assertNever } from "../../../shared/assert";
+import type { CommitSha } from "../../../shared/git";
+import type { PatchFile } from "../../../shared/diff/patch";
+import type { PullRequest } from "../../../shared/pull-request";
+import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
+import type { Comment, ReviewLayer, ReviewOverview } from "../../../shared/review";
 import { layerSectionDomId } from "@/components/OverviewLayerSection";
+import type { ChapterLinks } from "@/lib/chapter-link";
+import { figureFiles, type FigureFiles } from "@/lib/document-figures";
+import type { FindingLinks } from "@/lib/finding-link";
+import { headSource, type HeadSource } from "@/lib/head-files";
+import { buildOverview, type OverviewModel } from "@/lib/overview";
+import type { MovedProgress, PullRequestMoved } from "@/lib/pull-request-moved";
+import { NO_READ_FILES } from "@/lib/read-progress";
+import { reviewDrift, type ReviewDrift } from "@/lib/review-drift";
 import { createScrollCapture, docMountReturn, type DocPage, type DocReturn } from "@/lib/scroll";
+import { usePullRequestMoved } from "@/lib/use-pull-request-moved";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import type { WalkthroughSlice } from "@/stores/review/walkthrough";
 
 // The frame both document pages stand in — the Summary and the Guide — and the one scroll
 // mechanism they share: a scroller that reports where it is while it is up, lends the store a
@@ -135,6 +150,142 @@ function serveDocReturn(scroller: HTMLElement, docReturn: DocReturn, top: number
     default:
       return assertNever(docReturn);
   }
+}
+
+// Stable empties so the selectors return one reference for a session with none.
+const EMPTY_COMMENTS: Comment[] = [];
+const EMPTY_LAYERS: ReviewLayer[] = [];
+
+/** What both pages read to draw the author's prose and the facts under their title. */
+export type DocumentProse = {
+  overview: ReviewOverview | null;
+  layers: ReviewLayer[];
+  comments: Comment[];
+  /** The loaded diff's files, or null while it loads. */
+  files: PatchFile[] | null;
+  /** Whether the review pins its own patch, which places every anchor. */
+  frozen: boolean;
+  /** The layers measured against the loaded diff, the comments and the reader's marks. */
+  overviewModel: OverviewModel;
+  filePaths: string[];
+  figures: FigureFiles;
+  /** Where the prose reads code outside the diff, or null for a frozen review. */
+  head: HeadSource | null;
+  chapters: ChapterLinks;
+  findings: FindingLinks;
+  pr: PullRequest | null;
+  reviewedHead: CommitSha | null;
+  moved: PullRequestMoved | null;
+  worktree: PullRequestWorktree | null;
+  progress: MovedProgress;
+  /** The "branch is now at" line, or null when it is not drawn. */
+  drift: ReviewDrift | null;
+  setActiveLayer: WalkthroughSlice["setActiveLayer"];
+  focusReference: WalkthroughSlice["focusReference"];
+};
+
+/** The prose wiring both pages share: the store reads, the doors a reference, a `<Chapter>` and a
+ * `<Finding>` open, the diff a figure is cut from, the reading at the review's head, and the
+ * drift line. The Summary and the Guide draw the same author's prose through the same renderer
+ * (the Summary's lead is the body's opening, for a review written before `about`), so two copies
+ * of this would come to differ about how a link resolves, which is `PageRow.tsx`'s argument for
+ * one component drawing both rail rows. Each read is its own selector and each derived value a
+ * memo over exactly its inputs, so a page re-renders for what it draws and for nothing else. */
+export function useDocumentProse(): DocumentProse {
+  const overview = useReviewStore((state) => selectActiveSlice(state)?.overview ?? null);
+  const layers = useReviewStore((state) => selectActiveSlice(state)?.layers ?? EMPTY_LAYERS);
+  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
+  const diff = useReviewStore((state) => selectActiveSlice(state)?.diff ?? null);
+  const frozen = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
+  );
+  // The three inputs of the drift line, each read on its own so the page re-renders for a
+  // moved branch and for nothing else. `reviewedHead` lives on the origin because that is
+  // what the session keeps of the artifact once the bytes are gone (`shared/review.ts`).
+  const reviewDiff = useReviewStore((state) => selectActiveSlice(state)?.reviewDiff ?? null);
+  const log = useReviewStore((state) => selectActiveSlice(state)?.log ?? null);
+  const reviewedHead = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
+  );
+  // The session's own checkout: where the prose reads code outside the diff
+  // (`lib/head-files.ts`), at the commit the review was written against, and where the moved
+  // check looks for a worktree when GitHub's head has moved.
+  const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
+  const reviewHeadRef = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewOrigin?.head ?? null,
+  );
+  const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
+  // The pull request the review is of: what the prose's GitHub shorthand links into, and what
+  // decides whether the drift line gives way to the Summary's moved callout.
+  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  // Whether GitHub's head moved past the reviewed commit. The Summary draws the callout; the
+  // Guide only needs to know it is drawn there, so its branch line does not say the same thing
+  // in older words.
+  const { moved, worktree, progress } = usePullRequestMoved(pr, reviewedHead, repoPath);
+  const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
+  const focusReference = useReviewStore((state) => state.focusReference);
+  const focusComment = useReviewStore((state) => state.focusComment);
+
+  const files = diff !== null && diff.phase === "loaded" ? diff.files : null;
+  const overviewModel = useMemo(
+    () => buildOverview({ layers, files: files ?? [], comments, frozen, readFiles }),
+    [layers, files, comments, frozen, readFiles],
+  );
+  const filePaths = useMemo(() => (files ?? []).map((file) => file.path), [files]);
+  // The diff the prose's code figures are cut from (`<Diff>`), in the three states a figure
+  // reads it in — held so the figures are not re-cut on every render of the page.
+  // Narrowed to some of the review's commits, the loaded diff is not the one the gate checked
+  // "outside the diff" against (`outsideDiffPaths`).
+  const narrowed = useReviewStore(
+    (state) => (selectActiveSlice(state)?.reviewSubrange ?? null) !== null,
+  );
+  const figures = useMemo(() => figureFiles(diff, narrowed), [diff, narrowed]);
+  const head = useMemo(
+    () => headSource({ frozen, repoPath, reviewedHead, head: reviewHeadRef }),
+    [frozen, repoPath, reviewedHead, reviewHeadRef],
+  );
+  // What a `<Chapter>` in the prose opens: a layer, by the store's own navigation — the one a
+  // section heading's click takes, so it leaves the document and records the step Back undoes
+  // the same way.
+  const chapters = useMemo(
+    (): ChapterLinks => ({ layers, onOpen: setActiveLayer }),
+    [layers, setActiveLayer],
+  );
+  // What a `<Finding>` in the prose opens: a comment, by the rail row's own verb — it leaves the
+  // document as a step in history, as a reference chip does.
+  const findings = useMemo(
+    (): FindingLinks => ({ comments, onOpen: focusComment }),
+    [comments, focusComment],
+  );
+  // The branch line says less than the Summary's moved callout once that shows — GitHub's head
+  // is the pull request's own, and the callout counts from it — so the review says it once. It
+  // waits until the callout is decided (`movedProgress`), so it never shows and then gives way.
+  const drift =
+    moved === null && progress === "settled"
+      ? reviewDrift({ reviewedHead, reviewDiff, log })
+      : null;
+
+  return {
+    overview,
+    layers,
+    comments,
+    files,
+    frozen,
+    overviewModel,
+    filePaths,
+    figures,
+    head,
+    chapters,
+    findings,
+    pr,
+    reviewedHead,
+    moved,
+    worktree,
+    progress,
+    drift,
+    setActiveLayer,
+    focusReference,
+  };
 }
 
 type DocPageFrameProps = {
