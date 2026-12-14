@@ -12,7 +12,6 @@ import {
   groupTitle,
   rowToFollow,
   summaryModel,
-  type SeverityCount,
   type SummaryLead,
   type SummaryModel,
   type SummaryRow,
@@ -47,7 +46,7 @@ import { PostReadyButton, readyToPostOffered, usePostingView } from "@/component
 import { PullRequestActivity } from "@/components/PullRequestActivity";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
 import { MovedRowHeld, PullRequestMovedLine } from "@/components/PullRequestMovedLine";
-import { VerdictWord } from "@/components/VerdictWord";
+import { SeverityGlyph, VerdictGlyph, verdictWord } from "@/components/StatusGlyph";
 import { useGitHubStore } from "@/stores/github";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
@@ -124,7 +123,7 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 // in the cases above (`overview-pr-activity-threads`, with the strip and the drift line, ends its
 // first row 15 px clear with neither drawn), and the block already says which change this is
 // (GitHub's title, the author's description one click open). The stat row wraps its doors under the counts rather than shrinking them. Across the
-// width, a row's claim keeps the room and its place and then its tag give way (`FindingRow`).
+// width, a row's two lines each give up their end (`FindingRow`).
 
 export function SummaryScreen(): ReactElement | null {
   const {
@@ -299,12 +298,10 @@ export function SummaryScreen(): ReactElement | null {
  * both go (`SummaryScreen.tsx`'s header). */
 const SHORT_LINE_RULE = "short:line-clamp-2";
 
-/** The author's verdict, and under it what the review found, counted by severity, then the
- * author's reason on a line of its own. The verdict is the one thing on the page the app did not
- * measure, so it sits with the counts that let a reader check it: "caution" over one blocking
- * finding reads differently from "caution" over none. The reason is under them rather than beside:
- * the chip and the counts already wrap at 800 px, and a sentence among them would read as one more
- * count. */
+/** The author's verdict beside what the review found, counted by severity, then the author's
+ * reason on a line of its own, hung under the word. The verdict is the one thing on the page the
+ * app did not measure, so it sits with the counts that let a reader check it: "caution" over one
+ * blocking finding reads differently from "caution" over none. */
 type VerdictBlockProps = {
   verdict: SummaryVerdict;
   model: SummaryModel;
@@ -314,15 +311,20 @@ type VerdictBlockProps = {
 
 function VerdictBlock({ verdict, model, underPullRequest }: VerdictBlockProps): ReactElement {
   return (
-    <div data-verdict-block className="mt-4 rounded-xl bg-muted px-4 py-3 short:mt-3 short:py-2">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
-        <VerdictWord verdict={verdict.verdict} className="text-sm" />
+    <div data-verdict-block className="mt-5 short:mt-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="flex items-center gap-2">
+          <VerdictGlyph verdict={verdict.verdict} size={16} />
+          <span data-verdict-word className="text-base leading-6 font-semibold text-foreground">
+            {verdictWord(verdict.verdict)}
+          </span>
+        </span>
         <FindingCounts model={model} />
       </div>
       {verdict.because !== null && (
         <p
           className={cn(
-            "mt-2 text-sm leading-5 text-foreground",
+            "mt-0.5 pl-6 text-base leading-6 text-foreground",
             SHORT_LINE_RULE,
             underPullRequest && "short:hidden",
           )}
@@ -386,39 +388,23 @@ function Lead({ lead, onContinue, prose }: LeadProps): ReactElement {
 /** How many findings, per severity in words, or the plain total for a review whose
  * findings carry none — a "7 not ranked" would be a category the author never used. */
 function FindingCounts({ model }: { model: SummaryModel }): ReactElement {
+  const counts = "text-sm text-muted-foreground tabular-nums";
   if (model.total === 0) {
-    return <span className="text-sm text-text-muted">No findings</span>;
+    return <span className={counts}>No findings</span>;
   }
   if (!model.ranked) {
-    return (
-      <span className="text-sm text-text-muted tabular-nums">
-        {countLabel(model.total, "finding")}
-      </span>
-    );
+    return <span className={counts}>{countLabel(model.total, "finding")}</span>;
   }
   return (
-    <span className="text-sm text-text-muted tabular-nums">
+    <span data-finding-counts className={counts}>
       {model.counts.map((count, index) => (
         <span key={count.severity}>
-          {index > 0 && ", "}
-          <span className={severityWords(count.severity)}>{countPhrase(count)}</span>
+          {index > 0 && " · "}
+          <span>{countPhrase(count)}</span>
         </span>
       ))}
     </span>
   );
-}
-
-// Severity is said in words, and only the one that blocks takes a colour.
-function severityWords(severity: SeverityCount["severity"]): string {
-  switch (severity) {
-    case "blocking":
-      return "font-medium text-destructive";
-    case "important":
-      return "font-medium text-foreground";
-    case "minor":
-    case "unranked":
-      return "text-text-muted";
-  }
 }
 
 type FindingsProps = {
@@ -508,14 +494,18 @@ function Findings({
           No findings in this review.
         </p>
       ) : (
-        model.groups.map((group) => (
-          <div key={group.severity} className="mt-4 short:mt-2">
+        model.groups.map((group, index) => (
+          <div key={group.severity} className={cn(index === 0 ? "mt-5" : "mt-4", "short:mt-2")}>
             {model.ranked && (
-              <h3 className={cn("px-2 pb-1 text-xs", severityWords(group.severity))}>
-                {groupTitle(group.severity)}
-              </h3>
+              <div className="flex items-center gap-1.5 pb-1">
+                <SeverityGlyph severity={group.severity} />
+                <h3 className="text-xs font-medium text-muted-foreground">
+                  {groupTitle(group.severity)}
+                </h3>
+                <span className="text-xs text-text-faint tabular-nums">{group.rows.length}</span>
+              </div>
             )}
-            <ul className="divide-y divide-border">
+            <ul className="divide-y divide-border/60">
               {group.rows.map((row) => (
                 <FindingRow
                   key={row.comment.id}
@@ -556,9 +546,7 @@ type FindingRowProps = {
  * Closed, the claim is one line and gives up its end before anything else gives up room; open,
  * it is the whole claim, wrapped, and the body under it drops the one block the header says in
  * full, wherever it stands (`bodyAfterClaim`: after a rule or an empty fence too, which stay), so
- * the sentence is said once. Beside the claim, in a narrow column (a
- * small window with the rail open), the place goes first and then the tag — each hidden at a
- * width of the row, never drawn over the claim or past the row's edge.
+ * the sentence is said once. Under the claim, the place and the tag, one quiet line.
  *
  * **Open**, it is the diff card's own pieces in the card's order — the body, the lines it is
  * about (`FindingSlice`, whose header is the way into the diff), the text for the author with
@@ -598,9 +586,7 @@ function FindingRow({
   return (
     <li
       className={cn(
-        // A size container, so the header's place and tag can give way at widths of the row
-        // itself rather than of the window, which the rail's width makes a poor guess at.
-        "@container/finding transition-opacity",
+        "transition-opacity",
         quiet && "opacity-55 hover:opacity-100 focus-within:opacity-100",
       )}
     >
@@ -617,37 +603,38 @@ function FindingRow({
         }}
         onFocus={() => focusFinding(comment.id)}
         className={cn(
-          // Every item on the line sits in a 24px box, the claim's own line height, so
-          // the tag and the place stay on the claim's first line when an open row wraps it.
-          "flex w-full min-w-0 items-start gap-3 rounded-md px-2 py-2.5 text-left outline-none hover:bg-foreground/5",
+          // Bled out past the column so the claim stays flush with the Findings heading.
+          "group -mx-3 flex w-[calc(100%+1.5rem)] min-w-0 items-start gap-3 rounded-md px-3 py-1.5 text-left outline-none hover:bg-foreground/5",
           focused && "bg-foreground/5 ring-1 ring-primary ring-inset",
         )}
       >
-        <span
-          className={cn(
-            "min-w-0 flex-1 text-base leading-6 text-foreground",
-            open ? "font-medium break-words" : "truncate",
-          )}
-        >
-          <Claim runs={row.claim} />
-        </span>
-        {comment.tag !== undefined && (
-          <span className="hidden h-6 shrink-0 items-center text-xs text-text-muted @sm/finding:flex">
-            {comment.tag}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span
+            className={cn(
+              "text-[15px]/6 text-foreground",
+              open ? "font-medium break-words" : "truncate",
+            )}
+          >
+            <Claim runs={row.claim} />
           </span>
-        )}
+          <RowPlace row={row} />
+        </span>
+        {/* In the claim's 24px line, so they stay on its first line when an open row wraps it. */}
         <span className="flex h-6 shrink-0 items-center gap-3">
           <RowState row={row} />
-          <TooltipHint content={row.location} side="top" align="end">
-            <span className="hidden font-mono text-xs text-text-faint @xl/finding:inline">
-              {row.place}
-            </span>
-          </TooltipHint>
-          <Chevron aria-hidden="true" className="size-4 text-text-faint" />
+          <Chevron
+            aria-hidden="true"
+            className={cn(
+              "size-4 text-text-faint",
+              !open &&
+                !focused &&
+                "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
+            )}
+          />
         </span>
       </button>
       {open && (
-        <div className="space-y-3 px-2 pb-5">
+        <div className="space-y-3 pt-2 pb-5">
           {row.outdated && (
             // The card's own Outdated line: the anchor no longer places, so there are no lines
             // to show here and Open in diff lands on the file.
@@ -698,6 +685,19 @@ function FindingRow({
         </div>
       )}
     </li>
+  );
+}
+
+/** The finding's second line: where it is, then its tag when it has one, in one quiet ink. */
+function RowPlace({ row }: { row: SummaryRow }): ReactElement {
+  const { tag } = row.comment;
+  return (
+    <span className="truncate text-xs leading-4 text-muted-foreground">
+      <TooltipHint content={row.location} side="bottom" align="start">
+        <span className="font-mono">{row.place}</span>
+      </TooltipHint>
+      {tag !== undefined && ` · ${tag}`}
+    </span>
   );
 }
 
