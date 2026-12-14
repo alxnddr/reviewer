@@ -10,6 +10,7 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markd
 import type { PluggableList } from "unified";
 import { isAllowedExternalUrl } from "../../../shared/external-url";
 import {
+  INLINE_MARKDOWN_PLUGINS,
   MARKDOWN_PLUGINS,
   readLinkTarget,
   remarkFileReferences,
@@ -119,6 +120,15 @@ import { cn } from "@/lib/utils";
 // A web link is drawn as a link only when main will open it (`shared/external-url.ts`, https
 // only). An `http:` or `mailto:` target used to render as a link and do nothing when clicked;
 // now it renders as its words.
+//
+// `InlineProse`, below `Markdown`, is the comment tier restricted to inline, for the overview's
+// one-line `about` and `because` on the Summary: the same element faces, parsed with
+// `INLINE_MARKDOWN_PLUGINS` — the comment tier's grammar with its block constructs switched off
+// in the tokenizer, so a `# ` or a fence opening the line is the characters typed — and with a
+// link or an image drawn as its words. Inline is held by the grammar rather than by dropping
+// block elements after the parse, which would have eaten the `# ` and kept the heading's words,
+// and the link by the renderer, because the keys promise the gate no reference to check: a
+// `[x](src/a.ts:1)` there is the word x, never a chip.
 
 /** Where a reference may land, on a surface that can navigate; undefined on one that
  * cannot, which is the whole difference between the artifact's prose and a comment body —
@@ -604,5 +614,30 @@ export function Markdown({
         rendered
       )}
     </div>
+  );
+}
+
+/** The faces `InlineProse` draws with: the prose's own, less every way out. A paragraph is the
+ * run of words it holds, and a link or an image is its words, since nothing in a key is a place
+ * to go (the header). */
+const INLINE_COMPONENTS: Components = {
+  ...proseComponents(undefined, false, false),
+  p: ({ children }) => children,
+  a: ({ children }) => children,
+  img: ({ alt }) => alt,
+};
+
+type InlineProseProps = { text: string; className?: string };
+
+/** A one-line value read as comment-tier inline markdown: code spans and emphasis drawn, nothing
+ * else read (the header). An inline element, so the caller's block sets the line's size, clamp
+ * and wrap. */
+export function InlineProse({ text, className }: InlineProseProps): ReactElement {
+  return (
+    <span className={cn("whitespace-normal break-words", className)}>
+      <ReactMarkdown remarkPlugins={INLINE_MARKDOWN_PLUGINS} components={INLINE_COMPONENTS}>
+        {text}
+      </ReactMarkdown>
+    </span>
   );
 }

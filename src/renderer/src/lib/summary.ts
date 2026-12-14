@@ -14,6 +14,7 @@ import {
   type Comment,
   type ReviewLayer,
   type ReviewOverview,
+  type ReviewVerdict,
 } from "../../../shared/review";
 import type { CommentResolution } from "../../../shared/review-progress";
 import { commentLocation } from "./comment-location";
@@ -21,7 +22,7 @@ import type { CommentNavEntry } from "./diff/comment-navigation";
 import { postedStateOf, type PostingState } from "./github-posting";
 
 // The Summary page as values: the findings it lists, in the order and groups it lists them, the
-// counts it draws over them, and the paragraph it leads with. Pure, so every decision the page
+// counts it draws over them, the verdict with its reason, and the paragraph it leads with. Pure, so every decision the page
 // makes about what goes where is a test rather than a screen (`components/SummaryScreen.tsx`
 // draws it).
 //
@@ -86,9 +87,21 @@ export type SummaryModel = {
   open: number;
   /** Every row's comment id, top to bottom, as the page draws them. */
   order: readonly Comment["id"][];
-  /** The paragraph under the verdict, as document-tier markdown, or null for none. */
-  lead: string | null;
+  /** The author's verdict and its reason, or null for a review with no verdict. */
+  verdict: SummaryVerdict | null;
+  /** What the page leads with under the verdict, or null for nothing. */
+  lead: SummaryLead | null;
 };
+
+/** The verdict block's contents. `because` lives inside it, so a reason cannot be drawn without
+ * the verdict it explains. */
+export type SummaryVerdict = { verdict: ReviewVerdict; because: string | null };
+
+/** The paragraph the page leads with, and how it is drawn. `about` is the author's one line on
+ * what the change does, comment-tier inline markdown (`ReviewOverview`); `opening` is the body's
+ * first paragraph, for a review written before `about`, drawn by the Guide's document tier with a
+ * way on into the Guide, because it *is* the Guide's opening and the rest follows there. */
+export type SummaryLead = { kind: "about"; text: string } | { kind: "opening"; text: string };
 
 export type SummaryInput = {
   overview: ReviewOverview;
@@ -112,6 +125,7 @@ export function summaryModel(input: SummaryInput): SummaryModel {
     total: comments.length,
     open: tallyResolutions(comments, resolutions).open,
     order: groups.flatMap((group) => group.rows.map((row) => row.comment.id)),
+    verdict: summaryVerdict(input.overview),
     lead: summaryLead(input.overview),
   };
 }
@@ -231,17 +245,31 @@ function firstLineOfWords(runs: readonly PlainRun[]): PlainRun[] {
   return line;
 }
 
-/** The paragraph the page leads with: the overview body's first block, when that block is a
- * paragraph — the author's own opening words, which the authoring skill has asked to say what
- * the change does. Its source text, cut from the body by the parser's offsets, so it is drawn
- * through the same document tier as the Guide draws it. Null for a body that opens with a
- * heading, a list, a figure or nothing: a paragraph made up from those would be the app writing
- * in the author's name.
+/** The verdict block, or null with no verdict. A `because` on an overview with no verdict is a
+ * gate problem (`becauseWithoutVerdict`), but the reader still opens such a file, and the page
+ * has nowhere to put a reason for no verdict, so it draws neither: no block, and no stray line
+ * where the block would be. */
+export function summaryVerdict(overview: ReviewOverview): SummaryVerdict | null {
+  return overview.verdict === undefined
+    ? null
+    : { verdict: overview.verdict, because: overview.because ?? null };
+}
+
+/** The paragraph the page leads with: `about` when the review has it, else the body's opening
+ * paragraph, else nothing.
  *
- * Read with the document parser the Guide's renderer uses, and with plain CommonMark when the
- * body does not parse as a document — the renderer's own fallback, so a body the Guide draws as
- * plain prose leads the same way here. */
-export function summaryLead(overview: ReviewOverview): string | null {
+ * The opening is the fallback for reviews written before `about`, whose authoring skill asked the
+ * body to open by saying what the change does: the body's first block, when that block is a
+ * paragraph, as its source text cut by the parser's offsets, so it is drawn through the same
+ * document tier the Guide draws it with. Null for a body that opens with a heading, a list, a
+ * figure or nothing: a paragraph made up from those would be the app writing in the author's
+ * name. It is read with the document parser the Guide's renderer uses, and with plain CommonMark
+ * when the body does not parse as a document — the renderer's own fallback, so a body the Guide
+ * draws as plain prose leads the same way here. */
+export function summaryLead(overview: ReviewOverview): SummaryLead | null {
+  if (overview.about !== undefined) {
+    return { kind: "about", text: overview.about };
+  }
   const parsed = parseDocument(overview.body);
   const tree = parsed.ok ? parsed.tree : parseMarkdown(overview.body);
   const first = tree.children[0];
@@ -253,7 +281,7 @@ export function summaryLead(overview: ReviewOverview): string | null {
   if (start === undefined || end === undefined) {
     return null;
   }
-  return overview.body.slice(start, end);
+  return { kind: "opening", text: overview.body.slice(start, end) };
 }
 
 /** A finding's body as its open row draws it, under the claim the row's header already shows in

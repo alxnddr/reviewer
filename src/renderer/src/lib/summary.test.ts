@@ -11,6 +11,7 @@ import {
   stepInOrder,
   summaryLead,
   summaryModel,
+  summaryVerdict,
   summaryOrder,
   type SummaryInput,
 } from "./summary";
@@ -123,7 +124,8 @@ describe("summaryModel", () => {
       total: 0,
       open: 0,
       order: [],
-      lead: "What the change does.",
+      verdict: null,
+      lead: { kind: "opening", text: "What the change does." },
     });
   });
 
@@ -231,16 +233,26 @@ describe("a row's words", () => {
 });
 
 describe("summaryLead", () => {
-  it("is the body's first block when that block is a paragraph, as written", () => {
+  it("is `about` when the review has it, whatever the body opens with", () => {
+    expect(
+      summaryLead({
+        title: "t",
+        body: "The body opens here.",
+        about: "Moves the count onto `the row`.",
+      }),
+    ).toEqual({ kind: "about", text: "Moves the count onto `the row`." });
+  });
+
+  it("is the body's first block when that block is a paragraph, as written, for a review without `about`", () => {
     expect(
       summaryLead({
         title: "t",
         body: "Moves the count onto `the row`, [see](src/a.ts:3).\n\nMore.",
       }),
-    ).toBe("Moves the count onto `the row`, [see](src/a.ts:3).");
+    ).toEqual({ kind: "opening", text: "Moves the count onto `the row`, [see](src/a.ts:3)." });
   });
 
-  it("is nothing when the body opens with anything but a paragraph", () => {
+  it("is nothing when there is no `about` and the body opens with anything but a paragraph", () => {
     expect(summaryLead({ title: "t", body: "## Heading\n\nThen prose." })).toBeNull();
     expect(summaryLead({ title: "t", body: "- a list\n- of points" })).toBeNull();
     expect(summaryLead({ title: "t", body: "" })).toBeNull();
@@ -248,9 +260,30 @@ describe("summaryLead", () => {
 
   it("still finds the paragraph in a body the document parser refuses", () => {
     // An unclosed tag is a document syntax error; the Guide draws such a body as plain prose.
-    expect(summaryLead({ title: "t", body: "Opens plainly.\n\n<Chapter label='x'>" })).toBe(
-      "Opens plainly.",
-    );
+    expect(summaryLead({ title: "t", body: "Opens plainly.\n\n<Chapter label='x'>" })).toEqual({
+      kind: "opening",
+      text: "Opens plainly.",
+    });
+  });
+});
+
+describe("summaryVerdict", () => {
+  it("is the verdict with its reason when the review has both", () => {
+    expect(
+      summaryVerdict({ title: "t", body: "b", verdict: "blocked", because: "It drops `uploads`." }),
+    ).toEqual({ verdict: "blocked", because: "It drops `uploads`." });
+  });
+
+  it("is the verdict alone when the review gives no reason", () => {
+    expect(summaryVerdict({ title: "t", body: "b", verdict: "ready" })).toEqual({
+      verdict: "ready",
+      because: null,
+    });
+  });
+
+  it("is nothing for a reason with no verdict: the gate refuses it, and a tolerant read draws no stray line", () => {
+    expect(summaryVerdict({ title: "t", body: "b", because: "A reason for nothing." })).toBeNull();
+    expect(summaryVerdict({ title: "t", body: "b" })).toBeNull();
   });
 });
 

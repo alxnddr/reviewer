@@ -546,6 +546,44 @@ function fixtureOverview(): ReviewOverview {
   };
 }
 
+/** The two one-line keys a review written today carries beside its verdict (`ReviewOverview`'s
+ * `about` and `because`), for the fixture's caution verdict. Not on `fixtureOverview`, which the
+ * Guide, the recents and the guided scenes share and none of them draws: they are the Summary's. */
+const SUMMARY_KEYS = {
+  about:
+    "Adds `shout()` beside `greet()` on one formatting path, so the two cannot drift, and refreshes the notes.",
+  because:
+    "One finding blocks it: the header is written before the file is opened, so the first `shout()` on a fresh install drops it.",
+} satisfies Pick<ReviewOverview, "about" | "because">;
+
+/** Both keys at their longest, 220 characters, each holding a code span, for the page's wrap. */
+const LONGEST_SUMMARY_KEYS = {
+  about:
+    "Replaces the three-try loop in `uploadPart()` with a jittered exponential backoff, keeps the attempt count on the queue row so a restart resumes where it stopped, and moves the timeouts into the worker's own config file.",
+  because:
+    "The last retry is lost when the worker restarts mid-backoff: `attempts` is read from memory before the row is saved, so a crash between the two writes drops an upload that the queue later reports as sent on the next run.",
+} satisfies Pick<ReviewOverview, "about" | "because">;
+
+/** The verdict and the keys each `summary*` scene's overview carries (the scene's comment). */
+function summaryHead(state: string): Pick<ReviewOverview, "verdict" | "about" | "because"> {
+  switch (state) {
+    case "summary-bare":
+      return {};
+    case "summary-legacy":
+      return { verdict: "caution" };
+    case "summary-long-keys":
+      return { verdict: "caution", ...LONGEST_SUMMARY_KEYS };
+    case "summary-clean":
+      return {
+        verdict: "ready",
+        about: SUMMARY_KEYS.about,
+        because: "Nothing in the change needs fixing, and `added.txt` covers the new entry point.",
+      };
+    default:
+      return { verdict: "caution", ...SUMMARY_KEYS };
+  }
+}
+
 /** Marks the named files read, exactly as the app does: signed against their own content
  * and folded away in the code view, so a preview can't show a state the real gestures
  * cannot produce. */
@@ -2065,11 +2103,16 @@ export function applyPreviewState(): void {
     case "summary-open":
     case "summary-marked":
     case "summary-bare":
+    case "summary-legacy":
+    case "summary-long-keys":
     case "summary-clean": {
-      // The Summary page, the one a review opens on. `summary` is the verdict with seven findings
-      // in all four groups; `-open` opens the blocking one in place; `-marked` adds the reader's
-      // marks and one draft pending on GitHub, which dim their rows where they stand; `-bare` is a
-      // review with no verdict and no severities, one flat list with the count on its heading;
+      // The Summary page, the one a review opens on. `summary` is the verdict with its reason,
+      // the line on what the change does, and seven findings in all four groups; `-open` opens
+      // the blocking one in place; `-marked` adds the reader's marks and one draft pending on
+      // GitHub, which dim their rows where they stand; `-bare` is a review with no verdict and no
+      // severities, one flat list with the count on its heading; `-legacy` is a review written
+      // before `about` and `because`, so the verdict stands alone and the body's opening leads,
+      // with Continue in the guide; `-long-keys` has both keys at their 220-character longest;
       // `-clean` is a ready verdict over no findings at all.
       const files = parsePatch(MULTI_STATUS_PATCH, `preview:${state}`);
       const all = summaryComments();
@@ -2099,13 +2142,7 @@ export function applyPreviewState(): void {
         selectedFilePath: files[0]?.path ?? null,
         comments,
         layers: fixtureLayers(),
-        overview: {
-          title: base.title,
-          body: base.body,
-          ...(state === "summary-bare"
-            ? {}
-            : { verdict: state === "summary-clean" ? ("ready" as const) : ("caution" as const) }),
-        },
+        overview: { title: base.title, body: base.body, ...summaryHead(state) },
         surface: "summary",
         resolvedComments,
         openFindings:
@@ -2158,7 +2195,7 @@ export function applyPreviewState(): void {
         selectedFilePath: files[0]?.path ?? null,
         comments: state === "summary-focused" ? summaryComments() : comments,
         layers: fixtureLayers(),
-        overview: { ...fixtureOverview(), verdict: "caution" },
+        overview: { ...fixtureOverview(), verdict: "caution", ...SUMMARY_KEYS },
         surface: "summary",
         openFindings: new Set(open),
         activeCommentId: state === "summary-focused" ? id(4) : null,
@@ -2195,7 +2232,7 @@ export function applyPreviewState(): void {
         selectedFilePath: files[0]?.path ?? null,
         comments: summaryComments(),
         layers: fixtureLayers(),
-        overview: { ...base, verdict: "blocked" },
+        overview: { ...base, verdict: "blocked", ...SUMMARY_KEYS },
         surface: "summary",
         reviewDiff: { kind: "refs", base: "main", head: "ws-queue" },
         reviewOrigin: {

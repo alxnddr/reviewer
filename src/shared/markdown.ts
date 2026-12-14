@@ -32,7 +32,7 @@
 
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
-import { unified, type Plugin, type PluggableList } from "unified";
+import { unified, type Plugin, type PluggableList, type Processor } from "unified";
 import { visit } from "unist-util-visit";
 import { toString } from "mdast-util-to-string";
 import type { Definition, Link, Nodes, Root } from "mdast";
@@ -48,6 +48,36 @@ export type ProseTier = "comment" | "document";
 export const MARKDOWN_PLUGINS: PluggableList = [remarkGfm];
 
 const processor = unified().use(remarkParse).use(MARKDOWN_PLUGINS);
+
+/** The block constructs a one-line inline value reads none of: everything that would make the
+ * line a heading, a list, a quote, a fence, an indented block, a rule, raw HTML block, a link or
+ * footnote definition, or a table. Switched off in the tokenizer, the way `shared/document.ts`
+ * switches off what MDX does, so a `# ` or a `- ` opening the line is the characters typed. */
+const BLOCK_CONSTRUCTS = [
+  "blockQuote",
+  "codeFenced",
+  "codeIndented",
+  "definition",
+  "gfmFootnoteDefinition",
+  "headingAtx",
+  "htmlFlow",
+  "list",
+  "setextUnderline",
+  "table",
+  "thematicBreak",
+];
+
+function remarkInlineOnly(this: Processor): void {
+  (this.data().micromarkExtensions ??= []).push({ disable: { null: BLOCK_CONSTRUCTS } });
+}
+
+/** The comment tier restricted to inline: `MARKDOWN_PLUGINS` with the block constructs off, so a
+ * text is one paragraph of code spans, emphasis and words. The overview's `about` and `because`
+ * are read with it (`ReviewOverview`): one line each, drawn on the Summary inside other blocks,
+ * where a heading or a list would break the page's head rather than say anything. A link is
+ * still tokenized, and its renderer draws it as its words (`components/Markdown.tsx`'s
+ * `InlineProse`), because the keys promise no reference for the gate to check. */
+export const INLINE_MARKDOWN_PLUGINS: PluggableList = [...MARKDOWN_PLUGINS, remarkInlineOnly];
 
 /** Comment-tier prose → mdast, for the callers that walk the tree instead of rendering it: the
  * gate's dead-reference rule and the sidebar's flattened preview. Pure and I/O-free, so the CLI

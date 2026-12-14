@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { ArrowRight, BookOpen, ChevronDown, ChevronRight, History } from "lucide-react";
-import type { Comment, ReviewLayer, ReviewVerdict } from "../../../shared/review";
+import type { Comment, ReviewLayer } from "../../../shared/review";
+import type { PullRequest } from "../../../shared/pull-request";
 import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
 import { countLabel } from "../../../shared/plural";
 import type { PlainRun } from "../../../shared/markdown";
@@ -16,8 +17,10 @@ import {
   rowToFollow,
   summaryModel,
   type SeverityCount,
+  type SummaryLead,
   type SummaryModel,
   type SummaryRow,
+  type SummaryVerdict,
 } from "@/lib/summary";
 import { readerFor } from "@/lib/github-connection";
 import { identityFacts } from "@/lib/pull-request-facts";
@@ -26,7 +29,7 @@ import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
 import { usePullRequestMoved } from "@/lib/use-pull-request-moved";
 import { editedSinceAt, leftOutAt } from "@/lib/left-out";
 import { figureFiles, type FigureFiles } from "@/lib/document-figures";
-import { headSource } from "@/lib/head-files";
+import { headSource, type HeadSource } from "@/lib/head-files";
 import type { ChapterLinks } from "@/lib/chapter-link";
 import type { FindingLinks } from "@/lib/finding-link";
 import { cn } from "@/lib/utils";
@@ -43,7 +46,7 @@ import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
 import { DocPageFrame } from "@/components/DocPage";
 import { FindingSlice } from "@/components/document/FindingSlice";
 import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
-import { Markdown } from "@/components/Markdown";
+import { InlineProse, Markdown, type ProseLinks } from "@/components/Markdown";
 import { OpenCommentOnGitHubButton } from "@/components/OpenOnGitHub";
 import { PostReadyButton, readyToPostOffered, usePostingView } from "@/components/PostSheet";
 import { PullRequestActivity } from "@/components/PullRequestActivity";
@@ -57,9 +60,11 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 // The Summary: the page a review opens on, and the one that answers the reader's first three
 // questions before they read a word of prose — which change this is, whether it can land, and
 // what the review found. Top to bottom: the pull request's block (for a review of one), the
-// agent's title, the author's verdict with the count of findings per severity, the paragraph the
-// author opened the overview with, the shape of the change with the two ways on (Read the guide,
-// Review the diff), and then the findings themselves, grouped by severity.
+// agent's title, the author's verdict with the count of findings per severity and the author's
+// one-line reason for it (`because`), the author's one line on what the change does (`about`, or
+// for a review written before the key, the paragraph the overview opens with), the shape of the
+// change with the two ways on (Read the guide, Review the diff), and then the findings
+// themselves, grouped by severity.
 //
 // It took the first screen from the overview (now the Guide, one move away), which listed no
 // finding at all: a reader had to open the diff, or the rail's folded Comments list, to learn
@@ -91,17 +96,19 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 // scroller and the first row ends 38 px past it. The block's four inner gaps, tightened a step,
 // buy 16 of those (measured with the unit's `a3-measure.mjs`); the rest would come out of the
 // space that sets the block apart from the review's own title and the title from its verdict,
-// which is what lets the head read as parts at all. What gives way, under the `short` variant (`index.css`), is
-// what can be had another way: the frame's top inset and the gaps between the header's parts
-// tighten, and the lead paragraph stops after two lines — its end is the Guide's opening, which
-// Read the guide, right under it, is the door to (the inline "Continue in the guide" can be cut
-// off with the rest, and nothing is lost that is not one click away). Under a pull request's
-// block the lead goes altogether: the block already says which change this is (GitHub's title,
-// the author's description one click open), and with its checks and conversations loaded it is
-// tall enough that two lines of lead would push the first finding off the screen. The verdict, the counts
-// and the stat row with its two doors never give way: they are the page's answer. The stat row
-// wraps its doors under the counts rather than shrinking them. Across the width, a row's claim
-// keeps the room and its place and then its tag give way (`FindingRow`).
+// which is what lets the head read as parts at all.
+//
+// What gives way, under the `short` variant (`index.css`), is what can be had another way: the
+// frame's top inset and the gaps between the header's parts tighten, and the two sentences under
+// the title — the verdict's reason and the lead — stop after two lines each (`SHORT_LINE_RULE`).
+// Their ends are one click away: the lead's on Read the guide, right under it, the reason's in
+// the findings it counts. Under a pull request's block both go altogether: the block already
+// says which change this is (GitHub's title, the author's description one click open), and with
+// its checks and conversations loaded it is tall enough that two lines of either would push the
+// first finding off the screen (the threads scene's row ended 15 px clear with neither). The
+// verdict, the counts and the stat row with its two doors never give way: they are the page's
+// answer. The stat row wraps its doors under the counts rather than shrinking them. Across the
+// width, a row's claim keeps the room and its place and then its tag give way (`FindingRow`).
 
 const EMPTY_COMMENTS: Comment[] = [];
 const EMPTY_LAYERS: ReviewLayer[] = [];
@@ -256,35 +263,22 @@ export function SummaryScreen(): ReactElement | null {
         />
       )}
       <h1 className="text-xl leading-8 font-medium text-foreground">{overview.title}</h1>
-      {overview.verdict !== undefined && <VerdictBlock verdict={overview.verdict} model={model} />}
-      {/* The author's own opening words, cut from the overview body (`summaryLead`), drawn by the
-          Guide's renderer so a reference or a code span in them works as it does there, and a
-          way on to the rest of what they wrote. */}
+      {model.verdict !== null && (
+        <VerdictBlock verdict={model.verdict} model={model} underPullRequest={pr !== null} />
+      )}
       {model.lead !== null && (
         <div
           className={cn(
-            "mt-4 text-base leading-relaxed text-foreground short:mt-3 short:line-clamp-2",
+            "mt-4 text-base leading-relaxed text-foreground short:mt-3",
+            SHORT_LINE_RULE,
             pr !== null && "short:hidden",
           )}
         >
-          <Markdown
-            text={model.lead}
-            links={{ paths: filePaths, onSelect: focusReference }}
-            tier="document"
-            figures={figures}
-            head={head}
-            chapters={chapters}
-            findings={findings}
-            github={pr}
-            className="inline [&>p]:inline"
-          />{" "}
-          <Button
-            variant="link"
-            className="h-auto p-0 align-baseline text-base"
-            onClick={() => openPage("guide")}
-          >
-            Continue in the guide
-          </Button>
+          <Lead
+            lead={model.lead}
+            onContinue={() => openPage("guide")}
+            prose={{ filePaths, focusReference, figures, head, chapters, findings, pr }}
+          />
         </div>
       )}
       <ChangeStats className="mt-4 short:mt-3" counts={counts}>
@@ -308,7 +302,7 @@ export function SummaryScreen(): ReactElement | null {
 
       <Findings
         model={model}
-        counted={overview.verdict === undefined}
+        counted={model.verdict === null}
         postDoor={postDoor}
         openFindings={openFindings}
         focusedId={focusedId}
@@ -318,27 +312,98 @@ export function SummaryScreen(): ReactElement | null {
   );
 }
 
-/** The author's verdict, and under it what the review found, counted by severity. The verdict is
- * the one thing on the page the app did not measure, so it sits with the counts that let a reader
- * check it: "caution" over one blocking finding reads differently from "caution" over none. */
-function VerdictBlock({
-  verdict,
-  model,
-}: {
-  verdict: ReviewVerdict;
+/** The rule the two lines under the title keep in a short window: at most two lines each — the
+ * reason under the verdict, and the lead — since a third is the Guide's business, one click away
+ * on Read the guide. Under a pull request's block both go (`SummaryScreen.tsx`'s header). */
+const SHORT_LINE_RULE = "short:line-clamp-2";
+
+/** The author's verdict, and under it what the review found, counted by severity, then the
+ * author's reason on a line of its own. The verdict is the one thing on the page the app did not
+ * measure, so it sits with the counts that let a reader check it: "caution" over one blocking
+ * finding reads differently from "caution" over none. The reason is under them rather than beside:
+ * the chip and the counts already wrap at 800 px, and a sentence among them would read as one more
+ * count. */
+type VerdictBlockProps = {
+  verdict: SummaryVerdict;
   model: SummaryModel;
-}): ReactElement {
+  /** Whether a pull request's block is above: in a short window the reason gives way to it. */
+  underPullRequest: boolean;
+};
+
+function VerdictBlock({ verdict, model, underPullRequest }: VerdictBlockProps): ReactElement {
   return (
     <div
       className={cn(
-        "mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border px-4 py-3 short:mt-3 short:py-2",
-        verdictWash(verdict),
+        "mt-4 rounded-lg border px-4 py-3 short:mt-3 short:py-2",
+        verdictWash(verdict.verdict),
       )}
     >
-      <VerdictChip verdict={verdict} />
-      <FindingCounts model={model} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <VerdictChip verdict={verdict.verdict} />
+        <FindingCounts model={model} />
+      </div>
+      {verdict.because !== null && (
+        <p
+          className={cn(
+            "mt-2 text-sm leading-5 text-foreground",
+            SHORT_LINE_RULE,
+            underPullRequest && "short:hidden",
+          )}
+        >
+          <InlineProse text={verdict.because} />
+        </p>
+      )}
     </div>
   );
+}
+
+/** What a document-tier lead needs to draw as the Guide draws it. */
+type LeadProse = {
+  filePaths: readonly string[];
+  focusReference: ProseLinks["onSelect"];
+  figures: FigureFiles;
+  head: HeadSource | null;
+  chapters: ChapterLinks;
+  findings: FindingLinks;
+  pr: PullRequest | null;
+};
+
+/** The lead's words. `about` is the author's one line, drawn as comment-tier inline markdown, and
+ * nothing follows it: it is not the Guide's opening, so "Continue in the guide" would promise a
+ * continuation that is not there, and Read the guide is on the next line. The body's opening
+ * paragraph, for a review written before `about`, is drawn by the Guide's renderer so a reference
+ * or a code span in it works as it does there, and goes on into the Guide, where the rest of it
+ * is. */
+type LeadProps = { lead: SummaryLead; onContinue: () => void; prose: LeadProse };
+
+function Lead({ lead, onContinue, prose }: LeadProps): ReactElement {
+  switch (lead.kind) {
+    case "about":
+      return <InlineProse text={lead.text} />;
+    case "opening":
+      return (
+        <>
+          <Markdown
+            text={lead.text}
+            links={{ paths: prose.filePaths, onSelect: prose.focusReference }}
+            tier="document"
+            figures={prose.figures}
+            head={prose.head}
+            chapters={prose.chapters}
+            findings={prose.findings}
+            github={prose.pr}
+            className="inline [&>p]:inline"
+          />{" "}
+          <Button
+            variant="link"
+            className="h-auto p-0 align-baseline text-base"
+            onClick={onContinue}
+          >
+            Continue in the guide
+          </Button>
+        </>
+      );
+  }
 }
 
 /** How many findings, per severity with each one's dot, or the plain total for a review whose

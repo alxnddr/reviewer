@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
+import { toString } from "mdast-util-to-string";
 import {
   findingClaim,
   flattenMarkdown,
+  INLINE_MARKDOWN_PLUGINS,
   isExternalUrl,
   parseMarkdown,
   placedReferences,
@@ -21,6 +23,46 @@ import {
 // or a fence means. What is tested is the reading this app puts on top of it: which
 // links are file references, where inside a file one points, which code spans become
 // them, and how a body flattens for a surface too narrow to render it.
+
+describe("INLINE_MARKDOWN_PLUGINS", () => {
+  const inline = unified().use(remarkParse).use(INLINE_MARKDOWN_PLUGINS);
+  const blocks = (text: string): string[] => inline.parse(text).children.map((block) => block.type);
+  const words = (text: string): string => toString(inline.parse(text));
+
+  it("reads a line that would open a block as the paragraph of the characters typed", () => {
+    for (const line of [
+      "# Not a heading",
+      "- not a list",
+      "1. not a list",
+      "> not a quote",
+      "```ts not a fence",
+      "    not indented code",
+      "---",
+      "| a | b |",
+      "[ref]: https://example.com",
+      "[^1]: not a footnote",
+      "<div>not html</div>",
+    ]) {
+      expect(blocks(line)).toEqual(["paragraph"]);
+    }
+    expect(words("# Not a heading")).toBe("# Not a heading");
+    expect(words("- not a list")).toBe("- not a list");
+    expect(words("```ts not a fence")).toBe("```ts not a fence");
+  });
+
+  it("still reads code spans and emphasis, which is all the keys promise", () => {
+    const [paragraph] = inline.parse("Retries `upload()` *twice*, **then** stops.").children;
+    expect(paragraph?.type === "paragraph" && paragraph.children.map((node) => node.type)).toEqual([
+      "text",
+      "inlineCode",
+      "text",
+      "emphasis",
+      "text",
+      "strong",
+      "text",
+    ]);
+  });
+});
 
 describe("isExternalUrl", () => {
   it("reads a scheme (or a protocol-relative host) as leaving the app", () => {
