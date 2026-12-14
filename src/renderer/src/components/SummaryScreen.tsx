@@ -83,7 +83,15 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 // column is under 500px wide — the page still answers its three questions on the first screen:
 // for a review of a local branch the title, the verdict with its counts and the first two
 // findings are in view without a scroll, and for a review of a pull request, whose block takes
-// the top, the first finding is. What gives way, under the `short` variant (`index.css`), is
+// the top, the first finding is — unless the block holds the callout that the pull request moved
+// past the commit the review read, and then the Findings heading is, and the first row is one
+// short scroll down. That callout says the review is stale, which outranks any one finding, so
+// it is not squeezed to make room: with the checks, conversations, description and pending line
+// beside it (the preview's `overview-pr-activity-everything`) the block is 233 px of a 460 px
+// scroller and the first row ends 38 px past it. The block's four inner gaps, tightened a step,
+// buy 16 of those (measured with the unit's `a3-measure.mjs`); the rest would come out of the
+// space that sets the block apart from the review's own title and the title from its verdict,
+// which is what lets the head read as parts at all. What gives way, under the `short` variant (`index.css`), is
 // what can be had another way: the frame's top inset and the gaps between the header's parts
 // tighten, and the lead paragraph stops after two lines — its end is the Guide's opening, which
 // Read the guide, right under it, is the door to (the inline "Continue in the guide" can be cut
