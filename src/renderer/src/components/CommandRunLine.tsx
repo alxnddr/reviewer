@@ -88,7 +88,7 @@ export function CommandRunLine({
       </p>
       {words.tail !== null && (
         // The program's own words: kept as they came, lines and all, and selectable.
-        <pre className="max-h-24 overflow-y-auto rounded-md bg-foreground/5 px-2 py-1 font-mono text-[11px] leading-4 whitespace-pre-wrap text-text-muted [font-variant-ligatures:none] select-text">
+        <pre className="max-h-24 overflow-y-auto rounded-md bg-foreground/5 px-2 py-1 font-mono text-2xs leading-4 whitespace-pre-wrap text-text-muted [font-variant-ligatures:none] select-text">
           {words.tail}
         </pre>
       )}

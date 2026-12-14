@@ -18,15 +18,15 @@ type ConnectGitHubProps = {
 
 export function ConnectGitHub({ view, compact }: ConnectGitHubProps): ReactElement {
   if (view.kind === "exposed") {
-    return <p className="mt-2 text-[13.5px] leading-relaxed text-text-muted">{view.sentence}</p>;
+    return <p className="mt-2 text-base leading-relaxed text-text-muted">{view.sentence}</p>;
   }
   return (
     <>
       <div className="mt-2 rounded-xl bg-muted px-[22px] pt-[22px] pb-[18px]">
-        <h3 className="mb-1 text-[15px] font-semibold text-foreground">
+        <h3 className="mb-1 text-title font-semibold text-foreground">
           See the pull requests waiting on you
         </h3>
-        <p className="mb-3.5 max-w-[46ch] text-[13.5px] leading-normal text-text-muted">
+        <p className="mb-3.5 max-w-[46ch] text-base leading-normal text-text-muted">
           Reviewer asks GitHub through gh, GitHub’s command-line tool, as the account you sign in
           with. It never reads your token.
         </p>

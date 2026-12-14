@@ -126,7 +126,7 @@ export function SettingsDialog(): ReactElement {
             </DialogPrimitive.Description>
           </div>
           <div className="flex-1" />
-          <InputGroup className="w-64">
+          <InputGroup variant="search" className="w-64">
             <InputGroupAddon>
               <SearchIcon />
             </InputGroupAddon>

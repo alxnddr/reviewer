@@ -47,7 +47,7 @@ import { PostReadyButton, readyToPostOffered, usePostingView } from "@/component
 import { PullRequestActivity } from "@/components/PullRequestActivity";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
 import { MovedRowHeld, PullRequestMovedLine } from "@/components/PullRequestMovedLine";
-import { VerdictChip, verdictWash } from "@/components/VerdictChip";
+import { VerdictWord } from "@/components/VerdictWord";
 import { useGitHubStore } from "@/stores/github";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
@@ -314,14 +314,9 @@ type VerdictBlockProps = {
 
 function VerdictBlock({ verdict, model, underPullRequest }: VerdictBlockProps): ReactElement {
   return (
-    <div
-      className={cn(
-        "mt-4 rounded-lg border px-4 py-3 short:mt-3 short:py-2",
-        verdictWash(verdict.verdict),
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <VerdictChip verdict={verdict.verdict} />
+    <div className="mt-4 rounded-xl bg-muted px-4 py-3 short:mt-3 short:py-2">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+        <VerdictWord verdict={verdict.verdict} className="text-sm" />
         <FindingCounts model={model} />
       </div>
       {verdict.because !== null && (

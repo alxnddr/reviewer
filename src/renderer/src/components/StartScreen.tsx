@@ -109,7 +109,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
     <div ref={pageRef} className="flex h-full flex-col bg-background">
       <div className="mx-auto w-full max-w-[1160px] shrink-0 px-[18px] pt-3 pb-1 lg:px-8 lg:pt-[18px] lg:pb-1.5">
         {hasSearch && (
-          <label className="flex h-[34px] items-center gap-2 rounded-[9px] bg-muted px-3 text-text-faint focus-within:ring-2 focus-within:ring-ring">
+          <label className="flex h-[34px] items-center gap-2 rounded-[9px] bg-field px-3 text-text-faint focus-within:ring-2 focus-within:ring-ring">
             <Search aria-hidden="true" className="size-[15px] shrink-0" />
             <input
               type="text"
@@ -124,7 +124,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={onFieldKeyDown}
-              className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground outline-none placeholder:text-text-faint"
+              className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-text-faint"
             />
           </label>
         )}

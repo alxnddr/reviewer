@@ -58,9 +58,10 @@ export const RAIL_GLYPH = "size-3.5 shrink-0";
 export const RAIL_ROW_PX = 28;
 export const RAIL_ROW_TALL_PX = 44;
 
-/** The rail's left inset, in px. Rows that indent (a nested layer, a comment under its
- * file) add to it rather than inventing their own margin. */
-const RAIL_INSET_PX = 8;
+/** A row's left padding, in px, inside its own 4px margin: 8px from the rail's edge in all. Rows
+ * that indent (a nested layer, a comment under its file) add to it rather than inventing their
+ * own margin. */
+const RAIL_INSET_PX = 4;
 
 // ── Section bars ─────────────────────────────────────────────────────────────────
 
@@ -121,12 +122,14 @@ export function RailSection({
       onClick={onSelect}
       {...(expanded === null ? {} : { "aria-expanded": expanded })}
       className={cn(
-        "flex h-full min-w-0 flex-1 items-center gap-1.5 text-sm",
+        "flex h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-sm",
         RAIL_FOCUS,
         // Held-open-and-inert (the diff bar with no diff to go back to) and selected
         // (the doc, while it is the stop) both stop the row lighting up under the
         // pointer: neither has anywhere left to go.
-        selected ? "text-foreground" : "text-text-muted enabled:hover:text-foreground",
+        selected
+          ? "bg-selected text-foreground"
+          : "text-text-muted enabled:hover:bg-border/40 enabled:hover:text-foreground",
         className,
       )}
       {...rest}
@@ -150,8 +153,7 @@ export function RailSection({
     <div
       ref={rowRef}
       className={cn(
-        "flex h-9 shrink-0 items-center gap-1 px-2",
-        selected && "bg-selected",
+        "flex h-9 shrink-0 items-center gap-1 px-1",
         bordered && "border-b border-border",
       )}
     >
@@ -187,7 +189,7 @@ export function RailSection({
 // it should. So there is a second height for exactly that shape — and no third: a row
 // needing more than two lines is a row that has stopped being a list item.
 const railRowVariants = cva(
-  "flex w-full min-w-0 cursor-default pr-2 pl-2 text-left text-sm select-none",
+  "mx-1 flex w-[calc(100%-0.5rem)] min-w-0 cursor-default rounded-md pr-1 pl-1 text-left text-sm select-none",
   {
     variants: {
       /** One line, or two: what it is, then which one it is. The tall row is
@@ -201,7 +203,7 @@ const railRowVariants = cva(
        * one must still read as two different things. */
       selected: {
         true: "bg-selected text-foreground",
-        false: "hover:bg-border/30 hover:text-foreground",
+        false: "hover:bg-border/40 hover:text-foreground",
       },
       /** Resting ink. Muted is for rows that are an *outline* of something else — a
        * layer, a comment, a section you navigate by — where a column of full ink would

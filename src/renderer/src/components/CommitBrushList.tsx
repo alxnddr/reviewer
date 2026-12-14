@@ -104,6 +104,8 @@ function CommitRow({ entry, index, selected, focused, now, offset }: CommitRowPr
       selected={selected}
       quiet={false}
       className={cn(
+        // A band of selected commits is one run, so its rows stay square.
+        "rounded-none",
         // The focus end of the band — where shift+arrow extends from, and this
         // listbox's `aria-activedescendant` — wears the ring while the list has the
         // keyboard, which is the whole of this list's focus indicator.

@@ -68,7 +68,7 @@ export function ReviewsColumn({ reviews, searching, now }: ReviewsColumnProps): 
           className="mt-1.5 inline-flex items-center gap-1.5 rounded-sm text-xs text-text-faint outline-none hover:text-text-muted focus-visible:ring-2 focus-visible:ring-ring"
         >
           All {total} reviews
-          <span className="text-[11px]">{shortcut("recents.open").keys.join("")}</span>
+          <span className="text-2xs">{shortcut("recents.open").keys.join("")}</span>
         </button>
       )}
       <QuietActions />
@@ -79,7 +79,7 @@ export function ReviewsColumn({ reviews, searching, now }: ReviewsColumnProps): 
 /** A column's name, in the mock's register: 15px, semibold. */
 export function ColumnHeading({ id, children }: { id: string; children: string }): ReactElement {
   return (
-    <h2 id={id} className="text-[15px] leading-6 font-semibold tracking-[-0.005em] text-foreground">
+    <h2 id={id} className="text-title leading-6 font-semibold tracking-[-0.005em] text-foreground">
       {children}
     </h2>
   );
@@ -95,10 +95,10 @@ function Empty({
   dir: string | null;
 }): ReactElement {
   if (searching) {
-    return <p className="py-2.5 text-[13.5px] text-text-muted">No review matches.</p>;
+    return <p className="py-2.5 text-base text-text-muted">No review matches.</p>;
   }
   return (
-    <div className="py-2.5 text-[13.5px] leading-relaxed text-text-muted">
+    <div className="py-2.5 text-base leading-relaxed text-text-muted">
       <p className="font-medium text-foreground">
         {unreadable ? "The reviews folder would not open." : "No reviews yet."}
       </p>
@@ -117,7 +117,7 @@ function Empty({
 }
 
 const QUIET_ACTION =
-  "flex w-full items-center gap-2 rounded-sm py-[5px] text-left text-[12.5px] text-text-muted outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+  "flex w-full items-center gap-2 rounded-sm py-[5px] text-left text-sm text-text-muted outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
 /** The two errands that are not about a pull request, under a hairline. */
 function QuietActions(): ReactElement {
@@ -131,7 +131,7 @@ function QuietActions(): ReactElement {
       <button type="button" onClick={() => void openRepository()} className={QUIET_ACTION}>
         <FolderOpen aria-hidden="true" className="size-[15px] shrink-0" />
         Open a repository…
-        <span className="ml-auto text-[11px] text-text-faint">
+        <span className="ml-auto text-2xs text-text-faint">
           {shortcut("repo.open").keys.join("")}
         </span>
       </button>

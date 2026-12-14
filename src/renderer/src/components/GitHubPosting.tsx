@@ -94,7 +94,7 @@ export function PostingFoot(): ReactElement | null {
             <Send />
             Post to GitHub…
             {ready > 0 && (
-              <span className="ml-0.5 rounded-full bg-border/70 px-1.5 text-[11px] leading-4 font-medium text-foreground tabular-nums">
+              <span className="ml-0.5 rounded-full bg-border/70 px-1.5 text-2xs leading-4 font-medium text-foreground tabular-nums">
                 {ready}
               </span>
             )}

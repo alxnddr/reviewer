@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { FileWarning } from "lucide-react";
 import type { RecentReview, RecentReviewSummary } from "../../../shared/review-ipc";
 import { ReadRing } from "@/components/ReadRing";
-import { VerdictWord } from "@/components/VerdictChip";
+import { VerdictWord } from "@/components/VerdictWord";
 import { pullRequestNumber } from "@/lib/pull-request-names";
 import { recentTitle } from "@/lib/recent-reviews";
 import { shortRef } from "@/lib/refs";
@@ -24,7 +24,7 @@ export function RecentReviewLines({ review, now }: RecentReviewLinesProps): Reac
   const started = progress !== null && progress.read > 0 && progress.read < progress.total;
   return (
     <>
-      <span className="block w-full min-w-0 truncate text-[13.5px] text-foreground">
+      <span className="block w-full min-w-0 truncate text-base text-foreground">
         {recentTitle(review)}
       </span>
       <span className="flex w-full min-w-0 items-center gap-2 text-xs text-text-faint">

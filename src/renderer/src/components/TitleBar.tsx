@@ -15,7 +15,7 @@ type TitleBarProps = {
 };
 
 // pl-24 clears the macOS traffic lights (hiddenInset, tuned in src/main/window.ts)
-// with a gap so the tab strip doesn't crowd them; h-10 (40px) keeps the top
+// with a gap so the tab strip doesn't crowd them; h-[38px] keeps the top
 // chrome compact around the OS-fixed light cluster.
 export function TitleBar({ hasSidebar }: TitleBarProps): ReactElement {
   // Any tab at all, not any *session*: a start tab is a tab, and a strip holding one is the
@@ -24,7 +24,7 @@ export function TitleBar({ hasSidebar }: TitleBarProps): ReactElement {
   const hasTabs = useReviewStore((state) => state.tabs.length > 0);
 
   return (
-    <header className="app-region-drag flex h-10 shrink-0 items-center gap-3 border-b border-border bg-sidebar pr-3 pl-24">
+    <header className="app-region-drag flex h-[38px] shrink-0 items-center gap-3 border-b border-border bg-sidebar pr-3 pl-24">
       {/* Always present, whatever the shell is framing — disabled rather than absent where there
           is no history, so the one control that is pressed repeatedly never moves. */}
       <HistoryButtons />

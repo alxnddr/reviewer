@@ -75,7 +75,7 @@ export function FileTreePanel(): ReactElement {
   return (
     <div data-file-tree className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 px-2 pt-2">
-        <InputGroup>
+        <InputGroup variant="search">
           <InputGroupAddon>
             <Search aria-hidden="true" />
           </InputGroupAddon>

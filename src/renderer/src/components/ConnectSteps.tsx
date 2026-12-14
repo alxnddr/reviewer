@@ -27,7 +27,7 @@ function Step({ n, step }: { n: number; step: ConnectStep }): ReactElement {
       <span
         aria-hidden="true"
         className={cn(
-          "grid size-5 place-items-center rounded-full text-[11px] font-semibold",
+          "grid size-5 place-items-center rounded-full text-2xs font-semibold",
           step.done
             ? "bg-diff-add-fg text-background"
             : "border-[1.5px] border-border-strong text-text-muted",
@@ -37,7 +37,7 @@ function Step({ n, step }: { n: number; step: ConnectStep }): ReactElement {
       </span>
       <span
         className={cn(
-          "text-[13.5px]",
+          "text-base",
           step.done ? "text-text-muted line-through decoration-text-muted/50" : "text-foreground",
         )}
       >
@@ -60,7 +60,7 @@ function CopyCommand({ command }: { command: string }): ReactElement {
         onClick={() => {
           navigator.clipboard.writeText(command).then(confirm, () => {});
         }}
-        className="rounded-[5px] px-1.5 py-0.5 font-sans text-[11.5px] text-text-muted outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        className="rounded-[5px] px-1.5 py-0.5 font-sans text-2xs text-text-muted outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
       >
         {copied ? "Copied" : "Copy"}
       </button>

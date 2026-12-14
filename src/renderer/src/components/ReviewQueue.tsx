@@ -18,6 +18,7 @@ import { ConnectGitHub } from "@/components/ConnectGitHub";
 import { SettingsPlaceLink, WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { ColumnHeading } from "@/components/ReviewHistory";
 import { ReadRing } from "@/components/ReadRing";
+import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { copiesPrompt, pressPlan, type PressPlan } from "@/lib/agent-command-press";
 import { queueCommandLine, queueRunHint, stillRunningHint } from "@/lib/agent-command-words";
@@ -148,7 +149,7 @@ function ConnectedQueue({
       <div className="mb-1.5 flex items-baseline gap-2">
         <ColumnHeading id="review-queue-heading">Pull requests</ColumnHeading>
         {queue?.phase === "loaded" && count > 0 && (
-          <span className="text-[13.5px] text-text-faint tabular-nums">{count}</span>
+          <span className="text-base text-text-faint tabular-nums">{count}</span>
         )}
         <span className="flex-1" />
         <WatchBell />
@@ -244,7 +245,7 @@ function WatchBell(): ReactElement {
 function NothingNeedsYou(): ReactElement {
   const on = useSettingsStore((state) => state.resolved.queueWatch !== "off");
   return (
-    <div className="py-2.5 text-[13.5px] text-text-muted">
+    <div className="py-2.5 text-base text-text-muted">
       <p className="font-medium text-foreground">Nothing needs you.</p>
       <p>
         {on
@@ -288,7 +289,7 @@ function QueueBody({
   rows: readonly QueueRow[];
   searching: boolean;
 }): ReactElement | null {
-  const line = "py-2.5 text-[13.5px] leading-relaxed text-text-muted";
+  const line = "py-2.5 text-base leading-relaxed text-text-muted";
   if (queue === null || queue.phase === "idle" || queue.phase === "loading") {
     return <p className={line}>Asking GitHub…</p>;
   }
@@ -423,7 +424,7 @@ function QueueRowView({ row, now, outcome, marked, onPress }: QueueRowViewProps)
         </TooltipHint>
       )}
       <TooltipHint content={item.title} whenTruncated side="top" align="start">
-        <span data-row-title className="min-w-0 truncate text-[13.5px] font-medium text-foreground">
+        <span data-row-title className="min-w-0 truncate text-base font-medium text-foreground">
           {item.title}
         </span>
       </TooltipHint>
@@ -433,7 +434,7 @@ function QueueRowView({ row, now, outcome, marked, onPress }: QueueRowViewProps)
       >
         {shortAge(item.updatedAt, now)}
       </span>
-      <span className="col-start-1 flex min-w-0 items-center gap-2.5 overflow-hidden text-[12.5px] whitespace-nowrap text-text-muted">
+      <span className="col-start-1 flex min-w-0 items-center gap-2.5 overflow-hidden text-sm whitespace-nowrap text-text-muted">
         <TooltipHint content={hint} side="top" align="start">
           <a
             data-start-row
@@ -487,12 +488,6 @@ function StateWords({ line, stage }: { line: StageLine; stage: QueueRow["stage"]
   );
 }
 
-const ROW_BUTTON =
-  "inline-flex h-[26px] items-center gap-1.5 rounded-[7px] border px-[11px] text-[12.5px] font-medium whitespace-nowrap shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 [&_svg]:size-3.5";
-const ROW_BUTTON_PLAIN = "border-border-strong bg-popover text-foreground hover:bg-muted";
-const ROW_BUTTON_PRIMARY =
-  "border-transparent bg-primary text-primary-foreground hover:bg-primary/85";
-
 function RowButton({
   button,
   row,
@@ -508,24 +503,24 @@ function RowButton({
   switch (button.kind) {
     case "open":
       return (
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant={button.primary ? "default" : "outline"}
           onClick={() => void openReviewByPath(button.path)}
-          className={cn(ROW_BUTTON, button.primary ? ROW_BUTTON_PRIMARY : ROW_BUTTON_PLAIN)}
         >
           {button.label}
-        </button>
+        </Button>
       );
     case "finish":
       return (
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant="outline"
           onClick={() => openFilesPageOnGitHub(row.item.pullRequest)}
-          className={cn(ROW_BUTTON, ROW_BUTTON_PLAIN)}
         >
           {button.label}
           <ExternalLink aria-hidden="true" />
-        </button>
+        </Button>
       );
     case "press":
       return <PressButton button={button} row={row} outcome={outcome} onPress={onPress} />;
@@ -560,15 +555,12 @@ function PressButton({
   const holds = waitsFor ?? (running && plan.kind === "run" ? stillRunningHint(plan.name) : null);
   return (
     <TooltipHint content={holds ?? pressHint(button.action, plan)} side="top" align="end">
-      <button
-        type="button"
+      <Button
+        size="sm"
+        variant="outline"
         // `aria-disabled` while it waits, not `disabled`: a disabled button takes no pointer
         // events, and the tooltip that says what it waits for would never open.
-        className={cn(
-          ROW_BUTTON,
-          ROW_BUTTON_PLAIN,
-          holds !== null && !busy && "cursor-default opacity-50",
-        )}
+        className={cn(holds !== null && !busy && "cursor-default opacity-50")}
         disabled={busy}
         aria-disabled={holds !== null}
         onClick={() => {
@@ -583,7 +575,7 @@ function PressButton({
           plan.kind === "run" && <SquareTerminal aria-hidden="true" />
         )}
         {busyLabel(fetching, preparing, running) ?? button.label}
-      </button>
+      </Button>
     </TooltipHint>
   );
 }

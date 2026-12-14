@@ -117,7 +117,7 @@ describe("CommentsPanel", () => {
     // The 256px split: the axis the column is scanned by gets the room, the label that is
     // read on the finding does not. The hint still names both, so nothing is lost.
     const html = render([comment({ body: "plain", severity: "blocking", tag: "perf" })]);
-    const severity = html.indexOf(">blocking<");
+    const severity = html.indexOf(">Blocking<");
     expect(severity).toBeGreaterThan(-1);
     expect(html.indexOf("plain")).toBeGreaterThan(severity);
     expect(html.indexOf(">perf<")).toBe(-1);

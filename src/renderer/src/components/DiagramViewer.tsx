@@ -516,7 +516,7 @@ function InlinePane({
             <Minus />
           </Button>
         </TooltipHint>
-        <span className="w-9 text-center text-[11px] text-text-muted tabular-nums">
+        <span className="w-9 text-center text-2xs text-text-muted tabular-nums">
           {view === null ? "" : zoomLabel(view.scale)}
         </span>
         <TooltipHint content={<ShortcutHint id="diagram.zoomIn" />}>

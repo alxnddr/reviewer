@@ -259,17 +259,17 @@ html[data-theme="nord"] {
 
   --text-xs: 12px;
   --text-xs--line-height: 16px;
-  --text-sm: 13px;
+  --text-sm: 12.5px;
   --text-sm--line-height: 18px;
-  --text-base: 14px;
-  --text-base--line-height: 21px;
+  --text-base: 13.5px;
+  --text-base--line-height: 20px;
   --text-lg: 18px;
   --text-lg--line-height: 26px;
 
   --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-md: calc(var(--radius) * 0.875);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-xl: calc(var(--radius) * 1.5);
 
   --ease-out: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);

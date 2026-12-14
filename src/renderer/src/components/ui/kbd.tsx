@@ -17,7 +17,7 @@ export function Kbd({ children, className }: { children: string; className?: str
     <kbd
       data-slot="kbd"
       className={cn(
-        "pointer-events-none inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-sm bg-current/15 px-1 font-sans text-[11px] leading-none font-medium select-none",
+        "pointer-events-none inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-sm bg-current/15 px-1 font-sans text-2xs leading-none font-medium select-none",
         className,
       )}
     >

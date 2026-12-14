@@ -76,10 +76,10 @@ export function CheckoutSheet({ pr, onFound, onClose }: CheckoutSheetProps): Rea
       }}
     >
       <DialogContent showCloseButton={false} className="max-w-[520px] gap-0 p-4">
-        <DialogTitle className="mb-1 text-[13.5px] font-semibold">
+        <DialogTitle className="mb-1 text-base font-semibold">
           Where is your copy of {name}?
         </DialogTitle>
-        <DialogDescription className="mb-3 text-[12.5px] text-text-muted">
+        <DialogDescription className="mb-3 text-sm text-text-muted">
           {state.kind === "said"
             ? state.sentence
             : "Reviewer reviews in a separate worktree beside it. Your branch and your changes are not touched."}

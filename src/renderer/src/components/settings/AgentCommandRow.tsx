@@ -168,7 +168,7 @@ export function AgentCommandRow({ label }: AgentCommandRowProps): ReactElement {
         // Ligatures off for the reason the prompt fields give (`TextControl`): a flag's space is
         // the point.
         className={cn(
-          "min-h-9 resize-none font-mono text-[13px] leading-5 [font-variant-ligatures:none] md:text-[13px]",
+          "min-h-9 resize-none font-mono text-code leading-5 [font-variant-ligatures:none] md:text-code",
           !editable && "opacity-60",
         )}
         onChange={(event) => setDraft(event.target.value)}
@@ -196,7 +196,7 @@ export function AgentCommandRow({ label }: AgentCommandRowProps): ReactElement {
             <button
               key={name}
               type="button"
-              className="rounded-md border border-border px-1.5 py-px font-mono text-[12px] text-foreground/80 outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border px-1.5 py-px font-mono text-code text-foreground/80 outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => addValue(name)}
             >
               {`{${name}}`}
@@ -313,7 +313,7 @@ function ValuesTable({ values }: { values: PreviewValues }): ReactElement {
         const value = shownValue(name, values[name]);
         return (
           <div key={name} className="contents">
-            <dt className="font-mono text-[12px] text-foreground">{`{${name}}`}</dt>
+            <dt className="font-mono text-code text-foreground">{`{${name}}`}</dt>
             <dd className="min-w-0 leading-snug text-text-muted">
               {valueMeaning(name)}
               <span className="block truncate text-text-faint">
@@ -346,7 +346,7 @@ function Preview({
   return (
     <div className="flex flex-col gap-1.5 rounded-md bg-foreground/[0.04] px-3 py-2">
       <p className="text-xs text-text-muted">{heading}</p>
-      <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 font-mono text-[13px] leading-6 text-foreground [font-variant-ligatures:none]">
+      <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 font-mono text-code leading-6 text-foreground [font-variant-ligatures:none]">
         <span data-command-program className="font-semibold break-all">
           {reading.program}
         </span>

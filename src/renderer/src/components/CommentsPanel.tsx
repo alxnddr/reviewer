@@ -14,7 +14,7 @@ import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { commentLocation } from "@/lib/comment-location";
 import { splitPath } from "@/lib/split-path";
-import { commentMetaLabel, SeverityPill } from "@/components/CommentMeta";
+import { commentMetaLabel, SeverityWord } from "@/components/CommentMeta";
 import { CommentMarkGlyph, commentMarkLabel } from "@/components/CommentMark";
 import { useScrollIntoViewById } from "@/lib/use-scroll-into-view";
 import { flattenMarkdown } from "../../../shared/markdown";
@@ -382,7 +382,7 @@ const CommentRow = memo(function CommentRow({
           the panel, the `i/N` counter and the `n`/`p` walk all read, and it is diff order:
           what makes this column navigable is that it matches what scrolling past the cards
           shows. A pill the reader can scan buys the same triage without moving anything. */}
-      {comment.severity !== undefined && <SeverityPill severity={comment.severity} />}
+      {comment.severity !== undefined && <SeverityWord severity={comment.severity} />}
       {/* Greyscale, at the head of the row where a severity pill would be — the mark is the
           reader's answer to the pill and belongs on the same edge. A glyph rather than the
           word: at 256px the word would cost the preview four more characters, and the hint

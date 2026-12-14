@@ -46,7 +46,7 @@ export function GitHubAccount({ description }: { description: string }): ReactEl
                   </p>
                   <p className="text-sm text-text-muted">
                     Through gh. To use another account, run{" "}
-                    <code className="font-mono text-[13px]">{GH_SWITCH}</code> in Terminal.
+                    <code className="font-mono text-code">{GH_SWITCH}</code> in Terminal.
                   </p>
                 </div>
               </div>

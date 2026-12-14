@@ -268,10 +268,8 @@ function TabShell({
               // its neighbours. A narrow tab gives the padding back and draws the button over
               // its name only while hovered or focused (index.css).
               // border+bg-clip-padding mirror the shared Button's fill geometry so
-              // a filled tab and the adjacent plus button paint the same
-              // 30px-in-32px region — without it the tab's full-bleed fill reads
-              // ~2px taller.
-              "group relative flex h-8 w-auto max-w-48 min-w-14 shrink items-center rounded-md border border-transparent bg-clip-padding pr-7.5 pl-2.5 outline-none select-none",
+              // a filled tab and the adjacent plus button paint the same height.
+              "group relative flex h-[26px] w-auto max-w-48 min-w-14 shrink items-center rounded-md border border-transparent bg-clip-padding pr-7.5 pl-3 outline-none select-none",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               // Active tab wears the one shared selection fill (bg-selected); hover
               // sits a neutral step below so a hovered tab never reads as the active
@@ -279,7 +277,7 @@ function TabShell({
               // light.
               active
                 ? "bg-selected text-foreground"
-                : "text-text-muted hover:bg-border/30 hover:text-foreground/80",
+                : "text-text-muted hover:bg-border/40 hover:text-foreground/80",
               dragOffset !== null && "cursor-grabbing",
               // A ring rather than a colour change: the tab under it may be active or
               // inactive, and only an outline reads the same over both fills. It rides the
@@ -296,7 +294,7 @@ function TabShell({
           data-clipped={clipped}
           // Sans, not mono: a tab names its review the way the chrome around it
           // names things — mono is reserved for machine text (refs, paths, code).
-          className="min-w-0 flex-1 overflow-hidden text-xs whitespace-nowrap"
+          className="min-w-0 flex-1 overflow-hidden text-sm whitespace-nowrap"
         >
           {name}
         </span>

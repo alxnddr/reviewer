@@ -67,7 +67,7 @@ export function AgentPromptBlock({
           already has a strip of tabs and a list of rows, and the two things a box would be
           saying here are said better by the type itself: mono is machine text, and the band is
           the part to take. */}
-      <p className="font-mono text-[13px] leading-5 text-foreground select-text">
+      <p className="font-mono text-code leading-5 text-foreground select-text">
         {/* Faint, not muted: this is the one span the reader is meant to replace rather than
             read, and it has to lose to the clause under it. */}
         <span className="text-text-faint">{AGENT_REVIEW_COMMAND}</span>

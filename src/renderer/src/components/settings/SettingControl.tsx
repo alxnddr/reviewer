@@ -243,7 +243,7 @@ export function TextControl({
         spellCheck={false}
         // No ligatures: Geist Mono joins ` --` into a glyph that reads as `--` with the space
         // gone, and in a prompt that hands an agent a flag the space is the point.
-        className="min-h-20 font-mono text-[13px] leading-5 [font-variant-ligatures:none] md:text-[13px]"
+        className="min-h-20 font-mono text-code leading-5 [font-variant-ligatures:none] md:text-code"
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {

@@ -468,7 +468,7 @@ function PrepareSection(): ReactElement | null {
             autoCapitalize="off"
             autoCorrect="off"
             aria-invalid={validated === null}
-            className="font-mono md:text-[13px]"
+            className="font-mono md:text-code"
             onChange={(event) => setBase(event.target.value)}
           />
           <Button type="submit" disabled={validated === null || busy !== null || overviewFetching}>
@@ -526,8 +526,7 @@ function PrepareSection(): ReactElement | null {
                 <span className="whitespace-nowrap text-text-muted">
                   {shortPath(prepared.result.worktree, PATH_MAX)}
                 </span>
-                , at <span className="font-mono text-[13px]">{shortSha(prepared.result.head)}</span>
-                .
+                , at <span className="font-mono text-code">{shortSha(prepared.result.head)}</span>.
               </span>
             </p>
           </TooltipHint>
@@ -584,7 +583,7 @@ function PrepareSection(): ReactElement | null {
           </button>
           {/* Ligatures off for the reason the Settings field gives (`TextControl`). */}
           {promptShown && (
-            <p className="font-mono text-[13px] leading-5 break-words whitespace-pre-wrap text-foreground [font-variant-ligatures:none] select-text">
+            <p className="font-mono text-code leading-5 break-words whitespace-pre-wrap text-foreground [font-variant-ligatures:none] select-text">
               {prepared.prompt}
             </p>
           )}

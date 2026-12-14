@@ -75,10 +75,10 @@ export function createMainWindow(): BrowserWindow {
     icon: appIcon,
     backgroundColor: getWindowBackground(),
     titleBarStyle: "hiddenInset",
-    // Centers the lights in the renderer's 40px title bar (12px-high glyphs). The
+    // Centers the lights in the renderer's 38px title bar (12px-high glyphs). The
     // buttons are OS-drawn (fixed size) and the ~54px cluster needs x=20 + the
     // shell's pl-24 gutter to clear, so the bar height is the only space lever.
-    trafficLightPosition: { x: 20, y: 14 },
+    trafficLightPosition: { x: 20, y: 13 },
     webPreferences: {
       preload: join(__dirname, "../preload/index.js"),
       contextIsolation: true,

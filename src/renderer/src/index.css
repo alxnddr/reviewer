@@ -31,11 +31,14 @@
   --diffs-header-font-family: var(--font-sans);
   /* The ONE selection fill, used by every selected/active element (tabs, file tree,
    * commit/layer rows, mode toggles). It is a NEUTRAL highlight —
-   * the theme's own border tone at 60% (i.e. `bg-border/60`), no accent: spending
+   * the theme's own border tone at 80% (i.e. `bg-border/80`), no accent: spending
    * accent here reads as arbitrarily "blue" on every theme, and the theme identity
    * already lives in the surfaces. --border is per-theme, so the selection
-   * still tracks the theme; hover (`bg-border/30`) sits one step below it. */
-  --selected: color-mix(in oklab, var(--border) 60%, transparent);
+   * still tracks the theme; hover (`bg-border/40`) sits one step below it. */
+  --selected: color-mix(in oklab, var(--border) 80%, transparent);
+  /* A search field's fill: a wash of the theme's ink rather than --muted, because --muted is
+   * the sidebar's own tone and a field filled with it vanishes in the rail. */
+  --field: color-mix(in oklab, var(--foreground) 4%, transparent);
   /* Trees re-declares its vars inside the shadow root; the public knobs are the
    * -override vars, which otherwise fall back to Pierre's OWN fixed palette
    * (bg light-dark(#f8f8f8,#141415), a fixed accent, …) and would NOT follow the
@@ -184,6 +187,7 @@ html[data-theme="nord"] {
   --color-diff-add-fg: var(--diff-add-fg);
   --color-diff-surface: var(--diff-surface);
   --color-selected: var(--selected);
+  --color-field: var(--field);
   --color-comment-band: var(--comment-band);
   --color-comment-surface: var(--comment-surface);
 
@@ -193,6 +197,13 @@ html[data-theme="nord"] {
    * defined here rather than reached for with an arbitrary value. */
   --text-title: 15px;
   --text-title--line-height: 21px;
+  /* Machine text (refs, paths, a command line, a prompt template) beside 13.5px prose: Geist Mono
+   * reads a size larger than Geist, so it sits a step under the meta size. */
+  --text-code: 12px;
+  --text-code--line-height: 18px;
+  /* Keys, counters and the like, under the 12px labels. */
+  --text-2xs: 11px;
+  --text-2xs--line-height: 14px;
 }
 
 @layer base {
