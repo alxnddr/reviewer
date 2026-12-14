@@ -568,8 +568,9 @@ type FindingRowProps = {
  * the pointer is near it, which is what makes `N` legible on a page with no counter.
  *
  * Closed, the claim is one line and gives up its end before anything else gives up room; open,
- * it is the whole claim, wrapped, and the body under it drops the block that *is* that claim
- * (`bodyAfterClaim`), so the sentence is said once. Beside the claim, in a narrow column (a
+ * it is the whole claim, wrapped, and the body under it drops the one block the header says in
+ * full, wherever it stands (`bodyAfterClaim`: after a rule or an empty fence too, which stay), so
+ * the sentence is said once. Beside the claim, in a narrow column (a
  * small window with the rail open), the place goes first and then the tag — each hidden at a
  * width of the row, never drawn over the claim or past the row's edge.
  *

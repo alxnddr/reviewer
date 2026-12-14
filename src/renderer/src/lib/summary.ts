@@ -204,27 +204,65 @@ function summaryRow(
   };
 }
 
-/** The words a row's header says: the claim the body opens with (`findingClaim`, the rail's, the
- * `<Finding>` card's and `rvw show`'s), else the first line of words the body holds, else where
+/** The words a row's header says: the body's own words as `headerReading` reads them, else where
  * the finding is. Never nothing: a row is a button, and one with an empty header is a blank bar
- * whose only words are a place that a narrow column hides.
- *
- * The claim comes up empty when the body's first block has no words — a link definition, an
- * image with no alt text, an empty emphasis, a rule, an empty fence. `findingClaim` is left as it
- * is, because three other surfaces read it and a card in the prose that named words from further
- * down would be quoting out of order where nothing says so; on this page the open row draws the
- * whole body under the header, so the words are seen where they stand too. The fallback is read
- * by the same flattening, so it is the same words the rail would show for that line. */
+ * whose only words are a place that a narrow column hides. */
 function rowWords(body: string, location: string): readonly PlainRun[] {
-  const words = bodyWords(body);
+  const { words } = headerReading(body);
   return words.length > 0 ? words : [{ code: true, text: location }];
 }
 
-/** The words of `rowWords` that come from the body: the claim, else its first words, else none.
- * `bodyAfterClaim` cuts by these, so the header and the cut under it agree about what was said. */
-function bodyWords(body: string): readonly PlainRun[] {
-  const claim = findingClaim(body);
-  return runsText(claim).trim() === "" ? firstLineOfWords(flattenMarkdown(body)) : claim;
+/** A stretch of a body's source, by the parser's offsets. */
+type SourceSpan = { start: number; end: number };
+
+/** How a row reads a finding's body, once, for both its halves: the words the header says, and
+ * the block the open row leaves out under it — the block those words come from, when they are all
+ * of that block's words, else null (they are only its first line, or the body holds no words).
+ * `rowWords` and `bodyAfterClaim` both take this one reading, so the header and the cut under it
+ * cannot disagree about which block was said.
+ *
+ * The words come from one block: the first that holds any. When that is the body's first block
+ * they are the claim it opens with (`findingClaim`, the rail's, the `<Finding>` card's and `rvw
+ * show`'s). When the first block holds none — a link definition, a rule, an empty fence, an image
+ * with no alt text, an empty emphasis or link — the shared claim is empty, and the header says the
+ * first line of the first block that has words instead. `findingClaim` is left as it is, because
+ * three other surfaces read it and a card in the prose that named words from further down would be
+ * quoting out of order where nothing says so; here the wordless block stays in the open row, where
+ * it stands, above the rest.
+ *
+ * A block is read with the body's link definitions beside it, as it is read in the body: alone, a
+ * `[label][ref]` defined further down is its brackets. Read with plain CommonMark + GFM, the
+ * comment tier `CommentBody` draws a body with, and flattened by the rail's own reading
+ * (`flattenMarkdown`), so the header says what the rail would show for that line. */
+function headerReading(body: string): {
+  words: readonly PlainRun[];
+  wholeBlock: SourceSpan | null;
+} {
+  const blocks = parseMarkdown(body).children;
+  const definitions = blocks
+    .filter((block) => block.type === "definition")
+    .map((block) => body.slice(block.position?.start.offset, block.position?.end.offset));
+  for (const block of blocks) {
+    const start = block.position?.start.offset;
+    const end = block.position?.end.offset;
+    if (block.type === "definition" || start === undefined || end === undefined) {
+      continue;
+    }
+    const blockRuns = flattenMarkdown([body.slice(start, end), ...definitions].join("\n\n"));
+    const blockText = runsText(blockRuns).trim();
+    if (blockText === "") {
+      continue;
+    }
+    // A non-empty claim can only be this block's: a block before it with no words leaves a
+    // blank line first in the flattened body, and `findingClaim` stops at the first line break.
+    const claim = findingClaim(body);
+    const words = runsText(claim).trim() === "" ? firstLineOfWords(blockRuns) : claim;
+    return {
+      words,
+      wholeBlock: runsText(words).trim() === blockText ? { start, end } : null,
+    };
+  }
+  return { words: [], wholeBlock: null };
 }
 
 /** The first line of a flattened body that holds a word: leading blank text skipped, then cut at
@@ -284,41 +322,27 @@ export function summaryLead(overview: ReviewOverview): SummaryLead | null {
   return { kind: "opening", text: overview.body.slice(start, end) };
 }
 
-/** A finding's body as its open row draws it, under the claim the row's header already shows in
- * full: the body without its first block when the claim is that whole block, the body as written
- * when the claim is only the block's first line, and null when nothing would be left.
+/** A finding's body as its open row draws it, under the words the row's header already says: the
+ * body less the one block those words are, when they are all of it (`headerReading`'s
+ * `wholeBlock`), the body as written when they are only that block's first line or the header is
+ * the place, and null when nothing would be left.
  *
- * Without it an open row said its first sentence twice — once as the header's claim, once as
- * the body's opening paragraph straight under it — which is most findings, since the authoring
- * skill asks every body to open with a claim on a line of its own. Dropping the block only when
- * it *is* the claim keeps every word the author wrote on screen: a paragraph whose first line is
- * the claim and whose second goes on stays whole, because the header has only the first line.
+ * Without it an open row said its first sentence twice — once in the header, once as the body's
+ * block straight under it — which is most findings, since the authoring skill asks every body to
+ * open with a claim on a line of its own. Dropping the block only when the header *is* that block
+ * keeps every word the author wrote on screen: a paragraph whose first line is the header and
+ * whose second goes on stays whole, because the header has only the first line.
  *
- * "The whole block" is decided by the header's own reading (`bodyWords`: `findingClaim`, or the
- * body's first words when the claim has none, both by `flattenMarkdown`) of that block, so the
- * header and this cut cannot disagree about where the claim ends. The cut
- * is by the parser's offsets, as `summaryLead`'s is, and takes out only the block's own source:
- * what stands before it (a link definition) and after it (the rest, and definitions the rest's
- * reference-style links still need) is kept as written. Read with plain CommonMark + GFM, the
- * comment tier `CommentBody` draws a body with. */
+ * The cut is by the parser's offsets, as `summaryLead`'s is, and takes out only that block's own
+ * source: what stands before it (a link definition, a rule, an empty fence, an image with no alt
+ * text) and after it (the rest, and definitions the rest's reference-style links still need) is
+ * kept as written. */
 export function bodyAfterClaim(body: string): string | null {
-  const blocks = parseMarkdown(body).children;
-  const first = blocks.find((block) => block.type !== "definition");
-  const start = first?.position?.start.offset;
-  const end = first?.position?.end.offset;
-  if (start === undefined || end === undefined) {
+  const { wholeBlock } = headerReading(body);
+  if (wholeBlock === null) {
     return body;
   }
-  // The block read with the body's link definitions beside it, as it is read in the body: alone,
-  // a `[label][ref]` defined further down is its brackets, and would never match the claim.
-  const definitions = blocks
-    .filter((block) => block.type === "definition")
-    .map((block) => body.slice(block.position?.start.offset, block.position?.end.offset));
-  const opening = [body.slice(start, end), ...definitions].join("\n\n");
-  const claim = runsText(bodyWords(body));
-  if (claim === "" || runsText(flattenMarkdown(opening)) !== claim) {
-    return body;
-  }
+  const { start, end } = wholeBlock;
   // Joined by one blank line, and only blank lines trimmed off the part after the cut, so an
   // indented code block standing next keeps the indent that makes it one.
   const rest = [

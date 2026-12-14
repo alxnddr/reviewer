@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Comment, ReviewLayer, ReviewOverview } from "../../../shared/review";
 import { commentFingerprint } from "../../../shared/fingerprint";
 import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
+import { flattenMarkdown } from "../../../shared/markdown";
 import type { CommentNavEntry } from "./diff/comment-navigation";
 import { NO_POSTING, type PostingState } from "./github-posting";
 import {
@@ -388,6 +389,70 @@ describe("bodyAfterClaim", () => {
     expect(bodyAfterClaim("[ref]: https://example.com\n\nSee [the docs][ref].\n\nMore.")).toBe(
       "[ref]: https://example.com\n\nMore.",
     );
+  });
+});
+
+describe("a row whose body opens with a block of no words", () => {
+  // The header falls back to the first block that holds words; the open row must then draw the
+  // body less that block when the header is all of it, and keep the wordless block where it
+  // stands. Before, the cut judged only the first block, so these rows said their header twice.
+  const WORDLESS_OPENINGS = {
+    "a rule": "---",
+    "an empty fence": "```\n```",
+    "an image with no alt text": "![](https://example.com/x.png)",
+    "an empty emphasis": "** **",
+    "an empty link": "[](https://example.com)",
+  };
+  const PLACE = "src/queue/worker.ts:10-12";
+  const headerOf = (body: string): string =>
+    (summaryModel(input({ entries: [placed(comment({ body }))] })).groups[0]?.rows[0]?.claim ?? [])
+      .map((run) => run.text)
+      .join("");
+  const wordsOf = (text: string): string[] =>
+    flattenMarkdown(text)
+      .map((run) => run.text)
+      .join("")
+      .split(/\s+/u)
+      .filter((word) => word !== "");
+
+  for (const [name, opening] of Object.entries(WORDLESS_OPENINGS)) {
+    describe(`${name} first`, () => {
+      it("then a one-line paragraph: headed by the paragraph, opening to the wordless block alone", () => {
+        const body = `${opening}\n\nAfter the opening.`;
+        expect(headerOf(body)).toBe("After the opening.");
+        expect(bodyAfterClaim(body)).toBe(opening);
+      });
+
+      it("then a paragraph of two lines: headed by its first line, the body kept whole", () => {
+        const body = `${opening}\n\nThe first line,\nand the second.`;
+        expect(headerOf(body)).toBe("The first line,");
+        expect(bodyAfterClaim(body)).toBe(body);
+      });
+
+      it("then words further on: the blocks before and after the header's block stay", () => {
+        const body = `${opening}\n\nAfter the opening.\n\nThen more.`;
+        expect(bodyAfterClaim(body)).toBe(`${opening}\n\nThen more.`);
+      });
+
+      it("then nothing: headed by the place, the body drawn as it is", () => {
+        expect(headerOf(opening)).toBe(PLACE);
+        expect(bodyAfterClaim(opening)).toBe(opening);
+      });
+    });
+  }
+
+  it("says every word once between the header and the open row when the header is a whole block", () => {
+    const bodies = [
+      ...Object.values(WORDLESS_OPENINGS).map((opening) => `${opening}\n\nAfter it, \`code\`.`),
+      "[ref]: https://example.com\n\n---\n\nSee [the docs][ref].\n\nMore words.",
+      "**The claim.**\n\nThe rest.",
+    ];
+    for (const body of bodies) {
+      const rest = bodyAfterClaim(body);
+      expect([...wordsOf(headerOf(body)), ...wordsOf(rest ?? "")].toSorted()).toEqual(
+        wordsOf(body).toSorted(),
+      );
+    }
   });
 });
 
