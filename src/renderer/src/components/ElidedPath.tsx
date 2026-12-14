@@ -25,12 +25,26 @@ import { cn } from "@/lib/utils";
 //
 // A copy of the path is one line. The parts are flex items, which a copy serializes as lines of
 // their own (`.github/workflows`, `/ci.yml`, `:1-3`), so they are drawn `aria-hidden` and
-// `select-none`, and the path's text is one transparent run laid over them, which is what a copy,
-// a selection's highlight and a screen reader meet. The run takes the selectability of the box the
-// caller puts it in: a door (a `Button`) is `select-none`, and a label that should copy whole says
-// `select-all` (`FigureCaption.tsx`). Rejected: a `copy` handler that rewrites the clipboard, which
-// fires only for a selection that starts inside the place, so a selection from the prose into the
-// caption still copied three lines.
+// `select-none`, laid over the place (`absolute inset-0`), and let every point through
+// (`pointer-events-none`) to what is in flow beneath them: the path's text as one transparent run,
+// which is what a copy, a selection's highlight and a screen reader meet. The run is in flow
+// because it is what gives the place its width (it may shrink, and clips itself, so it is never
+// wider than the path or its room) and what gives a drag that overshoots the place's end a line end
+// to land on, as plain text does. So it must measure exactly what the parts measure. As one text
+// node it kerned across the slash, which the parts, flex items each, never do, and measured 0.39 to
+// 0.61 px narrower than them for every path with a slash, so a path that fit drew a false ellipsis
+// (`…c/short.ts`); split by plain spans it still kerned across them. The slash is therefore a span
+// of its own with `font-kerning: none`, which Chromium shapes apart from its neighbours, as the
+// drawing's slash is, and the two widths agree to the layout unit (measured in the preview).
+// `forced-color-adjust-none` keeps the run transparent under forced colors, which would paint it
+// under the parts and show its clipped tail beside a cut one. The run takes the
+// selectability of the box the caller puts it in: a door (a `Button`) is `select-none`, and a label
+// that should copy whole says `select-all` (`FigureCaption.tsx`). Rejected: the run laid over parts
+// in flow, which left a drag ending past the place's last glyph nothing selectable to land on, so
+// it copied nothing of the place; each part of the run an `inline-block`, which measured the same
+// but which Chromium's accessible name joins with spaces (`src/linked / place.ts :1-3`); and a
+// `copy` handler that rewrites the clipboard, which fires only for a selection that starts inside
+// the place, so a selection from the prose into the caption still copied three lines.
 
 /** The least a cut part keeps: room for its ellipsis and no glyph beside it. Geist's ellipsis is
  * 0.572em wide and the narrowest glyph a path holds, `.`, 0.202em (measured at the caption's
@@ -45,7 +59,10 @@ export function ElidedPath({ path, marker }: ElidedPathProps): ReactElement {
   const { dir, name } = splitPath(path);
   return (
     <span className="relative flex min-w-0 items-baseline">
-      <span aria-hidden="true" className="flex min-w-0 items-baseline select-none">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 flex min-w-0 items-baseline select-none"
+      >
         {dir !== "" && <Elided text={dir} from="front" className={KEEPS_ELLIPSIS} />}
         <span
           className={cn("flex shrink-0 items-baseline", dir === "" ? "max-w-full" : NAME_LEAVES)}
@@ -55,8 +72,14 @@ export function ElidedPath({ path, marker }: ElidedPathProps): ReactElement {
           <span className="shrink-0 font-mono text-text-faint">{marker}</span>
         </span>
       </span>
-      <span className="absolute inset-0 overflow-hidden whitespace-nowrap text-transparent">
-        {path}
+      <span className="min-w-0 overflow-hidden whitespace-nowrap text-transparent forced-color-adjust-none">
+        {dir !== "" && (
+          <>
+            {dir}
+            <span className="[font-kerning:none]">/</span>
+          </>
+        )}
+        {name}
         <span className="font-mono">{marker}</span>
       </span>
     </span>
