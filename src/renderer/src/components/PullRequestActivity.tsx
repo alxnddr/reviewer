@@ -1,5 +1,6 @@
-import { useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement, type RefObject } from "react";
 import {
+  ChevronDown,
   ChevronRight,
   CircleCheck,
   CircleDashed,
@@ -13,6 +14,7 @@ import type { CommitSha } from "../../../shared/git";
 import type { GitHubPullRequestActivity } from "../../../shared/github-ipc";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import { Markdown } from "@/components/Markdown";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { isDescriptionOpen, setDescriptionOpen } from "@/lib/description-fold";
 import { githubChecksPageUrl } from "@/lib/github-links";
@@ -88,7 +90,7 @@ function Item({ icon: Icon, item, href, warning = false }: ItemProps): ReactElem
     );
   return (
     <TooltipHint content={item.tooltip} side="bottom" align="start">
-      <li className="inline-flex min-w-0 items-center gap-1.5">
+      <li className="inline-flex min-w-0 items-center gap-1.5 [&>a]:truncate [&>span]:truncate">
         <Icon
           aria-hidden="true"
           className={cn("size-4 shrink-0", warning ? "text-warning" : "text-text-faint")}
@@ -129,7 +131,7 @@ export function PullRequestActivity({
   return (
     <>
       {/* One row, held open while either answer is on its way, so nothing under it moves. */}
-      <div className="mt-2 flex min-h-5 flex-wrap items-center gap-x-5 gap-y-1.5 pl-6">
+      <div className="mt-1.5 flex min-h-5 items-center gap-x-4 overflow-hidden pl-6 whitespace-nowrap">
         {view.kind === "shown" && (
           <StripItems pr={pr} activity={view.activity} reviewedHead={reviewedHead} me={me} />
         )}
@@ -138,9 +140,9 @@ export function PullRequestActivity({
             type="button"
             aria-expanded={open}
             onClick={toggle}
-            className="flex w-fit cursor-pointer items-center gap-1 rounded-sm text-text-muted outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="flex w-fit shrink-0 cursor-pointer items-center gap-1 rounded-sm text-text-muted outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            {descriptionLabel(shown.author)}
+            {descriptionLabel(null)}
             <ChevronRight
               aria-hidden="true"
               className={cn(
@@ -192,55 +194,74 @@ function StripItems({ pr, activity, reviewedHead, me }: StripItemsProps): ReactE
   );
 }
 
-/** Where this pull request stands in its stack, then each layer's number, the others linked. */
+/** Where this pull request stands in its stack; the layers themselves are behind it. */
 function StackItemView({ pr, item }: { pr: PullRequest; item: StackItem }): ReactElement {
+  // The popover opens on this pull request's row, however deep in the stack it is.
+  const current = useRef<HTMLSpanElement>(null);
   return (
-    <li className="inline-flex min-w-0 items-center gap-1.5">
-      <Layers aria-hidden="true" className="size-4 shrink-0 text-text-faint" />
-      <TooltipHint content={item.tooltip} side="bottom" align="start">
-        <span className="select-text">{item.text}</span>
-      </TooltipHint>
-      {item.layers.length > 0 && (
-        <span className="ml-1 inline-flex items-center gap-2 tabular-nums">
-          {item.layers.map((slot) =>
-            slot.kind === "gap" ? (
-              <TooltipHint
-                key={`gap-${slot.layers[0]?.number ?? 0}`}
-                content={<span className="whitespace-pre-line">{slot.tooltip}</span>}
-                side="bottom"
-                align="start"
-              >
-                <span className="text-text-faint">{`… ${slot.layers.length} more`}</span>
-              </TooltipHint>
-            ) : (
-              <StackNumber key={slot.layer.number} pr={pr} layer={slot.layer} />
-            ),
-          )}
-        </span>
-      )}
+    <li className="inline-flex shrink-0 items-center">
+      <Popover>
+        <PopoverTrigger className="-mx-1 inline-flex cursor-pointer items-center gap-1.5 rounded-sm px-1 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-[popup-open]:text-foreground">
+          <Layers aria-hidden="true" className="size-4 shrink-0 text-text-faint" />
+          {item.text}
+          <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-text-faint" />
+        </PopoverTrigger>
+        <PopoverContent align="start" initialFocus={current} className="w-96 p-1.5">
+          <p className="px-2 pt-1 pb-2 text-xs text-text-muted">{item.tooltip}</p>
+          <ol className="max-h-80 overflow-y-auto">
+            {item.layers.map((layer) => (
+              <li key={layer.number}>
+                <StackLayerRow pr={pr} layer={layer} currentRef={current} />
+              </li>
+            ))}
+          </ol>
+        </PopoverContent>
+      </Popover>
     </li>
   );
 }
 
-function StackNumber({ pr, layer }: { pr: PullRequest; layer: StackLayerLink }): ReactElement {
-  return (
-    <TooltipHint content={layer.tooltip} side="bottom" align="start">
-      {layer.current ? (
-        <span
-          aria-current="page"
-          className="rounded-full bg-foreground/[0.07] px-1.5 font-medium text-foreground"
-        >
-          #{layer.number}
-        </span>
-      ) : (
-        <a
-          href={pullRequestUrl({ ...pr, number: layer.number })}
-          className={cn(LINK_CLASS, layer.merged && "text-text-faint")}
-        >
-          #{layer.number}
-        </a>
-      )}
-    </TooltipHint>
+function StackLayerRow({
+  pr,
+  layer,
+  currentRef,
+}: {
+  pr: PullRequest;
+  layer: StackLayerLink;
+  currentRef: RefObject<HTMLSpanElement | null>;
+}): ReactElement {
+  const words = (
+    <>
+      <span className="w-5 shrink-0 text-right text-text-faint tabular-nums">{layer.position}</span>
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate",
+          layer.state === null ? "text-foreground" : "text-text-muted",
+        )}
+      >
+        {layer.title}
+      </span>
+      {layer.state !== null && <span className="shrink-0 text-text-faint">{layer.state}</span>}
+      <span className="shrink-0 text-text-faint tabular-nums">#{layer.number}</span>
+    </>
+  );
+  const row = "flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm";
+  return layer.current ? (
+    <span
+      ref={currentRef}
+      tabIndex={-1}
+      aria-current="page"
+      className={cn(row, "bg-muted font-medium outline-none")}
+    >
+      {words}
+    </span>
+  ) : (
+    <a
+      href={pullRequestUrl({ ...pr, number: layer.number })}
+      className={cn(row, "outline-none hover:bg-muted/70 focus-visible:bg-muted")}
+    >
+      {words}
+    </a>
   );
 }
 

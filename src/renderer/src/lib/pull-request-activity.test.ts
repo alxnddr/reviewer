@@ -62,7 +62,7 @@ function comment(file: string, startLine: number, endLine: number): Comment {
 describe("stackItem", () => {
   const pr = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);
 
-  it("says the layer and the stack, and lists every layer with this one unlinked", () => {
+  it("says the layer and the stack, and lists every layer, bottom first", () => {
     const item = stackItem(
       {
         size: 3,
@@ -78,28 +78,11 @@ describe("stackItem", () => {
     );
     expect(item?.text).toBe("Layer 2 of 3");
     expect(item?.tooltip).toBe("A stack of 3 pull requests into main. Layer 1 merges first.");
-    expect(item?.layers.map((slot) => (slot.kind === "layer" ? slot.layer : slot))).toEqual([
-      { number: 481, current: false, merged: true, tooltip: "1. Bottom (merged)" },
-      { number: 482, current: true, merged: false, tooltip: "2. Middle (this pull request)" },
-      { number: 483, current: false, merged: false, tooltip: "3. Top" },
+    expect(item?.layers).toEqual([
+      { position: 1, number: 481, title: "Bottom", current: false, state: "Merged" },
+      { position: 2, number: 482, title: "Middle", current: true, state: null },
+      { position: 3, number: 483, title: "Top", current: false, state: null },
     ]);
-  });
-
-  it("keeps a long stack's ends and this layer's neighbours, and folds the rest", () => {
-    const layers = Array.from({ length: 21 }, (_, index) => ({
-      position: index + 1,
-      number: 600 + index,
-      title: `Layer ${index + 1}`,
-      state: "open" as const,
-    }));
-    const item = stackItem(
-      { size: 21, trunk: "main", position: 12, layers },
-      githubPullRequestOf({ owner: "acme", repo: "widget" }, 611),
-    );
-    const drawn = item?.layers.map((slot) =>
-      slot.kind === "layer" ? slot.layer.number : `+${slot.layers.length}`,
-    );
-    expect(drawn).toEqual([600, "+9", 610, 611, 612, "+7", 620]);
   });
 
   it("is nothing outside a stack", () => {

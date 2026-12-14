@@ -99,55 +99,18 @@ export type StripItem = { text: string; tooltip: string | null };
 
 /** One layer of the stack item: its number, linked unless it is this pull request, and what its
  * tooltip says. */
-export type StackLayerLink = { number: number; current: boolean; merged: boolean; tooltip: string };
+export type StackLayerLink = {
+  position: number;
+  number: number;
+  title: string;
+  current: boolean;
+  /** "Merged" or "Closed"; null while open. */
+  state: string | null;
+};
 
-/** The stack item: where this pull request stands (`Layer 2 of 3`), what the stack is, and each
- * layer GitHub listed, bottom first, so the reader can step to the one below or above. */
-export type StackItem = StripItem & { layers: readonly StackSlot[] };
-
-/** A layer drawn by its number, or a run of layers folded into one mark whose tooltip names them. */
-export type StackSlot =
-  | { kind: "layer"; layer: StackLayerLink }
-  | { kind: "gap"; layers: readonly StackLayerLink[]; tooltip: string };
-
-/** Up to this many numbers are drawn; a longer stack keeps its ends and this pull request's
- * neighbours, and folds the rest. */
-const STACK_NUMBERS_SHOWN = 7;
-
-export function stackSlots(layers: readonly StackLayerLink[]): readonly StackSlot[] {
-  if (layers.length <= STACK_NUMBERS_SHOWN) {
-    return layers.map((layer) => ({ kind: "layer", layer }));
-  }
-  const at = Math.max(
-    0,
-    layers.findIndex((layer) => layer.current),
-  );
-  const keep = new Set([0, layers.length - 1, at - 1, at, at + 1]);
-  const slots: StackSlot[] = [];
-  let folded: StackLayerLink[] = [];
-  const flush = (): void => {
-    if (folded.length === 1 && folded[0] !== undefined) {
-      slots.push({ kind: "layer", layer: folded[0] });
-    } else if (folded.length > 1) {
-      slots.push({
-        kind: "gap",
-        layers: folded,
-        tooltip: folded.map((layer) => layer.tooltip).join("\n"),
-      });
-    }
-    folded = [];
-  };
-  layers.forEach((layer, index) => {
-    if (keep.has(index)) {
-      flush();
-      slots.push({ kind: "layer", layer });
-    } else {
-      folded.push(layer);
-    }
-  });
-  flush();
-  return slots;
-}
+/** The stack item: where this pull request stands (`Layer 2 of 3`), and, behind it, what the stack
+ * is and each layer GitHub listed, bottom first, so the reader can step to any of them. */
+export type StackItem = StripItem & { layers: readonly StackLayerLink[] };
 
 export function stackItem(
   stack: GitHubPullRequestStack | null | undefined,
@@ -160,21 +123,13 @@ export function stackItem(
   return {
     text: `Layer ${stack.position} of ${stack.size}`,
     tooltip: `A stack of ${countLabel(stack.size, "pull request")}${into}. Layer 1 merges first.`,
-    layers: stackSlots(
-      stack.layers.map((layer) => {
-        const current = layer.number === pr.number;
-        const states = [
-          current ? "this pull request" : null,
-          layer.state === "open" ? null : layer.state,
-        ].filter((word) => word !== null);
-        return {
-          number: layer.number,
-          current,
-          merged: layer.state !== "open",
-          tooltip: `${layer.position}. ${layer.title}${states.length > 0 ? ` (${states.join(", ")})` : ""}`,
-        };
-      }),
-    ),
+    layers: stack.layers.map((layer) => ({
+      position: layer.position,
+      number: layer.number,
+      title: layer.title,
+      current: layer.number === pr.number,
+      state: layer.state === "merged" ? "Merged" : layer.state === "closed" ? "Closed" : null,
+    })),
   };
 }
 
