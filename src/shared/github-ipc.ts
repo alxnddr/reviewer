@@ -312,6 +312,7 @@ export const GitHubReview = z.object({
   bot: z.boolean(),
   state: z.enum(["approved", "changesRequested", "commented"]),
   at: z.iso.datetime({ offset: true }).nullable(),
+  avatar: AvatarUrl.optional(),
 });
 export type GitHubReview = z.infer<typeof GitHubReview>;
 
@@ -319,6 +320,7 @@ export type GitHubReview = z.infer<typeof GitHubReview>;
 export const GitHubRequestedReviewer = z.object({
   kind: z.enum(["user", "bot", "team"]),
   name: DisplayName,
+  avatar: AvatarUrl.optional(),
 });
 export type GitHubRequestedReviewer = z.infer<typeof GitHubRequestedReviewer>;
 

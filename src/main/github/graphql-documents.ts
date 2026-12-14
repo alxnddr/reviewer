@@ -152,19 +152,19 @@ const PULL_REQUEST_ACTIVITY = `query PullRequestActivity($owner: String!, $repo:
         }
       }
       latestOpinionatedReviews(first: 50) {
-        nodes { state submittedAt author { kind: __typename login } }
+        nodes { state submittedAt author { kind: __typename login avatarUrl(size: 48) } }
       }
       latestReviews(first: 50) {
-        nodes { state submittedAt author { kind: __typename login } }
+        nodes { state submittedAt author { kind: __typename login avatarUrl(size: 48) } }
       }
       reviewRequests(first: 50) {
         nodes {
           requestedReviewer {
             kind: __typename
-            ... on User { login }
-            ... on Bot { login }
-            ... on Mannequin { login }
-            ... on Team { name }
+            ... on User { login avatarUrl(size: 48) }
+            ... on Bot { login avatarUrl(size: 48) }
+            ... on Mannequin { login avatarUrl(size: 48) }
+            ... on Team { name avatarUrl(size: 48) }
             ... on EnterpriseTeam { name }
           }
         }

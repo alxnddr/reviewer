@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { BranchName, CommitSha } from "../../shared/git";
 import {
+  AvatarUrl,
   DISPLAY_NAME_MAX,
   GitHubCheck,
   GitHubChecks,
@@ -53,7 +54,9 @@ export const ACTIVITY_MEMO_MS = 60_000;
 
 // --- the raw parts ----------------------------------------------------------------------------
 
-const RawActor = z.object({ kind: z.string().max(64), login: z.string() }).nullable();
+const RawActor = z
+  .object({ kind: z.string().max(64), login: z.string(), avatarUrl: z.unknown().optional() })
+  .nullable();
 
 const CheckStatusState = z.enum([
   "COMPLETED",
@@ -151,6 +154,7 @@ const RawRequests = z.object({
             kind: z.string().max(64),
             login: z.string().optional(),
             name: z.string().optional(),
+            avatarUrl: z.unknown().optional(),
           })
           .nullable(),
       })
@@ -399,6 +403,12 @@ function checksOf(raw: unknown, errors: readonly GraphqlError[]): GitHubChecks |
   return parsed.success ? parsed.data : null;
 }
 
+/** An account's picture, kept only on GitHub's avatar host. */
+function avatarOf(raw: unknown): { avatar?: string } {
+  const avatar = AvatarUrl.safeParse(raw);
+  return avatar.success ? { avatar: avatar.data } : {};
+}
+
 /** A review as the wire has it, or null for one that is not a standing review (pending — the
  * reader's own draft — or dismissed) or does not parse. */
 function reviewOf(raw: z.infer<typeof RawReviews>["nodes"][number]): GitHubReview | null {
@@ -416,6 +426,7 @@ function reviewOf(raw: z.infer<typeof RawReviews>["nodes"][number]): GitHubRevie
     bot: raw.author?.kind === "Bot",
     state: wireState,
     at: at.success ? at.data : null,
+    ...avatarOf(raw.author?.avatarUrl),
   });
   return parsed.success ? parsed.data : null;
 }
@@ -478,6 +489,7 @@ function requestedOf(raw: unknown): GitHubRequestedReviewer[] | null {
     const parsed = GitHubRequestedReviewer.safeParse({
       kind,
       name: displayName(kind === "team" ? reviewer.name : reviewer.login),
+      ...avatarOf(reviewer.avatarUrl),
     });
     return parsed.success ? [parsed.data] : [];
   });

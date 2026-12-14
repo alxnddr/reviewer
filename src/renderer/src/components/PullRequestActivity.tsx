@@ -7,13 +7,13 @@ import {
   CircleX,
   Layers,
   MessagesSquare,
-  Users,
   type LucideIcon,
 } from "lucide-react";
 import type { CommitSha } from "../../../shared/git";
 import type { GitHubPullRequestActivity } from "../../../shared/github-ipc";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import { Markdown } from "@/components/Markdown";
+import { Avatar } from "@/components/Avatar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { isDescriptionOpen, setDescriptionOpen } from "@/lib/description-fold";
@@ -27,6 +27,8 @@ import {
   type ActivityView,
   type ChecksItem,
   type DescriptionView,
+  reviewerFaces,
+  type ReviewerFace,
   type StackItem,
   type StackLayerLink,
   type StripItem,
@@ -131,7 +133,7 @@ export function PullRequestActivity({
   return (
     <>
       {/* One row, held open while either answer is on its way, so nothing under it moves. */}
-      <div className="mt-1.5 flex min-h-5 items-center gap-x-4 overflow-hidden pl-6 whitespace-nowrap">
+      <div className="mt-1.5 flex min-h-5 items-center gap-x-4 overflow-hidden whitespace-nowrap">
         {view.kind === "shown" && (
           <StripItems pr={pr} activity={view.activity} reviewedHead={reviewedHead} me={me} />
         )}
@@ -166,6 +168,7 @@ function StripItems({ pr, activity, reviewedHead, me }: StripItemsProps): ReactE
   const checks =
     activity.checks === null ? null : checksItem(activity.checks, activity.head, reviewedHead);
   const reviewers = reviewersItem(activity.reviews, activity.requested, me);
+  const faces = reviewerFaces(activity.reviews, activity.requested, me);
   const conversations = openConversations(activity.threads, activity.threadCount);
   const stack = stackItem(activity.stack, pr);
   if (checks === null && reviewers === null && conversations === null && stack === null) {
@@ -182,7 +185,7 @@ function StripItems({ pr, activity, reviewedHead, me }: StripItemsProps): ReactE
           warning={checks.tone === "failing"}
         />
       )}
-      {reviewers !== null && <Item icon={Users} item={reviewers} href={null} />}
+      {reviewers !== null && faces.length > 0 && <ReviewersView item={reviewers} faces={faces} />}
       {conversations !== null && (
         <Item
           icon={MessagesSquare}
@@ -192,6 +195,67 @@ function StripItems({ pr, activity, reviewedHead, me }: StripItemsProps): ReactE
       )}
     </ul>
   );
+}
+
+/** Faces shown before the rest are counted. */
+const FACES_SHOWN = 5;
+
+/** Who reviewed and who is asked, as faces with a mark for where each stands; the sentence is the
+ * tooltip and what a screen reader hears. */
+function ReviewersView({
+  item,
+  faces,
+}: {
+  item: StripItem;
+  faces: readonly ReviewerFace[];
+}): ReactElement {
+  const sentence = [item.text, item.tooltip].filter((part) => part !== null).join(". ");
+  const rest = faces.length - FACES_SHOWN;
+  return (
+    <li className="inline-flex shrink-0 items-center">
+      <TooltipHint content={sentence} side="bottom" align="start">
+        <span role="img" aria-label={sentence} className="flex items-center gap-1.5">
+          {faces.slice(0, FACES_SHOWN).map((face) => (
+            <Face key={face.key} face={face} />
+          ))}
+          {rest > 0 && <span className="text-xs text-text-faint tabular-nums">+{rest}</span>}
+        </span>
+      </TooltipHint>
+    </li>
+  );
+}
+
+function Face({ face }: { face: ReviewerFace }): ReactElement {
+  return (
+    <span
+      className={cn(
+        "relative grid size-5 shrink-0 place-items-center rounded-full bg-muted text-[10px] font-medium text-muted-foreground",
+        face.stand === "waiting" && "opacity-60",
+      )}
+    >
+      {face.name.slice(0, 1).toUpperCase()}
+      <Avatar key={face.avatar ?? ""} src={face.avatar} className="absolute inset-0 size-full" />
+      <span
+        className={cn(
+          "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-background",
+          standMark(face.stand),
+        )}
+      />
+    </span>
+  );
+}
+
+function standMark(stand: ReviewerFace["stand"]): string {
+  switch (stand) {
+    case "changesRequested":
+      return "bg-diff-del-fg";
+    case "approved":
+      return "bg-diff-add-fg";
+    case "commented":
+      return "bg-text-muted";
+    case "waiting":
+      return "border-[1.5px] border-text-faint bg-background";
+  }
 }
 
 /** Where this pull request stands in its stack; the layers themselves are behind it. */
@@ -273,7 +337,7 @@ type DescriptionBodyProps = Extract<DescriptionView, { kind: "shown" }> & { pr: 
  * images and breaks it shows (`descriptionHtml`). */
 function DescriptionBody({ pr, text, cutShort }: DescriptionBodyProps): ReactElement {
   return (
-    <div className="mt-2 ml-6 max-h-96 overflow-y-auto border-l border-border pl-3">
+    <div className="mt-2 max-h-96 overflow-y-auto border-l border-border pl-3">
       <Markdown
         text={text}
         github={pr}

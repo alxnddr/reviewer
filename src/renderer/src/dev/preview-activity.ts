@@ -105,7 +105,13 @@ function everything(overrides: Partial<GitHubPullRequestActivity> = {}): GitHubP
     head: ACTIVITY_HEAD,
     checks: PASSING,
     reviews: [
-      { login: "lee", bot: false, state: "approved", at: "2026-12-06T10:15:00Z" },
+      {
+        login: "lee",
+        bot: false,
+        state: "approved",
+        at: "2026-12-06T10:15:00Z",
+        avatar: "https://avatars.githubusercontent.com/u/9919?s=48",
+      },
       { login: "coderabbitai", bot: true, state: "commented", at: "2026-12-06T09:02:00Z" },
     ],
     requested: [{ kind: "user", name: "sam" }],
@@ -286,8 +292,20 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
     status: AS_GH,
     activity: everything({
       reviews: [
-        { login: "kim", bot: false, state: "changesRequested", at: "2026-12-06T11:40:00Z" },
-        { login: "lee", bot: false, state: "approved", at: "2026-12-06T10:15:00Z" },
+        {
+          login: "kim",
+          bot: false,
+          state: "changesRequested",
+          at: "2026-12-06T11:40:00Z",
+          avatar: "https://avatars.githubusercontent.com/u/583231?s=48",
+        },
+        {
+          login: "lee",
+          bot: false,
+          state: "approved",
+          at: "2026-12-06T10:15:00Z",
+          avatar: "https://avatars.githubusercontent.com/u/9919?s=48",
+        },
         { login: "coderabbitai", bot: true, state: "commented", at: "2026-12-06T09:02:00Z" },
       ],
       requested: [
@@ -370,7 +388,13 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
     activity: everything({
       checks: FAILING,
       reviews: [
-        { login: "lee", bot: false, state: "approved", at: "2026-12-06T10:15:00Z" },
+        {
+          login: "lee",
+          bot: false,
+          state: "approved",
+          at: "2026-12-06T10:15:00Z",
+          avatar: "https://avatars.githubusercontent.com/u/9919?s=48",
+        },
         { login: "kim", bot: false, state: "changesRequested", at: "2026-12-06T11:40:00Z" },
       ],
       requested: [{ kind: "team", name: "platform" }],

@@ -16,6 +16,7 @@ import {
   nameList,
   openConversations,
   overlappingThreads,
+  reviewerFaces,
   reviewersItem,
   stackItem,
 } from "./pull-request-activity";
@@ -215,6 +216,31 @@ describe("checksItem", () => {
         REVIEWED,
       )?.tooltip,
     ).toBe(`Failing: e2e. ${newer}`);
+  });
+});
+
+describe("reviewerFaces", () => {
+  it("orders the faces by where each reviewer stands, and does not show a reviewer twice", () => {
+    const faces = reviewerFaces(
+      [
+        { ...review("lee", "approved"), avatar: "https://avatars.githubusercontent.com/u/1" },
+        review("kim", "changesRequested"),
+        review("coderabbitai", "commented", true),
+      ],
+      [
+        { kind: "user", name: "Lee" },
+        { kind: "user", name: "sam" },
+        { kind: "team", name: "platform" },
+      ],
+      "sam",
+    );
+    expect(faces.map((face) => [face.name, face.stand, face.avatar])).toEqual([
+      ["kim", "changesRequested", null],
+      ["lee", "approved", "https://avatars.githubusercontent.com/u/1"],
+      ["coderabbitai (bot)", "commented", null],
+      ["you", "waiting", null],
+      ["platform (team)", "waiting", null],
+    ]);
   });
 });
 

@@ -262,6 +262,57 @@ export function reviewersItem(
   return asked.length === 0 ? null : { text: `Waiting on ${nameList(asked)}`, tooltip: null };
 }
 
+/** One reviewer as a face: their picture (when GitHub gave one), their name for the initial that
+ * stands in for it, and where they stand. */
+export type ReviewerFace = {
+  key: string;
+  name: string;
+  avatar: string | null;
+  stand: "changesRequested" | "approved" | "commented" | "waiting";
+};
+
+const STAND_ORDER: readonly ReviewerFace["stand"][] = [
+  "changesRequested",
+  "approved",
+  "commented",
+  "waiting",
+];
+
+/** Everyone who reviewed or is asked to, as faces: changes requested first, then approvals,
+ * comments, and who is still asked; anyone who already reviewed is not also shown waiting. */
+export function reviewerFaces(
+  reviews: readonly GitHubReview[] | null,
+  requested: readonly GitHubRequestedReviewer[] | null,
+  me: string | null,
+): readonly ReviewerFace[] {
+  const reviewed = (reviews ?? []).map(
+    (review, index): ReviewerFace => ({
+      key: `r${index}:${review.login ?? ""}`,
+      name: reviewerName(review, me),
+      avatar: review.avatar ?? null,
+      stand: review.state,
+    }),
+  );
+  const seen = new Set(
+    (reviews ?? []).flatMap((review) =>
+      review.login === null ? [] : [review.login.toLowerCase()],
+    ),
+  );
+  const waiting = (requested ?? [])
+    .filter((reviewer) => reviewer.kind === "team" || !seen.has(reviewer.name.toLowerCase()))
+    .map(
+      (reviewer, index): ReviewerFace => ({
+        key: `q${index}:${reviewer.name}`,
+        name: requestedName(reviewer, me),
+        avatar: reviewer.avatar ?? null,
+        stand: "waiting",
+      }),
+    );
+  return [...reviewed, ...waiting].toSorted(
+    (left, right) => STAND_ORDER.indexOf(left.stand) - STAND_ORDER.indexOf(right.stand),
+  );
+}
+
 function group(names: readonly string[], verb: string): string[] {
   return names.length === 0 ? [] : [`${nameList(names)} ${verb}`];
 }
