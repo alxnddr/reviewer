@@ -190,6 +190,7 @@ describe("summarizeArtifact", () => {
       head: "feature",
       title: "The change",
       comments: 1,
+      blocking: 0,
       // The parent and its child: a reader comparing rows means sections, not top-level ones.
       layers: 2,
       portable: false,

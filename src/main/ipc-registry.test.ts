@@ -44,10 +44,17 @@ function fakeEvent(frameUrl: string, options: { subFrame?: boolean } = {}): IpcM
   return { senderFrame, sender: { mainFrame } } as unknown as IpcMainInvokeEvent;
 }
 
-function registerOnboardingGet(): { invoke: (event: IpcMainInvokeEvent) => Promise<unknown> } {
-  const handle = vi.fn(() => true);
-  registerIpcHandler(IpcChannel.onboardingGet, handle);
-  const listener = electron.handlers.get(IpcChannel.onboardingGet);
+const CLI_STATUS = {
+  supported: true,
+  installed: true,
+  path: "/usr/local/bin/rvw",
+  shadowedBy: null,
+};
+
+function registerCliStatus(): { invoke: (event: IpcMainInvokeEvent) => Promise<unknown> } {
+  const handle = vi.fn(() => CLI_STATUS);
+  registerIpcHandler(IpcChannel.cliStatus, handle);
+  const listener = electron.handlers.get(IpcChannel.cliStatus);
   if (listener === undefined) {
     throw new Error("handler was not registered");
   }
@@ -69,48 +76,50 @@ afterEach(() => {
 
 describe("registerIpcHandler sender validation", () => {
   it("answers the built page's main frame", async () => {
-    const { invoke } = registerOnboardingGet();
-    await expect(invoke(fakeEvent(BUNDLE_URL))).resolves.toBe(true);
+    const { invoke } = registerCliStatus();
+    await expect(invoke(fakeEvent(BUNDLE_URL))).resolves.toEqual(CLI_STATUS);
   });
 
   it("answers the dev server's page when one is running", async () => {
     vi.stubEnv("ELECTRON_RENDERER_URL", "http://localhost:5173");
-    const { invoke } = registerOnboardingGet();
-    await expect(invoke(fakeEvent("http://localhost:5173/index.html"))).resolves.toBe(true);
+    const { invoke } = registerCliStatus();
+    await expect(invoke(fakeEvent("http://localhost:5173/index.html"))).resolves.toEqual(
+      CLI_STATUS,
+    );
   });
 
   it("still answers the built page while the dev server's URL is set", async () => {
     // The prefixes are a set, not a choice: disagreeing with window.ts about which one is in
     // play would reject every channel in the app.
     vi.stubEnv("ELECTRON_RENDERER_URL", "http://localhost:5173");
-    const { invoke } = registerOnboardingGet();
-    await expect(invoke(fakeEvent(BUNDLE_URL))).resolves.toBe(true);
+    const { invoke } = registerCliStatus();
+    await expect(invoke(fakeEvent(BUNDLE_URL))).resolves.toEqual(CLI_STATUS);
   });
 
   it("ignores the dev server's URL in a packaged app, which never loads it", async () => {
     electron.packaged = true;
     vi.stubEnv("ELECTRON_RENDERER_URL", "http://localhost:5173");
-    const { invoke } = registerOnboardingGet();
+    const { invoke } = registerCliStatus();
     await expect(invoke(fakeEvent("http://localhost:5173/index.html"))).rejects.toThrow(
       "untrusted sender",
     );
-    await expect(invoke(fakeEvent(BUNDLE_URL))).resolves.toBe(true);
+    await expect(invoke(fakeEvent(BUNDLE_URL))).resolves.toEqual(CLI_STATUS);
   });
 
   it("rejects a sub-frame of the page", async () => {
-    const { invoke } = registerOnboardingGet();
+    const { invoke } = registerCliStatus();
     await expect(invoke(fakeEvent(BUNDLE_URL, { subFrame: true }))).rejects.toThrow(
       "untrusted sender",
     );
   });
 
   it("rejects a frame loaded from somewhere else", async () => {
-    const { invoke } = registerOnboardingGet();
+    const { invoke } = registerCliStatus();
     await expect(invoke(fakeEvent("https://evil.example/"))).rejects.toThrow("untrusted sender");
   });
 
   it("rejects an event with no frame at all", async () => {
-    const { invoke } = registerOnboardingGet();
+    const { invoke } = registerCliStatus();
     const event = {
       senderFrame: null,
       sender: { mainFrame: null },
@@ -119,9 +128,9 @@ describe("registerIpcHandler sender validation", () => {
   });
 
   it("rejects before the request is parsed, so a bad payload never reaches a handler", async () => {
-    const handle = vi.fn(() => {});
-    registerIpcHandler(IpcChannel.onboardingComplete, handle);
-    const listener = electron.handlers.get(IpcChannel.onboardingComplete);
+    const handle = vi.fn(() => ({ status: CLI_STATUS, problem: null }));
+    registerIpcHandler(IpcChannel.cliInstall, handle);
+    const listener = electron.handlers.get(IpcChannel.cliInstall);
     await expect(listener?.(fakeEvent("https://evil.example/"))).rejects.toThrow(
       "untrusted sender",
     );

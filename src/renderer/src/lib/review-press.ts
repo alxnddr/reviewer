@@ -1,0 +1,65 @@
+import type { PullRequest } from "../../../shared/pull-request";
+import type { PullRequestBase } from "../../../shared/pull-request-ipc";
+import { useAgentCommandStore, type PressCommand } from "../stores/agent-command";
+import { promptHistoryFor, usePullRequestStore, type RefetchFailure } from "../stores/pull-request";
+import { useReviewStore } from "../stores/review";
+import { useReviewQueueStore } from "../stores/review-queue";
+import { useSettingsStore } from "../stores/settings";
+import { pressCommand, pressPlan, runRequest } from "./agent-command-press";
+import { queuePrompt, type QueueAction } from "./review-queue";
+
+// One press of Review or Re-review, wherever it is pressed (a start tab row, the Summary's
+// moved callout): fetch the pull request into its worktree, write its history, build the prompt,
+// then run the reader's command or leave the prompt for the caller to copy. The press is recorded
+// per pull request so the row reads "Your agent is reviewing" until a review of that head arrives.
+
+export type PressInput = {
+  pr: PullRequest;
+  action: QueueAction;
+  base: PullRequestBase;
+  title: string;
+  author: string | null;
+};
+
+export type PressResult =
+  /** Another fetch or the dialog is running; the button said so before the click. */
+  | { kind: "waits" }
+  | { kind: "failed"; failure: RefetchFailure }
+  | { kind: "prompt"; prompt: string; historyNotice: string | null; command: PressCommand };
+
+/** Runs one press. `preparing` is called once the fetch is done and the history is being
+ * written, for a button that says so. */
+export async function pressReview(
+  input: PressInput,
+  preparing: () => void = () => {},
+): Promise<PressResult> {
+  const { pr, action, base } = input;
+  const answer = await usePullRequestStore.getState().fetchNewCommits(pr, base);
+  switch (answer.kind) {
+    case "waits":
+      return answer;
+    case "failed":
+      return answer;
+    case "fetched":
+      break;
+  }
+  const prepared = answer.prepared;
+  // An open review of this pull request now has a newer head to warn about.
+  void useReviewStore.getState().refreshPullRequestHeads(pr);
+  preparing();
+  const history = await promptHistoryFor(pr);
+  const settings = useSettingsStore.getState().resolved;
+  const prompt = queuePrompt(action, pr, base, prepared, history.value, {
+    review: settings.pullRequestPrompt,
+    reReview: settings.pullRequestReReviewPrompt,
+  });
+  // The plan as the press lands, not as the button drew it: a command removed meanwhile is a copy.
+  const commands = useAgentCommandStore.getState();
+  const command = await pressCommand(
+    pressPlan(commands.status),
+    runRequest({ ...input, head: prepared.head, prompt }),
+    commands.run,
+  );
+  useReviewQueueStore.getState().recordPress(pr, { head: prepared.head, at: Date.now(), action });
+  return { kind: "prompt", prompt, historyNotice: history.notice, command };
+}

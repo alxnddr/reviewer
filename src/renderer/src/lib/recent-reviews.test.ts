@@ -28,6 +28,7 @@ function review(overrides: Partial<RecentReview> = {}): RecentReview {
       head: "feature",
       title: "Anchor comments against the diff",
       comments: 3,
+      blocking: 0,
       layers: 2,
       portable: false,
       verdict: null,

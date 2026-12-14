@@ -60,3 +60,35 @@ export function VerdictChip({
     <span className={cn(PILL, "font-medium", verdictTone(verdict), className)}>{verdict}</span>
   );
 }
+
+/** The verdict as a coloured word, for the start tab's review rows: no wash, so a column of them
+ * stays quiet. */
+export function VerdictWord({ verdict }: { verdict: ReviewVerdict }): ReactElement {
+  return (
+    <span className={cn("shrink-0 text-[11.5px] font-medium", verdictInk(verdict))}>
+      {verdictWord(verdict)}
+    </span>
+  );
+}
+
+function verdictInk(verdict: ReviewVerdict): string {
+  switch (verdict) {
+    case "ready":
+      return "text-diff-add-fg";
+    case "caution":
+      return "text-warning";
+    case "blocked":
+      return "text-diff-del-fg";
+  }
+}
+
+function verdictWord(verdict: ReviewVerdict): string {
+  switch (verdict) {
+    case "ready":
+      return "Ready";
+    case "caution":
+      return "Caution";
+    case "blocked":
+      return "Blocked";
+  }
+}

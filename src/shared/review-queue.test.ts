@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { githubPullRequestOf } from "./pull-request";
 import { A, B, BASE, HEAD, OTHER, item, review, rowOf } from "./queue-fixtures";
-import { standingOf } from "./review-queue";
+import type { RecentReview } from "./review-ipc";
+import { AGENT_WORKING_MS, stageOf, standingOf, type QueuePress } from "./review-queue";
 
 describe("standingOf, one arm at a time", () => {
   it("is a first review when a request is open and nothing of the reader's says a commit", () => {
@@ -119,5 +120,64 @@ describe("queueRows", () => {
   it("leaves out the reviews of another pull request", () => {
     const elsewhere = review("/r/9", A, BASE, OTHER);
     expect(rowOf(item({ requested: true }), [elsewhere])?.reviews).toEqual([]);
+  });
+});
+
+describe("stageOf, one stage at a time", () => {
+  const NOW = Date.parse("2026-12-08T12:00:00Z");
+  const reviewAt = (
+    overrides: Partial<NonNullable<RecentReview["summary"]>>,
+    progress = null as RecentReview["progress"],
+  ): RecentReview => {
+    const base = review("/r/1", HEAD);
+    return { ...base, summary: { ...base.summary!, ...overrides }, progress };
+  };
+  const stage = (
+    queued = item(),
+    recents: RecentReview[] = [],
+    press: QueuePress | null = null,
+  ) => {
+    const row = rowOf(queued, recents);
+    return row === null ? null : stageOf(row, press, NOW);
+  };
+
+  it("is requested when a review is asked and nothing here reads a commit", () => {
+    expect(stage(item({ requested: true }))).toEqual({ kind: "requested", again: false });
+  });
+
+  it("is newCommits when the head moved past the reader's last review", () => {
+    expect(stage(item(), [review("/r/1", A)])).toEqual({ kind: "newCommits", since: A });
+  });
+
+  it("is agentWorking after a press at the head, until an hour has passed", () => {
+    const press: QueuePress = { head: HEAD, at: NOW - 4 * 60_000, action: { kind: "review" } };
+    expect(stage(item({ requested: true }), [], press)).toEqual({
+      kind: "agentWorking",
+      pressedAt: press.at,
+      action: { kind: "review" },
+    });
+    const stale = { ...press, at: NOW - AGENT_WORKING_MS };
+    expect(stage(item({ requested: true }), [], stale)?.kind).toBe("requested");
+    expect(stage(item({ requested: true }), [], { ...press, head: A })?.kind).toBe("requested");
+  });
+
+  it("is ready when a review of the head arrived and nothing in it is read", () => {
+    const arrived = reviewAt({ comments: 5, blocking: 1 });
+    expect(stage(item({ requested: true }), [arrived])).toEqual({ kind: "ready", review: arrived });
+  });
+
+  it("is reading once the reader read into the review of the head", () => {
+    const opened = reviewAt({}, { read: 3, total: 6 });
+    expect(stage(item(), [opened])).toEqual({ kind: "reading", review: opened, read: 3, total: 6 });
+  });
+
+  it("is draftsPending while the review of the head has drafts pending on GitHub", () => {
+    const posted = reviewAt({ pending: 4 }, { read: 6, total: 6 });
+    expect(stage(item(), [posted])).toEqual({ kind: "draftsPending", review: posted, drafts: 4 });
+  });
+
+  it("is waiting once the reader's GitHub review is at the head", () => {
+    const mine = { state: "changesRequested", at: null, commit: HEAD } as const;
+    expect(stage(item({ mine }))).toEqual({ kind: "waiting", mine: "changesRequested" });
   });
 });

@@ -106,11 +106,9 @@ export const IPC_SCHEMAS = {
   "settings:get": { request: NoPayload, response: Settings },
   "settings:set": { request: Settings, response: NoPayload },
   "cli:status": { request: NoPayload, response: CliStatus },
-  // Answers with the state *after* the attempt rather than a bare success flag: the guide
+  // Answers with the state *after* the attempt rather than a bare success flag: the banner
   // shows where the launcher landed, and "installed" is a fact on disk either way.
   "cli:install": { request: NoPayload, response: CliInstallResult },
-  "onboarding:get": { request: NoPayload, response: z.boolean() },
-  "onboarding:complete": { request: NoPayload, response: NoPayload },
   // A file of a live session, handed to the chosen editor. Answers a typed refusal rather than
   // throwing: which of the four reasons it was is what the reader is shown.
   "editor:open": { request: EditorOpenRequest, response: EditorOpenResponse },

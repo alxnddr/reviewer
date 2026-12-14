@@ -119,6 +119,7 @@ function artifactFacts(artifact: ReviewArtifact): ArtifactFacts {
     // change beside the name of it, and neither is derived from anything.
     verdict: artifact.overview?.verdict ?? null,
     comments: artifact.comments.length,
+    blocking: artifact.comments.filter((comment) => comment.severity === "blocking").length,
     layers: countLayers(artifact.layers),
     portable: artifact.patch !== undefined && artifact.patch.length > 0,
     pr: artifact.pr ?? null,

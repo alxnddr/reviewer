@@ -16,8 +16,6 @@ export const IpcChannel = {
   cliStatus: "cli:status",
   cliInstall: "cli:install",
   // The first-run guide's one bit of memory, kept beside the theme in app settings.
-  onboardingGet: "onboarding:get",
-  onboardingComplete: "onboarding:complete",
   // Open in Editor: the renderer names a session and a repo-relative path; main resolves it
   // against that session's checkout, refuses anything outside it, and hands the chosen
   // editor's URL to the OS. The one channel through which the app reaches an editor.
@@ -243,10 +241,6 @@ export type ReviewerBridge = {
   getCliStatus: () => Promise<IpcResponse<"cli:status">>;
   /** Installs the `rvw` launcher (one admin prompt); resolves with where that left it. */
   installCli: () => Promise<IpcResponse<"cli:install">>;
-  /** Whether the first-run guide has been through once. */
-  getOnboarded: () => Promise<IpcResponse<"onboarding:get">>;
-  /** Records that it has — finished or skipped, which are the same thing to the reader. */
-  completeOnboarding: () => Promise<IpcResponse<"onboarding:complete">>;
   /** Opens a live session's file in the chosen editor, at a new-file line when given one — or
    * its whole checkout, as a project, on the request's `repo` arm.
    * Refusals are typed (`shared/editor-ipc.ts`), never thrown. */

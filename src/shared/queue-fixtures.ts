@@ -48,6 +48,7 @@ export function review(
       head: reviewedHead ?? "feature",
       title: `Review ${path}`,
       comments: 0,
+      blocking: 0,
       layers: 0,
       portable: false,
       verdict: null,

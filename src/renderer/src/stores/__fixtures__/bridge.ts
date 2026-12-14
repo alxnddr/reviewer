@@ -89,8 +89,6 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
       },
       problem: null,
     }),
-    getOnboarded: vi.fn().mockResolvedValue(true),
-    completeOnboarding: vi.fn(),
     openInEditor: vi.fn().mockResolvedValue({ ok: true }),
     openRepo: vi.fn().mockResolvedValue({
       ok: true,

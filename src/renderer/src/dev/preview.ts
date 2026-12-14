@@ -17,13 +17,13 @@ import {
 } from "../lib/read-progress";
 import { initialFolds } from "../lib/initial-folds";
 import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
-import { useOnboardingStore } from "../stores/onboarding";
+import { useCliStore } from "../stores/cli";
 import { HISTORY_NOT_WRITTEN } from "../lib/prompt-history";
 import { promptFor } from "../lib/pull-request-prompt";
 import { refetchKey, usePullRequestStore } from "../stores/pull-request";
 import { useSettingsStore } from "../stores/settings";
 import { SETTINGS_DEFAULTS } from "../../../shared/settings";
-import type { PullRequest } from "../../../shared/pull-request";
+import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import type {
   GitHubComparison,
@@ -48,7 +48,7 @@ import {
   type Loadable,
   type PullRequestFacts,
 } from "../stores/pull-request-facts";
-import type { GitHubStatus } from "../../../shared/github-posting";
+import type { GhStatus, GitHubStatus } from "../../../shared/github-posting";
 import { NO_POSTING } from "../lib/github-posting";
 import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores/review";
 import { NO_OPEN_FINDINGS } from "../stores/review/slice-factory";
@@ -698,6 +698,7 @@ function fixtureRecents(): RecentReview[] {
         head: index % 3 === 0 ? `feature/branch-${index}` : "a".repeat(40),
         title,
         comments,
+        blocking: 0,
         layers: (index % 4) + 1,
         portable: index === 2,
         // Most rows carry one and some do not, which is the mix the list has to read well
@@ -764,6 +765,7 @@ function seedRecents(reviews: RecentReview[], extra = 0): void {
         head: `feature/old-${index}`,
         title: `An older review (${index})`,
         comments: index % 5,
+        blocking: 0,
         layers: 1,
         portable: false,
         verdict: null,
@@ -941,8 +943,7 @@ function seedPullRequestDialog(
   kind: "found" | "prepared" | "not-found" | "failure" | "busy",
 ): void {
   useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
-  useOnboardingStore.setState({
-    open: false,
+  useCliStore.setState({
     cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
   });
   seedRecents(fixtureRecents(), 14);
@@ -1390,6 +1391,7 @@ function queueReview(
       head: reviewedHead ?? "feature",
       title,
       comments: 0,
+      blocking: 0,
       layers: 2,
       portable: false,
       verdict: null,
@@ -1537,8 +1539,7 @@ function fixtureQueueRecents(): RecentReview[] {
 /** The start screen with gh signed in, the recents seeded, and the queue as `queue` says. */
 function seedQueueScene(queue: QueueEntry["queue"] | null): void {
   useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
-  useOnboardingStore.setState({
-    open: false,
+  useCliStore.setState({
     cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
   });
   useGitHubStore.setState({
@@ -1548,6 +1549,189 @@ function seedQueueScene(queue: QueueEntry["queue"] | null): void {
   useReviewQueueStore.setState({
     entry: queue === null ? null : { login: QUEUE_LOGIN, queue, outcomes: {} },
   });
+}
+
+/** The start tab scenes (layout A): the mock-up's pull requests, one in each stage, and its
+ * reviews, newest first. */
+type StartScene = "connected" | "quiet" | "nogh" | "signedout" | "first" | "unknown";
+
+function seedStartScene(scene: StartScene): void {
+  const pr = (owner: string, repo: string, number: number): PullRequest => ({
+    host: "github.com",
+    owner,
+    repo,
+    number,
+  });
+  const P = {
+    ready: pr("acme", "widget", 490),
+    reading: pr("acme", "billing", 233),
+    pending: pr("acme", "widget", 486),
+    asked: pr("acme", "widget", 501),
+    moved: pr("acme", "api", 91),
+    working: pr("northwind", "ingest-pipeline", 13077),
+    changes: pr("acme", "widget", 90),
+    approved: pr("acme", "web", 1201),
+    commented: pr("acme", "widget", 77),
+  };
+  const at = (hoursAgo: number): string => new Date(Date.now() - hoursAgo * HOUR_MS).toISOString();
+  const head = (pull: PullRequest): CommitSha => commitOf(String(pull.number % 10));
+  const mineAt = (state: "approved" | "changesRequested" | "commented", pull: PullRequest) => ({
+    state,
+    at: at(30),
+    commit: head(pull),
+  });
+  const waiting = [
+    queueItem(P.changes, 48, "Rename the widget loader", head(P.changes), {
+      author: "mira",
+      mine: mineAt("changesRequested", P.changes),
+    }),
+    queueItem(P.approved, 72, "Bump vite to 7", head(P.approved), {
+      author: "renovate",
+      mine: mineAt("approved", P.approved),
+    }),
+    queueItem(P.commented, 96, "Drop the legacy cache flag", head(P.commented), {
+      author: "mira",
+      mine: mineAt("commented", P.commented),
+    }),
+  ];
+  const items =
+    scene === "quiet"
+      ? waiting
+      : [
+          queueItem(P.ready, 1, "Cache the token lookup", head(P.ready), {
+            author: "kim",
+            requested: true,
+          }),
+          queueItem(P.reading, 3, "Split the billing export by account", head(P.reading), {
+            author: "ana",
+          }),
+          queueItem(P.pending, 48, "Sketch the offline mode", head(P.pending)),
+          queueItem(P.asked, 2, "Use websockets for the queue", head(P.asked), { requested: true }),
+          queueItem(P.moved, 24, "Retry uploads with backoff", head(P.moved), { author: "lee" }),
+          queueItem(
+            P.working,
+            8,
+            "Move the ingest retry policy into each stage's own configuration",
+            head(P.working),
+            { author: "a-very-long-login", requested: true },
+          ),
+          ...waiting,
+        ];
+  const local = (
+    hoursAgo: number,
+    title: string,
+    branch: string,
+    verdict: ReviewVerdict,
+    progress: RecentReview["progress"] = null,
+  ): RecentReview => ({
+    path: `/Users/demo/.rvw/reviews/reviewer-${branch}.reviewer`,
+    modified: at(hoursAgo),
+    summary: {
+      repoPath: "/Users/demo/work/reviewer",
+      repoName: "reviewer",
+      base: "main",
+      head: branch,
+      title,
+      comments: 2,
+      blocking: 0,
+      layers: 2,
+      portable: false,
+      verdict,
+      pr: null,
+      pending: 0,
+      reviewedHead: null,
+    },
+    progress,
+  });
+  const reviews: RecentReview[] = [
+    queueReview(
+      P.ready,
+      1,
+      "Cache lookup: one blocking finding in the eviction path",
+      "main",
+      head(P.ready),
+      {
+        comments: 5,
+        blocking: 1,
+        verdict: "blocked",
+      },
+    ),
+    queueReview(
+      P.reading,
+      3,
+      "Billing export: sound, two naming nits",
+      "main",
+      head(P.reading),
+      { comments: 6, verdict: "ready" },
+      { read: 3, total: 6 },
+    ),
+    local(5, "because and about in review.md", "because", "ready"),
+    local(24, "Queue watch: the Dock fallback never clears its badge", "watch", "caution", {
+      read: 4,
+      total: 4,
+    }),
+    queueReview(
+      P.moved,
+      48,
+      "Retry uploads: two findings on the backoff cap",
+      "main",
+      commitOf("8"),
+      { comments: 2, verdict: "caution" },
+      { read: 5, total: 5 },
+    ),
+    queueReview(
+      P.pending,
+      50,
+      "Offline mode sketch reads well",
+      "main",
+      head(P.pending),
+      { comments: 4, verdict: "ready", pending: 4 },
+      { read: 7, total: 7 },
+    ),
+    local(96, "Settings dialog as tabs", "settings-tabs", "ready", { read: 9, total: 9 }),
+    local(144, "Worktree queue keys", "queue", "caution", { read: 3, total: 3 }),
+  ];
+  useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
+  useCliStore.setState({
+    cli: {
+      supported: true,
+      installed: scene !== "first",
+      path: "/usr/local/bin/rvw",
+      shadowedBy: null,
+    },
+  });
+  const gh: GhStatus | null =
+    scene === "unknown"
+      ? null
+      : scene === "nogh" || scene === "first"
+        ? { kind: "missing" }
+        : scene === "signedout"
+          ? { kind: "signedOut", why: "none" }
+          : { kind: "ready", login: QUEUE_LOGIN };
+  useGitHubStore.setState({
+    status: gh === null ? null : { tokens: [], gh, exposedBy: [] },
+  });
+  if (scene === "first") {
+    seedRecents([]);
+  } else {
+    seedRecents(reviews, 26);
+  }
+  void useSettingsStore.getState().update({ queueWatch: "10m" });
+  useReviewQueueStore.setState({
+    entry: {
+      login: QUEUE_LOGIN,
+      queue: loadedQueue({ items, total: items.length }),
+      outcomes: {},
+    },
+    presses: {
+      [pullRequestKey(P.working)]: {
+        head: head(P.working),
+        at: Date.now() - 4 * 60_000,
+        action: { kind: "review" },
+      },
+    },
+  });
+  useQueueWatchStore.setState({ marked: new Set([pullRequestKey(P.asked)]) });
 }
 
 /** A loaded queue, asked a moment ago. */
@@ -2648,8 +2832,7 @@ export function applyPreviewState(): void {
       // The start screen with reviews of pull requests among the recents, two with drafts
       // still pending on GitHub.
       useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
-      useOnboardingStore.setState({
-        open: false,
+      useCliStore.setState({
         cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
       });
       seedRecents(fixturePullRequestRecents(), 14);
@@ -2692,23 +2875,14 @@ export function applyPreviewState(): void {
       });
       break;
     }
-    // The first-run guide, at each of its three stops and in the two states step two can be
-    // found in. Outside Electron there is no bridge to answer "is rvw installed", so the
-    // launcher status is seeded here — it is the one thing on the card the browser cannot
-    // discover, and the step reads completely differently on either side of it.
-    case "onboarding":
-    case "onboarding-cli":
-    case "onboarding-cli-installed":
-    case "onboarding-prompt": {
-      useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
-      const installed = state === "onboarding-cli-installed";
-      useOnboardingStore.setState({
-        open: true,
-        step: state === "onboarding" ? 0 : state === "onboarding-prompt" ? 2 : 1,
-        cli: { supported: true, installed, path: "/usr/local/bin/rvw", shadowedBy: null },
-      });
+    case "start-connected":
+    case "start-quiet":
+    case "start-nogh":
+    case "start-signedout":
+    case "start-first":
+    case "start-unknown":
+      seedStartScene(state.slice("start-".length) as StartScene);
       break;
-    }
     case "start-queue":
     case "start-queue-search":
       // gh signed in: the queue first in the scroller, in all three bands, a pull request with
@@ -2767,8 +2941,7 @@ export function applyPreviewState(): void {
       // history of reviews behind it. The prompt at the top, the banded list under it, and
       // more reviews than the page shows — so the handoff to the picker is visible too.
       useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
-      useOnboardingStore.setState({
-        open: false,
+      useCliStore.setState({
         cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
       });
       seedRecents(fixtureRecents(), 14);
@@ -2778,8 +2951,7 @@ export function applyPreviewState(): void {
       // The same screen on a machine that has never had a review on it: nothing to come
       // back to, so the list is the sentence that says so and the two other ways in.
       useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
-      useOnboardingStore.setState({
-        open: false,
+      useCliStore.setState({
         cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
       });
       seedRecents([]);
@@ -2810,8 +2982,7 @@ export function applyPreviewState(): void {
         [{ name: "web-app" }],
       );
       useReviewStore.getState().openStartTab();
-      useOnboardingStore.setState({
-        open: false,
+      useCliStore.setState({
         cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
       });
       seedRecents(fixtureRecents(), 14);
@@ -2821,8 +2992,7 @@ export function applyPreviewState(): void {
       // The standing "rvw is not installed" notice above the start screen: the heading starts
       // under the pill, never beneath it.
       useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
-      useOnboardingStore.setState({
-        open: false,
+      useCliStore.setState({
         cli: { supported: true, installed: false, path: "/usr/local/bin/rvw", shadowedBy: null },
       });
       seedRecents(fixtureRecents(), 14);
@@ -2835,8 +3005,7 @@ export function applyPreviewState(): void {
         diff: { phase: "loaded", loadId: 1, files },
         selectedFilePath: files[0]?.path ?? null,
       });
-      useOnboardingStore.setState({
-        open: false,
+      useCliStore.setState({
         cli: {
           supported: true,
           installed: true,
@@ -2855,8 +3024,7 @@ export function applyPreviewState(): void {
         selectedFilePath: files[0]?.path ?? null,
         comments: fixtureComments(),
       });
-      useOnboardingStore.setState({
-        open: false,
+      useCliStore.setState({
         cli: { supported: true, installed: false, path: "/usr/local/bin/rvw", shadowedBy: null },
       });
       break;
@@ -2865,8 +3033,7 @@ export function applyPreviewState(): void {
       // The standing notice above a pull request review's overview — the case that used to put
       // the pill over the pull request block's first line.
       seedPullRequestOverview(PREVIEW_PR, 0);
-      useOnboardingStore.setState({
-        open: false,
+      useCliStore.setState({
         cli: {
           supported: true,
           installed: true,

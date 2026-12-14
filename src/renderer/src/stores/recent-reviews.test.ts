@@ -20,6 +20,7 @@ function row(title: string, path = `/reviews/${title}.reviewer.json`): RecentRev
       head: "feature",
       title,
       comments: 1,
+      blocking: 0,
       layers: 1,
       portable: false,
       verdict: null,

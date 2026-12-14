@@ -8,7 +8,6 @@ import type { Gh } from "./github/gh/gh";
 import type { ExposingSwitch } from "../shared/github-posting";
 import { registerGitHubIpcHandlers } from "./github/handlers";
 import { registerIpcHandler } from "./ipc-registry";
-import { hasOnboarded, markOnboarded } from "./onboarding";
 import { openInEditor } from "./open-in-editor";
 import type { PullRequestDeps } from "./pull-request/flow";
 import {
@@ -43,12 +42,6 @@ export function registerIpcHandlers(
   registerIpcHandler(IpcChannel.cliStatus, () => cliStatus());
 
   registerIpcHandler(IpcChannel.cliInstall, () => installCli());
-
-  registerIpcHandler(IpcChannel.onboardingGet, () => hasOnboarded());
-
-  registerIpcHandler(IpcChannel.onboardingComplete, () => {
-    markOnboarded();
-  });
 
   registerIpcHandler(IpcChannel.editorOpen, (request) =>
     openInEditor(

@@ -1,5 +1,4 @@
-import type { CommitSha } from "../../../shared/git";
-import type { GitHubQueue } from "../../../shared/github-ipc";
+import type { GitHubQueue, GitHubQueueMine } from "../../../shared/github-ipc";
 import { samePullRequest, type PullRequest } from "../../../shared/pull-request";
 import type { PreparedPullRequest } from "../../../shared/pull-request-ipc";
 import type { RecentReview } from "../../../shared/review-ipc";
@@ -8,10 +7,12 @@ import {
   queueReviews,
   standingOf,
   type QueueBandKind,
-  type QueueCoverage,
+  type QueuePressAction,
   type QueueRow,
+  type QueueStage,
   type QueueStanding,
 } from "../../../shared/review-queue";
+import { countLabel } from "../../../shared/plural";
 import { promptFor, reReviewPrompt } from "./pull-request-prompt";
 
 // The start screen's queue, in the window's words and actions. The join itself (GitHub's queue
@@ -34,27 +35,128 @@ import { promptFor, reReviewPrompt } from "./pull-request-prompt";
 /** One band of the queue, in the order the screen draws them. */
 export type QueueBand = { kind: QueueBandKind; rows: readonly QueueRow[] };
 
-/** The bands, in order. */
-const BAND_ORDER: readonly QueueBandKind[] = ["needsReview", "inProgress", "waiting"];
+const BAND_ORDER: readonly QueueBandKind[] = ["toRead", "toReview", "waiting"];
 
 /** The rows in their bands, in band order and GitHub's order inside each. An empty band is not
  * drawn, so it is not here. */
 export function queueBands(rows: readonly QueueRow[]): QueueBand[] {
   return BAND_ORDER.map((kind) => ({
     kind,
-    rows: rows.filter((row) => queueBandOf(row.standing) === kind),
+    rows: rows.filter((row) => queueBandOf(row.stage) === kind),
   })).filter((band) => band.rows.length > 0);
 }
 
 /** A band's name on screen. */
 export function bandLabel(kind: QueueBandKind): string {
   switch (kind) {
-    case "needsReview":
-      return "Needs your review";
-    case "inProgress":
-      return "Your review in progress";
+    case "toRead":
+      return "To read";
+    case "toReview":
+      return "To review";
     case "waiting":
+      return "Waiting on others";
+  }
+}
+
+/** How a row's state line is drawn: the accent for a review waiting to be read, quiet for a row
+ * the reader has nothing to do on, plain otherwise; and the mark before the words. */
+export type StageLine = {
+  text: string;
+  tone: "accent" | "plain" | "quiet";
+  mark: "dot" | "ring" | "spinner" | null;
+};
+
+/** The one line a row says about its stage. */
+export function stageLine(stage: QueueStage, now: number): StageLine {
+  switch (stage.kind) {
+    case "requested":
+      return {
+        text: stage.again ? "Requested again" : "Review requested",
+        tone: "plain",
+        mark: null,
+      };
+    case "newCommits":
+      return { text: "New commits since your review", tone: "plain", mark: null };
+    case "agentWorking":
+      return {
+        text: `Your agent is reviewing · ${minutesSince(stage.pressedAt, now)}`,
+        tone: "quiet",
+        mark: "spinner",
+      };
+    case "ready":
+      return { text: `Review ready · ${findingsCount(stage.review)}`, tone: "accent", mark: "dot" };
+    case "reading":
+      return {
+        text: stage.total > 0 ? `${stage.read} of ${stage.total} files read` : "Reading",
+        tone: "plain",
+        mark: "ring",
+      };
+    case "draftsPending":
+      return {
+        text: `${countLabel(stage.drafts, "draft")} pending on GitHub`,
+        tone: "plain",
+        mark: null,
+      };
+    case "waiting":
+      return { text: waitingWords(stage.mine), tone: "quiet", mark: null };
+  }
+}
+
+function minutesSince(at: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
+  return minutes < 1 ? "just now" : `${minutes} min`;
+}
+
+function findingsCount(review: RecentReview): string {
+  const summary = review.summary;
+  if (summary === null || summary.comments === 0) {
+    return "no findings";
+  }
+  const findings = countLabel(summary.comments, "finding");
+  return summary.blocking > 0 ? `${findings}, ${summary.blocking} blocking` : findings;
+}
+
+function waitingWords(mine: GitHubQueueMine["state"] | null): string {
+  switch (mine) {
+    case "approved":
+      return "You approved";
+    case "changesRequested":
+      return "You asked for changes";
+    case "commented":
+      return "You commented";
+    case "dismissed":
+      return "Your review was dismissed";
+    case null:
       return "Waiting on the author";
+  }
+}
+
+/** The one button a row offers: a press that fetches and hands the agent a prompt, the review
+ * opened, or the pull request's Files tab where the drafts are submitted. */
+export type StageButton =
+  | { kind: "press"; action: QueueAction; label: string }
+  | { kind: "open"; path: string; label: string; primary: boolean }
+  | { kind: "finish"; label: string };
+
+export function stageButton(stage: QueueStage): StageButton | null {
+  switch (stage.kind) {
+    case "requested":
+      return { kind: "press", action: { kind: "review" }, label: "Review" };
+    case "newCommits":
+      return {
+        kind: "press",
+        action: { kind: "reReview", since: stage.since },
+        label: "Re-review",
+      };
+    case "ready":
+      return { kind: "open", path: stage.review.path, label: "Read", primary: true };
+    case "reading":
+      return { kind: "open", path: stage.review.path, label: "Continue", primary: false };
+    case "draftsPending":
+      return { kind: "finish", label: "Finish on GitHub" };
+    case "agentWorking":
+    case "waiting":
+      return null;
   }
 }
 
@@ -71,29 +173,8 @@ export function queueActionFor(
   return (standing === null ? null : queueAction(standing)) ?? { kind: "review" };
 }
 
-/** The paths of the reviews the queue draws under its pull requests, which the list below it
- * leaves out: a review appears once on the screen. */
-export function claimedReviews(rows: readonly QueueRow[]): ReadonlySet<string> {
-  return new Set(rows.flatMap((row) => row.reviews.map((review) => review.review.path)));
-}
-
-/** Why a pull request is in the first band, said on its row; null in the other two, where the
- * band's own name says it. */
-export function standingPhrase(standing: QueueStanding): string | null {
-  switch (standing.kind) {
-    case "review":
-      return standing.again ? "Requested again" : "Review requested";
-    case "reReview":
-      return "New commits since your review";
-    case "inProgress":
-    case "waiting":
-      return null;
-  }
-}
-
-/** The one action a row offers, by the kind of prompt it builds, or null for a row that offers
- * none. */
-export type QueueAction = { kind: "review" } | { kind: "reReview"; since: CommitSha };
+/** The kind of prompt a press builds. */
+export type QueueAction = QueuePressAction;
 
 export function queueAction(standing: QueueStanding): QueueAction | null {
   switch (standing.kind) {
@@ -104,16 +185,6 @@ export function queueAction(standing: QueueStanding): QueueAction | null {
     case "inProgress":
     case "waiting":
       return null;
-  }
-}
-
-/** The button's word for an action. */
-export function actionLabel(action: QueueAction): string {
-  switch (action.kind) {
-    case "review":
-      return "Review";
-    case "reReview":
-      return "Re-review";
   }
 }
 
@@ -144,16 +215,5 @@ export function queuePrompt(
         head: prepared.head,
         history,
       });
-  }
-}
-
-/** What a review under its pull request says about how much it read, or null for the whole pull
- * request, which needs no saying. Words, never a commit. */
-export function coverageNote(covers: QueueCoverage): string | null {
-  switch (covers) {
-    case "whole":
-      return null;
-    case "sinceEarlier":
-      return "Changes since the review before";
   }
 }

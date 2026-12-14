@@ -1,5 +1,5 @@
 import type { CommitSha } from "./git";
-import type { GitHubQueue, GitHubQueueItem } from "./github-ipc";
+import type { GitHubQueue, GitHubQueueItem, GitHubQueueMine } from "./github-ipc";
 import { samePullRequest, type PullRequest } from "./pull-request";
 import type { RecentReview } from "./review-ipc";
 
@@ -58,14 +58,41 @@ export type QueueReview = {
   atHead: boolean;
 };
 
+/** What the reader does next about one pull request: the start tab draws one line and at most
+ * one button for each (`renderer/src/lib/review-queue.ts`). Derived from the standing, the newest
+ * review here at GitHub's head, its read progress and posting record, and the reader's last
+ * press of Review for the pull request. */
+export type QueueStage =
+  | { kind: "requested"; again: boolean }
+  | { kind: "newCommits"; since: CommitSha }
+  /** Review was pressed at GitHub's head `pressedAt` ms since the epoch, and no review of that
+   * head has arrived. */
+  | { kind: "agentWorking"; pressedAt: number; action: QueuePressAction }
+  /** A review of the head arrived and nobody has read into it. */
+  | { kind: "ready"; review: RecentReview }
+  | { kind: "reading"; review: RecentReview; read: number; total: number }
+  | { kind: "draftsPending"; review: RecentReview; drafts: number }
+  | { kind: "waiting"; mine: GitHubQueueMine["state"] | null };
+
+/** Which prompt a press of Review builds. */
+export type QueuePressAction = { kind: "review" } | { kind: "reReview"; since: CommitSha };
+
+/** A press of Review or Re-review for a pull request, at the head GitHub had then. */
+export type QueuePress = { head: CommitSha; at: number; action: QueuePressAction };
+
+/** How long a press reads as "your agent is reviewing". Nothing tells the app that an agent gave
+ * up, so after an hour with no review of that head the row offers Review again. */
+export const AGENT_WORKING_MS = 60 * 60 * 1000;
+
 /** One pull request of the queue, with the reviews made of it here, newest first. */
 export type QueueRow = {
   item: GitHubQueueItem;
   reviews: readonly QueueReview[];
   standing: QueueStanding;
+  stage: QueueStage;
 };
 
-export type QueueBandKind = "needsReview" | "inProgress" | "waiting";
+export type QueueBandKind = "toRead" | "toReview" | "waiting";
 
 /** Every review in the list that is of `pr`, newest first, in the list's own order: main sorts it
  * by `modified`, and nothing here re-sorts, so this, the renderer's `reviewedHere` and the queue
@@ -127,25 +154,75 @@ export function standingOf(
   return null;
 }
 
+/** The stage of a pull request whose standing is `standing`. A press counts only at the head it
+ * was made at, before any review of that head arrived, and for `AGENT_WORKING_MS`. */
+export function stageOf(
+  row: Omit<QueueRow, "stage">,
+  press: QueuePress | null,
+  now: number,
+): QueueStage {
+  const { item, reviews, standing } = row;
+  switch (standing.kind) {
+    case "waiting":
+      return { kind: "waiting", mine: item.mine?.state ?? null };
+    case "inProgress": {
+      const atHead = reviews.find((review) => review.atHead)?.review;
+      // `inProgress` means a review here reads the head; the fallback only keeps the type closed.
+      if (atHead === undefined) {
+        return { kind: "waiting", mine: item.mine?.state ?? null };
+      }
+      const summary = atHead.summary;
+      if (summary !== null && summary.pending > 0) {
+        return { kind: "draftsPending", review: atHead, drafts: summary.pending };
+      }
+      const progress = atHead.progress;
+      if (progress !== null && progress.read > 0) {
+        return { kind: "reading", review: atHead, read: progress.read, total: progress.total };
+      }
+      return { kind: "ready", review: atHead };
+    }
+    case "review":
+    case "reReview": {
+      if (press !== null && press.head === item.head && now - press.at < AGENT_WORKING_MS) {
+        return { kind: "agentWorking", pressedAt: press.at, action: press.action };
+      }
+      return standing.kind === "review"
+        ? { kind: "requested", again: standing.again }
+        : { kind: "newCommits", since: standing.since };
+    }
+  }
+}
+
 /** Every pull request of `queue` that is the reader's to act on, in GitHub's order (newest
- * activity first), joined with its reviews among `recents`. */
-export function queueRows(queue: GitHubQueue, recents: readonly RecentReview[]): QueueRow[] {
+ * activity first), joined with its reviews among `recents` and given its stage. */
+export function queueRows(
+  queue: GitHubQueue,
+  recents: readonly RecentReview[],
+  pressOf: (pr: PullRequest) => QueuePress | null = () => null,
+  now: number = 0,
+): QueueRow[] {
   return queue.items.flatMap((item) => {
     const reviews = queueReviews(item, recents);
     const standing = standingOf(item, reviews);
-    return standing === null ? [] : [{ item, reviews, standing }];
+    if (standing === null) {
+      return [];
+    }
+    const row = { item, reviews, standing };
+    return [{ ...row, stage: stageOf(row, pressOf(item.pullRequest), now) }];
   });
 }
 
-/** The band a standing is drawn in: the two that offer the reader something to start are
- * "Needs your review". */
-export function queueBandOf(standing: QueueStanding): QueueBandKind {
-  switch (standing.kind) {
-    case "review":
-    case "reReview":
-      return "needsReview";
-    case "inProgress":
-      return "inProgress";
+/** The band a stage is drawn in. */
+export function queueBandOf(stage: QueueStage): QueueBandKind {
+  switch (stage.kind) {
+    case "ready":
+    case "reading":
+    case "draftsPending":
+      return "toRead";
+    case "requested":
+    case "newCommits":
+    case "agentWorking":
+      return "toReview";
     case "waiting":
       return "waiting";
   }

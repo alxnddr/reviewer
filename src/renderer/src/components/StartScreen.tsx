@@ -1,81 +1,36 @@
-import { useEffect, type ReactElement } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement,
+} from "react";
+import { Search } from "lucide-react";
 import type { GitFailure } from "../../../shared/git";
-import { AgentPromptBlock } from "@/components/AgentPrompt";
-import { DiffField } from "@/components/DiffField";
+import { pullRequestKey } from "../../../shared/pull-request";
+import { queueRows, type QueueRow } from "../../../shared/review-queue";
 import { GitFailureText } from "@/components/GitFailureText";
-import { OnboardingCard } from "@/components/Onboarding";
-import { ReviewHistory } from "@/components/ReviewHistory";
-import { START_INSET, StartHeading, StartRule } from "@/components/StartChrome";
-import { Kbd } from "@/components/ui/kbd";
-import { shortcut } from "@/lib/shortcuts";
-import { cn } from "@/lib/utils";
+import { ReviewsColumn } from "@/components/ReviewHistory";
+import { PullRequestsColumn } from "@/components/ReviewQueue";
+import { recheckGitHubConnection } from "@/lib/github-recheck";
+import { filterRecents } from "@/lib/recent-reviews";
+import { startConnection } from "@/lib/start-connection";
+import { useCoarseNow } from "@/lib/use-coarse-now";
+import { useQueueSeen } from "@/lib/use-queue-seen";
 import { useGitHubStore } from "@/stores/github";
-import { useOnboardingStore } from "@/stores/onboarding";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
 import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
 
-// What the window is when it holds no review: after the first-run guide, after the last tab is
-// closed, and whenever the reader focuses a start tab from the strip.
-//
-// It is built out of the app's own materials — the diff surface, the rail's 36px section bar,
-// the same rows and the same ink — rather than the frosted card floating over a field of fake
-// code that used to stand here. That card was the only surface in the app that looked like
-// that: a reader met it first, learned nothing from it about where they were about to be, and
-// then never saw anything resembling it again. The guide can afford to be a card — it is shown
-// once, and it is *about* the app rather than part of it. This screen is part of the app.
-//
-// The shape is a pane, not a document: a header that stays put and one scrolling list under it.
-// Without gh the instructions at the top are two lines a reader reads once and scrolls past
-// forever, so they do not scroll, and the list, which is the part with more of it than fits, is
-// the part that moves. It is also the order of the two errands: asking for a review is the only
-// thing that works on a fresh install, and coming back to one is the errand every day after that.
-//
-// The screen names what is on it, one heading each, in one register (see StartChrome): "Ask
-// your agent for a review", then "Recent reviews", or, while gh is ready, "Pull requests", "Ask
-// your agent for a review" and "Other reviews". That is what divides the page: a line of prose
-// across the top was read as body text, sat at the same weight as everything under it, and left
-// the halves looking like one undivided column. The hairlines that remain are held to the reading
-// column for the same reason: a full-bleed rule across a window this wide is louder than the
-// boundary it marks.
-//
-// **With gh ready the order is the reader's day, three errands in it.** The pull requests they
-// review are the daily errand, so the queue is first (`ReviewQueue.tsx`): GitHub's answer joined
-// with the reviews here, each review drawn under its pull request. Asking an agent to review a
-// local branch is the second, so "Ask your agent for a review" follows the queue inside the
-// scroller rather than standing fixed above it, where at 800×500 it took almost half the window
-// and left fewer than three pull requests in view. The reviews tied to no queued pull request are
-// the third, under "Other reviews" (`ReviewHistory.tsx`). Only the search field stays pinned,
-// since it finds a review in any of them. This screen once named exactly two things and kept
-// Review Pull Request… to the menu as a different errand; asking a reader to open a dialog to
-// learn what waits on them was the wrong side of that line, because the pull requests they review
-// are where their reviews come from and go back to. The rejected alternatives: a third heading
-// beside the list (two lists of the same reviews, which disagree about where one lives), and a
-// button that opens the dialog (one more step to the thing the reader came to see). Without gh
-// the page is what it was to the pixel, because a username-only search cannot say which pull
-// requests are the reader's to act on, and the dialog's inbox still serves that reader.
-//
-// One faint line sits at the foot, and the test it passed is the one that removed what used to
-// be there. A pair of quiet doors once sat here — open a review file, read the guide again — and
-// both were answers to questions this screen does not raise: the list *is* how a reader comes
-// back to a review, and a file picker beside it only matters for the review that is not in the
-// list. Both still exist where a reader looks for them by habit rather than by reading: ⇧⌘O and
-// File ▸ Open Review… for the picker. Neither comes back.
-//
-// The line that is there (`PlainDiffFoot`) duplicates nothing on the page, and its question is
-// raised here and nowhere else: this is the screen a person with no review is standing on, every
-// other word on it says "review", and so nobody has a reason to guess that ⌘O opens any
-// repository as a plain diff — a branch's commits, a second branch to compare to, a range
-// brushed out of the list. Habit only finds a door the reader knows exists; the line is less a
-// second door than the one sentence that says the room is there. It is the only entry to a
-// plain session drawn in the window (the others are File ▸ Open Repository… and the `?` sheet).
-//
-// It is deliberately not a heading, a button or a row. Reading a plain diff is a different
-// purpose from reading a review, so it stays out of the sight path (the headings, the prompt, the
-// list) in the rail's own foot-line register (xs, faint), pinned under the scroller so it is
-// findable without scrolling and never moves.
-//
-// While the guide is up it owns the whole surface, and none of this shows behind it.
+// What the window is when it holds no review: two columns under one search field. Left, wide,
+// the reader's pull requests (or, while gh is not connected, the way to connect it); right,
+// narrow, the newest reviews and the two errands that are not about a pull request. The layout is
+// decided from gh's state once main has said it, and the left column is held blank before that,
+// so the page never rearranges under the reader.
+
+/** The window width under which the reviews column narrows to a fixed 232px. */
+const NARROW_QUERY = "(max-width: 1023px)";
 
 type StartScreenProps = {
   /** A failed open has no session pane to report in; this screen carries it. */
@@ -84,122 +39,168 @@ type StartScreenProps = {
 
 export function StartScreen({ failure }: StartScreenProps): ReactElement {
   const booted = useReviewStore((state) => state.boot === "ready");
-  const guideOpen = useOnboardingStore((state) => state.open);
+  const sessionCount = useReviewStore((state) => Object.keys(state.sessions).length);
   const refreshRecents = useRecentReviewsStore((state) => state.refresh);
+  const reviews = useRecentReviewsStore((state) => state.reviews);
   const loadQueue = useReviewQueueStore((state) => state.load);
-  const login = useGitHubStore((state) =>
-    state.status?.gh.kind === "ready" ? state.status.gh.login : null,
-  );
+  const entry = useReviewQueueStore((state) => state.entry);
+  const presses = useReviewQueueStore((state) => state.presses);
+  const gh = useGitHubStore((state) => state.status?.gh ?? null);
+  const connection = startConnection(gh);
+  const login = connection.kind === "connected" ? connection.login : null;
+  const now = useCoarseNow();
+  const compact = useMediaQuery(NARROW_QUERY);
+  // Local, not in the store: every start tab keeps its own half-typed query.
+  const [query, setQuery] = useState("");
+  const pageRef = useRef<HTMLDivElement>(null);
 
-  // Read the reviews directory as soon as this screen is up: the list below is most of what the
-  // screen is, and `rvw emit` writes into that directory while this window is running — so the
-  // answer is re-read every time the screen is entered rather than cached from the last time.
-  // It is one directory listing and it is off the critical path; the header renders without it.
+  // The reviews on disk, read when the screen is entered and again when a review arrives as a tab
+  // (`rvw emit` while the reader looks), so its pull request's row turns to Ready.
   useEffect(() => {
     void refreshRecents();
-  }, [refreshRecents]);
-  // The queue, for the login gh is signed in as, when the screen is entered, again when that
-  // login changes, and again whenever the store holds nothing at all for it (`unasked`): the
-  // store asks only when its answer is over a minute old, or not loaded and no ask is out. Not
-  // behind the guide, which owns the surface, and not before the store has booted.
-  //
-  // `unasked` is what keeps this screen from standing on "Asking GitHub…" with nothing asked.
-  // The store makes "loading" mean an ask is out; the one other state with no answer coming is
-  // no entry for this login, which an ask for another login leaves behind, and this effect asks
-  // again the moment it appears rather than waiting for the login to change.
-  const drawn = booted && !guideOpen;
-  const unasked = useReviewQueueStore(
-    (state) => login !== null && queueFor(state.entry, login) === null,
-  );
+  }, [refreshRecents, sessionCount]);
+  // The queue, for the login gh is signed in as, when the screen is entered, when that login
+  // changes, and whenever the store holds nothing for it (`unasked`): an ask for another login
+  // leaves no entry for this one, and nothing else would ask again.
+  const unasked = login !== null && queueFor(entry, login) === null;
   useEffect(() => {
-    if (drawn && login !== null) {
+    if (booted && login !== null) {
       void loadQueue(login);
     }
-  }, [drawn, login, unasked, loadQueue]);
+  }, [booted, login, unasked, loadQueue]);
+  // Not connected: ask main to find gh again when the window comes to the front, the moment after
+  // the reader typed `brew install gh` or `gh auth login` in Terminal.
+  const notConnected = connection.kind === "notInstalled" || connection.kind === "notSignedIn";
+  useEffect(() => {
+    if (!notConnected) {
+      return;
+    }
+    const onFocus = (): void => void recheckGitHubConnection();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [notConnected]);
 
-  if (guideOpen) {
-    return (
-      <div className="relative flex h-full items-center justify-center overflow-hidden">
-        <DiffField />
-        <OnboardingCard />
-      </div>
-    );
-  }
+  const queue = login === null ? null : queueFor(entry, login);
+  const answer = queue?.phase === "loaded" ? queue.value : null;
+  const rows = useMemo(
+    () =>
+      answer === null
+        ? []
+        : queueRows(answer, reviews, (pr) => presses[pullRequestKey(pr)] ?? null, now.getTime()),
+    [answer, reviews, presses, now],
+  );
+  const searching = query.trim() !== "";
+  const reviewMatches = useMemo(() => filterRecents(reviews, query), [reviews, query]);
+  const rowMatches = useMemo(() => filterRows(rows, query), [rows, query]);
+  useQueueSeen(queue, login !== null && !searching);
 
-  // Nothing until the store has answered. A relaunch that restores a session resolves inside a
-  // frame or two, and painting a whole "you have nothing open" screen in front of a reader who
-  // has three tabs open would be a lie that then vanishes. The surface is up from the first
-  // frame, which is what stops that being a flash of empty chrome.
+  // Nothing until the store has answered: a relaunch that restores a session resolves within a
+  // frame or two, and a "nothing open" screen in front of three restored tabs would be a lie.
   if (!booted) {
-    return <div className="h-full bg-diff-surface" />;
+    return <div className="h-full bg-background" />;
   }
 
-  // A repository that would not open has nowhere else to be said from here.
-  const failureLine = failure !== null && (
-    <p className={cn("text-sm leading-relaxed text-text-muted", login === null && "mt-2")}>
-      <GitFailureText failure={failure} />
-    </p>
-  );
-  // Asking for a review of a local branch: fixed at the top without gh, and with gh drawn in the
-  // scroller between the queue and the other reviews (see the header for why).
-  const askAgent = (
-    <>
-      <StartHeading id="ask-agent-heading">Ask your agent for a review</StartHeading>
-      <div className="mt-2">
-        <AgentPromptBlock />
-      </div>
-    </>
-  );
+  const onFieldKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault();
+        pageRef.current?.querySelector<HTMLElement>("[data-start-row]")?.focus();
+        break;
+      case "Escape":
+        if (query !== "") {
+          event.preventDefault();
+          setQuery("");
+        }
+        break;
+      default:
+        break;
+    }
+  };
+
+  const hasSearch = reviews.length > 0 || connection.kind === "connected";
 
   return (
-    <div className="flex h-full flex-col bg-diff-surface">
-      {/* The standing `rvw` notice, when it shows, sits above this screen in the shell's
-          content well (see CliBanner), so the heading starts under it rather than beneath it. */}
-      {(login === null || failure !== null) && (
-        <header className="shrink-0 px-6 pt-4">
-          {/* Inset to the rows' own text edge (see START_INSET) so every line on the screen —
-              headings, prompt, search glyph, rows — starts at one x. */}
-          <div className={cn("mx-auto max-w-3xl", START_INSET)}>
-            {login === null && askAgent}
-            {failureLine}
-          </div>
-        </header>
-      )}
-
-      <ReviewHistory askAgent={login === null ? null : askAgent} />
-      <PlainDiffFoot />
+    <div ref={pageRef} className="flex h-full flex-col bg-background">
+      <div className="mx-auto w-full max-w-[1160px] shrink-0 px-[18px] pt-3 pb-1 lg:px-8 lg:pt-[18px] lg:pb-1.5">
+        {hasSearch && (
+          <label className="flex h-[34px] items-center gap-2 rounded-[9px] bg-muted px-3 text-text-faint focus-within:ring-2 focus-within:ring-ring">
+            <Search aria-hidden="true" className="size-[15px] shrink-0" />
+            <input
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label={
+                connection.kind === "connected"
+                  ? "Search pull requests and reviews"
+                  : "Search reviews"
+              }
+              placeholder={
+                connection.kind === "connected"
+                  ? "Search pull requests and reviews"
+                  : "Search reviews"
+              }
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={onFieldKeyDown}
+              className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground outline-none placeholder:text-text-faint"
+            />
+          </label>
+        )}
+        {failure !== null && (
+          <p className="mt-2 text-sm leading-relaxed text-text-muted">
+            <GitFailureText failure={failure} />
+          </p>
+        )}
+      </div>
+      <div className="mx-auto grid min-h-0 w-full max-w-[1160px] flex-1 grid-cols-[minmax(0,1fr)_232px] lg:grid-cols-[minmax(0,1.7fr)_minmax(250px,1fr)]">
+        <div className="min-h-0 overflow-y-auto px-[18px] pt-2.5 pb-5 lg:px-8 lg:pt-3.5 lg:pb-8">
+          <PullRequestsColumn
+            connection={connection}
+            queue={queue}
+            rows={searching ? rowMatches : rows}
+            searching={searching}
+            now={now}
+            compact={compact}
+          />
+        </div>
+        <div className="min-h-0 overflow-y-auto border-l border-border pt-2.5 pr-[18px] pb-5 pl-4 lg:pt-3.5 lg:pr-8 lg:pb-8 lg:pl-7">
+          <ReviewsColumn
+            reviews={searching ? reviewMatches : reviews}
+            searching={searching}
+            now={now}
+          />
+        </div>
+      </div>
     </div>
   );
 }
 
-/** The way into a plain diff — see the header for why it is here and why it is this quiet.
- *
- * `shrink-0` under the list's `flex-1` scroller is what pins it: a short window takes the height
- * out of the list, never out of this. The key is read from the registry and drawn as a bare
- * `Kbd` rather than through `ShortcutHint`, which would print the registered label a second
- * time beside the button that already says it. */
-function PlainDiffFoot(): ReactElement {
-  const openRepository = useReviewStore((state) => state.openRepository);
+/** The rows a query matches: every word somewhere in the title, the repository, the number or
+ * the author. */
+function filterRows(rows: readonly QueueRow[], query: string): readonly QueueRow[] {
+  const words = query
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter((word) => word !== "");
+  if (words.length === 0) {
+    return rows;
+  }
+  return rows.filter((row) => {
+    const { item } = row;
+    const pr = item.pullRequest;
+    const text =
+      `${item.title} ${pr.owner}/${pr.repo} #${pr.number} ${item.author ?? ""}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
 
-  return (
-    <footer className="shrink-0 px-6 pb-3">
-      <div className="mx-auto max-w-3xl">
-        <StartRule />
-        <p className={cn(START_INSET, "pt-2.5 text-xs leading-relaxed text-text-faint")}>
-          No review to read?{" "}
-          <button
-            type="button"
-            onClick={() => void openRepository()}
-            className="rounded-sm text-text-muted underline decoration-text-faint underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            Open a repository
-          </button>{" "}
-          {shortcut("repo.open").keys.map((key) => (
-            <Kbd key={key}>{key}</Kbd>
-          ))}{" "}
-          to browse its commits and compare branches.
-        </p>
-      </div>
-    </footer>
-  );
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const onChange = (): void => setMatches(list.matches);
+    list.addEventListener("change", onChange);
+    return () => list.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
 }

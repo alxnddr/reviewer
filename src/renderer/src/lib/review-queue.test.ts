@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { A, B, BASE, HEAD, OTHER, PR, item, review, rowOf } from "../../../shared/queue-fixtures";
+import { A, B, HEAD, OTHER, PR, item, review, rowOf } from "../../../shared/queue-fixtures";
 import { queueRows } from "../../../shared/review-queue";
 import { reviewedHere } from "./recent-reviews";
-import {
-  claimedReviews,
-  queueBands,
-  queueActionFor,
-  queuePrompt,
-  standingPhrase,
-} from "./review-queue";
+import { queueBands, queueActionFor, queuePrompt, stageLine } from "./review-queue";
 
 describe("queueRows", () => {
   it("agrees with reviewedHere on which review is the newest", () => {
@@ -17,33 +11,24 @@ describe("queueRows", () => {
   });
 });
 
-describe("queueBands and claimedReviews", () => {
-  it("bands rows in order, keeps GitHub's order inside a band, and drops empty bands", () => {
+describe("queueBands", () => {
+  it("bands rows by stage, keeps GitHub's order inside a band, and drops empty bands", () => {
     const asked = item({ pullRequest: OTHER, requested: true });
     const moved = item();
     const rows = queueRows({ items: [asked, moved], total: 2 }, [review("/r/1", A)]);
     expect(queueBands(rows).map((band) => [band.kind, band.rows.map((row) => row.item)])).toEqual([
-      ["needsReview", [asked, moved]],
+      ["toReview", [asked, moved]],
     ]);
-  });
-
-  it("claims every review drawn under a pull request, and none of a pull request not in the queue", () => {
-    const rows = queueRows({ items: [item({ requested: true })], total: 1 }, [
-      review("/r/2", B),
-      review("/r/1", A),
-      review("/r/9", A, BASE, OTHER),
-    ]);
-    expect([...claimedReviews(rows)]).toEqual(["/r/2", "/r/1"]);
   });
 });
 
-describe("standingPhrase", () => {
-  it("says why a row is in the first band, and nothing in the others", () => {
-    expect(standingPhrase({ kind: "review", again: false })).toBe("Review requested");
-    expect(standingPhrase({ kind: "review", again: true })).toBe("Requested again");
-    expect(standingPhrase({ kind: "reReview", since: A })).toBe("New commits since your review");
-    expect(standingPhrase({ kind: "inProgress" })).toBeNull();
-    expect(standingPhrase({ kind: "waiting" })).toBeNull();
+describe("stageLine", () => {
+  it("says a ready review's findings and how many block", () => {
+    const arrived = review("/r/1", HEAD);
+    const counted = { ...arrived, summary: { ...arrived.summary!, comments: 5, blocking: 1 } };
+    expect(stageLine({ kind: "ready", review: counted }, 0).text).toBe(
+      "Review ready · 5 findings, 1 blocking",
+    );
   });
 });
 

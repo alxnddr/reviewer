@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, type ReactElement } from "react";
 import { AppShell } from "@/components/AppShell";
 import { CliBanner } from "@/components/CliBanner";
 import { DiffScreen } from "@/components/DiffScreen";
@@ -39,7 +39,6 @@ import { useAgentCommandStore } from "@/stores/agent-command";
 import { useEditorStore } from "@/stores/editor";
 import { useGitHubStore } from "@/stores/github";
 import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
-import { useOnboardingStore } from "@/stores/onboarding";
 import { usePullRequestStore } from "@/stores/pull-request";
 import { useQueueWatchStore } from "@/stores/queue-watch";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
@@ -299,41 +298,6 @@ function useHistoryCommands(): void {
       unsubscribe?.();
     };
   }, [goBack, goForward]);
-}
-
-/** The first-run guide's two app-level facts: it asks main whether it has ever run, and it
- * counts itself run the moment a review turns up while it is open — the CLI is installed,
- * the agent knows the way, and there is a diff waiting behind the card, which is every
- * question the guide asks answered at once.
- *
- * Both live here rather than in the card because the card unmounts at exactly the moment the
- * second one has to fire: a session arriving is what takes the start screen off the screen.
- *
- * "Turns up" is strictly an arrival — a tab restored from last launch is not evidence of
- * anything, and treating it as one marked the guide read on behalf of every reader who had
- * one open. The boot phase is part of that test because hydration settles the store and
- * restores the strip in a single commit, so "there was no session and now there is" is
- * otherwise true of every launch that restores one. */
-function useOnboardingLifecycle(): void {
-  const hydrate = useOnboardingStore((state) => state.hydrate);
-  const open = useOnboardingStore((state) => state.open);
-  const finish = useOnboardingStore((state) => state.finish);
-  const activeSessionId = useReviewStore((state) => state.activeSessionId);
-  const booted = useReviewStore((state) => state.boot === "ready");
-
-  useEffect(() => {
-    void hydrate();
-  }, [hydrate]);
-
-  const previous = useRef({ booted: false, sessionId: null as string | null });
-  useEffect(() => {
-    const arrived =
-      previous.current.booted && previous.current.sessionId === null && activeSessionId !== null;
-    previous.current = { booted, sessionId: activeSessionId };
-    if (open && arrived) {
-      finish();
-    }
-  }, [open, activeSessionId, booted, finish]);
 }
 
 /** The recents picker, wired to the same command the File menu sends so the accelerator and
@@ -617,7 +581,6 @@ export function App(): ReactElement {
   useHistoryCommands();
   useReviewShortcuts();
   useRegionShortcut();
-  useOnboardingLifecycle();
   useRecentReviewsCommand();
   useSettingsCommand();
   useReviewPullRequestCommand();

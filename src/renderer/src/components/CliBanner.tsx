@@ -4,7 +4,7 @@ import type { CliInstallProblem } from "../../../shared/cli";
 import { Button } from "@/components/ui/button";
 import { GLASS_DIVIDER, GLASS_PRIMARY } from "@/components/Glass";
 import { cn } from "@/lib/utils";
-import { cliNoticeShowing, useOnboardingStore } from "@/stores/onboarding";
+import { cliNoticeShowing, useCliStore } from "@/stores/cli";
 
 // The standing notice that the app has no way in.
 //
@@ -32,15 +32,14 @@ import { cliNoticeShowing, useOnboardingStore } from "@/stores/onboarding";
 // "this app cannot receive anything" leaves a reader with a window that quietly does nothing,
 // and the one control that would make the notice untrue is already on it. So there is no X —
 // the notice goes when the launcher is reachable, which is the only thing that should take it
-// away. `cliNoticeShowing` in the onboarding store owns that condition.
+// away. `cliNoticeShowing` in the cli store owns that condition.
 
 export function CliBanner(): ReactElement | null {
-  const cli = useOnboardingStore((state) => state.cli);
-  const installing = useOnboardingStore((state) => state.installing);
-  const problem = useOnboardingStore((state) => state.problem);
-  const guideOpen = useOnboardingStore((state) => state.open);
-  const refreshCli = useOnboardingStore((state) => state.refreshCli);
-  const installCli = useOnboardingStore((state) => state.installCli);
+  const cli = useCliStore((state) => state.cli);
+  const installing = useCliStore((state) => state.installing);
+  const problem = useCliStore((state) => state.problem);
+  const refreshCli = useCliStore((state) => state.refreshCli);
+  const installCli = useCliStore((state) => state.installCli);
 
   // Every launch, and every return to the window: `rvw` is installed from a terminal at
   // least as often as from this app (`bun run build:cli`, a fresh clone, a reinstall), and
@@ -59,7 +58,7 @@ export function CliBanner(): ReactElement | null {
   // The condition itself lives in the store (`cliNoticeShowing`), where it is proven without
   // mounting anything. The null check stays here: it is what narrows `cli` for everything below.
   const shadowed = cli !== null && cli.shadowedBy !== null;
-  if (cli === null || !cliNoticeShowing({ cli, open: guideOpen })) {
+  if (cli === null || !cliNoticeShowing({ cli })) {
     return null;
   }
 

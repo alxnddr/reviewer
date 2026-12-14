@@ -1,16 +1,12 @@
 import { type ReactElement, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { GLASS_MUTED } from "@/components/Glass";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { cn } from "@/lib/utils";
 
 // The sentence that starts the whole loop, and the block it is handed over in.
-//
-// It lives in one module because it is said in two places that must never drift: the last
-// stop of the first-run guide, and the start screen a reader lands on every time they have no
-// review open. Those are the app's only two "what do I do now" surfaces, and the answer is
-// the same one.
 //
 // The block shows a whole prompt and offers half of it. That asymmetry is the point. The
 // review itself is the reader's own — their skill, their wording, their `CLAUDE.md`, their
@@ -126,18 +122,20 @@ export function AgentPromptBlock({
   );
 }
 
-/** A path or command named inside a sentence on glass. `InlineCode`'s tinted chip is skipped
- * here: over a translucent surface its fill reads as a smudge rather than a marked span, so
- * the mono face does the marking on its own. */
-export function Mono({ children }: { children: ReactNode }): ReactElement {
-  return <span className="font-mono text-[0.95em] text-foreground/80">{children}</span>;
-}
-
-/** The note both surfaces carry under the prompt: this is not a Claude-only trick. */
-export function AnyAgentNote(): ReactElement {
+/** "Review a local branch…": the prompt in a popover beside the start tab's Reviews column. */
+export function LocalBranchPrompt({
+  className,
+  children,
+}: {
+  className: string;
+  children: ReactNode;
+}): ReactElement {
   return (
-    <>
-      Any agent works — <Mono>rvw skills</Mono> lists what ships with the CLI.
-    </>
+    <Popover>
+      <PopoverTrigger className={className}>{children}</PopoverTrigger>
+      <PopoverContent side="top" align="start" className="w-[min(30rem,calc(100vw-3rem))] p-4">
+        <AgentPromptBlock label="Ask your agent for a review the way you usually do, and add this:" />
+      </PopoverContent>
+    </Popover>
   );
 }

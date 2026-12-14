@@ -213,6 +213,8 @@ export const RecentReviewSummary = z.object({
   head: ReviewRef,
   title: z.string().nullable(),
   comments: z.number().int().nonnegative(),
+  /** How many of those comments are `blocking`. */
+  blocking: z.number().int().nonnegative().default(0),
   layers: z.number().int().nonnegative(),
   portable: z.boolean(),
   /** The author's verdict, or null on a review that states none. The one *judgement* on a
