@@ -79,7 +79,8 @@ export type SessionSlice = {
   /** Which page of the review is on screen: the Summary it opens on, the Guide (the author's
    * prose and the chapters), or the diff. One closed field rather than a flag per page, so "the
    * Summary is up" and "the Guide is up" can never both read true, and every reader of it — the
-   * page pick in `App.tsx`, the moves below, `placeOf` — is a switch the compiler holds to all
+   * page pick in `App.tsx`, the moves below, `placeOf`, and `isDocument` and `listsFindings`,
+   * which every other site that decides by page asks — is a switch the compiler holds to all
    * three.
    *
    * Derived view state exactly like `activeLayerId`: never persisted, and every move that targets
@@ -379,6 +380,37 @@ function placeScroll(place: Extract<Place, { kind: "diff" }>): PendingScroll | n
 /** The three pages of a review. The two that are documents are `lib/scroll.ts`'s `DocPage`,
  * named there beside the scroll mechanism they share. */
 export type Surface = DocPage | "diff";
+
+// The questions several sites ask of a page, each answered once, by a switch with no `default:`,
+// so a fourth page does not compile until it says where it stands on each. An equality test at
+// the site (`surface !== "diff"`) would have decided for it silently: a new page would walk the
+// chapters like a document and take `n` as the diff's comment walk without anyone choosing that.
+
+/** Whether the page is a document (the Summary, the Guide), which stands in for the diff pane
+ * rather than showing it: the rail selects no chapter on one, the chapter chevrons enter the first
+ * chapter from one, and leaving one for the full diff (`closePage`) is a move. */
+export function isDocument(surface: Surface): boolean {
+  switch (surface) {
+    case "summary":
+    case "guide":
+      return true;
+    case "diff":
+      return false;
+  }
+}
+
+/** Whether the page lists the findings as rows of its own (the Summary): there `N`/`P` move its
+ * focused row and the reader stays put, ⏎ opens or shuts that row, and a row can take the focus.
+ * Everywhere else `N`/`P` walk the diff's comments, leaving a page for the card. */
+export function listsFindings(surface: Surface): boolean {
+  switch (surface) {
+    case "summary":
+      return true;
+    case "guide":
+    case "diff":
+      return false;
+  }
+}
 
 /** The fields a move writes and an ordinary write may not. */
 export type LocationKey = "surface" | "activeLayerId" | "history";

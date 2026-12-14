@@ -46,7 +46,7 @@ import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewQueueStore } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
-import type { Surface } from "@/stores/review/slice";
+import { listsFindings, type Surface } from "@/stores/review/slice";
 import type { DocPage } from "@/lib/scroll";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
 
@@ -163,7 +163,8 @@ function useReviewShortcuts(): void {
         case "p": {
           event.preventDefault();
           const direction = event.key === "n" ? 1 : -1;
-          if (selectActiveSlice(useReviewStore.getState())?.surface === "summary") {
+          const surface = selectActiveSlice(useReviewStore.getState())?.surface ?? "diff";
+          if (listsFindings(surface)) {
             stepFinding(direction);
           } else {
             stepComment(direction);
@@ -178,7 +179,8 @@ function useReviewShortcuts(): void {
         case "Enter": {
           const slice = selectActiveSlice(useReviewStore.getState());
           if (
-            slice?.surface !== "summary" ||
+            slice === null ||
+            !listsFindings(slice.surface) ||
             slice.activeCommentId === null ||
             answersEnter(keyTarget(event))
           ) {

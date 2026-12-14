@@ -16,6 +16,8 @@ import { samePendingScroll, type DocPage, type PendingScroll } from "../../lib/s
 import {
   commentFocus,
   fileFocus,
+  isDocument,
+  listsFindings,
   lineFocus,
   moveSlice,
   navigate,
@@ -212,7 +214,7 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
 ) => ({
   setActiveLayer: (layerId, sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
-      if (slice.activeLayerId === layerId && slice.surface === "diff") {
+      if (slice.activeLayerId === layerId && !isDocument(slice.surface)) {
         return;
       }
       // No write-back: the active layer is a derived view, never a persisted input
@@ -237,7 +239,7 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
 
   closePage: (sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
-      if (slice.surface === "diff") {
+      if (!isDocument(slice.surface)) {
         return;
       }
       moveSlice(set, get, id, navigate(slice, get().herePlace(slice), toDiff(null), "jump"));
@@ -252,7 +254,7 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
       const walk = (to: Destination): void => {
         moveSlice(set, get, id, navigate(slice, get().herePlace(slice), to, "walk"));
       };
-      if (slice.surface !== "diff") {
+      if (isDocument(slice.surface)) {
         // From a document page, forward enters the first chapter; back is the start of the
         // walkthrough, so it stays put rather than wrapping to the end.
         const first = direction === 1 ? (layers[0]?.id ?? null) : null;
@@ -334,7 +336,7 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
 
   focusFinding: (commentId, sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
-      if (slice.surface !== "summary") {
+      if (!listsFindings(slice.surface)) {
         return;
       }
       setSlice(set, get, id, rowFocus(commentId));
@@ -343,7 +345,7 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
 
   stepFinding: (direction, sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
-      if (slice.surface !== "summary") {
+      if (!listsFindings(slice.surface)) {
         return;
       }
       // The page's own reading of the comments: the whole loaded diff (the page lists every

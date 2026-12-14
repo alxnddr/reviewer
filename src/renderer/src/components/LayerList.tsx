@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { ReadRing, readLabel } from "@/components/ReadRing";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { isDocument } from "@/stores/review/slice";
 
 // The review's table of contents, as a tree. `layers` nests, so the rail is a tree widget
 // and not a flat list pretending: a row indents under its parent, a parent discloses, and
@@ -215,9 +216,7 @@ export function LayerList({
   // selected while one is (the store clears the solo when a page opens, and the pages' own rows
   // live above this section) — but the escape back to the full diff still belongs in this
   // header, because leaving a page and leaving a soloed layer are the same move to the same place.
-  const onPage = useReviewStore(
-    (state) => (selectActiveSlice(state)?.surface ?? "diff") !== "diff",
-  );
+  const onPage = useReviewStore((state) => isDocument(selectActiveSlice(state)?.surface ?? "diff"));
   // The full loaded diff — never the soloed subset — so each layer's outdated flag and
   // each row's tally are resolved against the whole file set.
   const files = useReviewStore((state) => {
