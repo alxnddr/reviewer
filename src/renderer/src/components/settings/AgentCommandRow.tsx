@@ -318,6 +318,7 @@ function ValuesTable({ values }: { values: PreviewValues }): ReactElement {
               {valueMeaning(name)}
               <span className="block truncate text-text-faint">
                 <span className="font-mono">{variableOf(name)}</span>
+                {!value.empty && " "}
                 {!value.empty && (
                   <TooltipHint content={value.whole} side="top" align="start">
                     <span className="ml-3">{value.shown}</span>

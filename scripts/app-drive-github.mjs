@@ -4428,7 +4428,7 @@ export const GITHUB_SCENARIOS = {
       await closeTabFromMenu(run, "closeTabFocus");
       await page.getByText(START_PAGE_MARK).first().waitFor();
 
-      const ring = page.locator('[title="Where you left off"]');
+      const ring = page.locator("[data-read]");
       const ringShown = await until(async () => ((await ring.count()) > 0 ? true : null));
       run.observe("readRingInReviews", ringShown);
       run.check(

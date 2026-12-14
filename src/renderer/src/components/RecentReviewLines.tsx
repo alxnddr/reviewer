@@ -37,7 +37,10 @@ export function RecentReviewLines({ review, now }: RecentReviewLinesProps): Reac
           )
         )}
       </span>
-      <span className={cn("truncate text-sm leading-5", titleInk(review.progress))}>
+      <span
+        data-read={review.progress !== null && review.progress.read > 0 ? "" : undefined}
+        className={cn("truncate text-sm leading-5", titleInk(review.progress))}
+      >
         {recentTitle(review)}
       </span>
       <span className="text-xs text-text-faint tabular-nums" title={absoluteTime(review.modified)}>
@@ -84,7 +87,7 @@ function Where({ summary }: { summary: RecentReviewSummary }): ReactElement {
   return (
     <span className="flex min-w-0 gap-x-1.5">
       <span className="min-w-0 truncate">{summary.repoName}</span>
-      <span className="shrink-0 font-mono">
+      <span className="min-w-0 truncate font-mono">
         {shortRef(summary.base)}…{shortRef(summary.head)}
       </span>
     </span>

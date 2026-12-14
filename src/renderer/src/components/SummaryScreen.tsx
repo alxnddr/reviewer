@@ -399,7 +399,7 @@ function FindingCounts({ model }: { model: SummaryModel }): ReactElement {
     <span data-finding-counts className={cn("flex flex-wrap gap-x-3", counts)}>
       {model.counts.map((count) => (
         <span key={count.severity} className="flex items-center gap-1.5">
-          <SeverityGlyph severity={count.severity} />
+          <SeverityGlyph severity={count.severity} className="text-muted-foreground" />
           <span>{countPhrase(count)}</span>
         </span>
       ))}
@@ -694,7 +694,7 @@ function RowPlace({ row }: { row: SummaryRow }): ReactElement {
   return (
     <span className="flex min-w-0 gap-x-3 text-xs leading-4 text-muted-foreground">
       <TooltipHint content={row.location} side="bottom" align="start">
-        <span className="shrink-0 font-mono">{row.place}</span>
+        <span className="min-w-0 truncate font-mono">{row.place}</span>
       </TooltipHint>
       {tag !== undefined && <span className="min-w-0 truncate">{tag}</span>}
     </span>
