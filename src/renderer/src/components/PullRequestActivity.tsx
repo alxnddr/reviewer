@@ -1,6 +1,10 @@
 import { useRef, useState, type ReactElement, type RefObject } from "react";
 import {
+  Check,
   ChevronDown,
+  Clock,
+  MessageSquare,
+  X,
   ChevronRight,
   CircleCheck,
   CircleDashed,
@@ -133,7 +137,7 @@ export function PullRequestActivity({
   return (
     <>
       {/* One row, held open while either answer is on its way, so nothing under it moves. */}
-      <div className="mt-1.5 flex min-h-5 items-center gap-x-4 overflow-hidden whitespace-nowrap">
+      <div className="mt-0.5 flex min-h-5 items-center gap-x-4 overflow-hidden py-1 whitespace-nowrap">
         {view.kind === "shown" && (
           <StripItems pr={pr} activity={view.activity} reviewedHead={reviewedHead} me={me} />
         )}
@@ -200,8 +204,8 @@ function StripItems({ pr, activity, reviewedHead, me }: StripItemsProps): ReactE
 /** Faces shown before the rest are counted. */
 const FACES_SHOWN = 5;
 
-/** Who reviewed and who is asked, as faces with a mark for where each stands; the sentence is the
- * tooltip and what a screen reader hears. */
+/** Who reviewed and who is asked, as a row of small faces; where each stands is in the hover,
+ * one line per reviewer, and the sentence is what a screen reader hears. */
 function ReviewersView({
   item,
   faces,
@@ -213,12 +217,26 @@ function ReviewersView({
   const rest = faces.length - FACES_SHOWN;
   return (
     <li className="inline-flex shrink-0 items-center">
-      <TooltipHint content={sentence} side="bottom" align="start">
-        <span role="img" aria-label={sentence} className="flex items-center gap-1.5">
+      <TooltipHint
+        content={
+          <span className="flex flex-col gap-1.5 py-0.5">
+            {faces.map((face) => (
+              <span key={face.key} className="flex items-center gap-2">
+                <StandMark stand={face.stand} />
+                <span className="font-medium">{face.name}</span>
+                <span className="opacity-70">{standWords(face.stand)}</span>
+              </span>
+            ))}
+          </span>
+        }
+        side="bottom"
+        align="start"
+      >
+        <span role="img" aria-label={sentence} className="flex items-center gap-1">
           {faces.slice(0, FACES_SHOWN).map((face) => (
             <Face key={face.key} face={face} />
           ))}
-          {rest > 0 && <span className="text-xs text-text-faint tabular-nums">+{rest}</span>}
+          {rest > 0 && <span className="ml-0.5 text-xs text-text-faint tabular-nums">+{rest}</span>}
         </span>
       </TooltipHint>
     </li>
@@ -229,32 +247,48 @@ function Face({ face }: { face: ReviewerFace }): ReactElement {
   return (
     <span
       className={cn(
-        "relative grid size-5 shrink-0 place-items-center rounded-full bg-muted text-[10px] font-medium text-muted-foreground",
+        "relative grid size-4 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-[9px] font-medium text-muted-foreground",
         face.stand === "waiting" && "opacity-60",
       )}
     >
       {face.name.slice(0, 1).toUpperCase()}
       <Avatar key={face.avatar ?? ""} src={face.avatar} className="absolute inset-0 size-full" />
-      <span
-        className={cn(
-          "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-background",
-          standMark(face.stand),
-        )}
-      />
     </span>
   );
 }
 
-function standMark(stand: ReviewerFace["stand"]): string {
+function StandMark({ stand }: { stand: ReviewerFace["stand"] }): ReactElement {
+  const { Icon, tone } = standGlyph(stand);
+  return (
+    <span className={cn("grid size-3.5 shrink-0 place-items-center rounded-full", tone)}>
+      <Icon aria-hidden="true" strokeWidth={3} className="size-2.5" />
+    </span>
+  );
+}
+
+function standWords(stand: ReviewerFace["stand"]): string {
   switch (stand) {
     case "changesRequested":
-      return "bg-diff-del-fg";
+      return "requested changes";
     case "approved":
-      return "bg-diff-add-fg";
+      return "approved";
     case "commented":
-      return "bg-text-muted";
+      return "commented";
     case "waiting":
-      return "border-[1.5px] border-text-faint bg-background";
+      return "not reviewed yet";
+  }
+}
+
+function standGlyph(stand: ReviewerFace["stand"]): { Icon: LucideIcon; tone: string } {
+  switch (stand) {
+    case "changesRequested":
+      return { Icon: X, tone: "bg-diff-del-fg text-white" };
+    case "approved":
+      return { Icon: Check, tone: "bg-diff-add-fg text-white" };
+    case "commented":
+      return { Icon: MessageSquare, tone: "bg-text-muted text-white" };
+    case "waiting":
+      return { Icon: Clock, tone: "bg-text-faint text-white" };
   }
 }
 

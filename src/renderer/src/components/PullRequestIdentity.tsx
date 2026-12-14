@@ -113,7 +113,7 @@ export function PullRequestIdentity({
       // One banner, two rows: who and what on the first, what is happening on the second.
       className="border-b border-border bg-muted/50 text-sm leading-5"
     >
-      <div className="mx-auto max-w-3xl px-6 py-3 short:py-2">
+      <div className="mx-auto max-w-3xl px-6 pt-3 pb-2 short:pt-2 short:pb-1">
         <div className="flex min-w-0 items-center gap-2">
           <StateIcon state={facts.kind === "loaded" ? stateOf(facts.info) : null} />
           <TooltipHint
