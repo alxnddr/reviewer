@@ -95,28 +95,28 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 //   the first finding are on the first screen, with both keys at their two-line limit too. The
 //   tightest local scenes, `summary-focused`, `summary-open`, `summary-slices` and
 //   `summary-ten`, leave 81 px under the first row.
-// - Under a pull request's block, the first finding is on the first screen while the block is at
-//   its usual height: the description folded, no callout that the pull request moved past the
-//   reviewed commit, no "branch is now at" drift line. The row ends 99 px clear under the bare
+// - Under a pull request's block, the first finding is on the first screen in the usual case: the
+//   description folded, no callout that the pull request moved past the reviewed commit, and no
+//   "branch is now at" drift line under the stat row. The row ends 99 px clear under the bare
 //   block (`summary-pr`), 41 with the activity strip of checks, reviewers and conversations
 //   (`overview-pr-activity-threads` less its drift line), and 16 with the strip and the pending
 //   line (`overview-pr-activity-everything` less its callout and drift line).
-// - Three things make the block taller and push the findings down, and nothing further gives way
-//   for them. The drift line leaves the row 15 px clear beside the strip
-//   (`overview-pr-activity-threads`), and puts it 10 px past the screen beside the strip and the
-//   pending line (`overview-pr-activity-everything` less its callout). The moved callout leaves
-//   the row 45 px clear over a strip with no pending line (`overview-pr-moved-ahead`), and puts
-//   it 38 px past beside the strip and the pending line, where the Findings heading is still
-//   34 px clear (`overview-pr-activity-everything`). A description the reader opened takes the
-//   Findings heading off the screen too, in each `overview-pr-activity-*` scene it was opened in.
+// - Three things push the findings down, and nothing further gives way for them. The drift line,
+//   drawn under the stat row and outside the block, takes 26 px: the row ends 15 px clear beside
+//   the strip (`overview-pr-activity-threads`) and 10 px past the screen beside the strip and the
+//   pending line (`overview-pr-activity-everything` less its callout). The moved callout, inside
+//   the block, leaves the row 45 px clear over a strip with no pending line
+//   (`overview-pr-moved-ahead`), and puts it 38 px past beside the strip and the pending line,
+//   where the Findings heading is still 34 px clear (`overview-pr-activity-everything`). A
+//   description the reader opened takes the Findings heading off the screen too, in each
+//   `overview-pr-activity-*` scene it was opened in.
 //
 // The callout says the review is stale, which outranks any one finding, and the description and
 // the drift line are what the reader asked for or needs; what is left on the page under them —
 // the title, the verdict, the counts, the stat row with its two doors — is the page's answer,
-// and is not squeezed. The block's four inner gaps, tightened a step, bought 16 px beside the
-// strip, the pending line and the callout (`overview-pr-activity-everything`); more would come
-// out of the space that sets the block apart from the review's own title and the title from its
-// verdict, which is what lets the head read as parts.
+// and is not squeezed. A short window already halves the space that sets the block apart from
+// the review's title (`short:mb-4 short:pb-3` in `PullRequestIdentity.tsx`: 56 px to 28); the
+// 12 px gaps between the block's own lines stay, because without them its lines read as one.
 //
 // What a short window costs, under the `short` variant (`index.css`): the frame's top inset and
 // the gaps between the header's parts tighten, and the two sentences under the title — the
