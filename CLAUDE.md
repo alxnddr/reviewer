@@ -8,26 +8,22 @@ dropped, so a convention only counts if the compiler, a test, or a comment expla
 enforces it — in that order of preference. Prefer making a mistake impossible over writing down
 that it is a mistake.
 
-## The comments are the design record
+## Comments and docs are not deliverables
 
-Module headers here say why the code is shaped the way it is, what was tried instead, and which
-failure the shape prevents. They are the only record of that reasoning — there are no design docs,
-no PR threads, no commit-message essays. Concretely load-bearing examples:
+The owner's rule since 2026-12-13, and it overrides anything below that asks for more. New code gets a comment only for a non-obvious why, in a line or two. No module-header essays, no design-record prose, and no README or CLAUDE.md update as part of a feature: this file changes only when a rule does. A comment or a doc is never briefed, reviewed or verified, and never costs a fix round; a wrong one is deleted or corrected inline.
 
-- `tsconfig.shared.json`'s header is the whole argument for the node-free boundary; delete it and
-  the next agent "simplifies" the project away.
-- `src/renderer/src/index.css`'s glass block documents two Chromium/Electron traps in
-  `backdrop-filter`. One of them fires *only* in a packaged build — Lightning CSS runs on build,
-  not under `bun dev` — where nobody is iterating.
-- `src/shared/diff/walk.ts` explains why two hunk-geometry models deliberately coexist and where
-  they are allowed to disagree.
-- `.oxlintrc.json` turns off `eslint/max-lines`, `max-lines-per-function` and `no-inline-comments`
-  precisely so this style is legal, and every other rule it disables carries the reason it is off.
+The long headers already in the code stay where they are. A few record traps that cost real time (`tsconfig.shared.json`'s node-free boundary, `src/renderer/src/index.css`'s glass block, `src/shared/diff/walk.ts`'s two geometry models). Move a header with its code in a refactor, delete it when what it describes is gone, and don't spend time rewriting it. `.oxlintrc.json` turns off `eslint/max-lines`, `max-lines-per-function` and `no-inline-comments` so they stay legal. Markdown is excluded from `oxfmt` (`.prettierignore`, which oxfmt reads by default along with `.gitignore`) because the formatter is non-idempotent on it.
 
-So: a refactor moves prose with the code it describes. Delete a comment only when the thing it
-describes is gone. New non-obvious code gets the same treatment — the reason, the rejected
-alternative, the failure prevented. Markdown is excluded from `oxfmt` (`.prettierignore`, which
-oxfmt reads by default along with `.gitignore`) because the formatter is non-idempotent on it.
+## How work is done here
+
+The owner's rules since 2026-12-13, after a feature built in three passes spent most of a day in fix-and-recheck rounds. They override a skill or playbook that asks for more.
+
+- **Verify the main flow in the built app, once, at the end.** One independent check per feature on the scenarios a reader will hit, not one per unit and one per fix. A checker runs only the tests its change touches; `bun run check`, `bun run test`, `bun run build` and `bun run check:bundle` run once, at the end, on the branch that lands.
+- **A fix of about ten lines or fewer is made inline** by the session running the work: no author round, no verifier round.
+- **A rare edge case is a listed known limit, not a fix round,** unless it breaks the main flow, loses data or touches a guarantee the build holds (never-submit, no credentials in `rvw`, the window's security).
+- **Two fix rounds, then stop:** land what works, state the limit, ask whether it is worth more.
+- **A side bug is fixed to the report and no further.** Siblings and polish are listed, not chased.
+- **One adversarial review of the whole diff near the end stays.** Fix what breaks behaviour a reader will hit.
 
 ## Layout, and who may import what
 
@@ -651,6 +647,8 @@ uses `ELECTRON_RUN_AS_NODE`, and the packaged app's `runAsNode` fuse forbids it.
 re-running `bun run build:cli`.
 
 ## Tests
+
+**Keep tests few and real (the owner's rule, 2026-12-13).** A feature gets a handful of tests for the scenarios a reader will actually hit, and one drive of its main flow in the built app. No exhaustive matrices (fonts, zoom levels, hundreds of synthetic inputs) and no new test that pins a comment, a class name or a source layout. A new source-held test is for a guarantee the build must hold (never-submit, no credentials in `rvw`, the window's security), not for style. The suites described below exist and stay; this is about what gets added.
 
 `vitest run`, node environment, **no DOM**. Every test file is `.ts`; nothing renders React, and
 there is no jsdom or testing-library. That is a deliberate constraint, and the answers to it are:
