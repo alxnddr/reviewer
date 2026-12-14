@@ -187,7 +187,7 @@ import {
 //   queue-review         a queued acme/widget#42 asked of the reader and never reviewed here, over a
 //                        flow of its own (`queueFlow`). The keyboard first: ↓ from the search field
 //                        lands on the row's name, and Tab from the field reaches the name, Review,
-//                        the agent prompt's Copy and the other reviews, top to bottom. Then Review:
+//                        then the reviews column. Then Review:
 //                        the worktree at the pull request's head, the row saying the prompt was
 //                        copied, the clipboard holding the first-review prompt with the worktree
 //                        and the history file, the file at `<userData>/history/acme/widget-42.md`
@@ -202,8 +202,8 @@ import {
 //                        GitHub's conversation with the author's replies, one of them forging
 //                        the file's own headings, which stay inside its quote.
 //   queue-no-checkout    Review on a queued pull request of a repository the app has no checkout of
-//                        opens Review Pull Request… on it, asking where the checkout is; no history
-//                        is asked for.
+//                        opens the checkout sheet ("Where is your copy of acme/gadget?") with
+//                        Choose folder… and Clone it for me; no history is asked for.
 //   queue-no-history     a file planted where the history's owner directory goes: Review still
 //                        makes the worktree and copies the prompt, which says there is no history
 //                        file and names no path, and the row says the history could not be written.
@@ -2508,31 +2508,15 @@ function focusedPlace(page) {
     if (element === null || element === document.body) {
       return null;
     }
-    const scroller = element.closest("[data-review-history]");
     return {
       name: element.getAttribute("aria-label") ?? (element.textContent ?? "").trim().slice(0, 60),
       tag: element.tagName.toLowerCase(),
       startRow: element instanceof HTMLElement && element.dataset["startRow"] !== undefined,
       inQueue: element.closest('section[aria-labelledby="review-queue-heading"]') !== null,
-      inAsk: element.closest('section[aria-labelledby="ask-agent-heading"]') !== null,
-      // Its middle in the scroller's content, so a scroll Tab caused does not reorder it, and a
-      // button beside a link on one line (taller, so its top is higher) reads as the same line.
-      top:
-        scroller === null
-          ? null
-          : Math.round(
-              element.getBoundingClientRect().top +
-                element.getBoundingClientRect().height / 2 -
-                scroller.getBoundingClientRect().top +
-                scroller.scrollTop,
-            ),
+      inReviews: element.closest('section[aria-labelledby="reviews-heading"]') !== null,
     };
   });
 }
-
-/** How far up the middle of the next Tab stop may sit and still be on the same line: a button's
- * middle and a link's beside it differ by a pixel or two of rounding. */
-const LINE_SLACK_PX = 4;
 
 /** The prompt a row copied and what the row said, once it said the prompt is out. */
 async function pressRowAction(run, queue, name) {
@@ -4064,7 +4048,7 @@ export const GITHUB_SCENARIOS = {
       // The keyboard: ↓ from the search field, then Tab through the page from that field.
       const link = queue.locator("a[data-start-row]").first();
       const linkName = await link.getAttribute("aria-label");
-      const search = page.getByRole("textbox", { name: "Search your reviews" });
+      const search = page.getByRole("textbox", { name: "Search pull requests and reviews" });
       await search.focus();
       await page.keyboard.press("ArrowDown");
       const landed = await focusedPlace(page);
@@ -4083,15 +4067,11 @@ export const GITHUB_SCENARIOS = {
       run.observe("tabStops", stops);
       const names = stops.map((stop) => stop?.name ?? null);
       const at = (name) => names.indexOf(name);
-      // Positions only within the scroller: the foot line under it is its own region.
-      const tops = stops.flatMap((stop) => (stop?.top === null || stop === null ? [] : [stop.top]));
       run.check(
-        "Tab from the search field reaches the row's name, then its Review, then the agent prompt's Copy, then the other reviews, top to bottom",
+        "Tab from the search field reaches the row's name, then its Review, then the reviews column",
         at(linkName) !== -1 &&
           at(linkName) < at("Review") &&
-          at("Review") < names.findIndex((name, index) => stops[index]?.inAsk === true) &&
-          names.some((name) => name?.startsWith("Mine") === true) &&
-          tops.every((top, index) => index === 0 || top >= (tops[index - 1] ?? 0) - LINE_SLACK_PX),
+          at("Review") < stops.findIndex((stop) => stop?.inReviews === true),
         stops,
       );
 
@@ -4296,21 +4276,24 @@ export const GITHUB_SCENARIOS = {
       const { page } = run;
       const queue = queueSection(page);
       await queue.getByRole("button", { name: "Review", exact: true }).click();
-      const dialog = page.getByRole("dialog");
-      await dialog.waitFor();
+      const sheet = page.getByRole("dialog");
+      await sheet.waitFor();
       const asks = await until(async () => {
-        const text = await dialog.innerText();
-        return text.includes(`has a remote for ${PR.owner}/gadget`) ? text : null;
+        const text = await sheet.innerText();
+        return text.includes(`Where is your copy of ${PR.owner}/gadget?`) ? text : null;
       }, 30_000);
-      const address = await dialog.locator("#pull-request-address").inputValue();
-      run.observe("dialog", {
-        address,
-        lines: (asks ?? (await dialog.innerText())).split("\n").filter((line) => line !== ""),
+      const offers = {
+        choose: await sheet.getByRole("button", { name: "Choose folder…" }).count(),
+        clone: await sheet.getByRole("button", { name: "Clone it for me" }).count(),
+      };
+      run.observe("sheet", {
+        lines: (asks ?? (await sheet.innerText())).split("\n").filter((line) => line !== ""),
+        offers,
       });
       run.check(
-        "Review on a row with no checkout known opens Review Pull Request… on that pull request, asking for the checkout",
-        asks !== null && address === `https://github.com/${PR.owner}/gadget/pull/7`,
-        { address },
+        "Review on a row with no checkout known opens the checkout sheet for that repository, offering Choose folder… and Clone it for me",
+        asks !== null && offers.choose === 1 && offers.clone === 1,
+        offers,
       );
       run.check(
         "no prompt was built, so no history was asked for",
