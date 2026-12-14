@@ -397,6 +397,17 @@ export type GitHubQueueMine = z.infer<typeof GitHubQueueMine>;
  * says why); `head` is the commit GitHub has as the head now. `requested` is whether a request
  * for the reader's review is open now; `mine` the reader's latest submitted review, or null for
  * none. `author` is null for an account GitHub has since deleted. */
+/** Where a pull request stands in a GitHub stack: the stack's number (unique in its repository),
+ * how many layers it has, the trunk its bottom layer merges into (null when this app's git would
+ * not take the name), and this layer's position, 1 at the trunk. */
+export const GitHubQueueStack = z.object({
+  number: z.int().positive(),
+  size: z.int().positive(),
+  trunk: BranchName.nullable(),
+  position: z.int().positive(),
+});
+export type GitHubQueueStack = z.infer<typeof GitHubQueueStack>;
+
 export const GitHubQueueItem = z.object({
   pullRequest: GitHubPullRequest,
   title: z.string().max(TITLE_MAX),
@@ -407,6 +418,8 @@ export const GitHubQueueItem = z.object({
   head: CommitSha,
   requested: z.boolean(),
   mine: GitHubQueueMine.nullable(),
+  /** Absent or null outside a stack. */
+  stack: GitHubQueueStack.nullable().optional(),
 });
 export type GitHubQueueItem = z.infer<typeof GitHubQueueItem>;
 

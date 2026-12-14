@@ -35,6 +35,7 @@ function valuesBy(valueOf: (name: CommandValueName) => string): Record<CommandVa
     history: valueOf("history"),
     author: valueOf("author"),
     kind: valueOf("kind"),
+    focus: valueOf("focus"),
   };
 }
 
@@ -317,6 +318,7 @@ describe("variableOf", () => {
       history: "REVIEWER_HISTORY",
       author: "REVIEWER_AUTHOR",
       kind: "REVIEWER_KIND",
+      focus: "REVIEWER_FOCUS",
     });
   });
 

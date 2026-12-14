@@ -55,6 +55,7 @@ const RUN_REQUEST: CommandRunRequest = {
   title: "Retry uploads",
   author: null,
   prompt: "Review it.",
+  focus: "",
 };
 const FOUND: CommandCheck = {
   kind: "found",

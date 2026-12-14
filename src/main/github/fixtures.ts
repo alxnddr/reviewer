@@ -358,6 +358,8 @@ export function queueNode(
     repository: { nameWithOwner: "acme/widget" },
     viewerLatestReview: null,
     viewerLatestReviewRequest: { id: `RR_kwDO${number}` },
+    stack: null,
+    stackEntry: null,
     ...overrides,
   };
 }

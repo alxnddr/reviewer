@@ -3,6 +3,7 @@ import { BranchName, CommitSha } from "../../shared/git";
 import {
   DISPLAY_NAME_MAX,
   GitHubQueueItem,
+  GitHubQueueStack,
   QUEUE_ITEMS_MAX,
   TITLE_MAX,
   type GitHubQueue,
@@ -102,6 +103,9 @@ const RawQueueNode = z.object({
     })
     .nullable(),
   viewerLatestReviewRequest: z.object({ id: z.string() }).nullable(),
+  // Read on their own (`stackOf`): a stack GitHub shaped unexpectedly costs the stack, not the row.
+  stack: z.unknown().optional(),
+  stackEntry: z.unknown().optional(),
 });
 type RawQueueNode = z.infer<typeof RawQueueNode>;
 
@@ -134,6 +138,27 @@ function mineOf(review: RawQueueNode["viewerLatestReview"]): GitHubQueueMine | n
   return { state, at: at.success ? at.data : null, commit: commit.success ? commit.data : null };
 }
 
+const RawStack = z.object({ number: z.int(), size: z.int(), baseRefName: z.string() });
+const RawStackEntry = z.object({ position: z.int() });
+
+/** Where the pull request stands in a GitHub stack, or null outside one or for a shape the wire
+ * does not take. */
+function stackOf(stack: unknown, entry: unknown): GitHubQueueStack | null {
+  const rawStack = RawStack.safeParse(stack);
+  const rawEntry = RawStackEntry.safeParse(entry);
+  if (!rawStack.success || !rawEntry.success) {
+    return null;
+  }
+  const trunk = BranchName.safeParse(rawStack.data.baseRefName);
+  const read = GitHubQueueStack.safeParse({
+    number: rawStack.data.number,
+    size: rawStack.data.size,
+    trunk: trunk.success ? trunk.data : null,
+    position: rawEntry.data.position,
+  });
+  return read.success ? read.data : null;
+}
+
 /** A login as the wire shows it, or null: a deleted account, an empty one, or one past the bound. */
 function displayName(login: string | undefined): string | null {
   return login === undefined || login === "" || login.length > DISPLAY_NAME_MAX ? null : login;
@@ -161,6 +186,7 @@ function queueItem(raw: unknown): GitHubQueueItem | null {
   ) {
     return null;
   }
+  const stack = stackOf(value.stack, value.stackEntry);
   const base = BranchName.safeParse(value.baseRefName);
   const row = GitHubQueueItem.safeParse({
     pullRequest,
@@ -172,6 +198,7 @@ function queueItem(raw: unknown): GitHubQueueItem | null {
     head: value.headRefOid,
     requested: value.viewerLatestReviewRequest !== null,
     mine: mineOf(value.viewerLatestReview),
+    ...(stack === null ? {} : { stack }),
   });
   return row.success ? row.data : null;
 }

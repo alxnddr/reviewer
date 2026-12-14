@@ -1350,6 +1350,25 @@ function queueItem(
   };
 }
 
+/** A GitHub stack of three in acme/widget, the reader asked on every layer, bottom layer first. */
+function stackItems(hoursAgo: number): GitHubQueueItem[] {
+  const layers = [
+    [520, "Add the session store's schema", "a"],
+    [521, "Read sessions through the new store", "b"],
+    [522, "Drop the legacy session cache", "c"],
+  ] as const;
+  return layers
+    .map(([number, title, letter], index) =>
+      queueItem({ ...PREVIEW_PR, number }, hoursAgo + index, title, commitOf(letter), {
+        author: "mira",
+        requested: true,
+        base: index === 0 ? "main" : `sessions/layer-${index}`,
+        stack: { number: 7, size: 3, trunk: "main", position: index + 1 },
+      }),
+    )
+    .toReversed();
+}
+
 /** GitHub's answer for the queue scenes, newest activity first, and more found than sent. */
 function fixtureQueue(): GitHubQueue {
   const at = (hoursAgo: number): string => new Date(Date.now() - hoursAgo * HOUR_MS).toISOString();
@@ -1358,6 +1377,7 @@ function fixtureQueue(): GitHubQueue {
       queueItem(QUEUE_PRS.asked, 2, "Use websockets for the queue", commitOf("1"), {
         requested: true,
       }),
+      ...stackItems(3),
       queueItem(QUEUE_PRS.revisions, 5, "Cache the token lookup", commitOf("4"), { author: "kim" }),
       queueItem(
         QUEUE_PRS.long,

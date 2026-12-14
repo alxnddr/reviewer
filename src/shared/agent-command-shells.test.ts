@@ -94,6 +94,7 @@ const TOKENS: Record<CommandValueName, string> = {
   history: tokenOf("history"),
   author: tokenOf("author"),
   kind: tokenOf("kind"),
+  focus: tokenOf("focus"),
 };
 
 /** The line as shell text: each `{name}` of a value its token. */

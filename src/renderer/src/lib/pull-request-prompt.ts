@@ -82,3 +82,31 @@ export function promptFor(
     history,
   });
 }
+
+/** What one press asks beyond the template: the reader's focus (empty for none), and, for a whole
+ * stack reviewed as one, its layers' numbers bottom first and the trunk it merges into. */
+export type PressNotes = {
+  readonly focus: string;
+  readonly stack: {
+    readonly position: number;
+    readonly size: number;
+    readonly trunk: string;
+  } | null;
+};
+
+/** `prompt` with the press's notes after it, each its own paragraph, so they reach the agent
+ * whatever the reader's template says. */
+export function withPressNotes(prompt: string, notes: PressNotes): string {
+  const parts = [prompt.trimEnd()];
+  if (notes.stack !== null) {
+    const { position, size, trunk } = notes.stack;
+    parts.push(
+      `This pull request is layer ${position} of a stack of ${size}. Review the stack as one change: every commit from ${trunk} up to this pull request's head, not only its own layer.`,
+    );
+  }
+  const focus = notes.focus.trim();
+  if (focus !== "") {
+    parts.push(`The reader asks you to focus this review on:\n\n${focus}`);
+  }
+  return parts.join("\n\n");
+}

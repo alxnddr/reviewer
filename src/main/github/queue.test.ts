@@ -168,6 +168,27 @@ describe("getReviewQueue", () => {
     });
   });
 
+  it("reads a stacked pull request's layer, and a stack GitHub shaped oddly costs only the stack", async () => {
+    const answer = await read(
+      graphqlAnswer(
+        queueSearch([
+          queueNode(12, {
+            stack: { number: 3, size: 2, baseRefName: "main" },
+            stackEntry: { position: 2 },
+          }),
+          queueNode(11, { stack: { number: "3" }, stackEntry: { position: 1 } }),
+        ]),
+      ),
+    );
+    expect(answer).toEqual({
+      ok: true,
+      value: {
+        items: [row(12, { stack: { number: 3, size: 2, trunk: "main", position: 2 } }), row(11)],
+        total: 2,
+      },
+    });
+  });
+
   it("keeps the rows GitHub answered beside a withheld one", async () => {
     const answer = await read(
       graphqlAnswer(queueSearch([null, queueNode(501)]), [

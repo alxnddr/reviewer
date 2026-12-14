@@ -193,6 +193,9 @@ export const COMMAND_PROMPT_MAX = 64 * 1024;
 
 const NO_NUL = (text: string): boolean => !text.includes("\0");
 
+/** The most of a focus the reader may type for one press. */
+export const FOCUS_MAX = 2000;
+
 /** What every run carries: the pull request, the values the window knows, and the prompt it
  * built from the reader's template. No path, no program. The title and the author are someone
  * else's text and are scrubbed in main (`withoutUnshowable`) before they become values; a prompt
@@ -204,6 +207,8 @@ const RunBase = z.object({
   title: z.string().max(TITLE_MAX),
   author: z.string().min(1).max(DISPLAY_NAME_MAX).nullable(),
   prompt: z.string().min(1).max(COMMAND_PROMPT_MAX).refine(NO_NUL, { error: "Prompt holds NUL" }),
+  /** What the reader asked this press to look hardest at, or empty for nothing in particular. */
+  focus: z.string().max(FOCUS_MAX).refine(NO_NUL, { error: "Focus holds NUL" }),
 });
 
 /** One press's request: a first review, or a re-review since the commit the last review read. */

@@ -125,6 +125,7 @@ export function previewValues(
     history,
     author: withoutUnshowable(facts.author ?? ""),
     kind: "review",
+    focus: "",
   };
 }
 

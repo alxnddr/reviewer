@@ -117,6 +117,8 @@ export function valueMeaning(name: CommandValueName): string {
       return "The author's GitHub login. Empty when GitHub names none.";
     case "kind":
       return "review or re-review.";
+    case "focus":
+      return "What you asked this review to look hardest at, typed beside Review. Empty when you asked nothing in particular.";
   }
 }
 

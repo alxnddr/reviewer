@@ -35,6 +35,7 @@ const REQUEST: CommandRunRequest = runRequest({
   title: "Retry uploads",
   author: "lee",
   prompt: "Review it.",
+  focus: "",
 });
 
 describe("pressPlan", () => {
@@ -115,6 +116,7 @@ describe("runRequest", () => {
       title: "Retry uploads",
       author: "lee",
       prompt: "Review it.",
+      focus: "",
     });
   });
 
@@ -128,6 +130,7 @@ describe("runRequest", () => {
         title: "x".repeat(2000),
         author: "",
         prompt: "Review what changed.",
+        focus: "",
       }),
     ).toEqual({
       kind: "reReview",
@@ -138,6 +141,7 @@ describe("runRequest", () => {
       title: "x".repeat(1024),
       author: null,
       prompt: "Review what changed.",
+      focus: "",
     });
   });
 });

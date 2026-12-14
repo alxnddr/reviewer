@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { A, B, HEAD, OTHER, PR, item, review, rowOf } from "../../../shared/queue-fixtures";
+import { A, B, BASE, HEAD, OTHER, PR, item, review, rowOf } from "../../../shared/queue-fixtures";
 import { queueRows } from "../../../shared/review-queue";
 import { reviewedHere } from "./recent-reviews";
-import { queueBands, queueActionFor, queuePrompt, stageLine } from "./review-queue";
+import { githubPullRequestOf } from "../../../shared/pull-request";
+import { withPressNotes } from "./pull-request-prompt";
+import {
+  queueBands,
+  queueActionFor,
+  queueEntryBands,
+  queuePrompt,
+  stackPress,
+  stageLine,
+} from "./review-queue";
 
 describe("queueRows", () => {
   it("agrees with reviewedHere on which review is the newest", () => {
@@ -19,6 +28,71 @@ describe("queueBands", () => {
     expect(queueBands(rows).map((band) => [band.kind, band.rows.map((row) => row.item)])).toEqual([
       ["toReview", [asked, moved]],
     ]);
+  });
+});
+
+// A stack of three in acme/widget (#11 at the trunk, #12, #13 on top), the reader asked on all of
+// them, an unrelated pull request between them in GitHub's order, and #11 already reviewed here.
+describe("stacks in the queue", () => {
+  const layer = (number: number, position: number, head = HEAD) =>
+    item({
+      pullRequest: githubPullRequestOf({ owner: "acme", repo: "widget" }, number),
+      requested: true,
+      head,
+      stack: { number: 4, size: 3, trunk: "main", position },
+    });
+  const top = layer(13, 3);
+  const middle = layer(12, 2);
+  const bottom = layer(11, 1, A);
+  const other = item({ pullRequest: OTHER, requested: true });
+  const recents = [review("/r/11", A, BASE, bottom.pullRequest)];
+  const rows = queueRows({ items: [top, other, middle, bottom], total: 4 }, recents);
+
+  it("draws a stack once, bottom layer first, in the first band any layer is in", () => {
+    const drawn = queueEntryBands(rows).map((band) => [
+      band.kind,
+      band.entries.map((entry) =>
+        entry.kind === "row"
+          ? entry.row.item.pullRequest.number
+          : entry.stack.rows.map((row) => row.item.pullRequest.number),
+      ),
+    ]);
+    expect(drawn).toEqual([
+      ["toRead", [[11, 12, 13]]],
+      ["toReview", [7]],
+    ]);
+  });
+
+  it("offers each layer still to review, or the whole stack from its trunk to its top", () => {
+    const group = queueEntryBands(rows)
+      .flatMap((band) => band.entries)
+      .find((entry) => entry.kind === "stack");
+    if (group?.kind !== "stack") {
+      throw new Error("no stack drawn");
+    }
+    const press = stackPress(group.stack);
+    expect(press?.each.map(({ row }) => row.item.pullRequest.number)).toEqual([12, 13]);
+    expect(press?.whole?.top.item.pullRequest.number).toBe(13);
+    expect(press?.whole?.trunk).toBe("main");
+  });
+
+  it("is a plain row when only one layer is in the queue", () => {
+    const alone = queueRows({ items: [top, other], total: 2 }, []);
+    expect(queueEntryBands(alone)[0]?.entries.map((entry) => entry.kind)).toEqual(["row", "row"]);
+  });
+});
+
+describe("withPressNotes", () => {
+  it("adds the reader's focus and a whole stack's scope after the template's prompt", () => {
+    expect(withPressNotes("Review it.\n", { focus: "  ", stack: null })).toBe("Review it.");
+    expect(
+      withPressNotes("Review it.", {
+        focus: "the retry path",
+        stack: { position: 3, size: 3, trunk: "origin/main" },
+      }),
+    ).toBe(
+      "Review it.\n\nThis pull request is layer 3 of a stack of 3. Review the stack as one change: every commit from origin/main up to this pull request's head, not only its own layer.\n\nThe reader asks you to focus this review on:\n\nthe retry path",
+    );
   });
 });
 

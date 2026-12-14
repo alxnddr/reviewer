@@ -101,6 +101,7 @@ describe("previewValues", () => {
       history: `${DATA}/history/acme/api-91.md`,
       author: "lee",
       kind: "review",
+      focus: "",
     });
   });
 

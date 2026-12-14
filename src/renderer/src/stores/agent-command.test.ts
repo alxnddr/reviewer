@@ -206,6 +206,7 @@ describe("runs", () => {
       title: "Retry uploads",
       author: null,
       prompt: "Review it.",
+      focus: "",
     });
     expect(answer).toEqual({ ok: true, run: RUN });
     expect(runFor(store.getState().runs, PR)).toEqual(RUN);
@@ -226,6 +227,7 @@ describe("runs", () => {
         title: "",
         author: null,
         prompt: "Review it.",
+        focus: "",
       }),
     ).toEqual({ ok: false, code: "unexpected" });
   });

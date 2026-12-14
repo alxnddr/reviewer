@@ -418,6 +418,7 @@ function PrepareSection(): ReactElement | null {
           title,
           author,
           prompt: result.prompt,
+          focus: "",
         }),
         runCommand,
       );

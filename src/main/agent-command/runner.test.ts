@@ -86,6 +86,7 @@ function request(pr: PullRequest): ReviewRequest {
     title: TITLE,
     author: "lee",
     prompt: "Review the pull request https://github.com/acme/api/pull/91, carefully.\n",
+    focus: "the retry path's $(edge) cases",
   };
 }
 
@@ -446,6 +447,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       REVIEWER_HISTORY: "",
       REVIEWER_AUTHOR: "lee",
       REVIEWER_KIND: "review",
+      REVIEWER_FOCUS: "the retry path's $(edge) cases",
     });
     expect(Object.keys(values).toSorted()).toEqual(
       COMMAND_VALUES.map((name) => variableOf(name)).toSorted(),

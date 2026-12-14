@@ -23,6 +23,7 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import { copiesPrompt, pressPlan, type PressPlan } from "@/lib/agent-command-press";
 import { queueCommandLine, queueRunHint, stillRunningHint } from "@/lib/agent-command-words";
 import { useCopyFeedback } from "@/lib/copy-feedback";
+import { FocusChevron, StackHeader, type StackChoice } from "@/components/ReviewFocus";
 import { queueFailureMessage } from "@/lib/github-failure-message";
 import { openFilesPageOnGitHub } from "@/lib/open-on-github";
 import { refetchFailureWords } from "@/lib/pull-request-failure-message";
@@ -30,13 +31,16 @@ import { fetchWaitsFor } from "@/lib/pull-request-moved";
 import { openPullRequestHint } from "@/lib/pull-request-names";
 import { NEW_MARK_HINT, NOTIFY_ME_EVERY, NOTIFY_ME_HINT } from "@/lib/queue-watch-words";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
-import { pressReview } from "@/lib/review-press";
+import { pressReview, type PressInput } from "@/lib/review-press";
 import {
   bandLabel,
-  queueBands,
+  queueEntryBands,
+  stackPress,
   stageButton,
   stageLine,
   type QueueAction,
+  type QueueEntry,
+  type QueueStackGroup,
   type StageButton,
   type StageLine,
 } from "@/lib/review-queue";
@@ -117,17 +121,17 @@ function ConnectedQueue({
   now: Date;
 }): ReactElement {
   const outcomes = useReviewQueueStore((state) => outcomesFor(state.entry, login));
-  const [press, sheet] = useRowPress(login);
+  const [press, pressStack, sheet] = useRowPress(login);
   const commandLine = queueCommandLine(useAgentCommandStore((state) => state.status));
   const marked = useQueueWatchStore((state) => state.marked);
   const unmark = useQueueWatchStore((state) => state.unmark);
   useRevealMarked(rows, marked);
   const [unfolded, setUnfolded] = useState(false);
 
-  const bands = queueBands(rows);
+  const bands = queueEntryBands(rows);
   const waitingOnly = bands.every((band) => band.kind === "waiting");
   const count = rows.filter((row) => row.stage.kind !== "waiting").length;
-  const drawRow = (row: QueueRow): ReactElement => {
+  const drawRow = (row: QueueRow, inStack = false): ReactElement => {
     const key = refetchKey(row.item.pullRequest);
     return (
       <QueueRowView
@@ -136,13 +140,42 @@ function ConnectedQueue({
         now={now}
         outcome={outcomes[key] ?? null}
         marked={marked.has(key)}
-        onPress={(action) => {
+        inStack={inStack}
+        onPress={(action, focus) => {
           unmark(row.item.pullRequest);
-          press(row, action);
+          press(row, action, { focus: focus ?? "" });
         }}
       />
     );
   };
+  const drawEntry = (entry: QueueEntry): ReactElement =>
+    entry.kind === "row" ? (
+      drawRow(entry.row)
+    ) : (
+      <StackGroupView
+        key={entry.stack.key}
+        group={entry.stack}
+        drawRow={(row) => drawRow(row, true)}
+        onPress={(choice, focus) => {
+          const plan = stackPress(entry.stack);
+          if (plan === null) {
+            return Promise.resolve();
+          }
+          for (const row of entry.stack.rows) {
+            unmark(row.item.pullRequest);
+          }
+          if (choice === "whole" && plan.whole !== null) {
+            const { top, trunk, position, size } = plan.whole;
+            return press(
+              top,
+              { kind: "review" },
+              { focus, base: trunk, stack: { position, size } },
+            );
+          }
+          return pressStack(plan.each, focus);
+        }}
+      />
+    );
 
   return (
     <>
@@ -178,7 +211,8 @@ function ConnectedQueue({
           {queue?.phase === "loaded" && rows.length > 0 && waitingOnly && <NothingNeedsYou />}
           {bands.map((band) => {
             const waiting = band.kind === "waiting";
-            const shown = waiting && !unfolded ? band.rows.slice(0, WAITING_SHOWN) : band.rows;
+            const shown =
+              waiting && !unfolded ? band.entries.slice(0, WAITING_SHOWN) : band.entries;
             return (
               <div
                 key={band.kind}
@@ -190,15 +224,15 @@ function ConnectedQueue({
                 <h3 className="mt-[18px] mb-0.5 text-xs font-medium text-muted-foreground first:mt-1.5">
                   {bandLabel(band.kind)}
                 </h3>
-                {shown.map((row) => drawRow(row))}
-                {band.rows.length > shown.length && (
+                {shown.map((entry) => drawEntry(entry))}
+                {band.entries.length > shown.length && (
                   <button
                     type="button"
                     onClick={() => setUnfolded(true)}
                     className="mt-1 inline-flex items-center gap-1 rounded-sm text-xs text-text-faint outline-none hover:text-text-muted focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <ChevronDown aria-hidden="true" className="size-3.5" />
-                    {band.rows.length - shown.length} more
+                    {band.entries.length - shown.length} more
                   </button>
                 )}
               </div>
@@ -313,11 +347,22 @@ function QueueBody({
   );
 }
 
-/** A row's press, and the checkout sheet it opens when main knows no checkout of the repository.
- * What each press came to is kept in the store under `login`'s row's key. */
-function useRowPress(login: string): [(row: QueueRow, action: QueueAction) => void, ReactElement] {
+/** What a press adds beyond its row: the reader's focus, and for a whole stack reviewed as one,
+ * the trunk as its base and the top layer's place in the stack. */
+type PressOptions = Pick<PressInput, "focus" | "stack" | "copies"> & { base?: string };
+
+type RowPress = (row: QueueRow, action: QueueAction, options?: PressOptions) => Promise<void>;
+type StackLayersPress = (
+  layers: readonly { row: QueueRow; action: QueueAction }[],
+  focus: string,
+) => Promise<void>;
+
+/** A row's press, a stack's presses one layer after another, and the checkout sheet either opens
+ * when main knows no checkout of the repository. What each press came to is kept in the store
+ * under `login`'s row's key. */
+function useRowPress(login: string): [RowPress, StackLayersPress, ReactElement] {
   const setOutcome = useReviewQueueStore((state) => state.setOutcome);
-  const [asking, setAsking] = useState<{ row: QueueRow; action: QueueAction } | null>(null);
+  const [asking, setAsking] = useState<{ pr: PullRequest; retry: () => void } | null>(null);
   // Whether the start tab is still up when a fetch answers: a prompt that lands after the reader
   // left must not overwrite what they copied since.
   const mounted = useRef(true);
@@ -328,58 +373,127 @@ function useRowPress(login: string): [(row: QueueRow, action: QueueAction) => vo
     };
   }, []);
 
-  const press = (row: QueueRow, action: QueueAction): void => {
+  /** One press; answers whether it stopped for a checkout main does not know. */
+  const run = async (
+    row: QueueRow,
+    action: QueueAction,
+    options: PressOptions,
+  ): Promise<"done" | "noCheckout"> => {
     const pr = row.item.pullRequest;
     const key = refetchKey(pr);
     const settle = (outcome: RowOutcome | null): void => setOutcome(login, key, outcome);
-    const base = validBase(row.item.base ?? "");
+    const base = validBase(options.base ?? row.item.base ?? "");
     if (base === null) {
       openInDialog(pr);
-      return;
+      return "done";
     }
     settle(null);
-    void pressReview({ pr, action, base, title: row.item.title, author: row.item.author }, () =>
-      settle({ kind: "preparing" }),
-    ).then((result) => {
-      switch (result.kind) {
-        case "waits":
+    const result = await pressReview(
+      {
+        pr,
+        action,
+        base,
+        title: row.item.title,
+        author: row.item.author,
+        focus: options.focus ?? "",
+        stack: options.stack ?? null,
+        copies: options.copies ?? true,
+      },
+      () => settle({ kind: "preparing" }),
+    );
+    switch (result.kind) {
+      case "waits":
+        settle(null);
+        return "done";
+      case "failed":
+        if (result.failure.code === "noCheckout") {
           settle(null);
-          return;
-        case "failed":
-          if (result.failure.code === "noCheckout") {
-            settle(null);
-            setAsking({ row, action });
-          } else {
-            settle({ kind: "failed", failure: result.failure });
-          }
-          return;
-        case "prompt": {
-          const outcome = { ...result, kind: "prompt", onClipboard: false } as const;
-          settle(outcome);
-          if (copiesPrompt(result.command) && mounted.current) {
-            navigator.clipboard.writeText(result.prompt).then(
-              () => settle({ ...outcome, onClipboard: true }),
-              () => {},
-            );
-          }
+          return "noCheckout";
         }
+        settle({ kind: "failed", failure: result.failure });
+        return "done";
+      case "prompt": {
+        const outcome = { ...result, kind: "prompt", onClipboard: false } as const;
+        settle(outcome);
+        if (copiesPrompt(result.command) && options.copies !== false && mounted.current) {
+          navigator.clipboard.writeText(result.prompt).then(
+            () => settle({ ...outcome, onClipboard: true }),
+            () => {},
+          );
+        }
+        return "done";
       }
-    });
+    }
+  };
+
+  const press: RowPress = async (row, action, options = {}) => {
+    if ((await run(row, action, options)) === "noCheckout") {
+      setAsking({ pr: row.item.pullRequest, retry: () => void press(row, action, options) });
+    }
+  };
+
+  // One after another, because main fetches one pull request at a time; each command, once
+  // started, runs on its own, so the reviews themselves run side by side. With no command, each
+  // prompt stays on its row to copy: copying them in turn would leave only the last.
+  const pressLayers: StackLayersPress = async (layers, focus) => {
+    const copies = layers.length === 1;
+    for (const [index, { row, action }] of layers.entries()) {
+      if ((await run(row, action, { focus, copies })) === "noCheckout") {
+        setAsking({
+          pr: row.item.pullRequest,
+          retry: () => void pressLayers(layers.slice(index), focus),
+        });
+        return;
+      }
+    }
   };
 
   const sheet = (
     <CheckoutSheet
-      pr={asking?.row.item.pullRequest ?? null}
+      pr={asking?.pr ?? null}
       onClose={() => setAsking(null)}
       onFound={() => {
         if (asking !== null) {
           setAsking(null);
-          press(asking.row, asking.action);
+          asking.retry();
         }
       }}
     />
   );
-  return [press, sheet];
+  return [press, pressLayers, sheet];
+}
+
+/** One stack's pull requests together under a header that offers Review stack. */
+function StackGroupView({
+  group,
+  drawRow,
+  onPress,
+}: {
+  group: QueueStackGroup;
+  drawRow: (row: QueueRow) => ReactElement;
+  onPress: (choice: StackChoice, focus: string) => Promise<void>;
+}): ReactElement {
+  const [busy, setBusy] = useState(false);
+  const runs = pressPlan(useAgentCommandStore((state) => state.status)).kind === "run";
+  const waits = usePullRequestStore(
+    (state) => state.refetch?.phase === "fetching" || state.busy !== null,
+  );
+  return (
+    <div className="-mx-2.5 my-1 rounded-lg border border-border px-2.5 pb-0.5">
+      <StackHeader
+        group={group}
+        press={stackPress(group)}
+        runs={runs}
+        busy={busy}
+        waits={!busy && waits}
+        onPress={(choice, focus) => {
+          setBusy(true);
+          void onPress(choice, focus).finally(() => setBusy(false));
+        }}
+      />
+      {group.rows.map((row) => drawRow(row))}
+    </div>
+  );
 }
 
 /** Review Pull Request… on `pr`: the address filled in and looked up, for the one case a row
@@ -397,13 +511,23 @@ type QueueRowViewProps = {
   outcome: RowOutcome | null;
   /** Told about by main's background check and not seen before this visit. */
   marked: boolean;
-  onPress: (action: QueueAction) => void;
+  /** Drawn inside its stack's group, which says what the stack is: the row shows its layer. */
+  inStack: boolean;
+  onPress: (action: QueueAction, focus?: string) => void;
 };
 
 /** One pull request: title and age, then its name (the link to it), author and stage, and its one
  * button. */
-function QueueRowView({ row, now, outcome, marked, onPress }: QueueRowViewProps): ReactElement {
+function QueueRowView({
+  row,
+  now,
+  outcome,
+  marked,
+  inStack,
+  onPress,
+}: QueueRowViewProps): ReactElement {
   const { item, stage } = row;
+  const stack = item.stack ?? null;
   const pr = item.pullRequest;
   const about = refetchKey(pr);
   const line = stageLine(stage, now.getTime());
@@ -423,6 +547,9 @@ function QueueRowView({ row, now, outcome, marked, onPress }: QueueRowViewProps)
             stage.kind === "ready" && "font-semibold",
           )}
         >
+          {inStack && stack !== null && (
+            <span className="mr-2 text-text-faint tabular-nums">{stack.position}</span>
+          )}
           {item.title}
         </span>
       </TooltipHint>
@@ -450,6 +577,9 @@ function QueueRowView({ row, now, outcome, marked, onPress }: QueueRowViewProps)
           <span className="min-w-0 shrink-[100] truncate text-text-faint">{item.author}</span>
         )}
         {item.draft && <span className="shrink-0 text-text-faint">Draft</span>}
+        {!inStack && stack !== null && (
+          <span className="shrink-0 text-text-faint">{`Layer ${stack.position} of ${stack.size}`}</span>
+        )}
         <StateWords line={line} stage={stage} />
       </span>
       <span className="col-start-2 row-start-2 self-center justify-self-end">
@@ -490,7 +620,7 @@ function RowButton({
   button: StageButton;
   row: QueueRow;
   outcome: RowOutcome | null;
-  onPress: (action: QueueAction) => void;
+  onPress: (action: QueueAction, focus?: string) => void;
 }): ReactElement {
   const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
   switch (button.kind) {
@@ -529,7 +659,7 @@ function PressButton({
   button: StageButton & { kind: "press" };
   row: QueueRow;
   outcome: RowOutcome | null;
-  onPress: (action: QueueAction) => void;
+  onPress: (action: QueueAction, focus?: string) => void;
 }): ReactElement {
   const pr = row.item.pullRequest;
   const about = refetchKey(pr);
@@ -546,14 +676,17 @@ function PressButton({
   const plan = pressPlan(useAgentCommandStore((state) => state.status));
   const running = useAgentCommandStore((state) => runIsOut(runFor(state.runs, pr)));
   const holds = waitsFor ?? (running && plan.kind === "run" ? stillRunningHint(plan.name) : null);
-  return (
+  const press = (
     <TooltipHint content={holds ?? pressHint(button.action, plan)} side="top" align="end">
       <Button
         size="sm"
         variant={button.quiet ? "ghost" : "outline"}
         // `aria-disabled` while it waits, not `disabled`: a disabled button takes no pointer
         // events, and the tooltip that says what it waits for would never open.
-        className={cn(holds !== null && !busy && "cursor-default opacity-50")}
+        className={cn(
+          holds !== null && !busy && "cursor-default opacity-50",
+          !button.quiet && "rounded-r-none",
+        )}
         disabled={busy}
         aria-disabled={holds !== null}
         onClick={() => {
@@ -570,6 +703,19 @@ function PressButton({
         {busyLabel(fetching, preparing, running) ?? button.label}
       </Button>
     </TooltipHint>
+  );
+  if (button.quiet) {
+    return press;
+  }
+  return (
+    <span className="inline-flex">
+      {press}
+      <FocusChevron
+        label={button.label}
+        disabled={busy || holds !== null}
+        onPress={(focus) => onPress(button.action, focus)}
+      />
+    </span>
   );
 }
 

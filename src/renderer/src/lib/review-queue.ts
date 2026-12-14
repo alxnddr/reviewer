@@ -1,3 +1,4 @@
+import type { BranchName } from "../../../shared/git";
 import type { GitHubQueue, GitHubQueueMine } from "../../../shared/github-ipc";
 import { samePullRequest, type PullRequest } from "../../../shared/pull-request";
 import type { PreparedPullRequest } from "../../../shared/pull-request-ipc";
@@ -44,6 +45,102 @@ export function queueBands(rows: readonly QueueRow[]): QueueBand[] {
     kind,
     rows: rows.filter((row) => queueBandOf(row.stage) === kind),
   })).filter((band) => band.rows.length > 0);
+}
+
+/** Pull requests of one GitHub stack that are in the queue, bottom layer first. */
+export type QueueStackGroup = {
+  key: string;
+  number: number;
+  size: number;
+  /** The branch the stack's bottom layer merges into, or null when git would not take the name. */
+  trunk: BranchName | null;
+  rows: readonly QueueRow[];
+};
+
+/** What a band draws: a pull request, or the pull requests of one stack together. */
+export type QueueEntry = { kind: "row"; row: QueueRow } | { kind: "stack"; stack: QueueStackGroup };
+
+export type QueueEntryBand = { kind: QueueBandKind; entries: readonly QueueEntry[] };
+
+function stackKey(row: QueueRow): string | null {
+  const stack = row.item.stack ?? null;
+  const pr = row.item.pullRequest;
+  return stack === null ? null : `${pr.owner}/${pr.repo}#${stack.number}`.toLowerCase();
+}
+
+/** The rows with each stack's gathered where its first row stands in GitHub's order, bottom layer
+ * first. A stack with one row in the queue is that row. */
+export function queueEntries(rows: readonly QueueRow[]): QueueEntry[] {
+  const groups = new Map<string, QueueRow[]>();
+  for (const row of rows) {
+    const key = stackKey(row);
+    if (key !== null) {
+      groups.set(key, [...(groups.get(key) ?? []), row]);
+    }
+  }
+  const entries: QueueEntry[] = [];
+  const placed = new Set<string>();
+  for (const row of rows) {
+    const key = stackKey(row);
+    const members = key === null ? [] : (groups.get(key) ?? []);
+    const stack = row.item.stack ?? null;
+    if (key === null || stack === null || members.length < 2) {
+      entries.push({ kind: "row", row });
+    } else if (!placed.has(key)) {
+      placed.add(key);
+      const sorted = members.toSorted(
+        (a, b) => (a.item.stack?.position ?? 0) - (b.item.stack?.position ?? 0),
+      );
+      entries.push({
+        kind: "stack",
+        stack: { key, number: stack.number, size: stack.size, trunk: stack.trunk, rows: sorted },
+      });
+    }
+  }
+  return entries;
+}
+
+/** The entries in their bands: a stack is drawn whole, in the first band any of its rows is in. */
+export function queueEntryBands(rows: readonly QueueRow[]): QueueEntryBand[] {
+  const bandOf = (entry: QueueEntry): QueueBandKind => {
+    const members = entry.kind === "row" ? [entry.row] : entry.stack.rows;
+    const kinds = new Set(members.map((row) => queueBandOf(row.stage)));
+    return BAND_ORDER.find((kind) => kinds.has(kind)) ?? "waiting";
+  };
+  const entries = queueEntries(rows);
+  return BAND_ORDER.map((kind) => ({
+    kind,
+    entries: entries.filter((entry) => bandOf(entry) === kind),
+  })).filter((band) => band.entries.length > 0);
+}
+
+/** What Review stack… can start: a review of each layer that offers Review or Re-review, and one
+ * review of the whole stack from its trunk to its top layer in the queue (null when the trunk is
+ * not a name git takes). Null when no layer offers a press. */
+export type StackPress = {
+  each: readonly { row: QueueRow; action: QueueAction }[];
+  whole: { top: QueueRow; trunk: BranchName; position: number; size: number } | null;
+};
+
+export function stackPress(group: QueueStackGroup): StackPress | null {
+  const each = group.rows.flatMap((row) => {
+    const button = stageButton(row.stage);
+    return button?.kind === "press" && !button.quiet ? [{ row, action: button.action }] : [];
+  });
+  if (each.length === 0) {
+    return null;
+  }
+  const top = group.rows.at(-1);
+  const whole =
+    top === undefined || group.trunk === null
+      ? null
+      : {
+          top,
+          trunk: group.trunk,
+          position: top.item.stack?.position ?? group.rows.length,
+          size: group.size,
+        };
+  return { each, whole };
 }
 
 /** A band's name on screen. */

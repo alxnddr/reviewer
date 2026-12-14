@@ -77,6 +77,7 @@ export const COMMAND_VALUES = [
   "history",
   "author",
   "kind",
+  "focus",
 ] as const;
 export type CommandValueName = (typeof COMMAND_VALUES)[number];
 
@@ -96,6 +97,7 @@ const VARIABLES = {
   history: "REVIEWER_HISTORY",
   author: "REVIEWER_AUTHOR",
   kind: "REVIEWER_KIND",
+  focus: "REVIEWER_FOCUS",
 } as const satisfies { [Name in CommandValueName]: `REVIEWER_${Uppercase<Name>}` };
 
 export type CommandVariable = (typeof VARIABLES)[CommandValueName];

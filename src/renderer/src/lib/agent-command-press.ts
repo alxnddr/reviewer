@@ -81,6 +81,8 @@ export type RunFacts = {
   /** GitHub's login for the author, or null. */
   author: string | null;
   prompt: string;
+  /** What the reader asked the press to focus on, or empty. */
+  focus: string;
 };
 
 /** The request for one press: values only, never a path or a program (main computes the worktree
@@ -94,6 +96,7 @@ export function runRequest(facts: RunFacts): CommandRunRequest {
     title: facts.title.slice(0, TITLE_MAX),
     author: facts.author === null || facts.author === "" ? null : facts.author,
     prompt: facts.prompt,
+    focus: facts.focus,
   };
   switch (facts.action.kind) {
     case "review":

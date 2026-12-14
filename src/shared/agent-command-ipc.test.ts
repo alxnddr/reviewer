@@ -177,6 +177,7 @@ describe("run", () => {
     title: "Retry uploads with backoff",
     author: "lee",
     prompt: "Review the pull request.",
+    focus: "",
   };
 
   it("takes a first review, and a re-review only with the commit it is since", () => {

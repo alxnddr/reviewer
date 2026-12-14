@@ -6,6 +6,7 @@ import { useReviewStore } from "../stores/review";
 import { useReviewQueueStore } from "../stores/review-queue";
 import { useSettingsStore } from "../stores/settings";
 import { pressCommand, pressPlan, runRequest } from "./agent-command-press";
+import { withPressNotes } from "./pull-request-prompt";
 import { queuePrompt, type QueueAction } from "./review-queue";
 
 // One press of Review or Re-review, wherever it is pressed (a start tab row, the Summary's
@@ -20,6 +21,13 @@ export type PressInput = {
   base: PullRequestBase;
   title: string;
   author: string | null;
+  /** What the reader asked this press to look hardest at; empty or absent for nothing. */
+  focus?: string;
+  /** Set when the press reviews a whole stack as one: `pr` is its top layer and `base` its trunk. */
+  stack?: { position: number; size: number } | null;
+  /** False when the prompt is left on its row to copy rather than copied, as for each layer of a
+   * stack pressed at once: with no command, nothing has gone to an agent yet. */
+  copies?: boolean;
 };
 
 export type PressResult =
@@ -49,11 +57,16 @@ export async function pressReview(
   void useReviewStore.getState().refreshPullRequestHeads(pr);
   preparing();
   const history = await promptHistoryFor(pr);
-  const prompt = queuePrompt(
-    pr,
-    prepared,
-    history.value,
-    useSettingsStore.getState().resolved.pullRequestPrompt,
+  const focus = (input.focus ?? "").trim();
+  const stack = input.stack ?? null;
+  const prompt = withPressNotes(
+    queuePrompt(
+      pr,
+      prepared,
+      history.value,
+      useSettingsStore.getState().resolved.pullRequestPrompt,
+    ),
+    { focus, stack: stack === null ? null : { ...stack, trunk: base } },
   );
   // The plan as the press lands, not as the button drew it: a command removed meanwhile is a copy.
   const commands = useAgentCommandStore.getState();
@@ -61,10 +74,10 @@ export async function pressReview(
   const at = Date.now();
   const command = await pressCommand(
     pressPlan(commands.status),
-    runRequest({ ...input, head: prepared.head, prompt }),
+    runRequest({ ...input, head: prepared.head, prompt, focus }),
     commands.run,
   );
-  if (handsTheAgentWork(command)) {
+  if (handsTheAgentWork(command) && (command.kind !== "none" || input.copies !== false)) {
     useReviewQueueStore.getState().recordPress(pr, { head: prepared.head, at, action });
   }
   return { kind: "prompt", prompt, historyNotice: history.notice, command };

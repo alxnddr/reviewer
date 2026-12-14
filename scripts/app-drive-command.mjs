@@ -351,6 +351,37 @@ function commandScenario(key, { line, base, title, clipboard = true, run }) {
   };
 }
 
+// --- a stack ---------------------------------------------------------------------------------
+
+/** The stack's second layer, on top of #42: its number, its branch (#42's, which it merges into)
+ * and the focus typed for the first press. */
+const STACK_TOP = 43;
+const STACK_BRANCH = "retry-layer";
+const STACK_FOCUS = 'whether the retry\'s "budget" survives a $(restart)';
+const STACK_LINE = "review-recorder {label} {kind} {base} {focus}";
+
+/** GitHub's side of #43: a commit on #42's head, and #42's branch where #43's base points. */
+function stackLayerTwo(flow) {
+  const seed = flow.seed.path;
+  git(seed, "checkout", "-q", "-b", "layer-two", flow.prHead);
+  writeFileSync(join(seed, "budget.ts"), "export const budget = 3;\n");
+  git(seed, "add", ".");
+  git(seed, "commit", "-q", "-m", "retry: budget");
+  flow.layerTwo = git(seed, "rev-parse", "HEAD");
+  git(seed, "push", "-q", flow.hub, `HEAD:refs/pull/${STACK_TOP}/head`);
+  git(seed, "push", "-q", flow.hub, `${flow.prHead}:refs/heads/${STACK_BRANCH}`);
+  git(seed, "checkout", "-q", "main");
+}
+
+/** A pull request of the stack, as the queue's search answers it. */
+function stackNode({ number, title, head, base, position }) {
+  return {
+    ...queueNode({ number, title, head, base }),
+    stack: { number: 1, size: 2, baseRefName: "main" },
+    stackEntry: { position },
+  };
+}
+
 // --- the scenarios -----------------------------------------------------------------------------
 
 const RECORDER_LINE = "review-recorder {worktree} {prompt_file} {title}";
@@ -754,6 +785,113 @@ export const COMMAND_SCENARIOS = {
       await run.shot("re-review");
     },
   }),
+
+  "command-stack": {
+    clipboard: true,
+    setup: async (fixtures, appHome) => {
+      const flow = queueFlow(fixtures, "command-stack");
+      stackLayerTwo(flow);
+      await installRig(fixtures, appHome, "command-stack");
+    },
+    teardown: (fixtures) => disposeRig(fixtures, "command-stack"),
+    standIn: (fixtures) => {
+      const flow = queueFlow(fixtures, "command-stack");
+      return signedInTable({
+        [QUEUE_KEY]: [
+          queueAnswer([
+            stackNode({
+              number: STACK_TOP,
+              title: "Read through the retry",
+              head: flow.layerTwo,
+              base: STACK_BRANCH,
+              position: 2,
+            }),
+            stackNode({
+              number: PR.number,
+              title: QUEUED_TITLE,
+              head: flow.prHead,
+              base: "main",
+              position: 1,
+            }),
+          ]),
+        ],
+        [CONVERSATION_KEY]: [conversationAnswer({ head: flow.prHead })],
+      });
+    },
+    userData: (fixtures) => queueFlow(fixtures, "command-stack").userData,
+    rvwHome: (fixtures) => queueFlow(fixtures, "command-stack").rvwHome,
+    env: (fixtures) => gitEnvOf(queueFlow(fixtures, "command-stack")),
+    settings: () => ({ agentCommand: STACK_LINE }),
+    run: async (run) => {
+      const { page } = run;
+      const queue = queueSection(page);
+      const stackButton = queue.getByRole("button", { name: "Review stack" });
+      await stackButton.waitFor({ timeout: 30_000 });
+      const listed = await queue.innerText();
+      run.check(
+        "the two pull requests are drawn as one stack, bottom layer first",
+        listed.includes("Stack of 2 into main") &&
+          listed.indexOf(QUEUED_TITLE) < listed.indexOf("Read through the retry"),
+        listed.split("\n").slice(0, 14),
+      );
+      await run.shot("stack");
+
+      // Each layer, with a focus.
+      await focusWindow(run);
+      await stackButton.click();
+      await page.getByPlaceholder("What should the review look at hardest?").fill(STACK_FOCUS);
+      await run.shot("stack-popover");
+      await page.getByRole("button", { name: "Review 2 pull requests", exact: true }).click();
+      const each = await until(() => {
+        const made = recordings(run.appHome);
+        return made.length >= 2 ? made : null;
+      }, 90_000);
+      const argvs = (each ?? []).map((recording) => recording.argv);
+      run.observe("eachArgv", argvs);
+      run.check(
+        "Each pull request runs the command once per layer, bottom first, each with its own base and the focus as one argument",
+        JSON.stringify(argvs) ===
+          JSON.stringify([
+            [`${PR.repo}-${PR.number}`, "review", "main", STACK_FOCUS],
+            [`${PR.repo}-${STACK_TOP}`, "review", STACK_BRANCH, STACK_FOCUS],
+          ]),
+        argvs,
+      );
+      run.check(
+        "REVIEWER_FOCUS is the focus, and the prompt asks for it",
+        (each ?? []).every(
+          (recording) =>
+            recording.env.REVIEWER_FOCUS === STACK_FOCUS &&
+            recording.env.REVIEWER_PROMPT.endsWith(`focus this review on:\n\n${STACK_FOCUS}`),
+        ),
+        (each ?? []).map((recording) => recording.env.REVIEWER_FOCUS ?? null),
+      );
+
+      // Both runs end at once, so the layers offer Review again and the stack its button.
+      await stackButton.waitFor({ timeout: 60_000 });
+      await until(async () => ((await stackButton.isEnabled()) ? true : null), 30_000);
+      await focusWindow(run);
+      await stackButton.click();
+      await page.getByRole("radio", { name: /The whole stack as one/u }).click();
+      await page.getByRole("button", { name: "Review the stack", exact: true }).click();
+      const whole = await until(() => recordings(run.appHome)[2] ?? null, 90_000);
+      run.observe("wholeArgv", whole?.argv ?? null);
+      run.check(
+        "The whole stack as one runs the command once, for the top layer, against the stack's trunk, with no focus",
+        JSON.stringify(whole?.argv) ===
+          JSON.stringify([`${PR.repo}-${STACK_TOP}`, "review", "main", ""]),
+        whole?.argv ?? null,
+      );
+      run.check(
+        "its prompt says it is the stack as one change",
+        (whole?.env.REVIEWER_PROMPT ?? "").includes(
+          "layer 2 of a stack of 2. Review the stack as one change",
+        ),
+        whole?.env.REVIEWER_PROMPT ?? null,
+      );
+      await run.shot("whole");
+    },
+  },
 
   "command-fail": commandScenario("command-fail", {
     run: async (run, flow) => {

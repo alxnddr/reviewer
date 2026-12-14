@@ -427,7 +427,7 @@ async function historyOf(historyDir: string, pr: PullRequest): Promise<string> {
   }
 }
 
-/** The twelve values: one literal, so the compiler holds every name. */
+/** The thirteen values: one literal, so the compiler holds every name. */
 function commandValues(
   request: CommandRunRequest,
   places: { worktree: string; promptFile: string; history: string },
@@ -445,6 +445,7 @@ function commandValues(
     history: places.history,
     author: withoutUnshowable(request.author ?? ""),
     kind: request.kind === "reReview" ? "re-review" : "review",
+    focus: request.focus,
   };
 }
 
@@ -464,6 +465,7 @@ function asVariables(values: Record<CommandValueName, string>): Record<CommandVa
     REVIEWER_HISTORY: values.history,
     REVIEWER_AUTHOR: values.author,
     REVIEWER_KIND: values.kind,
+    REVIEWER_FOCUS: values.focus,
   };
 }
 
