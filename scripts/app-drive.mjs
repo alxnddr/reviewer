@@ -54,7 +54,6 @@ import {
   recorded,
   releaseClipboard,
   restPointer,
-  ROOT,
   settle,
   signedInTable,
   survivors,
@@ -113,17 +112,6 @@ import {
 //               `Match exec` the reader's configuration names, as every `git fetch` from such a
 //               remote does. On a machine with no such alias the scenario reports `skipped`, which
 //               is neither a pass nor a failure.
-//   guided-file a file the guided build of rvw wrote (`src/tools/guided-artifacts/everything`,
-//               which uses everything that build added: the overview's lede, steps and flow
-//               picture, a layer's focus and skeleton picture, whole-file ranges), alone in a
-//               reviews directory of its own: the start screen lists it by its title, it opens
-//               from there on its Summary, which says in one line what this build left out of it,
-//               its Guide draws its chapters and its lede, the diff its two comments, the whole-file ranges' files are
-//               under Not covered, and the line is still there after the app is quit and started
-//               again. Beside it the guided build's bare-title file (`title-only`), whose overview
-//               this build leaves out whole: it opens on the diff, and the line is at the head of
-//               the rail instead, before and after a second relaunch. No gh, and neither file
-//               names a pull request, so nothing asks GitHub.
 //   keys-and-menus
 //               File ▸ Open Pull Request on GitHub disabled on the start screen and on a review
 //               that names no pull request (where `g` opens nothing), `⇧G` on a file of a pull
@@ -141,8 +129,8 @@ import {
 // post-through-gh's review, and `history` beside them because it reuses the long one's. The reader's command's are `app-drive-command.mjs`'s
 // (`command-confirm`, `command-run`, `command-fail`, `command-outlives-quit`): saved through main's
 // own dialog, run by Review in the reader's login shell, failing, refused, outliving the app and
-// stopped, on a scratch machine of recorders. A review's three forms, a `.reviewer` folder, its
-// `.reviewer.zip` and a `.reviewer.json`, opened and compared, are `app-drive-forms.mjs`'s
+// stopped, on a scratch machine of recorders. A review's two forms, a `.reviewer` folder and its
+// `.reviewer.zip`, opened and compared, are `app-drive-forms.mjs`'s
 // (`review-forms`). The Summary end to end, from a review the built `rvw` wrote verb by verb —
 // what it says, a row opened, marked, opened in the diff and returned to, `o` and `⇧O`, a
 // relaunch, and Post from a row on a pull request's review — is `app-drive-summary.mjs`'s
@@ -215,60 +203,6 @@ import {
 const ALIAS_PR = { host: "github.com", owner: "acme", repo: "aliased", number: 1 };
 /** One no known checkout has a remote for. */
 const CONTROL_PR = { host: "github.com", owner: "acme", repo: "elsewhere", number: 1 };
-
-/** The guided build's artifact guided-file opens: the corpus `src/tools/guided-artifacts.test.ts`
- * holds, so the file the unit test reads and the one the built app opens are one file. */
-const GUIDED_ARTIFACT = join(ROOT, "src", "tools", "guided-artifacts", "everything.reviewer.json");
-const GUIDED_TITLE = "Clients hold one socket instead of polling";
-/** The line `components/LeftOutLine.tsx` draws for it, as `innerText` reads it. */
-const GUIDED_LINE =
-  "Written by another version of rvw. Not shown here: visual, focus, 2 ranges that cover a whole file.";
-/** The guided build's file with a bare-title overview, which this build leaves out whole, and
- * the line the rail draws for it in the overview row's place. Listed by its range, having no
- * title left. */
-const GUIDED_TITLE_ONLY = join(
-  ROOT,
-  "src",
-  "tools",
-  "guided-artifacts",
-  "title-only.reviewer.json",
-);
-const TITLE_ONLY_ROW = /^main → feature/u;
-const TITLE_ONLY_LINE = "Written by another version of rvw. Not shown here: overview.";
-/** Its chapters, the lede read into the overview's body, and its two comments. */
-const GUIDED_CHAPTERS = [
-  "Number events per stream",
-  "Subscribe instead of polling",
-  "Open the socket",
-  "Say so in the readme",
-];
-const GUIDED_LEDE = "Clients polled every 2 s and missed events between polls";
-const GUIDED_COMMENTS = [
-  "Nothing reconnects when the socket drops.",
-  "A module-level map survives across tests.",
-];
-
-/** guided-file's reviews home: the guided artifact and nothing else, so the start screen's one
- * row is it. */
-function guidedRvwHome(fixtures) {
-  return join(fixtures.scratch, "guided-rvw-home");
-}
-
-/** Whether each of `texts` is on the page somewhere, by name. */
-async function textsShown(page, texts) {
-  const shown = {};
-  for (const text of texts) {
-    shown[text] = (await page.getByText(text, { exact: false }).count()) > 0;
-  }
-  return shown;
-}
-
-/** The left-out line once it is drawn, or null: `#summary-left-out` on the Summary, under the
- * change's facts, `#rail-left-out` at the head of the rail (`components/LeftOutLine.tsx`). */
-function leftOutLine(page, id = "summary-left-out") {
-  const line = page.locator(`#${id}`);
-  return until(async () => ((await line.count()) > 0 ? (await line.innerText()).trim() : null));
-}
 
 /** The account's ssh configuration. OpenSSH reads `~/.ssh/config` from the home directory in the
  * password database, not from `$HOME`. */
@@ -846,126 +780,6 @@ const SCENARIOS = {
     },
   },
 
-  "guided-file": {
-    setup: (fixtures) => {
-      const reviews = join(guidedRvwHome(fixtures), "reviews");
-      mkdirSync(reviews, { recursive: true });
-      writeFileSync(
-        join(reviews, "guided-everything.reviewer.json"),
-        readFileSync(GUIDED_ARTIFACT, "utf8"),
-      );
-      writeFileSync(
-        join(reviews, "guided-title-only.reviewer.json"),
-        readFileSync(GUIDED_TITLE_ONLY, "utf8"),
-      );
-    },
-    rvwHome: guidedRvwHome,
-    settings: () => ({ ghPath: "" }),
-    run: async (run) => {
-      const { page } = run;
-      await page.getByText("No review to read?").first().waitFor();
-      const row = page.getByRole("button", { name: new RegExp(GUIDED_TITLE, "u") });
-      const listed = await until(async () => ((await row.count()) > 0 ? true : null));
-      run.check("the start screen lists the guided build's file by its title", listed === true, {
-        title: GUIDED_TITLE,
-      });
-      await run.shot("start");
-      await row.first().click();
-
-      const said = await leftOutLine(page);
-      run.observe("leftOutLine", said);
-      run.check(
-        "the Summary says what this build left out of the file",
-        said === GUIDED_LINE,
-        said,
-      );
-      await run.shot("summary");
-
-      // The Guide, `⇧O` from the Summary, is the page that draws every chapter.
-      await page.keyboard.press("Shift+O");
-      await page.locator('[data-doc-page="guide"]').waitFor();
-      const overview = await textsShown(page, [...GUIDED_CHAPTERS, GUIDED_LEDE, "Not covered"]);
-      run.observe("overviewShows", overview);
-      run.check(
-        "the Guide draws every chapter and the lede, read into its body",
-        [...GUIDED_CHAPTERS, GUIDED_LEDE].every((text) => overview[text]),
-        overview,
-      );
-      run.check(
-        "the whole-file ranges' files are under Not covered",
-        overview["Not covered"],
-        overview,
-      );
-      await run.shot("guide");
-
-      await page.getByRole("button", { name: /Start reviewing|Continue reviewing/u }).click();
-      // Start reviewing opens the first chapter alone, and neither comment is on its file: one is
-      // in chapter 2.1, the other on a file only a whole-file range covered, now under Not
-      // covered. View all is the whole diff.
-      await page.getByRole("button", { name: "View all" }).first().click();
-      const comments = await until(async () => {
-        const shown = await textsShown(page, GUIDED_COMMENTS);
-        return Object.values(shown).every(Boolean) ? shown : null;
-      });
-      run.observe("diffShowsComments", comments);
-      run.check("the diff draws both comments", comments !== null, comments);
-      await run.shot("diff");
-
-      // Quit and start again: the tab comes back from the session store, which is where the line
-      // reads what was left out (the file is not read again).
-      await run.relaunch();
-      const reopened = await until(async () => {
-        const line = run.page.locator("#summary-left-out");
-        if ((await line.count()) > 0) {
-          return (await line.innerText()).trim();
-        }
-        // The tab reopens where it was left, on the diff; `o` is the way back to the Summary.
-        await run.page.keyboard.press("o");
-        await run.page.waitForTimeout(300);
-        return null;
-      });
-      run.observe("leftOutLineAfterRelaunch", reopened);
-      run.check(
-        "after the app is quit and started again, the Summary still says what was left out",
-        reopened === GUIDED_LINE,
-        reopened,
-      );
-      await run.shot("after-relaunch");
-
-      // The bare-title file: its overview is left out whole, so it opens on the diff, and the
-      // line has to be on screen without an overview to hold it.
-      await run.page.getByRole("button", { name: "New tab", exact: true }).click();
-      const titleOnlyRow = run.page.getByRole("button", { name: TITLE_ONLY_ROW });
-      const titleOnlyListed = await until(async () =>
-        (await titleOnlyRow.count()) === 1 ? true : null,
-      );
-      run.check(
-        "the start screen lists the bare-title file by its range",
-        titleOnlyListed === true,
-      );
-      await titleOnlyRow.click();
-      const onRail = await leftOutLine(run.page, "rail-left-out");
-      const onOverview = await run.page.locator("#summary-left-out").count();
-      run.observe("titleOnlyRailLine", onRail);
-      run.check(
-        "a file whose overview was left out says so at the head of the rail, and only there",
-        onRail === TITLE_ONLY_LINE && onOverview === 0,
-        { onRail, onOverview },
-      );
-      await run.shot("title-only");
-
-      await run.relaunch();
-      const onRailAgain = await leftOutLine(run.page, "rail-left-out");
-      run.observe("titleOnlyRailLineAfterRelaunch", onRailAgain);
-      run.check(
-        "after the app is quit and started again, the rail still says what was left out",
-        onRailAgain === TITLE_ONLY_LINE,
-        onRailAgain,
-      );
-      await run.shot("title-only-after-relaunch");
-    },
-  },
-
   "keys-and-menus": {
     standIn: movedTable,
     // First launch: no gh, so the inbox has nobody to ask about and says so with the link — and
@@ -1452,8 +1266,8 @@ async function main(argv) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "rvw-drive-")));
   try {
     const fixtures = buildFixtures(scratch);
-    // Kept in the form `rvw emit` wrote it, a `.reviewer` folder by default, a file if asked.
-    const prForm = /\.reviewer\/?$/u.test(fixtures.prArtifact) ? ".reviewer" : ".reviewer.json";
+    // Kept in the form `rvw emit` wrote it, a `.reviewer` folder by default, a zip if asked.
+    const prForm = /\.reviewer\/?$/u.test(fixtures.prArtifact) ? ".reviewer" : ".reviewer.zip";
     cpSync(fixtures.prArtifact, join(outDir, `pr-session${prForm}`), { recursive: true });
     let failed = 0;
     for (const name of names) {

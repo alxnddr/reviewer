@@ -3,25 +3,25 @@ import { appendFileSync, mkdirSync, readdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { DRAFT, emitReview, ROOT, until } from "./app-drive-lib.mjs";
 
-// The scenarios of a review's three forms — a `.reviewer` folder, its `.reviewer.zip`, and a
-// `.reviewer.json` — driven in the built app by `app-drive.mjs`, whose header says how every
-// launch is isolated (scratch HOME, userData and RVW_HOME; no gh; nothing reaches GitHub).
+// The scenarios of a review's two forms — a `.reviewer` folder and its `.reviewer.zip` — driven
+// in the built app by `app-drive.mjs`, whose header says how every launch is isolated (scratch
+// HOME, userData and RVW_HOME; no gh; nothing reaches GitHub).
 //
-//   review-forms  the same review emitted by the real CLI as JSON, as a folder and as a zip, into
-//                 one scratch reviews directory, beside a fourth (a folder edited after rvw
-//                 sealed it): the start screen lists all four; each of the three is opened the
-//                 way `rvw open` opens one, on the app's argv (the folder with the slash a
-//                 shell's tab completion leaves), and draws the same overview, the same chapters
-//                 and the same comments; the edited folder, opened from its Recent Reviews row,
-//                 says on its overview that it was edited since rvw wrote it, and the three that
-//                 were not edited do not.
+//   review-forms  the same review emitted by the real CLI as a folder and as a zip, into one
+//                 scratch reviews directory, beside a third (a folder edited after rvw sealed
+//                 it): the start screen lists all three; each of the two is opened the way
+//                 `rvw open` opens one, on the app's argv (the folder with the slash a shell's tab
+//                 completion leaves), and draws the same overview, the same chapters and the
+//                 same comments; the edited folder, opened from its Recent Reviews row, says on
+//                 its overview that it was edited since rvw wrote it, and the two that were not
+//                 edited do not.
 //   review-zip-time  how long main is held by the largest zip the reader accepts (10,000 entries,
 //                 about 32 MiB inflated): the renderer asks main to open it over the drop's own
 //                 channel, and 50 ms later asks for the settings, which main answers at once
 //                 unless it is still reading. Both waits are reported (`zipOpenMs`,
 //                 `settingsMs`) and the number is what `main/review/guard.ts` states.
 
-/** The review all three forms hold: two chapters and two comments, so a count that differs
+/** The review both forms hold: two chapters and two comments, so a count that differs
  * between forms has room to show. No `postable`, so nothing sends the app to GitHub. */
 const FORMS_DRAFT = {
   ...DRAFT,
@@ -55,8 +55,8 @@ const EDITED_DRAFT = { ...FORMS_DRAFT, overview: { ...FORMS_DRAFT.overview, titl
 /** The line `components/LeftOutLine.tsx`'s `EditedSinceLine` draws, as `lib/left-out.ts` words it. */
 const EDITED_LINE = "Edited since rvw wrote it: its files are not the ones rvw checked.";
 
-const KINDS = ["json", "folder", "zip"];
-const SUFFIX = { json: ".reviewer.json", folder: ".reviewer", zip: ".reviewer.zip" };
+const KINDS = ["folder", "zip"];
+const SUFFIX = { folder: ".reviewer", zip: ".reviewer.zip" };
 
 function formsRvwHome(fixtures) {
   return join(fixtures.scratch, "forms-rvw-home");
@@ -122,9 +122,8 @@ export const FORM_SCENARIOS = {
       const findings = join(edited, "findings");
       const finding = readdirSync(findings).find((name) => /^\d{3}-[a-z0-9-]+\.md$/u.test(name));
       appendFileSync(join(findings, finding), "\nAdded by hand after rvw sealed it.\n");
-      // Recent Reviews lists newest first: the edited folder on top, then folder, zip, JSON.
+      // Recent Reviews lists newest first: the edited folder on top, then the folder, the zip.
       const at = (minutes) => new Date(Date.now() - minutes * 60_000);
-      utimesSync(same.json, at(30), at(30));
       utimesSync(same.zip, at(20), at(20));
     },
     rvwHome: formsRvwHome,
@@ -139,11 +138,11 @@ export const FORM_SCENARIOS = {
         const editedRows = await page
           .getByRole("button", { name: new RegExp(EDITED_TITLE, "u") })
           .count();
-        return sameRows === 3 && editedRows === 1 ? { sameRows, editedRows } : null;
+        return sameRows === 2 && editedRows === 1 ? { sameRows, editedRows } : null;
       });
       run.observe("recentRows", rows);
       run.check(
-        "Recent Reviews lists the JSON, the folder, the zip and the edited folder, each readable",
+        "Recent Reviews lists the folder, the zip and the edited folder, each readable",
         rows !== null,
         rows,
       );
@@ -173,9 +172,9 @@ export const FORM_SCENARIOS = {
         Object.fromEntries(KINDS.map((kind) => [kind, seen[kind].overview])),
       );
       run.check(
-        "the folder's and the zip's overview read exactly as the JSON's",
-        seen.folder.overview === seen.json.overview && seen.zip.overview === seen.json.overview,
-        KINDS.filter((kind) => seen[kind].overview !== seen.json.overview),
+        "the zip's overview reads exactly as the folder's",
+        seen.zip.overview === seen.folder.overview,
+        { folder: seen.folder.overview, zip: seen.zip.overview },
       );
 
       // The edited folder, from its Recent Reviews row: the start screen is a new tab away.

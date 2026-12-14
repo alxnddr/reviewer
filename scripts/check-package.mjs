@@ -110,7 +110,7 @@ if (present.has("/package.json")) {
 
 // The folder and zip readers run in main and import `fflate` at runtime (electron-vite leaves a
 // dependency external to main's bundle), so a packaging change that dropped it would ship an app
-// that opens a `.reviewer.json` and fails on every folder and zip.
+// that fails on every folder and zip.
 if (entries.some((entry) => entry.startsWith("/node_modules/fflate/"))) {
   checked.push("app.asar carries node_modules/fflate, which main's zip reader imports");
 } else {

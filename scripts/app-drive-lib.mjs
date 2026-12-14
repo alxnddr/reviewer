@@ -149,30 +149,58 @@ export const DRAFT = {
   ],
 };
 
-/** `rvw emit` from source, into `rvwHome`'s reviews, opening nothing. Answers the artifact path. */
-export function emitReview(scratch, rvwHome, repo, draft, extra) {
-  const draftPath = join(
-    scratch,
-    `draft-${Date.now()}-${Math.random().toString(36).slice(2)}.json`,
-  );
-  writeFileSync(draftPath, JSON.stringify(draft));
-  const result = spawnSync(
+/** `draft` (overview, comments, layers) written at `folder` as the draft folder `rvw init` and
+ * `rvw add` leave, pinned to `repo`'s range: through the review store's own writer, under bun,
+ * because these scripts run under node and the writer is TypeScript. */
+function writeDraftFolder(folder, repo, draft) {
+  const pin = (ref) =>
+    execFileSync("git", ["rev-parse", "--verify", `${ref}^{commit}`], {
+      cwd: repo.path,
+      env: FIXTURE_GIT_ENV,
+      encoding: "utf8",
+    }).trim();
+  const reviewJson = {
+    format: 2,
+    repo: realpathSync(repo.path),
+    base: repo.base,
+    head: repo.head,
+    pinned: { base: pin(repo.base), head: pin(repo.head) },
+  };
+  const artifact = { repo: reviewJson.repo, base: repo.base, head: repo.head, ...draft };
+  const made = spawnSync(
     "bun",
     [
-      join(ROOT, "cli", "index.ts"),
-      "emit",
-      "--repo",
-      repo.path,
-      "--base",
-      repo.base,
-      "--head",
-      repo.head,
-      "--draft",
-      draftPath,
-      "--no-open",
-      "--json",
-      ...extra,
+      "-e",
+      `const { ReviewArtifact } = await import(${JSON.stringify(join(ROOT, "src/shared/review.ts"))});
+       const { filesOfArtifact } = await import(${JSON.stringify(join(ROOT, "src/shared/review-files/write.ts"))});
+       const { mkdirSync, writeFileSync } = await import("node:fs");
+       const { dirname, join } = await import("node:path");
+       const [folder, artifact, reviewJson] = process.argv.slice(1);
+       const files = new Map(filesOfArtifact(ReviewArtifact.parse(JSON.parse(artifact))));
+       files.delete("patch.diff");
+       files.set("review.json", new TextEncoder().encode(JSON.stringify(JSON.parse(reviewJson), null, 2) + "\\n"));
+       for (const [path, bytes] of files) {
+         mkdirSync(dirname(join(folder, path)), { recursive: true });
+         writeFileSync(join(folder, path), bytes);
+       }`,
+      folder,
+      JSON.stringify(artifact),
+      JSON.stringify(reviewJson),
     ],
+    { encoding: "utf8" },
+  );
+  if (made.status !== 0) {
+    throw new Error(`could not write the draft folder: ${made.stderr}`);
+  }
+}
+
+/** `rvw emit` from source, into `rvwHome`'s reviews, opening nothing. Answers the artifact path. */
+export function emitReview(scratch, rvwHome, repo, draft, extra) {
+  const folder = join(scratch, `draft-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  writeDraftFolder(folder, repo, draft);
+  const result = spawnSync(
+    "bun",
+    [join(ROOT, "cli", "index.ts"), "emit", folder, "--no-open", "--json", ...extra],
     { cwd: repo.path, env: { ...FIXTURE_GIT_ENV, RVW_HOME: rvwHome }, encoding: "utf8" },
   );
   if (result.status !== 0) {
