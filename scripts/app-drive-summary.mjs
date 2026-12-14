@@ -39,6 +39,8 @@ const RVW = join(ROOT, "dist", "rvw.js");
 
 const TITLE = "Retry the widget fetch";
 const VERDICT = "caution";
+/** How the Summary says `VERDICT`. */
+const VERDICT_WORD = "Caution";
 const BECAUSE = "One finding should be fixed first: every error is retried, a `404` included.";
 const ABOUT =
   "The widget fetch goes through `withRetry`, which tries three times before it gives up.";
@@ -256,9 +258,7 @@ function summaryHead(page) {
     if (doc === null) {
       return null;
     }
-    const verdict = [...doc.querySelectorAll("div")].find((element) =>
-      /rounded-lg border px-4/u.test(element.className),
-    );
+    const verdict = doc.querySelector("[data-verdict-block]");
     const lead = [...doc.querySelectorAll("div")].find(
       (element) =>
         element.className.includes("leading-relaxed") && element.className.includes("text-base"),
@@ -266,9 +266,10 @@ function summaryHead(page) {
     return {
       title: doc.querySelector("h1")?.innerText ?? null,
       chip: verdict?.firstElementChild?.firstElementChild?.innerText ?? null,
-      // The chip, then the counts' span holding one item per severity.
+      // The word, then the counts' span holding one item per severity, each after a ", " but the
+      // first, its words in the item's last span.
       counts: [...(verdict?.firstElementChild?.children[1]?.children ?? [])].map(
-        (item) => item.innerText,
+        (item) => item.lastElementChild?.innerText ?? item.innerText,
       ),
       because: verdict?.querySelector("p")?.innerText ?? null,
       lead: lead?.innerText ?? null,
@@ -345,7 +346,7 @@ export const SUMMARY_SCENARIOS = {
       const head = await summaryHead(page);
       run.observe("head", head);
       run.check("the title is the one rvw add overview wrote", head?.title === TITLE, head?.title);
-      run.check("the verdict is the one written", head?.chip === VERDICT, head?.chip);
+      run.check("the verdict is the one written", head?.chip === VERDICT_WORD, head?.chip);
       run.check(
         "the because is in the verdict block, as written",
         head?.because === shown(BECAUSE),

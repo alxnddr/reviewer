@@ -314,7 +314,7 @@ type VerdictBlockProps = {
 
 function VerdictBlock({ verdict, model, underPullRequest }: VerdictBlockProps): ReactElement {
   return (
-    <div className="mt-4 rounded-xl bg-muted px-4 py-3 short:mt-3 short:py-2">
+    <div data-verdict-block className="mt-4 rounded-xl bg-muted px-4 py-3 short:mt-3 short:py-2">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
         <VerdictWord verdict={verdict.verdict} className="text-sm" />
         <FindingCounts model={model} />
