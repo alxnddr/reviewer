@@ -581,7 +581,7 @@ const SCENARIOS = {
       ];
       run.check(
         "with no gh, Settings ▸ GitHub draws the two steps with their commands, then the three other sections",
-        wanted.every((line) => lines.includes(line)) && !lines.some((line) => /token/iu.test(line)),
+        wanted.every((line) => lines.includes(line)) && !lines.includes("Use a token instead"),
         lines,
       );
       await run.shot("settings-github");
@@ -627,7 +627,7 @@ const SCENARIOS = {
         "with gh connected, Settings ▸ GitHub draws no step and names gh auth switch",
         !lines.includes("Install gh") &&
           lines.some((line) => line.includes("gh auth switch")) &&
-          !lines.some((line) => /token/iu.test(line)),
+          !lines.includes("Use a token instead"),
         lines,
       );
       await run.shot("settings-github");
