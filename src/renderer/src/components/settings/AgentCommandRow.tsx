@@ -54,7 +54,7 @@ import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
 
 // Settings ▸ GitHub's command, under "When you press Review"'s Run a command
-// (`ReviewPressRow.tsx`, whose Copy a prompt removes it): not a setting. Main runs the line, so main keeps it, and only once the reader confirms it in a dialog
+// (`ReviewPressRow.tsx`, whose Remove takes it away): not a setting. Main runs the line, so main keeps it, and only once the reader confirms it in a dialog
 // main shows itself (`main/agent-command/handlers.ts` says why); this row edits a draft the window
 // keeps in memory (`stores/agent-command.ts`), proposes it on Save…, and draws what main reports.
 // It reads the stores itself: the dialog draws it once and it names main's state. Which of its states it is in is `lib/agent-command-row.ts`'s, one test per state.
