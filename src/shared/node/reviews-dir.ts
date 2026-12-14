@@ -30,6 +30,10 @@ import { reviewSuffix, type ReviewKind } from "../review-kind";
  * and a two-token pair only means something while its halves stay adjacent. */
 export const REVIEW_REPO_SWITCH = "--repo";
 
+/** Set by `rvw emit`'s own open only: the reader pressed Review and went on, so a review of a pull
+ * request opens behind their tab. A Finder double-click or `rvw open` is a request to see it now. */
+export const REVIEW_BEHIND_SWITCH = "--behind";
+
 /** The reviews directory: `$RVW_HOME/reviews` when RVW_HOME is set — one override, for a user
  * who wants it elsewhere and for a test that must not touch the real home — else the default
  * `~/.rvw/reviews`. The caller creates it (mkdir -p) before writing; this only names it. */

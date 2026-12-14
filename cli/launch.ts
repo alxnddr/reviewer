@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { errorMessage } from "../src/shared/errors";
-import { REVIEW_REPO_SWITCH } from "../src/shared/node/reviews-dir";
+import { REVIEW_BEHIND_SWITCH, REVIEW_REPO_SWITCH } from "../src/shared/node/reviews-dir";
 
 // The one seam `rvw open` launches the installed app through (the mirror of `cli/git.ts`:
 // a pure decision plus a thin spawn). The app already owns every arrival path — a cold
@@ -59,10 +59,12 @@ export function openArgsFor(
   platform: NodeJS.Platform,
   absolutePath: string,
   repo: string | null = null,
+  behind = false,
 ): readonly string[] | null {
   if (platform === "darwin") {
     const repoArgs = repo === null ? [] : [`${REVIEW_REPO_SWITCH}=${repo}`];
-    return ["-n", "-b", APP_BUNDLE_ID, "--args", absolutePath, ...repoArgs];
+    const behindArgs = behind ? [REVIEW_BEHIND_SWITCH] : [];
+    return ["-n", "-b", APP_BUNDLE_ID, "--args", absolutePath, ...repoArgs, ...behindArgs];
   }
   return null;
 }
@@ -77,8 +79,9 @@ export function launchReviewer(
   platform: NodeJS.Platform,
   absolutePath: string,
   repo: string | null = null,
+  behind = false,
 ): LaunchResult {
-  const args = openArgsFor(platform, absolutePath, repo);
+  const args = openArgsFor(platform, absolutePath, repo, behind);
   if (args === null) {
     return {
       ok: false,

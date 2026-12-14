@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { loadReview, type ReviewLoadFailure } from "../../shared/node/review-store/read";
-import { REVIEW_REPO_SWITCH } from "../../shared/node/reviews-dir";
+import { REVIEW_BEHIND_SWITCH, REVIEW_REPO_SWITCH } from "../../shared/node/reviews-dir";
 import { importArtifact, type ImportedReview, type ReviewStamp } from "../../shared/review";
 import { describeReviewFileProblem } from "../../shared/review-files/problems";
 import type { ReviewOpenFailure } from "../../shared/review-ipc";
@@ -135,7 +135,7 @@ export function reviewIdentity(path: string): Promise<string> {
 /** What a launch asked the app to open: the artifact, and the local checkout to read it against
  * when the launcher named one (`rvw open --repo`). Both absolute; `repo` is still only a
  * candidate — the open path validates it exactly like the path an artifact names. */
-export type ReviewOpenRequest = { path: string; repo: string | null };
+export type ReviewOpenRequest = { path: string; repo: string | null; behind?: boolean };
 
 /** The CLI / `open-file` argv → request step, pure so the resolution rule is tested
  * without a process. Scans from the end for the review (the trailing arg on both
@@ -176,7 +176,8 @@ export function reviewOpenFromArgv(
       }
     }
   }
-  return { path: resolve(workingDirectory, artifact), repo };
+  const behind = argv.includes(REVIEW_BEHIND_SWITCH);
+  return { path: resolve(workingDirectory, artifact), repo, ...(behind ? { behind } : {}) };
 }
 
 /** Whether an argv entry names a review rather than a switch: Chromium's own switches

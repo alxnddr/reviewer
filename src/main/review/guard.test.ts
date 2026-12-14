@@ -276,6 +276,11 @@ describe("reviewOpenFromArgv", () => {
       path: "/abs/x.reviewer.zip",
       repo: null,
     });
+    expect(reviewOpenFromArgv(["reviewer", "/abs/x.reviewer.zip", "--behind"], "/work")).toEqual({
+      path: "/abs/x.reviewer.zip",
+      repo: null,
+      behind: true,
+    });
   });
 
   it("picks the trailing review arg past the launcher/cwd args", () => {

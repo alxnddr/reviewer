@@ -38,6 +38,14 @@ describe("openArgsFor", () => {
   });
 
   it("has no app to launch on a platform Reviewer does not ship for", () => {
+    expect(openArgsFor("darwin", "/abs/x.reviewer", null, true)).toEqual([
+      "-n",
+      "-b",
+      APP_BUNDLE_ID,
+      "--args",
+      "/abs/x.reviewer",
+      "--behind",
+    ]);
     expect(openArgsFor("linux", "/abs/x.reviewer.zip")).toBeNull();
     expect(openArgsFor("win32", "/abs/x.reviewer.zip")).toBeNull();
   });

@@ -296,9 +296,13 @@ export async function importReviewSessionFromArg(
 ): Promise<ReviewArrival | null> {
   // A review of a pull request arrives while the reader does something else: they pressed Review
   // and went on. It opens as a tab behind, without the window or the active tab, and the queue
-  // row turns Ready. A review of a local branch was asked for at a terminal, and comes to the
-  // front as it always did.
-  const result = await importSession(deps, request, "behindIfPullRequest");
+  // row turns Ready. Only `rvw emit`'s own open says so (`--behind`); a local branch's review, a
+  // Finder double-click and `rvw open` come to the front as they always did.
+  const result = await importSession(
+    deps,
+    request,
+    request.behind === true ? "behindIfPullRequest" : "front",
+  );
   if (!result.ok) {
     console.error(`Open review from launch arg failed: ${result.failure.code}`);
     return null;

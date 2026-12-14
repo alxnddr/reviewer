@@ -544,7 +544,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
     // exit code. A launch that fails is reported and then let go: `rvw open` can retry it.
     let opened = false;
     if (out !== null && flags.open) {
-      const launched = launchReviewer(this.platform, out);
+      const launched = launchReviewer(this.platform, out, null, true);
       if (launched.ok) {
         opened = true;
       } else {

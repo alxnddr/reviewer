@@ -759,16 +759,24 @@ describe("importReviewSessionFromArg", () => {
     expect(createFromReview).toHaveBeenCalledTimes(1);
   });
 
-  it("opens a pull request's review behind the reader's tab, and a branch's in front", async () => {
+  it("opens emit's pull request review behind the reader's tab; a branch's, or a plain open, in front", async () => {
     const { store, createFromReview } = spyStore();
     const pr = { host: "github.com", owner: "acme", repo: "widget", number: 7 };
     const ofPr = writeReview("pr.reviewer.zip", artifactFor(repo, { pr }));
+    const ofPrOpened = writeReview("pr-opened.reviewer.zip", artifactFor(repo, { pr }));
     const ofBranch = writeReview("branch.reviewer.zip", artifactFor(repo));
+    const emitted = (path: string) => ({ ...open(path), behind: true });
 
-    expect((await importReviewSessionFromArg(depsFor(store), open(ofPr)))?.behind).toBe(true);
+    expect((await importReviewSessionFromArg(depsFor(store), emitted(ofPr)))?.behind).toBe(true);
     expect(createFromReview.mock.calls[0]?.[2]).toBe("background");
-    expect((await importReviewSessionFromArg(depsFor(store), open(ofBranch)))?.behind).toBe(false);
+    expect((await importReviewSessionFromArg(depsFor(store), emitted(ofBranch)))?.behind).toBe(
+      false,
+    );
     expect(createFromReview.mock.calls[1]?.[2]).toBe("front");
+    expect((await importReviewSessionFromArg(depsFor(store), open(ofPrOpened)))?.behind).toBe(
+      false,
+    );
+    expect(createFromReview.mock.calls[2]?.[2]).toBe("front");
   });
 
   it("returns null (no session, logged) for a bad launch arg", async () => {
