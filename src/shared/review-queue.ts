@@ -80,8 +80,13 @@ export type QueuePressAction = { kind: "review" } | { kind: "reReview"; since: C
 /** A press of Review or Re-review for a pull request, at the head GitHub had then. */
 export type QueuePress = { head: CommitSha; at: number; action: QueuePressAction };
 
-/** How long a press reads as "your agent is reviewing". Nothing tells the app that an agent gave
- * up, so after an hour with no review of that head the row offers Review again. */
+/** The latest run of the reader's command for a pull request, as much as a stage needs: when it
+ * started, in ms since the epoch, and whether it has ended. */
+export type QueueRun = { startedAt: number; ended: boolean };
+
+/** How long a press reads as "your agent is reviewing". An agent the reader started by hand can
+ * give up without the app knowing, so after an hour with no review of that head the row offers
+ * Review again. */
 export const AGENT_WORKING_MS = 60 * 60 * 1000;
 
 /** One pull request of the queue, with the reviews made of it here, newest first. */
@@ -155,11 +160,12 @@ export function standingOf(
 }
 
 /** The stage of a pull request whose standing is `standing`. A press counts only at the head it
- * was made at, until a review of that head written since the press arrives, and for
- * `AGENT_WORKING_MS`. */
+ * was made at, until a review of that head written since the press arrives, the run of the
+ * reader's command it started ends, or `AGENT_WORKING_MS` passes. */
 export function stageOf(
   row: Omit<QueueRow, "stage">,
   press: QueuePress | null,
+  run: QueueRun | null,
   now: number,
 ): QueueStage {
   const { item, reviews, standing } = row;
@@ -186,7 +192,10 @@ export function stageOf(
         if (arrived !== undefined) {
           return arrivedStage(arrived.review);
         }
-        if (now - press.at < AGENT_WORKING_MS) {
+        // A press's time is taken before it starts the command, so a run started at or after it is
+        // the press's own, and its end without a review is the agent giving up.
+        const runEnded = run !== null && run.ended && run.startedAt >= press.at;
+        if (now - press.at < AGENT_WORKING_MS && !runEnded) {
           return { kind: "agentWorking", pressedAt: press.at, action: press.action };
         }
       }
@@ -216,6 +225,7 @@ export function queueRows(
   queue: GitHubQueue,
   recents: readonly RecentReview[],
   pressOf: (pr: PullRequest) => QueuePress | null = () => null,
+  runOf: (pr: PullRequest) => QueueRun | null = () => null,
   now: number = 0,
 ): QueueRow[] {
   return queue.items.flatMap((item) => {
@@ -225,7 +235,9 @@ export function queueRows(
       return [];
     }
     const row = { item, reviews, standing };
-    return [{ ...row, stage: stageOf(row, pressOf(item.pullRequest), now) }];
+    return [
+      { ...row, stage: stageOf(row, pressOf(item.pullRequest), runOf(item.pullRequest), now) },
+    ];
   });
 }
 

@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { githubPullRequestOf } from "./pull-request";
 import { A, B, BASE, HEAD, OTHER, item, review, rowOf } from "./queue-fixtures";
 import type { RecentReview } from "./review-ipc";
-import { AGENT_WORKING_MS, stageOf, standingOf, type QueuePress } from "./review-queue";
+import {
+  AGENT_WORKING_MS,
+  stageOf,
+  standingOf,
+  type QueuePress,
+  type QueueRun,
+} from "./review-queue";
 
 describe("standingOf, one arm at a time", () => {
   it("is a first review when a request is open and nothing of the reader's says a commit", () => {
@@ -136,9 +142,10 @@ describe("stageOf, one stage at a time", () => {
     queued = item(),
     recents: RecentReview[] = [],
     press: QueuePress | null = null,
+    run: QueueRun | null = null,
   ) => {
     const row = rowOf(queued, recents);
-    return row === null ? null : stageOf(row, press, NOW);
+    return row === null ? null : stageOf(row, press, run, NOW);
   };
 
   it("is requested when a review is asked and nothing here reads a commit", () => {
@@ -159,6 +166,21 @@ describe("stageOf, one stage at a time", () => {
     const stale = { ...press, at: NOW - AGENT_WORKING_MS };
     expect(stage(item({ requested: true }), [], stale)?.kind).toBe("requested");
     expect(stage(item({ requested: true }), [], { ...press, head: A })?.kind).toBe("requested");
+  });
+
+  it("is requested again once the run the press started ended without a review", () => {
+    const press: QueuePress = { head: HEAD, at: NOW - 4 * 60_000, action: { kind: "review" } };
+    const asked = item({ requested: true });
+    expect(stage(asked, [], press, { startedAt: press.at, ended: false })?.kind).toBe(
+      "agentWorking",
+    );
+    expect(stage(asked, [], press, { startedAt: press.at - 1, ended: true })?.kind).toBe(
+      "agentWorking",
+    );
+    expect(stage(asked, [], press, { startedAt: press.at, ended: true })).toEqual({
+      kind: "requested",
+      again: false,
+    });
   });
 
   it("is ready once the pressed review arrives on a pull request asked again at the head the reader reviewed", () => {

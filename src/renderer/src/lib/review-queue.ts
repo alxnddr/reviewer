@@ -134,27 +134,30 @@ function waitingWords(mine: GitHubQueueMine["state"] | null): string {
 /** The one button a row offers: a press that fetches and hands the agent a prompt, the review
  * opened, or the pull request's Files tab where the drafts are submitted. */
 export type StageButton =
-  | { kind: "press"; action: QueueAction; label: string }
+  /** `quiet` for the retry offered while an agent is thought to be reviewing. */
+  | { kind: "press"; action: QueueAction; label: string; quiet: boolean }
   | { kind: "open"; path: string; label: string; primary: boolean }
   | { kind: "finish"; label: string };
 
 export function stageButton(stage: QueueStage): StageButton | null {
   switch (stage.kind) {
     case "requested":
-      return { kind: "press", action: { kind: "review" }, label: "Review" };
+      return { kind: "press", action: { kind: "review" }, label: "Review", quiet: false };
     case "newCommits":
       return {
         kind: "press",
         action: { kind: "reReview", since: stage.since },
         label: "Re-review",
+        quiet: false,
       };
+    case "agentWorking":
+      return { kind: "press", action: stage.action, label: "Review again", quiet: true };
     case "ready":
       return { kind: "open", path: stage.review.path, label: "Read", primary: true };
     case "reading":
       return { kind: "open", path: stage.review.path, label: "Continue", primary: false };
     case "draftsPending":
       return { kind: "finish", label: "Finish on GitHub" };
-    case "agentWorking":
     case "waiting":
       return null;
   }

@@ -9,7 +9,7 @@ import {
 import { Search } from "lucide-react";
 import type { GitFailure } from "../../../shared/git";
 import { pullRequestKey } from "../../../shared/pull-request";
-import { queueRows, type QueueRow } from "../../../shared/review-queue";
+import { queueRows, type QueueRow, type QueueRun } from "../../../shared/review-queue";
 import { GitFailureText } from "@/components/GitFailureText";
 import { ReviewsColumn } from "@/components/ReviewHistory";
 import { PullRequestsColumn } from "@/components/ReviewQueue";
@@ -17,6 +17,7 @@ import { filterRecents } from "@/lib/recent-reviews";
 import { accountView } from "@/lib/github-connection";
 import { useCoarseNow } from "@/lib/use-coarse-now";
 import { useQueueSeen } from "@/lib/use-queue-seen";
+import { runFor, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
 import { useGitHubStore } from "@/stores/github";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
@@ -44,6 +45,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   const loadQueue = useReviewQueueStore((state) => state.load);
   const entry = useReviewQueueStore((state) => state.entry);
   const presses = useReviewQueueStore((state) => state.presses);
+  const runs = useAgentCommandStore((state) => state.runs);
   const view = accountView(useGitHubStore((state) => state.status));
   const login = view.kind === "connected" ? view.login : null;
   const now = useCoarseNow();
@@ -72,8 +74,19 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
     () =>
       answer === null
         ? []
-        : queueRows(answer, reviews, (pr) => presses[pullRequestKey(pr)] ?? null, now.getTime()),
-    [answer, reviews, presses, now],
+        : queueRows(
+            answer,
+            reviews,
+            (pr) => presses[pullRequestKey(pr)] ?? null,
+            (pr): QueueRun | null => {
+              const run = runFor(runs, pr);
+              return run === null
+                ? null
+                : { startedAt: Date.parse(run.startedAt), ended: !runIsOut(run) };
+            },
+            now.getTime(),
+          ),
+    [answer, reviews, presses, runs, now],
   );
   const searching = query.trim() !== "";
   const reviewMatches = useMemo(() => filterRecents(reviews, query), [reviews, query]);

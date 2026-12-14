@@ -11,7 +11,8 @@ import { queuePrompt, type QueueAction } from "./review-queue";
 // One press of Review or Re-review, wherever it is pressed (a start tab row, the Summary's
 // moved callout): fetch the pull request into its worktree, write its history, build the prompt,
 // then run the reader's command or leave the prompt for the caller to copy. The press is recorded
-// per pull request so the row reads "Your agent is reviewing" until a review of that head arrives.
+// per pull request so the row reads "Your agent is reviewing" until a review of that head arrives
+// or the run it started ends.
 
 export type PressInput = {
   pr: PullRequest;
@@ -56,11 +57,27 @@ export async function pressReview(
   );
   // The plan as the press lands, not as the button drew it: a command removed meanwhile is a copy.
   const commands = useAgentCommandStore.getState();
+  // Taken before the run starts, so the stage can tell this press's run from an earlier one.
+  const at = Date.now();
   const command = await pressCommand(
     pressPlan(commands.status),
     runRequest({ ...input, head: prepared.head, prompt }),
     commands.run,
   );
-  useReviewQueueStore.getState().recordPress(pr, { head: prepared.head, at: Date.now(), action });
+  if (handsTheAgentWork(command)) {
+    useReviewQueueStore.getState().recordPress(pr, { head: prepared.head, at, action });
+  }
   return { kind: "prompt", prompt, historyNotice: history.notice, command };
+}
+
+/** Whether a press set an agent to work: the reader's command started, or there was none and the
+ * prompt is theirs to paste. A refused run started nothing, so the row keeps offering the press. */
+function handsTheAgentWork(command: PressCommand): boolean {
+  switch (command.kind) {
+    case "none":
+    case "started":
+      return true;
+    case "refused":
+      return false;
+  }
 }

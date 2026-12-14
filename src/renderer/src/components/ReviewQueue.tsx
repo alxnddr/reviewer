@@ -557,7 +557,7 @@ function PressButton({
     <TooltipHint content={holds ?? pressHint(button.action, plan)} side="top" align="end">
       <Button
         size="sm"
-        variant="outline"
+        variant={button.quiet ? "ghost" : "outline"}
         // `aria-disabled` while it waits, not `disabled`: a disabled button takes no pointer
         // events, and the tooltip that says what it waits for would never open.
         className={cn(holds !== null && !busy && "cursor-default opacity-50")}
