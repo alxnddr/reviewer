@@ -39,6 +39,7 @@ describe("openArgsFor", () => {
 
   it("has no app to launch on a platform Reviewer does not ship for", () => {
     expect(openArgsFor("darwin", "/abs/x.reviewer", null, true)).toEqual([
+      "-g",
       "-n",
       "-b",
       APP_BUNDLE_ID,

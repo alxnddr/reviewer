@@ -63,8 +63,20 @@ export function openArgsFor(
 ): readonly string[] | null {
   if (platform === "darwin") {
     const repoArgs = repo === null ? [] : [`${REVIEW_REPO_SWITCH}=${repo}`];
+    // `-g` keeps LaunchServices from bringing the app forward; the switch keeps the app itself
+    // from doing so.
+    const background = behind ? ["-g"] : [];
     const behindArgs = behind ? [REVIEW_BEHIND_SWITCH] : [];
-    return ["-n", "-b", APP_BUNDLE_ID, "--args", absolutePath, ...repoArgs, ...behindArgs];
+    return [
+      ...background,
+      "-n",
+      "-b",
+      APP_BUNDLE_ID,
+      "--args",
+      absolutePath,
+      ...repoArgs,
+      ...behindArgs,
+    ];
   }
   return null;
 }
