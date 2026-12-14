@@ -85,29 +85,41 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 // artifact's prose is never asked to state a count it would then have to keep in sync.
 //
 // **In a small window** — 800×500 is the smallest the app allows, and with the rail open the
-// column is under 500px wide — the page still answers its three questions on the first screen:
-// for a review of a local branch the title, the verdict with its counts and the first two
-// findings are in view without a scroll, and for a review of a pull request, whose block takes
-// the top, the first finding is — unless the block holds the callout that the pull request moved
-// past the commit the review read, and then the Findings heading is, and the first row is one
-// short scroll down. That callout says the review is stale, which outranks any one finding, so
-// it is not squeezed to make room: with the checks, conversations, description and pending line
-// beside it (the preview's `overview-pr-activity-everything`) the block is 233 px of a 460 px
-// scroller and the first row ends 38 px past it. The block's four inner gaps, tightened a step,
-// buy 16 of those (measured with the unit's `a3-measure.mjs`); the rest would come out of the
-// space that sets the block apart from the review's own title and the title from its verdict,
-// which is what lets the head read as parts at all.
+// column is under 500px wide — what the first screen holds depends on what stands above the
+// findings, so this says what was measured (a 460 px scroller, the preview's scenes) rather than
+// promising more:
 //
-// What gives way, under the `short` variant (`index.css`), is what can be had another way: the
-// frame's top inset and the gaps between the header's parts tighten, and the two sentences under
-// the title — the verdict's reason and the lead — stop after two lines each (`SHORT_LINE_RULE`).
-// Their ends are one click away: the lead's on Read the guide, right under it, the reason's in
-// the findings it counts. Under a pull request's block both go altogether: the block already
-// says which change this is (GitHub's title, the author's description one click open), and with
-// its checks and conversations loaded it is tall enough that two lines of either would push the
-// first finding off the screen (the threads scene's row ended 15 px clear with neither). The
-// verdict, the counts and the stat row with its two doors never give way: they are the page's
-// answer. The stat row wraps its doors under the counts rather than shrinking them. Across the
+// - For a review of a local branch, the title, the verdict with its counts and the first finding
+//   are on the first screen: its row ends 82 to 153 px clear of the bottom across the Summary
+//   scenes, both keys at their two-line limit among them.
+// - Under a pull request's block, the first finding is on the first screen while the block is at
+//   its usual height: the description folded, no callout that the pull request moved past the
+//   reviewed commit, no "branch is now at" line. Its row ends 99 px clear under the bare block,
+//   41 with the activity strip (checks, reviewers, conversations; 15 with the drift line too),
+//   and 16 with the strip and the pending line. Three things make the block taller and push the
+//   findings down, and nothing further gives way for them: the drift line beside the strip and
+//   the pending line puts the first row's end 10 px past the screen; the moved callout puts it
+//   past too, though the Findings heading still shows (34 px clear beside the strip and the
+//   pending line); and a description the reader opened takes the screen, the heading with it.
+//   The callout says the review is stale, which outranks any one finding, and the description
+//   and the drift line are what the reader asked for or needs; what is left on the page under
+//   them — the title, the verdict, the counts, the stat row with its two doors — is the page's
+//   answer, and is not squeezed. The block's four inner gaps, tightened a step, bought 16 px
+//   beside the strip, the pending line and the callout (the unit's `a3-measure.mjs`); more would
+//   come out of the space that sets the block apart from the review's own title and the title
+//   from its verdict, which is what lets the head read as parts.
+//
+// What a short window costs, under the `short` variant (`index.css`): the frame's top inset and
+// the gaps between the header's parts tighten, and the two sentences under the title — the
+// verdict's reason (`because`) and the lead — stop after two lines each (`SHORT_LINE_RULE`); the
+// rest of each needs a taller window. One lead is the exception: for a review written before
+// `about`, the lead is the body's opening paragraph, and its end is also on Read the guide, right
+// under it, because the Guide opens with that paragraph. An `about` and a `because` are drawn on
+// this page alone, so their clamped ends are seen only in a taller window. Under a pull request's
+// block both keys are hidden: that is the price of the first finding staying on the first screen
+// in the usual case above (the threads scene's row ends 15 px clear with neither drawn), and the
+// block already says which change this is (GitHub's title, the author's description one click
+// open). The stat row wraps its doors under the counts rather than shrinking them. Across the
 // width, a row's claim keeps the room and its place and then its tag give way (`FindingRow`).
 
 const EMPTY_COMMENTS: Comment[] = [];
@@ -313,8 +325,9 @@ export function SummaryScreen(): ReactElement | null {
 }
 
 /** The rule the two lines under the title keep in a short window: at most two lines each — the
- * reason under the verdict, and the lead — since a third is the Guide's business, one click away
- * on Read the guide. Under a pull request's block both go (`SummaryScreen.tsx`'s header). */
+ * reason under the verdict, and the lead. The rest of each needs a taller window, but for a lead
+ * that is the body's opening paragraph, which the Guide opens with. Under a pull request's block
+ * both go (`SummaryScreen.tsx`'s header). */
 const SHORT_LINE_RULE = "short:line-clamp-2";
 
 /** The author's verdict, and under it what the review found, counted by severity, then the

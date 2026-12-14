@@ -54,8 +54,8 @@ export const SEVERITY_GROUPS: readonly SeverityGroup[] = [...CommentSeverity.opt
 export type SummaryRow = {
   comment: Comment;
   /** The words the header says: the claim the body opens with — the `<Finding>` card's and `rvw
-   * show`'s (`findingClaim`) — or, when that holds none, the body's first words, else the place
-   * (`rowWords`). */
+   * show`'s (`findingClaim`) — or, when that holds none, the first line of the first block that
+   * has words, else the place (`rowWords`). */
   claim: readonly PlainRun[];
   /** Where it is, short: the file's base name and the lines. */
   place: string;
@@ -221,14 +221,14 @@ type SourceSpan = { start: number; end: number };
  * `rowWords` and `bodyAfterClaim` both take this one reading, so the header and the cut under it
  * cannot disagree about which block was said.
  *
- * The words come from one block: the first that holds any. When that is the body's first block
- * they are the claim it opens with (`findingClaim`, the rail's, the `<Finding>` card's and `rvw
- * show`'s). When the first block holds none — a link definition, a rule, an empty fence, an image
- * with no alt text, an empty emphasis or link — the shared claim is empty, and the header says the
- * first line of the first block that has words instead. `findingClaim` is left as it is, because
- * three other surfaces read it and a card in the prose that named words from further down would be
- * quoting out of order where nothing says so; here the wordless block stays in the open row, where
- * it stands, above the rest.
+ * The words come from one block: the first that holds any. They are the claim the body opens with
+ * when it has one (`findingClaim`, the rail's, the `<Finding>` card's and `rvw show`'s), which is
+ * always that block's first line. When the claim is empty — the first block holds no words (a link
+ * definition, a rule, an empty fence, an image with no alt text, an empty emphasis or link), or
+ * none on its first line — the header says that block's first line of words instead.
+ * `findingClaim` is left as it is, because three other surfaces read it and a card in the prose
+ * that named words from further down would be quoting out of order where nothing says so; here
+ * the wordless block stays in the open row, where it stands, above the rest.
  *
  * A block is read with the body's link definitions beside it, as it is read in the body: alone, a
  * `[label][ref]` defined further down is its brackets. Read with plain CommonMark + GFM, the
@@ -265,7 +265,7 @@ function headerReading(body: string): {
   return { words: [], wholeBlock: null };
 }
 
-/** The first line of a flattened body that holds a word: leading blank text skipped, then cut at
+/** The first line of a flattened block that holds a word: leading blank text skipped, then cut at
  * the next line break, as `findingClaim` cuts. */
 function firstLineOfWords(runs: readonly PlainRun[]): PlainRun[] {
   const line: PlainRun[] = [];
