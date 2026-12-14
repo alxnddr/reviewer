@@ -1,3 +1,4 @@
+import type { Root, RootContent } from "mdast";
 import { tallyResolutions, resolutionOf } from "../../../shared/comment-resolution";
 import type { CommentResolutions } from "../../../shared/comment-resolution";
 import type { PostedCommentState } from "../../../shared/github-posting";
@@ -215,6 +216,36 @@ function rowWords(body: string, location: string): readonly PlainRun[] {
 /** A stretch of a body's source, by the parser's offsets. */
 type SourceSpan = { start: number; end: number };
 
+/** One block of a body, with the source that reads on its own as the block reads in the body. */
+type StandaloneBlock = { node: RootContent; span: SourceSpan; source: string };
+
+/** A body's blocks as a reader meets them — every top-level block but its link definitions, which
+ * draw nothing — each with the source to draw or flatten it alone: its own text cut by the
+ * parser's offsets, then the body's definitions after a blank line, because alone a
+ * `[label][ref]` defined elsewhere in the body is its brackets. With no definitions the source is
+ * exactly the block's text.
+ *
+ * The one cut a row's header (`headerReading`) and the page's lead (`summaryLead`) both take. The
+ * lead once cut its paragraph without the definitions while the header carried them, and a
+ * reference-style link drew as a link in the Guide and as brackets on the Summary. */
+function standaloneBlocks(body: string, tree: Root): StandaloneBlock[] {
+  const spanned = tree.children.flatMap((node) => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    return start === undefined || end === undefined ? [] : [{ node, span: { start, end } }];
+  });
+  const definitions = spanned
+    .filter(({ node }) => node.type === "definition")
+    .map(({ span }) => body.slice(span.start, span.end));
+  return spanned
+    .filter(({ node }) => node.type !== "definition")
+    .map(({ node, span }) => ({
+      node,
+      span,
+      source: [body.slice(span.start, span.end), ...definitions].join("\n\n"),
+    }));
+}
+
 /** How a row reads a finding's body, once, for both its halves: the words the header says, and
  * the block the open row leaves out under it — the block those words come from, when they are all
  * of that block's words, else null (they are only its first line, or the body holds no words).
@@ -231,25 +262,16 @@ type SourceSpan = { start: number; end: number };
  * that named words from further down would be quoting out of order where nothing says so; here
  * the wordless block stays in the open row, where it stands, above the rest.
  *
- * A block is read with the body's link definitions beside it, as it is read in the body: alone, a
- * `[label][ref]` defined further down is its brackets. Read with plain CommonMark + GFM, the
- * comment tier `CommentBody` draws a body with, and flattened by the rail's own reading
- * (`flattenMarkdown`), so the header says what the rail would show for that line. */
+ * A block is read as `standaloneBlocks` cuts it, with the body's link definitions beside it, as it
+ * is read in the body. Read with plain CommonMark + GFM, the comment tier `CommentBody` draws a
+ * body with, and flattened by the rail's own reading (`flattenMarkdown`), so the header says what
+ * the rail would show for that line. */
 function headerReading(body: string): {
   words: readonly PlainRun[];
   wholeBlock: SourceSpan | null;
 } {
-  const blocks = parseMarkdown(body).children;
-  const definitions = blocks
-    .filter((block) => block.type === "definition")
-    .map((block) => body.slice(block.position?.start.offset, block.position?.end.offset));
-  for (const block of blocks) {
-    const start = block.position?.start.offset;
-    const end = block.position?.end.offset;
-    if (block.type === "definition" || start === undefined || end === undefined) {
-      continue;
-    }
-    const blockRuns = flattenMarkdown([body.slice(start, end), ...definitions].join("\n\n"));
+  for (const { span, source } of standaloneBlocks(body, parseMarkdown(body))) {
+    const blockRuns = flattenMarkdown(source);
     const blockText = runsText(blockRuns).trim();
     if (blockText === "") {
       continue;
@@ -260,7 +282,7 @@ function headerReading(body: string): {
     const words = runsText(claim).trim() === "" ? firstLineOfWords(blockRuns) : claim;
     return {
       words,
-      wholeBlock: runsText(words).trim() === blockText ? { start, end } : null,
+      wholeBlock: runsText(words).trim() === blockText ? span : null,
     };
   }
   return { words: [], wholeBlock: null };
@@ -298,29 +320,22 @@ export function summaryVerdict(overview: ReviewOverview): SummaryVerdict | null 
  * paragraph, else nothing.
  *
  * The opening is the fallback for reviews written before `about`, whose authoring skill asked the
- * body to open by saying what the change does: the body's first block, when that block is a
- * paragraph, as its source text cut by the parser's offsets, so it is drawn through the same
- * document tier the Guide draws it with. Null for a body that opens with a heading, a list, a
- * figure or nothing: a paragraph made up from those would be the app writing in the author's
- * name. It is read with the document parser the Guide's renderer uses, and with plain CommonMark
- * when the body does not parse as a document — the renderer's own fallback, so a body the Guide
- * draws as plain prose leads the same way here. */
+ * body to open by saying what the change does: the first block the Guide draws (a link definition
+ * draws nothing), when that block is a paragraph, as `standaloneBlocks` cuts it — its source text
+ * with the body's link definitions beside it — so it is drawn through the same document tier the
+ * Guide draws it with, links and all. Null for a body that opens with a heading, a list, a figure
+ * or nothing: a paragraph made up from those would be the app writing in the author's name. It is
+ * read with the document parser the Guide's renderer uses, and with plain CommonMark when the body
+ * does not parse as a document — the renderer's own fallback, so a body the Guide draws as plain
+ * prose leads the same way here. */
 export function summaryLead(overview: ReviewOverview): SummaryLead | null {
   if (overview.about !== undefined) {
     return { kind: "about", text: overview.about };
   }
   const parsed = parseDocument(overview.body);
   const tree = parsed.ok ? parsed.tree : parseMarkdown(overview.body);
-  const first = tree.children[0];
-  if (first?.type !== "paragraph") {
-    return null;
-  }
-  const start = first.position?.start.offset;
-  const end = first.position?.end.offset;
-  if (start === undefined || end === undefined) {
-    return null;
-  }
-  return { kind: "opening", text: overview.body.slice(start, end) };
+  const first = standaloneBlocks(overview.body, tree)[0];
+  return first?.node.type === "paragraph" ? { kind: "opening", text: first.source } : null;
 }
 
 /** A finding's body as its open row draws it, under the words the row's header already says: the
@@ -334,7 +349,7 @@ export function summaryLead(overview: ReviewOverview): SummaryLead | null {
  * keeps every word the author wrote on screen: a paragraph whose first line is the header and
  * whose second goes on stays whole, because the header has only the first line.
  *
- * The cut is by the parser's offsets, as `summaryLead`'s is, and takes out only that block's own
+ * The cut is by the parser's offsets, as `standaloneBlocks`' is, and takes out only that block's own
  * source: what stands before it (a link definition, a rule, an empty fence, an image with no alt
  * text) and after it (the rest, and definitions the rest's reference-style links still need) is
  * kept as written. */

@@ -3,6 +3,7 @@ import type { Comment, ReviewLayer, ReviewOverview } from "../../../shared/revie
 import { commentFingerprint } from "../../../shared/fingerprint";
 import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
 import { flattenMarkdown } from "../../../shared/markdown";
+import { parseDocument } from "../../../shared/document";
 import type { CommentNavEntry } from "./diff/comment-navigation";
 import { NO_POSTING, type PostingState } from "./github-posting";
 import {
@@ -258,6 +259,72 @@ describe("summaryLead", () => {
     expect(summaryLead({ title: "t", body: "## Heading\n\nThen prose." })).toBeNull();
     expect(summaryLead({ title: "t", body: "- a list\n- of points" })).toBeNull();
     expect(summaryLead({ title: "t", body: "" })).toBeNull();
+  });
+
+  /** The links a document-tier parse of `text` draws, by kind and target — what the Guide's
+   * renderer makes of it (`Markdown`, tier "document", parses with `parseDocument`). A
+   * `[label][ref]` with no definition in reach parses as its brackets and is not listed. */
+  function drawnLinks(text: string): string[] {
+    const parsed = parseDocument(text);
+    if (!parsed.ok) {
+      throw new Error("does not parse");
+    }
+    const definitions = new Map<string, string>();
+    const references: string[] = [];
+    const walk = (node: { type: string; children?: unknown[] } & Record<string, unknown>): void => {
+      if (node.type === "definition") {
+        definitions.set(String(node["identifier"]), String(node["url"]));
+      }
+      if (node.type === "linkReference") {
+        references.push(String(node["identifier"]));
+      }
+      for (const child of (node.children ?? []) as (typeof node)[]) {
+        walk(child);
+      }
+    };
+    walk(parsed.tree as never);
+    return references.map((id) => `${id} -> ${definitions.get(id) ?? "nothing"}`);
+  }
+
+  it("draws a reference-style web link in the opening as the Guide does", () => {
+    const body = [
+      "The retry loop moves into [the queue row][q], so a restart keeps the upload.",
+      "",
+      "## Why",
+      "",
+      "More prose.",
+      "",
+      "[q]: https://github.com/o/r/blob/main/queue.ts",
+    ].join("\n");
+    const lead = summaryLead({ title: "t", body });
+    expect(lead?.kind).toBe("opening");
+    expect(drawnLinks(lead?.text ?? "")).toEqual([
+      "q -> https://github.com/o/r/blob/main/queue.ts",
+    ]);
+  });
+
+  it("draws a reference-style file reference in the opening as the Guide does", () => {
+    const body = "Retries move into [the caller][c].\n\nMore.\n\n[c]: src/worker.ts:40";
+    expect(drawnLinks(summaryLead({ title: "t", body })?.text ?? "")).toEqual([
+      "c -> src/worker.ts:40",
+    ]);
+  });
+
+  it("takes the first paragraph after a definition, which draws nothing", () => {
+    const body = "[q]: https://example.com/q\n\nOpens with [the row][q].\n\nMore.";
+    const lead = summaryLead({ title: "t", body });
+    expect(lead?.kind).toBe("opening");
+    expect(lead?.text.startsWith("Opens with [the row][q].")).toBe(true);
+    expect(drawnLinks(lead?.text ?? "")).toEqual(["q -> https://example.com/q"]);
+  });
+
+  it("is exactly the paragraph when the body defines no links", () => {
+    expect(
+      summaryLead({ title: "t", body: "Opens [plainly](https://a.example).\n\nMore." }),
+    ).toEqual({
+      kind: "opening",
+      text: "Opens [plainly](https://a.example).",
+    });
   });
 
   it("still finds the paragraph in a body the document parser refuses", () => {
