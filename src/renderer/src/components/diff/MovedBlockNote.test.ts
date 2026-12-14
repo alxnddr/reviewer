@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 // The moved note must never overflow its lane, and in split view that lane is a single column:
@@ -34,6 +35,30 @@ import { describe, expect, it } from "vitest";
 const source = readFileSync(join(__dirname, "MovedBlockNote.tsx"), "utf8");
 const pathSource = readFileSync(join(__dirname, "..", "ElidedPath.tsx"), "utf8");
 const elidedSource = readFileSync(join(__dirname, "..", "Elided.tsx"), "utf8");
+
+/** Every class name a file's JSX writes in a `className` attribute, string literals inside a `cn`
+ * call included, read off the TypeScript AST the way `main/window-security.test.ts` reads its
+ * source: a class named only in a comment is not worn by anything, and a search of the text would
+ * count it. */
+function classNamesIn(file: string, text: string): string[] {
+  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const names: string[] = [];
+  const collect = (node: ts.Node): void => {
+    if (ts.isStringLiteralLike(node)) {
+      names.push(...node.text.split(/\s+/u).filter((name) => name !== ""));
+    }
+    ts.forEachChild(node, collect);
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxAttribute(node) && node.name.getText(tree) === "className") {
+      if (node.initializer !== undefined) collect(node.initializer);
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  return names;
+}
 
 /** The `className` of the element whose JSX opens the given tag, or the attribute that
  * immediately precedes the given marker. Each returns the class list, so the assertions
@@ -81,7 +106,7 @@ describe("MovedBlockNote overflow chain", () => {
     // Inside, the directory and the name are the parts that truncate; the marker is not.
     expect(pathSource).toContain('<Elided text={dir} from="front"');
     expect(pathSource).toContain('<Elided text={name} from="end"');
-    expect(elidedSource).toContain("truncate");
+    expect(classNamesIn("Elided.tsx", elidedSource)).toContain("truncate");
   });
 
   it("holds the line spec and the count at natural width", () => {
