@@ -1,10 +1,14 @@
 import { useState, type ReactElement } from "react";
 import { LoaderCircle } from "lucide-react";
 import type { PullRequest } from "../../../shared/pull-request";
-import type { PullRequestLocateResponse } from "../../../shared/pull-request-ipc";
+import type {
+  PullRequestLocateResponse,
+  PullRequestOperation,
+} from "../../../shared/pull-request-ipc";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { pullRequestFailureMessage } from "@/lib/pull-request-failure-message";
+import { answered } from "@/stores/pull-request";
 
 // The one question a row's Review asks the first time for a repository with no known checkout:
 // where the reader's copy is, or whether to clone one. Main remembers the answer per repository
@@ -18,7 +22,8 @@ type CheckoutSheetProps = {
 
 type SheetState =
   | { kind: "asking" }
-  | { kind: "busy"; doing: "picking" | "cloning" }
+  | { kind: "busy"; doing: "picking" }
+  | { kind: "busy"; doing: "cloning"; operation: PullRequestOperation; cancelling: boolean }
   | { kind: "said"; sentence: string };
 
 export function CheckoutSheet({ pr, onFound, onClose }: CheckoutSheetProps): ReactElement {
@@ -49,7 +54,7 @@ export function CheckoutSheet({ pr, onFound, onClose }: CheckoutSheetProps): Rea
       return;
     }
     setState({ kind: "busy", doing: "picking" });
-    settle(pr, await bridge.pickPullRequestCheckout({ pullRequest: pr }));
+    settle(pr, await answered(() => bridge.pickPullRequestCheckout({ pullRequest: pr })));
   };
 
   const clone = async (): Promise<void> => {
@@ -57,14 +62,25 @@ export function CheckoutSheet({ pr, onFound, onClose }: CheckoutSheetProps): Rea
     if (!bridge || pr === null) {
       return;
     }
-    setState({ kind: "busy", doing: "cloning" });
-    settle(
-      pr,
-      await bridge.clonePullRequestRepo({ pullRequest: pr, operation: crypto.randomUUID() }),
-    );
+    const operation = crypto.randomUUID();
+    setState({ kind: "busy", doing: "cloning", operation, cancelling: false });
+    settle(pr, await answered(() => bridge.clonePullRequestRepo({ pullRequest: pr, operation })));
+  };
+
+  // A clone answers `cancelled` once main has stopped it, which settles the sheet.
+  const cancelClone = (operation: PullRequestOperation): void => {
+    const bridge = window.reviewer;
+    if (!bridge) {
+      return;
+    }
+    setState({ kind: "busy", doing: "cloning", operation, cancelling: true });
+    bridge.cancelPullRequest({ operation }).catch((error: unknown) => {
+      console.error("Cancelling the clone failed:", error);
+    });
   };
 
   const busy = state.kind === "busy";
+  const cloning = state.kind === "busy" && state.doing === "cloning" ? state : null;
   return (
     <Dialog
       open={pr !== null}
@@ -97,8 +113,12 @@ export function CheckoutSheet({ pr, onFound, onClose }: CheckoutSheetProps): Rea
             size="sm"
             variant="ghost"
             className="ml-auto text-text-muted"
-            disabled={busy}
+            disabled={cloning === null ? busy : cloning.cancelling}
             onClick={() => {
+              if (cloning !== null) {
+                cancelClone(cloning.operation);
+                return;
+              }
               setState({ kind: "asking" });
               onClose();
             }}

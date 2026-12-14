@@ -147,7 +147,7 @@ const UNEXPECTED: PullRequestFailure = { code: "git", failure: { code: "unexpect
 
 type Refused = { ok: false; failure: PullRequestFailure };
 
-async function answered<Answer>(ask: () => Promise<Answer>): Promise<Answer | Refused> {
+export async function answered<Answer>(ask: () => Promise<Answer>): Promise<Answer | Refused> {
   try {
     return await ask();
   } catch (error) {
