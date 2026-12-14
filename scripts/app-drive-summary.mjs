@@ -17,8 +17,13 @@ import { postingTable } from "./app-drive-github.mjs";
 //            the page as written; no left-out line names a key; the blocking row opens and shows
 //            its own line of code; a mark made on the row is on the diff's card; the row's Open in
 //            diff lands on that card, focused and on screen; Back returns to the Summary at the
-//            pixel it was left at with the row still open; `o` and `⇧O` go where they should; and
-//            the app quit and started again opens on the Summary. Then a second review the same
+//            pixel it was left at with the row still open; ⏎ on a mark-menu item sets the mark and
+//            leaves the row open, and ⏎ on a file-tree row (a button in the tree's shadow root)
+//            opens the file and leaves the Summary's focused row alone; `n` and `p` move the
+//            focused row and ⏎ opens and shuts it; `o` from a focused row is looked at and
+//            recorded, not judged (`oHypothesis`); `o` and `⇧O` go where they should, the diff
+//            known by its own region, never by the absence of a page; and the app quit and
+//            started again opens on the Summary. Then a second review the same
 //            way, of acme/widget#42 (`rvw init --pr`), opened with the stand-in gh signed in:
 //            Post in a Summary row's text for the author makes one pending draft, the thread the
 //            stand-in records being that finding's, and the row and the diff's card both read
@@ -192,19 +197,51 @@ function summaryFixture(fixtures) {
   return made;
 }
 
-/** Which page is up: one of the two documents by their scroller, else the diff. */
+/** Which page is up, each by its own mounted marker: a document by its scroller, the diff by its
+ * scroll region, else "none" — a blank pane, the start screen or a renderer that crashed, none of
+ * which may pass for the diff. */
 function surface(page) {
   return page.evaluate(() => {
     const doc = document.querySelector("[data-doc-page]");
-    return doc instanceof HTMLElement ? (doc.dataset.docPage ?? "diff") : "diff";
+    if (doc instanceof HTMLElement) {
+      return doc.dataset.docPage ?? "none";
+    }
+    return document.querySelector('[role="region"][aria-label="Diff"]') instanceof HTMLElement
+      ? "diff"
+      : "none";
   });
 }
 
 /** Whether the diff pane is mounted, by its own region. */
-function diffUp(page) {
+async function diffUp(page) {
+  return (await surface(page)) === "diff";
+}
+
+/** The diff region's scroll offset (the region is the scroll box), or null with no diff up. */
+function diffScrollTop(page) {
+  return page.evaluate(() => {
+    const region = document.querySelector('[role="region"][aria-label="Diff"]');
+    return region instanceof HTMLElement ? region.scrollTop : null;
+  });
+}
+
+/** The claim of the Summary row that wears the focus, or null. */
+function focusedRow(page) {
   return page.evaluate(
-    () => document.querySelector('[role="region"][aria-label="Diff"]') instanceof HTMLElement,
+    () =>
+      document.querySelector('[data-finding-row][aria-current="true"]')?.innerText.split("\n")[0] ??
+      null,
   );
+}
+
+/** What the diff says about a walk through the comments: whether the stepper is up, and the
+ * focused card's place on screen. */
+async function diffWalk(page, claim) {
+  return {
+    stepper: (await page.getByRole("button", { name: "Stop navigating comments" }).count()) === 1,
+    card: await diffCard(page, claim),
+    scrollTop: await diffScrollTop(page),
+  };
 }
 
 /** Wait for `wanted` to be the page that is up. Answers whether it came. */
@@ -452,6 +489,8 @@ export const SUMMARY_SCENARIOS = {
       const selectedAfterTree = await treeRow.getAttribute("aria-selected");
       await run.shot("enter-on-tree-row");
       // Back on the Summary by o, only from the diff: o on the Summary would close it.
+      // Where the diff was left, for the look at o below.
+      const diffLeftAt = await diffScrollTop(page);
       if (fileOpened === true) {
         await page.keyboard.press("o");
         await reaches(page, "summary");
@@ -470,6 +509,89 @@ export const SUMMARY_SCENARIOS = {
         fileOpened === true && selectedAfterTree === "true" && openAfterTree === openBeforeTree,
         { fileOpened, selectedAfterTree, openBeforeTree, openAfterTree },
       );
+
+      // The Summary's own keys, pressed with nothing focused so the window is who answers: n
+      // and p move the focused row down and up the page's order, ⏎ opens it and shuts it again.
+      const IMPORTANT = FINDINGS[1].body.trim();
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+      });
+      // The file just picked in the tree took the focus off the row, so the walk starts from none.
+      const keyed = { start: await focusedRow(page), walk: [] };
+      for (const key of ["n", "n", "p", "n"]) {
+        await page.keyboard.press(key);
+        keyed.walk.push(await focusedRow(page));
+      }
+      const important = findingRow(page, IMPORTANT);
+      keyed.openBefore = await important.header.getAttribute("aria-expanded");
+      await page.keyboard.press("Enter");
+      keyed.afterEnter = await until(async () => {
+        const open = await important.header.getAttribute("aria-expanded");
+        return open === "true" ? open : null;
+      }, 3000);
+      await run.shot("keys-n-enter");
+      await page.keyboard.press("Enter");
+      keyed.afterSecondEnter = await until(async () => {
+        const open = await important.header.getAttribute("aria-expanded");
+        return open === "false" ? open : null;
+      }, 3000);
+      run.observe("summaryKeys", keyed);
+      run.check(
+        "n and p move the Summary's focused row down and up its order",
+        keyed.start === null &&
+          JSON.stringify(keyed.walk) ===
+            JSON.stringify([BLOCKING.claim, IMPORTANT, BLOCKING.claim, IMPORTANT]),
+        keyed,
+      );
+      run.check(
+        "⏎ opens the focused row and a second ⏎ shuts it",
+        keyed.openBefore === "false" &&
+          keyed.afterEnter === "true" &&
+          keyed.afterSecondEnter === "false",
+        keyed,
+      );
+
+      // Seen, not judged (a question the review left open): o from the Summary with a row
+      // focused. The diff comes back at its own last position, with that comment as the
+      // session's focus; compared with a comment focused from the rail and scrolled away from.
+      try {
+        await page.keyboard.press("o");
+        await reaches(page, "diff");
+        await page.waitForTimeout(600);
+        const fromSummary = await diffWalk(page, IMPORTANT);
+        await run.shot("o-from-focused-row");
+        await page.keyboard.press("o");
+        await reaches(page, "summary");
+        // From the rail: open its comment list, focus the same comment, scroll the diff away.
+        await page.keyboard.press("Shift+O");
+        await reaches(page, "guide");
+        await page.keyboard.press("Shift+O");
+        await reaches(page, "diff");
+        const comments = page.getByRole("button", { name: /of 4 open/u });
+        if ((await comments.getAttribute("aria-expanded")) === "false") {
+          await comments.click();
+        }
+        await page
+          .getByRole("button", { name: new RegExp(IMPORTANT.slice(0, 24), "u") })
+          .first()
+          .click();
+        await page.waitForTimeout(600);
+        const railFocused = await diffWalk(page, IMPORTANT);
+        await page.evaluate(() => {
+          const region = document.querySelector('[role="region"][aria-label="Diff"]');
+          region.scrollTop = region.scrollHeight;
+        });
+        await page.waitForTimeout(400);
+        const railScrolledAway = await diffWalk(page, IMPORTANT);
+        await run.shot("rail-focused-scrolled-away");
+        run.observe("oHypothesis", { diffLeftAt, fromSummary, railFocused, railScrolledAway });
+        await page.keyboard.press("o");
+        await reaches(page, "summary");
+      } catch (error) {
+        run.observe("oHypothesis", { error: String(error) });
+      }
 
       // o and ⇧O: ⇧O the Guide and the diff, o the Summary and the diff.
       const walk = [];
