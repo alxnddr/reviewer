@@ -465,7 +465,7 @@ function pendingHoldingFirst(repo) {
   };
 }
 
-function postingTable({ repo, diff }) {
+export function postingTable({ repo, diff }) {
   const [first] = THREADS;
   return signedInTable({
     [PR_ENDPOINT]: [jsonAnswer(pullRequestJson({ head: repo.head, baseSha: repo.base }))],

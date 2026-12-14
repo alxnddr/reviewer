@@ -17,6 +17,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { COMMAND_SCENARIOS } from "./app-drive-command.mjs";
 import { FORM_SCENARIOS } from "./app-drive-forms.mjs";
 import { GITHUB_SCENARIOS } from "./app-drive-github.mjs";
+import { SUMMARY_SCENARIOS } from "./app-drive-summary.mjs";
 import { TAB_SCENARIOS } from "./app-drive-tabs.mjs";
 import { WATCH_SCENARIOS } from "./app-drive-watch.mjs";
 import {
@@ -142,7 +143,10 @@ import {
 // own dialog, run by Review in the reader's login shell, failing, refused, outliving the app and
 // stopped, on a scratch machine of recorders. A review's three forms, a `.reviewer` folder, its
 // `.reviewer.zip` and a `.reviewer.json`, opened and compared, are `app-drive-forms.mjs`'s
-// (`review-forms`). The tab strip's close buttons, crowded and given room back, are
+// (`review-forms`). The Summary end to end, from a review the built `rvw` wrote verb by verb —
+// what it says, a row opened, marked, opened in the diff and returned to, `o` and `⇧O`, a
+// relaunch, and Post from a row on a pull request's review — is `app-drive-summary.mjs`'s
+// (`summary`). The tab strip's close buttons, crowded and given room back, are
 // `app-drive-tabs.mjs`'s (`tab-close`). Main's background check of the review queue is
 // `app-drive-watch.mjs`'s (`queue-watch`, `queue-watch-sleep`, `queue-watch-banner`,
 // `queue-watch-paused`): turned on and off, told by the Dock and by a banner, the rows marked
@@ -1067,6 +1071,7 @@ const SCENARIOS = {
   ...COMMAND_SCENARIOS,
   ...WATCH_SCENARIOS,
   ...FORM_SCENARIOS,
+  ...SUMMARY_SCENARIOS,
   ...TAB_SCENARIOS,
 };
 
