@@ -19,7 +19,7 @@ import {
 
 function review(overrides: Partial<RecentReview> = {}): RecentReview {
   return {
-    path: "/home/dev/.rvw/reviews/app-main-feature-1700000000000.reviewer.json",
+    path: "/home/dev/.rvw/reviews/app-main-feature-1700000000000.reviewer",
     modified: "2026-07-20T10:00:00.000Z",
     summary: {
       repoPath: "/work/app",
@@ -43,9 +43,7 @@ function review(overrides: Partial<RecentReview> = {}): RecentReview {
 
 describe("recentFileName", () => {
   it("takes the last path segment and drops the extension every row would repeat", () => {
-    expect(recentFileName("/home/dev/.rvw/reviews/app-main-x-17.reviewer.json")).toBe(
-      "app-main-x-17",
-    );
+    expect(recentFileName("/home/dev/.rvw/reviews/app-main-x-17.reviewer")).toBe("app-main-x-17");
   });
 
   it("drops a folder's and a zip's suffix the same way", () => {
@@ -140,9 +138,9 @@ describe("recentSearchText", () => {
 describe("filterRecents", () => {
   const summary = review().summary;
   const rows = [
-    review({ path: "/a.reviewer.json" }),
+    review({ path: "/a.reviewer" }),
     review({
-      path: "/b.reviewer.json",
+      path: "/b.reviewer",
       summary: summary === null ? null : { ...summary, repoName: "docs", title: "Rewrite guides" },
     }),
   ];
@@ -153,12 +151,12 @@ describe("filterRecents", () => {
   });
 
   it("matches a substring of any searchable field, case-insensitively", () => {
-    expect(filterRecents(rows, "docs").map((row) => row.path)).toEqual(["/b.reviewer.json"]);
-    expect(filterRecents(rows, "ANCHOR").map((row) => row.path)).toEqual(["/a.reviewer.json"]);
+    expect(filterRecents(rows, "docs").map((row) => row.path)).toEqual(["/b.reviewer"]);
+    expect(filterRecents(rows, "ANCHOR").map((row) => row.path)).toEqual(["/a.reviewer"]);
   });
 
   it("requires every word, in any order, rather than the whole phrase verbatim", () => {
-    expect(filterRecents(rows, "guides docs").map((row) => row.path)).toEqual(["/b.reviewer.json"]);
+    expect(filterRecents(rows, "guides docs").map((row) => row.path)).toEqual(["/b.reviewer"]);
     // Both words must land: the second one is nowhere on either row.
     expect(filterRecents(rows, "docs anchor")).toEqual([]);
   });
@@ -173,8 +171,8 @@ describe("filterRecents", () => {
     // Both rows match "re"; a filter that also reordered would move rows under the cursor for
     // reasons the reader cannot see.
     expect(filterRecents(rows, "re").map((row) => row.path)).toEqual([
-      "/a.reviewer.json",
-      "/b.reviewer.json",
+      "/a.reviewer",
+      "/b.reviewer",
     ]);
   });
 
@@ -187,7 +185,7 @@ describe("groupRecents", () => {
   // Local times, because the bands are calendar-relative and so is the reader.
   const now = new Date(2026, 6, 29, 9, 30);
   const at = (date: Date): RecentReview =>
-    review({ path: `/${date.getTime()}.reviewer.json`, modified: date.toISOString() });
+    review({ path: `/${date.getTime()}.reviewer`, modified: date.toISOString() });
 
   it("bands by calendar day, so 'yesterday' is a day and not 24 hours", () => {
     // Eleven last night and eight this morning are nine hours apart and in different bands.
@@ -277,19 +275,17 @@ describe("reviewedHere", () => {
   };
 
   it("is the newest review of the pull request, its owner's case aside", () => {
-    const newest = of({ ...PR, owner: "Acme" }, "/r/newest.reviewer.json");
+    const newest = of({ ...PR, owner: "Acme" }, "/r/newest.reviewer");
     const reviews = [
-      of(null, "/r/branch.reviewer.json"),
-      of({ ...PR, number: 481 }, "/r/other.reviewer.json"),
+      of(null, "/r/branch.reviewer"),
+      of({ ...PR, number: 481 }, "/r/other.reviewer"),
       newest,
-      of(PR, "/r/older.reviewer.json"),
+      of(PR, "/r/older.reviewer"),
     ];
     expect(reviewedHere(reviews, PR)).toBe(newest);
   });
 
   it("is nothing for a pull request no review names, or an unreadable row", () => {
-    expect(
-      reviewedHere([of(null, "/r/a.reviewer.json"), review({ summary: null })], PR),
-    ).toBeNull();
+    expect(reviewedHere([of(null, "/r/a.reviewer"), review({ summary: null })], PR)).toBeNull();
   });
 });

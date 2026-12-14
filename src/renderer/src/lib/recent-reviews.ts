@@ -12,7 +12,7 @@ import { shortRef } from "./refs";
 
 /** The review's own name, for a row whose review could not be read and for the search
  * haystack. Everything in this list is an absolute path from main, so the last segment is the
- * name; its kind's suffix (`.reviewer`, `.reviewer.zip`, `.reviewer.json`) is dropped because
+ * name; its kind's suffix (`.reviewer`, `.reviewer.zip`) is dropped because
  * every single row carries one and a column of them is noise standing where the distinguishing
  * part should be. */
 export function recentFileName(path: string): string {
