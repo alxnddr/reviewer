@@ -86,7 +86,7 @@ export function PageRow({ page, selected, onOpen }: PageRowProps): ReactElement 
       // rail.
       expanded={null}
       selected={selected}
-      bordered={page === "guide"}
+      bordered
       onSelect={onOpen}
       aria-current={selected ? "page" : undefined}
       icon={face.icon}

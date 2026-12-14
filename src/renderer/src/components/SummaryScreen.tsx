@@ -35,7 +35,6 @@ import { ChangeStats, DriftLine } from "@/components/ChangeFacts";
 import { CommentBody } from "@/components/CommentBody";
 import { CommentEvidence } from "@/components/CommentEvidence";
 import { CommentMark, CommentMarkMenu } from "@/components/CommentMark";
-import { SeverityDot, TagPill } from "@/components/CommentMeta";
 import { CommentPostable } from "@/components/CommentPostable";
 import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
 import { DocPageFrame, useDocumentProse } from "@/components/DocPage";
@@ -63,7 +62,7 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 //
 // It took the first screen from the overview (now the Guide, one move away), which listed no
 // finding at all: a reader had to open the diff, or the rail's folded Comments list, to learn
-// whether there was anything wrong. Here a finding is a plain row — its severity's dot, its claim
+// whether there was anything wrong. Here a finding is a plain row — its claim
 // on one line, its tag, and where it is — that opens in place into the card the diff draws for
 // it, built from the same pieces (`CommentBody`, `CommentPostable`, `CommentEvidence`, the mark
 // menu, Copy as prompt), so reading, marking and posting a finding never needs the diff. Open in
@@ -391,7 +390,7 @@ function Lead({ lead, onContinue, prose }: LeadProps): ReactElement {
   }
 }
 
-/** How many findings, per severity with each one's dot, or the plain total for a review whose
+/** How many findings, per severity in words, or the plain total for a review whose
  * findings carry none — a "7 not ranked" would be a category the author never used. */
 function FindingCounts({ model }: { model: SummaryModel }): ReactElement {
   if (model.total === 0) {
@@ -405,21 +404,28 @@ function FindingCounts({ model }: { model: SummaryModel }): ReactElement {
     );
   }
   return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-muted tabular-nums">
-      {model.counts.map((count) => (
-        <SeverityCountItem key={count.severity} count={count} />
+    <span className="text-sm text-text-muted tabular-nums">
+      {model.counts.map((count, index) => (
+        <span key={count.severity}>
+          {index > 0 && ", "}
+          <span className={severityWords(count.severity)}>{countPhrase(count)}</span>
+        </span>
       ))}
     </span>
   );
 }
 
-function SeverityCountItem({ count }: { count: SeverityCount }): ReactElement {
-  return (
-    <span className="flex items-center gap-1.5">
-      <SeverityDot severity={count.severity === "unranked" ? undefined : count.severity} />
-      {countPhrase(count)}
-    </span>
-  );
+// Severity is said in words, and only the one that blocks takes a colour.
+function severityWords(severity: SeverityCount["severity"]): string {
+  switch (severity) {
+    case "blocking":
+      return "font-medium text-destructive";
+    case "important":
+      return "font-medium text-foreground";
+    case "minor":
+    case "unranked":
+      return "text-text-muted";
+  }
 }
 
 type FindingsProps = {
@@ -512,7 +518,9 @@ function Findings({
         model.groups.map((group) => (
           <div key={group.severity} className="mt-4 short:mt-2">
             {model.ranked && (
-              <h3 className="px-2 pb-1 text-xs text-text-muted">{groupTitle(group.severity)}</h3>
+              <h3 className={cn("px-2 pb-1 text-xs", severityWords(group.severity))}>
+                {groupTitle(group.severity)}
+              </h3>
             )}
             <ul className="divide-y divide-border">
               {group.rows.map((row) => (
@@ -616,15 +624,12 @@ function FindingRow({
         }}
         onFocus={() => focusFinding(comment.id)}
         className={cn(
-          // Every item on the line sits in a 24px box, the claim's own line height, so the dot,
+          // Every item on the line sits in a 24px box, the claim's own line height, so
           // the tag and the place stay on the claim's first line when an open row wraps it.
           "flex w-full min-w-0 items-start gap-3 rounded-md px-2 py-2.5 text-left outline-none hover:bg-foreground/5",
           focused && "bg-foreground/5 ring-1 ring-primary ring-inset",
         )}
       >
-        <span className="flex h-6 shrink-0 items-center">
-          <SeverityDot severity={comment.severity} />
-        </span>
         <span
           className={cn(
             "min-w-0 flex-1 text-base leading-6 text-foreground",
@@ -634,8 +639,8 @@ function FindingRow({
           <Claim runs={row.claim} />
         </span>
         {comment.tag !== undefined && (
-          <span className="hidden h-6 shrink-0 items-center @sm/finding:flex">
-            <TagPill tag={comment.tag} />
+          <span className="hidden h-6 shrink-0 items-center text-xs text-text-muted @sm/finding:flex">
+            {comment.tag}
           </span>
         )}
         <span className="flex h-6 shrink-0 items-center gap-3">
@@ -649,7 +654,7 @@ function FindingRow({
         </span>
       </button>
       {open && (
-        <div className="space-y-3 pr-2 pb-5 pl-7">
+        <div className="space-y-3 px-2 pb-5">
           {row.outdated && (
             // The card's own Outdated line: the anchor no longer places, so there are no lines
             // to show here and Open in diff lands on the file.
