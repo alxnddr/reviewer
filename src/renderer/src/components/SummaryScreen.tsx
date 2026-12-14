@@ -396,10 +396,10 @@ function FindingCounts({ model }: { model: SummaryModel }): ReactElement {
     return <span className={counts}>{countLabel(model.total, "finding")}</span>;
   }
   return (
-    <span data-finding-counts className={counts}>
-      {model.counts.map((count, index) => (
-        <span key={count.severity}>
-          {index > 0 && " · "}
+    <span data-finding-counts className={cn("flex flex-wrap gap-x-3", counts)}>
+      {model.counts.map((count) => (
+        <span key={count.severity} className="flex items-center gap-1.5">
+          <SeverityGlyph severity={count.severity} />
           <span>{countPhrase(count)}</span>
         </span>
       ))}
@@ -638,8 +638,8 @@ function FindingRow({
           {row.outdated && (
             // The card's own Outdated line: the anchor no longer places, so there are no lines
             // to show here and Open in diff lands on the file.
-            <p className="flex items-center gap-1.5 text-xs text-warning">
-              <History aria-hidden="true" className="size-3 shrink-0" />
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <History aria-hidden="true" className="size-3 shrink-0 text-warning" />
               Outdated
             </p>
           )}
@@ -692,11 +692,11 @@ function FindingRow({
 function RowPlace({ row }: { row: SummaryRow }): ReactElement {
   const { tag } = row.comment;
   return (
-    <span className="truncate text-xs leading-4 text-muted-foreground">
+    <span className="flex min-w-0 gap-x-3 text-xs leading-4 text-muted-foreground">
       <TooltipHint content={row.location} side="bottom" align="start">
-        <span className="font-mono">{row.place}</span>
+        <span className="shrink-0 font-mono">{row.place}</span>
       </TooltipHint>
-      {tag !== undefined && ` · ${tag}`}
+      {tag !== undefined && <span className="min-w-0 truncate">{tag}</span>}
     </span>
   );
 }

@@ -318,16 +318,16 @@ function labelsOf(comment: ExportedComment): string {
   if (comment.tag !== undefined) {
     labels.push(codeSpan(comment.tag));
   }
-  return labels.length === 0 ? "" : ` · ${labels.join(" · ")}`;
+  return labels.length === 0 ? "" : `, ${labels.join(", ")}`;
 }
 
 /** The reader's mark as a header segment, kept apart from `labelsOf` beside it because the
  * two are different claims: those are what the review said about a finding, this is what one
  * person did about it. "marked" is the word that says so — a bare `addressed` in the same
- * dot-separated run would read as another label the author wrote. Empty for an unanswered
+ * comma-separated run would read as another label the author wrote. Empty for an unanswered
  * comment, so a review nobody has marked exports exactly the bullets it did before. */
 function markOf(comment: ExportedComment): string {
-  return comment.resolution === undefined ? "" : ` · marked ${comment.resolution}`;
+  return comment.resolution === undefined ? "" : `, marked ${comment.resolution}`;
 }
 
 /** One comment as a list item: a machine-token header (`path` + location as code

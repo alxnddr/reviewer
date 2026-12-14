@@ -398,7 +398,7 @@ const CommentRow = memo(function CommentRow({
                 anchor, and the word for why it is off it. */}
             {status !== "placed" && (
               <span className="text-background/70">
-                {status === "outdated" ? "Outdated · " : "Not in this diff · "}
+                {status === "outdated" ? "Outdated, " : "Not in this diff, "}
                 <span className="break-all tabular-nums">{commentLocation(comment)}</span>
               </span>
             )}

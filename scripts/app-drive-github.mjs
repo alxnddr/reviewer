@@ -3067,7 +3067,7 @@ export const GITHUB_SCENARIOS = {
         checkoutLine !== null &&
           checkoutLine.lines === 1 &&
           checkoutLine.text.startsWith(`/${readerFolders[0]}/`) &&
-          checkoutLine.text.endsWith(`/${readerFolders.at(-1)} · remote origin`) &&
+          checkoutLine.text.endsWith(`/${readerFolders.at(-1)} remote origin`) &&
           (flow.reader.length <= 44 || checkoutLine.text.includes("…")),
         checkoutLine,
       );

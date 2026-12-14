@@ -1,4 +1,4 @@
-import { useId, type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { ReviewVerdict } from "../../../shared/review";
 import type { SeverityGroup } from "@/lib/summary";
 import { cn } from "@/lib/utils";
@@ -50,10 +50,9 @@ export function VerdictGlyph({
   verdict,
   ...props
 }: GlyphProps & { verdict: ReviewVerdict }): ReactElement {
-  const checkMask = useId();
   return (
     <Glyph {...props} ink={verdictInk(verdict)}>
-      {verdictShape(verdict, checkMask)}
+      {verdictShape(verdict)}
     </Glyph>
   );
 }
@@ -149,7 +148,7 @@ function Bars({ lit }: { lit: number }): ReactElement {
 function verdictInk(verdict: ReviewVerdict): string {
   switch (verdict) {
     case "ready":
-      return "text-diff-add-fg";
+      return "text-muted-foreground";
     case "caution":
       return "text-warning";
     case "blocked":
@@ -157,25 +156,19 @@ function verdictInk(verdict: ReviewVerdict): string {
   }
 }
 
-function verdictShape(verdict: ReviewVerdict, checkMask: string): ReactElement {
+function verdictShape(verdict: ReviewVerdict): ReactElement {
   switch (verdict) {
     case "ready":
-      // A check is a stroke, which even-odd cannot knock out of a fill, so it is cut by a mask.
+      // Uncoloured and unfilled: a pass asks for no attention.
       return (
-        <>
-          <mask id={checkMask}>
-            <rect width={14} height={14} fill="white" />
-            <path
-              d="M4.2 7.2l1.9 1.9 3.7-3.9"
-              fill="none"
-              stroke="black"
-              strokeWidth={1.6}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </mask>
-          <circle cx={7} cy={7} r={6} mask={`url(#${checkMask})`} />
-        </>
+        <path
+          d="M11.7 3.5 5.25 9.9 2.3 7"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       );
     case "caution":
       return <path fillRule="evenodd" d={ALERT_TRIANGLE} />;

@@ -481,12 +481,12 @@ async function drivePullRequestSession(run, home) {
     () =>
       [...document.querySelectorAll("span")]
         .map((span) => span.textContent ?? "")
-        .find((text) => text.startsWith("#42 · ")) ?? null,
+        .find((text) => text.startsWith("#42 ") && text.includes("→")) ?? null,
   );
   run.observe("railBarLabel", railLabel);
   run.check(
-    "the rail's bar reads #42 · feature → main, the facts line's spelling, and no commit range",
-    railLabel === "#42 · feature → main",
+    "the rail's bar reads #42 then feature → main, the facts line's spelling, and no commit range",
+    railLabel === "#42 feature → main",
     railLabel,
   );
 

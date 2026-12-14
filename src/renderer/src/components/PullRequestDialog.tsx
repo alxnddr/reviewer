@@ -25,6 +25,7 @@ import type {
   PullRequestWorktree,
   WorktreeChange,
 } from "../../../shared/pull-request-ipc";
+import { SpacedParts } from "@/components/SpacedParts";
 import { CommandRunLine } from "@/components/CommandRunLine";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -44,7 +45,7 @@ import {
 import { readPullRequestInput } from "@/lib/pull-request-input";
 import {
   openPullRequestHint,
-  pullRequestFactsLine,
+  pullRequestFacts,
   pullRequestName,
 } from "@/lib/pull-request-names";
 import { reviewedHere } from "@/lib/recent-reviews";
@@ -108,7 +109,7 @@ import { useSettingsStore } from "@/stores/settings";
 //
 // **Every pull request named here opens on GitHub.** The one found is drawn the way the overview
 // draws it, its name as the link and GitHub's facts under it (`pullRequestName`,
-// `pullRequestFactsLine`, so the two cannot spell it apart); a worktree row carries an icon beside
+// `pullRequestFacts`, so the two cannot spell it apart); a worktree row carries an icon beside
 // the name, its own button next to the row's, not one nested in it. The result
 // after a fetch has no Open on GitHub of its own: it was the third way to the same page in one
 // dialog, under the name that already links there.
@@ -264,7 +265,8 @@ function CheckoutSection(): ReactElement | null {
               className="min-w-0 flex-1 truncate text-sm text-foreground"
             >
               {shortPath(checkout.checkout.repo.path, PATH_MAX)}
-              <span className="text-text-muted"> · remote {checkout.checkout.remote}</span>
+{" "}
+              <span className="ml-2 text-text-muted">remote {checkout.checkout.remote}</span>
             </p>
           </TooltipHint>
           <Button
@@ -652,8 +654,7 @@ function PullRequestHeading({ pr, info }: PullRequestHeadingProps): ReactElement
         </TooltipHint>
         {info !== null && (
           <TooltipHint content={info.title} whenTruncated side="top">
-            <span className="min-w-0 truncate text-foreground">
-              <span className="text-text-faint">· </span>
+            <span className="ml-1.5 min-w-0 truncate text-foreground">
               {info.title}
             </span>
           </TooltipHint>
@@ -661,7 +662,7 @@ function PullRequestHeading({ pr, info }: PullRequestHeadingProps): ReactElement
       </p>
       {info !== null && (
         <p className="pl-6 text-xs leading-5 break-words text-text-muted">
-          {pullRequestFactsLine(info, now)}
+          <SpacedParts parts={pullRequestFacts(info, now)} />
         </p>
       )}
     </div>

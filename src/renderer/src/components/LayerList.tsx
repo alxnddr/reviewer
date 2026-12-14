@@ -510,7 +510,7 @@ export function LayerList({
           <div className="flex flex-col gap-0.5">
             <span className="tabular-nums">{summary.linePct}% covered by layers</span>
             <span className="tabular-nums text-background/70">
-              {summary.coveredLines}/{summary.coverableLines} changed lines · {summary.coveredFiles}{" "}
+              {summary.coveredLines}/{summary.coverableLines} changed lines, {summary.coveredFiles}{" "}
               of {summary.coverableFiles} files
             </span>
           </div>

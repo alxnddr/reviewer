@@ -124,7 +124,7 @@ describe("CommentsPanel", () => {
     // The hint the row arms carries both, so the tag is displaced rather than dropped.
     // Asserted on the label itself: Base UI renders a tooltip's content on open, so it is
     // not in a static render to look for.
-    expect(commentMetaLabel({ severity: "blocking", tag: "perf" })).toBe("blocking · perf");
+    expect(commentMetaLabel({ severity: "blocking", tag: "perf" })).toBe("blocking, perf");
     expect(commentMetaLabel({ severity: undefined, tag: undefined })).toBeNull();
   });
 

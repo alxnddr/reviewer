@@ -266,7 +266,7 @@ function summaryHead(page) {
     return {
       title: doc.querySelector("h1")?.innerText ?? null,
       chip: verdict?.querySelector("[data-verdict-word]")?.innerText ?? null,
-      // One item per severity, each after a " · " but the first, its words in the item's last span.
+      // One item per severity, a glyph then its words in the item's last span.
       counts: [...(verdict?.querySelector("[data-finding-counts]")?.children ?? [])].map(
         (item) => item.lastElementChild?.innerText ?? item.innerText,
       ),

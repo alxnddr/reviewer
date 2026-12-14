@@ -243,7 +243,7 @@ function ChangedFileTree({
       const count = countsRef.current.get(context.item.path) ?? 0;
       const comments = countLabel(count, "comment");
       if (readRef.current.has(context.item.path)) {
-        return { text: "✓", title: count === 0 ? "Read" : `Read · ${comments}` };
+        return { text: "✓", title: count === 0 ? "Read" : `Read, ${comments}` };
       }
       if (count === 0) {
         return null;

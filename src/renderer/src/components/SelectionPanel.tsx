@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { ArrowUpDown, GitBranch, GitCompare, GitCompareArrows, History } from "lucide-react";
 import { assertNever } from "../../../shared/assert";
 import type { DiffSelection, LogEntry, ReviewRef } from "../../../shared/git";
+import { SpacedParts } from "@/components/SpacedParts";
 import { BranchField } from "@/components/BranchField";
 import { CommitBrushList } from "@/components/CommitBrushList";
 import { GitFailureText } from "@/components/GitFailureText";
@@ -62,7 +63,7 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
  * diff: the band a reviewer is dragging is the thing they are choosing, and the count
  * has to move while they drag it or the bar is a readout of the past. `commitBrush`
  * commits on release, so once the drag is over the two say the same thing anyway. */
-function useSelectionLabel(): string {
+function useSelectionLabel(): readonly string[] {
   const selection = useReviewStore((state) => selectActiveSlice(state)?.selection ?? null);
   const base = useReviewStore((state) => selectActiveSlice(state)?.base ?? null);
   const head = useReviewStore((state) => selectActiveSlice(state)?.head ?? null);
@@ -81,7 +82,7 @@ function useSelectionLabel(): string {
   // A review session names its fixed endpoints, never a repo picker's selection, with
   // a badge for as much of the review as the brush holds — a full brush is the whole
   // review and says so by saying nothing. A review of a pull request is named by its number,
-  // then its branches once GitHub has named them (`#482 · ws-queue → main`), and never by
+  // then its branches once GitHub has named them (`#482  ws-queue → main`), and never by
   // its range, not even in the hint: the range's arrow runs base to head and the branches'
   // head into base, and one bar must not use one arrow both ways (`reviewRangeLabel`). The
   // commits are listed when the bar is opened.
@@ -95,7 +96,7 @@ function useSelectionLabel(): string {
           : null;
     return extent === null || extent.selected === extent.total
       ? named
-      : `${named} · ${extent.selected} of ${extent.total} commits`;
+      : [...named, `${extent.selected} of ${extent.total} commits`];
   }
   // A repo session reads its own picker the same way: the endpoints when the whole
   // comparison is on screen, the brushed range when it is narrower than that.
@@ -103,12 +104,12 @@ function useSelectionLabel(): string {
     if (base !== null && head !== null) {
       const extent = brushExtent(entries, brush);
       return extent.selected === extent.total
-        ? `${base} → ${head}`
-        : `${base} → ${head} · ${extent.selected} of ${extent.total} commits`;
+        ? [`${base} → ${head}`]
+        : [`${base} → ${head}`, `${extent.selected} of ${extent.total} commits`];
     }
-    return commitRangeLabel(entries, brush);
+    return [commitRangeLabel(entries, brush)];
   }
-  return describeSelection(selection, entries);
+  return [describeSelection(selection, entries)];
 }
 
 /** How much of the log a live brush covers, in the shape `reviewSubrangeExtent`
@@ -172,8 +173,10 @@ export function SelectionRow({ expanded, onToggle, locked }: SelectionRowProps):
     >
       {/* The hint hangs off the label, not the bar: the bar is a full-width hit target
           that never clips, so only the label knows whether anything was cut off. */}
-      <TooltipHint content={label} whenTruncated side="bottom" align="start">
-        <span className="min-w-0 truncate">{label}</span>
+      <TooltipHint content={label.join(", ")} whenTruncated side="bottom" align="start">
+        <span className="min-w-0 truncate">
+          <SpacedParts parts={label} restClassName="text-text-faint" />
+        </span>
       </TooltipHint>
     </RailSection>
   );

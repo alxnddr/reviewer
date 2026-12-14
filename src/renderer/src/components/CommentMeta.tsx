@@ -63,7 +63,7 @@ export function CommentMeta({
     return null;
   }
   return (
-    <span className={cn("flex min-w-0 shrink-0 items-center gap-2", className)}>
+    <span className={cn("flex min-w-0 shrink-0 items-center gap-x-3", className)}>
       {comment.severity !== undefined && <SeverityWord severity={comment.severity} />}
       {comment.tag !== undefined && <TagWord tag={comment.tag} />}
     </span>
@@ -75,5 +75,5 @@ export function CommentMeta({
  * neither, so the hint gains no empty line. */
 export function commentMetaLabel(comment: Pick<Comment, "severity" | "tag">): string | null {
   const parts = [comment.severity, comment.tag].filter((part) => part !== undefined);
-  return parts.length === 0 ? null : parts.join(" · ");
+  return parts.length === 0 ? null : parts.join(", ");
 }

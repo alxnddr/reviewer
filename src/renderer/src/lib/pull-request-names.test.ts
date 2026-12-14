@@ -7,7 +7,7 @@ import {
   pendingDraftsSentence,
   githubTitleShown,
   pullRequestBranches,
-  pullRequestFactsLine,
+  pullRequestFacts,
   pullRequestName,
   pullRequestNumber,
   pullRequestStateWords,
@@ -28,24 +28,30 @@ describe("pull request names", () => {
     const HEAD = "b4cd1c4".padEnd(40, "0");
 
     it("names a pull request by its number and branches once GitHub has named both", () => {
-      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo())).toBe("#482 · ws-queue → main");
-      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo({ headOwner: "sam" }))).toBe(
-        "#482 · sam:ws-queue → main",
-      );
+      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo())).toEqual([
+        "#482",
+        "ws-queue → main",
+      ]);
+      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo({ headOwner: "sam" }))).toEqual([
+        "#482",
+        "sam:ws-queue → main",
+      ]);
     });
 
     it("names a pull request by its number alone until GitHub has said its branches", () => {
-      expect(reviewRangeLabel(PR, BASE, HEAD, null)).toBe("#482");
+      expect(reviewRangeLabel(PR, BASE, HEAD, null)).toEqual(["#482"]);
     });
 
     it("names a pull request by its number alone when GitHub named one branch only", () => {
-      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo({ base: null }))).toBe("#482");
-      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo({ headRef: null }))).toBe("#482");
+      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo({ base: null }))).toEqual(["#482"]);
+      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo({ headRef: null }))).toEqual([
+        "#482",
+      ]);
     });
 
     it("names a review of no pull request by its range, base to head", () => {
-      expect(reviewRangeLabel(null, "main", "feature", null)).toBe("main → feature");
-      expect(reviewRangeLabel(null, BASE, HEAD, null)).toBe("a23ed49 → b4cd1c4");
+      expect(reviewRangeLabel(null, "main", "feature", null)).toEqual(["main → feature"]);
+      expect(reviewRangeLabel(null, BASE, HEAD, null)).toEqual(["a23ed49 → b4cd1c4"]);
     });
   });
 
@@ -99,10 +105,11 @@ describe("what GitHub says about a pull request", () => {
   });
 
   it("joins state, author and branches, leaving out what GitHub did not give", () => {
-    expect(pullRequestFactsLine(pullRequestInfo(), NOW)).toBe("Open · mira · ws-queue → main");
-    expect(pullRequestFactsLine(pullRequestInfo({ author: null, draft: true }), NOW)).toBe(
-      "Draft · ws-queue → main",
-    );
+    expect(pullRequestFacts(pullRequestInfo(), NOW)).toEqual(["Open", "mira", "ws-queue → main"]);
+    expect(pullRequestFacts(pullRequestInfo({ author: null, draft: true }), NOW)).toEqual([
+      "Draft",
+      "ws-queue → main",
+    ]);
   });
 });
 

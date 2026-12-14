@@ -317,9 +317,11 @@ function RecentReviewsPanel(): ReactElement {
             who wants to go and look at it, or point a script at it, should not have to find
             that out from the docs. Truncation is reported in the same breath, because "these
             are your reviews" would otherwise be false. */}
-        <span className="min-w-0 truncate font-mono" title={dir ?? undefined}>
-          {dir ?? ""}
-          {truncated > 0 && ` · ${truncated} older not shown`}
+        <span className="flex min-w-0 gap-x-3">
+          <span className="min-w-0 truncate font-mono" title={dir ?? undefined}>
+            {dir ?? ""}
+          </span>
+          {truncated > 0 && <span className="shrink-0">{truncated} older not shown</span>}
         </span>
         <span className="flex shrink-0 items-center gap-3">
           {FOOTER_KEYS.map((id) => (

@@ -1272,7 +1272,7 @@ describe("the comment vocabulary", () => {
         },
       ],
     });
-    expect(markdown).toContain("- `src/a.ts` L10–12 · blocking · `perf` — The loop is quadratic.");
+    expect(markdown).toContain("- `src/a.ts` L10–12, blocking, `perf` — The loop is quadratic.");
   });
 
   it("folds evidence into the same list item, indented, with its own fences intact", () => {
@@ -1453,7 +1453,7 @@ describe("the reader's mark on a comment", () => {
       ],
     });
     expect(markdown).toContain(
-      "- `src/a.ts` L10–12 · blocking · marked skipped — The loop is quadratic.",
+      "- `src/a.ts` L10–12, blocking, marked skipped — The loop is quadratic.",
     );
   });
 

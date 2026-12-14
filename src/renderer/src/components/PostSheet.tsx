@@ -368,10 +368,7 @@ function SheetBody({ view, onClose, listRef }: SheetBodyProps): ReactElement {
           <span className="flex items-center gap-2 text-xs text-text-muted">
             {sheet.pending > 0 && (
               <>
-                <span>{countLabel(sheet.pending, "draft")} pending</span>
-                <span aria-hidden="true" className="text-text-faint">
-                  ·
-                </span>
+                <span className="mr-1">{countLabel(sheet.pending, "draft")} pending</span>
                 <TooltipHint
                   content={`Open the Files tab of ${pullRequestLabel(pr)}, where you submit your review`}
                   side="top"

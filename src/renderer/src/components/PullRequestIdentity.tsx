@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { ExternalLink, GitPullRequest } from "lucide-react";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import { SpacedParts } from "@/components/SpacedParts";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { Button } from "@/components/ui/button";
 import { ShortcutHint } from "@/components/ui/kbd";
@@ -11,7 +12,7 @@ import {
   githubTitleShown,
   openPullRequestHint,
   pendingDraftsSentence,
-  pullRequestFactsLine,
+  pullRequestFacts,
   pullRequestName,
 } from "@/lib/pull-request-names";
 import { useCoarseNow } from "@/lib/use-coarse-now";
@@ -130,10 +131,7 @@ export function PullRequestIdentity({
         </TooltipHint>
         {title !== null && (
           <TooltipHint content={title} whenTruncated side="bottom" align="start">
-            <span className="min-w-0 shrink-[100] truncate text-text-muted select-text">
-              <span aria-hidden="true" className="text-text-faint">
-                {"· "}
-              </span>
+            <span className="ml-1.5 min-w-0 shrink-[100] truncate text-text-muted select-text">
               {title}
             </span>
           </TooltipHint>
@@ -182,7 +180,7 @@ function FactsRow({ facts, now }: FactsRowProps): ReactElement | null {
     case "loaded":
       return (
         <p className="mt-1 pl-6 break-words text-text-muted select-text">
-          {pullRequestFactsLine(facts.info, now)}
+          <SpacedParts parts={pullRequestFacts(facts.info, now)} />
         </p>
       );
     case "hidden":

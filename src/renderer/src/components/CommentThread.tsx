@@ -123,12 +123,9 @@ export function CommentThread({
             // for the same fact.
             <div className="mb-1.5 flex min-w-0 items-center gap-1.5 text-xs">
               <History aria-hidden="true" className="size-3 shrink-0 text-warning" />
-              <span className="shrink-0 text-warning">Outdated</span>
-              <span aria-hidden="true" className="shrink-0 text-text-faint">
-                ·
-              </span>
+              <span className="mr-1.5 shrink-0 text-muted-foreground">Outdated</span>
               <TooltipHint content={location} whenTruncated side="top" align="start">
-                <span className="truncate text-text-muted tabular-nums select-text">
+                <span className="truncate font-mono text-text-faint tabular-nums select-text">
                   {location}
                 </span>
               </TooltipHint>

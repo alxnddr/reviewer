@@ -56,7 +56,7 @@ describe("tabNames", () => {
         subject({ title: "Bump the parser" }),
         subject({ title: "Bump the parser", repoName: "api", repoPath: "/Users/dev/work/api" }),
       ]),
-    ).toEqual(["Bump the parser · reviewer", "Bump the parser · api"]);
+    ).toEqual(["Bump the parser (reviewer)", "Bump the parser (api)"]);
   });
 
   it("falls through to the branch when the project cannot separate them", () => {
@@ -67,7 +67,7 @@ describe("tabNames", () => {
         subject({ title: "Bump the parser", head: "fix/parser" }),
         subject({ title: "Bump the parser", head: "fix/parser-2" }),
       ]),
-    ).toEqual(["Bump the parser · fix/parser", "Bump the parser · fix/parser-2"]);
+    ).toEqual(["Bump the parser (fix/parser)", "Bump the parser (fix/parser-2)"]);
   });
 
   it("separates two checkouts of one project by the folder above them", () => {
@@ -77,7 +77,7 @@ describe("tabNames", () => {
         subject({ title: null, head: null }),
         subject({ title: null, head: null, repoPath: "/Users/dev/oss/reviewer" }),
       ]),
-    ).toEqual(["reviewer · work", "reviewer · oss"]);
+    ).toEqual(["reviewer (work)", "reviewer (oss)"]);
   });
 
   it("leaves two tabs that agree on every naming fact identical rather than inventing a difference", () => {
@@ -92,7 +92,7 @@ describe("tabNames", () => {
         subject({ title: "Bump the parser", repoName: "api", repoPath: "/Users/dev/work/api" }),
         subject({ title: "Something else" }),
       ]),
-    ).toEqual(["Bump the parser · reviewer", "Bump the parser · api", "Something else"]);
+    ).toEqual(["Bump the parser (reviewer)", "Bump the parser (api)", "Something else"]);
   });
 
   it("holds tab order, since the strip renders it positionally", () => {
@@ -120,9 +120,9 @@ describe("a review of a pull request", () => {
 
   it("hints the pull request and the range, and a repository session its path", () => {
     expect(tabHint(subject({ pr: PR, base: "a".repeat(40), head: "b".repeat(40) }))).toBe(
-      "acme/widget#482 · aaaaaaa → bbbbbbb",
+      "acme/widget#482, aaaaaaa → bbbbbbb",
     );
-    expect(tabHint(subject())).toBe("reviewer · main → feature/anchors");
+    expect(tabHint(subject())).toBe("reviewer, main → feature/anchors");
     expect(tabHint(subject({ title: null, base: null, head: null }))).toBe(
       "/Users/dev/work/reviewer",
     );

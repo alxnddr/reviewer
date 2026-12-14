@@ -79,7 +79,7 @@ export function tabHint(subject: TabSubject): string {
     return subject.repoPath;
   }
   const against = subject.pr === null ? subject.repoName : pullRequestLabel(subject.pr);
-  return `${against} · ${shortRef(subject.base)} → ${shortRef(subject.head)}`;
+  return `${against}, ${shortRef(subject.base)} → ${shortRef(subject.head)}`;
 }
 
 /** The candidates a colliding name may be qualified by, in the order they are tried: the
@@ -130,7 +130,7 @@ export function tabNames(subjects: readonly TabSubject[]): string[] {
       for (const [position, index] of indexes.entries()) {
         const qualifier = picked[position];
         if (qualifier !== undefined && qualifier !== null) {
-          resolved[index] = `${name} · ${qualifier}`;
+          resolved[index] = `${name} (${qualifier})`;
         }
       }
       break;

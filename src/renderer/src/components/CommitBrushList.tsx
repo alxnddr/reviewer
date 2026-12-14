@@ -90,9 +90,14 @@ type CommitRowProps = {
  * beside the first and last commit of the very range being selected. */
 function CommitRow({ entry, index, selected, focused, now, offset }: CommitRowProps): ReactElement {
   const sub =
-    entry.kind === "uncommitted"
-      ? "working tree"
-      : `${entry.commit.shortSha} · ${entry.commit.author}`;
+    entry.kind === "uncommitted" ? (
+      "working tree"
+    ) : (
+      <>
+        <span className="font-mono">{entry.commit.shortSha}</span>{" "}
+        <span className="ml-1">{entry.commit.author}</span>
+      </>
+    );
 
   return (
     <RailRow
@@ -143,7 +148,7 @@ function CommitRow({ entry, index, selected, focused, now, offset }: CommitRowPr
                 <div className="flex flex-col gap-0.5">
                   <span className="whitespace-pre-wrap">{entry.commit.subject}</span>
                   <span className="text-background/70">
-                    {`${entry.commit.author} · ${absoluteTime(entry.commit.authoredAt)}`}
+                    {`${entry.commit.author}, ${absoluteTime(entry.commit.authoredAt)}`}
                   </span>
                 </div>
               }

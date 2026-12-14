@@ -49,12 +49,12 @@ export function reviewRangeLabel(
   base: string,
   head: string,
   info: GitHubPullRequestInfo | null,
-): string {
+): readonly string[] {
   if (pr === null) {
-    return `${shortRef(base)} → ${shortRef(head)}`;
+    return [`${shortRef(base)} → ${shortRef(head)}`];
   }
   const branches = info === null ? null : branchPair(info);
-  return branches === null ? pullRequestNumber(pr) : `${pullRequestNumber(pr)} · ${branches}`;
+  return branches === null ? [pullRequestNumber(pr)] : [pullRequestNumber(pr), branches];
 }
 
 /** The head branch as GitHub's page names it: `ws-queue`, or `sam:ws-queue` from a fork. */
@@ -109,12 +109,12 @@ export function pullRequestBranches(info: GitHubPullRequestInfo): string | null 
   return info.base === null ? null : `into ${info.base}`;
 }
 
-/** The facts line under the pull request's name: state, author, branches — `Open · sam ·
- * ws-queue → main`. A part GitHub did not give is left out, never guessed. */
-export function pullRequestFactsLine(info: GitHubPullRequestInfo, now: Date): string {
-  return [pullRequestStateWords(info, now), info.author, pullRequestBranches(info)]
-    .filter((part): part is string => part !== null)
-    .join(" · ");
+/** The facts line under the pull request's name: state, author, branches — `Open`, `sam`,
+ * `ws-queue → main`. A part GitHub did not give is left out, never guessed. */
+export function pullRequestFacts(info: GitHubPullRequestInfo, now: Date): readonly string[] {
+  return [pullRequestStateWords(info, now), info.author, pullRequestBranches(info)].filter(
+    (part): part is string => part !== null,
+  );
 }
 
 /** Whether the name line shows GitHub's title after the name: only when it says something the
