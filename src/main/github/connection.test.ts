@@ -80,6 +80,14 @@ describe("status", () => {
     await connection.status();
     expect(gh.forget).toHaveBeenCalledTimes(4);
   });
+
+  it("starts no second detection while one is out", async () => {
+    const { connection, gh } = connectionWith({ kind: "signedOut" });
+    const answers = await Promise.all([connection.status(), connection.status()]);
+    expect(answers).toEqual([{ kind: "signedOut" }, { kind: "signedOut" }]);
+    expect(gh.forget).toHaveBeenCalledTimes(1);
+    expect(gh.state).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("connectionChanged", () => {

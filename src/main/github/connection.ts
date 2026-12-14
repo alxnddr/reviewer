@@ -81,6 +81,9 @@ export function createGitHubConnection(deps: ConnectionDeps): GitHubConnection {
   /** The status the latest read of gh's state came to. */
   let latest: GitHubStatus | null = null;
   let telling = false;
+  /** The detection `status` started while gh was not connected, until it answers. Asks made
+   * meanwhile (focus comes back often) share it rather than each starting another. */
+  let detecting: Promise<GhState> | null = null;
   const tell = (): void => {
     telling = false;
     if (told !== null && latest !== null && connectionChanged(told, latest)) {
@@ -145,10 +148,16 @@ export function createGitHubConnection(deps: ConnectionDeps): GitHubConnection {
       if (refused !== null) {
         return answered(refused);
       }
-      if (latest?.kind !== "connected") {
-        deps.gh.forget();
+      if (latest?.kind === "connected") {
+        return answered(statusOf(await deps.gh.state()));
       }
-      return answered(statusOf(await deps.gh.state()));
+      if (detecting === null) {
+        deps.gh.forget();
+        detecting = deps.gh.state().finally(() => {
+          detecting = null;
+        });
+      }
+      return answered(statusOf(await detecting));
     },
   };
 }
