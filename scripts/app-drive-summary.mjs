@@ -200,6 +200,13 @@ function surface(page) {
   });
 }
 
+/** Whether the diff pane is mounted, by its own region. */
+function diffUp(page) {
+  return page.evaluate(
+    () => document.querySelector('[role="region"][aria-label="Diff"]') instanceof HTMLElement,
+  );
+}
+
 /** Wait for `wanted` to be the page that is up. Answers whether it came. */
 async function reaches(page, wanted) {
   return (await until(async () => ((await surface(page)) === wanted ? true : null), 5000)) === true;
@@ -407,6 +414,62 @@ export const SUMMARY_SCENARIOS = {
         { left: left?.scrollTop, returned: returned?.scrollTop, stillOpen },
       );
       await run.shot("back");
+
+      // ⏎ belongs to whatever answered it. On a mark-menu item it sets the mark, and the open
+      // row the menu belongs to stays open: the window's ⏎ (open or shut the focused row) stands
+      // down on a key the menu handled.
+      const markButton = row.item.getByRole("button", { name: "Mark this comment" });
+      await markButton.focus();
+      await page.keyboard.press("Enter");
+      const skipped = page.getByRole("menuitemradio", { name: /skipped/iu });
+      await skipped.waitFor();
+      await skipped.focus();
+      await page.keyboard.press("Enter");
+      const markedByKey = await until(async () =>
+        /skipped/iu.test(await row.header.innerText()) ? true : null,
+      );
+      const openAfterMenu = await row.header.getAttribute("aria-expanded");
+      run.observe("enterOnMenuItem", { markedByKey, openAfterMenu });
+      run.check(
+        "⏎ on a mark-menu item sets the mark, and the row stays open",
+        markedByKey === true && openAfterMenu === "true",
+        { header: await row.header.innerText(), openAfterMenu },
+      );
+      await run.shot("enter-on-menu-item");
+      if ((await page.getByRole("menu").count()) > 0) {
+        await page.keyboard.press("Escape");
+        await page.getByRole("menu").waitFor({ state: "detached" });
+      }
+
+      // ⏎ on a row of the rail's file tree, a button inside the tree's shadow root, with the
+      // Summary's row focused: the file opens in the diff, and the row is left as it was.
+      await row.header.focus();
+      const openBeforeTree = await row.header.getAttribute("aria-expanded");
+      const treeRow = page.locator('button[aria-label="widget.ts"]');
+      await treeRow.focus();
+      await page.keyboard.press("Enter");
+      const fileOpened = await until(async () => ((await diffUp(page)) ? true : null), 5000);
+      const selectedAfterTree = await treeRow.getAttribute("aria-selected");
+      await run.shot("enter-on-tree-row");
+      // Back on the Summary by o, only from the diff: o on the Summary would close it.
+      if (fileOpened === true) {
+        await page.keyboard.press("o");
+        await reaches(page, "summary");
+      }
+      const openAfterTree = await row.header
+        .getAttribute("aria-expanded", { timeout: 5000 })
+        .catch(() => null);
+      run.observe("enterOnTreeRow", {
+        fileOpened,
+        selectedAfterTree,
+        openBeforeTree,
+        openAfterTree,
+      });
+      run.check(
+        "⏎ on a file-tree row opens that file in the diff, and the Summary's focused row is untouched",
+        fileOpened === true && selectedAfterTree === "true" && openAfterTree === openBeforeTree,
+        { fileOpened, selectedAfterTree, openBeforeTree, openAfterTree },
+      );
 
       // o and ⇧O: ⇧O the Guide and the diff, o the Summary and the diff.
       const walk = [];

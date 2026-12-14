@@ -28,7 +28,13 @@ import { shouldRefreshOnFocus, shouldRefreshQueueOnFocus } from "@/lib/focus-ref
 import { readerFor } from "@/lib/github-connection";
 import { startStopFor } from "@/lib/queue-watch-visit";
 import { rereadGitHubSignIn } from "@/lib/github-recheck";
-import { answersEnter, isEditable, modalOpen, shortcutBlocked } from "@/lib/shortcut-guard";
+import {
+  answersEnter,
+  isEditable,
+  keyTarget,
+  modalOpen,
+  shortcutBlocked,
+} from "@/lib/shortcut-guard";
 import { useAgentCommandStore } from "@/stores/agent-command";
 import { useEditorStore } from "@/stores/editor";
 import { useGitHubStore } from "@/stores/github";
@@ -164,15 +170,17 @@ function useReviewShortcuts(): void {
           }
           break;
         }
-        // ⏎ opens or shuts the focused row on the Summary, and means nothing elsewhere. A focused
-        // button or link presses itself on ⏎, so this stands down on one (`answersEnter`) — the
-        // row's own button among them, whose click is the same toggle.
+        // ⏎ opens or shuts the focused row on the Summary, and means nothing elsewhere. A ⏎ a
+        // control already handled never gets here (`shortcutBlocked` reads `defaultPrevented`),
+        // and a focused control the browser presses itself on ⏎ — the row's own button, whose
+        // click is the same toggle, or a file row inside the tree's shadow root — stands this
+        // down (`answersEnter`, asked about the real target, `keyTarget`).
         case "Enter": {
           const slice = selectActiveSlice(useReviewStore.getState());
           if (
             slice?.surface !== "summary" ||
             slice.activeCommentId === null ||
-            answersEnter(event.target)
+            answersEnter(keyTarget(event))
           ) {
             break;
           }
