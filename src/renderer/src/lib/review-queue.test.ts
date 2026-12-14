@@ -26,9 +26,11 @@ describe("stageLine", () => {
   it("says a ready review's findings and how many block", () => {
     const arrived = review("/r/1", HEAD);
     const counted = { ...arrived, summary: { ...arrived.summary!, comments: 5, blocking: 1 } };
-    expect(stageLine({ kind: "ready", review: counted }, 0).text).toBe(
-      "Review ready · 5 findings, 1 blocking",
-    );
+    expect(stageLine({ kind: "ready", review: counted }, 0)).toEqual({
+      text: "Review ready",
+      detail: "5 findings, 1 blocking",
+      mark: null,
+    });
   });
 });
 

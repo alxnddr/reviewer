@@ -1,16 +1,19 @@
 import type { ReactElement } from "react";
 import { FileWarning } from "lucide-react";
 import type { RecentReview, RecentReviewSummary } from "../../../shared/review-ipc";
-import { ReadRing } from "@/components/ReadRing";
-import { VerdictWord } from "@/components/VerdictWord";
+import type { ReviewProgressSummary } from "../../../shared/review-progress";
+import { countLabel } from "../../../shared/plural";
+import { VerdictGlyph, verdictWord } from "@/components/StatusGlyph";
 import { pullRequestNumber } from "@/lib/pull-request-names";
 import { recentTitle } from "@/lib/recent-reviews";
 import { shortRef } from "@/lib/refs";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
 
-// One review, two lines: its title, then its verdict, where it is from, how far the reader got
-// and its age. Shared by the start tab's Reviews column and the ⇧⌘R picker, whose row containers
-// differ in every way and whose content must not.
+// One review, two lines beside its verdict's glyph: its title and age, then where it is from and
+// how many findings it has. How far the reader got is the title's weight. Shared by the start
+// tab's Reviews column and the ⇧⌘R picker, whose row containers differ in every way and whose
+// content must not.
 
 type RecentReviewLinesProps = {
   review: RecentReview;
@@ -18,38 +21,56 @@ type RecentReviewLinesProps = {
   now: Date;
 };
 
+/** The glyph column's width; a row with no verdict keeps it, so titles line up. */
+export const GLYPH_COLUMN = "grid-cols-[16px_minmax(0,1fr)_auto]";
+
 export function RecentReviewLines({ review, now }: RecentReviewLinesProps): ReactElement {
   const summary = review.summary;
-  const progress = review.progress;
-  const started = progress !== null && progress.read > 0 && progress.read < progress.total;
   return (
-    <>
-      <span className="block w-full min-w-0 truncate text-base text-foreground">
+    <span className={cn("grid w-full min-w-0 items-center gap-x-2 gap-y-0.5", GLYPH_COLUMN)}>
+      <span className="flex h-5 items-center">
+        {summary === null ? (
+          <FileWarning aria-hidden="true" className="size-3.5 text-text-faint" />
+        ) : (
+          summary.verdict !== null && (
+            <VerdictGlyph verdict={summary.verdict} title={verdictWord(summary.verdict)} />
+          )
+        )}
+      </span>
+      <span className={cn("truncate text-sm leading-5", titleInk(review.progress))}>
         {recentTitle(review)}
       </span>
-      <span className="flex w-full min-w-0 items-center gap-2 text-xs text-text-faint">
+      <span
+        className="text-xs text-text-faint tabular-nums"
+        title={absoluteTime(review.modified)}
+      >
+        {shortAge(review.modified, now)}
+      </span>
+      <span className="col-span-2 col-start-2 flex min-w-0 gap-x-3 text-xs leading-4 text-muted-foreground">
         {summary === null ? (
-          <span className="flex items-center gap-1.5">
-            <FileWarning aria-hidden="true" className="size-3.5 shrink-0" />
-            Not a readable review
-          </span>
+          "Not a readable review"
         ) : (
           <>
-            {summary.verdict !== null && <VerdictWord verdict={summary.verdict} />}
             <Where summary={summary} />
+            {summary.comments > 0 && (
+              <span className="shrink-0 text-text-faint">
+                {countLabel(summary.comments, "finding")}
+              </span>
+            )}
           </>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-2 tabular-nums">
-          {started && (
-            <span title="Where you left off">
-              <ReadRing tally={{ read: progress.read, total: progress.total }} />
-            </span>
-          )}
-          <span title={absoluteTime(review.modified)}>{shortAge(review.modified, now)}</span>
-        </span>
       </span>
-    </>
+    </span>
   );
+}
+
+/** Unread is bold, started is plain, read through is muted. Started means a file marked read: the
+ * progress store records nothing for a review only opened. */
+function titleInk(progress: ReviewProgressSummary | null): string {
+  if (progress === null || progress.read === 0) {
+    return "font-semibold text-foreground";
+  }
+  return progress.read >= progress.total ? "text-muted-foreground" : "text-foreground";
 }
 
 /** Where the review is from: the pull request, or the repository and its range. The number never
@@ -64,8 +85,11 @@ function Where({ summary }: { summary: RecentReviewSummary }): ReactElement {
     );
   }
   return (
-    <span className="min-w-0 truncate">
-      {summary.repoName}&nbsp;&nbsp;{shortRef(summary.base)}…{shortRef(summary.head)}
+    <span className="flex min-w-0 gap-x-1.5">
+      <span className="min-w-0 truncate">{summary.repoName}</span>
+      <span className="shrink-0 font-mono">
+        {shortRef(summary.base)}…{shortRef(summary.head)}
+      </span>
     </span>
   );
 }

@@ -58,12 +58,12 @@ export function bandLabel(kind: QueueBandKind): string {
   }
 }
 
-/** How a row's state line is drawn: the accent for a review waiting to be read, quiet for a row
- * the reader has nothing to do on, plain otherwise; and the mark before the words. */
+/** A row's state line: its words, an optional quieter detail drawn apart from them, and the mark
+ * before the words. */
 export type StageLine = {
   text: string;
-  tone: "accent" | "plain" | "quiet";
-  mark: "dot" | "ring" | "spinner" | null;
+  detail: string | null;
+  mark: "ring" | "spinner" | null;
 };
 
 /** The one line a row says about its stage. */
@@ -72,33 +72,33 @@ export function stageLine(stage: QueueStage, now: number): StageLine {
     case "requested":
       return {
         text: stage.again ? "Requested again" : "Review requested",
-        tone: "plain",
+        detail: null,
         mark: null,
       };
     case "newCommits":
-      return { text: "New commits since your review", tone: "plain", mark: null };
+      return { text: "New commits since your review", detail: null, mark: null };
     case "agentWorking":
       return {
-        text: `Your agent is reviewing · ${minutesSince(stage.pressedAt, now)}`,
-        tone: "quiet",
+        text: "Your agent is reviewing",
+        detail: minutesSince(stage.pressedAt, now),
         mark: "spinner",
       };
     case "ready":
-      return { text: `Review ready · ${findingsCount(stage.review)}`, tone: "accent", mark: "dot" };
+      return { text: "Review ready", detail: findingsCount(stage.review), mark: null };
     case "reading":
       return {
         text: stage.total > 0 ? `${stage.read} of ${stage.total} files read` : "Reading",
-        tone: "plain",
+        detail: null,
         mark: "ring",
       };
     case "draftsPending":
       return {
         text: `${countLabel(stage.drafts, "draft")} pending on GitHub`,
-        tone: "plain",
+        detail: null,
         mark: null,
       };
     case "waiting":
-      return { text: waitingWords(stage.mine), tone: "quiet", mark: null };
+      return { text: waitingWords(stage.mine), detail: null, mark: null };
   }
 }
 
@@ -110,7 +110,7 @@ function minutesSince(at: number, now: number): string {
 function findingsCount(review: RecentReview): string {
   const summary = review.summary;
   if (summary === null || summary.comments === 0) {
-    return "no findings";
+    return "No findings";
   }
   const findings = countLabel(summary.comments, "finding");
   return summary.blocking > 0 ? `${findings}, ${summary.blocking} blocking` : findings;

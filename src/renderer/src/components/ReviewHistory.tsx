@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { FolderOpen, Terminal } from "lucide-react";
 import type { RecentReview } from "../../../shared/review-ipc";
 import { LocalBranchPrompt } from "@/components/AgentPrompt";
-import { RecentReviewLines } from "@/components/RecentReviewLines";
+import { GLYPH_COLUMN, RecentReviewLines } from "@/components/RecentReviewLines";
 import { shortcut } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
@@ -51,7 +51,7 @@ export function ReviewsColumn({ reviews, searching, now }: ReviewsColumnProps): 
               type="button"
               onClick={() => void openReviewByPath(review.path)}
               className={cn(
-                "-mx-2.5 flex flex-col gap-0.5 rounded-lg px-2.5 py-[7px] text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                "-mx-2 flex rounded-md px-2 py-[3px] text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
                 !searching && index >= SHORT_WINDOW_SHOWN && "[@media(max-height:620px)]:hidden",
               )}
             >
@@ -116,22 +116,25 @@ function Empty({
   );
 }
 
-const QUIET_ACTION =
-  "flex w-full items-center gap-2 rounded-sm py-[5px] text-left text-sm text-text-muted outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+/** A door: a row of the reviews' own grid, its icon in the glyph column. */
+const QUIET_ACTION = cn(
+  "-mx-2 grid w-[calc(100%+1rem)] items-center gap-x-2 rounded-md px-2 py-1.5 text-left text-sm leading-5 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+  GLYPH_COLUMN,
+);
 
 /** The two errands that are not about a pull request, under a hairline. */
 function QuietActions(): ReactElement {
   const openRepository = useReviewStore((state) => state.openRepository);
   return (
-    <div className="mt-3.5 flex flex-col gap-0.5 border-t border-border pt-3">
+    <div className="mt-3 flex flex-col border-t border-border pt-2.5">
       <LocalBranchPrompt className={QUIET_ACTION}>
-        <Terminal aria-hidden="true" className="size-[15px] shrink-0" />
+        <Terminal aria-hidden="true" className="size-[15px]" />
         Review a local branch…
       </LocalBranchPrompt>
       <button type="button" onClick={() => void openRepository()} className={QUIET_ACTION}>
-        <FolderOpen aria-hidden="true" className="size-[15px] shrink-0" />
+        <FolderOpen aria-hidden="true" className="size-[15px]" />
         Open a repository…
-        <span className="ml-auto text-2xs text-text-faint">
+        <span className="text-2xs text-text-faint">
           {shortcut("repo.open").keys.join("")}
         </span>
       </button>

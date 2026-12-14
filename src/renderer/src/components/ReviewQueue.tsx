@@ -187,7 +187,7 @@ function ConnectedQueue({
                     "[&_[data-row-title]]:font-normal [&_[data-row-title]]:text-text-muted",
                 )}
               >
-                <h3 className="mt-[18px] mb-0.5 text-xs text-text-muted first:mt-1.5">
+                <h3 className="mt-[18px] mb-0.5 text-xs font-medium text-muted-foreground first:mt-1.5">
                   {bandLabel(band.kind)}
                 </h3>
                 {shown.map((row) => drawRow(row))}
@@ -413,28 +413,28 @@ function QueueRowView({ row, now, outcome, marked, onPress }: QueueRowViewProps)
   return (
     <div
       id={queueRowId(about)}
-      className="relative -mx-2.5 grid grid-cols-[1fr_auto] gap-x-3.5 rounded-lg px-2.5 py-[9px] hover:bg-muted/80"
+      className="-mx-2.5 grid grid-cols-[1fr_auto] gap-x-3.5 gap-y-0.5 rounded-lg px-2.5 py-2 hover:bg-muted/80"
     >
-      {marked && (
-        <TooltipHint content={NEW_MARK_HINT} side="top" align="start">
-          <span
-            aria-label="New"
-            className="absolute top-4 -left-1 size-1.5 rounded-full bg-primary"
-          />
-        </TooltipHint>
-      )}
       <TooltipHint content={item.title} whenTruncated side="top" align="start">
-        <span data-row-title className="min-w-0 truncate text-base font-medium text-foreground">
+        <span
+          data-row-title
+          className={cn(
+            "min-w-0 truncate text-sm leading-5 text-foreground",
+            stage.kind === "ready" && "font-semibold",
+          )}
+        >
           {item.title}
         </span>
       </TooltipHint>
-      <span
-        className="text-right text-xs text-text-faint tabular-nums"
-        title={absoluteTime(item.updatedAt)}
-      >
-        {shortAge(item.updatedAt, now)}
+      <span className="flex items-center justify-end gap-2 text-xs text-text-faint tabular-nums">
+        {marked && (
+          <TooltipHint content={NEW_MARK_HINT} side="top" align="end">
+            <span className="font-medium text-muted-foreground">New</span>
+          </TooltipHint>
+        )}
+        <span title={absoluteTime(item.updatedAt)}>{shortAge(item.updatedAt, now)}</span>
       </span>
-      <span className="col-start-1 flex min-w-0 items-center gap-2.5 overflow-hidden text-sm whitespace-nowrap text-text-muted">
+      <span className="col-start-1 flex min-w-0 items-center gap-x-3 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
         <TooltipHint content={hint} side="top" align="start">
           <a
             data-start-row
@@ -466,25 +466,18 @@ function QueueRowView({ row, now, outcome, marked, onPress }: QueueRowViewProps)
 
 function StateWords({ line, stage }: { line: StageLine; stage: QueueRow["stage"] }): ReactElement {
   return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5",
-        line.tone === "accent" && "font-medium text-primary",
-        line.tone === "plain" && "text-foreground",
-        line.tone === "quiet" && "text-text-muted",
-      )}
-    >
-      {line.mark === "dot" && (
-        <span aria-hidden="true" className="size-[7px] rounded-full bg-current" />
-      )}
-      {line.mark === "spinner" && (
-        <LoaderCircle aria-hidden="true" className="size-3 animate-spin text-text-muted" />
-      )}
-      {line.mark === "ring" && stage.kind === "reading" && (
-        <ReadRing tally={{ read: stage.read, total: stage.total }} />
-      )}
-      {line.text}
-    </span>
+    <>
+      <span className="inline-flex shrink-0 items-center gap-1.5">
+        {line.mark === "spinner" && (
+          <LoaderCircle aria-hidden="true" className="size-3 animate-spin" />
+        )}
+        {line.mark === "ring" && stage.kind === "reading" && (
+          <ReadRing tally={{ read: stage.read, total: stage.total }} />
+        )}
+        {line.text}
+      </span>
+      {line.detail !== null && <span className="shrink-0 text-text-faint">{line.detail}</span>}
+    </>
   );
 }
 
