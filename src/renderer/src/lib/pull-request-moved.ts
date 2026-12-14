@@ -26,20 +26,15 @@ import { shortSha } from "./refs";
 //     so the line says only that GitHub's head is older. When the compare could not be read —
 //     the reviewed commit gone from GitHub after a force-push, or never pushed — the line names
 //     GitHub's head and claims nothing about how it got there.
-//   - **Fetch new commits**, only when the session reads the worktree Review Pull Request… made
-//     for this pull request, that worktree does not yet stand on GitHub's head, the pull request
-//     is open, and GitHub's head is not older than the reviewed commit — there is nothing new to
-//     fetch then, and the fetch would move the worktree back. The fetch is that flow's own, under all its rules: it moves the worktree
-//     only when it holds no work (`main/pull-request/flow.ts`).
-//   - **No fetch to offer** for commits pushed on top (the session reads something other than
+//   - **Re-review**, one press, only when the session reads the worktree Review Pull Request…
+//     made for this pull request, the pull request is open, and GitHub's head is not older than
+//     the reviewed commit. The press is the start tab row's (`lib/review-press.ts`): the flow's
+//     fetch, which moves the worktree only when it holds no work, then the re-review prompt.
+//   - **Nothing to offer** for commits pushed on top (the session reads something other than
 //     the worktree, or the pull request is closed): the sentence adds "It does not cover them.",
 //     the consequence a button would otherwise have implied.
-//   - **After the fetch** — the worktree stands on GitHub's head, re-derived from the worktree
-//     list, not remembered from a click — the line says plainly that the review is still of the
-//     commit the agent read, and offers the re-review prompt (`pullRequestReReviewPrompt`) — after
-//     a force-push too. The reviewed commit is then no ancestor of the head, so nothing on the
-//     line says the new commits came after it, but a review of a rewritten history still wants
-//     one of the new one.
+//   - **After a fetch** the line says plainly that the review is still of the commit the agent
+//     read.
 //   - **A closed or merged pull request** keeps the sentence and offers nothing: there is no
 //     review left to ask for.
 
@@ -49,11 +44,9 @@ export type PullRequestMoved = {
   sentence: string;
   /** The worktree this session reads now stands on GitHub's head. The review does not. */
   fetched: boolean;
-  /** Fetch new commits is offered, with the branch GitHub says the pull request targets as the
-   * flow's base — or null when it is not. */
-  fetch: { base: PullRequestBase } | null;
-  /** Copy re-review prompt is offered. */
-  reReview: boolean;
+  /** Re-review is offered (fetch the new commits, then hand the agent the re-review prompt), with
+   * the branch GitHub says the pull request targets as the flow's base, or null when it is not. */
+  reReview: { base: PullRequestBase } | null;
   /** GitHub's head now. */
   head: CommitSha;
 };
@@ -92,18 +85,17 @@ export function pullRequestMoved({
   const offers = facts.state === "open" && !words.older;
   const fetched = worktree !== null && worktree.head === facts.head;
   const base = facts.base === null ? null : PullRequestBase.safeParse(facts.base);
-  const fetch =
-    offers && worktree !== null && !fetched && base?.success === true ? { base: base.data } : null;
+  const reReview =
+    offers && worktree !== null && base?.success === true ? { base: base.data } : null;
   return {
     // With no fetch to offer, the count alone leaves the reader to work out what it means for
     // the review on screen, so the sentence says it.
     sentence:
-      words.pushed !== null && fetch === null && !fetched
+      words.pushed !== null && reReview === null && !fetched
         ? `${words.sentence} It does not cover ${words.pushed === 1 ? "it" : "them"}.`
         : words.sentence,
     fetched,
-    fetch,
-    reReview: offers && fetched,
+    reReview,
     head: facts.head,
   };
 }

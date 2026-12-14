@@ -141,7 +141,6 @@ export function SummaryScreen(): ReactElement | null {
     pr,
     reviewedHead,
     moved,
-    worktree,
     progress,
     drift,
     setActiveLayer,
@@ -222,9 +221,7 @@ export function SummaryScreen(): ReactElement | null {
               <PullRequestMovedLine
                 pr={pr}
                 moved={moved}
-                worktree={worktree}
                 reviewedHead={reviewedHead}
-                base={prFacts?.info.phase === "loaded" ? prFacts.info.value.base : null}
                 title={prFacts?.info.phase === "loaded" ? prFacts.info.value.title : ""}
                 author={prFacts?.info.phase === "loaded" ? prFacts.info.value.author : null}
               />

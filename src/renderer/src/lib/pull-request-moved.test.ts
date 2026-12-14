@@ -74,12 +74,11 @@ describe("pullRequestMoved", () => {
     expect(pullRequestMoved(input({ compare: { phase: "loading" } }))).toBeNull();
   });
 
-  it("counts the commits pushed on top, naming nobody, and offers the fetch", () => {
+  it("counts the commits pushed on top, naming nobody, and offers the re-review", () => {
     expect(pullRequestMoved(input())).toEqual({
       sentence: "3 commits were pushed after this review.",
       fetched: false,
-      fetch: { base: "main" },
-      reReview: false,
+      reReview: { base: "main" },
       head: HEAD,
     });
     expect(
@@ -103,7 +102,7 @@ describe("pullRequestMoved", () => {
       ),
     ).toMatchObject({
       sentence: "The pull request was force-pushed after this review.",
-      fetch: { base: "main" },
+      reReview: { base: "main" },
     });
   });
 
@@ -113,8 +112,7 @@ describe("pullRequestMoved", () => {
     ).toEqual({
       sentence: "GitHub has the pull request at 2222222, an older commit than this review read.",
       fetched: false,
-      fetch: null,
-      reReview: false,
+      reReview: null,
       head: HEAD,
     });
     expect(
@@ -124,7 +122,7 @@ describe("pullRequestMoved", () => {
           worktree: worktree({ head: HEAD }),
         }),
       )?.reReview,
-    ).toBe(false);
+    ).toBeNull();
   });
 
   it("names GitHub's head and claims no push when the compare could not be read", () => {
@@ -132,7 +130,7 @@ describe("pullRequestMoved", () => {
       pullRequestMoved(input({ compare: { phase: "failed", failure: { code: "notFound" } } })),
     ).toMatchObject({
       sentence: "GitHub has the pull request at 2222222, not at the commit this review read.",
-      fetch: { base: "main" },
+      reReview: { base: "main" },
     });
   });
 
@@ -144,7 +142,7 @@ describe("pullRequestMoved", () => {
           worktree: worktree({ head: HEAD }),
         }),
       ),
-    ).toMatchObject({ fetched: true, reReview: true });
+    ).toMatchObject({ fetched: true, reReview: { base: "main" } });
   });
 
   it("says nothing when GitHub calls the two the same commit", () => {
@@ -166,14 +164,13 @@ describe("pullRequestMoved", () => {
       ).toEqual({
         sentence: "3 commits were pushed after this review. It does not cover them.",
         fetched: false,
-        fetch: null,
-        reReview: false,
+        reReview: null,
         head: HEAD,
       });
     }
   });
 
-  it("says it, not them, of the one commit pushed after a review with no fetch to offer", () => {
+  it("says it, not them, of the one commit pushed after a review with no re-review to offer", () => {
     expect(
       pullRequestMoved(
         input({
@@ -184,11 +181,10 @@ describe("pullRequestMoved", () => {
     ).toBe("1 commit was pushed after this review. It does not cover it.");
   });
 
-  it("offers no fetch to a session that does not read the pull request's worktree", () => {
+  it("offers no re-review to a session that does not read the pull request's worktree", () => {
     expect(pullRequestMoved(input({ worktree: null }))).toEqual({
       sentence: "3 commits were pushed after this review. It does not cover them.",
-      fetch: null,
-      reReview: false,
+      reReview: null,
       fetched: false,
       head: HEAD,
     });
@@ -202,7 +198,7 @@ describe("pullRequestMoved", () => {
     ).toBe("The pull request was force-pushed after this review.");
   });
 
-  it("offers no fetch when GitHub names no base branch git would take", () => {
+  it("offers no re-review when GitHub names no base branch git would take", () => {
     expect(
       pullRequestMoved(
         input({
@@ -212,16 +208,15 @@ describe("pullRequestMoved", () => {
             fetchedAt: 0,
           },
         }),
-      )?.fetch,
+      )?.reReview,
     ).toBeNull();
   });
 
-  it("once the worktree stands on GitHub's head, says so and offers the re-review instead", () => {
+  it("once the worktree stands on GitHub's head, says so and offers the re-review", () => {
     expect(pullRequestMoved(input({ worktree: worktree({ head: HEAD }) }))).toEqual({
       sentence: "3 commits were pushed after this review.",
       fetched: true,
-      fetch: null,
-      reReview: true,
+      reReview: { base: "main" },
       head: HEAD,
     });
   });
