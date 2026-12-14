@@ -2824,7 +2824,7 @@ describe("useReviewStore tour doc navigation", () => {
     store.getState().setDocTop("guide", 0);
     store.getState().focusReference("notes.txt", null);
     store.getState().openPage("guide");
-    expect(active().docReturn).toEqual({ page: "guide", to: { kind: "top" } });
+    expect(active().docReturn).toEqual({ page: "guide", to: { kind: "position", top: 0 } });
   });
 
   it("moved on with nothing soloed: the position, never the top", () => {
@@ -2942,7 +2942,7 @@ describe("useReviewStore tour doc navigation", () => {
     store.getState().openPage("guide");
     expect(active()).toMatchObject({
       surface: "guide",
-      docReturn: { page: "guide", to: { kind: "top" } },
+      docReturn: { page: "guide", to: { kind: "position", top: 0 } },
     });
     expect(active().history.back).toEqual([{ kind: "summary", top: 640, commentId: null }]);
 

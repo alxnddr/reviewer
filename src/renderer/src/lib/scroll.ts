@@ -158,12 +158,14 @@ export const NO_DOC_TOPS: DocTops = { summary: 0, guide: 0 };
 /** Where a document page opens. A request, like `PendingScroll`: whatever opens the page writes
  * one (`slice.ts`'s `navigate` and `travelTo`) and the page's mount serves it — a document page
  * replaces the diff pane, so every open *is* a mount and there is never a mounted page to watch a
- * change arrive on. `top` is its own arm for `ScrollRestore`'s reason: absence is never
- * `0`-as-maybe. */
-export type DocReturn =
-  | { kind: "position"; top: number }
-  | { kind: "chapter"; layerId: string }
-  | { kind: "top" };
+ * change arrive on.
+ *
+ * The top of the page is a `position` of 0, served like any other, not an arm of its own. It used
+ * to be one (`top`, served as nothing to do, since a fresh mount starts at 0), and "nothing to do"
+ * left the page to whatever else moved it on the mount: the Summary's focused row scrolled itself
+ * into view, so Back to a Summary left at the top with that row below the first screen came back
+ * 337 px down. A page returned to is drawn where its return says, the top included. */
+export type DocReturn = { kind: "position"; top: number } | { kind: "chapter"; layerId: string };
 
 /** A `DocReturn` and the page that owes it. Named so a request made for one page can never be
  * served by the other: the two share this mechanism and this one field, and a Guide's chapter
@@ -205,7 +207,7 @@ export function planDocReturn(
 /** An exact place on a page: what a history entry returns to, and the fallback of the other
  * plans. */
 export function docPosition(top: number): DocReturn {
-  return top > 0 ? { kind: "position", top } : { kind: "top" };
+  return { kind: "position", top };
 }
 
 /** What a mount of `page` serves: the request it was opened with, or — on a bare remount, a tab

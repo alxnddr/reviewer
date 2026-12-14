@@ -7,6 +7,7 @@ import { NO_POSTING, type PostingState } from "./github-posting";
 import {
   bodyAfterClaim,
   countPhrase,
+  rowToFollow,
   stepInOrder,
   summaryLead,
   summaryModel,
@@ -250,6 +251,24 @@ describe("stepInOrder", () => {
   it("treats a focus the page does not list as none, and has nowhere to go on an empty page", () => {
     expect(stepInOrder(order, "gone", 1)).toBe("a");
     expect(stepInOrder([], null, 1)).toBeNull();
+  });
+});
+
+describe("rowToFollow", () => {
+  it("follows nothing on the mount: the page is drawn where its return says, focus or no focus", () => {
+    // The mount's own focus is what the page last saw, so a Back to a page left at the top with
+    // its focused row below the first screen stays at the top.
+    expect(rowToFollow("c", "c")).toBeNull();
+    expect(rowToFollow(null, null)).toBeNull();
+  });
+
+  it("follows the focus each time it moves while the page is up", () => {
+    expect(rowToFollow("a", "b")).toBe("b");
+    expect(rowToFollow(null, "a")).toBe("a");
+  });
+
+  it("has nothing to follow once the focus is cleared", () => {
+    expect(rowToFollow("a", null)).toBeNull();
   });
 });
 

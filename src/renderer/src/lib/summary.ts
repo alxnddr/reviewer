@@ -156,6 +156,18 @@ export function stepInOrder(
   return order[Math.min(Math.max(at + direction, 0), order.length - 1)] ?? null;
 }
 
+/** The row to bring into view after a render, given the focus the page last saw and the focus
+ * now: the new focus when it moved while the page was up, else none. The page starts out having
+ * seen the focus it mounted with, so a mount follows nothing — whatever brought the page up (Back,
+ * a tab switched back to, `O`) owes it a position (`lib/scroll.ts`'s `DocReturn`), and the row
+ * pulling the page to itself on the mount is how Back once came back to the wrong pixel. */
+export function rowToFollow(
+  seen: Comment["id"] | null,
+  focus: Comment["id"] | null,
+): Comment["id"] | null {
+  return focus === seen ? null : focus;
+}
+
 function summaryRow(
   entry: CommentNavEntry,
   layers: readonly ReviewLayer[],

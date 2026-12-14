@@ -117,8 +117,6 @@ function useDocPosition(page: DocPage): {
 
 function serveDocReturn(scroller: HTMLElement, docReturn: DocReturn, top: number): void {
   switch (docReturn.kind) {
-    case "top":
-      return;
     case "position":
       scroller.scrollTop = docReturn.top;
       return;

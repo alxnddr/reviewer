@@ -85,10 +85,10 @@ describe("planDocReturn", () => {
     });
   });
 
-  it("a position of 0 is the top, which is its own arm", () => {
+  it("a position of 0 is a position like any other, which the page is drawn at", () => {
     expect(planDocReturn("summary", NO_DOC_TOPS, null)).toEqual<PageReturn>({
       page: "summary",
-      to: { kind: "top" },
+      to: { kind: "position", top: 0 },
     });
   });
 });
@@ -96,7 +96,12 @@ describe("planDocReturn", () => {
 describe("docPosition", () => {
   it("is the exact position a history entry recorded, whatever is soloed", () => {
     expect(docPosition(2770)).toEqual<DocReturn>({ kind: "position", top: 2770 });
-    expect(docPosition(0)).toEqual<DocReturn>({ kind: "top" });
+  });
+
+  it("is the top as a position, not as nothing to do: a page returned to at 0 is drawn at 0", () => {
+    // A "top" that served as a no-op let the Summary's focused row scroll itself into view on
+    // the mount, so Back to a page left at 0 landed wherever that row was (337 px down).
+    expect(docPosition(0)).toEqual<DocReturn>({ kind: "position", top: 0 });
   });
 });
 
@@ -146,7 +151,10 @@ describe("docMountReturn", () => {
       kind: "position",
       top: 640,
     });
-    expect(docMountReturn("summary", null, NO_DOC_TOPS)).toEqual<DocReturn>({ kind: "top" });
+    expect(docMountReturn("summary", null, NO_DOC_TOPS)).toEqual<DocReturn>({
+      kind: "position",
+      top: 0,
+    });
   });
 
   it("a request made for the other page is not this one's to serve", () => {

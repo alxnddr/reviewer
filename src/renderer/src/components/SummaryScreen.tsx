@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState, type ReactElement } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { ArrowRight, BookOpen, ChevronDown, ChevronRight, History } from "lucide-react";
 import type { Comment, ReviewLayer, ReviewVerdict } from "../../../shared/review";
 import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
@@ -13,6 +13,7 @@ import {
   bodyAfterClaim,
   countPhrase,
   groupTitle,
+  rowToFollow,
   summaryModel,
   type SeverityCount,
   type SummaryModel,
@@ -28,7 +29,6 @@ import { figureFiles, type FigureFiles } from "@/lib/document-figures";
 import { headSource } from "@/lib/head-files";
 import type { ChapterLinks } from "@/lib/chapter-link";
 import type { FindingLinks } from "@/lib/finding-link";
-import { useScrollIntoViewById } from "@/lib/use-scroll-into-view";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -397,14 +397,19 @@ function Findings({
   // (`DiffCommentSlots`). The page's own state, not the session's — an editor closed by leaving
   // the page loses nothing it had not saved, and is no height a return has to match.
   const [editing, setEditing] = useState<string | null>(null);
-  // The focused row follows `N`/`P` into view, the rail's comment list's way. On a mount this
-  // runs before the page frame serves the position it owes (a child's layout effect runs before
-  // its parent's), so Back's exact pixel wins over it and a return is never pulled to the row.
-  useScrollIntoViewById(
-    focusedId === null ? null : findingRowDomId(focusedId),
-    { block: "nearest" },
-    [focusedId],
-  );
+  // The focused row follows `N`/`P` into view, the rail's comment list's way — only when the
+  // focus moves while the page is up, never on the mount (`rowToFollow`): the mount is the page
+  // frame's to place, at the position its return names.
+  // `useScrollIntoViewById` scrolls on its first run, which is the mount, so the decision is made
+  // here, against the focus this page last saw.
+  const seenFocus = useRef(focusedId);
+  useLayoutEffect(() => {
+    const follow = rowToFollow(seenFocus.current, focusedId);
+    seenFocus.current = focusedId;
+    if (follow !== null) {
+      document.getElementById(findingRowDomId(follow))?.scrollIntoView({ block: "nearest" });
+    }
+  }, [focusedId]);
   // The keyboard's focus goes with the row's when it was already on a row: a reader who
   // clicked one and then walked with `N` presses ⏎ on the row the mark is on, not the row
   // they clicked. Only from a row — focus in a field or on another control is left where it is.
