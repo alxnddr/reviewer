@@ -58,6 +58,7 @@ import {
   settle,
   signedInTable,
   survivors,
+  START_PAGE_MARK,
   until,
 } from "./app-drive-lib.mjs";
 
@@ -120,7 +121,7 @@ import {
 // request's name, are `app-drive-github.mjs`'s (`post-through-gh`, `diff-restore-short`,
 // `diff-restore-long`, `history`, `post-stopped-last`, `post-stopped-partway`, `post-stopped-submitted`,
 // `post-stopped-already-pending`, `review-pull-request`,
-// `fetch-new-commits`, `pr-activity`, `pr-activity-anonymous`, `pr-activity-withheld`,
+// `fetch-new-commits`, `pr-activity`, `pr-activity-withheld`,
 // `focus-refresh`, `sign-in-lost`, `gh-states`, `review-queue`, `queue-review`, `queue-re-review`,
 // `queue-no-checkout`, `queue-no-history`); its header says what each proves and what
 // stands in for GitHub there. The two `diff-restore` ones are there because the short one needs
@@ -745,7 +746,7 @@ const SCENARIOS = {
     settings: () => ({}),
     run: async (run) => {
       // The start screen: no review in front, so nothing to open on GitHub.
-      await run.page.getByText("No review to read?").first().waitFor();
+      await run.page.getByText(START_PAGE_MARK).first().waitFor();
       const onStart = await menuItem(run.app, "open-pull-request-on-github");
       run.observe("menuItemOnStartScreen", onStart);
       run.check(
@@ -1051,6 +1052,9 @@ async function runScenario(name, scenario, fixtures, outDir) {
       });
       current = launched;
       report.launches += 1;
+      if (argv.length > 0) {
+        await frontArrivedReview(launched.page);
+      }
       report.userData = launched.where.userData;
       launched.page.on("console", (message) => {
         if (message.type() === "error") {
@@ -1202,6 +1206,23 @@ async function runScenario(name, scenario, fixtures, outDir) {
   writeReport();
   writeFileSync(join(outDir, `${name}.main.log`), log.join(""));
   return report;
+}
+
+/** A review of a pull request handed on argv opens as a tab behind the start page
+ * (`main/review/handlers.ts`'s `importReviewSessionFromArg`); the scenarios that hand one read it,
+ * so its tab is clicked, as the reader would. A review that opened in front is left as it is. */
+async function frontArrivedReview(page) {
+  await until(async () => {
+    if ((await page.locator('[role="tab"][aria-selected="true"]').count()) > 0) {
+      return true;
+    }
+    const behind = page.locator('[role="tab"][aria-selected="false"]');
+    if ((await behind.count()) === 0) {
+      return null;
+    }
+    await behind.last().click();
+    return true;
+  }, 10_000);
 }
 
 async function main(argv) {

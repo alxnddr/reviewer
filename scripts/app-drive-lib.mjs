@@ -243,6 +243,9 @@ export function survivors(calls) {
   });
 }
 
+/** Words only the start page draws: its reviews column's door to a plain session. */
+export const START_PAGE_MARK = "Open a repository…";
+
 export async function until(read, timeoutMs = STEP_TIMEOUT_MS) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {

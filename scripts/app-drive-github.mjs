@@ -29,7 +29,6 @@ import {
   git,
   graphqlAnswer,
   graphqlDocument,
-  inboxEndpoint,
   jsonAnswer,
   makeRepo,
   queueAnswer,
@@ -42,6 +41,7 @@ import {
   sourceConstant,
   STAND_IN_LOGIN,
   standInExit,
+  START_PAGE_MARK,
   until,
 } from "./app-drive-lib.mjs";
 
@@ -138,10 +138,6 @@ import {
 //                        query, on stdin, the constant's text byte for byte. Then the app is
 //                        started again in a dark theme, set in its settings file, and the
 //                        Summary and Settings ▸ GitHub are shot once in the dark.
-//   pr-activity-anonymous
-//                        the same review with no gh and no token: the name and nothing of the
-//                        activity, the stand-in never run, and the anonymous pull request read —
-//                        `net.request` to api.github.com — the only request the recorder cancels.
 //   pr-activity-withheld the answer's checks null beside a `FORBIDDEN` error at their path, the
 //                        rest filled, and the stand-in exiting 1 for it as `gh api` does for any
 //                        answer with `errors`: what the window draws then.
@@ -151,8 +147,10 @@ import {
 //                        request read and one activity query, and the lines change, while the
 //                        compare of the new head fails once, so the callout can only say where
 //                        GitHub has the pull request; past it again, the failed compare asked
-//                        once more with the rest, and the callout says how many were pushed; with
-//                        gh turned off in Settings, nothing asked. The page's clock is moved with
+//                        once more with the rest, and the callout says how many were pushed; then
+//                        the stand-in signed out (every call 401): the next focus past it meets
+//                        the refusal, main reads the sign-in again, the status strip goes, and a
+//                        later focus asks nothing about the pull request. The page's clock is moved with
 //                        Playwright's `clock.setSystemTime` rather than waited out, and the focus
 //                        is the system's own once Playwright's focus emulation is off for the
 //                        page (`leaveAndReturn` says how).
@@ -165,25 +163,25 @@ import {
 //                        from the rail: main read the sign-in again after the 401 and told the
 //                        window (`IpcEvent.githubConnectionChanged`). Settings ▸
 //                        GitHub's sentence says the sign-in stopped working. Then the stand-in is
-//                        signed in again, Check again is pressed, and Post is offered again, the
+//                        signed in again, Settings opened again, and Post is offered again, the
 //                        foot no longer says the post was refused and no card says Not posted.
 //                        While the sign-in is refused, the rail and Settings name one command.
 //   gh-states            post-through-gh's review, gh ready and Post offered; then, one at a
 //                        time, the stand-in made a gh signed in nowhere, a gh older than 2.81.0,
-//                        and a gh whose `auth status` never answers, each followed by Check again
-//                        in Settings ▸ GitHub: the status main answers, the sentence Settings
+//                        and a gh whose `auth status` never answers, each followed by Settings ▸
+//                        GitHub opened (the first after a relaunch, since main reads a connected
+//                        gh again only after a refused call or five minutes): the status main
+//                        answers, the sentence Settings
 //                        draws, a screenshot, and no Post on a card or in the rail.
 //   review-queue         the start screen with gh ready, over a reviews directory of its own:
 //                        two reviews `rvw emit` wrote of acme/widget#42 at two commits and one
 //                        review of no pull request, and a stand-in whose queue holds #42 (at the
 //                        newer commit), a pull request asked of the reader and one they approved
-//                        at its head. The three bands and their rows; the two reviews under #42
-//                        (the older behind "1 earlier review") and in no other section; the
-//                        unrelated one under Other reviews; one `ReviewQueue` search for the first
-//                        paint and one more for Refresh; Review Pull Request… drawing no inbox; a
-//                        click on the newer review opening it. Then a relaunch with the stand-in
-//                        signed in nowhere: the page is Recent reviews again, with every review in
-//                        it, and the stand-in is asked no search.
+//                        at its head. The three bands (To read, To review, Waiting on others) and
+//                        their rows; every review in the Reviews column; one `ReviewQueue` search
+//                        for the first paint; Review Pull Request… drawing no inbox; a click on
+//                        the newer review opening it. Then a relaunch with the stand-in signed in
+//                        nowhere: the connect panel, every review in Reviews, and no search.
 //   queue-review         a queued acme/widget#42 asked of the reader and never reviewed here, over a
 //                        flow of its own (`queueFlow`). The keyboard first: ↓ from the search field
 //                        lands on the row's name, and Tab from the field reaches the name, Review,
@@ -195,10 +193,10 @@ import {
 //                        `PullRequestConversation` asked, and none before the press.
 //   queue-re-review      a review of #42 emitted here at its first head, with the reader's
 //                        disagreement planted in its progress record; the worktree made at that
-//                        head, two commits pushed, and Refresh: the row reads New commits since
-//                        your review with the review under it. Re-review moves the worktree to the
-//                        new head and copies the re-review prompt since the reviewed commit,
-//                        naming the history file, which holds both findings, the mark, and
+//                        head, two commits pushed, and a relaunch: the row reads New commits since
+//                        your review. Re-review moves the worktree to the new head and copies the
+//                        one prompt, naming the history file, which names the reviewed commit and
+//                        holds both findings, the mark, and
 //                        GitHub's conversation with the author's replies, one of them forging
 //                        the file's own headings, which stay inside its quote.
 //   queue-no-checkout    Review on a queued pull request of a repository the app has no checkout of
@@ -208,19 +206,16 @@ import {
 //                        makes the worktree and copies the prompt, which says there is no history
 //                        file and names no path, and the row says the history could not be written.
 //   queue-account-switch the queue as octocat, its #42 pressed to "Prompt copied"; then gh signed in
-//                        as hubot and Settings ▸ GitHub ▸ Check again pressed over the start page:
-//                        hubot's queue drawn with no Refresh, one search for hubot, and no frame
-//                        after the page moved on drawing octocat's rows or its "Prompt copied".
-//                        Then gh signed in as mona and the next search refused (401): main reads
-//                        the sign-in again and tells the window, and mona's queue is drawn with
-//                        no further click, one search for mona. The window's own focus refresh
-//                        is not driven here: main reads gh's sign-in again on a focus only once
-//                        its last read is five minutes old by main's clock, which the driver
-//                        cannot move; that path ends in the same follow-up as these two.
+//                        as hubot, and a focus past the queue's focus interval (the page's clock
+//                        moved) refreshes it into a 401: main reads the sign-in again and tells
+//                        the window, hubot's queue is drawn with no click, one search for hubot,
+//                        and no frame after the page moved on draws octocat's rows or its
+//                        "Prompt copied". Then the same for mona. Main's own five-minute re-read
+//                        of a connected gh is not driven: its clock cannot be moved.
 //   queue-linked-home    the reviews directory reached through a symlink (`RVW_HOME` the link): an
-//                        earlier review of #42 opened from under its row, a file marked read and
-//                        its first finding marked Disagree in the app, the tab closed; the row's
-//                        review shows the ring at 1 read, and the history Re-review writes carries
+//                        earlier review of #42 opened from the Reviews column, a file marked read
+//                        and its first finding marked Disagree in the app, the tab closed; its row
+//                        in Reviews shows the read ring, and the history Re-review writes carries
 //                        the mark.
 //
 // review-pull-request and fetch-new-commits hold their prompts to name the history file too, and
@@ -893,7 +888,6 @@ async function checkCalloutInk(run, state) {
 const ACTIVITY_KEY = "POST graphql PullRequestActivity";
 const IDENTITY = `section[aria-label="Pull request ${PR.owner}/${PR.repo} #${PR.number}"]`;
 const PR_URL = `https://github.com/${PR.owner}/${PR.repo}/pull/${PR.number}`;
-const PR_READ_URL = `https://api.github.com/repos/${PR.owner}/${PR.repo}/pulls/${PR.number}`;
 /** `lib/focus-refresh.ts`'s interval, read off the source: a product of integer literals. */
 const FOCUS_REFRESH_MS = sourceConstant(
   "src/renderer/src/lib/focus-refresh.ts",
@@ -2042,6 +2036,16 @@ async function commandNamed(page, lead) {
   return commandIn(drawn);
 }
 
+/** The command Settings ▸ GitHub's open steps offer to copy, read off the Copy button's name
+ * (`ConnectSteps`), or null when it offers one other than a single command. */
+async function settingsStepCommand(page) {
+  const names = await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Copy /u })
+    .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? ""));
+  return names.length === 1 ? names[0].replace(/^Copy /u, "") : null;
+}
+
 /** How many elements draw exactly `text` — the innermost, as `postedMarks` reads a mark. */
 function drawnCount(page, text) {
   return page.evaluate(
@@ -3008,9 +3012,6 @@ export const GITHUB_SCENARIOS = {
       const flow = pullRequestFlow(fixtures);
       return signedInTable({
         [PR_ENDPOINT]: [jsonAnswer(pullRequestJson({ head: flow.prHead, baseSha: flow.mainSha }))],
-        [`GET ${inboxEndpoint("@me")}`]: [
-          jsonAnswer({ total_count: 0, incomplete_results: false, items: [] }),
-        ],
       });
     },
     userData: (fixtures) => pullRequestFlow(fixtures).userData,
@@ -3448,69 +3449,6 @@ export const GITHUB_SCENARIOS = {
     },
   },
 
-  "pr-activity-anonymous": {
-    // A stand-in on disk with an answer for everything, which the app has no way to: no `ghPath`,
-    // and no gh on this machine for the login shell's PATH to find. Its empty record is the proof
-    // that nothing reached it.
-    standIn: failingTable,
-    settings: () => ({}),
-    argv: (fixtures) => [fixtures.prArtifact],
-    // Anonymous, the app reads the pull request itself through `net.request`; the recorder
-    // cancels it, and this scenario checks it was that and nothing else.
-    blocked: (url) => url === PR_READ_URL,
-    run: async (run) => {
-      const status = await run.page.evaluate(() => window.reviewer.getGitHubStatus());
-      run.observe("githubStatus", status);
-      run.check(
-        "github:status says gh is missing and holds no token",
-        status.gh.kind === "missing" && status.tokens.length === 0,
-        status,
-      );
-      await run.page.locator(IDENTITY).first().waitFor();
-      // What a signed-in reader is shown arrives within a second of the window; anonymous, it
-      // must not arrive at all, so the window is given that long and more.
-      await run.page.waitForTimeout(QUIET_MS);
-      const lines = await identityLines(run.page);
-      run.observe("identityLines", lines);
-      const name = await run.page.locator(IDENTITY).first().getAttribute("aria-label");
-      run.check(
-        "the Summary names acme/widget #42",
-        name === `Pull request ${PR.owner}/${PR.repo} #${PR.number}`,
-        name,
-      );
-      const activityWords = [
-        "check",
-        "requested changes",
-        "approved",
-        "Waiting on",
-        "conversation",
-        "Closes",
-        "description",
-      ];
-      const leaked = activityWords.filter((word) => lines?.text.includes(word) === true);
-      const links = (lines?.rows ?? []).flatMap((row) => row.links);
-      run.check(
-        "nothing of the activity is drawn: no checks, reviewers, conversations, closes or description, and no link in a row of the block (the name, its own line, is the one link)",
-        lines !== null && leaked.length === 0 && links.length === 0 && lines.fold === null,
-        { leaked, links, fold: lines?.fold ?? null },
-      );
-      await run.shot("overview");
-
-      const asked = run.standIn.calls();
-      run.observe("standInCalls", asked);
-      run.check("the stand-in gh was never run", asked.length === 0, asked);
-      const seen = await recorded(run.app);
-      run.observe("blockedGitHubRequests", seen.blocked);
-      run.check(
-        `the one request to GitHub the app tried is the anonymous pull request read, ${PR_READ_URL}, and no GraphQL`,
-        seen.blocked.length > 0 &&
-          seen.blocked.every((url) => url === PR_READ_URL) &&
-          !seen.blocked.some((url) => url.includes("/graphql")),
-        seen.blocked,
-      );
-    },
-  },
-
   "pr-activity-withheld": {
     standIn: withheldTable,
     settings: () => ({}),
@@ -3584,26 +3522,25 @@ export const GITHUB_SCENARIOS = {
       await run.shot("before");
 
       // GitHub moves on: a commit pushed, and every check passing on it.
-      run.standIn.setTable(
-        activityTable({
-          head: PUSHED_HEAD,
-          base,
-          activity: graphqlAnswer(
-            activityData({
-              head: PUSHED_HEAD,
-              reviewedHead: head,
-              statusCheckRollup: rollup("SUCCESS", PASSING_RUNS),
-            }),
-          ),
-          // The compare of the new head fails the first time it is asked, and answers after.
-          extra: {
-            [compareEndpoint(head, PUSHED_HEAD)]: [
-              SERVER_ERROR,
-              jsonAnswer({ status: "ahead", ahead_by: 1, behind_by: 0, commits: [], files: [] }),
-            ],
-          },
-        }),
-      );
+      const movedOn = activityTable({
+        head: PUSHED_HEAD,
+        base,
+        activity: graphqlAnswer(
+          activityData({
+            head: PUSHED_HEAD,
+            reviewedHead: head,
+            statusCheckRollup: rollup("SUCCESS", PASSING_RUNS),
+          }),
+        ),
+        // The compare of the new head fails the first time it is asked, and answers after.
+        extra: {
+          [compareEndpoint(head, PUSHED_HEAD)]: [
+            SERVER_ERROR,
+            jsonAnswer({ status: "ahead", ahead_by: 1, behind_by: 0, commits: [], files: [] }),
+          ],
+        },
+      });
+      run.standIn.setTable(movedOn);
 
       // Inside the interval: the answer is seconds old.
       const inside = await leaveAndReturn(run);
@@ -3701,59 +3638,63 @@ export const GITHUB_SCENARIOS = {
       checkActivityQueries(run, 3);
       await run.shot("after");
 
-      // Anonymous: gh turned off in Settings, as the reader would, then the clock moved past the
-      // interval again. Settings reads main's status each time it opens, which is how the window
-      // learns gh is off.
-      await clickMenu(run.app, ["Reviewer", "Settings…"]);
-      await run.page.getByRole("tab", { name: "GitHub" }).click();
-      // With gh connected the toggle is in the Advanced fold (`lib/github-settings-tab.ts`).
-      await run.page.getByRole("button", { name: "Advanced" }).click();
-      await run.page.getByRole("switch", { name: "Use gh when it is installed" }).click();
-      await run.page.keyboard.press("Escape");
-      await clickMenu(run.app, ["Reviewer", "Settings…"]);
-      await run.page.getByRole("tab", { name: "GitHub" }).click();
-      const off = await until(async () => {
-        const status = await run.page.evaluate(() => window.reviewer.getGitHubStatus());
-        return status.gh.kind === "off" ? status : null;
+      // gh signed out in a terminal, as a revoked token leaves it: every call answers 401 and
+      // `auth status` reports the sign-in as an error. A focus past the interval asks the pull
+      // request again, GitHub refuses it, main reads the sign-in again and tells the window, and
+      // the status strip goes, with Settings never opened.
+      run.standIn.setTable({
+        ...movedOn,
+        auth: {
+          hosts: {
+            "github.com": [
+              {
+                state: "error",
+                error: "The token in keyring is invalid.",
+                active: true,
+                host: "github.com",
+                login: STAND_IN_LOGIN,
+                tokenSource: "keyring",
+                gitProtocol: "https",
+              },
+            ],
+          },
+        },
+        api: Object.fromEntries(Object.keys(movedOn.api).map((key) => [key, [BAD_CREDENTIALS]])),
       });
-      await run.page.waitForTimeout(500);
-      await run.page.keyboard.press("Escape");
-      run.observe("githubStatusAfterTurningGhOff", off);
+      await run.page.clock.setSystemTime(new Date(Date.now() + 3 * offsetMs));
+      const signOut = await leaveAndReturn(run);
       // The Summary draws the activity only while the window's own status names someone to ask
       // as (`SummaryScreen`'s `canAskActivity`), so the lines going away is the window agreeing.
+      // Main's status is read after: an ask from the window is an answer main then counts as
+      // told, so asking first would stand in for the word main sends.
       const quiet = await until(async () => {
         const lines = await identityLines(run.page);
         return lines !== null && rowStarting(lines, "kim requested changes") === undefined
           ? lines
           : null;
-      });
-      run.observe("linesWithGhOff", quiet?.rows.map((row) => row.text) ?? null);
+      }, 20_000);
+      const off = await run.page.evaluate(() => window.reviewer.getGitHubStatus());
+      run.observe("githubStatusAfterSignOut", off);
+      run.observe("linesSignedOut", quiet?.rows.map((row) => row.text) ?? null);
       run.check(
-        "with gh off, the window takes the reader as anonymous: the status strip is gone",
-        off !== null && quiet !== null,
-        { off: off?.gh ?? null, rows: quiet?.rows ?? null },
+        "after gh's sign-in goes and a focus past the interval meets the refusal, the window takes the reader as signed out: the status strip is gone",
+        off.kind === "signedOut" && quiet !== null,
+        { off, rows: quiet?.rows ?? null },
       );
+      await run.page.waitForTimeout(QUIET_MS);
       const beforeAnonymous = askedSoFar(run);
-      const blockedBefore = (await recorded(run.app)).blocked.length;
-      await run.page.clock.setSystemTime(new Date(Date.now() + 3 * offsetMs));
+      await run.page.clock.setSystemTime(new Date(Date.now() + 4 * offsetMs));
       const anonymous = await leaveAndReturn(run);
       await run.page.waitForTimeout(QUIET_MS);
       const afterAnonymous = askedSoFar(run);
-      const blocked = (await recorded(run.app)).blocked.slice(blockedBefore);
-      run.observe("focusAnonymous", {
-        ...anonymous,
-        asked: afterAnonymous,
-        blockedGitHubRequests: blocked,
-      });
+      run.observe("focusSignedOut", { ...anonymous, asked: afterAnonymous });
       run.check(
-        "with gh off and no token, a focus past the interval asks nothing: no gh run and no request to GitHub",
-        off !== null &&
-          JSON.stringify(afterAnonymous) === JSON.stringify(beforeAnonymous) &&
-          blocked.length === 0,
-        { off: off?.gh ?? null, afterAnonymous, blocked },
+        "signed out, a focus past the interval asks GitHub nothing about the pull request",
+        JSON.stringify(afterAnonymous) === JSON.stringify(beforeAnonymous),
+        { beforeAnonymous, afterAnonymous },
       );
-      await run.shot("anonymous");
-      const focuses = [inside, past, again, anonymous];
+      await run.shot("signed-out");
+      const focuses = [inside, past, again, signOut, anonymous];
       run.check(
         "(the driver's condition, not the app's) every focus above was the system's own, not a dispatched event",
         focuses.every((focus) => focus.how.startsWith("a second window")),
@@ -3842,7 +3783,8 @@ export const GITHUB_SCENARIOS = {
       );
       // One state, one command: the rail's refused post and Settings name the same one.
       const railCommand = await commandNamed(page, REFUSED_LEAD);
-      const settingsCommand = commandIn(stopped);
+      // Settings offers it as the sign-in step's command to copy.
+      const settingsCommand = await settingsStepCommand(page);
       run.observe("commandsWhileRefused", { rail: railCommand, settings: settingsCommand });
       run.check(
         "while the sign-in is refused, the rail and Settings ▸ GitHub name the same command",
@@ -3900,7 +3842,7 @@ export const GITHUB_SCENARIOS = {
       const fixture = queueFixture(run.fixtures);
       const { page } = run;
       const queue = page.locator('section[aria-labelledby="review-queue-heading"]');
-      const others = page.locator('section[aria-labelledby="other-reviews-heading"]');
+      const reviewsColumn = page.locator('section[aria-labelledby="reviews-heading"]');
       const bands = await until(async () => {
         const drawn = await queue.locator("h3").allInnerTexts();
         return drawn.length === 3 ? drawn : null;
@@ -3908,8 +3850,7 @@ export const GITHUB_SCENARIOS = {
       run.observe("bands", bands ?? (await queue.locator("h3").allInnerTexts()));
       run.check(
         "the queue draws its three bands in order",
-        JSON.stringify(bands) ===
-          JSON.stringify(["Needs your review", "Your review in progress", "Waiting on the author"]),
+        JSON.stringify(bands) === JSON.stringify(["To read", "To review", "Waiting on others"]),
         bands,
       );
       const queueText = await queue.innerText();
@@ -3930,37 +3871,18 @@ export const GITHUB_SCENARIOS = {
         queueSearches(run.standIn),
       );
 
-      // The two reviews of #42 under it, the older folded, and neither in Other reviews.
-      const newer = queue.getByRole("button", { name: new RegExp(QUEUE_TITLES.newer, "u") });
-      const older = queue.getByRole("button", { name: new RegExp(QUEUE_TITLES.older, "u") });
-      const foldedBefore = { newer: await newer.count(), older: await older.count() };
-      await queue.getByRole("button", { name: "1 earlier review" }).click();
-      const unfolded = await until(async () => ((await older.count()) === 1 ? 1 : null));
-      const othersText = await others.innerText();
-      run.observe("reviewsUnderPullRequest", { foldedBefore, unfolded, othersText });
+      // Every review here is in the Reviews column, newest first, whatever pull request it is of.
+      const reviewsText = await until(async () => {
+        const text = await reviewsColumn.innerText();
+        return Object.values(QUEUE_TITLES).every((title) => text.includes(title)) ? text : null;
+      });
+      run.observe("reviewsColumn", reviewsText);
       run.check(
-        "both reviews of #42 sit under it, the older behind 1 earlier review",
-        foldedBefore.newer === 1 && foldedBefore.older === 0 && unfolded === 1,
-        { foldedBefore, unfolded },
+        "the Reviews column lists both reviews of #42 and the unrelated one",
+        reviewsText !== null,
+        reviewsText ?? (await reviewsColumn.innerText()),
       );
-      run.check(
-        "Other reviews lists the unrelated review and neither review of #42",
-        othersText.includes(QUEUE_TITLES.unrelated) &&
-          !othersText.includes(QUEUE_TITLES.newer) &&
-          !othersText.includes(QUEUE_TITLES.older),
-        othersText,
-      );
-      await run.shot("reviews-under-pull-request");
-
-      await queue.getByRole("button", { name: "Refresh" }).click();
-      const refreshed = await until(() => (queueSearches(run.standIn) === 2 ? 2 : null));
-      // Settled: a second ask that came late would show up here.
-      await queue.getByRole("button", { name: "Refresh" }).waitFor();
-      run.check(
-        "Refresh asked GitHub once more, and only once",
-        refreshed === 2 && queueSearches(run.standIn) === 2,
-        queueSearches(run.standIn),
-      );
+      await run.shot("reviews-column");
 
       await clickMenu(run.app, ["File", "Review Pull Request…"]);
       const dialog = page.getByRole("dialog");
@@ -3978,7 +3900,9 @@ export const GITHUB_SCENARIOS = {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
 
-      await newer.click();
+      await reviewsColumn
+        .getByRole("button", { name: new RegExp(QUEUE_TITLES.newer, "u") })
+        .click();
       const opened = await until(async () => {
         const overview = page.locator('section[aria-label^="Pull request "]');
         return (await overview.count()) > 0 &&
@@ -3991,28 +3915,26 @@ export const GITHUB_SCENARIOS = {
       const beforeRelaunch = queueSearches(run.standIn);
       // Back to the start screen first: the relaunch restores the tabs that were open.
       await closeTabFromMenu(run, "closeTabFocus");
-      await page.getByText("No review to read?").first().waitFor();
+      await page.getByText(START_PAGE_MARK).first().waitFor();
 
       // gh signed in nowhere: today's page, and no search asked.
       run.standIn.setTable({ ...queueTable(fixture), auth: { hosts: {} } });
       await run.relaunch({ settings: {} });
       const plain = run.page;
-      await plain.getByText("No review to read?").first().waitFor();
-      const heading = await until(async () =>
-        (await plain.getByRole("heading", { name: "Recent reviews" }).count()) === 1 ? true : null,
+      await plain.getByText(START_PAGE_MARK).first().waitFor();
+      const connect = await until(async () =>
+        (await plain.getByText("See the pull requests waiting on you").count()) === 1 ? true : null,
       );
       const listed = await until(async () => {
-        const text = await plain.locator("body").innerText();
+        const text = await plain.locator('section[aria-labelledby="reviews-heading"]').innerText();
         return Object.values(QUEUE_TITLES).every((title) => text.includes(title)) ? text : null;
       });
-      const drawnQueue = await plain
-        .locator('section[aria-labelledby="review-queue-heading"]')
-        .count();
-      run.observe("signedOut", { heading, drawnQueue, listed: listed !== null });
+      const drawnQueue = await plain.getByRole("button", { name: "Review", exact: true }).count();
+      run.observe("signedOut", { connect, drawnQueue, listed: listed !== null });
       run.check(
-        "with gh signed out, the page is Recent reviews with every review and no queue",
-        heading === true && listed !== null && drawnQueue === 0,
-        { heading, drawnQueue },
+        "with gh signed out, the left column is the connect panel, no queue row, and Reviews lists every review",
+        connect === true && listed !== null && drawnQueue === 0,
+        { connect, drawnQueue },
       );
       run.check(
         "with gh signed out, the stand-in is asked no search",
@@ -4154,8 +4076,8 @@ export const GITHUB_SCENARIOS = {
     run: async (run) => {
       const flow = queueFlow(run.fixtures, "re-review");
       const { page } = run;
-      const queue = queueSection(page);
-      await queue.getByText("Your review in progress").waitFor();
+      // Reviewed here at GitHub's head: the row waits to be read.
+      await queueSection(page).getByText("To read", { exact: true }).waitFor();
       // The worktree the earlier review would have been read in, at the reviewed commit.
       const prepared = await page.evaluate(
         (request) =>
@@ -4177,7 +4099,9 @@ export const GITHUB_SCENARIOS = {
       );
       run.observe("heads", { reviewed: flow.prHead, worktreeBefore: before, newHead });
 
-      await queue.getByRole("button", { name: "Refresh" }).click();
+      // The queue has no Refresh: a launch asks it again.
+      await run.relaunch();
+      const queue = queueSection(run.page);
       const offered = await until(async () => {
         const text = await queue.innerText();
         return text.includes("New commits since your review") &&
@@ -4190,8 +4114,8 @@ export const GITHUB_SCENARIOS = {
         (offered ?? (await queue.innerText())).split("\n").filter((line) => line.trim() !== ""),
       );
       run.check(
-        "after the push the row reads New commits since your review, offers Re-review, and has the earlier review under it",
-        offered !== null && offered.includes(EARLIER_REVIEW.overview.title),
+        "after the push the row reads New commits since your review and offers Re-review",
+        offered !== null,
         offered,
       );
       await run.shot("re-review-offered");
@@ -4212,10 +4136,8 @@ export const GITHUB_SCENARIOS = {
         { before, head },
       );
       run.check(
-        "the clipboard holds the re-review prompt since the commit the earlier review read, naming the history file",
+        "the clipboard holds the one prompt, naming the history file and asking what each earlier finding came to",
         copied !== null &&
-          copied.includes(`changed since ${flow.prHead}`) &&
-          copied.includes(`--base ${flow.prHead}`) &&
           copied.includes(`read "${flow.history}"`) &&
           copied.includes("say for each earlier finding whether it was addressed"),
         copied,
@@ -4223,8 +4145,9 @@ export const GITHUB_SCENARIOS = {
       const history = readIfThere(flow.history) ?? "";
       const outside = linesOutsideFences(history);
       run.check(
-        "the history holds the earlier review's findings and the reader's mark on the first",
-        history.includes(EARLIER_REVIEW.overview.title) &&
+        "the history names the commit the earlier review read, and holds its findings and the reader's mark on the first",
+        history.includes(`Commit the last review here read: ${flow.prHead}`) &&
+          history.includes(EARLIER_REVIEW.overview.title) &&
           history.includes(EARLIER_REVIEW.comments[0].body) &&
           history.includes(EARLIER_REVIEW.comments[1].body) &&
           history.includes("The reader's mark: disagreed."),
@@ -4382,84 +4305,76 @@ export const GITHUB_SCENARIOS = {
       );
       await sampleQueueFrames(page);
 
-      // gh signed in as hubot in a terminal; Settings ▸ GitHub opened, the start page behind.
-      run.standIn.setTable(signedInAsTable("hubot", [accountQueue(flow, HUBOT_ONLY)], flow));
-      const framesBefore = await page.evaluate(() => globalThis.rigFrames.length);
-      await clickMenu(run.app, ["Reviewer", "Settings…"]);
-      await page.getByRole("tab", { name: "GitHub" }).click();
-      const sentence = await until(async () => {
-        const now = await connectionSentenceNow(page);
-        return now?.includes("hubot") === true ? now : null;
-      });
-      run.observe("settingsAfterCheckAgain", sentence);
-      await page.keyboard.press("Escape");
-      const drawn = await until(async () => {
-        const text = await queue.innerText();
-        return text.includes(HUBOT_ONLY.title) ? text : null;
-      }, 20_000);
-      // Settled: a second search that came late would show here.
-      await page.waitForTimeout(QUIET_MS);
-      const hubotText = await queue.innerText();
+      // gh signed in as hubot in a terminal. Main finds it when GitHub refuses the next call (a
+      // 401, as for a token revoked under the old login) and tells the window
+      // (`github:connection-changed`); the call is the queue's own refresh on a focus past
+      // `FOCUS_REFRESH_MS`, the page's clock moved past it. No Settings, no click.
+      const switchTo = async (login, only, shift) => {
+        run.standIn.setTable(
+          signedInAsTable(login, [BAD_CREDENTIALS, accountQueue(flow, only)], flow),
+        );
+        const framesBefore = await page.evaluate(() => globalThis.rigFrames.length);
+        await page.clock.setSystemTime(new Date(Date.now() + shift * (FOCUS_REFRESH_MS + 60_000)));
+        const focus = await leaveAndReturn(run);
+        const drawn = await until(async () => {
+          const text = await queue.innerText();
+          return text.includes(only.title) ? text : null;
+        }, 20_000);
+        // Settled: a second search that came late would show here.
+        await page.waitForTimeout(QUIET_MS);
+        return { framesBefore, focus, drawn, text: await queue.innerText() };
+      };
+
+      const hubot = await switchTo("hubot", HUBOT_ONLY, 1);
       run.observe(
-        "queueAfterCheckAgain",
-        hubotText.split("\n").filter((l) => l.trim() !== ""),
+        "queueAfterHubot",
+        hubot.text.split("\n").filter((l) => l.trim() !== ""),
       );
       run.check(
-        "after Settings opened again finds gh signed in as another account, that account's queue is drawn with no Refresh",
-        sentence !== null && drawn !== null,
-        { sentence, queue: hubotText },
+        "after a refused call finds gh signed in as another account, that account's queue is drawn with no click",
+        hubot.drawn !== null,
+        hubot.text,
       );
       run.check(
         "exactly one ReviewQueue search went out for the new account",
         queueSearchesFor(run.standIn, "hubot") === 1,
         queueSearchesFor(run.standIn, "hubot"),
       );
-      const afterCheck = await staleFrames(page, framesBefore, OCTOCAT_ONLY.title, PROMPT_COPIED);
-      run.observe("framesAfterCheckAgain", afterCheck);
+      const afterHubot = await staleFrames(
+        page,
+        hubot.framesBefore,
+        OCTOCAT_ONLY.title,
+        PROMPT_COPIED,
+      );
+      run.observe("framesAfterHubot", afterHubot);
       run.check(
         "once the window moved on from the first account, no frame drew its rows or its Prompt copied",
-        afterCheck.movedAt !== -1 && afterCheck.stale === 0 && !hubotText.includes(PROMPT_COPIED),
-        afterCheck,
+        afterHubot.movedAt !== -1 && afterHubot.stale === 0 && !hubot.text.includes(PROMPT_COPIED),
+        afterHubot,
       );
-      await run.shot("after-check-again");
+      await run.shot("after-hubot");
 
-      // Main's word: gh now signed in as mona, found by main when GitHub refuses the next call
-      // (a 401, as for a token revoked under the old login), and told to the window
-      // (`github:connection-changed`), with no focus and no Settings.
-      const monaTable = signedInAsTable(
-        "mona",
-        [BAD_CREDENTIALS, accountQueue(flow, MONA_ONLY)],
-        flow,
-      );
-      run.standIn.setTable(monaTable);
-      const framesBeforeWord = await page.evaluate(() => globalThis.rigFrames.length);
-      await queue.getByRole("button", { name: "Refresh" }).click();
-      const monaDrawn = await until(async () => {
-        const text = await queue.innerText();
-        return text.includes(MONA_ONLY.title) ? text : null;
-      }, 20_000);
-      await page.waitForTimeout(QUIET_MS);
-      const monaText = await queue.innerText();
+      const mona = await switchTo("mona", MONA_ONLY, 2);
       run.observe(
-        "queueAfterMainsWord",
-        monaText.split("\n").filter((l) => l.trim() !== ""),
+        "queueAfterMona",
+        mona.text.split("\n").filter((l) => l.trim() !== ""),
       );
       run.check(
-        "after main finds gh signed in as another account on a refused call, that account's queue is drawn with no further click",
-        monaDrawn !== null,
-        monaText,
+        "a second switch, found the same way, draws that account's queue",
+        mona.drawn !== null,
+        mona.text,
       );
       run.check(
         "exactly one ReviewQueue search went out for that account",
         queueSearchesFor(run.standIn, "mona") === 1,
         queueSearchesFor(run.standIn, "mona"),
       );
-      const afterWord = await staleFrames(page, framesBeforeWord, HUBOT_ONLY.title, PROMPT_COPIED);
-      run.observe("framesAfterMainsWord", afterWord);
+      const afterMona = await staleFrames(page, mona.framesBefore, HUBOT_ONLY.title, PROMPT_COPIED);
+      run.observe("framesAfterMona", afterMona);
       run.check(
         "once the window moved on from the second account, no frame drew its rows",
-        afterWord.movedAt !== -1 && afterWord.stale === 0,
-        afterWord,
+        afterMona.movedAt !== -1 && afterMona.stale === 0,
+        afterMona,
       );
       await run.shot("after-mains-word");
     },
@@ -4489,10 +4404,11 @@ export const GITHUB_SCENARIOS = {
       await queue.getByRole("button", { name: "Re-review", exact: true }).waitFor();
       run.observe("linked", { link: flow.link, real: realpathSync(flow.link) });
 
-      // The earlier review opened from under its row; a file marked read and the first finding
-      // marked Disagree in the app; the tab closed.
-      await queue
+      // The earlier review opened from the Reviews column; a file marked read and the first
+      // finding marked Disagree in the app; the tab closed.
+      await page
         .getByRole("button", { name: new RegExp(EARLIER_REVIEW.overview.title, "u") })
+        .first()
         .click();
       await page.locator('section[aria-label^="Pull request "]').first().waitFor();
       const entered = await enterDiff(run);
@@ -4510,19 +4426,15 @@ export const GITHUB_SCENARIOS = {
       // Past the session write-back's debounce, so the marks are on disk before the tab goes.
       await page.waitForTimeout(QUIET_MS);
       await closeTabFromMenu(run, "closeTabFocus");
-      await page.getByText("No review to read?").first().waitFor();
+      await page.getByText(START_PAGE_MARK).first().waitFor();
 
-      const ring = queue.locator(
-        '[title="Where you left off"], [title="You finished this review"]',
-      );
-      const ringText = await until(async () =>
-        (await ring.count()) > 0 ? (await ring.first().innerText()).trim() : null,
-      );
-      run.observe("ringUnderRow", ringText);
+      const ring = page.locator('[title="Where you left off"]');
+      const ringShown = await until(async () => ((await ring.count()) > 0 ? true : null));
+      run.observe("readRingInReviews", ringShown);
       run.check(
-        "with the reviews directory reached through a link, the review under the row shows the file marked read",
-        ringText !== null && /^1\/\d+$/u.test(ringText),
-        ringText,
+        "with the reviews directory reached through a link, the review's row in Reviews shows the file marked read",
+        ringShown === true,
+        ringShown,
       );
       await run.shot("ring");
 
@@ -4547,18 +4459,25 @@ export const GITHUB_SCENARIOS = {
     argv: (fixtures) => [postingFixture(fixtures).artifact],
     run: async (run) => {
       const table = postingTable(postingFixture(run.fixtures));
-      const { page } = run;
-      await page.locator('section[aria-label^="Pull request "]').first().waitFor();
+      await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
       await enterDiff(run);
-      const posts = page.getByRole("button", { name: POST_LABEL });
-      const railEntry = page.getByRole("button", { name: SHEET_ENTRY });
-      const offered = await until(async () => ((await posts.count()) === 3 ? 3 : null));
+      const offered = await until(async () =>
+        (await run.page.getByRole("button", { name: POST_LABEL }).count()) === 3 ? 3 : null,
+      );
       run.observe("postOfferedWhileSignedIn", offered);
       run.check("with gh signed in, Post is offered on the three cards", offered === 3, offered);
 
-      for (const state of GH_STATES) {
-        // gh changed outside the app, then Settings ▸ GitHub opened.
+      for (const [index, state] of GH_STATES.entries()) {
+        // gh changed outside the app, then Settings ▸ GitHub opened. While gh is connected main
+        // reads it again only after a refused call or five minutes, so the first change is met
+        // by a relaunch; after it gh is not connected, and main detects it on every ask.
         run.standIn.setTable(state.table(table));
+        if (index === 0) {
+          await run.relaunch();
+        }
+        const page = run.page;
+        const posts = page.getByRole("button", { name: POST_LABEL });
+        const railEntry = page.getByRole("button", { name: SHEET_ENTRY });
         await clickMenu(run.app, ["Reviewer", "Settings…"]);
         await page.getByRole("tab", { name: "GitHub" }).click();
         const sentence = await until(

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { DRAFT, emitReview, ROOT, until } from "./app-drive-lib.mjs";
+import { DRAFT, emitReview, ROOT, START_PAGE_MARK, until } from "./app-drive-lib.mjs";
 
 // The scenarios of a review's two forms — a `.reviewer` folder and its `.reviewer.zip` — driven
 // in the built app by `app-drive.mjs`, whose header says how every launch is isolated (scratch
@@ -132,7 +132,7 @@ export const FORM_SCENARIOS = {
       const { same, edited } = formsReviews(run.fixtures);
       const title = FORMS_DRAFT.overview.title;
       const { page } = run;
-      await page.getByText("No review to read?").first().waitFor();
+      await page.getByText(START_PAGE_MARK).first().waitFor();
       const rows = await until(async () => {
         const sameRows = await page.getByRole("button", { name: new RegExp(title, "u") }).count();
         const editedRows = await page
@@ -231,7 +231,7 @@ export const FORM_SCENARIOS = {
     settings: () => ({}),
     run: async (run) => {
       const zip = join(run.fixtures.scratch, "big", "big.reviewer.zip");
-      await run.page.getByText("No review to read?").first().waitFor();
+      await run.page.getByText(START_PAGE_MARK).first().waitFor();
       const runs = [];
       for (let i = 0; i < 3; i += 1) {
         runs.push(

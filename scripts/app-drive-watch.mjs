@@ -9,6 +9,7 @@ import {
   queueAnswer,
   queueNode,
   signedInTable,
+  START_PAGE_MARK,
   until,
 } from "./app-drive-lib.mjs";
 import { closeTabFromMenu, queueSection } from "./app-drive-github.mjs";
@@ -399,7 +400,7 @@ function tabs(page) {
 async function startPageInFront(page) {
   return (
     (await page
-      .getByText("No review to read?")
+      .getByText(START_PAGE_MARK)
       .first()
       .isVisible()
       .catch(() => false)) === true
