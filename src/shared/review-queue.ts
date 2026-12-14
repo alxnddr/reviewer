@@ -155,7 +155,8 @@ export function standingOf(
 }
 
 /** The stage of a pull request whose standing is `standing`. A press counts only at the head it
- * was made at, before any review of that head arrived, and for `AGENT_WORKING_MS`. */
+ * was made at, until a review of that head written since the press arrives, and for
+ * `AGENT_WORKING_MS`. */
 export function stageOf(
   row: Omit<QueueRow, "stage">,
   press: QueuePress | null,
@@ -171,26 +172,42 @@ export function stageOf(
       if (atHead === undefined) {
         return { kind: "waiting", mine: item.mine?.state ?? null };
       }
-      const summary = atHead.summary;
-      if (summary !== null && summary.pending > 0) {
-        return { kind: "draftsPending", review: atHead, drafts: summary.pending };
-      }
-      const progress = atHead.progress;
-      if (progress !== null && progress.read > 0) {
-        return { kind: "reading", review: atHead, read: progress.read, total: progress.total };
-      }
-      return { kind: "ready", review: atHead };
+      return arrivedStage(atHead);
     }
     case "review":
     case "reReview": {
-      if (press !== null && press.head === item.head && now - press.at < AGENT_WORKING_MS) {
-        return { kind: "agentWorking", pressedAt: press.at, action: press.action };
+      if (press !== null && press.head === item.head) {
+        // A re-request with no push leaves the head where the reader's GitHub review was, so a
+        // review of it here does not move the standing off "review again"; only its time says
+        // whether it is the one the press asked for.
+        const arrived = reviews.find(
+          (review) => review.atHead && Date.parse(review.review.modified) >= press.at,
+        );
+        if (arrived !== undefined) {
+          return arrivedStage(arrived.review);
+        }
+        if (now - press.at < AGENT_WORKING_MS) {
+          return { kind: "agentWorking", pressedAt: press.at, action: press.action };
+        }
       }
       return standing.kind === "review"
         ? { kind: "requested", again: standing.again }
         : { kind: "newCommits", since: standing.since };
     }
   }
+}
+
+/** The stage of a review of the head that has arrived: drafts pending, read into, or not yet. */
+function arrivedStage(review: RecentReview): QueueStage {
+  const summary = review.summary;
+  if (summary !== null && summary.pending > 0) {
+    return { kind: "draftsPending", review, drafts: summary.pending };
+  }
+  const progress = review.progress;
+  if (progress !== null && progress.read > 0) {
+    return { kind: "reading", review, read: progress.read, total: progress.total };
+  }
+  return { kind: "ready", review };
 }
 
 /** Every pull request of `queue` that is the reader's to act on, in GitHub's order (newest

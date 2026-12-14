@@ -161,6 +161,20 @@ describe("stageOf, one stage at a time", () => {
     expect(stage(item({ requested: true }), [], { ...press, head: A })?.kind).toBe("requested");
   });
 
+  it("is ready once the pressed review arrives on a pull request asked again at the head the reader reviewed", () => {
+    const mine = { state: "commented", at: null, commit: HEAD } as const;
+    const askedAgain = item({ requested: true, mine });
+    const earlier = review("/r/1", HEAD);
+    const press: QueuePress = { head: HEAD, at: NOW - 4 * 60_000, action: { kind: "review" } };
+    expect(stage(askedAgain, [earlier])).toEqual({ kind: "requested", again: true });
+    expect(stage(askedAgain, [earlier], press)?.kind).toBe("agentWorking");
+    const arrived = { ...review("/r/2", HEAD), modified: new Date(NOW - 60_000).toISOString() };
+    expect(stage(askedAgain, [arrived, earlier], press)).toEqual({
+      kind: "ready",
+      review: arrived,
+    });
+  });
+
   it("is ready when a review of the head arrived and nothing in it is read", () => {
     const arrived = reviewAt({ comments: 5, blocking: 1 });
     expect(stage(item({ requested: true }), [arrived])).toEqual({ kind: "ready", review: arrived });
