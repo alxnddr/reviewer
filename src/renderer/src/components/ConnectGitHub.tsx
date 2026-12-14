@@ -21,45 +21,28 @@ export function ConnectGitHub({ view, compact }: ConnectGitHubProps): ReactEleme
     return <p className="mt-2 text-base leading-relaxed text-text-muted">{view.sentence}</p>;
   }
   return (
-    <>
-      <div className="mt-2 rounded-xl bg-muted px-[22px] pt-[22px] pb-[18px]">
-        <h3 className="mb-1 text-title font-semibold text-foreground">
-          See the pull requests waiting on you
-        </h3>
-        <p className="mb-3.5 max-w-[46ch] text-base leading-normal text-text-muted">
-          Reviewer asks GitHub through gh, GitHub’s command-line tool, as the account you sign in
-          with. It never reads your token.
-        </p>
-        <ConnectSteps install={view.install} signIn={view.signIn} />
-        <div className="mt-3.5 flex items-center gap-1.5 text-xs text-text-faint">
-          {view.note === null ? "" : `${view.note} `}
-          Reviewer notices on its own when you’re done.
-          {!compact && (
-            <a
-              href={ABOUT_GH}
-              className="ml-auto inline-flex items-center gap-1 rounded-sm text-text-muted outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              About gh
-              <ExternalLink aria-hidden="true" className="size-3" />
-            </a>
-          )}
-        </div>
+    <div className="mt-2 rounded-xl bg-muted px-[22px] pt-[22px] pb-[18px]">
+      <h3 className="mb-1 text-title font-semibold text-foreground">
+        See the pull requests waiting on you
+      </h3>
+      <p className="mb-3.5 max-w-[46ch] text-base leading-normal text-text-muted">
+        Reviewer asks GitHub through gh, GitHub’s command-line tool, as the account you sign in
+        with. It never reads your token.
+      </p>
+      <ConnectSteps install={view.install} signIn={view.signIn} />
+      <div className="mt-3.5 flex items-center gap-1.5 text-xs text-text-faint">
+        {view.note === null ? "" : `${view.note} `}
+        Reviewer notices on its own when you’re done.
+        {!compact && (
+          <a
+            href={ABOUT_GH}
+            className="ml-auto inline-flex items-center gap-1 rounded-sm text-text-muted outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            About gh
+            <ExternalLink aria-hidden="true" className="size-3" />
+          </a>
+        )}
       </div>
-      {!compact && <GhostRows />}
-    </>
-  );
-}
-
-/** Where the rows will be, faint: the panel stands in their place. */
-function GhostRows(): ReactElement {
-  return (
-    <div aria-hidden="true" className="mt-[18px] opacity-55">
-      {["62%", "48%", "55%"].map((width) => (
-        <div key={width}>
-          <div className="mt-3.5 mb-1.5 h-2.5 rounded-full bg-border" style={{ width }} />
-          <div className="h-2 w-2/5 rounded-full bg-border" />
-        </div>
-      ))}
     </div>
   );
 }
