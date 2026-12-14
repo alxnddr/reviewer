@@ -82,9 +82,7 @@ export function ShortcutsDialog(): ReactElement {
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:columns-2 sm:gap-8">
           {SHORTCUT_SHEET.map((group) => (
             <section key={group.id} className="mb-5 break-inside-avoid last:mb-0">
-              <h3 className="text-xs font-medium tracking-wide text-text-muted uppercase">
-                {group.title}
-              </h3>
+              <h3 className="text-xs text-text-muted">{group.title}</h3>
               {group.note !== undefined && (
                 <p className="mt-0.5 text-xs text-text-faint">{group.note}</p>
               )}
@@ -95,7 +93,7 @@ export function ShortcutsDialog(): ReactElement {
                   <div key={shortcut.id} className="flex items-baseline gap-3">
                     {/* A fixed key column, so the actions line up into a readable edge
                         instead of ragging with every chord's width. */}
-                    <dt className="flex w-[4.5rem] shrink-0 items-center gap-1">
+                    <dt className="flex w-24 shrink-0 items-center gap-1">
                       {shortcut.keys.map((key, index) => (
                         <span key={key} className="flex items-center gap-1">
                           {index > 0 && shortcut.range === true && (

@@ -41,7 +41,7 @@ export function OutsideReference({ label, path, span }: OutsideReferenceProps): 
               type="button"
               variant="chrome"
               size="xs"
-              className="mx-0.5 inline-block h-auto rounded border border-dashed border-border-strong px-1.5 align-baseline text-sm leading-5"
+              className="mx-0.5 inline-block h-auto rounded-[5px] border border-dashed border-border-strong px-1.5 align-baseline text-sm leading-5 text-foreground"
             />
           }
         >

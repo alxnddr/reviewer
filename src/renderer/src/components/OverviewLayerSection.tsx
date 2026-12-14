@@ -89,17 +89,10 @@ function LineCounts({
   );
 }
 
-/** The one chip a chapter's heading can wear. Two of them exist — `Outdated` and `Skim` —
- * and they are one recipe so the two cannot drift apart.
- *
- * `font-normal` because the chip sits inside a `font-medium` heading and a chip is not part
- * of the title. */
+/** The one word a chapter's heading can wear beside its title — `Outdated` or `Skim` — in quiet
+ * ink, `font-normal` because it sits inside a `font-medium` heading and is not part of the title. */
 function ChapterChip({ children }: { children: string }): ReactElement {
-  return (
-    <span className="shrink-0 rounded border border-border bg-border/60 px-1.5 py-px text-xs font-normal text-foreground">
-      {children}
-    </span>
-  );
+  return <span className="shrink-0 text-xs font-normal text-text-muted">{children}</span>;
 }
 
 type FileRowProps = {

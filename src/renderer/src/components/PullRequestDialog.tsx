@@ -151,9 +151,7 @@ export function PullRequestDialog(): ReactElement {
 
 /** A section's heading, in the settings sheet's register. */
 function SectionTitle({ children }: { children: ReactNode }): ReactElement {
-  return (
-    <h3 className="text-xs font-medium tracking-wide text-text-muted uppercase">{children}</h3>
-  );
+  return <h3 className="text-xs text-text-muted">{children}</h3>;
 }
 
 /** A sentence that explains a refusal, under the control it is about. */
@@ -511,7 +509,7 @@ function PrepareSection(): ReactElement | null {
         <div
           ref={resultBox}
           id="pull-request-result"
-          className="flex flex-col gap-2 rounded-lg border border-border p-3"
+          className="flex flex-col gap-2 rounded-xl bg-muted p-3"
         >
           <TooltipHint content={prepared.result.worktree} side="top" align="start">
             {/* The sentence may wrap ("already up to date" is long); the path inside it may not,

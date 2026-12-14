@@ -37,11 +37,8 @@ import type { SettingsPatch } from "../../../shared/settings";
 // (`lib/github-recheck.ts`). The tab is the store's (`dialogSection`), so a "Settings ▸ GitHub"
 // link elsewhere in the window opens the dialog on it.
 //
-// **The chosen tab is filled with ink, not with the selection fill.** `--selected` is the theme's
-// border at 60%, which on this slab's `--popover` in a dark theme sits within a few hundredths of
-// lightness of the slab: the chosen tab barely showed, and a hovered one looked the same. Ink at
-// 10% (5% on hover) is a step off the slab in every theme, light or dark, because it is mixed from
-// the theme's own text colour. The store is read directly (`useSettingsStore`), the way a rail section reads the review store: this
+// The tabs sit on the sidebar's tone, as in the mock-up, so the chosen one takes the app's one
+// selection fill like a rail row. The store is read directly (`useSettingsStore`), the way a rail section reads the review store: this
 // dialog is mounted once and names its own state, and the rows take props.
 
 export function SettingsDialog(): ReactElement {
@@ -118,7 +115,7 @@ export function SettingsDialog(): ReactElement {
         {/* pr-12 keeps the search box clear of the close button in the corner. */}
         <header className="flex shrink-0 items-center gap-4 border-b border-border px-5 py-3 pr-12">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <DialogPrimitive.Title className="text-base leading-none font-medium text-foreground">
+            <DialogPrimitive.Title className="text-base leading-none font-semibold text-foreground">
               Settings
             </DialogPrimitive.Title>
             <DialogPrimitive.Description className="text-sm text-text-muted">
@@ -148,7 +145,7 @@ export function SettingsDialog(): ReactElement {
             role="tablist"
             aria-label="Settings sections"
             aria-orientation="vertical"
-            className="flex w-40 shrink-0 flex-col gap-0.5 border-r border-border p-2"
+            className="flex w-40 shrink-0 flex-col gap-0.5 border-r border-border bg-sidebar px-2 py-3"
           >
             {SETTING_GROUPS.map((group) => {
               const present = sections.some((section) => section.id === group.id);
@@ -163,10 +160,10 @@ export function SettingsDialog(): ReactElement {
                   disabled={!present}
                   aria-selected={selected}
                   className={cn(
-                    "rounded-md px-2 py-1 text-left text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40",
+                    "rounded-md px-2.5 py-1 text-left text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40",
                     selected
-                      ? "bg-foreground/10 text-foreground"
-                      : "text-text-muted hover:bg-foreground/5 hover:text-foreground",
+                      ? "bg-selected font-medium text-foreground"
+                      : "text-text-muted hover:bg-border/40 hover:text-foreground",
                   )}
                   onClick={() => setActive(group.id)}
                 >
@@ -178,7 +175,7 @@ export function SettingsDialog(): ReactElement {
 
           <div
             role="tabpanel"
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-2"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-3"
           >
             {current === null ? (
               <p className="py-8 text-center text-base text-text-muted">
@@ -186,10 +183,9 @@ export function SettingsDialog(): ReactElement {
               </p>
             ) : (
               <section key={current.id} className="pt-2 pb-2">
-                <h3 className="text-sm font-medium tracking-wide text-text-muted uppercase">
-                  {current.title}
-                </h3>
-                <div className="mt-1 divide-y divide-border">{current.entries.map(row)}</div>
+                {/* The tab beside the panel already names it, as in the mock-up. */}
+                <h3 className="sr-only">{current.title}</h3>
+                <div className="divide-y divide-border">{current.entries.map(row)}</div>
               </section>
             )}
           </div>

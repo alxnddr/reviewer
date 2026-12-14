@@ -60,7 +60,7 @@ export function ChapterLink({ attributes, children }: TagProps<"Chapter">): Reac
         variant="chrome"
         size="xs"
         onClick={() => chapters.onOpen(layer.id)}
-        className="mx-0.5 inline-block h-auto rounded border border-border-strong px-1.5 align-baseline text-sm leading-5"
+        className="mx-0.5 inline-block h-auto rounded-[5px] bg-field px-1.5 align-baseline text-sm leading-5 text-foreground hover:bg-border"
       >
         <span className="mr-1 font-mono text-xs text-text-faint">{ordinal}</span>
         <InLink value={true}>{words}</InLink>

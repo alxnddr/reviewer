@@ -75,7 +75,7 @@ export function MovedBlockNote({ slot, onFollow }: MovedBlockNoteProps): ReactEl
               endLine: other.endLine,
             })
           }
-          className="mx-0.5 h-auto min-w-0 shrink grow basis-[9rem] max-w-max justify-start gap-0 overflow-hidden rounded border border-border-strong px-1.5 text-xs leading-5"
+          className="mx-0.5 h-auto min-w-0 shrink grow basis-[9rem] max-w-max justify-start gap-0 overflow-hidden rounded-[5px] bg-field px-1.5 text-xs leading-5 text-foreground hover:bg-border"
         >
           <FileTypeIcon path={other.file} className="mr-1 size-3" />
           {/* The marker inside is mono and a step quieter: a line number is a coordinate, not

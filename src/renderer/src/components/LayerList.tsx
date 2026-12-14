@@ -166,13 +166,7 @@ function TreeRow({ row, selected, current, expanded, onToggle }: LayerRowProps):
       >
         <span className="min-w-0 flex-1 truncate text-sm">{row.label}</span>
       </TooltipHint>
-      {row.outdated && (
-        // The neutral pill keeps a hairline so its shape stays legible against the themed
-        // selection fill of a soloed row, whose hue and tone it would otherwise wash into.
-        <span className="shrink-0 rounded border border-border bg-border/60 px-1.5 py-0.5 text-xs text-foreground">
-          Outdated
-        </span>
-      )}
+      {row.outdated && <span className="shrink-0 text-xs text-text-muted">Outdated</span>}
       {/* Where the reader is in this chapter, at the row's outer edge — a pie part-way
           through, a check when it is done. An untouched row shows nothing: a rail of empty
           circles would be a column of noise on a review nobody has started, and the whole

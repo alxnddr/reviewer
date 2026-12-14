@@ -128,7 +128,7 @@ export function SettingRow({
   return (
     <div
       className={
-        stacked ? "flex flex-col gap-2 py-3" : "flex items-start justify-between gap-6 py-3"
+        stacked ? "flex flex-col gap-2 py-3.5" : "flex items-start justify-between gap-6 py-3.5"
       }
     >
       <div className="min-w-0 flex-1">

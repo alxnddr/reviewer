@@ -55,7 +55,7 @@ export function Callout({ attributes, children }: TagProps<"Callout">): ReactEle
   const look = toneLook(attributes.tone);
   const Icon = look.icon;
   return (
-    <aside className="space-y-1.5 rounded-lg border border-border bg-border/20 px-3.5 py-2.5">
+    <aside className="space-y-1.5 rounded-xl bg-muted px-4 py-3">
       <p className={cn("flex items-center gap-1.5 text-xs font-medium", look.ink)}>
         <Icon aria-hidden="true" className="size-3.5 shrink-0" />
         {toneLabel(attributes.tone)}

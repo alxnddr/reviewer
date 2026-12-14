@@ -46,7 +46,7 @@ const dialogContentVariants = cva(
   {
     variants: {
       variant: {
-        default: `${PANEL} top-1/2 grid w-full max-w-[calc(100%-2rem)] -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 sm:max-w-sm`,
+        default: `${PANEL} top-1/2 grid w-full max-w-[calc(100%-2rem)] -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-2xl ring-1 ring-foreground/10 duration-100 sm:max-w-sm`,
         // No fill and no ring — `[data-glass]` paints both. Held above centre rather than
         // in it, so the caller supplies `top-*` and its own width; everything else about
         // the two glass panels is the same panel.
@@ -149,7 +149,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
+        "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t border-border p-4 sm:flex-row sm:justify-end",
         className,
       )}
       {...props}
@@ -166,7 +166,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-base leading-none font-medium", className)}
+      className={cn("text-base leading-none font-semibold", className)}
       {...props}
     />
   );

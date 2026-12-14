@@ -180,7 +180,7 @@ function FileChip({ label, path, span, onSelect }: FileChipProps): ReactElement 
       variant="chrome"
       size="xs"
       onClick={onSelect}
-      className="mx-0.5 inline-block h-auto rounded border border-border-strong px-1.5 align-baseline text-sm leading-5"
+      className="mx-0.5 inline-block h-auto rounded-[5px] bg-field px-1.5 align-baseline text-sm leading-5 text-foreground hover:bg-border"
     >
       {/* The file's own type glyph, exactly as the tree and the doc's file rows draw it —
           a file looks like itself wherever the app names it, mid-sentence included. */}
@@ -202,9 +202,7 @@ function FileChip({ label, path, span, onSelect }: FileChipProps): ReactElement 
 function DeadRef({ label }: { label: ReactNode }): ReactElement {
   return (
     <TooltipHint content="Not in this diff" side="top" align="center">
-      <span className="mx-0.5 rounded border border-border/60 px-1.5 text-sm text-text-muted">
-        {label}
-      </span>
+      <span className="mx-0.5 rounded-[5px] px-1.5 text-sm text-text-muted">{label}</span>
     </TooltipHint>
   );
 }

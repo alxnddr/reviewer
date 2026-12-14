@@ -257,12 +257,14 @@ export function TextControl({
           }
         }}
       />
-      <p className="flex text-xs text-text-muted">
-        <span className="flex-1">
-          {placeholders.map((placeholder, index) => (
-            <span key={placeholder}>
-              {index > 0 && " "}
-              <span className="font-mono text-foreground/80">{placeholder}</span>
+      <p className="flex items-center text-xs text-text-muted">
+        <span className="flex flex-1 flex-wrap gap-1.5">
+          {placeholders.map((placeholder) => (
+            <span
+              key={placeholder}
+              className="rounded-sm bg-field px-1.5 py-px font-mono text-2xs text-text-muted"
+            >
+              {placeholder}
             </span>
           ))}
         </span>

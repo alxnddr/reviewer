@@ -55,8 +55,7 @@ function CardFace({
   );
 }
 
-const CARD =
-  "flex w-full flex-col gap-1 rounded-md border border-border bg-border/20 px-3 py-2 text-left text-sm";
+const CARD = "flex w-full flex-col gap-1 rounded-lg bg-muted px-3.5 py-2.5 text-left text-sm";
 
 export function FindingCard({ attributes }: TagProps<"Finding">): ReactElement {
   const { findings } = useContext(DocumentFiguresContext);

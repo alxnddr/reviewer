@@ -155,8 +155,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     key: "theme",
     group: "appearance",
     label: "Theme",
-    description:
-      "Colours the whole app, diff included. Each theme is light or dark on its own; until you pick one, the OS decides.",
+    description: "Colours the whole app, diff included; until you pick one, the OS decides.",
     options: THEME_OPTIONS,
   },
   {
@@ -165,7 +164,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "appearance",
     label: "Collapse folder chains",
     description:
-      "In the changed-files list, draw a run of folders that hold nothing else as a single row. Off gives every folder a row of its own, which stays readable when the sidebar is too narrow to show a long chain whole.",
+      "In the changed-files list, draw a run of folders that hold nothing else as a single row.",
   },
   {
     kind: "font",
@@ -173,7 +172,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "diff",
     label: "Font family",
     description:
-      "The code font, for the diff and every line that quotes it. Any monospace font installed on this machine; Geist Mono ships with the app.",
+      "The code font for the diff and every line that quotes it; Geist Mono ships with the app.",
   },
   {
     kind: "number",
@@ -208,8 +207,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     key: "diffLigatures",
     group: "diff",
     label: "Font ligatures",
-    description:
-      "Let the font join sequences like => and !== into one glyph. Off shows every character that changed as itself.",
+    description: "Let the font join sequences like => and !== into one glyph.",
   },
   {
     kind: "boolean",
@@ -224,7 +222,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "editor",
     label: "Open files in",
     description:
-      "Where a file goes when you open it from the diff: the button beside its name, the one on a comment, or E. Needs that editor installed, and a review that reads your checkout rather than its own copy of the diff.",
+      "Where a file opens from the diff: the button beside its name, the one on a comment, or E.",
     options: EDITOR_OPTIONS,
   },
   {
@@ -232,8 +230,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     key: "postableIncludesEvidence",
     group: "comments",
     label: "Include evidence for the author",
-    description:
-      "Add the evidence, folded, to comments you copy or post for the author. Off by default: evidence is written for you.",
+    description: "Add the evidence, folded, to comments you copy or post for the author.",
   },
   // The GitHub tab, in the order a reader meets it: who Reviewer asks GitHub as, what Review does
   // with a pull request, the prompt it hands over, and whether to be told of a new request.
@@ -243,7 +240,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "github",
     label: "Account",
     description:
-      "Reviewer asks GitHub through gh, GitHub's command-line tool, as the account you sign in with. It never reads your token.",
+      "Reviewer asks GitHub through gh as the account you sign in with, and never reads your token.",
     keywords: "gh sign in login install connect auth switch",
   },
   {
@@ -252,7 +249,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "github",
     label: "When you press Review",
     description:
-      "Review copies a prompt for you to paste into your agent. With a command, it starts that instead, through your login shell, inside the pull request's worktree. The line is a program and its arguments, not a shell line: for &&, a pipe or a variable, write a script and name it here.",
+      "Review starts this program in the pull request's worktree; for &&, a pipe or a variable, name a script.",
     keywords: `${COMMAND_LABEL} command shell script terminal run start agent claude herdr tmux copy`,
   },
   {
@@ -261,7 +258,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "github",
     label: "Prompt",
     description:
-      "One prompt for first reviews and re-reviews, filled in once the worktree is ready. {pr} is the pull request's URL, {worktree} the folder, {base} the base branch, {head} the commit, {history} a file Reviewer writes just then with your earlier reviews of the pull request, the commit the last one read, and its conversation on GitHub. Both paths have a space in them, so quote {worktree} and {history} in shell commands this prompt asks your agent to run.",
+      "One prompt for first reviews and re-reviews: {pr}, {worktree}, {base} and {head} name the pull request, and {history} the file of what was said before.",
     placeholders: PROMPT_PLACEHOLDERS,
     maxLength: PROMPT_TEMPLATE_MAX,
   },
@@ -270,8 +267,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     key: "queueWatch",
     group: "github",
     label: "Tell me when a review is requested",
-    description:
-      "Reviewer checks GitHub every 10 minutes while it runs, the window closed or not, and tells you when a pull request starts needing your review.",
+    description: "Reviewer checks GitHub every 10 minutes while it runs, the window closed or not.",
     keywords: "notify notification background dock badge check new review requests",
   },
 ];

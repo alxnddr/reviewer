@@ -422,7 +422,7 @@ function SheetGroup({ group, view, onClose }: SheetGroupProps): ReactElement | n
   }
   return (
     <section aria-label={GROUP_TITLES[group]} className="pt-3 pb-1">
-      <h3 className="flex items-center gap-1.5 text-xs font-medium text-text-muted">
+      <h3 className="flex items-center gap-1.5 text-xs text-text-muted">
         {GROUP_TITLES[group]}
         <span className="text-text-faint tabular-nums">{rows.length}</span>
       </h3>
