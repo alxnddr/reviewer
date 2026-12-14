@@ -112,7 +112,7 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 //   `overview-pr-activity-*` scene it was opened in.
 //
 // The callout says the review is stale, which outranks any one finding, and the description and
-// the drift line are what the reader asked for or needs; what is left on the page under them —
+// the drift line are what the reader asked for or needs; what stays on the page with them —
 // the title, the verdict, the counts, the stat row with its two doors — is the page's answer,
 // and is not squeezed. A short window already halves the space that sets the block apart from
 // the review's title (`short:mb-4 short:pb-3` in `PullRequestIdentity.tsx`: 56 px to 28); the
