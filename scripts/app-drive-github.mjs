@@ -1766,7 +1766,7 @@ const HISTORY_DOC_AT = 1200;
 const HISTORY_DIFF_AT = 3000;
 
 const HISTORY = {
-  settings: () => ({ ghPath: "" }),
+  settings: () => ({}),
   argv: (fixtures) => [historyFixture(fixtures).artifact],
   run: async (run) => {
     const { page } = run;
@@ -1923,7 +1923,7 @@ function batchStopped({ answers, held, line, holdingFirst = false }) {
         },
       };
     },
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     argv: (fixtures) => [postingFixture(fixtures).artifact],
     run: async (run) => {
       const { page } = run;
@@ -2004,7 +2004,7 @@ const SAYS_ONE_IS_MISSING = /\b(?:is|are) not\b|never tried|not posted/u;
 
 /** The sentences under test, as `lib/github-failure-message.ts`, `lib/github-connection.ts` and
  * Settings ▸ GitHub draw them. */
-const SIGN_IN_WAY_OUT = "Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.";
+const SIGN_IN_WAY_OUT = "Run gh auth login in Terminal.";
 /** Why a batch stopped when the reader submitted the pending review on GitHub while it was being
  * added to: said alone, because every comment it was asked about is then on GitHub. */
 const SUBMITTED_MEANWHILE =
@@ -2012,9 +2012,9 @@ const SUBMITTED_MEANWHILE =
 /** One card's Post, refused. */
 const REFUSED_POST = `gh's sign-in stopped working, so the comment was not posted. ${SIGN_IN_WAY_OUT}`;
 const NO_WAY_TO_POST = "To post these to the pull request, connect gh in Settings ▸ GitHub.";
-const STOPPED_WORKING =
-  "gh's sign-in to github.com has stopped working. Run gh auth login in Terminal, then check again.";
-const CONNECTED = `Connected through gh as ${STAND_IN_LOGIN}.`;
+const NOTICES = "Reviewer notices on its own when you're done.";
+const STOPPED_WORKING = `gh is installed but not signed in. ${NOTICES}`;
+const CONNECTED = `Signed in as ${STAND_IN_LOGIN}`;
 /** A dark theme (`shared/themes.ts`), for the one pass over the GitHub screens in the dark. */
 const DARK_THEME = "pierre-dark";
 
@@ -2080,9 +2080,8 @@ const GH_STATES = [
     name: "never-signed-in",
     // `auth status --json hosts --hostname github.com` for a gh signed in nowhere.
     table: (signedIn) => ({ ...signedIn, auth: { hosts: {} } }),
-    gh: { kind: "signedOut", why: "none" },
-    sentence:
-      "gh is installed but not signed in to github.com. Run gh auth login in Terminal, then check again.",
+    gh: { kind: "signedOut" },
+    sentence: STOPPED_WORKING,
     waitMs: 15_000,
   },
   {
@@ -2090,16 +2089,14 @@ const GH_STATES = [
     // One minor version under `shared/github-posting.ts`'s `GH_MIN_VERSION`, 2.81.0.
     table: (signedIn) => ({ ...signedIn, version: "2.80.0" }),
     gh: { kind: "tooOld" },
-    sentence:
-      "This gh is too old for Reviewer, which needs 2.81.0 or newer. Update it, for example with brew upgrade gh, then check again.",
+    sentence: `This gh is too old: Reviewer needs 2.81.0 or newer. ${NOTICES}`,
     waitMs: 15_000,
   },
   {
     name: "sign-in-check-hangs",
     table: (signedIn) => ({ ...signedIn, authHang: true }),
-    gh: { kind: "signedOut", why: "timeout" },
-    sentence:
-      "gh didn't answer in time when Reviewer asked whether it is signed in. If it keeps happening, run gh auth status in Terminal.",
+    gh: { kind: "signedOut" },
+    sentence: STOPPED_WORKING,
     waitMs: 40_000,
   },
 ];
@@ -2566,7 +2563,7 @@ export async function closeTabFromMenu(run, observeAs) {
 export const GITHUB_SCENARIOS = {
   "post-through-gh": {
     standIn: (fixtures) => postingTable(postingFixture(fixtures)),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     argv: (fixtures) => [postingFixture(fixtures).artifact],
     run: async (run) => {
       await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
@@ -2959,13 +2956,13 @@ export const GITHUB_SCENARIOS = {
 
   "diff-restore-short": diffRestore({
     standIn: (fixtures) => postingTable(postingFixture(fixtures)),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     argv: (fixtures) => [postingFixture(fixtures).artifact],
     at: 250,
   }),
 
   "diff-restore-long": diffRestore({
-    settings: () => ({ ghPath: "" }),
+    settings: () => ({}),
     argv: (fixtures) => [longFixture(fixtures).artifact],
     at: 3000,
   }),
@@ -3018,7 +3015,7 @@ export const GITHUB_SCENARIOS = {
     },
     userData: (fixtures) => pullRequestFlow(fixtures).userData,
     env: flowEnv,
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     run: async (run) => {
       const flow = pullRequestFlow(run.fixtures);
       const before = run.fixtures.shared.get("readerBefore");
@@ -3223,7 +3220,7 @@ export const GITHUB_SCENARIOS = {
     },
     userData: (fixtures) => pullRequestFlow(fixtures).userData,
     env: flowEnv,
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     run: async (run) => {
       const flow = pullRequestFlow(run.fixtures);
       // review-pull-request's worktree, or one made now by the app's own flow.
@@ -3359,7 +3356,7 @@ export const GITHUB_SCENARIOS = {
 
   "pr-activity": {
     standIn: failingTable,
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     argv: (fixtures) => [fixtures.prArtifact],
     run: async (run) => {
       const lines = await activityShown(run, "2 of 4 checks failing");
@@ -3456,7 +3453,7 @@ export const GITHUB_SCENARIOS = {
     // and no gh on this machine for the login shell's PATH to find. Its empty record is the proof
     // that nothing reached it.
     standIn: failingTable,
-    settings: () => ({ ghPath: "" }),
+    settings: () => ({}),
     argv: (fixtures) => [fixtures.prArtifact],
     // Anonymous, the app reads the pull request itself through `net.request`; the recorder
     // cancels it, and this scenario checks it was that and nothing else.
@@ -3516,7 +3513,7 @@ export const GITHUB_SCENARIOS = {
 
   "pr-activity-withheld": {
     standIn: withheldTable,
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     argv: (fixtures) => [fixtures.prArtifact],
     run: async (run) => {
       const table = withheldTable(run.fixtures);
@@ -3569,7 +3566,7 @@ export const GITHUB_SCENARIOS = {
 
   "focus-refresh": {
     standIn: failingTable,
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     argv: (fixtures) => [fixtures.prArtifact],
     run: async (run) => {
       const { head, base } = run.fixtures.repo;
@@ -3767,7 +3764,7 @@ export const GITHUB_SCENARIOS = {
 
   "sign-in-lost": {
     standIn: (fixtures) => postingTable(postingFixture(fixtures)),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     argv: (fixtures) => [postingFixture(fixtures).artifact],
     run: async (run) => {
       const posting = postingFixture(run.fixtures);
@@ -3854,15 +3851,17 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("settings-stopped-working");
 
-      // Signed in again in a terminal, and Check again pressed, as the sentence says.
+      // Signed in again in a terminal; Settings opened again asks gh again.
       run.standIn.setTable(postingTable(posting));
-      await page.getByRole("button", { name: "Check again" }).click();
+      await page.keyboard.press("Escape");
+      await clickMenu(run.app, ["Reviewer", "Settings…"]);
+      await page.getByRole("tab", { name: "GitHub" }).click();
       const connected = await until(async () =>
         (await connectionSentenceNow(page)) === CONNECTED ? CONNECTED : null,
       );
       run.observe("settingsSentenceAfterCheckAgain", connected);
       run.check(
-        `after Check again, Settings ▸ GitHub says ${CONNECTED}`,
+        `after Settings opened again, Settings ▸ GitHub says ${CONNECTED}`,
         connected === CONNECTED,
         connected,
       );
@@ -3885,7 +3884,7 @@ export const GITHUB_SCENARIOS = {
       };
       run.observe("refusalAfterCheckAgain", leftAfter);
       run.check(
-        "after Check again, the rail no longer says the sign-in was refused, and no card says Not posted",
+        "after Settings opened again, the rail no longer says the sign-in was refused, and no card says Not posted",
         cleared !== null,
         leftAfter,
       );
@@ -3895,7 +3894,7 @@ export const GITHUB_SCENARIOS = {
 
   "review-queue": {
     standIn: (fixtures) => queueTable(queueFixture(fixtures)),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     rvwHome: (fixtures) => queueFixture(fixtures).rvwHome,
     run: async (run) => {
       const fixture = queueFixture(run.fixtures);
@@ -3996,7 +3995,7 @@ export const GITHUB_SCENARIOS = {
 
       // gh signed in nowhere: today's page, and no search asked.
       run.standIn.setTable({ ...queueTable(fixture), auth: { hosts: {} } });
-      await run.relaunch({ settings: { ghPath: run.standIn.path } });
+      await run.relaunch({ settings: {} });
       const plain = run.page;
       await plain.getByText("No review to read?").first().waitFor();
       const heading = await until(async () =>
@@ -4037,7 +4036,7 @@ export const GITHUB_SCENARIOS = {
     userData: (fixtures) => queueFlow(fixtures, "review").userData,
     rvwHome: (fixtures) => queueFlow(fixtures, "review").rvwHome,
     env: (fixtures) => gitEnvOf(queueFlow(fixtures, "review")),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     run: async (run) => {
       const flow = queueFlow(run.fixtures, "review");
       const { page } = run;
@@ -4151,7 +4150,7 @@ export const GITHUB_SCENARIOS = {
     userData: (fixtures) => queueFlow(fixtures, "re-review").userData,
     rvwHome: (fixtures) => queueFlow(fixtures, "re-review").rvwHome,
     env: (fixtures) => gitEnvOf(queueFlow(fixtures, "re-review")),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     run: async (run) => {
       const flow = queueFlow(run.fixtures, "re-review");
       const { page } = run;
@@ -4271,7 +4270,7 @@ export const GITHUB_SCENARIOS = {
           ]),
         ],
       }),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     run: async (run) => {
       const { page } = run;
       const queue = queueSection(page);
@@ -4322,7 +4321,7 @@ export const GITHUB_SCENARIOS = {
     userData: (fixtures) => queueFlow(fixtures, "no-history").userData,
     rvwHome: (fixtures) => queueFlow(fixtures, "no-history").rvwHome,
     env: (fixtures) => gitEnvOf(queueFlow(fixtures, "no-history")),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     run: async (run) => {
       const flow = queueFlow(run.fixtures, "no-history");
       const queue = queueSection(run.page);
@@ -4367,7 +4366,7 @@ export const GITHUB_SCENARIOS = {
     userData: (fixtures) => queueFlow(fixtures, "switch").userData,
     rvwHome: (fixtures) => queueFlow(fixtures, "switch").rvwHome,
     env: (fixtures) => gitEnvOf(queueFlow(fixtures, "switch")),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     run: async (run) => {
       const flow = queueFlow(run.fixtures, "switch");
       const { page } = run;
@@ -4383,12 +4382,11 @@ export const GITHUB_SCENARIOS = {
       );
       await sampleQueueFrames(page);
 
-      // gh signed in as hubot in a terminal; Settings ▸ GitHub ▸ Check again, the start page behind.
+      // gh signed in as hubot in a terminal; Settings ▸ GitHub opened, the start page behind.
       run.standIn.setTable(signedInAsTable("hubot", [accountQueue(flow, HUBOT_ONLY)], flow));
+      const framesBefore = await page.evaluate(() => globalThis.rigFrames.length);
       await clickMenu(run.app, ["Reviewer", "Settings…"]);
       await page.getByRole("tab", { name: "GitHub" }).click();
-      const framesBefore = await page.evaluate(() => globalThis.rigFrames.length);
-      await page.getByRole("button", { name: "Check again" }).click();
       const sentence = await until(async () => {
         const now = await connectionSentenceNow(page);
         return now?.includes("hubot") === true ? now : null;
@@ -4407,7 +4405,7 @@ export const GITHUB_SCENARIOS = {
         hubotText.split("\n").filter((l) => l.trim() !== ""),
       );
       run.check(
-        "after Check again finds gh signed in as another account, that account's queue is drawn with no Refresh",
+        "after Settings opened again finds gh signed in as another account, that account's queue is drawn with no Refresh",
         sentence !== null && drawn !== null,
         { sentence, queue: hubotText },
       );
@@ -4483,7 +4481,7 @@ export const GITHUB_SCENARIOS = {
     // The link, not the directory: what a reader whose reviews home is a symlink has.
     rvwHome: (fixtures) => linkedFlow(fixtures).link,
     env: (fixtures) => gitEnvOf(linkedFlow(fixtures)),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     run: async (run) => {
       const flow = linkedFlow(run.fixtures);
       const { page } = run;
@@ -4545,7 +4543,7 @@ export const GITHUB_SCENARIOS = {
 
   "gh-states": {
     standIn: (fixtures) => postingTable(postingFixture(fixtures)),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     argv: (fixtures) => [postingFixture(fixtures).artifact],
     run: async (run) => {
       const table = postingTable(postingFixture(run.fixtures));
@@ -4559,11 +4557,10 @@ export const GITHUB_SCENARIOS = {
       run.check("with gh signed in, Post is offered on the three cards", offered === 3, offered);
 
       for (const state of GH_STATES) {
-        // gh changed outside the app, then Check again pressed in Settings ▸ GitHub.
+        // gh changed outside the app, then Settings ▸ GitHub opened.
         run.standIn.setTable(state.table(table));
         await clickMenu(run.app, ["Reviewer", "Settings…"]);
         await page.getByRole("tab", { name: "GitHub" }).click();
-        await page.getByRole("button", { name: "Check again" }).click();
         const sentence = await until(
           async () =>
             (await connectionSentenceNow(page)) === state.sentence ? state.sentence : null,
@@ -4571,11 +4568,11 @@ export const GITHUB_SCENARIOS = {
         );
         const drawn = sentence ?? (await connectionSentenceNow(page));
         const status = await page.evaluate(() => window.reviewer.getGitHubStatus());
-        run.observe(`${state.name}`, { sentence: drawn, gh: status.gh });
+        run.observe(`${state.name}`, { sentence: drawn, status });
         run.check(
           `${state.name}: github:status reads ${JSON.stringify(state.gh)}`,
-          JSON.stringify(status.gh) === JSON.stringify(state.gh),
-          status.gh,
+          JSON.stringify(status) === JSON.stringify(state.gh),
+          status,
         );
         run.check(
           `${state.name}: Settings ▸ GitHub says what lib/github-connection.ts says for it`,

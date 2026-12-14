@@ -15,38 +15,27 @@ import {
   FolderGit2,
   GitPullRequest,
   LoaderCircle,
-  RefreshCw,
 } from "lucide-react";
-import type {
-  GitHubFailure,
-  GitHubInboxItem,
-  GitHubPullRequestInfo,
-} from "../../../shared/github-ipc";
-import { pullRequestLabel, pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import type { GitHubFailure, GitHubPullRequestInfo } from "../../../shared/github-ipc";
+import { connectedLogin } from "../../../shared/github-posting";
+import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
 import type {
   BaseSuggestion,
   PullRequestFailure,
   PullRequestWorktree,
   WorktreeChange,
 } from "../../../shared/pull-request-ipc";
-import type { RecentReview } from "../../../shared/review-ipc";
-import { githubLogin } from "../../../shared/settings";
 import { CommandRunLine } from "@/components/CommandRunLine";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { OpenNamedPullRequestButton } from "@/components/OpenOnGitHub";
-import { SettingsPlaceLink, WithSettingsLink } from "@/components/GitHubSettingsLink";
+import { SettingsPlaceLink } from "@/components/GitHubSettingsLink";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { copiesPrompt, pressCommand, pressPlan, runRequest } from "@/lib/agent-command-press";
 import { dialogRunLine } from "@/lib/agent-command-words";
 import { useCopyFeedback } from "@/lib/copy-feedback";
-import { inboxWho, readerFor, type GitHubReader } from "@/lib/github-connection";
-import {
-  GITHUB_SETTINGS_PLACE,
-  githubUncheckedReason,
-  inboxFailureMessage,
-} from "@/lib/github-failure-message";
+import { githubUncheckedReason } from "@/lib/github-failure-message";
 import { openPullRequestOnGitHub } from "@/lib/open-on-github";
 import {
   pullRequestFailureMessage,
@@ -62,7 +51,7 @@ import { reviewedHere } from "@/lib/recent-reviews";
 import { queueActionFor, queuePrompt } from "@/lib/review-queue";
 import { shortSha } from "@/lib/refs";
 import { shortPath } from "@/lib/short-path";
-import { absoluteTime, shortAge } from "@/lib/relative-time";
+import { absoluteTime } from "@/lib/relative-time";
 import { useCoarseNow } from "@/lib/use-coarse-now";
 import { cn } from "@/lib/utils";
 import { useAgentCommandStore, type PressCommand } from "@/stores/agent-command";
@@ -97,11 +86,8 @@ import { useSettingsStore } from "@/stores/settings";
 // GitHub, no checkout known): the row then hands over its address (`setInput`, `locate`), the
 // paste's own path. The screen draws no button that opens it empty (`StartScreen.tsx`).
 //
-// **The inbox is for a reader without gh.** While gh is ready the start screen draws the
-// reader's queue, GitHub's answer as them, banded and joined with the reviews here, so a second
-// list of the same pull requests here would only disagree with it; `InboxSection` draws nothing
-// then. A reader who gave Settings only a username has no queue (a public search cannot say
-// which pull requests are theirs to act on), and the inbox below is still their list.
+// **No list of pull requests here.** The start screen draws the reader's queue, GitHub's answer
+// as their gh, so a second list of the same pull requests here would only disagree with it.
 //
 // **The slab, not the glass lens** (`ui/dialog.tsx`): this asks questions — which pull request,
 // which base — and is dismissed once answered. Sized like Settings rather than the default
@@ -109,16 +95,11 @@ import { useSettingsStore } from "@/stores/settings";
 //
 // **One column of sections, in the order the work goes:** the address, then the checkout it
 // resolved to and the base to compare against, then the prepared worktree and its prompt, then
-// the inbox of pull requests waiting on the reader (B5, without gh only), then every worktree made so far with
-// the way to remove each. Pasting stays the first thing and the list it fills sits under it: a
-// row picked from the inbox takes the paste's own path (`setInput`, then `locate`), so the two
-// cannot diverge.
+// every worktree made so far with the way to remove each.
 //
-// **GitHub as a refinement.** The inbox and the pull request's title, state, author and branches
-// come from GitHub's API (`main/github/`). The inbox is asked without a sign-in, by the username
-// in Settings: public repositories only, which it then says in one quiet line. The pull request's own lookup uses whatever main has for its owner — a
-// token the reader pasted, or their `gh` — so a private repository's title and base can come back
-// too; without either it is anonymous, as before. Nothing in the flow waits on either — a
+// **GitHub as a refinement.** The pull request's title, state, author and branches come from
+// GitHub's API (`main/github/`), asked as the reader's gh; without gh signed in they are not
+// asked. Nothing in the flow waits on them — a
 // private repository's pull request is pasted and fetched with the reader's own git credentials
 // exactly as before, with the base guessed locally and a line saying why GitHub did not answer.
 //
@@ -127,9 +108,8 @@ import { useSettingsStore } from "@/stores/settings";
 //
 // **Every pull request named here opens on GitHub.** The one found is drawn the way the overview
 // draws it, its name as the link and GitHub's facts under it (`pullRequestName`,
-// `pullRequestFactsLine`, so the two cannot spell it apart); an inbox row and a worktree row carry
-// an icon beside the name. Beside, never instead: an inbox row's click still looks the pull
-// request up, and the icon is its own button next to the row's, not one nested in it. The result
+// `pullRequestFactsLine`, so the two cannot spell it apart); a worktree row carries an icon beside
+// the name, its own button next to the row's, not one nested in it. The result
 // after a fetch has no Open on GitHub of its own: it was the third way to the same page in one
 // dialog, under the name that already links there.
 //
@@ -162,7 +142,6 @@ export function PullRequestDialog(): ReactElement {
           <AddressSection />
           <CheckoutSection />
           <PrepareSection />
-          <InboxSection />
           <WorktreesSection />
         </div>
       </DialogContent>
@@ -191,7 +170,7 @@ function Problem({ children }: { children: ReactNode }): ReactElement {
 const PATH_MAX = 44;
 
 /** Where the prompt template is, as the clipboard sentence names it. */
-const PROMPT_SETTINGS_PLACE = "Settings ▸ Pull requests";
+const PROMPT_SETTINGS_PLACE = "Settings ▸ GitHub";
 
 function Spinner(): ReactElement {
   return <LoaderCircle aria-hidden="true" className="animate-spin" />;
@@ -356,13 +335,18 @@ function PrepareSection(): ReactElement | null {
     refetchRunsFor(state.refetch, state.target),
   );
   const githubStatus = useGitHubStore((state) => state.status);
-  const reviewTemplate = useSettingsStore((state) => state.resolved.pullRequestPrompt);
-  const reReviewTemplate = useSettingsStore((state) => state.resolved.pullRequestReReviewPrompt);
+  const template = useSettingsStore((state) => state.resolved.pullRequestPrompt);
   const queueEntry = useReviewQueueStore((state) => state.entry);
   const refreshPullRequestHeads = useReviewStore((state) => state.refreshPullRequestHeads);
   const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
   const close = usePullRequestStore((state) => state.close);
   const recents = useRecentReviewsStore((state) => state.reviews);
+  const refreshRecents = useRecentReviewsStore((state) => state.refresh);
+  // What the reader has reviewed here, for Open existing review and the prompt's action: a disk
+  // read, once per opening (the dialog's content mounts with it).
+  useEffect(() => {
+    void refreshRecents();
+  }, [refreshRecents]);
   // The status is selected and the plan derived here: a selector that builds an object would hand
   // React a new snapshot on every read, which loops.
   const plan = pressPlan(useAgentCommandStore((state) => state.status));
@@ -415,14 +399,10 @@ function PrepareSection(): ReactElement | null {
     // The prompt the queue's row would copy for this pull request (`queueActionFor`): its
     // re-review since the commit an earlier review read, else a first review. From the queue as it
     // stands for the login gh is signed in as, so a queue that is not loaded is a first review.
-    const login = githubStatus?.gh.kind === "ready" ? githubStatus.gh.login : null;
+    const login = connectedLogin(githubStatus);
     const queue = login === null ? null : queueFor(queueEntry, login);
     const action = queueActionFor(queue?.phase === "loaded" ? queue.value : null, recents, target);
-    const prompt: DialogPrompt = (pr, made, history) =>
-      queuePrompt(action, pr, validated, made, history, {
-        review: reviewTemplate,
-        reReview: reReviewTemplate,
-      });
+    const prompt: DialogPrompt = (pr, made, history) => queuePrompt(pr, made, history, template);
     void prepare(prompt).then(async (result) => {
       if (result === null) {
         return;
@@ -467,9 +447,7 @@ function PrepareSection(): ReactElement | null {
             suggestedBase(checkout.suggested, info)?.from ?? null,
             checkout.checkout.remote,
             validated,
-            info.phase === "failed"
-              ? { failure: info.failure, reader: readerFor(githubStatus, target.owner) }
-              : null,
+            info.phase === "failed" ? { failure: info.failure } : null,
           )}
           side="top"
           align="start"
@@ -562,7 +540,7 @@ function PrepareSection(): ReactElement | null {
               <span className="text-xs text-text-muted">
                 Paste it into your agent. Change the prompt in{" "}
                 <SettingsPlaceLink
-                  section="pullRequests"
+                  section="github"
                   place={PROMPT_SETTINGS_PLACE}
                   onBeforeOpen={close}
                 />
@@ -617,7 +595,7 @@ function PrepareSection(): ReactElement | null {
 }
 
 /** GitHub's failure to answer about the pull request, and who it was asked as. */
-type Unanswered = { failure: GitHubFailure; reader: GitHubReader };
+type Unanswered = { failure: GitHubFailure };
 
 /** Where the prefilled base came from, said plainly — unless GitHub said, it is the one guess
  * in the dialog — and the name the prompt will give it: the remote-tracking branch the fetch
@@ -634,9 +612,7 @@ function baseNote(
       ? ""
       : ` Fetched with the pull request; your agent compares against ${remote}/${base}.`;
   const why =
-    unanswered === null
-      ? ""
-      : ` (Not from GitHub: ${githubUncheckedReason(unanswered.failure, unanswered.reader)}.)`;
+    unanswered === null ? "" : ` (Not from GitHub: ${githubUncheckedReason(unanswered.failure)}.)`;
   switch (from) {
     case "api":
       return `The branch the pull request targets, from GitHub.${compared}`;
@@ -742,191 +718,6 @@ function FailureLine({ failure }: { failure: PullRequestFailure }): ReactElement
     <p className="text-sm text-text-muted">{pullRequestFailureMessage(failure)}</p>
   ) : (
     <Problem>{pullRequestFailureMessage(failure)}</Problem>
-  );
-}
-
-/** The open public pull requests on GitHub that request the review of the username in Settings
- * (B5), each a row that fills the address and looks it up the way a paste does. Not drawn while
- * the reader's `gh` is signed in: the start screen's queue is that list then (the header says
- * why). Asked without a sign-in when the dialog opens (unless the list is under a minute old) and
- * on Refresh, never on a timer. With no username it is one line pointing at Settings, not an empty
- * list, which would claim nothing is waiting.
- *
- * A row the reader already has a review of says so (`Reviewed here · 2d`), from the recents list
- * re-read as the dialog opens; picking it offers Open existing review beside the fetch. */
-function InboxSection(): ReactElement | null {
-  const typed = useSettingsStore((state) => githubLogin(state.resolved));
-  const status = useGitHubStore((state) => state.status);
-  const inbox = usePullRequestStore((state) => state.inbox);
-  const refreshInbox = usePullRequestStore((state) => state.refreshInbox);
-  const busy = usePullRequestStore((state) => state.busy);
-  const setInput = usePullRequestStore((state) => state.setInput);
-  const locate = usePullRequestStore((state) => state.locate);
-  const close = usePullRequestStore((state) => state.close);
-  const recents = useRecentReviewsStore((state) => state.reviews);
-  const refreshRecents = useRecentReviewsStore((state) => state.refresh);
-  const now = useCoarseNow();
-  const ask = inboxWho(status, typed);
-  const exposed = (status?.exposedBy.length ?? 0) > 0;
-  const who = ask.kind === "ask" ? ask.who : null;
-
-  // Once per opening (the dialog's content mounts with it), and again when whom it asks about
-  // changes while it is up — a username typed, `gh` signed in; the store skips a fresh list.
-  useEffect(() => {
-    if (who !== null) {
-      void refreshInbox(who);
-    }
-  }, [who, refreshInbox]);
-  // What the reader has reviewed here, for the rows' marks and the prepare section's Open existing
-  // review: a disk read, once per opening, inbox or not.
-  useEffect(() => {
-    void refreshRecents();
-  }, [refreshRecents]);
-
-  // The start screen's queue is this list, with more in it: the section asks nothing.
-  if (ask.kind === "queue") {
-    return null;
-  }
-  if (who === null) {
-    return (
-      <section className="flex flex-col gap-2">
-        <SectionTitle>Waiting on your review</SectionTitle>
-        <p className="text-sm text-text-muted">
-          {ask.kind === "detecting" ? (
-            // The line the list's own wait draws, so a reader whose gh turns out signed in sees
-            // one wait and then the list, never a false "Connect gh" in between.
-            "Asking GitHub…"
-          ) : (
-            <WithSettingsLink
-              text={inboxFailureMessage({ code: "noLogin" }, "", exposed)}
-              onBeforeOpen={close}
-            />
-          )}
-        </p>
-      </section>
-    );
-  }
-
-  const current = inbox.phase === "idle" || inbox.who !== who ? null : inbox;
-  const rows = current?.rows ?? null;
-  const loading = current === null || current.phase === "loading";
-  const pick = (pr: PullRequest): void => {
-    setInput(pullRequestUrl(pr));
-    void locate(pr);
-  };
-
-  return (
-    <section className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <SectionTitle>Waiting on your review</SectionTitle>
-        <TooltipHint content={`Ask GitHub again for ${who}'s review requests`} side="top">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="ml-auto text-text-muted"
-            aria-label="Refresh the review requests"
-            disabled={loading}
-            onClick={() => void refreshInbox(who, { force: true })}
-          >
-            <RefreshCw className={loading ? "animate-spin" : undefined} />
-          </Button>
-        </TooltipHint>
-      </div>
-      {current?.phase === "failed" && (
-        // Quiet rather than an alert: the list is an extra, and pasting still works.
-        <p className="text-sm text-text-muted">
-          <WithSettingsLink
-            text={inboxFailureMessage(current.failure, who, exposed)}
-            onBeforeOpen={close}
-          />
-        </p>
-      )}
-      {rows === null ? (
-        loading && <p className="text-sm text-text-muted">Asking GitHub…</p>
-      ) : rows.items.length === 0 ? (
-        <p className="text-sm text-text-muted">{`Nothing is waiting on ${who}'s review.`}</p>
-      ) : (
-        <ul className="-mx-2 flex flex-col">
-          {rows.items.map((item) => (
-            <InboxRow
-              key={pullRequestLabel(item.pullRequest)}
-              item={item}
-              reviewed={reviewedHere(recents, item.pullRequest)}
-              now={now}
-              disabled={busy !== null}
-              onPick={() => pick(item.pullRequest)}
-            />
-          ))}
-        </ul>
-      )}
-      {/* Counted against GitHub's total, not the rows drawn: a row the app could not act on is
-          dropped (`main/github/rest.ts`), so "N of M" would misstate one of the two. */}
-      {rows !== null && rows.total > rows.items.length && (
-        <p className="text-xs text-text-faint">
-          GitHub found {rows.total}; these are the most recently updated.
-        </p>
-      )}
-      {rows?.incomplete === true && (
-        <p className="text-xs text-text-faint">
-          GitHub&apos;s search ran out of time, so this list may be missing some.
-        </p>
-      )}
-      {/* Asked by a username, the list is what GitHub shows a stranger. A pasted token does not
-          change that: main keeps tokens out of the inbox (`main/github/handlers.ts` says why), so
-          only gh is offered here, whose queue is on the start screen. */}
-      <p className="text-xs text-text-faint">
-        <WithSettingsLink
-          text={`Public repositories only. Connect gh in ${GITHUB_SETTINGS_PLACE} to see private ones.`}
-          onBeforeOpen={close}
-        />
-      </p>
-    </section>
-  );
-}
-
-/** One pull request waiting on the reader: where it is, what it is called, who opened it and
- * when it last moved — and, faintly, when the reader last reviewed it here. The row is the button
- * that looks it up; the icon after it opens it on GitHub. */
-function InboxRow({
-  item,
-  reviewed,
-  now,
-  disabled,
-  onPick,
-}: {
-  item: GitHubInboxItem;
-  reviewed: RecentReview | null;
-  now: Date;
-  disabled: boolean;
-  onPick: () => void;
-}): ReactElement {
-  return (
-    <li className="flex items-center gap-1">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={onPick}
-        className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-1.5 text-left hover:bg-foreground/5 focus-visible:bg-foreground/5 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm text-foreground">{item.title}</span>
-          <span className="block truncate text-xs text-text-muted">
-            {pullRequestLabel(item.pullRequest)}
-            {item.author !== null && ` · ${item.author}`}
-            {item.draft && " · draft"}
-          </span>
-        </span>
-        <span className="flex shrink-0 flex-col items-end text-xs text-text-faint tabular-nums">
-          <span title={absoluteTime(item.updatedAt)}>{shortAge(item.updatedAt, now)}</span>
-          {reviewed !== null && (
-            <span title={absoluteTime(reviewed.modified)}>
-              Reviewed here · {shortAge(reviewed.modified, now)}
-            </span>
-          )}
-        </span>
-      </button>
-      <OpenNamedPullRequestButton pr={item.pullRequest} />
-    </li>
   );
 }
 

@@ -48,11 +48,12 @@ export async function pressReview(
   void useReviewStore.getState().refreshPullRequestHeads(pr);
   preparing();
   const history = await promptHistoryFor(pr);
-  const settings = useSettingsStore.getState().resolved;
-  const prompt = queuePrompt(action, pr, base, prepared, history.value, {
-    review: settings.pullRequestPrompt,
-    reReview: settings.pullRequestReReviewPrompt,
-  });
+  const prompt = queuePrompt(
+    pr,
+    prepared,
+    history.value,
+    useSettingsStore.getState().resolved.pullRequestPrompt,
+  );
   // The plan as the press lands, not as the button drew it: a command removed meanwhile is a copy.
   const commands = useAgentCommandStore.getState();
   const command = await pressCommand(

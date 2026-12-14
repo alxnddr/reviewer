@@ -127,7 +127,7 @@ export const FORM_SCENARIOS = {
       utimesSync(same.zip, at(20), at(20));
     },
     rvwHome: formsRvwHome,
-    settings: () => ({ ghPath: "" }),
+    settings: () => ({}),
     run: async (run) => {
       const { same, edited } = formsReviews(run.fixtures);
       const title = FORMS_DRAFT.overview.title;
@@ -228,7 +228,7 @@ export const FORM_SCENARIOS = {
       }
     },
     rvwHome: formsRvwHome,
-    settings: () => ({ ghPath: "" }),
+    settings: () => ({}),
     run: async (run) => {
       const zip = join(run.fixtures.scratch, "big", "big.reviewer.zip");
       await run.page.getByText("No review to read?").first().waitFor();

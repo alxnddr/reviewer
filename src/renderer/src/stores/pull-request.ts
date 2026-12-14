@@ -2,9 +2,6 @@ import { create } from "zustand";
 import { assertNever } from "../../../shared/assert";
 import type {
   GitHubFailure,
-  GitHubInbox,
-  GitHubInboxFailure,
-  GitHubInboxResponse,
   GitHubPullRequestInfo,
   GitHubResult,
 } from "../../../shared/github-ipc";
@@ -41,8 +38,7 @@ import { promptHistory, type PromptHistory } from "../lib/prompt-history";
 // What leaves the dialog is the prompt, and it is built here (`expandPrompt`) from the
 // template the caller passes — the settings store's — so this store reads no other store and
 // its tests need none. The clipboard write is the component's, like every copy in the app
-// (`lib/copy-feedback.ts`). Whom the inbox asks about arrives the same way, as an argument, and
-// so does which prompt the dialog's fetch ends in (`DialogPrompt`): a first review's, or the
+// (`lib/copy-feedback.ts`). Which prompt the dialog's fetch ends in arrives the same way (`DialogPrompt`): a first review's, or the
 // re-review the start screen's queue offers for the same pull request, which the dialog decides
 // from the queue's store and this one never reads.
 //
@@ -63,16 +59,11 @@ import { promptHistory, type PromptHistory } from "../lib/prompt-history";
 //
 // **GitHub's answers ride beside git's, never in front of them** (`next-features.md`, B3 step 2
 // and B5). Looking a pull request up also asks GitHub for its title, state and base (`info`) —
-// with the reader's token for its owner when main holds one (Layer C), anonymously otherwise: the answer prefills the base — it is the branch the pull request targets, not a
+// as the reader's gh, when it is signed in: the answer prefills the base — it is the branch the pull request targets, not a
 // guess, so it outranks the checkout's (`suggestedBase`) — and the dialog shows the title and
 // state. Without it (a private repository, a spent limit, no network) the flow is B3's exactly:
-// the local guess stands and a quiet line says why GitHub did not answer. The inbox (`inbox`) is
-// for a reader without a signed-in `gh` who gave a username in Settings (with `gh` the start
-// screen's queue is that list), and is fetched on demand only: when the dialog opens, unless the
-// same list is under a minute old (`INBOX_FRESH_MS`), and on Refresh, never on a timer: the
-// search is unauthenticated (`main/github/handlers.ts` says why) and allows ten requests a minute
-// per network. Who to ask about arrives as an argument (`InboxWho`), decided by the dialog from
-// what main said about `gh` and the username setting, so this store reads neither store.
+// the local guess stands and a quiet line says why GitHub did not answer. The pull requests
+// waiting on the reader are the start screen's queue, not this dialog's.
 
 /** Where the dialog stands on the checkout for `target`. */
 export type CheckoutState =
@@ -108,19 +99,6 @@ export type PullRequestInfoState =
   | { phase: "loading" }
   | { phase: "loaded"; info: GitHubPullRequestInfo }
   | { phase: "failed"; failure: GitHubFailure };
-
-/** Whose review requests the inbox lists: the username typed into Settings, asked without a
- * sign-in. A reader whose `gh` is signed in has the start screen's queue instead, and the inbox is
- * not drawn for them (`components/PullRequestDialog.tsx`). */
-export type InboxWho = string;
-
-/** The inbox for one `who`. The last list stays on screen (`rows`) while a refresh is in flight
- * and under a failed one, so Refresh never blanks what the reader was looking at. */
-export type InboxState =
-  | { phase: "idle" }
-  | { phase: "loading"; who: InboxWho; rows: GitHubInbox | null }
-  | { phase: "loaded"; who: InboxWho; rows: GitHubInbox; fetchedAt: number }
-  | { phase: "failed"; who: InboxWho; rows: GitHubInbox | null; failure: GitHubInboxFailure };
 
 /** Why the overview's Fetch new commits did not fetch: the flow's own failure, no checkout main
  * remembers for the pull request — the fetch never shows a picker from the overview, since the
@@ -201,10 +179,6 @@ function newOperation(): PullRequestOperation {
   return crypto.randomUUID();
 }
 
-/** How long a fetched inbox counts as fresh enough that reopening the dialog does not ask again.
- * A reader toggling the dialog is not asking for news; Refresh always asks. */
-export const INBOX_FRESH_MS = 60_000;
-
 type PullRequestState = {
   open: boolean;
   /** The field's text, as typed or pasted. Read by `readPullRequestInput` on every render. */
@@ -219,7 +193,6 @@ type PullRequestState = {
   baseEdited: boolean;
   /** GitHub's title, state and base for `target`. */
   info: PullRequestInfoState;
-  inbox: InboxState;
   busy: PullRequestBusy;
   /** Cancel was pressed and the operation has not answered yet. It answers at once from a
    * fetch or clone; a checkout already under way is never stopped halfway (a truncated tree is
@@ -269,9 +242,6 @@ type PullRequestState = {
   askRemove: (path: string) => void;
   cancelRemove: () => void;
   removeWorktree: (path: string) => Promise<void>;
-  /** The open pull requests requesting `who`'s review. Skipped while one is in flight for the
-   * same `who`, and — unless `force` — while the last one is fresh (`INBOX_FRESH_MS`). */
-  refreshInbox: (who: InboxWho, options?: { force?: boolean }) => Promise<void>;
 };
 
 /** The base the field starts from once a checkout is found. The one place a suggestion becomes
@@ -293,9 +263,9 @@ export function suggestedBase(
 }
 
 /** A GitHub channel's answer, or — when the IPC call itself rejects (main threw past its guard,
- * or its answer did not parse) — the typed failure that stands for it, so the inbox and the pull
- * request's summary settle instead of staying "loading" for the rest of the session. */
-async function guarded<Answer extends GitHubResult<unknown> | GitHubInboxResponse>(
+ * or its answer did not parse) — the typed failure that stands for it, so the pull request's
+ * summary settles instead of staying "loading" for the rest of the session. */
+async function guarded<Answer extends GitHubResult<unknown>>(
   ask: () => Promise<Answer>,
 ): Promise<Answer | { ok: false; failure: { code: "unexpected" } }> {
   try {
@@ -304,12 +274,6 @@ async function guarded<Answer extends GitHubResult<unknown> | GitHubInboxRespons
     console.error("A GitHub request failed unexpectedly:", error);
     return { ok: false, failure: { code: "unexpected" } };
   }
-}
-
-/** The last list an inbox state holds for `who`, if any — what stays on screen while it is
- * asked again. A list for someone else is not this one's. */
-function rowsFor(inbox: InboxState, who: InboxWho): GitHubInbox | null {
-  return inbox.phase === "idle" || inbox.who !== who ? null : inbox.rows;
 }
 
 /** The base as a branch name, or null while the field holds something git would refuse — by
@@ -399,7 +363,6 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
     open: false,
     input: "",
     ...NO_TARGET,
-    inbox: { phase: "idle" },
     busy: null,
     cancelling: false,
     worktrees: { phase: "idle", rows: [] },
@@ -602,35 +565,6 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
         removeFailure: response.ok ? null : { path, failure: response.failure },
       });
       await get().refreshWorktrees();
-    },
-
-    refreshInbox: async (who, options) => {
-      const bridge = window.reviewer;
-      const { inbox } = get();
-      if (!bridge || (inbox.phase === "loading" && inbox.who === who)) {
-        return;
-      }
-      if (
-        options?.force !== true &&
-        inbox.phase === "loaded" &&
-        inbox.who === who &&
-        Date.now() - inbox.fetchedAt < INBOX_FRESH_MS
-      ) {
-        return;
-      }
-      const rows = rowsFor(inbox, who);
-      set({ inbox: { phase: "loading", who, rows } });
-      const response = await guarded(() => bridge.listReviewRequests({ login: who }));
-      // The username or the connection changed while this was out: the newer ask owns the slot.
-      const now = get().inbox;
-      if (now.phase !== "loading" || now.who !== who) {
-        return;
-      }
-      set({
-        inbox: response.ok
-          ? { phase: "loaded", who, rows: response.value, fetchedAt: Date.now() }
-          : { phase: "failed", who, rows, failure: response.failure },
-      });
     },
   };
 });

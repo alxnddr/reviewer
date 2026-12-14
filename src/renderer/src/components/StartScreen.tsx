@@ -13,9 +13,8 @@ import { queueRows, type QueueRow } from "../../../shared/review-queue";
 import { GitFailureText } from "@/components/GitFailureText";
 import { ReviewsColumn } from "@/components/ReviewHistory";
 import { PullRequestsColumn } from "@/components/ReviewQueue";
-import { recheckGitHubConnection } from "@/lib/github-recheck";
 import { filterRecents } from "@/lib/recent-reviews";
-import { startConnection } from "@/lib/start-connection";
+import { accountView } from "@/lib/github-connection";
 import { useCoarseNow } from "@/lib/use-coarse-now";
 import { useQueueSeen } from "@/lib/use-queue-seen";
 import { useGitHubStore } from "@/stores/github";
@@ -45,9 +44,8 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   const loadQueue = useReviewQueueStore((state) => state.load);
   const entry = useReviewQueueStore((state) => state.entry);
   const presses = useReviewQueueStore((state) => state.presses);
-  const gh = useGitHubStore((state) => state.status?.gh ?? null);
-  const connection = startConnection(gh);
-  const login = connection.kind === "connected" ? connection.login : null;
+  const view = accountView(useGitHubStore((state) => state.status));
+  const login = view.kind === "connected" ? view.login : null;
   const now = useCoarseNow();
   const compact = useMediaQuery(NARROW_QUERY);
   // Local, not in the store: every start tab keeps its own half-typed query.
@@ -68,18 +66,6 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
       void loadQueue(login);
     }
   }, [booted, login, unasked, loadQueue]);
-  // Not connected: ask main to find gh again when the window comes to the front, the moment after
-  // the reader typed `brew install gh` or `gh auth login` in Terminal.
-  const notConnected = connection.kind === "notInstalled" || connection.kind === "notSignedIn";
-  useEffect(() => {
-    if (!notConnected) {
-      return;
-    }
-    const onFocus = (): void => void recheckGitHubConnection();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [notConnected]);
-
   const queue = login === null ? null : queueFor(entry, login);
   const answer = queue?.phase === "loaded" ? queue.value : null;
   const rows = useMemo(
@@ -117,7 +103,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
     }
   };
 
-  const hasSearch = reviews.length > 0 || connection.kind === "connected";
+  const hasSearch = reviews.length > 0 || view.kind === "connected";
 
   return (
     <div ref={pageRef} className="flex h-full flex-col bg-background">
@@ -130,14 +116,10 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
               autoComplete="off"
               spellCheck={false}
               aria-label={
-                connection.kind === "connected"
-                  ? "Search pull requests and reviews"
-                  : "Search reviews"
+                view.kind === "connected" ? "Search pull requests and reviews" : "Search reviews"
               }
               placeholder={
-                connection.kind === "connected"
-                  ? "Search pull requests and reviews"
-                  : "Search reviews"
+                view.kind === "connected" ? "Search pull requests and reviews" : "Search reviews"
               }
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -155,7 +137,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
       <div className="mx-auto grid min-h-0 w-full max-w-[1160px] flex-1 grid-cols-[minmax(0,1fr)_232px] lg:grid-cols-[minmax(0,1.7fr)_minmax(250px,1fr)]">
         <div className="min-h-0 overflow-y-auto px-[18px] pt-2.5 pb-5 lg:px-8 lg:pt-3.5 lg:pb-8">
           <PullRequestsColumn
-            connection={connection}
+            view={view}
             queue={queue}
             rows={searching ? rowMatches : rows}
             searching={searching}

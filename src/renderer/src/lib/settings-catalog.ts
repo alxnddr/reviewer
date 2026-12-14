@@ -1,19 +1,17 @@
 import type { EditorChoice, ThemeId } from "../../../shared/contracts";
 import { EDITORS } from "../../../shared/editors";
-import { GitHubOwner } from "../../../shared/pull-request";
 import {
   DIFF_FONT_SIZE,
   DIFF_LINE_HEIGHT,
   DIFF_TAB_SIZE,
   type NumberRange,
   PROMPT_TEMPLATE_MAX,
-  type QueueWatchEvery,
   type Settings,
   type SettingsPatch,
 } from "../../../shared/settings";
 import { THEMES } from "../../../shared/themes";
 import { COMMAND_LABEL } from "./agent-command-words";
-import { PROMPT_PLACEHOLDERS, RE_REVIEW_PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
+import { PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
 
 // What the settings dialog shows, as data: every setting's row — its group, label, the sentence
 // under it, and which control edits it. The dialog renders this and nothing else, so adding a
@@ -32,7 +30,6 @@ export const SETTING_GROUPS = [
   { id: "diff", title: "Diff" },
   { id: "editor", title: "Editor" },
   { id: "comments", title: "Comments" },
-  { id: "pullRequests", title: "Pull requests" },
   { id: "github", title: "GitHub" },
 ] as const;
 export type SettingGroupId = (typeof SETTING_GROUPS)[number]["id"];
@@ -96,27 +93,11 @@ export type TextEntry = Row<KeysOf<string>> & {
   readonly maxLength: number;
 };
 
-/** One line of text the schema holds to a format — a login. Drawn beside its sentence like the
- * short controls, and committed the way the number field is (blur, ⏎). An empty field is the
- * row's reset; a value `accept` refuses is not committed, and the field says why under it rather
- * than storing something the schema would read back as never chosen. */
-export type LineEntry = Row<KeysOf<string>> & {
-  readonly kind: "line";
-  readonly placeholder: string;
-  /** The value to store for what was typed, or null when the schema would refuse it. */
-  readonly accept: (text: string) => string | null;
-  /** The sentence under the field while `accept` refuses what is in it. */
-  readonly invalid: string;
-};
-
-/** The background check's interval (`main/queue-watch/`): a choice like a select's, and under it
- * one line that says how the check stands, which only main knows (paused, when it last checked)
- * and how this build can tell the reader (a notification, or the Dock). Drawn by
- * `components/settings/QueueWatchRow.tsx`, which reads main's status itself. */
-export type WatchEntry = Row<"queueWatch"> & {
-  readonly kind: "watch";
-  readonly options: readonly SelectOption<QueueWatchEvery>[];
-};
+/** Whether Reviewer checks for new review requests in the background (`main/queue-watch/`): a
+ * toggle over the interval key, on as every 10 minutes, and under it one line that says how the
+ * check stands, which only main knows. Drawn by `components/settings/QueueWatchRow.tsx`, which
+ * reads main's status itself. */
+export type WatchEntry = Row<"queueWatch"> & { readonly kind: "watch" };
 
 /** A row for a key of `Settings`: what the dialog stores, through the settings store. */
 export type SettingKeyEntry =
@@ -126,16 +107,14 @@ export type SettingKeyEntry =
   | NumberEntry
   | FontEntry
   | BooleanEntry
-  | TextEntry
-  | LineEntry;
+  | TextEntry;
 
-/** Which gh Reviewer runs. A row like the others — found by the search, drawn in the GitHub tab —
- * but not a `Settings` key: main runs that file, so main alone keeps it, from an open dialog it
- * shows itself (`main/github/gh/chosen-gh.ts`); the window asks for the dialog or for a reset and
- * never names a path. Its `key` is the row's own, for the search and the React key. */
-export type GhLocationEntry = {
-  readonly kind: "ghLocation";
-  readonly key: "ghLocation";
+/** How Reviewer reaches GitHub: the reader's gh, signed in or the steps to it. Not a `Settings`
+ * key: it describes what main found (`components/settings/GitHubAccount.tsx`). Its `key` is the
+ * row's own, for the search and the React key. */
+export type AccountEntry = {
+  readonly kind: "account";
+  readonly key: "account";
   readonly group: SettingGroupId;
   readonly label: string;
   readonly description: string;
@@ -155,14 +134,7 @@ export type AgentCommandEntry = {
   readonly keywords?: string;
 };
 
-export type SettingEntry = SettingKeyEntry | GhLocationEntry | AgentCommandEntry;
-
-/** A GitHub login as a reader types it: trimmed, with the `@` a mention carries taken off, then
- * held to the schema's own charset (`GitHubOwner`) — the parse the stored value goes through. */
-export function acceptGitHubLogin(text: string): string | null {
-  const parsed = GitHubOwner.safeParse(text.trim().replace(/^@/u, ""));
-  return parsed.success ? parsed.data : null;
-}
+export type SettingEntry = SettingKeyEntry | AccountEntry | AgentCommandEntry;
 
 const THEME_OPTIONS: readonly SelectOption<ThemeId>[] = THEMES.map((theme) => ({
   value: theme.id,
@@ -174,14 +146,6 @@ const THEME_OPTIONS: readonly SelectOption<ThemeId>[] = THEMES.map((theme) => ({
 const EDITOR_OPTIONS: readonly SelectOption<EditorChoice>[] = [
   { value: "none", label: "None" },
   ...EDITORS.map((editor) => ({ value: editor.id, label: editor.label })),
-];
-
-/** Off first, as on the editor row: it is the fresh-install state. */
-const QUEUE_WATCH_OPTIONS: readonly SelectOption<QueueWatchEvery>[] = [
-  { value: "off", label: "Off" },
-  { value: "5m", label: "Every 5 minutes" },
-  { value: "10m", label: "Every 10 minutes" },
-  { value: "30m", label: "Every 30 minutes" },
 ];
 
 /** Every setting, in the order the dialog lists them within their group. */
@@ -271,73 +235,44 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     description:
       "Add the evidence, folded, to comments you copy or post for the author. Off by default: evidence is written for you.",
   },
+  // The GitHub tab, in the order a reader meets it: who Reviewer asks GitHub as, what Review does
+  // with a pull request, the prompt it hands over, and whether to be told of a new request.
   {
-    kind: "line",
-    key: "githubUsername",
+    kind: "account",
+    key: "account",
     group: "github",
-    label: "GitHub username",
+    label: "Account",
     description:
-      "Whose review requests Review Pull Request… lists when Reviewer is not connected through gh. Public repositories only.",
-    placeholder: "octocat",
-    accept: acceptGitHubLogin,
-    invalid: "Not a GitHub username: letters, digits, hyphens and underscores.",
-  },
-  {
-    kind: "boolean",
-    key: "useGh",
-    group: "github",
-    label: "Use gh when it is installed",
-    description:
-      "Reviewer asks GitHub's gh to make requests as you, so private pull requests show and you can post drafts without a token. Reviewer never reads gh's token.",
-  },
-  {
-    kind: "ghLocation",
-    key: "ghLocation",
-    group: "github",
-    label: "Where gh is",
-    description:
-      "Reviewer finds gh the way your terminal does. Choose the file yourself only if it finds the wrong one.",
-  },
-  // First in its tab: the queue is what the tab is about, and the prompts and the command below are
-  // what Review does with a pull request this row told the reader about.
-  {
-    kind: "watch",
-    key: "queueWatch",
-    group: "pullRequests",
-    label: "Check for new review requests",
-    description:
-      "While gh is connected, Reviewer asks GitHub in the background and tells you when a pull request starts needing your review. It keeps checking with the window closed, until you quit.",
-    keywords: "notify notification background dock badge interval",
-    options: QUEUE_WATCH_OPTIONS,
-  },
-  {
-    kind: "text",
-    key: "pullRequestPrompt",
-    group: "pullRequests",
-    label: "Prompt for your agent",
-    description:
-      "Review Pull Request… and Review on the start page fill this in once the worktree is ready, then copy it for you to paste into your agent, or hand it to your command below if you set one. {pr} is the pull request's URL, {worktree} the folder, {base} the base branch, {head} the commit, {history} a file Reviewer writes just then with your earlier reviews of the pull request and its conversation on GitHub. Both paths have a space in them, so quote {worktree} and {history} in shell commands this prompt asks your agent to run. The command below needs no quotes around a value: each reaches it as an argument of its own.",
-    placeholders: PROMPT_PLACEHOLDERS,
-    maxLength: PROMPT_TEMPLATE_MAX,
-  },
-  {
-    kind: "text",
-    key: "pullRequestReReviewPrompt",
-    group: "pullRequests",
-    label: "Prompt for a re-review",
-    description:
-      "Re-review, on the start page or on the Summary, fills this in once a pull request's new commits are fetched, then copies it for you to paste, or hands it to your command below if you set one. {since} is the commit your agent reviewed; {pr}, {worktree}, {base}, {head} and {history} are as above, with {head} the new commit.",
-    placeholders: RE_REVIEW_PROMPT_PLACEHOLDERS,
-    maxLength: PROMPT_TEMPLATE_MAX,
+      "Reviewer asks GitHub through gh, GitHub's command-line tool, as the account you sign in with. It never reads your token.",
+    keywords: "gh sign in login install connect auth switch",
   },
   {
     kind: "agentCommand",
     key: "agentCommand",
-    group: "pullRequests",
-    label: COMMAND_LABEL,
+    group: "github",
+    label: "When you press Review",
     description:
-      "Review and Re-review copy a prompt for you to paste. With a command here, they start it instead, through your login shell, inside the pull request's worktree. The line is a program and its arguments, not a shell line: for &&, a pipe or a variable, write a script and name it here.",
-    keywords: "command shell script terminal run start agent claude herdr tmux",
+      "Review copies a prompt for you to paste into your agent. With a command, it starts that instead, through your login shell, inside the pull request's worktree. The line is a program and its arguments, not a shell line: for &&, a pipe or a variable, write a script and name it here.",
+    keywords: `${COMMAND_LABEL} command shell script terminal run start agent claude herdr tmux copy`,
+  },
+  {
+    kind: "text",
+    key: "pullRequestPrompt",
+    group: "github",
+    label: "Prompt",
+    description:
+      "One prompt for first reviews and re-reviews, filled in once the worktree is ready. {pr} is the pull request's URL, {worktree} the folder, {base} the base branch, {head} the commit, {history} a file Reviewer writes just then with your earlier reviews of the pull request, the commit the last one read, and its conversation on GitHub. Both paths have a space in them, so quote {worktree} and {history} in shell commands this prompt asks your agent to run.",
+    placeholders: PROMPT_PLACEHOLDERS,
+    maxLength: PROMPT_TEMPLATE_MAX,
+  },
+  {
+    kind: "watch",
+    key: "queueWatch",
+    group: "github",
+    label: "Tell me when a review is requested",
+    description:
+      "Reviewer checks GitHub every 10 minutes while it runs, the window closed or not, and tells you when a pull request starts needing your review.",
+    keywords: "notify notification background dock badge check new review requests",
   },
 ];
 

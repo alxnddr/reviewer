@@ -26,6 +26,7 @@ import { editorRequestFor } from "@/lib/editor-target";
 import { nextRegion, visibleRegions } from "@/lib/focus-regions";
 import { shouldRefreshOnFocus, shouldRefreshQueueOnFocus } from "@/lib/focus-refresh";
 import { readerFor } from "@/lib/github-connection";
+import { connectedLogin } from "../../shared/github-posting";
 import { startStopFor } from "@/lib/queue-watch-visit";
 import { rereadGitHubSignIn } from "@/lib/github-recheck";
 import {
@@ -382,10 +383,12 @@ function useOpenPullRequestOnGitHubCommand(): void {
  * that one pull request only (`lib/focus-refresh.ts` holds the rules). Everything is read at the
  * focus rather than subscribed to, so a tab switch or a new answer does not re-bind the listener.
  * A new head is what moves the overview's "moved" line, which asks its compare for the new pair
- * itself. While gh is signed in, the focus also asks main for the status, which reads gh's
- * sign-in again once it is that old (`main/github/gh/gh.ts`'s `REVERIFY_MS`): a `gh auth switch`
- * in a terminal changes the login shown, and what the old login was shown — this pull request's
- * facts among it — is asked again as the new one (`lib/github-recheck.ts`).
+ * itself. The focus also asks main for the status: while gh is not connected main detects it
+ * again, so a reader back from installing gh or `gh auth login` in Terminal finds it connected;
+ * while it is, main reads gh's sign-in again once it is that old (`main/github/gh/gh.ts`'s
+ * `REVERIFY_MS`), so a `gh auth switch` changes the login shown, and what the old login was
+ * shown — this pull request's facts among it — is asked again as the new one
+ * (`lib/github-recheck.ts`).
  *
  * On the start screen the same focus asks again for the reader's review queue, under the same
  * clock (`shouldRefreshQueueOnFocus`), and re-reads the reviews on disk with it, so a review the
@@ -397,10 +400,8 @@ function useFocusRefresh(): void {
       const origin = selectActiveSlice(review)?.reviewOrigin ?? null;
       const pr = origin?.pr ?? null;
       const github = useGitHubStore.getState();
-      if (github.status?.gh.kind === "ready") {
-        void rereadGitHubSignIn(pr);
-      }
-      const login = github.status?.gh.kind === "ready" ? github.status.gh.login : null;
+      void rereadGitHubSignIn(pr);
+      const login = connectedLogin(github.status);
       const startShown = review.activeSessionId === null || review.activeStartTabId !== null;
       const queue = useReviewQueueStore.getState();
       if (login !== null && shouldRefreshQueueOnFocus(queue.entry, login, startShown, Date.now())) {
@@ -411,7 +412,7 @@ function useFocusRefresh(): void {
         return;
       }
       const store = usePullRequestFactsStore.getState();
-      const reader = readerFor(github.status, pr.owner);
+      const reader = readerFor(github.status);
       if (shouldRefreshOnFocus(store.facts[factsKey(pr)] ?? null, reader, Date.now())) {
         void store.refresh(pr, origin.reviewedHead);
       }
@@ -423,11 +424,9 @@ function useFocusRefresh(): void {
 
 /** Main's word that the GitHub status the window holds is out of date — a post refused because
  * gh's sign-in is gone, gh gone, or a sign-in read again and found changed
- * (`main/github/connection.ts`). Answered with the same re-read a focus makes, `load` rather than
- * Check again: main has just read gh's sign-in itself, so finding gh again from the login shell
- * would cost seconds and draw "Checking…" to learn nothing more. The re-read reaches the cards'
- * Post, Settings ▸ GitHub's sentence and the inbox through the status they all read, and a new
- * sign-in also asks again what the old one was shown (`lib/github-recheck.ts`). */
+ * (`main/github/connection.ts`). Answered with the same re-read a focus makes. The re-read
+ * reaches the cards' Post and Settings ▸ GitHub's Account through the status they all read, and a
+ * new sign-in also asks again what the old one was shown (`lib/github-recheck.ts`). */
 function useGitHubConnectionChanged(): void {
   useEffect(
     () =>
@@ -481,11 +480,11 @@ function useQueueWatch(): void {
           .load()
           .then(() => {
             const lastCheck = useQueueWatchStore.getState().status?.lastCheck ?? null;
-            const gh = useGitHubStore.getState().status?.gh;
-            if (lastCheck === null || gh?.kind !== "ready") {
+            const login = connectedLogin(useGitHubStore.getState().status);
+            if (lastCheck === null || login === null) {
               return;
             }
-            void useReviewQueueStore.getState().load(gh.login, Date.parse(lastCheck));
+            void useReviewQueueStore.getState().load(login, Date.parse(lastCheck));
             void useRecentReviewsStore.getState().refresh();
           });
       }),

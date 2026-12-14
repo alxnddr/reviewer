@@ -3,10 +3,9 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { SearchIcon } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { GitHubTab } from "@/components/settings/GitHubTab";
 import { SettingRow } from "@/components/settings/SettingRow";
 import { listMonospaceFonts } from "@/lib/local-fonts";
-import { ghSettingChanged, recheckGitHubConnection } from "@/lib/github-recheck";
+import { rereadGitHubSignIn } from "@/lib/github-recheck";
 import {
   filterSettings,
   SETTING_ENTRIES,
@@ -15,7 +14,6 @@ import {
   type SettingEntry,
 } from "@/lib/settings-catalog";
 import { cn } from "@/lib/utils";
-import { useGitHubStore } from "@/stores/github";
 import { useSettingsStore } from "@/stores/settings";
 import type { SettingsPatch } from "../../../shared/settings";
 
@@ -34,14 +32,10 @@ import type { SettingsPatch } from "../../../shared/settings";
 // diff does repaint live behind the overlay as a font size is committed, which is the one
 // reason the overlay is as light as it is.
 //
-// Every row is `lib/settings-catalog`; nothing about a setting is decided in here. The GitHub tab
-// is drawn by `settings/GitHubTab.tsx` from `lib/github-settings-tab.ts`: how Reviewer reaches
-// GitHub, then only the rows its state needs, the tokens behind "Use a token instead" (a token is
-// not a setting and never touches the settings store), and an Advanced fold. A search still finds
-// every row there, whatever the state. Main's GitHub status is re-asked on each opening, and asked again — `gh` found from scratch — when a row changes whether `gh` is used,
-// so the connection sentence, Post and the inbox follow the toggle at once rather than at the
-// next opening (`lib/github-recheck.ts`). The tab is the store's (`dialogSection`), so a
-// "Settings ▸ GitHub" link elsewhere in the window opens the dialog on it.
+// Every row is `lib/settings-catalog`; nothing about a setting is decided in here. Main's GitHub
+// status is asked again on each opening, which has main detect gh again while it is not connected
+// (`lib/github-recheck.ts`). The tab is the store's (`dialogSection`), so a "Settings ▸ GitHub"
+// link elsewhere in the window opens the dialog on it.
 //
 // **The chosen tab is filled with ink, not with the selection fill.** `--selected` is the theme's
 // border at 60%, which on this slab's `--popover` in a dark theme sits within a few hundredths of
@@ -63,17 +57,11 @@ export function SettingsDialog(): ReactElement {
   const [query, setQuery] = useState("");
   const [fonts, setFonts] = useState<readonly string[]>([resolved.diffFontFamily]);
 
-  const loadGitHub = useGitHubStore((state) => state.load);
   const sections = useMemo(() => settingSections(filterSettings(SETTING_ENTRIES, query)), [query]);
   const current = sections.find((section) => section.id === active) ?? sections[0] ?? null;
 
   const change = (patch: SettingsPatch): void => {
-    const before = useSettingsStore.getState().resolved;
-    void update(patch).then(() => {
-      if (ghSettingChanged(before, useSettingsStore.getState().resolved)) {
-        void recheckGitHubConnection();
-      }
-    });
+    void update(patch);
   };
 
   const row = (entry: SettingEntry): ReactElement => (
@@ -98,9 +86,9 @@ export function SettingsDialog(): ReactElement {
 
   useEffect(() => {
     if (open) {
-      void loadGitHub();
+      void rereadGitHubSignIn(null);
     }
-  }, [open, loadGitHub]);
+  }, [open]);
 
   // The installed fonts are read on each opening, not once: a font installed while the app is
   // running is exactly the one the reader is opening this sheet to pick. The stale-answer
@@ -201,11 +189,7 @@ export function SettingsDialog(): ReactElement {
                 <h3 className="text-sm font-medium tracking-wide text-text-muted uppercase">
                   {current.title}
                 </h3>
-                {current.id === "github" ? (
-                  <GitHubTab entries={current.entries} searching={query.trim() !== ""} row={row} />
-                ) : (
-                  <div className="mt-1 divide-y divide-border">{current.entries.map(row)}</div>
-                )}
+                <div className="mt-1 divide-y divide-border">{current.entries.map(row)}</div>
               </section>
             )}
           </div>

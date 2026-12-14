@@ -514,8 +514,15 @@ describe("createGitHubClient: who asks", () => {
     const fake = fakeTransport(() =>
       limited ? rateLimitedResponse(Math.floor(NOW / 1000) + 600) : jsonResponse("{}"),
     );
-    const github = createGitHubClient({ transport: fake.transport, userAgent: "t", now: () => NOW });
-    expect(await github.send(call())).toMatchObject({ ok: false, failure: { code: "rateLimited" } });
+    const github = createGitHubClient({
+      transport: fake.transport,
+      userAgent: "t",
+      now: () => NOW,
+    });
+    expect(await github.send(call())).toMatchObject({
+      ok: false,
+      failure: { code: "rateLimited" },
+    });
     limited = false;
     expect(await github.send(call())).toMatchObject({ ok: false });
     expect((await github.send(call({ auth: { kind: "gh", login: "other" } }))).ok).toBe(true);

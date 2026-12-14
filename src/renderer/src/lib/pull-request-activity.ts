@@ -2,7 +2,7 @@ import type { RootContent } from "mdast";
 import type { CommitSha } from "../../../shared/git";
 import {
   PULL_REQUEST_BODY_MAX,
-  type GitHubActivityFailure,
+  type GitHubFailure,
   type GitHubChecks,
   type GitHubPullRequestActivity,
   type GitHubPullRequestInfo,
@@ -11,7 +11,6 @@ import {
   type GitHubReviewThread,
   type ThreadLines,
 } from "../../../shared/github-ipc";
-import type { GitHubStatus } from "../../../shared/github-posting";
 import { parseMarkdown } from "../../../shared/markdown";
 import { countLabel } from "../../../shared/plural";
 import type { Comment, ReviewSide } from "../../../shared/review";
@@ -57,7 +56,7 @@ export type ActivityView =
   | { kind: "shown"; activity: GitHubPullRequestActivity };
 
 export function activityView(
-  activity: Loadable<GitHubPullRequestActivity, GitHubActivityFailure> | null,
+  activity: Loadable<GitHubPullRequestActivity, GitHubFailure> | null,
   canAsk: boolean,
 ): ActivityView {
   if (!canAsk) {
@@ -75,24 +74,6 @@ export function activityView(
     case "failed":
       return { kind: "nothing" };
   }
-}
-
-/** The reader's own login as GitHub knows it when main asks about `owner`'s repository, in
- * main's order (`lib/github-connection.ts`'s `readerFor`): the token pasted for that owner, the
- * reader's `gh`, a classic token. Null when nobody is signed in. */
-export function readerLogin(status: GitHubStatus | null, owner: string): string | null {
-  if (status === null) {
-    return null;
-  }
-  const folded = owner.toLowerCase();
-  const ownerToken = status.tokens.find((token) => token.owner?.toLowerCase() === folded);
-  if (ownerToken !== undefined) {
-    return ownerToken.login;
-  }
-  if (status.gh.kind === "ready") {
-    return status.gh.login;
-  }
-  return status.tokens.find((token) => token.owner === null)?.login ?? null;
 }
 
 /** `a`, `a and b`, `a, b and c`, `a, b, c and 4 more`. `unnamed` counts more that the list does

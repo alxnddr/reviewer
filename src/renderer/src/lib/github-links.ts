@@ -5,7 +5,6 @@ import type { GitHubPullRequest, GitHubRepo, PullRequest } from "../../../shared
 import { GITHUB_HOST, pullRequestUrl } from "../../../shared/pull-request";
 import type { ReviewDiff, ReviewSide } from "../../../shared/review";
 import { filesByAnchorPath, type PatchFile } from "../../../shared/diff/patch";
-import type { GitHubReader } from "./github-connection";
 import { githubUncheckedReason } from "./github-failure-message";
 import type { ReviewDrift } from "./review-drift";
 
@@ -356,13 +355,9 @@ export const OPEN_ON_GITHUB_LABEL = "Copy & open on GitHub";
  * to have moved — that the line it opens at may no longer be the one the comment is about,
  * naming which signal said so: GitHub, the fetched PR head, or only the local branch. When
  * GitHub's answer is missing or out of date (`githubCheckNote`), a last quiet sentence says so,
- * and why, for whoever the check was asked as (`reader`). */
-export function openOnGitHubHint(
-  drift: PrHeadDrift,
-  note: GitHubCheckNote | null,
-  reader: GitHubReader,
-): string {
-  const tail = note === null ? "" : `. ${checkNoteSentence(note, reader)}`;
+ * and why. */
+export function openOnGitHubHint(drift: PrHeadDrift, note: GitHubCheckNote | null): string {
+  const tail = note === null ? "" : `. ${checkNoteSentence(note)}`;
   switch (drift.kind) {
     case "same":
       return `${OPEN_ON_GITHUB_LABEL}${tail}`;
@@ -371,12 +366,12 @@ export function openOnGitHubHint(
   }
 }
 
-function checkNoteSentence(note: GitHubCheckNote, reader: GitHubReader): string {
+function checkNoteSentence(note: GitHubCheckNote): string {
   switch (note.kind) {
     case "unchecked":
-      return `Not checked against GitHub's diff: ${githubUncheckedReason(note.failure, reader)}`;
+      return `Not checked against GitHub's diff: ${githubUncheckedReason(note.failure)}`;
     case "stale":
-      return `Checked against GitHub's diff earlier; checking again failed: ${githubUncheckedReason(note.failure, reader)}`;
+      return `Checked against GitHub's diff earlier; checking again failed: ${githubUncheckedReason(note.failure)}`;
   }
 }
 

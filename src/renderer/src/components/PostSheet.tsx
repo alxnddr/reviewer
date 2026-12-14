@@ -8,7 +8,11 @@ import {
 } from "react";
 import { ExternalLink, Send } from "lucide-react";
 import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
-import type { GitHubPostFailure, GitHubStatus } from "../../../shared/github-posting";
+import {
+  connectedLogin,
+  type GitHubPostFailure,
+  type GitHubStatus,
+} from "../../../shared/github-posting";
 import { countLabel } from "../../../shared/plural";
 import { postableComment } from "../../../shared/postable-comment";
 import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
@@ -56,7 +60,6 @@ import {
   type PostSheetRow,
 } from "@/lib/github-posting";
 import { openFilesPageOnGitHub, openPostedCommentOnGitHub } from "@/lib/open-on-github";
-import { readerLogin } from "@/lib/pull-request-activity";
 import { cn } from "@/lib/utils";
 import { useGitHubStore } from "@/stores/github";
 import { usePostSheetStore } from "@/stores/post-sheet";
@@ -150,7 +153,7 @@ export function usePostingView(): PostingView | null {
       threads: activity.value.threads ?? [],
       head: activity.value.head,
       reviewedHead,
-      me: readerLogin(status, pr.owner),
+      me: connectedLogin(status),
     };
   }, [activity, pr, reviewedHead, status]);
 
@@ -172,7 +175,7 @@ export function usePostingView(): PostingView | null {
     sheet,
     status,
     canPostHere,
-    reader: readerFor(status, pr.owner),
+    reader: readerFor(status),
   };
 }
 

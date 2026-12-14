@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   postableDigest,
@@ -35,9 +33,6 @@ import {
   canPost,
   stoppedLine,
   stopTally,
-  tokenCoverage,
-  tokenExpiryLabel,
-  tokenFormOffered,
   unverifiedReason,
   withoutCredentialFailures,
   type PostingState,
@@ -45,8 +40,7 @@ import {
   type PostSheetInput,
 } from "./github-posting";
 
-// What the screen offers for posting: the token that covers a pull request, which comments Post
-// all sends, what a post's answer does to the state. Main decides again; these decide what is
+// What the screen offers for posting: whether gh can post at all, which comments Post all sends, what a post's answer does to the state. Main decides again; these decide what is
 // drawn.
 
 const PR = { host: "github.com" as const, owner: "Acme", repo: "widget", number: 7 };
@@ -74,46 +68,22 @@ const OUTSIDE_B: GitHubCheckState = {
   staleBecause: null,
 };
 
-function status(tokens: GitHubStatus["tokens"]): GitHubStatus {
-  return { tokens, gh: { kind: "missing" }, exposedBy: [] };
-}
-
 /** Who a post was made as, where the words do not depend on it. */
-const TOKEN = { kind: "token" } as const;
+const GH: GitHubReader = { kind: "gh", login: "octocat" };
 
 describe("canPost", () => {
-  const fine = { kind: "fineGrained" as const, login: "me", owner: "acme", expiresAt: null };
-  const classic = { kind: "classic" as const, login: "me", owner: null, expiresAt: null };
-
-  it("is the owner's token, case aside, or a classic one", () => {
+  it("is gh signed in, for a pull request, and nothing else the status can be", () => {
     expect(canPost(null, PR)).toBe(false);
-    expect(canPost(status([]), PR)).toBe(false);
-    expect(canPost(status([fine]), PR)).toBe(true);
-    expect(canPost(status([{ ...fine, owner: "other" }]), PR)).toBe(false);
-    expect(canPost(status([classic]), PR)).toBe(true);
-    expect(canPost(status([classic]), null)).toBe(false);
-  });
-
-  it("is a signed-in gh for any owner, and nothing else gh can be", () => {
-    const withGh = (gh: GitHubStatus["gh"]): GitHubStatus => ({ ...status([]), gh });
-    expect(canPost(withGh({ kind: "ready", login: "me" }), PR)).toBe(true);
-    for (const gh of [
-      { kind: "off" },
-      { kind: "missing" },
+    expect(canPost({ kind: "connected", login: "me" }, PR)).toBe(true);
+    expect(canPost({ kind: "connected", login: "me" }, null)).toBe(false);
+    for (const status of [
+      { kind: "notInstalled" },
       { kind: "tooOld" },
-      { kind: "signedOut", why: "none" },
-    ] satisfies GitHubStatus["gh"][]) {
-      expect(canPost(withGh(gh), PR)).toBe(false);
+      { kind: "signedOut" },
+      { kind: "exposed", by: ["remote-debugging-port"] },
+    ] satisfies GitHubStatus[]) {
+      expect(canPost(status, PR)).toBe(false);
     }
-  });
-
-  it("is never, on a run main refuses posting for", () => {
-    const exposed: GitHubStatus = {
-      tokens: [fine],
-      gh: { kind: "ready", login: "me" },
-      exposedBy: ["remote-debugging-port"],
-    };
-    expect(canPost(exposed, PR)).toBe(false);
   });
 });
 
@@ -445,7 +415,7 @@ describe("afterPost", () => {
 
 /** One failure of every code; a new code is a compile error here until it is listed. */
 const EVERY_FAILURE: { [Code in GitHubPostFailure["code"]]: GitHubPostFailure & { code: Code } } = {
-  rateLimited: { code: "rateLimited", resetAt: 0, scope: "token" },
+  rateLimited: { code: "rateLimited", resetAt: 0 },
   notFound: { code: "notFound" },
   unauthorized: { code: "unauthorized" },
   forbidden: { code: "forbidden" },
@@ -457,7 +427,6 @@ const EVERY_FAILURE: { [Code in GitHubPostFailure["code"]]: GitHubPostFailure & 
   badResponse: { code: "badResponse", status: null },
   unexpected: { code: "unexpected" },
   noToken: { code: "noToken" },
-  tokenExpired: { code: "tokenExpired" },
   headMoved: { code: "headMoved", head: "b".repeat(40) },
   pendingReviewConflict: { code: "pendingReviewConflict" },
   lineNotInDiff: { code: "lineNotInDiff" },
@@ -479,7 +448,7 @@ describe("failures about the credential", () => {
     const about = Object.values(EVERY_FAILURE)
       .filter((failure) => credentialFailure(failure))
       .map((failure) => failure.code);
-    expect(about).toEqual(["notFound", "unauthorized", "forbidden", "noToken", "tokenExpired"]);
+    expect(about).toEqual(["notFound", "unauthorized", "forbidden", "noToken"]);
   });
 
   it("leave the rail and the cards once a new credential can post, and nothing else does", () => {
@@ -511,20 +480,6 @@ describe("failures about the credential", () => {
       outcomes: { [A.id]: { kind: "failed", failure: { code: "network" } } },
     };
     expect(withoutCredentialFailures(unreachable)).toBe(unreachable);
-  });
-});
-
-describe("describing a token", () => {
-  it("says whose repositories, claiming nothing narrower", () => {
-    expect(tokenCoverage({ owner: null })).toBe("Any public repository");
-    expect(tokenCoverage({ owner: "acme" })).toBe("acme");
-  });
-
-  it("says when GitHub reported no expiry, and when one has passed", () => {
-    const now = Date.UTC(2026, 9, 3);
-    expect(tokenExpiryLabel(null, now)).toBe("No expiry reported");
-    expect(tokenExpiryLabel("2026-01-01T00:00:00.000Z", now)).toMatch(/^Expired /u);
-    expect(tokenExpiryLabel("2027-01-01T00:00:00.000Z", now)).toMatch(/^Expires /u);
   });
 });
 
@@ -620,7 +575,7 @@ describe("the review's findings, in the renderer", () => {
   const SIGN_IN_LOST: GitHubPostFailure = { code: "unauthorized" };
   const SUBMITTED_MEANWHILE: GitHubPostFailure = { code: "submittedMeanwhile" };
   const GH_READER = { kind: "gh", login: "octocat" } as const;
-  const SIGN_IN_WAY_OUT = "Run gh auth login in Terminal, then Check again in Settings ▸ GitHub.";
+  const SIGN_IN_WAY_OUT = "Run gh auth login in Terminal.";
 
   /** Main's answer to a post of `ids` that `failure` stopped: each comment's outcome, and the
    * posted state main reports with them, which holds a comment once GitHub does, whatever its
@@ -666,10 +621,10 @@ describe("the review's findings, in the renderer", () => {
     expect(next.stopped).toEqual({ failure: RATE_LIMITED, ids: [A.id, B.id] });
     expect(stopTally(next, [A.id, B.id])).toEqual({ onGitHub: 0, notPosted: 1, neverTried: 1 });
     // None of it is on GitHub, so the rail says what a post refused before it began says.
-    expect(stoppedLine(next, TOKEN)).toBe(githubPostFailureMessage(RATE_LIMITED, TOKEN));
+    expect(stoppedLine(next, GH)).toBe(githubPostFailureMessage(RATE_LIMITED, GH));
     expect(cardNote(next, B.id)).toEqual({ kind: "skipped", because: RATE_LIMITED });
-    expect(cardNoteText(cardNote(next, B.id), false, TOKEN)?.hint).toBe(
-      `The batch stopped before this comment. ${githubPostFailureMessage(RATE_LIMITED, TOKEN)}`,
+    expect(cardNoteText(cardNote(next, B.id), false, GH)?.hint).toBe(
+      `The batch stopped before this comment. ${githubPostFailureMessage(RATE_LIMITED, GH)}`,
     );
   });
 
@@ -717,12 +672,12 @@ describe("the review's findings, in the renderer", () => {
       },
       { [A.id]: "pending" },
     );
-    expect(stoppedLine(next, TOKEN)).toBe(
-      `1 of 4 comments is on GitHub. 1 is not, and 2 were never tried. ${githubPostFailureMessage(RATE_LIMITED, TOKEN)}`,
+    expect(stoppedLine(next, GH)).toBe(
+      `1 of 4 comments is on GitHub. 1 is not, and 2 were never tried. ${githubPostFailureMessage(RATE_LIMITED, GH)}`,
     );
     // The cards it did not reach say so, in the words the line uses.
-    expect(cardNoteText(cardNote(next, C.id), false, TOKEN)?.hint).toBe(
-      `The batch stopped before this comment. ${githubPostFailureMessage(RATE_LIMITED, TOKEN)}`,
+    expect(cardNoteText(cardNote(next, C.id), false, GH)?.hint).toBe(
+      `The batch stopped before this comment. ${githubPostFailureMessage(RATE_LIMITED, GH)}`,
     );
   });
 
@@ -766,7 +721,7 @@ describe("the review's findings, in the renderer", () => {
       },
     });
     expect(stopTally(next, [B.id])).toEqual({ onGitHub: 0, notPosted: 1, neverTried: 0 });
-    expect(stoppedLine(next, TOKEN)).toBe(githubPostFailureMessage(RATE_LIMITED, TOKEN));
+    expect(stoppedLine(next, GH)).toBe(githubPostFailureMessage(RATE_LIMITED, GH));
   });
 
   it("says the reason alone when a batch's last write met a review submitted meanwhile, which took that comment", () => {
@@ -836,8 +791,8 @@ describe("the review's findings, in the renderer", () => {
 
   it("(C11e) says 'Not in GitHub's diff' once, not twice", () => {
     const note = { kind: "failed", failure: { code: "lineNotInDiff" } } as const;
-    expect(cardNoteText(note, true, TOKEN)).toBeNull();
-    expect(cardNoteText(note, false, TOKEN)?.label).toBe("Not in GitHub's diff");
+    expect(cardNoteText(note, true, GH)).toBeNull();
+    expect(cardNoteText(note, false, GH)?.label).toBe("Not in GitHub's diff");
   });
 });
 
@@ -870,7 +825,6 @@ const ENDS: {
   network: "write",
   badResponse: "write",
   unexpected: "write",
-  tokenExpired: "write",
   submittedMeanwhile: "tookTheComment",
   noToken: "refusal",
   pendingReviewConflict: "refusal",
@@ -902,7 +856,7 @@ describe("the stopped post's line against the sheet, every way a post of one to 
   ];
   /** A comment the post was not asked about, already on GitHub from an earlier one. */
   const EARLIER = comment("44444444-4444-4444-8444-444444444444");
-  const READERS: readonly GitHubReader[] = [{ kind: "gh", login: "octocat" }, { kind: "token" }];
+  const READERS: readonly GitHubReader[] = [{ kind: "gh", login: "octocat" }, { kind: "nobody" }];
 
   const FAILS_ONE_COMMENT: ReadonlySet<(typeof ENDS)[GitHubPostFailure["code"]]> = new Set([
     "write",
@@ -1148,32 +1102,7 @@ describe("the stopped post's line against the sheet, every way a post of one to 
         ok: false,
         failure: stop,
       });
-      expect(stoppedLine(posting, READERS[0] ?? { kind: "token" })).toBeNull();
+      expect(stoppedLine(posting, READERS[0] ?? GH)).toBeNull();
     }
-  });
-});
-
-describe("the token field", () => {
-  it("is offered only once main has said the run is not exposed", () => {
-    expect(tokenFormOffered(null)).toBe(false);
-    expect(
-      tokenFormOffered({
-        tokens: [],
-        gh: { kind: "missing" },
-        exposedBy: ["remote-debugging-port"],
-      }),
-    ).toBe(false);
-    expect(tokenFormOffered({ tokens: [], gh: { kind: "missing" }, exposedBy: [] })).toBe(true);
-  });
-
-  it("is drawn only inside that guard — held against the source, which has no DOM here", () => {
-    const source = readFileSync(
-      join(__dirname, "..", "components", "settings", "GitHubTokens.tsx"),
-      "utf8",
-    );
-    expect(source).toMatch(/const offered = tokenFormOffered\(status\);/u);
-    expect(source.match(/<form\b/gu)).toHaveLength(1);
-    expect(source.match(/type="password"/gu)).toHaveLength(1);
-    expect(source).toMatch(/\{offered && \(\s*<form\b/u);
   });
 });

@@ -136,28 +136,11 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     }),
     // GitHub unreachable by default: every store test that does not stub these runs offline,
     // and the app's own answer to that is "not checked", which changes nothing on screen.
-    listReviewRequests: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     getGitHubPullRequest: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     compareGitHubCommits: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     checkGitHubDiff: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
-    // No token held, nothing posted: the state of every launch until the reader pastes one.
-    setGitHubToken: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
-    getGitHubStatus: vi
-      .fn()
-      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
-    forgetGitHubToken: vi
-      .fn()
-      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
-    checkGitHubGh: vi
-      .fn()
-      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
-    chooseGitHubGh: vi.fn().mockResolvedValue({
-      ok: true,
-      status: { tokens: [], gh: { kind: "missing" }, exposedBy: [] },
-    }),
-    resetGitHubGh: vi
-      .fn()
-      .mockResolvedValue({ tokens: [], gh: { kind: "missing" }, exposedBy: [] }),
+    // gh not found, nothing posted: the state of a launch on a machine without gh.
+    getGitHubStatus: vi.fn().mockResolvedValue({ kind: "notInstalled" }),
     postGitHubComments: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
     getGitHubPosted: vi.fn().mockResolvedValue({
       ok: true,

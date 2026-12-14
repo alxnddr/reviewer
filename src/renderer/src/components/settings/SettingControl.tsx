@@ -9,7 +9,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { clamp } from "../../../../shared/clamp";
@@ -271,73 +270,6 @@ export function TextControl({
             otherwise find it cut off without a word. */}
         {draft.length > maxLength * 0.9 && <span>{maxLength - draft.length} characters left</span>}
       </p>
-    </div>
-  );
-}
-
-/** One line held to a format — a login. Commits on blur and ⏎ like the number field; Esc puts
- * back the committed value. An emptied field commits `null`, which the row turns into its reset.
- * A draft `accept` refuses is not committed and stays in the field with the reason under it, so
- * a typo is fixed in place rather than silently replaced by the old value. */
-export function LineControl({
-  value,
-  placeholder,
-  accept,
-  invalid,
-  label,
-  onChange,
-}: {
-  value: string;
-  placeholder: string;
-  accept: (text: string) => string | null;
-  invalid: string;
-  label: string;
-  onChange: (value: string | null) => void;
-}): ReactElement {
-  const [draft, setDraft] = useDraft(value);
-  const refused = draft.trim() !== "" && accept(draft) === null;
-
-  const commit = (): void => {
-    if (draft.trim() === "") {
-      if (value !== "") {
-        onChange(null);
-      }
-      return;
-    }
-    const accepted = accept(draft);
-    if (accepted === null) {
-      return;
-    }
-    setDraft(accepted);
-    if (accepted !== value) {
-      onChange(accepted);
-    }
-  };
-
-  return (
-    <div className="flex w-52 flex-col gap-1">
-      <Input
-        value={draft}
-        placeholder={placeholder}
-        aria-label={label}
-        aria-invalid={refused}
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            commit();
-          } else if (event.key === "Escape") {
-            // As in the number field: Esc discards the draft, not the whole sheet.
-            event.stopPropagation();
-            setDraft(value);
-          }
-        }}
-      />
-      {refused && <p className="text-xs text-destructive">{invalid}</p>}
     </div>
   );
 }

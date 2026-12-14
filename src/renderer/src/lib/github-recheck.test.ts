@@ -1,36 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitHubQueueResponse } from "../../../shared/github-ipc";
 import type { ReviewOrigin } from "../../../shared/review";
-import { resolveSettings } from "../../../shared/settings";
 import { stubBridge } from "../stores/__fixtures__/bridge";
-import { githubStatus } from "../stores/__fixtures__/github";
+import { connectedAs } from "../stores/__fixtures__/github";
 import { useGitHubStore } from "../stores/github";
 import { createSessionSlice, useReviewStore } from "../stores/review";
 import { queueFor, useReviewQueueStore, type QueueEntry } from "../stores/review-queue";
 import { NO_POSTING } from "./github-posting";
-import { ghSettingChanged, recheckGitHubConnection, rereadGitHubSignIn } from "./github-recheck";
+import { rereadGitHubSignIn } from "./github-recheck";
 
-// When a settings change is worth having main find `gh` again, and what follows a re-ask that
-// finds gh signed in anew.
+// What follows a re-ask that finds gh signed in anew.
 
-describe("ghSettingChanged", () => {
-  const before = resolveSettings({}, { systemDark: false });
-
-  it("is true when whether gh is used changed, either way", () => {
-    const off = resolveSettings({ useGh: false }, { systemDark: false });
-    expect(ghSettingChanged(before, off)).toBe(true);
-    expect(ghSettingChanged(off, before)).toBe(true);
-  });
-
-  it("is false for a change to anything else, or no change", () => {
-    expect(
-      ghSettingChanged(before, resolveSettings({ diffFontSize: 15 }, { systemDark: false })),
-    ).toBe(false);
-    expect(ghSettingChanged(before, before)).toBe(false);
-  });
-});
-
-describe("Check again, after a post GitHub refused gh's sign-in for", () => {
+describe("a re-read, after a post GitHub refused gh's sign-in for", () => {
   const SESSION = "11111111-1111-4111-8111-111111111111";
   const COMMENT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const ORIGIN: ReviewOrigin = {
@@ -47,12 +28,8 @@ describe("Check again, after a post GitHub refused gh's sign-in for", () => {
   });
 
   it("takes the refusal off the rail and the card once gh is signed in again", async () => {
-    stubBridge({
-      checkGitHubGh: vi
-        .fn()
-        .mockResolvedValue(githubStatus({ gh: { kind: "ready", login: "octocat" } })),
-    });
-    useGitHubStore.setState({ status: githubStatus({ gh: { kind: "signedOut", why: "error" } }) });
+    stubBridge({ getGitHubStatus: vi.fn().mockResolvedValue(connectedAs("octocat")) });
+    useGitHubStore.setState({ status: { kind: "signedOut" } });
     useReviewStore.setState({
       activeSessionId: SESSION,
       sessions: {
@@ -71,7 +48,7 @@ describe("Check again, after a post GitHub refused gh's sign-in for", () => {
         ),
       },
     });
-    await recheckGitHubConnection();
+    await rereadGitHubSignIn(null);
     const posting = useReviewStore.getState().sessions[SESSION]?.posting;
     expect(posting?.stopped).toBeNull();
     expect(posting?.outcomes).toEqual({});
@@ -92,11 +69,9 @@ describe("the review queue across sign-ins", () => {
 
   it("draws nothing of one login's queue once gh is found signed in as another", async () => {
     stubBridge({
-      getGitHubStatus: vi
-        .fn()
-        .mockResolvedValue(githubStatus({ gh: { kind: "ready", login: "lee" } })),
+      getGitHubStatus: vi.fn().mockResolvedValue(connectedAs("lee")),
     });
-    useGitHubStore.setState({ status: githubStatus({ gh: { kind: "ready", login: "sam" } }) });
+    useGitHubStore.setState({ status: connectedAs("sam") });
     useReviewQueueStore.setState({ entry: SAMS });
     await rereadGitHubSignIn(null);
     expect(queueFor(useReviewQueueStore.getState().entry, "lee")).toBeNull();
@@ -106,13 +81,12 @@ describe("the review queue across sign-ins", () => {
   // effect), and the sign-in follow-up runs once the ask of the status returns: which one runs
   // first is React's scheduling, so neither order may lose the new login's queue.
   const NEW_SIGN_IN = [
-    ["Check again", () => recheckGitHubConnection()],
     ["a re-read on focus or main's word", () => rereadGitHubSignIn(null)],
   ] as const;
 
   for (const [path, follow] of NEW_SIGN_IN) {
     it(`draws the new login's queue when the start screen asked before the follow-up (${path})`, async () => {
-      const status = githubStatus({ gh: { kind: "ready", login: "lee" } });
+      const status = connectedAs("lee");
       let answer: (response: GitHubQueueResponse) => void = () => {};
       const asks = vi.fn(
         () =>
@@ -122,10 +96,9 @@ describe("the review queue across sign-ins", () => {
       );
       stubBridge({
         getGitHubStatus: vi.fn().mockResolvedValue(status),
-        checkGitHubGh: vi.fn().mockResolvedValue(status),
         getGitHubReviewQueue: asks,
       });
-      useGitHubStore.setState({ status: githubStatus({ gh: { kind: "ready", login: "sam" } }) });
+      useGitHubStore.setState({ status: connectedAs("sam") });
       useReviewQueueStore.setState({ entry: SAMS });
 
       const asked = useReviewQueueStore.getState().load("lee");
@@ -138,14 +111,13 @@ describe("the review queue across sign-ins", () => {
     });
 
     it(`draws the new login's queue when the follow-up ran before the start screen asked (${path})`, async () => {
-      const status = githubStatus({ gh: { kind: "ready", login: "lee" } });
+      const status = connectedAs("lee");
       const asks = vi.fn().mockResolvedValue({ ok: true, value: { items: [], total: 0 } });
       stubBridge({
         getGitHubStatus: vi.fn().mockResolvedValue(status),
-        checkGitHubGh: vi.fn().mockResolvedValue(status),
         getGitHubReviewQueue: asks,
       });
-      useGitHubStore.setState({ status: githubStatus({ gh: { kind: "ready", login: "sam" } }) });
+      useGitHubStore.setState({ status: connectedAs("sam") });
       useReviewQueueStore.setState({ entry: SAMS });
 
       await follow();
@@ -160,11 +132,9 @@ describe("the review queue across sign-ins", () => {
 
   it("keeps the queue when the re-read finds the same login", async () => {
     stubBridge({
-      getGitHubStatus: vi
-        .fn()
-        .mockResolvedValue(githubStatus({ gh: { kind: "ready", login: "sam" } })),
+      getGitHubStatus: vi.fn().mockResolvedValue(connectedAs("sam")),
     });
-    useGitHubStore.setState({ status: githubStatus({ gh: { kind: "ready", login: "sam" } }) });
+    useGitHubStore.setState({ status: connectedAs("sam") });
     useReviewQueueStore.setState({ entry: SAMS });
     await rereadGitHubSignIn(null);
     expect(useReviewQueueStore.getState().entry).toEqual(SAMS);

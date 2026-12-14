@@ -1,7 +1,6 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import type { CommitSha } from "../../../shared/git";
 import type {
-  GitHubActivityFailure,
   GitHubCompareRequest,
   GitHubComparison,
   GitHubFailure,
@@ -75,7 +74,7 @@ export type Loadable<Value, Failure = GitHubFailure> =
 export type PullRequestFacts = {
   pr: PullRequest;
   info: Loadable<GitHubPullRequestInfo>;
-  activity: Loadable<GitHubPullRequestActivity, GitHubActivityFailure>;
+  activity: Loadable<GitHubPullRequestActivity, GitHubFailure>;
 };
 
 /** The parts of an entry, each asked through its own channel. */

@@ -8,7 +8,6 @@ import {
   type GitHubPostOutcome,
   type GitHubPostResponse,
   type GitHubStatus,
-  type GitHubTokenStatus,
   type PostedCommentState,
 } from "../../../shared/github-posting";
 import { resolutionOf, type CommentResolutions } from "../../../shared/comment-resolution";
@@ -131,25 +130,11 @@ export function stoppedLine(posting: PostingState, reader: GitHubReader): string
     : postStoppedMessage(stop.failure, stopTally(posting, stop.ids), reader);
 }
 
-/** Whether the reader holds a token that covers `owner` — one for that owner (GitHub's names
- * are case-insensitive), or a classic `public_repo` one, which covers every owner. */
-export function tokenCovers(status: GitHubStatus, owner: string): boolean {
-  const folded = owner.toLowerCase();
-  return status.tokens.some(
-    (token) => token.owner === null || token.owner.toLowerCase() === folded,
-  );
-}
-
-/** Whether the window offers to post to `pr` — Post, the sheet's batch, removing a draft: main holds a
- * way to post as the reader there (a token that covers its owner, or the reader's signed-in `gh`;
- * main picks among them in `main/github/connection.ts`'s `authFor`), and this run is not one main
- * refuses posting for (`exposedBy`). The one question every posting control asks; main decides
- * again when the click arrives. */
+/** Whether the window offers to post to `pr` — Post, the sheet's batch, removing a draft: gh is
+ * signed in, which also says this run is not one main refuses posting for. The one question every
+ * posting control asks; main decides again when the click arrives. */
 export function canPost(status: GitHubStatus | null, pr: PullRequest | null): boolean {
-  if (status === null || pr === null || status.exposedBy.length > 0) {
-    return false;
-  }
-  return status.gh.kind === "ready" || tokenCovers(status, pr.owner);
+  return pr !== null && status?.kind === "connected";
 }
 
 /** Where one comment stands on GitHub, or null for not posted. */
@@ -475,7 +460,7 @@ export function afterPost(
 /** Whether `failure` is about the credential the post was asked as: one whose sentence
  * (`githubPostFailureMessage`) tells the reader to fix their connection, or says who could not see
  * the pull request. Such a failure is out of date once a new credential can post — the reader
- * signed gh in again, or pasted a new token — and `withoutCredentialFailures` drops it then. Any
+ * signed gh in again — and `withoutCredentialFailures` drops it then. Any
  * other failure is about the network, GitHub, the pull request or the comment, and a new sign-in
  * changes none of those, so it stays until the next post; so does `debuggingEnabled`, a run that
  * cannot post whatever the credential. A closed switch, so a new code is a compile error here
@@ -483,7 +468,6 @@ export function afterPost(
 export function credentialFailure(failure: GitHubPostFailure): boolean {
   switch (failure.code) {
     case "noToken":
-    case "tokenExpired":
     case "unauthorized":
     case "forbidden":
     case "notFound":
@@ -573,44 +557,6 @@ export function cardNote(posting: PostingState, commentId: string): CardNote | n
     case undefined:
       return null;
   }
-}
-
-// --- describing a held token (Settings ▸ GitHub) ------------------------------------------
-
-/** Whether Settings ▸ GitHub draws the field a token is typed into: only once main has answered
- * and said this run is not exposed (`exposedBy` empty). While it is — or before it has said — the
- * field is not drawn at all: a token typed into a page a debugger is attached to is read there,
- * before main could refuse it. */
-export function tokenFormOffered(status: GitHubStatus | null): boolean {
-  return status !== null && status.exposedBy.length === 0;
-}
-
-/** A token's kind, as the Settings row names it. */
-export function tokenKindLabel(kind: GitHubTokenStatus["kind"]): string {
-  switch (kind) {
-    case "fineGrained":
-      return "Fine-grained";
-    case "classic":
-      return "Classic, public_repo only";
-  }
-}
-
-/** Whose pull requests a token posts to: the owner's name, and nothing narrower — a
- * fine-grained token's grant within its owner cannot be read back, so the app claims no more
- * than the owner the reader named. */
-export function tokenCoverage(token: Pick<GitHubTokenStatus, "owner">): string {
-  return token.owner === null ? "Any public repository" : token.owner;
-}
-
-/** The expiry GitHub reported, said as a date — or that it reported none, which is not the same
- * as "never": the header is known to be missing for some tokens that do expire. */
-export function tokenExpiryLabel(expiresAt: string | null, now: number): string {
-  if (expiresAt === null) {
-    return "No expiry reported";
-  }
-  const at = Date.parse(expiresAt);
-  const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(at));
-  return at <= now ? `Expired ${date}` : `Expires ${date}`;
 }
 
 /** The quiet word a card shows for its last post when that did not post it, with the reason for

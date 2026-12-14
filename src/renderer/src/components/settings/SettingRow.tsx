@@ -8,13 +8,12 @@ import {
   type SettingKeyEntry,
   type WatchEntry,
 } from "@/lib/settings-catalog";
-import { AgentCommandRow } from "@/components/settings/AgentCommandRow";
-import { GhLocationRow } from "@/components/settings/GhLocationRow";
+import { GitHubAccount } from "@/components/settings/GitHubAccount";
 import { QueueWatchRow } from "@/components/settings/QueueWatchRow";
+import { ReviewPressRow } from "@/components/settings/ReviewPressRow";
 import {
   BooleanControl,
   FontControl,
-  LineControl,
   NumberControl,
   SelectControl,
   TextControl,
@@ -92,18 +91,6 @@ function control(
           onChange={(value) => onChange(settingPatch(entry.key, value))}
         />
       );
-    case "line":
-      return (
-        <LineControl
-          value={resolved[entry.key]}
-          placeholder={entry.placeholder}
-          accept={entry.accept}
-          invalid={entry.invalid}
-          label={entry.label}
-          // An emptied field is the reset: the key comes off the stored record.
-          onChange={(value) => onChange(settingPatch(entry.key, value ?? undefined))}
-        />
-      );
     default:
       return assertNever(entry);
   }
@@ -116,13 +103,13 @@ export function SettingRow({
   fonts,
   onChange,
 }: SettingRowProps): ReactElement {
-  // Not a setting: main keeps it, and the row asks main (`GhLocationRow`).
-  if (entry.kind === "ghLocation") {
-    return <GhLocationRow label={entry.label} description={entry.description} />;
+  // Not a setting: what main found of the reader's gh (`GitHubAccount`).
+  if (entry.kind === "account") {
+    return <GitHubAccount description={entry.description} />;
   }
-  // Not a setting either: main keeps the line Review runs (`AgentCommandRow`).
+  // Not a setting either: main keeps the line Review runs (`ReviewPressRow`).
   if (entry.kind === "agentCommand") {
-    return <AgentCommandRow label={entry.label} description={entry.description} />;
+    return <ReviewPressRow label={entry.label} description={entry.description} />;
   }
   const modified = stored[entry.key] !== undefined;
   // A setting whose row also says how main's check stands (`QueueWatchRow`).
@@ -131,7 +118,6 @@ export function SettingRow({
       <QueueWatchRow
         entry={entry}
         value={resolved.queueWatch}
-        modified={modified}
         onChange={(value) => onChange(settingPatch(entry.key, value))}
       />
     );

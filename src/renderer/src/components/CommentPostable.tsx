@@ -9,7 +9,7 @@ import {
 } from "../../../shared/postable-comment";
 import type { PatchFile } from "../../../shared/diff/patch";
 import type { GitHubReviewThread } from "../../../shared/github-ipc";
-import type { GitHubCommentUrl } from "../../../shared/github-posting";
+import { connectedLogin, type GitHubCommentUrl } from "../../../shared/github-posting";
 import { pullRequestLabel } from "../../../shared/pull-request";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -17,7 +17,7 @@ import { CommentEditor } from "@/components/CommentEditor";
 import { Markdown } from "@/components/Markdown";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { githubPostFailureMessage } from "@/lib/github-failure-message";
-import { overlappingThreads, readerLogin } from "@/lib/pull-request-activity";
+import { overlappingThreads } from "@/lib/pull-request-activity";
 import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import {
   byHandOffered,
@@ -374,7 +374,7 @@ function CardConversation({ comment }: { comment: Comment }): ReactElement | nul
         comments: [comment],
         head: activity.value.head,
         reviewedHead,
-        me: readerLogin(status, pr.owner),
+        me: connectedLogin(status),
       }),
     );
   }, [activity, comment, posted, pr, reviewedHead, status]);
@@ -475,7 +475,6 @@ function OpenOnGitHubButton({ comment }: { comment: Comment }): ReactElement | n
   const log = useReviewStore((state) => selectActiveSlice(state)?.log ?? null);
   const prHead = useReviewStore((state) => selectActiveSlice(state)?.prHead ?? null);
   const githubCheck = useReviewStore((state) => selectActiveSlice(state)?.githubCheck ?? null);
-  const githubStatus = useGitHubStore((state) => state.status);
 
   if (pr === null) {
     return null;
@@ -486,11 +485,7 @@ function OpenOnGitHubButton({ comment }: { comment: Comment }): ReactElement | n
     prHead,
     branchDrift: reviewDrift({ reviewedHead, reviewDiff, log }),
   });
-  const hint = openOnGitHubHint(
-    drift,
-    githubCheckNote(githubCheck),
-    readerFor(githubStatus, pr.owner),
-  );
+  const hint = openOnGitHubHint(drift, githubCheckNote(githubCheck));
 
   const open = (): void => {
     const { options, reviewedFiles } = postableNow();
@@ -614,7 +609,7 @@ function PostControls({ comment }: { comment: Comment }): ReactElement | null {
   }
   const where = pullRequestLabel(pr);
   // Who main asked GitHub as, for words that depend on it (`gh`'s sign-in, or a token).
-  const reader = readerFor(githubStatus, pr.owner);
+  const reader = readerFor(githubStatus);
   /** Said after a state's own sentence when the state was not checked against GitHub just now. */
   const stale =
     unverified === null

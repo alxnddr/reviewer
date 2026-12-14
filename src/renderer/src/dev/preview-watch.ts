@@ -22,7 +22,7 @@ function checkedAgo(minutes: number): QueueWatchStatus {
   };
 }
 
-const GH_READY: GitHubStatus = { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] };
+const GH_READY: GitHubStatus = { kind: "connected", login: "sam" };
 
 /** Settings ▸ Pull requests with the check's row in one state. */
 export type WatchSettingsScene = {
@@ -70,12 +70,12 @@ export const WATCH_SETTINGS_SCENES: Readonly<Record<string, WatchSettingsScene>>
   "settings-watch-paused-gh": {
     every: "10m",
     status: { ...checkedAgo(48), paused: "noGh" },
-    github: { tokens: [], gh: { kind: "signedOut", why: "none" }, exposedBy: [] },
+    github: { kind: "signedOut" },
   },
   "settings-watch-paused-exposed": {
     every: "10m",
     status: { ...checkedAgo(0), paused: "exposed", lastCheck: null },
-    github: { tokens: [], gh: { kind: "off" }, exposedBy: ["remote-debugging-port"] },
+    github: { kind: "exposed", by: ["remote-debugging-port"] },
   },
 };
 

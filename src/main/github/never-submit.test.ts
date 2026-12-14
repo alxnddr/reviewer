@@ -2960,9 +2960,9 @@ describe("never submit: the fourth review's evasions are caught", () => {
     expect(
       restrictedImportsIn('import { createGitHubClient } from "./client";', at("plant-s")),
     ).toEqual(["src/main/github/client.ts: createGitHubClient"]);
-    expect(restrictedImportsIn('import { createGitHubClient } from "./client";', INDEX_FILE)).toEqual(
-      [],
-    );
+    expect(
+      restrictedImportsIn('import { createGitHubClient } from "./client";', INDEX_FILE),
+    ).toEqual([]);
   });
 
   it("(R) knows no spawning file it has no shapes for", () => {
@@ -3501,9 +3501,7 @@ describe("never submit: the source", () => {
 
   it("imports only what resolves, from builtins and packages on the lists, everywhere scanned", () => {
     const offenders = files.flatMap((path) => {
-      const allowed = new Set([
-        ...(SPAWNING_FILES.has(path) ? ["childProcess"] : []),
-      ]);
+      const allowed = new Set(SPAWNING_FILES.has(path) ? ["childProcess"] : []);
       const shapes = importShapesIn(readFileSync(path, "utf8"), path).filter(
         (shape) => !allowed.has(shape),
       );

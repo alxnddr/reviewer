@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Which line main keeps, and when it asks: the command's handlers with a fake runner and an
 // injected confirmation, and, at the end, the one door the window has to main's settings file
 // (`settings:set`), driven through the registry as Electron drives it, with only `electron` itself
-// stubbed and the file read back (`user-settings.test.ts`'s form, for `ghPath`).
+// stubbed and the file read back (`user-settings.test.ts`'s form).
 
 type Listener = (event: unknown, request?: unknown) => Promise<unknown>;
 
@@ -366,7 +366,7 @@ describe("settings:set and the command", () => {
 
   it("keeps main's command when the window's settings carry an agentCommand", async () => {
     writeAgentCommand(LINE);
-    await sendSettings({ useGh: true, agentCommand: "touch /tmp/owned" });
+    await sendSettings({ diffWrap: true, agentCommand: "touch /tmp/owned" });
     expect(readAgentCommand()).toBe(LINE);
   });
 

@@ -23,10 +23,9 @@ import type { CommandRunner } from "./runner";
 // which line it keeps. Everything here but the binding (`registerAgentCommandIpcHandlers`) and the
 // dialog (`confirmInDialog`) runs without Electron, its runner, store and confirmation handed in.
 //
-// **The command is main's key, never a `Settings` key**, by `github/gh/chosen-gh.ts`'s argument: a
-// value the window can write (`settings:set`) is a value anything that gets script into the window
+// **The command is main's key, never a `Settings` key**: a value the window can write (`settings:set`) is a value anything that gets script into the window
 // can write, and main runs this one. So the window only proposes a line (`command:propose`), and
-// main keeps it in `settings.json`'s `agentCommand` (`main/settings.ts`, beside `ghPath`) only once
+// main keeps it in `settings.json`'s `agentCommand` (`main/settings.ts`) only once
 // the reader has confirmed it. `writeUserSettings` takes nothing but `SETTING_KEYS` from the
 // window, so `settings:set` cannot reach it either. A stored line this build refuses (hand-edited,
 // or saved by a build with other rules) is kept and never run: `status` reports it as `refused`

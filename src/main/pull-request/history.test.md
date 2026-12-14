@@ -7,6 +7,7 @@ Written 2026-12-08T09:30:00.000Z.
 ## The pull request
 
 - Address: https://github.com/Acme/Widget/pull/42
+- Commit the last review here read: 4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345
 - Title on GitHub: Retry uploads with backoff
 - Author: @lee
 - Head on GitHub now: 4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345

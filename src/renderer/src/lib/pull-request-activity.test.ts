@@ -6,7 +6,7 @@ import {
   type GitHubReviewThread,
 } from "../../../shared/github-ipc";
 import type { Comment } from "../../../shared/review";
-import { githubStatus, pullRequestActivity, pullRequestInfo } from "../stores/__fixtures__/github";
+import { pullRequestActivity, pullRequestInfo } from "../stores/__fixtures__/github";
 import {
   activityView,
   checksItem,
@@ -16,7 +16,6 @@ import {
   nameList,
   openConversations,
   overlappingThreads,
-  readerLogin,
   reviewersItem,
 } from "./pull-request-activity";
 
@@ -81,29 +80,6 @@ describe("activityView", () => {
     expect(activityView({ phase: "failed", failure: { code: "forbidden" } }, true)).toEqual({
       kind: "nothing",
     });
-  });
-});
-
-describe("readerLogin", () => {
-  it("names whoever main asks as, in its order", () => {
-    const token = {
-      kind: "fineGrained" as const,
-      login: "sam-work",
-      owner: "acme",
-      expiresAt: null,
-    };
-    const classic = {
-      kind: "classic" as const,
-      login: "sam-classic",
-      owner: null,
-      expiresAt: null,
-    };
-    const gh = { kind: "ready" as const, login: "sam" };
-    expect(readerLogin(githubStatus({ tokens: [token], gh }), "Acme")).toBe("sam-work");
-    expect(readerLogin(githubStatus({ tokens: [token], gh }), "other")).toBe("sam");
-    expect(readerLogin(githubStatus({ tokens: [classic] }), "other")).toBe("sam-classic");
-    expect(readerLogin(githubStatus(), "acme")).toBeNull();
-    expect(readerLogin(null, "acme")).toBeNull();
   });
 });
 

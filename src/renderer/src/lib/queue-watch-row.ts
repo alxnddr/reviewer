@@ -93,9 +93,9 @@ function pausedBy(
   status: QueueWatchStatus | null,
   github: GitHubStatus | null,
 ): QueueWatchPaused | null {
-  if (status?.paused === "exposed" || (github !== null && github.exposedBy.length > 0)) {
+  if (status?.paused === "exposed" || github?.kind === "exposed") {
     return "exposed";
   }
-  const ghReady = github === null ? status?.paused !== "noGh" : github.gh.kind === "ready";
+  const ghReady = github === null ? status?.paused !== "noGh" : github.kind === "connected";
   return ghReady ? null : "noGh";
 }

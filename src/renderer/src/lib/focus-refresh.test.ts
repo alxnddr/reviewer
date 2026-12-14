@@ -20,9 +20,8 @@ function withActivity(fetchedAt: number): PullRequestFacts {
 }
 
 describe("shouldRefreshOnFocus", () => {
-  it("asks again for a signed-in reader once the answer is old enough, by gh or by token", () => {
+  it("asks again for a signed-in reader once the answer is old enough", () => {
     expect(shouldRefreshOnFocus(LOADED, GH, AT + FOCUS_REFRESH_MS)).toBe(true);
-    expect(shouldRefreshOnFocus(LOADED, { kind: "token" }, AT + FOCUS_REFRESH_MS + 1)).toBe(true);
   });
 
   it("does not ask again before the interval is up", () => {
@@ -30,8 +29,8 @@ describe("shouldRefreshOnFocus", () => {
     expect(shouldRefreshOnFocus(withActivity(AT), GH, AT + FOCUS_REFRESH_MS - 1)).toBe(false);
   });
 
-  it("never asks for an anonymous reader, however old the answer", () => {
-    expect(shouldRefreshOnFocus(LOADED, { kind: "anonymous" }, AT + 10 * FOCUS_REFRESH_MS)).toBe(
+  it("never asks while gh is not signed in, however old the answer", () => {
+    expect(shouldRefreshOnFocus(LOADED, { kind: "nobody" }, AT + 10 * FOCUS_REFRESH_MS)).toBe(
       false,
     );
   });

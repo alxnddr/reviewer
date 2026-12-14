@@ -101,7 +101,7 @@ function resize(app, size) {
 
 export const TAB_SCENARIOS = {
   "tab-close": {
-    settings: () => ({ ghPath: "" }),
+    settings: () => ({}),
     argv: (fixtures) => [fixtures.plainArtifact],
     run: async (run) => {
       await resize(run.app, DRIVER_WINDOW);

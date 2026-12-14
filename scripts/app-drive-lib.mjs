@@ -388,7 +388,7 @@ export function connectionSentence(run) {
 
 // --- the stand-in gh -------------------------------------------------------------------------
 
-/** A gh for `ghPath`: the stand-in behind a launcher in `dir`, answering from `table`.
+/** A gh on the login shell's PATH (`app-drive.mjs`'s `standInOnPath`): the stand-in behind a launcher in `dir`, answering from `table`.
  * `gh-fixture.ts` writes the same launcher, with one difference: this one also sets
  * `GH_CONFIG_DIR`, because the app hands gh the one the reader's login shell exports, if any, and
  * the stand-in keeps its table and its record of calls there — on this machine that would be the

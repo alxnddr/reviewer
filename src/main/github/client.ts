@@ -422,7 +422,6 @@ export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
     };
   };
 
-
   /** One exchange, redirects included, under the call's one timeout. */
   const exchange = async (
     call: Request,

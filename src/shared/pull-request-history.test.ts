@@ -212,6 +212,24 @@ describe("composeHistory", () => {
     );
   });
 
+  it("names the commit the newest earlier review read, and none when there is no review", () => {
+    expect(compose()).not.toContain("Commit the last review here read");
+    const text = compose({
+      earlier: {
+        kind: "read",
+        reviews: [
+          earlier({
+            path: "/b",
+            writtenAt: "2026-12-02T00:00:00.000Z",
+            artifact: artifact({ reviewedHead: HEAD }),
+          }),
+          earlier({ path: "/a", writtenAt: "2026-12-01T00:00:00.000Z" }),
+        ],
+      },
+    });
+    expect(text).toContain(`- Commit the last review here read: ${HEAD}`);
+  });
+
   it("says when the reviews directory could not be read", () => {
     expect(compose({ earlier: { kind: "unreadable" } })).toContain(
       "## Earlier reviews here\n\nReviewer could not read its reviews directory, so the reviews made here are not listed.\n\n",

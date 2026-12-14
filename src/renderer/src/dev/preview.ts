@@ -27,7 +27,6 @@ import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import type {
   GitHubComparison,
-  GitHubInbox,
   GitHubPullRequestInfo,
   GitHubQueue,
   GitHubQueueItem,
@@ -48,7 +47,7 @@ import {
   type Loadable,
   type PullRequestFacts,
 } from "../stores/pull-request-facts";
-import type { GhStatus, GitHubStatus } from "../../../shared/github-posting";
+import type { GitHubStatus } from "../../../shared/github-posting";
 import { NO_POSTING } from "../lib/github-posting";
 import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores/review";
 import { NO_OPEN_FINDINGS } from "../stores/review/slice-factory";
@@ -307,17 +306,11 @@ function moreSummaryComments(): Comment[] {
 /** The Summary of a review of a pull request with its findings in each posting state — one
  * pending on GitHub, one whose post failed, one submitted, the rest ready — shared by the
  * Summary's scene and the diff's, so the open row and the card can be compared for one finding
- * with the same data under them. `connected` holds a token for the owner, so Post is offered;
- * without it the author's text leaves by hand. */
+ * with the same data under them. `connected` is gh signed in, so Post is offered; without it the
+ * author's text leaves by hand. */
 function seedSummaryPosting(surface: "summary" | "diff", connected: boolean): void {
   useGitHubStore.setState({
-    status: {
-      tokens: connected
-        ? [{ kind: "fineGrained", login: "you", owner: "acme", expiresAt: null }]
-        : [],
-      gh: { kind: "missing" },
-      exposedBy: [],
-    },
+    status: connected ? { kind: "connected", login: "you" } : { kind: "notInstalled" },
   });
   const files = parsePatch(MULTI_STATUS_PATCH, `preview:summary-posting-${surface}`);
   const comments = summaryComments();
@@ -892,48 +885,6 @@ function previewInfo(overrides: Partial<GitHubPullRequestInfo> = {}): GitHubPull
   };
 }
 
-/** The inbox's rows (B5): four pull requests waiting on the reader, one a draft, one opened by
- * an app, aged from minutes to weeks. */
-function fixtureInbox(): GitHubInbox {
-  const ago = (hours: number): string => new Date(Date.now() - hours * HOUR_MS).toISOString();
-  const pr = (owner: string, repo: string, number: number) =>
-    ({ host: "github.com", owner, repo, number }) as const;
-  return {
-    items: [
-      {
-        pullRequest: pr("acme", "widget", 482),
-        title: "Retry flaky uploads with exponential backoff",
-        author: "mira",
-        updatedAt: ago(0.3),
-        draft: false,
-      },
-      {
-        pullRequest: pr("acme", "gadget", 97),
-        title: "Move the settings schema into shared and validate it on read",
-        author: "alex",
-        updatedAt: ago(5),
-        draft: true,
-      },
-      {
-        pullRequest: pr("tooling", "lint-rules", 1204),
-        title: "Bump @typescript/native-preview from 7.0.0-dev.20260901 to 7.0.0-dev.20260929",
-        author: "dependabot[bot]",
-        updatedAt: ago(30),
-        draft: false,
-      },
-      {
-        pullRequest: pr("acme", "widget", 455),
-        title: "Document the worktree layout",
-        author: "sam",
-        updatedAt: ago(24 * 16),
-        draft: false,
-      },
-    ],
-    total: 4,
-    incomplete: false,
-  };
-}
-
 /** Review Pull Request…'s dialog over the start screen, in one of its states: the pull request
  * found and prepared (the prompt, a worktree list with a clean row and one kept for its
  * changes), no checkout known (Locate and the clone), or a refusal under the fetch. GitHub's
@@ -1010,7 +961,6 @@ function seedPullRequestDialog(
               head: "4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345",
             }),
           },
-    inbox: { phase: "idle" },
     busy: kind === "busy" ? "preparing" : null,
     // The busy scene also asks to confirm a removal, so both in-place states are in one shot.
     confirmingRemoval: kind === "busy" ? `${root}/acme/widget-482` : null,
@@ -1045,49 +995,13 @@ function seedFacts(
   usePullRequestFactsStore.setState({ facts: { [factsKey(pr)]: { pr, info, activity } } });
 }
 
-/** `github:status` as each Settings ▸ GitHub scene has it: gh in one of its states, the tokens
- * main holds, and whether the run is exposed. `settings-github-loading` is main still finding gh. */
+/** `github:status` as each Settings ▸ GitHub scene has it. `settings-github-loading` is main still finding gh. */
 const SETTINGS_GITHUB_SCENES: Readonly<Record<string, GitHubStatus | null>> = {
-  "settings-github-ready": { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
-  "settings-github-ready-token": {
-    tokens: [{ kind: "fineGrained", login: "sam", owner: "acme", expiresAt: null }],
-    gh: { kind: "ready", login: "sam" },
-    exposedBy: [],
-  },
-  "settings-github-signed-out": {
-    tokens: [],
-    gh: { kind: "signedOut", why: "none" },
-    exposedBy: [],
-  },
-  "settings-github-stopped": {
-    tokens: [],
-    gh: { kind: "signedOut", why: "refreshExpired" },
-    exposedBy: [],
-  },
-  "settings-github-no-answer": {
-    tokens: [],
-    gh: { kind: "signedOut", why: "timeout" },
-    exposedBy: [],
-  },
-  "settings-github-too-old": { tokens: [], gh: { kind: "tooOld" }, exposedBy: [] },
-  "settings-github-off": { tokens: [], gh: { kind: "off" }, exposedBy: [] },
-  "settings-github-missing": { tokens: [], gh: { kind: "missing" }, exposedBy: [] },
-  "settings-github-missing-token": {
-    tokens: [{ kind: "fineGrained", login: "sam", owner: "acme", expiresAt: null }],
-    gh: { kind: "missing" },
-    exposedBy: [],
-  },
-  "settings-github-exposed": {
-    tokens: [],
-    gh: { kind: "ready", login: "sam" },
-    exposedBy: ["remote-debugging-port"],
-  },
-  "settings-github-chosen": {
-    tokens: [],
-    gh: { kind: "ready", login: "sam" },
-    chosenGh: "/Users/sam/miniconda3/envs/tools/bin/gh",
-    exposedBy: [],
-  },
+  "settings-github-ready": { kind: "connected", login: "sam" },
+  "settings-github-signed-out": { kind: "signedOut" },
+  "settings-github-too-old": { kind: "tooOld" },
+  "settings-github-missing": { kind: "notInstalled" },
+  "settings-github-exposed": { kind: "exposed", by: ["remote-debugging-port"] },
   "settings-github-loading": null,
 };
 
@@ -1101,7 +1015,7 @@ function seedPullRequestFactsOverview(scene: string): void {
     value: info,
     fetchedAt: Date.now(),
   });
-  useGitHubStore.setState({ status: { tokens: [], gh: { kind: "missing" }, exposedBy: [] } });
+  useGitHubStore.setState({ status: { kind: "notInstalled" } });
   switch (scene) {
     case "overview-pr-facts-long": {
       seedPullRequestOverview(
@@ -1131,7 +1045,7 @@ function seedPullRequestFactsOverview(scene: string): void {
       seedPullRequestOverview(PREVIEW_PR, 0);
       seedFacts(PREVIEW_PR, {
         phase: "failed",
-        failure: { code: "rateLimited", resetAt: Date.now() + 23 * 60 * 1000, scope: "anonymous" },
+        failure: { code: "rateLimited", resetAt: Date.now() + 23 * 60 * 1000 },
       });
       return;
     default: {
@@ -1189,7 +1103,7 @@ function seedPullRequestMovedOverview(scene: string): void {
       ? null
       : previewWorktree(fetched ? info.head : ACTIVITY_REVIEWED_EARLIER);
   useGitHubStore.setState({
-    status: { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
+    status: { kind: "connected", login: "sam" },
   });
   seedPullRequestOverview(PREVIEW_PR, 0, undefined, ACTIVITY_REVIEWED_EARLIER);
   usePullRequestFactsStore.setState({
@@ -1332,7 +1246,7 @@ function seedWatchScene(name: string): boolean {
     useGitHubStore.setState({ status: settings.github });
     useQueueWatchStore.setState({ status: settings.status });
     void useSettingsStore.getState().update({ queueWatch: settings.every });
-    useSettingsStore.getState().openDialog("pullRequests");
+    useSettingsStore.getState().openDialog("github");
     return true;
   }
   const queue = WATCH_QUEUE_SCENES[name];
@@ -1543,7 +1457,7 @@ function seedQueueScene(queue: QueueEntry["queue"] | null): void {
     cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
   });
   useGitHubStore.setState({
-    status: { tokens: [], gh: { kind: "ready", login: QUEUE_LOGIN }, exposedBy: [] },
+    status: { kind: "connected", login: QUEUE_LOGIN },
   });
   seedRecents(fixtureQueueRecents(), 14);
   useReviewQueueStore.setState({
@@ -1700,17 +1614,15 @@ function seedStartScene(scene: StartScene): void {
       shadowedBy: null,
     },
   });
-  const gh: GhStatus | null =
+  const status: GitHubStatus | null =
     scene === "unknown"
       ? null
       : scene === "nogh" || scene === "first"
-        ? { kind: "missing" }
+        ? { kind: "notInstalled" }
         : scene === "signedout"
-          ? { kind: "signedOut", why: "none" }
-          : { kind: "ready", login: QUEUE_LOGIN };
-  useGitHubStore.setState({
-    status: gh === null ? null : { tokens: [], gh, exposedBy: [] },
-  });
+          ? { kind: "signedOut" }
+          : { kind: "connected", login: QUEUE_LOGIN };
+  useGitHubStore.setState({ status });
   if (scene === "first") {
     seedRecents([]);
   } else {
@@ -1914,7 +1826,7 @@ function seedCommandSettings(
     },
   });
   useAgentCommandStore.setState({ status: scene.status, draft: null });
-  useSettingsStore.getState().openDialog("pullRequests");
+  useSettingsStore.getState().openDialog("github");
   const { draft } = scene;
   if (draft !== null) {
     window.setTimeout(() => useAgentCommandStore.getState().setDraft(draft), 200);
@@ -2179,11 +2091,7 @@ export function applyPreviewState(): void {
           : [{ ...third, postable: "Does this still hold after the block moved?" }]),
       ];
       useGitHubStore.setState({
-        status: {
-          tokens: [{ kind: "fineGrained", login: "you", owner: "acme", expiresAt: null }],
-          gh: { kind: "missing" },
-          exposedBy: [],
-        },
+        status: { kind: "connected", login: "you" },
       });
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -2400,14 +2308,10 @@ export function applyPreviewState(): void {
       break;
     }
     case "summary-pr": {
-      // The Summary of a review of a pull request, with a token for its owner held in main: the
+      // The Summary of a review of a pull request, with gh signed in: the
       // pull request's block above the title, and the Findings heading's Post 4 to GitHub….
       useGitHubStore.setState({
-        status: {
-          tokens: [{ kind: "fineGrained", login: "you", owner: "acme", expiresAt: null }],
-          gh: { kind: "missing" },
-          exposedBy: [],
-        },
+        status: { kind: "connected", login: "you" },
       });
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:summary-pr");
       const base = fixtureOverview();
@@ -2763,7 +2667,7 @@ export function applyPreviewState(): void {
       break;
     case "overview-pr-pending":
       // Anonymous, with GitHub's facts in: the pending line under the facts line, nothing else.
-      useGitHubStore.setState({ status: { tokens: [], gh: { kind: "missing" }, exposedBy: [] } });
+      useGitHubStore.setState({ status: { kind: "notInstalled" } });
       seedPullRequestOverview(
         LONG_PREVIEW_PR,
         3,
@@ -2779,7 +2683,7 @@ export function applyPreviewState(): void {
       // Signed in, both of GitHub's answers on their way: the facts row, the strip's row and the
       // fold's row held, so the title sits where `overview-pr-activity-changes` has it.
       useGitHubStore.setState({
-        status: { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
+        status: { kind: "connected", login: "sam" },
       });
       seedPullRequestOverview(PREVIEW_PR, 0, undefined, ACTIVITY_HEAD);
       seedFacts(PREVIEW_PR, { phase: "loading" }, { phase: "loading" });
@@ -3044,26 +2948,10 @@ export function applyPreviewState(): void {
       break;
     }
     case "settings": {
-      // The settings sheet over the start screen, for eyeballing a row's control. Two tokens
-      // held — a fine-grained one for an organisation with an expiry, and a classic public_repo
-      // one — so Settings ▸ GitHub shows both kinds of row.
+      // The settings sheet over the start screen, on the GitHub tab, gh signed in.
       seedPullRequestDialog("not-found");
       usePullRequestStore.setState({ open: false });
-      useGitHubStore.setState({
-        status: {
-          tokens: [
-            {
-              kind: "fineGrained",
-              login: "you",
-              owner: "acme",
-              expiresAt: new Date(Date.now() + 40 * 24 * HOUR_MS).toISOString(),
-            },
-            { kind: "classic", login: "you", owner: null, expiresAt: null },
-          ],
-          gh: { kind: "missing" },
-          exposedBy: [],
-        },
-      });
+      useGitHubStore.setState({ status: { kind: "connected", login: "you" } });
       useSettingsStore.getState().openDialog("github");
       break;
     }
@@ -3082,57 +2970,11 @@ export function applyPreviewState(): void {
     case "pr-dialog-busy":
       seedPullRequestDialog("busy");
       break;
-    case "pr-dialog-inbox":
-    case "pr-dialog-inbox-limited":
-    case "pr-dialog-no-username":
-    case "pr-dialog-detecting": {
-      // The dialog as it opens, before anything is pasted: the inbox under the address — its
-      // rows; a spent search limit over the last rows it had; with no username in Settings and
-      // no gh, the one-line pointer there; or, with no username while main is still finding gh,
-      // the wait. No bridge in the browser, so the store's own refresh stands down and the
-      // seeded state is what shows.
-      seedPullRequestDialog("not-found");
-      useGitHubStore.setState({
-        status:
-          state === "pr-dialog-detecting"
-            ? null
-            : { tokens: [], gh: { kind: "missing" }, exposedBy: [] },
-      });
-      if (state !== "pr-dialog-no-username" && state !== "pr-dialog-detecting") {
-        void useSettingsStore.getState().update({ githubUsername: "you" });
-      }
-      usePullRequestStore.setState({
-        input: "",
-        target: null,
-        checkout: { kind: "none" },
-        info: { phase: "idle" },
-        inbox:
-          state === "pr-dialog-inbox-limited"
-            ? {
-                phase: "failed",
-                who: "you",
-                rows: fixtureInbox(),
-                failure: {
-                  code: "rateLimited",
-                  resetAt: Date.now() + 7 * 60 * 1000,
-                  scope: "anonymous",
-                },
-              }
-            : { phase: "loaded", who: "you", rows: fixtureInbox(), fetchedAt: Date.now() },
-      });
-      break;
-    }
     case "settings-github-ready":
-    case "settings-github-ready-token":
     case "settings-github-signed-out":
-    case "settings-github-stopped":
-    case "settings-github-no-answer":
     case "settings-github-too-old":
-    case "settings-github-off":
     case "settings-github-missing":
-    case "settings-github-missing-token":
     case "settings-github-exposed":
-    case "settings-github-chosen":
     case "settings-github-loading": {
       // Settings ▸ GitHub in each connection state, opened on its tab the way a "Settings ▸
       // GitHub" link opens it.
@@ -3182,11 +3024,11 @@ export function applyPreviewState(): void {
     }
     case "comments-pr-gh":
       // Post through the reader's gh: no token held, gh signed in.
-      seedPullRequestComments({ tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] });
+      seedPullRequestComments({ kind: "connected", login: "sam" });
       break;
     case "comments-pr-no-sign-in":
       // A comment for the author and nothing to post it with: the one line under Comments.
-      seedPullRequestComments({ tokens: [], gh: { kind: "missing" }, exposedBy: [] });
+      seedPullRequestComments({ kind: "notInstalled" });
       break;
     case "pr-dialog-gh": {
       // The dialog as it opens while gh is signed in: no inbox, because the start screen's queue
@@ -3194,7 +3036,7 @@ export function applyPreviewState(): void {
       seedPullRequestDialog("not-found");
       seedRecents(fixturePullRequestRecents(), 14);
       useGitHubStore.setState({
-        status: { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] },
+        status: { kind: "connected", login: "sam" },
       });
       usePullRequestStore.setState({
         input: "",

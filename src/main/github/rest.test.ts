@@ -12,12 +12,7 @@ import {
   SHA_HEAD,
   SHA_OTHER,
 } from "./fixtures";
-import {
-  createPullRequestReader,
-  getComparison,
-  getPullRequestInfo,
-  wireInfo,
-} from "./rest";
+import { createPullRequestReader, getComparison, getPullRequestInfo, wireInfo } from "./rest";
 
 // GitHub's documented JSON in, the app's wire shapes out — against answers cut from live ones
 // (`fixtures.ts`), with no network.

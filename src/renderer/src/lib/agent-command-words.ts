@@ -40,7 +40,7 @@ import { shortPath } from "./short-path";
 // command" instead.
 
 /** Where the command row is, as a sentence names it. */
-export const PULL_REQUEST_SETTINGS_PLACE = "Settings ▸ Pull requests";
+export const PULL_REQUEST_SETTINGS_PLACE = "Settings ▸ GitHub";
 
 /** The label of the row, and of the place sentences send the reader to. */
 export const COMMAND_LABEL = "Start your agent with a command";

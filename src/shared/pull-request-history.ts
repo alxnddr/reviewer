@@ -147,7 +147,7 @@ export function composeHistory(input: HistoryInput): string {
     `# History of ${pullRequestLabel(input.pullRequest)}`,
     PREAMBLE,
     `Written ${input.now}.`,
-    ...pullRequestSection(input.pullRequest, conversation),
+    ...pullRequestSection(input.pullRequest, conversation, lastReviewedHead(reviews)),
     "## Earlier reviews here",
     ...earlierSection(input.pullRequest, input.earlier, reviews, links),
     "## Conversation on GitHub",
@@ -161,11 +161,25 @@ const PREAMBLE =
 
 // --- the pull request ---------------------------------------------------------------------------
 
+/** The commit the newest earlier review read, the one a re-review looks hardest past: the
+ * prompt's single template names this file rather than a commit of its own. Null when no earlier
+ * review records one. */
+function lastReviewedHead(oldestFirstReviews: readonly EarlierReview[]): CommitSha | null {
+  return (
+    oldestFirstReviews.findLast((review) => review.artifact.reviewedHead !== undefined)?.artifact
+      .reviewedHead ?? null
+  );
+}
+
 function pullRequestSection(
   pr: PullRequest,
   conversation: PullRequestConversation | null,
+  since: CommitSha | null,
 ): string[] {
   const lines = [`- Address: ${pullRequestUrl(pr)}`];
+  if (since !== null) {
+    lines.push(`- Commit the last review here read: ${since}`);
+  }
   if (conversation !== null) {
     if (conversation.title !== null) {
       lines.push(`- Title on GitHub: ${oneLine(conversation.title)}`);

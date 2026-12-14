@@ -53,12 +53,11 @@ import { usePullRequestStore } from "@/stores/pull-request";
 import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
 
-// Settings ▸ Pull requests' "Start your agent with a command": the second row that is not a
-// setting. Main runs the line, so main keeps it, and only once the reader confirms it in a dialog
+// Settings ▸ GitHub's command, under "When you press Review"'s Run a command
+// (`ReviewPressRow.tsx`, whose Copy a prompt removes it): not a setting. Main runs the line, so main keeps it, and only once the reader confirms it in a dialog
 // main shows itself (`main/agent-command/handlers.ts` says why); this row edits a draft the window
 // keeps in memory (`stores/agent-command.ts`), proposes it on Save…, and draws what main reports.
-// It reads the stores itself, as `GhLocationRow` does: the dialog draws it once and it names
-// main's state. Which of its states it is in is `lib/agent-command-row.ts`'s, one test per state.
+// It reads the stores itself: the dialog draws it once and it names main's state. Which of its states it is in is `lib/agent-command-row.ts`'s, one test per state.
 //
 // **Blur does not save.** Saving opens main's dialog, and a dialog that appears because focus
 // moved (the reader clicked a chip, or the search field) is a surprise. ⏎ and ⌘⏎ press Save…;
@@ -81,7 +80,7 @@ import { useSettingsStore } from "@/stores/settings";
 // only check is whether the login shell finds the line's program, asked by main after each save
 // and each time Settings opens, and Review is the test.
 
-type AgentCommandRowProps = { label: string; description: string };
+type AgentCommandRowProps = { label: string };
 
 /** The five values a chip adds; the rest are in All values. */
 const CHIPS: readonly CommandValueName[] = ["worktree", "prompt_file", "prompt", "title", "label"];
@@ -91,14 +90,13 @@ const PLACEHOLDER = "my-review {worktree} {prompt_file} {title}";
 const FAINT_LINK =
   "inline-flex items-center gap-1 rounded-sm text-text-muted outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
-export function AgentCommandRow({ label, description }: AgentCommandRowProps): ReactElement {
+export function AgentCommandRow({ label }: AgentCommandRowProps): ReactElement {
   const status = useAgentCommandStore((state) => state.status);
   const draft = useAgentCommandStore((state) => state.draft);
   const busy = useAgentCommandStore((state) => state.busy);
   const refusal = useAgentCommandStore((state) => state.refusal);
   const setDraft = useAgentCommandStore((state) => state.setDraft);
   const propose = useAgentCommandStore((state) => state.propose);
-  const remove = useAgentCommandStore((state) => state.remove);
   const check = useAgentCommandStore((state) => state.check);
   // A draft in the store as the row mounts was left there when Settings last closed.
   const [draftFromBefore] = useState(() => useAgentCommandStore.getState().draft !== null);
@@ -152,27 +150,9 @@ export function AgentCommandRow({ label, description }: AgentCommandRowProps): R
   };
 
   return (
-    <div className="flex flex-col gap-2 py-3">
-      <div>
-        <div className="flex items-baseline gap-2">
-          <span className="text-base font-medium text-foreground">{label}</span>
-          {state.kind === "saved" ||
-          state.kind === "refused" ||
-          (state.kind === "editing" && state.saved) ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-5 px-1.5 text-sm text-text-muted"
-              aria-label="Remove the command"
-              disabled={busy !== null}
-              onClick={() => void remove()}
-            >
-              Remove
-            </Button>
-          ) : null}
-          <ExamplesMenu disabled={!editable} onPick={(line) => setDraft(line)} />
-        </div>
-        <p className="mt-0.5 max-w-prose text-sm leading-snug text-text-muted">{description}</p>
+    <div className="flex flex-col gap-2">
+      <div className="flex justify-end">
+        <ExamplesMenu disabled={!editable} onPick={(line) => setDraft(line)} />
       </div>
       <Textarea
         ref={field}
@@ -264,7 +244,7 @@ function fieldText(state: CommandRowState): string {
  * example. The queue, the worktrees and the template are read here and handed to the pure half. */
 function usePreview(): { heading: string; values: PreviewValues } {
   const login = useGitHubStore((state) =>
-    state.status?.gh.kind === "ready" ? state.status.gh.login : null,
+    state.status?.kind === "connected" ? state.status.login : null,
   );
   const queue = useReviewQueueStore((state) =>
     login === null ? null : queueFor(state.entry, login),

@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { postableDigest, type GitHubPostResponse } from "../../../../shared/github-posting";
+import {
+  postableDigest,
+  type GitHubPostResponse,
+  type GitHubStatus,
+} from "../../../../shared/github-posting";
 import type { Comment, ReviewOrigin } from "../../../../shared/review";
 import { NO_POSTING } from "../../lib/github-posting";
 import { stubBridge } from "../__fixtures__/bridge";
-import { githubStatus } from "../__fixtures__/github";
+import { connectedAs } from "../__fixtures__/github";
 import { createReviewStore, createSessionSlice, type ReviewStore } from "../review";
 
 // The posting slice's half of Layer C: what it sends main and in what order, and what it does
@@ -236,8 +240,8 @@ describe("recheckWithToken", () => {
 });
 
 describe("dropCredentialFailures", () => {
-  const READY = githubStatus({ gh: { kind: "ready", login: "octocat" } });
-  const SIGNED_OUT = githubStatus({ gh: { kind: "signedOut", why: "error" } });
+  const READY = connectedAs("octocat");
+  const SIGNED_OUT: GitHubStatus = { kind: "signedOut" };
 
   /** A post refused because GitHub did not accept gh's sign-in, as the rail and a card hold it. */
   async function refusedSignIn(): Promise<void> {

@@ -108,8 +108,8 @@ export function createGitHubConnection(deps: ConnectionDeps): GitHubConnection {
     return first === undefined ? null : { kind: "exposed", by: [first, ...rest] };
   };
   /** gh's state, or null on an exposed run, which asks gh nothing. */
-  const ghState = async (): Promise<GhState | null> =>
-    exposed() === null ? deps.gh.state() : null;
+  const ghState = (): Promise<GhState | null> =>
+    exposed() === null ? deps.gh.state() : Promise.resolve(null);
   const ghAuth = async (): Promise<GitHubAuth | null> => {
     const state = await ghState();
     if (state === null) {

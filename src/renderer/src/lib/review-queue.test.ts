@@ -39,22 +39,12 @@ describe("queuePrompt", () => {
     base: "origin/main",
     change: "moved",
   } as const;
-  const templates = {
-    review: "R {pr} {base} {head} {history}",
-    reReview: "RR {base} {since} {head} {worktree} {history}",
-  };
   const history = "/userData/history/acme/widget-482.md";
 
-  it("builds a first review's prompt with the remote-tracking base the fetch updated", () => {
-    expect(queuePrompt({ kind: "review" }, PR, "main", prepared, history, templates)).toBe(
-      `R https://github.com/acme/widget/pull/482 origin/main ${HEAD} ${history}`,
+  it("builds the one template's prompt with the remote-tracking base the fetch updated", () => {
+    expect(queuePrompt(PR, prepared, history, "R {pr} {base} {head} {worktree} {history}")).toBe(
+      `R https://github.com/acme/widget/pull/482 origin/main ${HEAD} /wt/acme/widget-482 ${history}`,
     );
-  });
-
-  it("builds a re-review's prompt since the standing's commit, with GitHub's base branch", () => {
-    expect(
-      queuePrompt({ kind: "reReview", since: A }, PR, "main", prepared, history, templates),
-    ).toBe(`RR main ${A} ${HEAD} /wt/acme/widget-482 ${history}`);
   });
 });
 

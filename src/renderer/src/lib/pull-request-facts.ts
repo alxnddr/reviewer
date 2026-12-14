@@ -27,12 +27,10 @@ export type IdentityFacts =
  * `GITHUB_SETTINGS_PLACE` is drawn with it as a link. */
 function hiddenSentence(reader: GitHubReader, pr: PullRequest): string {
   switch (reader.kind) {
-    case "anonymous":
-      return `GitHub didn't show this pull request to Reviewer. Sign in with gh or add a token in ${GITHUB_SETTINGS_PLACE} to see private ones.`;
+    case "nobody":
+      return `GitHub didn't show this pull request to Reviewer. Connect gh in ${GITHUB_SETTINGS_PLACE} to see private ones.`;
     case "gh":
       return `GitHub didn't show this pull request to ${reader.login}. gh may not have access to ${pr.owner}'s private repositories.`;
-    case "token":
-      return `GitHub didn't show this pull request to your token, which may not cover this repository. See ${GITHUB_SETTINGS_PLACE}.`;
   }
 }
 
@@ -55,7 +53,7 @@ export function identityFacts(
         ? { kind: "hidden", sentence: hiddenSentence(reader, pr) }
         : {
             kind: "unchecked",
-            hint: `Not checked with GitHub just now: ${githubUncheckedReason(info.failure, reader)}.`,
+            hint: `Not checked with GitHub just now: ${githubUncheckedReason(info.failure)}.`,
           };
   }
 }

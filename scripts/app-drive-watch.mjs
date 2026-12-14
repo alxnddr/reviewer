@@ -470,7 +470,7 @@ const WITH_FRESH = [...BASELINE, node(PRS.fresh)];
 const WITH_LATER = [...WITH_FRESH, node(PRS.later)];
 
 /** What every watch scenario launches with. */
-function watchScenario({ standIn, settings = (gh) => ({ ghPath: gh.path }), run }) {
+function watchScenario({ standIn, settings = () => ({}), run }) {
   return {
     standIn: () => standIn,
     settings,
@@ -790,7 +790,7 @@ export const WATCH_SCENARIOS = {
 
   "queue-watch-sleep": watchScenario({
     standIn: table(BASELINE),
-    settings: (gh) => ({ ghPath: gh.path, queueWatch: "5m" }),
+    settings: () => ({ queueWatch: "5m" }),
     run: async (run) => {
       const { page } = run;
       run.observe("seam", await installTellRecorders(run.app, "failed"));
@@ -1202,7 +1202,7 @@ export const WATCH_SCENARIOS = {
 
   "queue-watch-paused": watchScenario({
     standIn: { ...table(BASELINE), auth: { hosts: {} } },
-    settings: (gh) => ({ ghPath: gh.path, queueWatch: "10m" }),
+    settings: () => ({ queueWatch: "10m" }),
     run: async (run) => {
       const { page } = run;
       run.observe("seam", await installTellRecorders(run.app, "failed"));

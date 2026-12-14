@@ -128,10 +128,7 @@ export async function runGraphql<T>(
 }
 
 /** `answer`'s data, or the failure its errors stand for when there is none. */
-function required<T>(
-  answer: GitHubResult<GraphqlAnswer<T>>,
-  now: number,
-): GitHubResult<T> {
+function required<T>(answer: GitHubResult<GraphqlAnswer<T>>, now: number): GitHubResult<T> {
   if (!answer.ok) {
     return answer;
   }

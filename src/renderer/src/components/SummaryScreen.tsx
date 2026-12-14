@@ -20,7 +20,8 @@ import {
 } from "@/lib/summary";
 import { readerFor } from "@/lib/github-connection";
 import { identityFacts } from "@/lib/pull-request-facts";
-import { activityView, descriptionView, readerLogin } from "@/lib/pull-request-activity";
+import { activityView, descriptionView } from "@/lib/pull-request-activity";
+import { connectedLogin } from "../../../shared/github-posting";
 import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
 import { editedSinceAt, leftOutAt } from "@/lib/left-out";
 import type { FigureFiles } from "@/lib/document-figures";
@@ -173,7 +174,7 @@ export function SummaryScreen(): ReactElement | null {
   // What GitHub says of the pull request, and who it was asked as — for the block's second line,
   // and, while someone is signed in to ask as, what is happening on it (`PullRequestActivity`).
   const githubStatus = useGitHubStore((state) => state.status);
-  const canAskActivity = pr !== null && readerFor(githubStatus, pr.owner).kind !== "anonymous";
+  const canAskActivity = pr !== null && readerFor(githubStatus).kind !== "nobody";
   const prFacts = usePullRequestFacts(pr, canAskActivity);
   // The Ready group, for the Findings heading's door: the same view the rail's foot and the sheet
   // read, so the three cannot count differently.
@@ -214,7 +215,7 @@ export function SummaryScreen(): ReactElement | null {
         <PullRequestIdentity
           pr={pr}
           agentTitle={overview.title}
-          facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus, pr.owner), pr)}
+          facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus), pr)}
           pending={{ count: pendingDrafts, checked: pendingChecked }}
           moved={
             moved !== null && reviewedHead !== null ? (
@@ -236,7 +237,7 @@ export function SummaryScreen(): ReactElement | null {
               pr={pr}
               view={activityView(prFacts?.activity ?? null, canAskActivity)}
               reviewedHead={reviewedHead}
-              me={readerLogin(githubStatus, pr.owner)}
+              me={connectedLogin(githubStatus)}
               description={descriptionView(prFacts?.info ?? null, canAskActivity)}
             />
           }

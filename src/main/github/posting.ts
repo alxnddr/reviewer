@@ -479,9 +479,7 @@ export function createPoster(deps: PostingDeps): Poster {
           // Unverifiable: not posted — a published copy may already be out.
           outcomes[item.comment.id] = {
             kind: "failed",
-            failure: reviews.ok
-              ? { code: "badResponse", status: null }
-              : reviews.failure,
+            failure: reviews.ok ? { code: "badResponse", status: null } : reviews.failure,
           };
           settled.add(item);
           continue;

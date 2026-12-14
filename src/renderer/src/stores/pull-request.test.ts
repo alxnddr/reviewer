@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { githubPullRequestOf } from "../../../shared/pull-request";
-import type { GitHubInboxResponse, GitHubPullRequestResponse } from "../../../shared/github-ipc";
+import type { GitHubPullRequestResponse } from "../../../shared/github-ipc";
 import type { PullRequestLocateResponse } from "../../../shared/pull-request-ipc";
 import { HISTORY_NOT_WRITTEN, NO_HISTORY } from "../lib/prompt-history";
 import { readPullRequestInput } from "../lib/pull-request-input";
@@ -8,7 +8,6 @@ import { promptFor } from "../lib/pull-request-prompt";
 import { SHA_A, stubBridge } from "./__fixtures__/bridge";
 import { pullRequestInfo } from "./__fixtures__/github";
 import {
-  INBOX_FRESH_MS,
   type DialogPrompt,
   initialBase,
   promptHistoryFor,
@@ -556,105 +555,6 @@ describe("the overview's Fetch new commits", () => {
     });
     expect(bridge.locatePullRequestCheckout).not.toHaveBeenCalled();
     expect(usePullRequestStore.getState().refetch).toBeNull();
-  });
-});
-
-describe("the inbox", () => {
-  const INBOX: GitHubInboxResponse = {
-    ok: true,
-    value: {
-      items: [
-        {
-          pullRequest: PR,
-          title: "Fix it",
-          author: "someone",
-          updatedAt: "2026-10-01T00:00:00Z",
-          draft: false,
-        },
-      ],
-      total: 1,
-      incomplete: false,
-    },
-  };
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("asks for the login's review requests, and not again while the list is fresh", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const bridge = stubBridge({ listReviewRequests: vi.fn().mockResolvedValue(INBOX) });
-    const { refreshInbox } = usePullRequestStore.getState();
-    await refreshInbox("octocat");
-    expect(bridge.listReviewRequests).toHaveBeenCalledWith({ login: "octocat" });
-    expect(usePullRequestStore.getState().inbox).toMatchObject({
-      phase: "loaded",
-      who: "octocat",
-      rows: INBOX.value,
-    });
-    await refreshInbox("octocat");
-    expect(bridge.listReviewRequests).toHaveBeenCalledTimes(1);
-    // Refresh always asks; so does a reopening once the list has aged.
-    await refreshInbox("octocat", { force: true });
-    expect(bridge.listReviewRequests).toHaveBeenCalledTimes(2);
-    vi.advanceTimersByTime(INBOX_FRESH_MS);
-    await refreshInbox("octocat");
-    expect(bridge.listReviewRequests).toHaveBeenCalledTimes(3);
-    // Another login is another list.
-    await refreshInbox("hubot");
-    expect(bridge.listReviewRequests).toHaveBeenLastCalledWith({ login: "hubot" });
-  });
-
-  it("keeps the last list on screen under a failed refresh", async () => {
-    stubBridge({
-      listReviewRequests: vi
-        .fn()
-        .mockResolvedValueOnce(INBOX)
-        .mockResolvedValue({
-          ok: false,
-          failure: { code: "rateLimited", resetAt: 1, scope: "anonymous" },
-        }),
-    });
-    await usePullRequestStore.getState().refreshInbox("octocat");
-    await usePullRequestStore.getState().refreshInbox("octocat", { force: true });
-    expect(usePullRequestStore.getState().inbox).toEqual({
-      phase: "failed",
-      who: "octocat",
-      rows: INBOX.value,
-      failure: { code: "rateLimited", resetAt: 1, scope: "anonymous" },
-    });
-  });
-
-  it("drops an answer for a login the reader has since changed", async () => {
-    let answer: (response: GitHubInboxResponse) => void = () => {};
-    stubBridge({
-      listReviewRequests: vi
-        .fn()
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              answer = resolve;
-            }),
-        )
-        .mockResolvedValue({ ok: true, value: { items: [], total: 0, incomplete: false } }),
-    });
-    const first = usePullRequestStore.getState().refreshInbox("octocat");
-    await usePullRequestStore.getState().refreshInbox("hubot");
-    answer(INBOX);
-    await first;
-    expect(usePullRequestStore.getState().inbox).toMatchObject({ phase: "loaded", who: "hubot" });
-  });
-
-  it("settles a rejected IPC call as a failure, never a list left loading", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    stubBridge({ listReviewRequests: vi.fn().mockRejectedValue(new Error("IPC rejected")) });
-    await usePullRequestStore.getState().refreshInbox("octocat");
-    expect(usePullRequestStore.getState().inbox).toEqual({
-      phase: "failed",
-      who: "octocat",
-      rows: null,
-      failure: { code: "unexpected" },
-    });
   });
 });
 

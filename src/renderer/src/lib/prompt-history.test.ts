@@ -38,24 +38,18 @@ describe("promptHistory", () => {
     expect(NO_HISTORY).not.toContain("/");
   });
 
-  // The phrase lands inside each default template's `read "{history}" for …`. Read aloud there,
+  // The phrase lands inside the default template's `read "{history}" for …`. Read aloud there,
   // it has to say first that there is no file, so an agent does not go looking for one named by
   // the words in the quotes; and nothing in it may look like a file's name or an extension.
-  it("reads, inside each default template, as no file to read rather than as a file's name", () => {
-    for (const template of [
-      SETTINGS_DEFAULTS.pullRequestPrompt,
-      SETTINGS_DEFAULTS.pullRequestReReviewPrompt,
-    ]) {
-      const prompt = expandPrompt(template, {
-        pr: "https://github.com/acme/widget/pull/42",
-        worktree: "/w",
-        base: "main",
-        head: "h",
-        since: "s",
-        history: NO_HISTORY,
-      });
-      expect(prompt).toContain(`read "${NO_HISTORY}" for the earlier reviews`);
-    }
+  it("reads, inside the default template, as no file to read rather than as a file's name", () => {
+    const prompt = expandPrompt(SETTINGS_DEFAULTS.pullRequestPrompt, {
+      pr: "https://github.com/acme/widget/pull/42",
+      worktree: "/w",
+      base: "main",
+      head: "h",
+      history: NO_HISTORY,
+    });
+    expect(prompt).toContain(`read "${NO_HISTORY}" for the earlier reviews`);
     expect(NO_HISTORY).toMatch(/^no file to read: /u);
     expect(NO_HISTORY).not.toMatch(/[()\\]|\.[a-z]{1,4}\b/u);
   });

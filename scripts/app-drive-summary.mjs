@@ -331,7 +331,7 @@ export const SUMMARY_SCENARIOS = {
     },
     rvwHome: (fixtures) => summaryFixture(fixtures).rvwHome,
     standIn: (fixtures) => postingTable(summaryFixture(fixtures).table),
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     argv: (fixtures) => [summaryFixture(fixtures).local],
     run: async (run) => {
       const made = summaryFixture(run.fixtures);

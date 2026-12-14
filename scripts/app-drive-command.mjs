@@ -346,10 +346,7 @@ function commandScenario(key, { line, base, title, clipboard = true, run }) {
     userData: (fixtures) => queueFlow(fixtures, key).userData,
     rvwHome: (fixtures) => queueFlow(fixtures, key).rvwHome,
     env: (fixtures) => ({ ...gitEnvOf(queueFlow(fixtures, key)), RVW_DRIVE_SENTINEL: "1" }),
-    settings: (standIn) => ({
-      ghPath: standIn.path,
-      ...(line === undefined ? {} : { agentCommand: line }),
-    }),
+    settings: () => (line === undefined ? {} : { agentCommand: line }),
     run: (driven) => run(driven, queueFlow(driven.fixtures, key)),
   };
 }

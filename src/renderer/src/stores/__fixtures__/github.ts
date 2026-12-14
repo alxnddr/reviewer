@@ -32,10 +32,13 @@ export function pullRequestInfo(
   };
 }
 
-/** `github:status` with nothing held, `gh` missing, and a clean run. */
-export function githubStatus(overrides: Partial<GitHubStatus> = {}): GitHubStatus {
-  return { tokens: [], gh: { kind: "missing" }, exposedBy: [], ...overrides };
+/** `github:status` with gh signed in as `login`. */
+export function connectedAs(login = "octocat"): GitHubStatus {
+  return { kind: "connected", login };
 }
+
+/** `github:status` with gh not found. */
+export const NOT_INSTALLED: GitHubStatus = { kind: "notInstalled" };
 
 /** What `github:pull-request-activity` answers for an open pull request nobody has looked at
  * yet: its checks passing, no reviews, nobody asked, no threads, closing nothing. */

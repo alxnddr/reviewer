@@ -9,9 +9,7 @@ import type { GitHubReader } from "./github-connection";
 // compare the overview's callout is drawn from when that one failed; the listener is `App.tsx`'s;
 // the decision is here so each refusal has a test:
 //
-//   - **Signed in only.** Without a sign-in GitHub allows sixty requests an hour per network,
-//     shared with every other anonymous read the app makes; a reader who flips between windows
-//     would spend it on facts that rarely change. Signed in, the allowance is five thousand.
+//   - **Signed in only.** Without gh signed in nothing can be asked.
 //   - **Only the active session's pull request**, and only once its own answer has loaded:
 //     background tabs ask when they are next drawn, and a failed info is the sign-in's to retry
 //     (`refreshFailed`), not every focus's — a refusal from GitHub does not change because the
@@ -43,7 +41,7 @@ export function shouldRefreshOnFocus(
   reader: GitHubReader,
   now: number,
 ): boolean {
-  if (reader.kind === "anonymous" || facts?.info.phase !== "loaded") {
+  if (reader.kind === "nobody" || facts?.info.phase !== "loaded") {
     return false;
   }
   const oldest =

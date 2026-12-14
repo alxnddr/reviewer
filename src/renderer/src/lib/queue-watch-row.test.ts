@@ -11,17 +11,9 @@ const ON: QueueWatchStatus = {
   every: "10m",
   lastCheck: "2026-12-10T10:00:00.000Z",
 };
-const GH_READY: GitHubStatus = { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] };
-const GH_SIGNED_OUT: GitHubStatus = {
-  tokens: [],
-  gh: { kind: "signedOut", why: "none" },
-  exposedBy: [],
-};
-const EXPOSED: GitHubStatus = {
-  tokens: [],
-  gh: { kind: "off" },
-  exposedBy: ["remote-debugging-port"],
-};
+const GH_READY: GitHubStatus = { kind: "connected", login: "sam" };
+const GH_SIGNED_OUT: GitHubStatus = { kind: "signedOut" };
+const EXPOSED: GitHubStatus = { kind: "exposed", by: ["remote-debugging-port"] };
 
 describe("queueWatchRowState", () => {
   it("is off while the reader has not chosen an interval, whatever main says", () => {

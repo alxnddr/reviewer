@@ -108,7 +108,7 @@ function RunSentence({ words }: { words: RunLine }): ReactElement {
   return (
     <span>
       {words.sentence.slice(0, at)}
-      <SettingsPlaceLink section="pullRequests" place={PULL_REQUEST_SETTINGS_PLACE} />
+      <SettingsPlaceLink section="github" place={PULL_REQUEST_SETTINGS_PLACE} />
       {words.sentence.slice(at + PULL_REQUEST_SETTINGS_PLACE.length)}
     </span>
   );

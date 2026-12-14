@@ -13,7 +13,7 @@ import {
   type QueueStanding,
 } from "../../../shared/review-queue";
 import { countLabel } from "../../../shared/plural";
-import { promptFor, reReviewPrompt } from "./pull-request-prompt";
+import { promptFor } from "./pull-request-prompt";
 
 // The start screen's queue, in the window's words and actions. The join itself (GitHub's queue
 // with the reviews here, each pull request's standing and band) is pure and shared,
@@ -24,9 +24,9 @@ import { promptFor, reReviewPrompt } from "./pull-request-prompt";
 // blank the local list) and joins what it has; the stores read no other store, so the join takes
 // both answers as arguments.
 //
-// **Review Pull Request… builds its prompt by the same rule** (`queueActionFor`): opened on a pull
-// request the queue offers a re-review of, its prompt after the fetch is that re-review, since the
-// same commit, whether a row's Review opened it (no checkout known, no base) or the menu did. It is
+// **Review Pull Request… decides its action by the same rule** (`queueActionFor`): opened on a pull
+// request the queue offers a re-review of, its action after the fetch is that re-review, whether a
+// row's Review opened it (no checkout known, no base) or the menu did. It is
 // decided from the queue's answer and the reviews here when the fetch is pressed, never from a flag
 // a row hands the dialog, which the menu could not hand and a stale row could get wrong. With no
 // queue loaded (gh not ready, not asked yet, failed) or a pull request the queue does not list, the
@@ -188,32 +188,15 @@ export function queueAction(standing: QueueStanding): QueueAction | null {
   }
 }
 
-/** The reader's two templates, as Settings holds them. */
-export type QueuePromptTemplates = { review: string; reReview: string };
-
 /** The prompt a row's action, or Review Pull Request… by the same action, copies once the pull
- * request is fetched into its worktree and its history written: the first review's builder or the
- * re-review's, the same two every other surface uses (`lib/pull-request-prompt.ts`). A re-review's
- * `{base}` is the base branch, as the overview's is; `{since}` is the commit the standing names;
- * `history` is `{history}`'s value (`lib/prompt-history.ts`). */
+ * request is fetched into its worktree and its history written: the one template, for a review and
+ * a re-review alike (`lib/pull-request-prompt.ts`); the history file names the commit a re-review
+ * looks past. `history` is `{history}`'s value (`lib/prompt-history.ts`). */
 export function queuePrompt(
-  action: QueueAction,
   pr: PullRequest,
-  base: string,
   prepared: PreparedPullRequest,
   history: string,
-  templates: QueuePromptTemplates,
+  template: string,
 ): string {
-  switch (action.kind) {
-    case "review":
-      return promptFor(templates.review, pr, prepared, history);
-    case "reReview":
-      return reReviewPrompt(templates.reReview, pr, {
-        worktree: prepared.worktree,
-        base,
-        since: action.since,
-        head: prepared.head,
-        history,
-      });
-  }
+  return promptFor(template, pr, prepared, history);
 }

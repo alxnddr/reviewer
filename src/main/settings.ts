@@ -95,8 +95,7 @@ export function readUserSettings(): Settings {
 /** Replaces the reader's settings whole and keeps the file's own flags. Whole rather than
  * merged: a key absent from `next` is a setting reset to its default, and a merge would keep
  * the old choice alive on disk. Only `SETTING_KEYS` are taken from `next`, whatever else it
- * holds: the file's own keys include the gh main runs (`ghPath`) and the command it runs
- * (`agentCommand`), and `settings:set`'s parse stripping them is one guard too few for that. */
+ * holds: the file's own keys include the command main runs (`agentCommand`), and `settings:set`'s parse stripping them is one guard too few for that. */
 export function writeUserSettings(next: Settings): void {
   const file = readSettings();
   const written: SettingsFile = {};

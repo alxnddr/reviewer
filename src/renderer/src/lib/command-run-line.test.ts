@@ -94,7 +94,7 @@ describe("runLine, for a run", () => {
       }),
     ).toEqual(
       said(
-        "There was no program named review-in-herdr to start. Settings ▸ Pull requests says what Reviewer finds.",
+        "There was no program named review-in-herdr to start. Settings ▸ GitHub says what Reviewer finds.",
         { settingsLink: true },
       ),
     );
@@ -112,7 +112,7 @@ describe("runLine, for a run", () => {
         }),
       ).toEqual(
         said(
-          `review-in-herdr didn't start. The system said "${reason}". Settings ▸ Pull requests says what Reviewer finds.`,
+          `review-in-herdr didn't start. The system said "${reason}". Settings ▸ GitHub says what Reviewer finds.`,
           { settingsLink: true },
         ),
       );
@@ -228,7 +228,7 @@ describe("runLine, for a run", () => {
     // The script's PATH could not be read back.
     expect(ended([])).toEqual(
       said(
-        "review-in-herdr didn't start: your PATH held a folder that isn't a full path, or one inside the pull request's worktree. Check again in Settings ▸ Pull requests to see which.",
+        "review-in-herdr didn't start: your PATH held a folder that isn't a full path, or one inside the pull request's worktree. Check again in Settings ▸ GitHub to see which.",
         { settingsLink: true },
       ),
     );
@@ -322,7 +322,7 @@ describe("runLine, for a press main refused", () => {
   it("says the PATH holds a folder that is not a full path, and that Settings says which", () => {
     expect(refused("unsafePath")).toEqual(
       said(
-        "Your PATH holds a folder that isn't a full path, so review-in-herdr didn't run. Reviewer copied the prompt instead. Settings ▸ Pull requests says which folder.",
+        "Your PATH holds a folder that isn't a full path, so review-in-herdr didn't run. Reviewer copied the prompt instead. Settings ▸ GitHub says which folder.",
         { copy: "copyAgain", settingsLink: true },
       ),
     );

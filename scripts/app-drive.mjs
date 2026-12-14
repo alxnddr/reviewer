@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -80,15 +81,12 @@ import {
 // scenario passed or was skipped (`ssh-alias`, on a machine it cannot run on), 1 when one did not,
 // 2 when the driver itself could not start.
 //
-//   no-gh       no gh anywhere and `ghPath` empty (main's own key in settings.json, written
-//               before launch the way a 0.6.0 file holds it; the window cannot set it): what
-//               Settings ▸ GitHub's connection sentence says (read by its id; missing fails),
-//               which rows and folds the tab draws for a missing gh, and what `github:status`
-//               answers (`gh: missing`).
-//   gh-ready    `ghPath` names a stand-in gh signed in as `octocat`: the status reads ready with
-//               that login, the connection sentence names it, the tab draws no username row and
-//               folds the token block and Advanced, and Review Pull Request… draws no inbox:
-//               with gh ready the start screen's queue is the reader's list (`review-queue`).
+//   no-gh       no gh anywhere: what `github:status` answers (`notInstalled`), and what
+//               Settings ▸ GitHub draws for it: the account's sentence (read by its id; missing
+//               fails), the two steps with their commands, and the three other sections.
+//   gh-ready    a stand-in gh signed in as `octocat` on the login shell's PATH: the status reads
+//               connected with that login, the account names it and `gh auth switch`, and Review
+//               Pull Request… draws no inbox: the start screen's queue is the reader's list.
 //   pr-session  a review emitted by the real CLI with `--pr acme/widget#42`, opened the way
 //               `rvw open` opens one (on the app's argv): the Summary, its callout saying the
 //               pull request's head moved two commits past the reviewed one, which the review
@@ -322,22 +320,6 @@ async function readGitHubSettings(run) {
   return { sentence, lines };
 }
 
-/** The rows and folds Settings ▸ GitHub draws, by the words that start them
- * (`lib/github-settings-tab.ts` decides which, per state). */
-const GITHUB_TAB_PARTS = [
-  "GitHub username",
-  "Where gh is",
-  "Use gh when it is installed",
-  "Use a token instead",
-  "Create a token on GitHub",
-  "Advanced",
-];
-
-/** Which of `GITHUB_TAB_PARTS` the panel's lines show. */
-function githubTabParts(lines) {
-  return GITHUB_TAB_PARTS.filter((part) => lines.includes(part));
-}
-
 function bridgeStatus(page) {
   return page.evaluate(() => window.reviewer.getGitHubStatus());
 }
@@ -568,42 +550,40 @@ function githubSshAlias() {
   return [...new Set(aliases)].find((alias) => sshHostname(alias) === "github.com") ?? null;
 }
 
-/** What Settings ▸ GitHub's Where gh is says beside Choose…, or null while it is not drawn. */
-async function ghLocationValueText(page) {
-  const value = await until(() =>
-    page.evaluate(() => document.getElementById("gh-location-value")?.textContent ?? null),
-  );
-  return value?.trim() ?? null;
+/** Puts the stand-in's folder first on the PATH of the login shell main asks `command -v gh`
+ * (`gh/shell-env.ts`), in every login file the shells here read, the way a reader's own install
+ * would be found. Appended, so a scenario's own login files keep their lines. */
+function standInOnPath(appHome, dir) {
+  const line = `export PATH='${dir}':"$PATH"\n`;
+  for (const name of [".zprofile", ".bash_profile", ".profile"]) {
+    appendFileSync(join(appHome, name), line);
+  }
 }
 
 const SCENARIOS = {
   "no-gh": {
-    settings: () => ({ ghPath: "" }),
+    settings: () => ({}),
     run: async (run) => {
       const status = await bridgeStatus(run.page);
       run.observe("githubStatus", status);
-      run.check("github:status says gh is missing", status.gh.kind === "missing", status.gh);
+      run.check("github:status says gh is not installed", status.kind === "notInstalled", status);
       const { sentence, lines } = await readGitHubSettings(run);
       run.observe("connectionSentence", sentence);
-      run.check("Settings ▸ GitHub draws the connection sentence", sentence !== null, sentence);
-      // No gh: the username for the inbox, Where gh is outside the fold (choosing the file is a
-      // fix), the token block open, and Use gh folded under Advanced.
-      const parts = githubTabParts(lines);
+      run.check("Settings ▸ GitHub draws the account's sentence", sentence !== null, sentence);
+      const wanted = [
+        "Install gh",
+        "brew install gh",
+        "Sign in to GitHub",
+        "gh auth login",
+        "When you press Review",
+        "Prompt",
+        "Tell me when a review is requested",
+      ];
       run.check(
-        "with gh missing, Settings ▸ GitHub draws the username, Where gh is, the token block open, and Advanced folded",
-        JSON.stringify(parts) ===
-          JSON.stringify([
-            "GitHub username",
-            "Where gh is",
-            "Use a token instead",
-            "Create a token on GitHub",
-            "Advanced",
-          ]),
-        parts,
+        "with no gh, Settings ▸ GitHub draws the two steps with their commands, then the three other sections",
+        wanted.every((line) => lines.includes(line)) && !lines.some((line) => /token/iu.test(line)),
+        lines,
       );
-      const where = await ghLocationValueText(run.page);
-      run.observe("whereGhIs", where);
-      run.check("with gh missing, Where gh is says Not found", where === "Not found", where);
       await run.shot("settings-github");
     },
   },
@@ -625,23 +605,17 @@ const SCENARIOS = {
         ],
         [QUEUE_KEY]: [queueAnswer([])],
       }),
-    // No GitHub username in Settings. The stand-in still answers the inbox's `@me` search, so a
-    // dialog that asked it would list the rows and fail the check: with gh ready the start
-    // screen's queue (here empty) is the reader's list, and the dialog draws no inbox.
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    // The stand-in still answers the old inbox's `@me` search, so a dialog that asked it would
+    // list the rows and fail the check: the start screen's queue is the reader's list.
+    settings: () => ({}),
     run: async (run) => {
       const status = await bridgeStatus(run.page);
       run.observe("githubStatus", status);
       run.check(
-        `github:status says gh is ready as ${STAND_IN_LOGIN}`,
-        status.gh.kind === "ready" && status.gh.login === STAND_IN_LOGIN,
-        status.gh,
+        `github:status says gh is connected as ${STAND_IN_LOGIN}`,
+        status.kind === "connected" && status.login === STAND_IN_LOGIN,
+        status,
       );
-      const username = await run.page.evaluate(() =>
-        window.reviewer.getSettings().then((settings) => settings.githubUsername ?? null),
-      );
-      run.observe("githubUsernameInSettings", username);
-      run.check("no GitHub username is set in Settings", username === null, username);
       const { sentence, lines } = await readGitHubSettings(run);
       run.observe("connectionSentence", sentence);
       run.check(
@@ -649,27 +623,13 @@ const SCENARIOS = {
         sentence?.includes(STAND_IN_LOGIN) === true,
         sentence,
       );
-      // gh connected: the sentence and Check again, then two folds, and nothing else.
-      const parts = githubTabParts(lines);
-      run.observe("settingsGitHubParts", parts);
       run.check(
-        "with gh connected, Settings ▸ GitHub draws no username row, and the token block and Advanced folded",
-        JSON.stringify(parts) === JSON.stringify(["Use a token instead", "Advanced"]) &&
-          lines.includes("Check again") &&
-          !lines.includes("GitHub connection"),
+        "with gh connected, Settings ▸ GitHub draws no step and names gh auth switch",
+        !lines.includes("Install gh") &&
+          lines.some((line) => line.includes("gh auth switch")) &&
+          !lines.some((line) => /token/iu.test(line)),
         lines,
       );
-      // Where gh is sits in the folded Advanced, still mounted or not: its words are read off main's
-      // status by `ghLocationValue`, so the check opens the fold to read them as drawn.
-      await run.page.getByRole("button", { name: "Advanced" }).click();
-      const where = await ghLocationValueText(run.page);
-      run.observe("whereGhIs", where);
-      run.check(
-        "with the chosen stand-in running, Where gh is names its folder and file",
-        where === "Runs …/gh/gh",
-        where,
-      );
-      await run.page.getByRole("button", { name: "Advanced" }).click();
       await run.shot("settings-github");
       await run.page.keyboard.press("Escape");
 
@@ -679,22 +639,20 @@ const SCENARIOS = {
       );
       const dialog = run.page.getByRole("dialog");
       await dialog.waitFor();
-      // With gh ready the start screen's queue is the reader's list, so the dialog draws no
-      // inbox (`PullRequestDialog.tsx`), and asks GitHub for none.
       const dialogText = await dialog.innerText();
       run.observe(
         "dialogText",
         dialogText.split("\n").filter((line) => line !== ""),
       );
       run.check(
-        "with gh ready, Review Pull Request… draws no inbox",
+        "Review Pull Request… draws no inbox",
         !dialogText.includes("Waiting on your review"),
         dialogText,
       );
       const inboxAsked = run.standIn
         .calls()
         .filter((call) => call.argv?.join(" ").includes("/search/issues") === true).length;
-      run.check("with gh ready, the inbox's search is never asked", inboxAsked === 0, inboxAsked);
+      run.check("the inbox's search is never asked", inboxAsked === 0, inboxAsked);
       await run.shot("review-pull-request");
     },
   },
@@ -704,7 +662,7 @@ const SCENARIOS = {
     // request block says so. The session is the fixture repository, not a worktree Review Pull
     // Request… made, so the callout offers no fetch.
     standIn: movedTable,
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     argv: (fixtures) => [fixtures.prArtifact],
     run: async (run) => {
       await drivePullRequestSession(run, run.appHome);
@@ -713,7 +671,7 @@ const SCENARIOS = {
 
   "cli-notice": {
     standIn: movedTable,
-    settings: (standIn) => ({ ghPath: standIn.path }),
+    settings: () => ({}),
     argv: (fixtures) => [fixtures.prArtifact],
     setup: (_fixtures, appHome) => {
       rivalHome(appHome);
@@ -784,7 +742,7 @@ const SCENARIOS = {
     standIn: movedTable,
     // First launch: no gh, so the inbox has nobody to ask about and says so with the link — and
     // asks GitHub nothing.
-    settings: () => ({ ghPath: "" }),
+    settings: () => ({}),
     run: async (run) => {
       // The start screen: no review in front, so nothing to open on GitHub.
       await run.page.getByText("No review to read?").first().waitFor();
@@ -852,7 +810,7 @@ const SCENARIOS = {
       // A review of the pull request, with the stand-in gh: ⇧G on the file j moves to.
       await run.relaunch({
         argv: [run.fixtures.prArtifact],
-        settings: { ghPath: run.standIn.path },
+        settings: {},
       });
       await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
       const onPr = await menuItem(run.app, "open-pull-request-on-github");
@@ -1077,6 +1035,9 @@ async function runScenario(name, scenario, fixtures, outDir) {
       scenario.standIn === undefined
         ? null
         : makeStandIn(join(home, "gh"), scenario.standIn(fixtures));
+    if (standIn !== null && scenario.standInOnPath !== false) {
+      standInOnPath(appHome, dirname(standIn.path));
+    }
     const userData = scenario.userData?.(fixtures) ?? join(home, "userData");
     const env = { HOME: appHome, SHELL: "/bin/sh", ...scenario.env?.(fixtures) };
     const open = async ({ settings, argv }) => {

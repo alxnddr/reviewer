@@ -36,9 +36,7 @@ import type { PullRequest } from "../../shared/pull-request";
 /** An unexpected throw — a bug, not an answer GitHub gave — as a typed failure, so no rejected
  * promise crosses the bridge. The log line names the channel and the error, and nothing a
  * request carried: the rule `client.ts` sets for credentials holds here too. */
-async function settled<
-  Answer extends GitHubResult<unknown> | GitHubPostAnswer<unknown>,
->(
+async function settled<Answer extends GitHubResult<unknown> | GitHubPostAnswer<unknown>>(
   channel: string,
   task: () => Promise<Answer>,
 ): Promise<Answer | { ok: false; failure: { code: "unexpected" } }> {

@@ -42,13 +42,9 @@ export type PostingScene = {
   opensOn: "diff" | "overview";
 };
 
-const AS_GH: GitHubStatus = { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] };
-const NO_CONNECTION: GitHubStatus = { tokens: [], gh: { kind: "missing" }, exposedBy: [] };
-const SIGN_IN_LOST: GitHubStatus = {
-  tokens: [],
-  gh: { kind: "signedOut", why: "error" },
-  exposedBy: [],
-};
+const AS_GH: GitHubStatus = { kind: "connected", login: "sam" };
+const NO_CONNECTION: GitHubStatus = { kind: "notInstalled" };
+const SIGN_IN_LOST: GitHubStatus = { kind: "signedOut" };
 
 function posted(
   id: string,

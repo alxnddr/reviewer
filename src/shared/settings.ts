@@ -178,7 +178,7 @@ export const SETTINGS_DEFAULTS: Omit<ResolvedSettings, "theme"> = {
   // GitHub's conversation, so a re-review knows what changed and what was settled. Quoted like
   // `{worktree}`, for the same space.
   pullRequestPrompt:
-    '/code-review PR {pr} in {worktree} against {base} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {base}. Before you start, read "{history}": it holds the earlier reviews of this pull request, the commit the last one read, and the conversation so far. If there was an earlier review, look hardest at what changed since that commit, and say for each earlier finding whether it was addressed.',
+    '/code-review PR {pr} in {worktree} against {base} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {base}. Before you start, read "{history}" for the earlier reviews of this pull request, the commit the last one read, and the conversation so far. If there was an earlier review, look hardest at what changed since that commit, and say for each earlier finding whether it was addressed.',
   // Off until the reader turns it on: it is the one ask made while nobody looks, every check costs
   // `gh` runs, and on a signed build the first notification asks macOS's permission, which is
   // better asked while the reader is looking at the setting than while they are away.

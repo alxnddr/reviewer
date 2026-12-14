@@ -45,13 +45,8 @@ export type ActivityScene = {
 /** GitHub's title of the preview pull request (`preview.ts`'s `previewInfo`). */
 export const ACTIVITY_TITLE = "Retry flaky uploads with exponential backoff";
 
-const AS_GH: GitHubStatus = { tokens: [], gh: { kind: "ready", login: "sam" }, exposedBy: [] };
-const AS_TOKEN: GitHubStatus = {
-  tokens: [{ kind: "fineGrained", login: "sam", owner: "acme", expiresAt: null }],
-  gh: { kind: "missing" },
-  exposedBy: [],
-};
-const ANONYMOUS: GitHubStatus = { tokens: [], gh: { kind: "missing" }, exposedBy: [] };
+const AS_GH: GitHubStatus = { kind: "connected", login: "sam" };
+const ANONYMOUS: GitHubStatus = { kind: "notInstalled" };
 
 const RUN = (id: number): string => `https://github.com/acme/widget/runs/${id}`;
 
@@ -312,7 +307,7 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
     descriptionOpen: true,
   },
   "overview-pr-activity-withheld": {
-    status: AS_TOKEN,
+    status: AS_GH,
     activity: everything({ checks: null }),
     reviewedHead: ACTIVITY_HEAD,
     body: SHORT_BODY,

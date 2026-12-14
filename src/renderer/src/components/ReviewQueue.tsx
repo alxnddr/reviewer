@@ -39,7 +39,7 @@ import {
   type StageButton,
   type StageLine,
 } from "@/lib/review-queue";
-import type { StartConnection } from "@/lib/start-connection";
+import type { AccountView } from "@/lib/github-connection";
 import { cn } from "@/lib/utils";
 import { runFor, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
 import type { Loadable } from "@/stores/pull-request-facts";
@@ -60,7 +60,7 @@ import { useSettingsStore } from "@/stores/settings";
 const WAITING_SHOWN = 2;
 
 type PullRequestsColumnProps = {
-  connection: StartConnection;
+  view: AccountView;
   /** The signed-in login's queue as asked, or null before the first ask. */
   queue: Loadable<GitHubQueue, GitHubQueueFailure> | null;
   /** The queue's rows, or a search's matches among them. */
@@ -71,22 +71,22 @@ type PullRequestsColumnProps = {
 };
 
 export function PullRequestsColumn({
-  connection,
+  view,
   queue,
   rows,
   searching,
   now,
   compact,
 }: PullRequestsColumnProps): ReactElement | null {
-  if (connection.kind === "unknown") {
+  if (view.kind === "detecting") {
     // Held blank until main says how gh stands, so the page never rearranges under the reader.
     return null;
   }
   return (
     <section aria-labelledby="review-queue-heading">
-      {connection.kind === "connected" ? (
+      {view.kind === "connected" ? (
         <ConnectedQueue
-          login={connection.login}
+          login={view.login}
           queue={queue}
           rows={rows}
           searching={searching}
@@ -95,7 +95,7 @@ export function PullRequestsColumn({
       ) : (
         <>
           <ColumnHeading id="review-queue-heading">Pull requests</ColumnHeading>
-          <ConnectGitHub connection={connection} compact={compact} />
+          <ConnectGitHub view={view} compact={compact} />
         </>
       )}
     </section>
@@ -166,10 +166,10 @@ function ConnectedQueue({
               className="mr-1 inline size-3.5 -translate-y-px align-middle text-warning"
             />
           )}
-          {commandLine.sentence} <SettingsPlaceLink section="pullRequests" place="Change" />
+          {commandLine.sentence} <SettingsPlaceLink section="github" place="Change" />
         </p>
       )}
-      <QueueBody login={login} queue={queue} rows={rows} searching={searching} />
+      <QueueBody queue={queue} rows={rows} searching={searching} />
       {searching ? (
         <div className="flex flex-col">{rows.map((row) => drawRow(row))}</div>
       ) : (
@@ -280,12 +280,10 @@ function useRevealMarked(rows: readonly QueueRow[], marked: ReadonlySet<string>)
  * there is no answer, or that the answer holds nothing for the reader. Nothing once there are
  * rows: a failed refresh keeps the last rows and says nothing over them. */
 function QueueBody({
-  login,
   queue,
   rows,
   searching,
 }: {
-  login: string;
   queue: Loadable<GitHubQueue, GitHubQueueFailure> | null;
   rows: readonly QueueRow[];
   searching: boolean;
@@ -297,7 +295,7 @@ function QueueBody({
   if (queue.phase === "failed") {
     return (
       <p className={line}>
-        <WithSettingsLink text={queueFailureMessage(queue.failure, { kind: "gh", login })} />
+        <WithSettingsLink text={queueFailureMessage(queue.failure)} />
       </p>
     );
   }
