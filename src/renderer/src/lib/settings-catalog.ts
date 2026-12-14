@@ -326,7 +326,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     group: "pullRequests",
     label: "Prompt for a re-review",
     description:
-      "Re-review, on the start page or on the overview, fills this in once a pull request's new commits are fetched, then copies it for you to paste, or hands it to your command below if you set one. {since} is the commit your agent reviewed; {pr}, {worktree}, {base}, {head} and {history} are as above, with {head} the new commit.",
+      "Re-review, on the start page or on the Summary, fills this in once a pull request's new commits are fetched, then copies it for you to paste, or hands it to your command below if you set one. {since} is the commit your agent reviewed; {pr}, {worktree}, {base}, {head} and {history} are as above, with {head} the new commit.",
     placeholders: RE_REVIEW_PROMPT_PLACEHOLDERS,
     maxLength: PROMPT_TEMPLATE_MAX,
   },

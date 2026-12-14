@@ -228,7 +228,7 @@ export const ReviewLayerRange = ReviewAnchor.extend({
     .max(MAX_NOTE_LENGTH)
     .optional()
     .meta({
-      description: `One line, at most ${MAX_NOTE_LENGTH} characters: what this range contributes to its layer, not what changed in it. Shown beside the file's row in the overview. When a layer anchors several ranges in one file, only the first note is shown.`,
+      description: `One line, at most ${MAX_NOTE_LENGTH} characters: what this range contributes to its layer, not what changed in it. Shown beside the file's row in the layer's section of the Guide, the page the app draws the overview body and the layers on. When a layer anchors several ranges in one file, only the first note is shown.`,
     }),
 });
 export type ReviewLayerRange = z.infer<typeof ReviewLayerRange>;

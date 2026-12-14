@@ -132,6 +132,14 @@ describe("SETTING_ENTRIES", () => {
       expect(entry.description.length, entry.key).toBeGreaterThan(20);
     }
   });
+
+  it("sends the reader to no page called the overview, which a review no longer has", () => {
+    // A review's pages are the Summary, the Guide and the diff; the overview is only the
+    // artifact's field, which no setting is about.
+    for (const entry of SETTING_ENTRIES) {
+      expect(entry.description, entry.key).not.toMatch(/\bthe overview\b/iu);
+    }
+  });
 });
 
 describe("filterSettings", () => {

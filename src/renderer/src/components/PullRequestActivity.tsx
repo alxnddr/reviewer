@@ -28,7 +28,7 @@ import {
 import { cn } from "@/lib/utils";
 
 // What is happening on the pull request, the last parts of the pull request block
-// (`PullRequestIdentity.tsx`) on the overview of a review of it: one wrapping status strip of
+// (`PullRequestIdentity.tsx`) on the Summary of a review of it: one wrapping status strip of
 // short items (the checks, the reviewers, the open conversations), then the author's own
 // description, folded. Every string comes from `lib/pull-request-activity.ts`; this file draws
 // them.

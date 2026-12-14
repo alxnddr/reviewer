@@ -161,7 +161,7 @@ When the prompt names a history file, the pull request was reviewed in Reviewer 
 - Keep the list flat. Nest only when the parent makes a point of its own and each child is a step in it; `rvw add layer` writes top-level layers, and `rvw skills --brief` shows how a parent's folder holds its children.
 - Make the summary claim something: "Retries now back off per host", not "Updates to client.ts".
 - Use the description for what you would say before the reader looks: why the slice exists, what to notice, where it gets subtle. It adds to the summary and must make sense before the diff is open, so no "below" or "as shown". Leave it off when the summary is enough.
-- Put a note on a range when the file's part is not obvious from its name: what it contributes, not what changed. It prints beside the file's counts in the overview; only the first note on a file per layer shows. Notes pay off most on the skim layer: `bun.lock | axios 1.6 to 1.7, one transitive bump`.
+- Put a note on a range when the file's part is not obvious from its name: what it contributes, not what changed. It prints beside the file's counts in the layer's section of the Guide, the page the app draws the overview body and the layers on; only the first note on a file per layer shows. Notes pay off most on the skim layer: `bun.lock | axios 1.6 to 1.7, one transitive bump`.
 
 ## Publishing
 
