@@ -6,12 +6,14 @@ import {
   type GitHubChecks,
   type GitHubPullRequestActivity,
   type GitHubPullRequestInfo,
+  type GitHubPullRequestStack,
   type GitHubRequestedReviewer,
   type GitHubReview,
   type GitHubReviewThread,
   type ThreadLines,
 } from "../../../shared/github-ipc";
 import { parseMarkdown } from "../../../shared/markdown";
+import type { PullRequest } from "../../../shared/pull-request";
 import { countLabel } from "../../../shared/plural";
 import type { Comment, ReviewSide } from "../../../shared/review";
 import type { Loadable } from "../stores/pull-request-facts";
@@ -92,6 +94,43 @@ export function nameList(names: readonly string[], unnamed = 0): string {
 
 /** One item of the status strip: its words, and the detail its tooltip adds, or null for none. */
 export type StripItem = { text: string; tooltip: string | null };
+
+// --- the stack ------------------------------------------------------------------------------
+
+/** One layer of the stack item: its number, linked unless it is this pull request, and what its
+ * tooltip says. */
+export type StackLayerLink = { number: number; current: boolean; merged: boolean; tooltip: string };
+
+/** The stack item: where this pull request stands (`Layer 2 of 3`), what the stack is, and each
+ * layer GitHub listed, bottom first, so the reader can step to the one below or above. */
+export type StackItem = StripItem & { layers: readonly StackLayerLink[] };
+
+export function stackItem(
+  stack: GitHubPullRequestStack | null | undefined,
+  pr: PullRequest,
+): StackItem | null {
+  if (stack === null || stack === undefined) {
+    return null;
+  }
+  const into = stack.trunk === null ? "" : ` into ${stack.trunk}`;
+  return {
+    text: `Layer ${stack.position} of ${stack.size}`,
+    tooltip: `A stack of ${countLabel(stack.size, "pull request")}${into}. Layer 1 merges first.`,
+    layers: stack.layers.map((layer) => {
+      const current = layer.number === pr.number;
+      const states = [
+        current ? "this pull request" : null,
+        layer.state === "open" ? null : layer.state,
+      ].filter((word) => word !== null);
+      return {
+        number: layer.number,
+        current,
+        merged: layer.state !== "open",
+        tooltip: `${layer.position}. ${layer.title}${states.length > 0 ? ` (${states.join(", ")})` : ""}`,
+      };
+    }),
+  };
+}
 
 // --- checks ---------------------------------------------------------------------------------
 

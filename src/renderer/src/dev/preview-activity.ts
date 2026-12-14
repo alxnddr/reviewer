@@ -223,6 +223,26 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
     descriptionOpen: false,
     title: ACTIVITY_TITLE,
   },
+  "overview-pr-activity-stack": {
+    // The middle layer of a stack of three, the bottom one merged.
+    status: AS_GH,
+    activity: everything({
+      stack: {
+        size: 3,
+        trunk: "main",
+        position: 2,
+        layers: [
+          { position: 1, number: 481, title: "Add the session store's schema", state: "merged" },
+          { position: 2, number: 482, title: "Read sessions through the new store", state: "open" },
+          { position: 3, number: 483, title: "Drop the legacy session cache", state: "open" },
+        ],
+      },
+    }),
+    reviewedHead: ACTIVITY_HEAD,
+    body: SHORT_BODY,
+    descriptionOpen: false,
+    title: ACTIVITY_TITLE,
+  },
   "overview-pr-activity-failing": {
     status: AS_GH,
     activity: everything({ checks: FAILING }),

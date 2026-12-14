@@ -1,13 +1,15 @@
 import * as z from "zod";
-import { CommitSha } from "../../shared/git";
+import { BranchName, CommitSha } from "../../shared/git";
 import {
   DISPLAY_NAME_MAX,
   GitHubCheck,
   GitHubChecks,
   GitHubClosingIssue,
+  GitHubPullRequestStack,
   GitHubRequestedReviewer,
   GitHubReview,
   GitHubReviewThread,
+  GitHubStackLayer,
   isGitHubWebUrl,
   TITLE_MAX,
   type CheckOutcome,
@@ -208,6 +210,9 @@ const RawActivity = z.object({
           reviewRequests: z.unknown(),
           reviewThreads: z.unknown(),
           closingIssuesReferences: z.unknown(),
+          // Optional: an answer without them is a pull request outside a stack.
+          stack: z.unknown().optional(),
+          stackEntry: z.unknown().optional(),
         })
         .nullable(),
     })
@@ -578,6 +583,63 @@ function otherRepository(nameWithOwner: string, here: string): GitHubRepo | null
   return parsed.success && rest.length === 0 ? parsed.data : undefined;
 }
 
+const RawStack = z.object({
+  size: z.int(),
+  baseRefName: z.string(),
+  entries: z.object({
+    nodes: z.array(
+      z
+        .object({
+          position: z.int(),
+          pullRequest: z
+            .object({ number: z.int(), title: z.string(), state: z.string() })
+            .nullable(),
+        })
+        .nullable(),
+    ),
+  }),
+});
+const RawStackEntry = z.object({ position: z.int() });
+
+const STACK_LAYER_STATES: Readonly<Record<string, GitHubStackLayer["state"]>> = {
+  OPEN: "open",
+  MERGED: "merged",
+  CLOSED: "closed",
+};
+
+/** The stack the pull request is a layer of, or null outside one. A layer GitHub withheld or
+ * shaped oddly is left out of the list; a stack that does not read at all is no stack. */
+function stackOf(raw: unknown, rawEntry: unknown): GitHubPullRequestStack | null {
+  const stack = RawStack.safeParse(raw);
+  const entry = RawStackEntry.safeParse(rawEntry);
+  if (!stack.success || !entry.success) {
+    return null;
+  }
+  const layers = stack.data.entries.nodes
+    .flatMap((node) => {
+      const state = STACK_LAYER_STATES[node?.pullRequest?.state ?? ""];
+      if (node === null || node.pullRequest === null || state === undefined) {
+        return [];
+      }
+      const layer = GitHubStackLayer.safeParse({
+        position: node.position,
+        number: node.pullRequest.number,
+        title: node.pullRequest.title.slice(0, TITLE_MAX),
+        state,
+      });
+      return layer.success ? [layer.data] : [];
+    })
+    .toSorted((a, b) => a.position - b.position);
+  const trunk = BranchName.safeParse(stack.data.baseRefName);
+  const parsed = GitHubPullRequestStack.safeParse({
+    size: stack.data.size,
+    trunk: trunk.success ? trunk.data : null,
+    position: entry.data.position,
+    layers,
+  });
+  return parsed.success ? parsed.data : null;
+}
+
 // --- the read ---------------------------------------------------------------------------------
 
 export async function getPullRequestActivity(
@@ -605,6 +667,7 @@ export async function getPullRequestActivity(
     };
   }
   const head = CommitSha.safeParse(pullRequest.headRefOid);
+  const stack = stackOf(pullRequest.stack, pullRequest.stackEntry);
   return {
     ok: true,
     value: {
@@ -614,6 +677,7 @@ export async function getPullRequestActivity(
       requested: requestedOf(pullRequest.reviewRequests),
       ...threadsOf(pullRequest.reviewThreads),
       closes: closesOf(pullRequest.closingIssuesReferences, pr),
+      ...(stack === null ? {} : { stack }),
     },
   };
 }

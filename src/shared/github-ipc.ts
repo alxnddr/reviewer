@@ -351,6 +351,29 @@ export type GitHubClosingIssue = z.infer<typeof GitHubClosingIssue>;
  * has as its head now, which the checks are for and the threads' `lines` are numbered against;
  * `threadCount` is GitHub's count of every thread, of which `threads` holds the first
  * `ACTIVITY_THREADS_MAX`. */
+/** The most layers of a stack the pull request block lists. */
+export const ACTIVITY_STACK_LAYERS_MAX = 20;
+
+/** One layer of a pull request's stack: its place (1 at the trunk), number, title and state. */
+export const GitHubStackLayer = z.object({
+  position: z.int().positive(),
+  number: z.int().positive(),
+  title: z.string().max(TITLE_MAX),
+  state: z.enum(["open", "merged", "closed"]),
+});
+export type GitHubStackLayer = z.infer<typeof GitHubStackLayer>;
+
+/** The stack a pull request is a layer of: how many layers, the trunk its bottom layer merges
+ * into (null when this app's git would not take the name), this pull request's place, and the
+ * layers GitHub listed, bottom first. */
+export const GitHubPullRequestStack = z.object({
+  size: z.int().positive(),
+  trunk: BranchName.nullable(),
+  position: z.int().positive(),
+  layers: z.array(GitHubStackLayer).max(ACTIVITY_STACK_LAYERS_MAX),
+});
+export type GitHubPullRequestStack = z.infer<typeof GitHubPullRequestStack>;
+
 export const GitHubPullRequestActivity = z.object({
   head: CommitSha.nullable(),
   checks: GitHubChecks.nullable(),
@@ -359,6 +382,8 @@ export const GitHubPullRequestActivity = z.object({
   threads: z.array(GitHubReviewThread).max(ACTIVITY_THREADS_MAX).nullable(),
   threadCount: z.int().nonnegative().nullable(),
   closes: z.array(GitHubClosingIssue).max(ACTIVITY_CLOSES_MAX).nullable(),
+  /** Absent or null outside a stack, or when GitHub's answer about it did not read. */
+  stack: GitHubPullRequestStack.nullable().optional(),
 });
 export type GitHubPullRequestActivity = z.infer<typeof GitHubPullRequestActivity>;
 
@@ -390,13 +415,6 @@ export const GitHubQueueMine = z.object({
 });
 export type GitHubQueueMine = z.infer<typeof GitHubQueueMine>;
 
-/** One open pull request the reader is involved in as a reviewer, and where the reader stands on
- * it. `pullRequest` is read out of the result's own address by the parser a paste goes through,
- * as a pasted address is. `updatedAt` is GitHub's: any activity moves it, not only a push. `base` is
- * the base branch, null when it is not a name this app's git would take (`GitHubPullRequestInfo`
- * says why); `head` is the commit GitHub has as the head now. `requested` is whether a request
- * for the reader's review is open now; `mine` the reader's latest submitted review, or null for
- * none. `author` is null for an account GitHub has since deleted. */
 /** Where a pull request stands in a GitHub stack: the stack's number (unique in its repository),
  * how many layers it has, the trunk its bottom layer merges into (null when this app's git would
  * not take the name), and this layer's position, 1 at the trunk. */
@@ -407,6 +425,23 @@ export const GitHubQueueStack = z.object({
   position: z.int().positive(),
 });
 export type GitHubQueueStack = z.infer<typeof GitHubQueueStack>;
+
+/** One open pull request the reader is involved in as a reviewer, and where the reader stands on
+ * it. `pullRequest` is read out of the result's own address by the parser a paste goes through,
+ * as a pasted address is. `updatedAt` is GitHub's: any activity moves it, not only a push. `base` is
+ * the base branch, null when it is not a name this app's git would take (`GitHubPullRequestInfo`
+ * says why); `head` is the commit GitHub has as the head now. `requested` is whether a request
+ * for the reader's review is open now; `mine` the reader's latest submitted review, or null for
+ * none. `author` is null for an account GitHub has since deleted. */
+/** Where GitHub keeps account pictures: the one remote host the window loads an image from (its
+ * `img-src`, `src/renderer/index.html`). */
+export const AVATAR_ORIGIN = "https://avatars.githubusercontent.com";
+
+/** An author's picture, only ever on `AVATAR_ORIGIN`. */
+export const AvatarUrl = z
+  .string()
+  .max(2048)
+  .refine((url) => url.startsWith(`${AVATAR_ORIGIN}/`), { error: "Not a GitHub avatar" });
 
 export const GitHubQueueItem = z.object({
   pullRequest: GitHubPullRequest,
@@ -420,6 +455,8 @@ export const GitHubQueueItem = z.object({
   mine: GitHubQueueMine.nullable(),
   /** Absent or null outside a stack. */
   stack: GitHubQueueStack.nullable().optional(),
+  /** The author's picture; absent when GitHub gave none on `AVATAR_ORIGIN`. */
+  avatar: AvatarUrl.optional(),
 });
 export type GitHubQueueItem = z.infer<typeof GitHubQueueItem>;
 

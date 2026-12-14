@@ -188,6 +188,12 @@ const PULL_REQUEST_ACTIVITY = `query PullRequestActivity($owner: String!, $repo:
       closingIssuesReferences(first: 10) {
         nodes { number title url repository { nameWithOwner } }
       }
+      stack {
+        size
+        baseRefName
+        entries(first: 20) { nodes { position pullRequest { number title state } } }
+      }
+      stackEntry { position }
     }
   }
 }`;
@@ -228,7 +234,7 @@ const REVIEW_QUEUE = `query ReviewQueue($q: String!, $first: Int!) {
         updatedAt
         headRefOid
         baseRefName
-        author { login }
+        author { login avatarUrl(size: 64) }
         repository { nameWithOwner }
         viewerLatestReview { state submittedAt commit { oid } }
         viewerLatestReviewRequest { id }

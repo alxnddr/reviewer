@@ -307,6 +307,8 @@ export function activityPullRequest(
         },
       ],
     },
+    stack: null,
+    stackEntry: null,
     ...overrides,
   };
 }

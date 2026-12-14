@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { BranchName, CommitSha } from "../../shared/git";
 import {
+  AvatarUrl,
   DISPLAY_NAME_MAX,
   GitHubQueueItem,
   GitHubQueueStack,
@@ -93,7 +94,7 @@ const RawQueueNode = z.object({
   updatedAt: z.string(),
   headRefOid: z.string(),
   baseRefName: z.string(),
-  author: z.object({ login: z.string() }).nullable(),
+  author: z.object({ login: z.string(), avatarUrl: z.unknown().optional() }).nullable(),
   repository: z.object({ nameWithOwner: z.string() }),
   viewerLatestReview: z
     .object({
@@ -187,6 +188,7 @@ function queueItem(raw: unknown): GitHubQueueItem | null {
     return null;
   }
   const stack = stackOf(value.stack, value.stackEntry);
+  const avatar = AvatarUrl.safeParse(value.author?.avatarUrl);
   const base = BranchName.safeParse(value.baseRefName);
   const row = GitHubQueueItem.safeParse({
     pullRequest,
@@ -199,6 +201,7 @@ function queueItem(raw: unknown): GitHubQueueItem | null {
     requested: value.viewerLatestReviewRequest !== null,
     mine: mineOf(value.viewerLatestReview),
     ...(stack === null ? {} : { stack }),
+    ...(avatar.success ? { avatar: avatar.data } : {}),
   });
   return row.success ? row.data : null;
 }

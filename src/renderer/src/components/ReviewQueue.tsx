@@ -12,6 +12,7 @@ import {
 import type { GitHubQueue, GitHubQueueFailure } from "../../../shared/github-ipc";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { QueueRow } from "../../../shared/review-queue";
+import { Avatar } from "@/components/Avatar";
 import { CheckoutSheet } from "@/components/CheckoutSheet";
 import { CommandRunLine } from "@/components/CommandRunLine";
 import { ConnectGitHub } from "@/components/ConnectGitHub";
@@ -209,7 +210,7 @@ function ConnectedQueue({
       ) : (
         <>
           {queue?.phase === "loaded" && rows.length > 0 && waitingOnly && <NothingNeedsYou />}
-          {bands.map((band) => {
+          {bands.map((band, index) => {
             const waiting = band.kind === "waiting";
             const shown =
               waiting && !unfolded ? band.entries.slice(0, WAITING_SHOWN) : band.entries;
@@ -217,11 +218,12 @@ function ConnectedQueue({
               <div
                 key={band.kind}
                 className={cn(
+                  index > 0 && "mt-4 border-t border-border pt-3",
                   waiting &&
-                    "[&_[data-row-title]]:font-normal [&_[data-row-title]]:text-text-muted",
+                    "[&_[data-avatar]]:opacity-60 [&_[data-row-title]]:font-normal [&_[data-row-title]]:text-text-muted",
                 )}
               >
-                <h3 className="mt-[18px] mb-0.5 text-xs font-medium text-muted-foreground first:mt-1.5">
+                <h3 className="mt-1.5 mb-1 text-sm font-semibold text-foreground">
                   {bandLabel(band.kind)}
                 </h3>
                 {shown.map((entry) => drawEntry(entry))}
@@ -537,8 +539,11 @@ function QueueRowView({
   return (
     <div
       id={queueRowId(about)}
-      className="-mx-2.5 grid grid-cols-[1fr_auto] gap-x-3.5 gap-y-0.5 rounded-lg px-2.5 py-2 hover:bg-muted/80"
+      className="-mx-2.5 grid grid-cols-[auto_1fr_auto] gap-x-3 gap-y-0.5 rounded-lg px-2.5 py-2 hover:bg-muted/80"
     >
+      <span className="row-span-2 self-center">
+        <Avatar key={item.avatar ?? ""} login={item.author} src={item.avatar ?? null} />
+      </span>
       <TooltipHint content={item.title} whenTruncated side="top" align="start">
         <span
           data-row-title
@@ -561,7 +566,7 @@ function QueueRowView({
         )}
         <span title={absoluteTime(item.updatedAt)}>{shortAge(item.updatedAt, now)}</span>
       </span>
-      <span className="col-start-1 flex min-w-0 items-center gap-x-3 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
+      <span className="col-start-2 flex min-w-0 items-center gap-x-3 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
         <TooltipHint content={hint} side="top" align="start">
           <a
             data-start-row
@@ -582,12 +587,12 @@ function QueueRowView({
         )}
         <StateWords line={line} stage={stage} />
       </span>
-      <span className="col-start-2 row-start-2 self-center justify-self-end">
+      <span className="col-start-3 row-start-2 self-center justify-self-end">
         {button !== null && (
           <RowButton button={button} row={row} outcome={outcome} onPress={onPress} />
         )}
       </span>
-      <div className="col-span-2">
+      <div className="col-span-2 col-start-2">
         <RowOutcomeView outcome={outcome} pr={pr} />
       </div>
     </div>

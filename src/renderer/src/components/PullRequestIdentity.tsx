@@ -101,9 +101,8 @@ export function PullRequestIdentity({
   return (
     <section
       aria-label={`Pull request ${name}`}
-      // A short window keeps the hairline and gives up some of the space around it, so the
-      // Summary's first finding is still on its first screen (`SummaryScreen.tsx`'s header).
-      className="mb-8 border-b border-border pb-6 text-sm leading-5 short:mb-4 short:pb-3"
+      // One banner, two rows: who and what on the first, what is happening on the second.
+      className="mb-7 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm leading-5 short:mb-4 short:py-2"
     >
       <div className="flex min-w-0 items-center gap-2">
         <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
@@ -123,25 +122,34 @@ export function PullRequestIdentity({
               shrinks a hundred times faster) has gone first. */}
           <a
             href={pullRequestUrl(pr)}
-            className="inline-flex min-w-0 items-center gap-1 rounded-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="inline-flex min-w-0 shrink-0 items-center gap-1 rounded-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <span className="truncate">{name}</span>
             <ExternalLink aria-hidden="true" className="size-3.5 shrink-0 text-text-faint" />
           </a>
         </TooltipHint>
+        {facts.kind === "loaded" && (
+          <span className="ml-2 min-w-0 shrink-[10] truncate text-text-muted select-text">
+            <SpacedParts parts={pullRequestFacts(facts.info, now)} />
+          </span>
+        )}
         {title !== null && (
           <TooltipHint content={title} whenTruncated side="bottom" align="start">
-            <span className="ml-1.5 min-w-0 shrink-[100] truncate text-text-muted select-text">
+            <span className="ml-2 min-w-0 shrink-[100] truncate text-text-faint select-text">
               {title}
             </span>
           </TooltipHint>
         )}
       </div>
-      <FactsRow facts={facts} now={now} />
+      {facts.kind === "hidden" && (
+        <p className="mt-1 pl-6 text-text-muted">
+          <WithSettingsLink text={facts.sentence} />
+        </p>
+      )}
       {moved}
       {activity}
       {pending.count > 0 && (
-        <div className="mt-3 flex flex-col gap-1 pl-6 text-text-muted">
+        <div className="mt-2 flex flex-col gap-1 pl-6 text-text-muted">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="select-text">
               {pendingDraftsSentence(pending.count, pending.checked)}
@@ -166,30 +174,4 @@ export function PullRequestIdentity({
       )}
     </section>
   );
-}
-
-type FactsRowProps = { facts: IdentityFacts; now: Date };
-
-/** The facts line, or its row held empty while GitHub is asked, so nothing under it moves when
- * the answer lands. A failure GitHub explained nothing about leaves no row: the tooltip on the
- * name says why. */
-function FactsRow({ facts, now }: FactsRowProps): ReactElement | null {
-  switch (facts.kind) {
-    case "nothing":
-      return <div aria-hidden="true" className="mt-1 h-5" />;
-    case "loaded":
-      return (
-        <p className="mt-1 pl-6 break-words text-text-muted select-text">
-          <SpacedParts parts={pullRequestFacts(facts.info, now)} />
-        </p>
-      );
-    case "hidden":
-      return (
-        <p className="mt-1 pl-6 text-text-muted">
-          <WithSettingsLink text={facts.sentence} />
-        </p>
-      );
-    case "unchecked":
-      return null;
-  }
 }

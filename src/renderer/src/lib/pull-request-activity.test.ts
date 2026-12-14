@@ -17,7 +17,9 @@ import {
   openConversations,
   overlappingThreads,
   reviewersItem,
+  stackItem,
 } from "./pull-request-activity";
+import { githubPullRequestOf } from "../../../shared/pull-request";
 
 // What the overview says about what is happening on a pull request, item by item: each string in
 // each state, and nothing at all where GitHub said nothing.
@@ -56,6 +58,38 @@ function thread(overrides: Partial<GitHubReviewThread> = {}): GitHubReviewThread
 function comment(file: string, startLine: number, endLine: number): Comment {
   return { id: `${file}:${startLine}`, file, side: "additions", startLine, endLine, body: "why" };
 }
+
+describe("stackItem", () => {
+  const pr = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);
+
+  it("says the layer and the stack, and lists every layer with this one unlinked", () => {
+    const item = stackItem(
+      {
+        size: 3,
+        trunk: "main",
+        position: 2,
+        layers: [
+          { position: 1, number: 481, title: "Bottom", state: "merged" },
+          { position: 2, number: 482, title: "Middle", state: "open" },
+          { position: 3, number: 483, title: "Top", state: "open" },
+        ],
+      },
+      pr,
+    );
+    expect(item?.text).toBe("Layer 2 of 3");
+    expect(item?.tooltip).toBe("A stack of 3 pull requests into main. Layer 1 merges first.");
+    expect(item?.layers).toEqual([
+      { number: 481, current: false, merged: true, tooltip: "1. Bottom (merged)" },
+      { number: 482, current: true, merged: false, tooltip: "2. Middle (this pull request)" },
+      { number: 483, current: false, merged: false, tooltip: "3. Top" },
+    ]);
+  });
+
+  it("is nothing outside a stack", () => {
+    expect(stackItem(null, pr)).toBeNull();
+    expect(stackItem(undefined, pr)).toBeNull();
+  });
+});
 
 describe("activityView", () => {
   it("draws nothing without a sign-in, whatever the store holds", () => {

@@ -1361,6 +1361,7 @@ function stackItems(hoursAgo: number): GitHubQueueItem[] {
     .map(([number, title, letter], index) =>
       queueItem({ ...PREVIEW_PR, number }, hoursAgo + index, title, commitOf(letter), {
         author: "mira",
+        avatar: "https://avatars.githubusercontent.com/u/583231?s=64",
         requested: true,
         base: index === 0 ? "main" : `sessions/layer-${index}`,
         stack: { number: 7, size: 3, trunk: "main", position: index + 1 },
@@ -1376,6 +1377,7 @@ function fixtureQueue(): GitHubQueue {
     items: [
       queueItem(QUEUE_PRS.asked, 2, "Use websockets for the queue", commitOf("1"), {
         requested: true,
+        avatar: "https://avatars.githubusercontent.com/u/9919?s=64",
       }),
       ...stackItems(3),
       queueItem(QUEUE_PRS.revisions, 5, "Cache the token lookup", commitOf("4"), { author: "kim" }),
@@ -3024,6 +3026,7 @@ export function applyPreviewState(): void {
       seedPullRequestMovedOverview(state);
       break;
     case "overview-pr-activity-passing":
+    case "overview-pr-activity-stack":
     case "overview-pr-activity-failing":
     case "overview-pr-activity-running":
     case "overview-pr-activity-changes":

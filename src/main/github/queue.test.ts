@@ -189,6 +189,29 @@ describe("getReviewQueue", () => {
     });
   });
 
+  it("keeps an author's picture only from GitHub's avatar host", async () => {
+    const answer = await read(
+      graphqlAnswer(
+        queueSearch([
+          queueNode(21, {
+            author: { login: "sam", avatarUrl: "https://avatars.githubusercontent.com/u/9?s=64" },
+          }),
+          queueNode(22, { author: { login: "lee", avatarUrl: "https://evil.example/u/9" } }),
+        ]),
+      ),
+    );
+    expect(answer).toEqual({
+      ok: true,
+      value: {
+        items: [
+          row(21, { avatar: "https://avatars.githubusercontent.com/u/9?s=64" }),
+          row(22, { author: "lee" }),
+        ],
+        total: 2,
+      },
+    });
+  });
+
   it("keeps the rows GitHub answered beside a withheld one", async () => {
     const answer = await read(
       graphqlAnswer(queueSearch([null, queueNode(501)]), [

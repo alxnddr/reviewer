@@ -4,6 +4,7 @@ import {
   CircleCheck,
   CircleDashed,
   CircleX,
+  Layers,
   MessagesSquare,
   Users,
   type LucideIcon,
@@ -20,9 +21,11 @@ import {
   descriptionLabel,
   openConversations,
   reviewersItem,
+  stackItem,
   type ActivityView,
   type ChecksItem,
   type DescriptionView,
+  type StackItem,
   type StripItem,
 } from "@/lib/pull-request-activity";
 import { cn } from "@/lib/utils";
@@ -111,43 +114,63 @@ export function PullRequestActivity({
   reviewedHead,
   me,
   description,
-}: PullRequestActivityProps): ReactElement {
+}: PullRequestActivityProps): ReactElement | null {
+  const [open, setOpen] = useState(() => isDescriptionOpen(pr));
+  const shown = description.kind === "shown" ? description : null;
+  const waiting = view.kind === "waiting" || description.kind === "waiting";
+  if (view.kind !== "shown" && shown === null && !waiting) {
+    return null;
+  }
+  const toggle = (): void => {
+    setDescriptionOpen(pr, !open);
+    setOpen(!open);
+  };
   return (
     <>
-      <Strip pr={pr} view={view} reviewedHead={reviewedHead} me={me} />
-      <DescriptionFold pr={pr} description={description} />
+      {/* One row, held open while either answer is on its way, so nothing under it moves. */}
+      <div className="mt-2 flex min-h-5 flex-wrap items-center gap-x-5 gap-y-1.5 pl-6">
+        {view.kind === "shown" && (
+          <StripItems pr={pr} activity={view.activity} reviewedHead={reviewedHead} me={me} />
+        )}
+        {shown !== null && (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={toggle}
+            className="ml-auto flex w-fit cursor-pointer items-center gap-1 rounded-sm text-text-muted outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {descriptionLabel(shown.author)}
+            <ChevronRight
+              aria-hidden="true"
+              className={cn(
+                "size-4 shrink-0 text-text-faint transition-transform",
+                open && "rotate-90",
+              )}
+            />
+          </button>
+        )}
+      </div>
+      {open && shown !== null && <DescriptionBody pr={pr} {...shown} />}
     </>
   );
 }
 
-type StripProps = Omit<PullRequestActivityProps, "description">;
-
-function Strip({ pr, view, reviewedHead, me }: StripProps): ReactElement | null {
-  switch (view.kind) {
-    case "nothing":
-      return null;
-    case "waiting":
-      return <div aria-hidden="true" className="mt-3 h-5" />;
-    case "shown":
-      return <StripItems pr={pr} activity={view.activity} reviewedHead={reviewedHead} me={me} />;
-  }
-}
-
-type StripItemsProps = Omit<StripProps, "view"> & { activity: GitHubPullRequestActivity };
+type StripItemsProps = Omit<PullRequestActivityProps, "view" | "description"> & {
+  activity: GitHubPullRequestActivity;
+};
 
 function StripItems({ pr, activity, reviewedHead, me }: StripItemsProps): ReactElement | null {
   const checks =
     activity.checks === null ? null : checksItem(activity.checks, activity.head, reviewedHead);
   const reviewers = reviewersItem(activity.reviews, activity.requested, me);
   const conversations = openConversations(activity.threads, activity.threadCount);
-  if (checks === null && reviewers === null && conversations === null) {
+  const stack = stackItem(activity.stack, pr);
+  if (checks === null && reviewers === null && conversations === null && stack === null) {
     return null;
   }
   return (
-    <ul
-      aria-label="On GitHub"
-      className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 pl-6 text-text-muted"
-    >
+    <ul aria-label="On GitHub" className="flex flex-wrap gap-x-5 gap-y-1.5 text-text-muted">
+      {stack !== null && <StackItemView pr={pr} item={stack} />}
       {checks !== null && (
         <Item
           icon={CHECK_ICONS[checks.tone]}
@@ -168,71 +191,60 @@ function StripItems({ pr, activity, reviewedHead, me }: StripItemsProps): ReactE
   );
 }
 
-type DescriptionFoldProps = { pr: PullRequest; description: DescriptionView };
-
-/** The author's description, folded by default; its row held while it is on its way; absent when
- * there is none. Rendered by the app's one prose renderer with GitHub's shorthand linked and no
- * diagram drawn — and, the app drawing no HTML, with the template comments a description is full
- * of dropped (`descriptionMarkdown`) and every other tag read as the words, images and breaks it
- * shows (`descriptionHtml`). */
-function DescriptionFold({ pr, description }: DescriptionFoldProps): ReactElement | null {
-  switch (description.kind) {
-    case "none":
-      return null;
-    case "waiting":
-      return <div aria-hidden="true" className="mt-3 h-5" />;
-    case "shown":
-      return <OpenableDescription pr={pr} {...description} />;
-  }
+/** Where this pull request stands in its stack, then each layer's number, the others linked. */
+function StackItemView({ pr, item }: { pr: PullRequest; item: StackItem }): ReactElement {
+  return (
+    <li className="inline-flex min-w-0 items-center gap-1.5">
+      <Layers aria-hidden="true" className="size-4 shrink-0 text-text-faint" />
+      <TooltipHint content={item.tooltip} side="bottom" align="start">
+        <span className="select-text">{item.text}</span>
+      </TooltipHint>
+      {item.layers.length > 0 && (
+        <span className="ml-1 inline-flex items-center gap-2 tabular-nums">
+          {item.layers.map((layer) => (
+            <TooltipHint key={layer.number} content={layer.tooltip} side="bottom" align="start">
+              {layer.current ? (
+                <span aria-current="page" className="font-medium text-foreground">
+                  #{layer.number}
+                </span>
+              ) : (
+                <a
+                  href={pullRequestUrl({ ...pr, number: layer.number })}
+                  className={cn(LINK_CLASS, layer.merged && "text-text-faint")}
+                >
+                  #{layer.number}
+                </a>
+              )}
+            </TooltipHint>
+          ))}
+        </span>
+      )}
+    </li>
+  );
 }
 
-type OpenableDescriptionProps = Extract<DescriptionView, { kind: "shown" }> & { pr: PullRequest };
+type DescriptionBodyProps = Extract<DescriptionView, { kind: "shown" }> & { pr: PullRequest };
 
-function OpenableDescription({
-  pr,
-  text,
-  author,
-  cutShort,
-}: OpenableDescriptionProps): ReactElement {
-  const [open, setOpen] = useState(() => isDescriptionOpen(pr));
-  const toggle = (): void => {
-    setDescriptionOpen(pr, !open);
-    setOpen(!open);
-  };
+/** The author's description, opened: rendered by the app's one prose renderer with GitHub's
+ * shorthand linked and no diagram drawn, and, the app drawing no HTML, with the template comments
+ * a description is full of dropped (`descriptionMarkdown`) and every other tag read as the words,
+ * images and breaks it shows (`descriptionHtml`). */
+function DescriptionBody({ pr, text, cutShort }: DescriptionBodyProps): ReactElement {
   return (
-    <div className="mt-3">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={toggle}
-        className="flex w-fit cursor-pointer items-center gap-2 rounded-sm text-text-muted outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            "size-4 shrink-0 text-text-faint transition-transform",
-            open && "rotate-90",
-          )}
-        />
-        {descriptionLabel(author)}
-      </button>
-      {open && (
-        <div className="mt-2 ml-6 max-h-96 overflow-y-auto border-l border-border pl-3">
-          <Markdown
-            text={text}
-            github={pr}
-            descriptionHtml
-            className="space-y-2 text-sm leading-relaxed text-foreground"
-          />
-          {cutShort && (
-            <p className="mt-2 text-text-faint">
-              {"Cut short here. "}
-              <a href={pullRequestUrl(pr)} className={LINK_CLASS}>
-                The rest is on GitHub.
-              </a>
-            </p>
-          )}
-        </div>
+    <div className="mt-2 ml-6 max-h-96 overflow-y-auto border-l border-border pl-3">
+      <Markdown
+        text={text}
+        github={pr}
+        descriptionHtml
+        className="space-y-2 text-sm leading-relaxed text-foreground"
+      />
+      {cutShort && (
+        <p className="mt-2 text-text-faint">
+          {"Cut short here. "}
+          <a href={pullRequestUrl(pr)} className={LINK_CLASS}>
+            The rest is on GitHub.
+          </a>
+        </p>
       )}
     </div>
   );

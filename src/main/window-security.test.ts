@@ -49,8 +49,9 @@ const ALLOWED_SOURCES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   // (`MermaidDiagram.tsx`'s header); styling, not script, is what it opens.
   ["style-src", new Set(["'self'", "'unsafe-inline'"])],
   // `data:` for the empty icon this page links (`data:,`) and any small image Vite inlines as a
-  // `data:` URL. No remote image: prose draws one as its alt text (`Markdown.tsx`).
-  ["img-src", new Set(["'self'", "data:"])],
+  // `data:` URL. The one remote host is GitHub's avatars, for the queue's authors (the reader's
+  // choice); prose still draws an image as its alt text (`Markdown.tsx`).
+  ["img-src", new Set(["'self'", "data:", "https://avatars.githubusercontent.com"])],
   // Absent today, so `default-src` decides; allowed only as the same `'self'`.
   ["connect-src", new Set(["'self'"])],
 ]);
@@ -204,7 +205,7 @@ describe("the window's page and its policy", () => {
     const html = readFileSync(PAGE, "utf8");
     const metas = cspMetas(html);
     expect(metas.map((meta) => meta.policy)).toEqual([
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com",
     ]);
     const firstScript = html.search(/<script\b/iu);
     expect(firstScript).toBeGreaterThan(metas[0]?.index ?? Number.POSITIVE_INFINITY);

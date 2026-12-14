@@ -249,7 +249,7 @@ function ChoiceRow({
         {checked && <span className="size-1.5 rounded-full bg-primary" />}
       </span>
       <span className="text-sm text-foreground">{title}</span>
-      <span className="col-start-2 text-xs leading-relaxed text-text-muted">{detail}</span>
+      <span className="col-start-2 mt-0.5 text-xs leading-4 text-text-muted">{detail}</span>
     </button>
   );
 }

@@ -332,6 +332,40 @@ describe("getPullRequestActivity", () => {
     });
   });
 
+  it("reads the stack the pull request is a layer of, bottom first, leaving out a withheld layer", async () => {
+    const stacked = activityPullRequest({
+      stack: {
+        size: 3,
+        baseRefName: "main",
+        entries: {
+          nodes: [
+            { position: 3, pullRequest: { number: 483, title: "Top", state: "OPEN" } },
+            null,
+            { position: 1, pullRequest: { number: 481, title: "Bottom", state: "MERGED" } },
+            { position: 2, pullRequest: { number: 482, title: "Middle", state: "OPEN" } },
+          ],
+        },
+      },
+      stackEntry: { position: 2 },
+    });
+    expect(await read(graphqlAnswer(data(stacked)))).toEqual({
+      ok: true,
+      value: {
+        ...FULL,
+        stack: {
+          size: 3,
+          trunk: "main",
+          position: 2,
+          layers: [
+            { position: 1, number: 481, title: "Bottom", state: "merged" },
+            { position: 2, number: 482, title: "Middle", state: "open" },
+            { position: 3, number: 483, title: "Top", state: "open" },
+          ],
+        },
+      },
+    });
+  });
+
   it("drops an issue whose address is not on github.com", async () => {
     const closes = activityPullRequest({
       closingIssuesReferences: {
