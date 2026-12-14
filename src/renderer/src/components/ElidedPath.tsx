@@ -25,26 +25,39 @@ import { cn } from "@/lib/utils";
 //
 // A copy of the path is one line. The parts are flex items, which a copy serializes as lines of
 // their own (`.github/workflows`, `/ci.yml`, `:1-3`), so they are drawn `aria-hidden` and
-// `select-none`, laid over the place (`absolute inset-0`), and let every point through
-// (`pointer-events-none`) to what is in flow beneath them: the path's text as one transparent run,
-// which is what a copy, a selection's highlight and a screen reader meet. The run is in flow
-// because it is what gives the place its width (it may shrink, and clips itself, so it is never
-// wider than the path or its room) and what gives a drag that overshoots the place's end a line end
-// to land on, as plain text does. So it must measure exactly what the parts measure. As one text
-// node it kerned across the slash, which the parts, flex items each, never do, and measured 0.39 to
-// 0.61 px narrower than them for every path with a slash, so a path that fit drew a false ellipsis
-// (`…c/short.ts`); split by plain spans it still kerned across them. The slash is therefore a span
-// of its own with `font-kerning: none`, which Chromium shapes apart from its neighbours, as the
-// drawing's slash is, and the two widths agree to the layout unit (measured in the preview).
-// `forced-color-adjust-none` keeps the run transparent under forced colors, which would paint it
-// under the parts and show its clipped tail beside a cut one. The run takes the
-// selectability of the box the caller puts it in: a door (a `Button`) is `select-none`, and a label
-// that should copy whole says `select-all` (`FigureCaption.tsx`). Rejected: the run laid over parts
-// in flow, which left a drag ending past the place's last glyph nothing selectable to land on, so
-// it copied nothing of the place; each part of the run an `inline-block`, which measured the same
-// but which Chromium's accessible name joins with spaces (`src/linked / place.ts :1-3`); and a
-// `copy` handler that rewrites the clipboard, which fires only for a selection that starts inside
-// the place, so a selection from the prose into the caption still copied three lines.
+// `select-none` and let every point through (`pointer-events-none`); what a copy, a selection's
+// highlight and a screen reader meet is the path's text as one transparent run beside them. Both
+// are in flow, in the one cell of a one-column grid, so the place is as wide as the wider of the
+// two, and each has a reason to count. The run gives a drag that overshoots the place's end a line
+// end to land on, as plain text does. The parts can be wider than their text: each cut part keeps
+// `KEEPS_ELLIPSIS` (0.65em) and the name box leaves the directory as much (`NAME_LEAVES`), so a
+// one-letter directory (git's own `t/`) or a one-character name needs more room than its letter,
+// and given only the text's width the other part drew an ellipsis though the path fit. The track
+// may still shrink below both (`minmax(0, max-content)`), and both items with it (`min-w-0`), so
+// the caption can cut the place. The run comes first in the cell (`order-first`): Chromium resolves
+// a point past the place's end to the nearest child of the grid, and of two in one cell it takes
+// the first, which, were it the `select-none` drawing, left the drag nothing to land on, and 8 of
+// 18 drags measured in the preview copied nothing of the place.
+//
+// The run's glyphs sit under the drawn ones, so its highlight marks what is drawn. As one text node
+// it kerned across the slash, which the parts, flex items each, never do, and measured 0.39 to
+// 0.61 px narrower than them for every path with a slash; split by plain spans it still kerned
+// across them. The slash is therefore a span of its own with `font-kerning: none`, which Chromium
+// shapes apart from its neighbours, as the drawing's slash is, and the two widths agree to the
+// layout unit (measured in the preview). `forced-color-adjust-none` keeps the run transparent under
+// forced colors, which would paint it under the parts and show its clipped tail beside a cut one.
+// The run takes the selectability of the box the caller puts it in: a door (a `Button`) is
+// `select-none`, and a label that should copy whole says `select-all` (`FigureCaption.tsx`).
+//
+// Rejected: the run laid over parts in flow (`absolute inset-0`), which left a drag ending past the
+// place's last glyph nothing selectable to land on, so it copied nothing of the place; the parts
+// laid over the run (`absolute inset-0`), the run the place's only width, which drew a false
+// ellipsis on every path with a part narrower than 0.65em (`a/b.ts` read `a/b.…:1-3`, `lib/f/j`
+// read `…/f/j:1-3`: 24 of 201 paths, in each of 25 fonts, sizes, scales and zooms, measured in the
+// preview); each part of the run an `inline-block`, which measured the same but which Chromium's
+// accessible name joins with spaces (`src/linked / place.ts :1-3`); and a `copy` handler that
+// rewrites the clipboard, which fires only for a selection that starts inside the place, so a
+// selection from the prose into the caption still copied three lines.
 
 /** The least a cut part keeps: room for its ellipsis and no glyph beside it. Geist's ellipsis is
  * 0.572em wide and the narrowest glyph a path holds, `.`, 0.202em (measured at the caption's
@@ -58,10 +71,10 @@ const NAME_LEAVES = "max-w-[calc(100%_-_0.65em)]";
 export function ElidedPath({ path, marker }: ElidedPathProps): ReactElement {
   const { dir, name } = splitPath(path);
   return (
-    <span className="relative flex min-w-0 items-baseline">
+    <span className="grid min-w-0 grid-cols-[minmax(0,max-content)] items-baseline">
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 flex min-w-0 items-baseline select-none"
+        className="pointer-events-none col-start-1 row-start-1 flex min-w-0 items-baseline select-none"
       >
         {dir !== "" && <Elided text={dir} from="front" className={KEEPS_ELLIPSIS} />}
         <span
@@ -72,7 +85,7 @@ export function ElidedPath({ path, marker }: ElidedPathProps): ReactElement {
           <span className="shrink-0 font-mono text-text-faint">{marker}</span>
         </span>
       </span>
-      <span className="min-w-0 overflow-hidden whitespace-nowrap text-transparent forced-color-adjust-none">
+      <span className="order-first col-start-1 row-start-1 min-w-0 overflow-hidden whitespace-nowrap text-transparent forced-color-adjust-none">
         {dir !== "" && (
           <>
             {dir}
