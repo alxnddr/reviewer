@@ -52,7 +52,9 @@ export const SEVERITY_GROUPS: readonly SeverityGroup[] = [...CommentSeverity.opt
 /** One finding as the page lists it. */
 export type SummaryRow = {
   comment: Comment;
-  /** The claim the body opens with — the `<Finding>` card's and `rvw show`'s (`findingClaim`). */
+  /** The words the header says: the claim the body opens with — the `<Finding>` card's and `rvw
+   * show`'s (`findingClaim`) — or, when that holds none, the body's first words, else the place
+   * (`rowWords`). */
   claim: readonly PlainRun[];
   /** Where it is, short: the file's base name and the lines. */
   place: string;
@@ -178,7 +180,7 @@ function summaryRow(
   const location = commentLocation(comment);
   return {
     comment,
-    claim: findingClaim(comment.body),
+    claim: rowWords(comment.body, location),
     place: location.slice(location.lastIndexOf("/") + 1),
     location,
     layerId: firstLayerCovering(layers, comment)?.id ?? null,
@@ -186,6 +188,47 @@ function summaryRow(
     posted: postedStateOf(posting, comment.id),
     outdated: entry.status === "outdated",
   };
+}
+
+/** The words a row's header says: the claim the body opens with (`findingClaim`, the rail's, the
+ * `<Finding>` card's and `rvw show`'s), else the first line of words the body holds, else where
+ * the finding is. Never nothing: a row is a button, and one with an empty header is a blank bar
+ * whose only words are a place that a narrow column hides.
+ *
+ * The claim comes up empty when the body's first block has no words — a link definition, an
+ * image with no alt text, an empty emphasis, a rule, an empty fence. `findingClaim` is left as it
+ * is, because three other surfaces read it and a card in the prose that named words from further
+ * down would be quoting out of order where nothing says so; on this page the open row draws the
+ * whole body under the header, so the words are seen where they stand too. The fallback is read
+ * by the same flattening, so it is the same words the rail would show for that line. */
+function rowWords(body: string, location: string): readonly PlainRun[] {
+  const words = bodyWords(body);
+  return words.length > 0 ? words : [{ code: true, text: location }];
+}
+
+/** The words of `rowWords` that come from the body: the claim, else its first words, else none.
+ * `bodyAfterClaim` cuts by these, so the header and the cut under it agree about what was said. */
+function bodyWords(body: string): readonly PlainRun[] {
+  const claim = findingClaim(body);
+  return runsText(claim).trim() === "" ? firstLineOfWords(flattenMarkdown(body)) : claim;
+}
+
+/** The first line of a flattened body that holds a word: leading blank text skipped, then cut at
+ * the next line break, as `findingClaim` cuts. */
+function firstLineOfWords(runs: readonly PlainRun[]): PlainRun[] {
+  const line: PlainRun[] = [];
+  for (const run of runs) {
+    const text = line.length === 0 ? run.text.trimStart() : run.text;
+    const cut = text.indexOf("\n");
+    const kept = cut === -1 ? text : text.slice(0, cut).trimEnd();
+    if (kept !== "") {
+      line.push({ code: run.code, text: kept });
+    }
+    if (cut !== -1 && line.length > 0) {
+      break;
+    }
+  }
+  return line;
 }
 
 /** The paragraph the page leads with: the overview body's first block, when that block is a
@@ -223,8 +266,9 @@ export function summaryLead(overview: ReviewOverview): string | null {
  * it *is* the claim keeps every word the author wrote on screen: a paragraph whose first line is
  * the claim and whose second goes on stays whole, because the header has only the first line.
  *
- * "The whole block" is decided by the claim's own reading (`findingClaim`, `flattenMarkdown`)
- * of that block, so the header and this cut cannot disagree about where the claim ends. The cut
+ * "The whole block" is decided by the header's own reading (`bodyWords`: `findingClaim`, or the
+ * body's first words when the claim has none, both by `flattenMarkdown`) of that block, so the
+ * header and this cut cannot disagree about where the claim ends. The cut
  * is by the parser's offsets, as `summaryLead`'s is, and takes out only the block's own source:
  * what stands before it (a link definition) and after it (the rest, and definitions the rest's
  * reference-style links still need) is kept as written. Read with plain CommonMark + GFM, the
@@ -243,13 +287,22 @@ export function bodyAfterClaim(body: string): string | null {
     .filter((block) => block.type === "definition")
     .map((block) => body.slice(block.position?.start.offset, block.position?.end.offset));
   const opening = [body.slice(start, end), ...definitions].join("\n\n");
-  const claim = runsText(findingClaim(body));
+  const claim = runsText(bodyWords(body));
   if (claim === "" || runsText(flattenMarkdown(opening)) !== claim) {
     return body;
   }
-  const rest = `${body.slice(0, start)}${body.slice(end)}`.trim();
+  // Joined by one blank line, and only blank lines trimmed off the part after the cut, so an
+  // indented code block standing next keeps the indent that makes it one.
+  const rest = [
+    body.slice(0, start).trim(),
+    body.slice(end).replace(LEADING_BLANK_LINES, "").trimEnd(),
+  ]
+    .filter((part) => part !== "")
+    .join("\n\n");
   return parseMarkdown(rest).children.every((block) => block.type === "definition") ? null : rest;
 }
+
+const LEADING_BLANK_LINES = /^(?:[ \t]*\r?\n)+/u;
 
 function runsText(runs: readonly PlainRun[]): string {
   return runs.map((run) => run.text).join("");

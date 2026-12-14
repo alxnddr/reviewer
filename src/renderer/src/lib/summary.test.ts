@@ -191,6 +191,45 @@ describe("summaryModel", () => {
   });
 });
 
+describe("a row's words", () => {
+  const claimOf = (body: string): unknown =>
+    summaryModel(input({ entries: [placed(comment({ body }))] })).groups[0]?.rows[0]?.claim;
+
+  it("is the claim the body opens with, the rail's and the card's own, when it has words", () => {
+    expect(claimOf("```ts\nconst x = 1;\n```\n\nAfter the fence.")).toEqual([
+      { code: true, text: "const x = 1;" },
+    ]);
+    expect(claimOf("![alt words](https://example.com/x.png)\n\nAfter.")).toEqual([
+      { code: false, text: "alt words" },
+    ]);
+  });
+
+  it("is the first words the body holds when its opening block has none", () => {
+    // A link definition, an image with no alt text, an empty emphasis, a rule and an empty
+    // fence each leave the shared claim empty, which drew a row with nothing in its header.
+    expect(claimOf("[ref]: https://example.com\n\nSee [the docs][ref] for why.\n\nMore.")).toEqual([
+      { code: false, text: "See the docs for why." },
+    ]);
+    expect(claimOf("![](https://example.com/x.png)\n\nAfter the image.")).toEqual([
+      { code: false, text: "After the image." },
+    ]);
+    expect(claimOf("**  **\n\nThen `words` here.")).toEqual([
+      { code: false, text: "Then " },
+      { code: true, text: "words" },
+      { code: false, text: " here." },
+    ]);
+    expect(claimOf("---\n\nAfter the rule.")).toEqual([{ code: false, text: "After the rule." }]);
+    expect(claimOf("```\n```\n\nafter")).toEqual([{ code: false, text: "after" }]);
+  });
+
+  it("is the finding's place when the body holds no words at all, so no row is ever empty", () => {
+    expect(claimOf("[ref]: https://example.com")).toEqual([
+      { code: true, text: "src/queue/worker.ts:10-12" },
+    ]);
+    expect(claimOf("---")).toEqual([{ code: true, text: "src/queue/worker.ts:10-12" }]);
+  });
+});
+
 describe("summaryLead", () => {
   it("is the body's first block when that block is a paragraph, as written", () => {
     expect(
@@ -308,6 +347,14 @@ describe("bodyAfterClaim", () => {
     ).toBe("See [the loop][loop].\n\n[loop]: src/load.ts:4");
     // A body whose only other content is a definition has nothing left to draw.
     expect(bodyAfterClaim("The loader [stops][s] early.\n\n[s]: src/load.ts:4")).toBeNull();
+  });
+
+  it("drops the block a header with no claim of its own took its words from", () => {
+    // A body opening with a link definition has no claim; the header says the first words
+    // instead, and those are said once too, the definition kept for the link that needs it.
+    expect(bodyAfterClaim("[ref]: https://example.com\n\nSee [the docs][ref].\n\nMore.")).toBe(
+      "[ref]: https://example.com\n\nMore.",
+    );
   });
 });
 
