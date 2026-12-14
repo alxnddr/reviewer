@@ -134,9 +134,7 @@ function QuietActions(): ReactElement {
       <button type="button" onClick={() => void openRepository()} className={QUIET_ACTION}>
         <FolderOpen aria-hidden="true" className="size-[15px]" />
         Open a repository…
-        <span className="text-2xs text-text-faint">
-          {shortcut("repo.open").keys.join("")}
-        </span>
+        <span className="text-2xs text-text-faint">{shortcut("repo.open").keys.join("")}</span>
       </button>
     </div>
   );

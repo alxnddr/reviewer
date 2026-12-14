@@ -40,10 +40,7 @@ export function RecentReviewLines({ review, now }: RecentReviewLinesProps): Reac
       <span className={cn("truncate text-sm leading-5", titleInk(review.progress))}>
         {recentTitle(review)}
       </span>
-      <span
-        className="text-xs text-text-faint tabular-nums"
-        title={absoluteTime(review.modified)}
-      >
+      <span className="text-xs text-text-faint tabular-nums" title={absoluteTime(review.modified)}>
         {shortAge(review.modified, now)}
       </span>
       <span className="col-span-2 col-start-2 flex min-w-0 gap-x-3 text-xs leading-4 text-muted-foreground">

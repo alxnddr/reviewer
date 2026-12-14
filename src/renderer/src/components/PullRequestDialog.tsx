@@ -43,11 +43,7 @@ import {
   pullRequestInputMessage,
 } from "@/lib/pull-request-failure-message";
 import { readPullRequestInput } from "@/lib/pull-request-input";
-import {
-  openPullRequestHint,
-  pullRequestFacts,
-  pullRequestName,
-} from "@/lib/pull-request-names";
+import { openPullRequestHint, pullRequestFacts, pullRequestName } from "@/lib/pull-request-names";
 import { reviewedHere } from "@/lib/recent-reviews";
 import { queueActionFor, queuePrompt } from "@/lib/review-queue";
 import { shortSha } from "@/lib/refs";
@@ -264,8 +260,7 @@ function CheckoutSection(): ReactElement | null {
               id="pull-request-checkout"
               className="min-w-0 flex-1 truncate text-sm text-foreground"
             >
-              {shortPath(checkout.checkout.repo.path, PATH_MAX)}
-{" "}
+              {shortPath(checkout.checkout.repo.path, PATH_MAX)}{" "}
               <span className="ml-2 text-text-muted">remote {checkout.checkout.remote}</span>
             </p>
           </TooltipHint>
@@ -654,9 +649,7 @@ function PullRequestHeading({ pr, info }: PullRequestHeadingProps): ReactElement
         </TooltipHint>
         {info !== null && (
           <TooltipHint content={info.title} whenTruncated side="top">
-            <span className="ml-1.5 min-w-0 truncate text-foreground">
-              {info.title}
-            </span>
+            <span className="ml-1.5 min-w-0 truncate text-foreground">{info.title}</span>
           </TooltipHint>
         )}
       </p>

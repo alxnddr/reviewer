@@ -83,9 +83,7 @@ function Glyph({
       height={size}
       fill="currentColor"
       className={cn("shrink-0", ink, className)}
-      {...(title === undefined
-        ? { "aria-hidden": true }
-        : { role: "img", "aria-label": title })}
+      {...(title === undefined ? { "aria-hidden": true } : { role: "img", "aria-label": title })}
     >
       {title !== undefined && <title>{title}</title>}
       {children}
