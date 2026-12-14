@@ -243,6 +243,27 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
     descriptionOpen: false,
     title: ACTIVITY_TITLE,
   },
+  "overview-pr-activity-stack-long": {
+    // Layer 12 of a stack of 21 (this review's #482 among them), the bottom four merged.
+    status: AS_GH,
+    activity: everything({
+      stack: {
+        size: 21,
+        trunk: "main",
+        position: 12,
+        layers: Array.from({ length: 21 }, (_, index) => ({
+          position: index + 1,
+          number: 471 + index,
+          title: `Layer ${index + 1} of the session store`,
+          state: index < 4 ? ("merged" as const) : ("open" as const),
+        })),
+      },
+    }),
+    reviewedHead: ACTIVITY_HEAD,
+    body: SHORT_BODY,
+    descriptionOpen: false,
+    title: ACTIVITY_TITLE,
+  },
   "overview-pr-activity-failing": {
     status: AS_GH,
     activity: everything({ checks: FAILING }),

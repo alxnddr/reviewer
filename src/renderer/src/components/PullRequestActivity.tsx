@@ -26,6 +26,7 @@ import {
   type ChecksItem,
   type DescriptionView,
   type StackItem,
+  type StackLayerLink,
   type StripItem,
 } from "@/lib/pull-request-activity";
 import { cn } from "@/lib/utils";
@@ -137,7 +138,7 @@ export function PullRequestActivity({
             type="button"
             aria-expanded={open}
             onClick={toggle}
-            className="ml-auto flex w-fit cursor-pointer items-center gap-1 rounded-sm text-text-muted outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="flex w-fit cursor-pointer items-center gap-1 rounded-sm text-text-muted outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             {descriptionLabel(shown.author)}
             <ChevronRight
@@ -169,7 +170,7 @@ function StripItems({ pr, activity, reviewedHead, me }: StripItemsProps): ReactE
     return null;
   }
   return (
-    <ul aria-label="On GitHub" className="flex flex-wrap gap-x-5 gap-y-1.5 text-text-muted">
+    <ul aria-label="On GitHub" className="contents text-text-muted">
       {stack !== null && <StackItemView pr={pr} item={stack} />}
       {checks !== null && (
         <Item
@@ -201,25 +202,45 @@ function StackItemView({ pr, item }: { pr: PullRequest; item: StackItem }): Reac
       </TooltipHint>
       {item.layers.length > 0 && (
         <span className="ml-1 inline-flex items-center gap-2 tabular-nums">
-          {item.layers.map((layer) => (
-            <TooltipHint key={layer.number} content={layer.tooltip} side="bottom" align="start">
-              {layer.current ? (
-                <span aria-current="page" className="font-medium text-foreground">
-                  #{layer.number}
-                </span>
-              ) : (
-                <a
-                  href={pullRequestUrl({ ...pr, number: layer.number })}
-                  className={cn(LINK_CLASS, layer.merged && "text-text-faint")}
-                >
-                  #{layer.number}
-                </a>
-              )}
-            </TooltipHint>
-          ))}
+          {item.layers.map((slot) =>
+            slot.kind === "gap" ? (
+              <TooltipHint
+                key={`gap-${slot.layers[0]?.number ?? 0}`}
+                content={<span className="whitespace-pre-line">{slot.tooltip}</span>}
+                side="bottom"
+                align="start"
+              >
+                <span className="text-text-faint">{`… ${slot.layers.length} more`}</span>
+              </TooltipHint>
+            ) : (
+              <StackNumber key={slot.layer.number} pr={pr} layer={slot.layer} />
+            ),
+          )}
         </span>
       )}
     </li>
+  );
+}
+
+function StackNumber({ pr, layer }: { pr: PullRequest; layer: StackLayerLink }): ReactElement {
+  return (
+    <TooltipHint content={layer.tooltip} side="bottom" align="start">
+      {layer.current ? (
+        <span
+          aria-current="page"
+          className="rounded-full bg-foreground/[0.07] px-1.5 font-medium text-foreground"
+        >
+          #{layer.number}
+        </span>
+      ) : (
+        <a
+          href={pullRequestUrl({ ...pr, number: layer.number })}
+          className={cn(LINK_CLASS, layer.merged && "text-text-faint")}
+        >
+          #{layer.number}
+        </a>
+      )}
+    </TooltipHint>
   );
 }
 

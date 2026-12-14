@@ -539,11 +539,8 @@ function QueueRowView({
   return (
     <div
       id={queueRowId(about)}
-      className="-mx-2.5 grid grid-cols-[auto_1fr_auto] gap-x-3 gap-y-0.5 rounded-lg px-2.5 py-2 hover:bg-muted/80"
+      className="-mx-2.5 grid grid-cols-[1fr_auto] gap-x-3.5 gap-y-0.5 rounded-lg px-2.5 py-2 hover:bg-muted/80"
     >
-      <span className="row-span-2 self-center">
-        <Avatar key={item.avatar ?? ""} login={item.author} src={item.avatar ?? null} />
-      </span>
       <TooltipHint content={item.title} whenTruncated side="top" align="start">
         <span
           data-row-title
@@ -566,7 +563,7 @@ function QueueRowView({
         )}
         <span title={absoluteTime(item.updatedAt)}>{shortAge(item.updatedAt, now)}</span>
       </span>
-      <span className="col-start-2 flex min-w-0 items-center gap-x-3 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
+      <span className="col-start-1 flex min-w-0 items-center gap-x-3 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
         <TooltipHint content={hint} side="top" align="start">
           <a
             data-start-row
@@ -579,7 +576,10 @@ function QueueRowView({
           </a>
         </TooltipHint>
         {item.author !== null && (
-          <span className="min-w-0 shrink-[100] truncate text-text-faint">{item.author}</span>
+          <span className="flex min-w-0 shrink-[100] items-center gap-1.5 text-text-faint">
+            <Avatar key={item.avatar ?? ""} src={item.avatar} />
+            <span className="min-w-0 truncate">{item.author}</span>
+          </span>
         )}
         {item.draft && <span className="shrink-0 text-text-faint">Draft</span>}
         {!inStack && stack !== null && (
@@ -587,12 +587,12 @@ function QueueRowView({
         )}
         <StateWords line={line} stage={stage} />
       </span>
-      <span className="col-start-3 row-start-2 self-center justify-self-end">
+      <span className="col-start-2 row-start-2 self-center justify-self-end">
         {button !== null && (
           <RowButton button={button} row={row} outcome={outcome} onPress={onPress} />
         )}
       </span>
-      <div className="col-span-2 col-start-2">
+      <div className="col-span-2">
         <RowOutcomeView outcome={outcome} pr={pr} />
       </div>
     </div>

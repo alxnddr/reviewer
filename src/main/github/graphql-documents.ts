@@ -191,7 +191,7 @@ const PULL_REQUEST_ACTIVITY = `query PullRequestActivity($owner: String!, $repo:
       stack {
         size
         baseRefName
-        entries(first: 20) { nodes { position pullRequest { number title state } } }
+        entries(first: 50) { nodes { position pullRequest { number title state } } }
       }
       stackEntry { position }
     }

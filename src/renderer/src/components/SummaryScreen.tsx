@@ -209,39 +209,43 @@ export function SummaryScreen(): ReactElement | null {
     ) : null;
 
   return (
-    <DocPageFrame page="summary">
-      {pr !== null && (
-        <PullRequestIdentity
-          pr={pr}
-          agentTitle={overview.title}
-          facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus), pr)}
-          pending={{ count: pendingDrafts, checked: pendingChecked }}
-          moved={
-            moved !== null && reviewedHead !== null ? (
-              <PullRequestMovedLine
+    <DocPageFrame
+      page="summary"
+      banner={
+        pr !== null && (
+          <PullRequestIdentity
+            pr={pr}
+            agentTitle={overview.title}
+            facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus), pr)}
+            pending={{ count: pendingDrafts, checked: pendingChecked }}
+            moved={
+              moved !== null && reviewedHead !== null ? (
+                <PullRequestMovedLine
+                  pr={pr}
+                  moved={moved}
+                  reviewedHead={reviewedHead}
+                  title={prFacts?.info.phase === "loaded" ? prFacts.info.value.title : ""}
+                  author={prFacts?.info.phase === "loaded" ? prFacts.info.value.author : null}
+                />
+              ) : (
+                // GitHub says the head moved and the compare that words it is on its way: the
+                // callout's row is held, so the title does not drop when it lands.
+                progress === "awaited" && <MovedRowHeld />
+              )
+            }
+            activity={
+              <PullRequestActivity
                 pr={pr}
-                moved={moved}
+                view={activityView(prFacts?.activity ?? null, canAskActivity)}
                 reviewedHead={reviewedHead}
-                title={prFacts?.info.phase === "loaded" ? prFacts.info.value.title : ""}
-                author={prFacts?.info.phase === "loaded" ? prFacts.info.value.author : null}
+                me={connectedLogin(githubStatus)}
+                description={descriptionView(prFacts?.info ?? null, canAskActivity)}
               />
-            ) : (
-              // GitHub says the head moved and the compare that words it is on its way: the
-              // callout's row is held, so the title does not drop when it lands.
-              progress === "awaited" && <MovedRowHeld />
-            )
-          }
-          activity={
-            <PullRequestActivity
-              pr={pr}
-              view={activityView(prFacts?.activity ?? null, canAskActivity)}
-              reviewedHead={reviewedHead}
-              me={connectedLogin(githubStatus)}
-              description={descriptionView(prFacts?.info ?? null, canAskActivity)}
-            />
-          }
-        />
-      )}
+            }
+          />
+        )
+      }
+    >
       <h1 className="text-xl leading-8 font-medium text-foreground">{overview.title}</h1>
       {model.verdict !== null && (
         <VerdictBlock verdict={model.verdict} model={model} underPullRequest={pr !== null} />

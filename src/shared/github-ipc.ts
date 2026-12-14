@@ -97,6 +97,16 @@ export const PULL_REQUEST_BODY_MAX = 8192;
 export const DISPLAY_NAME_MAX = 256;
 const DisplayName = z.string().min(1).max(DISPLAY_NAME_MAX);
 
+/** Where GitHub keeps account pictures: the one remote host the window loads an image from (its
+ * `img-src`, `src/renderer/index.html`). */
+export const AVATAR_ORIGIN = "https://avatars.githubusercontent.com";
+
+/** An author's picture, only ever on `AVATAR_ORIGIN`. */
+export const AvatarUrl = z
+  .string()
+  .max(2048)
+  .refine((url) => url.startsWith(`${AVATAR_ORIGIN}/`), { error: "Not a GitHub avatar" });
+
 /** A pull request as the API describes it, cut to what the app uses — one answer for the dialog's
  * lookup and for the open review's identity block (`stores/pull-request-facts.ts`).
  *
@@ -118,6 +128,8 @@ export const GitHubPullRequestInfo = z.object({
   base: BranchName.nullable(),
   head: CommitSha,
   author: DisplayName.nullable(),
+  /** The author's picture; absent when GitHub gave none on `AVATAR_ORIGIN`. */
+  authorAvatar: AvatarUrl.optional(),
   headRef: DisplayName.nullable(),
   headOwner: DisplayName.nullable(),
   closedAt: z.iso.datetime({ offset: true }).nullable(),
@@ -352,7 +364,7 @@ export type GitHubClosingIssue = z.infer<typeof GitHubClosingIssue>;
  * `threadCount` is GitHub's count of every thread, of which `threads` holds the first
  * `ACTIVITY_THREADS_MAX`. */
 /** The most layers of a stack the pull request block lists. */
-export const ACTIVITY_STACK_LAYERS_MAX = 20;
+export const ACTIVITY_STACK_LAYERS_MAX = 50;
 
 /** One layer of a pull request's stack: its place (1 at the trunk), number, title and state. */
 export const GitHubStackLayer = z.object({
@@ -433,16 +445,6 @@ export type GitHubQueueStack = z.infer<typeof GitHubQueueStack>;
  * says why); `head` is the commit GitHub has as the head now. `requested` is whether a request
  * for the reader's review is open now; `mine` the reader's latest submitted review, or null for
  * none. `author` is null for an account GitHub has since deleted. */
-/** Where GitHub keeps account pictures: the one remote host the window loads an image from (its
- * `img-src`, `src/renderer/index.html`). */
-export const AVATAR_ORIGIN = "https://avatars.githubusercontent.com";
-
-/** An author's picture, only ever on `AVATAR_ORIGIN`. */
-export const AvatarUrl = z
-  .string()
-  .max(2048)
-  .refine((url) => url.startsWith(`${AVATAR_ORIGIN}/`), { error: "Not a GitHub avatar" });
-
 export const GitHubQueueItem = z.object({
   pullRequest: GitHubPullRequest,
   title: z.string().max(TITLE_MAX),

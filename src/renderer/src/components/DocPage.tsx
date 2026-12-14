@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { cn } from "@/lib/utils";
 import { assertNever } from "../../../shared/assert";
 import type { CommitSha } from "../../../shared/git";
 import type { PatchFile } from "../../../shared/diff/patch";
@@ -293,10 +294,12 @@ type DocPageFrameProps = {
   children: ReactNode;
   /** Laid over the page, outside the scroller — the Guide's island. */
   overlay?: ReactNode;
+  /** Full width at the page's top edge, scrolling with it: the Summary's pull request. */
+  banner?: ReactNode;
 };
 
 /** One document page: its scroller, its centred reading column, and whatever floats over it. */
-export function DocPageFrame({ page, children, overlay }: DocPageFrameProps): ReactElement {
+export function DocPageFrame({ page, children, overlay, banner }: DocPageFrameProps): ReactElement {
   const doc = useDocPosition(page);
   return (
     <div className="relative flex h-full flex-col bg-diff-surface">
@@ -329,7 +332,15 @@ export function DocPageFrame({ page, children, overlay }: DocPageFrameProps): Re
             Summary keeps the same foot so the two pages end alike. */}
         {/* A short window keeps half the inset: the title still clears the chrome, and the
             page's first screen has the room for what it is for (`SummaryScreen.tsx`). */}
-        <div className="mx-auto max-w-3xl px-6 pt-10 pb-28 select-text short:pt-5">{children}</div>
+        {banner}
+        <div
+          className={cn(
+            "mx-auto max-w-3xl px-6 pb-28 select-text",
+            banner === undefined || banner === null ? "pt-10 short:pt-5" : "pt-7 short:pt-4",
+          )}
+        >
+          {children}
+        </div>
       </div>
       {overlay}
     </div>

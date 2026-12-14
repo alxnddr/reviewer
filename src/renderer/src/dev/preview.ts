@@ -873,6 +873,7 @@ function previewInfo(overrides: Partial<GitHubPullRequestInfo> = {}): GitHubPull
     base: "main",
     head: ACTIVITY_HEAD,
     author: "mira",
+    authorAvatar: "https://avatars.githubusercontent.com/u/583231?s=64",
     headRef: "ws-queue",
     headOwner: null,
     closedAt: null,
@@ -3027,6 +3028,7 @@ export function applyPreviewState(): void {
       break;
     case "overview-pr-activity-passing":
     case "overview-pr-activity-stack":
+    case "overview-pr-activity-stack-long":
     case "overview-pr-activity-failing":
     case "overview-pr-activity-running":
     case "overview-pr-activity-changes":

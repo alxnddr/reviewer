@@ -1,31 +1,33 @@
 import { useState, type ReactElement } from "react";
+import { cn } from "@/lib/utils";
 
-/** A pull request author's picture, round, over their initial: the initial is what shows while the
- * picture loads, offline, or when GitHub gave none. Only GitHub's avatar host is ever named
- * (`AvatarUrl`), and the window's `img-src` allows no other. */
-export function Avatar({ login, src }: { login: string | null; src: string | null }): ReactElement {
+/** A GitHub author's picture, a small round mark set in the line before their name and no taller
+ * than the text, so it never moves the line. Nothing shows while it loads, offline, or when GitHub
+ * gave none. Only GitHub's avatar host is ever named (`AvatarUrl`); the window's `img-src` allows
+ * no other. */
+export function Avatar({
+  src,
+  className,
+}: {
+  src: string | null | undefined;
+  className?: string;
+}): ReactElement | null {
   const [failed, setFailed] = useState(false);
+  if (src === null || src === undefined || failed) {
+    return null;
+  }
   return (
-    <span
+    <img
+      src={src}
+      alt=""
       aria-hidden="true"
       data-avatar
-      className="relative grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-xs font-medium text-muted-foreground select-none"
-    >
-      {(login ?? "").slice(0, 1).toUpperCase()}
-      {src !== null && !failed && (
-        <img
-          src={src}
-          alt=""
-          width={28}
-          height={28}
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          draggable={false}
-          onError={() => setFailed(true)}
-          className="absolute inset-0 size-full object-cover"
-        />
-      )}
-    </span>
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      draggable={false}
+      onError={() => setFailed(true)}
+      className={cn("inline-block size-3.5 shrink-0 rounded-full bg-muted object-cover", className)}
+    />
   );
 }

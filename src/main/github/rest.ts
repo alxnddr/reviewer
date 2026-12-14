@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { BranchName, CommitSha } from "../../shared/git";
 import {
+  AvatarUrl,
   DISPLAY_NAME_MAX,
   PULL_REQUEST_BODY_MAX,
   TITLE_MAX,
@@ -57,7 +58,7 @@ const RawPullRequest = z.object({
   merged_at: z.string().nullish(),
   closed_at: z.string().nullish(),
   draft: z.boolean().nullish(),
-  user: z.object({ login: z.string() }).nullish(),
+  user: z.object({ login: z.string(), avatar_url: z.unknown().optional() }).nullish(),
   body: z.string().nullish(),
   additions: z.int().nonnegative(),
   deletions: z.int().nonnegative(),
@@ -114,6 +115,7 @@ export async function getPullRequestInfo(
   const { title, state, merged, draft, base, head } = raw.value;
   const branch = BranchName.safeParse(base.ref);
   const mergedAt = isoOrNull(raw.value.merged_at);
+  const avatar = AvatarUrl.safeParse(raw.value.user?.avatar_url);
   const headOwner = labelOwner(head.label);
   const baseOwner = labelOwner(base.label);
   return {
@@ -126,6 +128,7 @@ export async function getPullRequestInfo(
       base: branch.success ? branch.data : null,
       head: head.sha,
       author: shown(raw.value.user?.login),
+      ...(avatar.success ? { authorAvatar: avatar.data } : {}),
       headRef: shown(head.ref),
       // A fork is a head under another owner; GitHub's names are case-insensitive. Without both
       // labels it cannot be told, and the line names the branch alone.
