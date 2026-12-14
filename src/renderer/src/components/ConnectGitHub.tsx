@@ -21,16 +21,16 @@ export function ConnectGitHub({ view, compact }: ConnectGitHubProps): ReactEleme
     return <p className="mt-2 text-base leading-relaxed text-text-muted">{view.sentence}</p>;
   }
   return (
-    <div className="mt-2 rounded-xl bg-muted px-[22px] pt-[22px] pb-[18px]">
+    <div className="mt-2 rounded-xl border border-border bg-background px-[22px] pt-5 pb-4">
       <h3 className="mb-1 text-title font-semibold text-foreground">
         See the pull requests waiting on you
       </h3>
-      <p className="mb-3.5 max-w-[46ch] text-base leading-normal text-text-muted">
+      <p className="mb-2 max-w-[46ch] text-base leading-normal text-muted-foreground">
         Reviewer asks GitHub through gh, GitHub’s command-line tool, as the account you sign in
         with. It never reads your token.
       </p>
       <ConnectSteps install={view.install} signIn={view.signIn} />
-      <div className="mt-3.5 flex items-center gap-1.5 text-xs text-text-faint">
+      <div className="mt-2 flex items-center gap-1.5 text-xs text-text-faint">
         {view.note === null ? "" : `${view.note} `}
         Reviewer notices on its own when you’re done.
         {!compact && (

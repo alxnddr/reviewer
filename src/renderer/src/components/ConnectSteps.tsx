@@ -14,7 +14,7 @@ export function ConnectSteps({
   signIn: ConnectStep;
 }): ReactElement {
   return (
-    <ol className="flex flex-col gap-2">
+    <ol className="flex flex-col divide-y divide-border">
       <Step n={1} step={install} />
       <Step n={2} step={signIn} />
     </ol>
@@ -23,24 +23,17 @@ export function ConnectSteps({
 
 function Step({ n, step }: { n: number; step: ConnectStep }): ReactElement {
   return (
-    <li className="grid grid-cols-[22px_1fr_auto] items-center gap-2.5">
+    <li className="grid min-h-12 grid-cols-[20px_1fr_auto] items-center gap-3 py-2">
       <span
         aria-hidden="true"
         className={cn(
-          "grid size-5 place-items-center rounded-full text-2xs font-semibold",
-          step.done
-            ? "bg-diff-add-fg text-background"
-            : "border-[1.5px] border-border-strong text-text-muted",
+          "grid size-5 place-items-center rounded-full text-2xs font-medium text-muted-foreground",
+          !step.done && "border border-border-strong",
         )}
       >
-        {step.done ? <Check className="size-3" strokeWidth={3} /> : n}
+        {step.done ? <Check className="size-4" /> : n}
       </span>
-      <span
-        className={cn(
-          "text-base",
-          step.done ? "text-text-muted line-through decoration-text-muted/50" : "text-foreground",
-        )}
-      >
+      <span className={cn("text-base", step.done ? "text-muted-foreground" : "text-foreground")}>
         {step.label}
         {step.done && <span className="sr-only"> (done)</span>}
       </span>
