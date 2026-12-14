@@ -2,8 +2,6 @@ import { useEffect, type ReactElement } from "react";
 import { LoaderCircle } from "lucide-react";
 import type { CliInstallProblem } from "../../../shared/cli";
 import { Button } from "@/components/ui/button";
-import { GLASS_DIVIDER, GLASS_PRIMARY } from "@/components/Glass";
-import { cn } from "@/lib/utils";
 import { cliNoticeShowing, useCliStore } from "@/stores/cli";
 
 // The standing notice that the app has no way in.
@@ -13,20 +11,10 @@ import { cliNoticeShowing, useCliStore } from "@/stores/cli";
 // inside — the app looks like it is working. So the condition is checked at every launch and
 // every time the window comes back to the front, and while it holds, it is said.
 //
-// A glass pill, not a solid bar: this is not an event that happened (the failure bars in the
-// shell's banner slot are, and they dock as solid strips because they are gone as soon as they
-// are read) — it is a condition that lasts as long as it is true, and a strip with a rule under
-// it would draw a permanent line across the top of someone's diff for the duration.
-//
-// **In the content well's flow, never laid over it.** It used to float, fixed over the top of
-// the pane, so that nothing moved for it. But the top of the pane is where every surface puts
-// the first thing the reader came for — the overview's pull request line and title, a layer's
-// header or the diff's first file, the start screen's heading — and none of them can scroll
-// above the top, so a pill there covered each of them for as long as the condition held (seen on
-// the overview, whose pull request line sat under the pill whole). So it takes its own height at
-// the top of the well (`AppShell`'s `notice` slot), on the surfaces' own colour so no band or
-// rule shows, and the surface starts under it. The rail is not pushed down: it is the app's
-// index, and the notice is centred on the pane.
+// A full-width strip at the top of the content well, warning-tinted, with a hairline under it: the
+// owner chose it over the earlier glass pill (2026-12-14), accepting a line across the top of the
+// pane while `rvw` is missing. It takes its own height (`AppShell`'s `notice` slot), so it never
+// covers what a surface puts first; the rail is not pushed down.
 //
 // It cannot be dismissed, and it used to have a close button that made no sense: waving off
 // "this app cannot receive anything" leaves a reader with a window that quietly does nothing,
@@ -63,43 +51,34 @@ export function CliBanner(): ReactElement | null {
   }
 
   return (
-    // The strip spans the pane so the pill can centre on it. pt-3 keeps the 12px inset the
-    // overview's island keeps from its edge; the surface's own top padding is the air below.
-    // `bg-diff-surface`, the colour every surface in the well is drawn on, so the strip reads as
-    // the top of the page rather than as a band.
     <div
       id="cli-notice"
-      className="flex shrink-0 justify-center bg-diff-surface px-4 pt-3 duration-200 animate-in fade-in"
+      role="status"
+      className="flex shrink-0 items-center gap-2.5 border-b border-border bg-[color-mix(in_oklab,var(--warning)_12%,var(--background))] py-1.5 pr-3 pl-4 duration-200 animate-in fade-in"
     >
-      <div
-        data-glass
-        role="status"
-        className="flex max-w-full min-w-0 items-center gap-1 rounded-full py-1 pr-1 pl-3.5"
+      <p className="min-w-0 flex-1 truncate text-sm text-foreground">
+        <BannerText
+          installing={installing}
+          problem={problem}
+          path={cli.path}
+          shadowedBy={cli.shadowedBy}
+        />
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={installing}
+        className="shrink-0"
+        onClick={() => void installCli()}
       >
-        <p className="min-w-0 truncate text-sm text-foreground">
-          <BannerText
-            installing={installing}
-            problem={problem}
-            path={cli.path}
-            shadowedBy={cli.shadowedBy}
-          />
-        </p>
-        <span aria-hidden="true" className={GLASS_DIVIDER} />
-        <Button
-          variant="ghost"
-          disabled={installing}
-          className={cn("rounded-full", GLASS_PRIMARY)}
-          onClick={() => void installCli()}
-        >
-          {installing && <LoaderCircle aria-hidden="true" className="animate-spin" />}
-          {problem === null ? (shadowed ? "Fix" : "Install") : "Try again"}
-        </Button>
-      </div>
+        {installing && <LoaderCircle aria-hidden="true" className="animate-spin" />}
+        {problem === null ? (shadowed ? "Fix rvw" : "Install rvw") : "Try again"}
+      </Button>
     </div>
   );
 }
 
-/** What the pill says, in one line. It names the consequence rather than the fact — "rvw is
+/** What the strip says, in one line. It names the consequence rather than the fact — "rvw is
  * not installed" is only alarming to someone who already knows what rvw is, and the reader
  * this is for does not. */
 function BannerText({
