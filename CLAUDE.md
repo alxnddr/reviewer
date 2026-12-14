@@ -695,7 +695,7 @@ server. `?state=overview-components` is the component gallery (`dev/component-ga
 
 To see the built app itself run — main, IPC, real git, the real spawn path for `gh` — use
 `scripts/app-drive.mjs`: `bun run build && node scripts/app-drive.mjs <outDir> <scenario>...`. Its
-header lists the named scenarios, and the headers of `app-drive-forms.mjs` (`review-forms`, one review emitted by the real CLI as JSON, folder and zip, drawn alike; `review-zip-time`, how long main is held by the largest legal zip), `app-drive-github.mjs`,
+header lists the named scenarios, and the headers of `app-drive-forms.mjs` (`review-forms`, one review emitted by the real CLI as JSON, folder and zip, drawn alike; `review-zip-time`, how long main is held by the largest legal zip), `app-drive-summary.mjs` (`summary`, a review written verb by verb by the built `dist/rvw.js`, so `build:cli` first, drawn and walked on its Summary, and Post from a row of a pull request's one), `app-drive-github.mjs`,
 `app-drive-command.mjs` (the reader's command, on `agent-command/fixture.ts`'s recorders) and
 `app-drive-watch.mjs` (main's background check of the queue) theirs. The last replaces main's
 `Notification`'s `show`, `Notification.remove` and the Dock's `setBadge` and `bounce` with
