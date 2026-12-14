@@ -232,7 +232,7 @@ export function ReviewHistory({ askAgent }: ReviewHistoryProps): ReactElement {
         </div>
       )}
 
-      {/* The one scroll box on this screen. tabIndex -1 like the tour doc's: not a Tab stop of
+      {/* The one scroll box on this screen. tabIndex -1 like a document page's (`DocPage.tsx`): not a Tab stop of
           its own, but focusing a scroll container is what gives PgDn and the arrows something
           to scroll, and it is where F6 lands a reader who wanted the list. */}
       <div

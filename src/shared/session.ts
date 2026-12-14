@@ -49,7 +49,7 @@ export const Session = z.object({
   // [] for a session with no review yet — modelled empty, never absent.
   comments: z.array(Comment),
   layers: z.array(ReviewLayer),
-  // The authored tour doc the review opens on, carried like comments/layers so a
+  // The authored overview the review opens on, carried like comments/layers so a
   // relaunch reopens on it and a round-trip export re-emits it. Null for a session
   // whose review has none (and for every plain repo session); `.default(null)` lets a
   // session written before the field parse strictly rather than fall to salvage.

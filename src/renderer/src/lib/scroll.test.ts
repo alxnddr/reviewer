@@ -18,7 +18,7 @@ import {
 
 describe("planScrollRestore", () => {
   it("serves an outstanding comment jump over everything below it", () => {
-    // The mount that IS the click: opening a finding from the tour doc mounts the diff
+    // The mount that IS the click: opening a finding from the Summary mounts the diff
     // pane, and the reader asked for that comment, not for wherever they last were.
     const plan = planScrollRestore(1200, "src/app.ts", { kind: "comment", commentId: "c7" });
     expect(plan).toEqual<ScrollRestore>({ kind: "comment", commentId: "c7" });

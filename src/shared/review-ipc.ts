@@ -202,7 +202,7 @@ export type ReviewSaveResponse = z.infer<typeof ReviewSaveResponse>;
  * derived from the file's own content, so a row can name the change rather than the filename
  * `rvw emit` happened to slug for it.
  *
- * `title` is the overview's, absent on an artifact that carries no tour doc — most rows have
+ * `title` is the overview's, absent on an artifact that carries no overview — most rows have
  * one, and the ones that do not fall back to their range, which is always there. `portable`
  * says the diff rides inside the file: the one fact about a *stale* row that changes what
  * happens on click, since a refs-only artifact whose repo has moved will not open. */

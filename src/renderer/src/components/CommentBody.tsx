@@ -7,7 +7,7 @@ type CommentBodyProps = { body: string };
 /** A comment body: prose in Geist sans at the app's reading register, in the same
  * markdown grammar the overview and a layer description take — `Markdown` renders it,
  * so a paragraph, a list, a bolded `**[BUG]**` and a fenced snippet look the same on a
- * comment card as they do in the tour doc, and a grammar added there arrives here for
+ * comment card as they do in the Guide, and a grammar added there arrives here for
  * free. Shared by every comment surface (the card in the diff, a stranded one) so the
  * split renders identically.
  *

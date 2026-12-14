@@ -14,7 +14,7 @@ import {
   type ReadTally,
 } from "./read-progress";
 
-// The tour doc's model: the artifact's authored prose (the overview body, each layer's
+// The Guide's model, which the Summary reads its counts and its resume chapter from: the artifact's authored prose (the overview body, each layer's
 // `summary` and `description`, a range's `note`) is the only part a human writes — every
 // *number* the doc shows is derived here, from the same `layers` the rail steps and the
 // same loaded diff the code view renders. That is the contract: nothing countable is ever

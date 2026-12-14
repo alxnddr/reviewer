@@ -70,7 +70,7 @@ export type EmitInput = {
    * here against `patch` before anything is gated, and written expanded
    * (`tools/whole-file-ranges.ts`). */
   layers: unknown;
-  /** The authored tour doc, or `undefined` when the draft carries none — untrusted like
+  /** The authored overview, or `undefined` when the draft carries none — untrusted like
    * the rest, and dropped from the assembled JSON when absent (the artifact key is
    * optional, so an absent overview is an absent key, never `null`). */
   overview?: unknown;

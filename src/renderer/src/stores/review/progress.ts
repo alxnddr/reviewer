@@ -186,10 +186,10 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
       const next = files[nextIndex];
       if (next && next.path !== slice.selectedFilePath) {
         // j/k is plain file navigation — it dismisses the comment step-through. It is also
-        // live on the tour doc (nothing in `App.tsx`'s switch stands down there), so it
-        // leaves the doc and mounts the diff pane, and asks for its scroll the same way
+        // live on the Summary and the Guide (nothing in `App.tsx`'s switch stands down there), so
+        // it leaves the page and mounts the diff pane, and asks for its scroll the same way
         // `selectFile` does rather than trusting the surface to notice. A walk: the next file
-        // is reading on, and only leaving the doc makes it a step.
+        // is reading on, and only leaving the page makes it a step.
         moveSlice(set, get, id, fileMove(get, slice, "walk"), {
           selectedFilePath: next.path,
           ...fileFocus(next.path),
@@ -261,7 +261,7 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
         id,
         [file],
         true,
-        // Moving is moving: it dismisses the comment walk and leaves the tour doc, exactly
+        // Moving is moving: it dismisses the comment walk and leaves the page it is on, exactly
         // as j/k do, since a reader who asked for the next file is asking to see it.
         next === null
           ? undefined

@@ -137,7 +137,7 @@ describe("serializeReview", () => {
     expect(JSON.stringify(serialized)).not.toContain('"name"');
   });
 
-  it("round-trips the tour doc, and omits the key entirely when there is none", () => {
+  it("round-trips the overview, and omits the key entirely when there is none", () => {
     const review = importFixture(FIXTURE, "cc");
     expect(review.overview).toBeNull();
     expect(serializeReview(review)).not.toHaveProperty("overview");
@@ -459,7 +459,7 @@ describe("reviewToMarkdown", () => {
     `);
   });
 
-  it("leads with the tour doc: its title is the document, its body the lead", () => {
+  it("leads with the overview: its title is the document, its body the lead", () => {
     const markdown = reviewToMarkdown({
       repo: REPO,
       base: "main",

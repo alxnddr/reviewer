@@ -224,7 +224,7 @@ describe("summarizeArtifact", () => {
     expect(summarized(artifact(), local)?.pr).toBeNull();
   });
 
-  it("has no title for an artifact that carries no tour doc, rather than inventing one", () => {
+  it("has no title for an artifact that carries no overview, rather than inventing one", () => {
     expect(summarized(artifact({ overview: undefined }), NO_LOCAL)?.title).toBeNull();
   });
 

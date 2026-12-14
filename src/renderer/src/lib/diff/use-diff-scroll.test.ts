@@ -13,7 +13,7 @@ import { useDiffScroll, type DiffScroll, type DiffScrollOptions } from "./use-di
 // — declaration order, mount-seeded refs, and one request the hook consumes — so the test
 // drives the real hook rather than a re-derivation of its rules. The consumed request is
 // here because a ref-compare cannot see the commit that mounts it, which is the commit a
-// click in the tour doc makes; `commit()` below models the store clearing it by passing
+// click on a page makes; `commit()` below models the store clearing it by passing
 // `pendingScroll: null` on the next commit, exactly as `scrollServed` does.
 //
 // The renderer's suites run in a plain node environment (no DOM, so no `react-dom/client`
@@ -213,8 +213,8 @@ describe("useDiffScroll", () => {
     expect(targets).toEqual([{ type: "position", position: 320, ...INSTANT }]);
   });
 
-  it("serves a comment focused before this surface existed — the tour doc's click", () => {
-    // The regression this hook's request half exists for: the tour doc replaces the diff
+  it("serves a comment focused before this surface existed — a page's click", () => {
+    // The regression this hook's request half exists for: a page replaces the diff
     // pane, so opening a finding from it focuses the comment in the very commit that
     // mounts the surface. Nothing changed *while* mounted, so the compare-based guards
     // see nothing — and the reader used to land on the recorded position with the card
@@ -289,7 +289,7 @@ describe("useDiffScroll", () => {
     expect(targets).toEqual([{ type: "item", id: "b.ts", align: "start", ...INSTANT }]);
   });
 
-  // A prose reference's chip, from the tour doc: the same request route, and the same one
+  // A prose reference's chip, from the Guide: the same request route, and the same one
   // scroll — but the place arrives already resolved, so the hook looks nothing up.
   it("serves a line request outright, and claims the file jump so only it fires", () => {
     const line: PendingScroll = { kind: "line", path: "b.ts", line: 44, side: "deletions" };

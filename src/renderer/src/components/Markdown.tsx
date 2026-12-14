@@ -53,7 +53,7 @@ import { cn } from "@/lib/utils";
 // The app's prose, rendered: the markdown a layer `description`, the overview `body`, and a
 // comment body all share. remark parses it (CommonMark + GFM, see `shared/markdown.ts`);
 // everything below is *presentation* — the app's face for each element, and nothing about the
-// grammar. One component so the chapter band, the tour doc, and the comment card can never
+// grammar. One component so the chapter band, the Guide, and the comment card can never
 // render the same prose three different ways, and so a surface added later inherits the whole
 // language instead of re-deciding which slice of it to support.
 //
@@ -136,7 +136,7 @@ import { cn } from "@/lib/utils";
  * that can disagree. */
 export type ProseLinks = {
   /** The files a reference may resolve to — the soloed subset in a chapter band, the
-   * whole diff in the tour doc. Paths only: whether the *line* a reference names still
+   * whole diff on the Guide and the Summary. Paths only: whether the *line* a reference names still
    * places is the store's question to answer, since it holds the diff's hunks — so a
    * reference into a file that is here is live, and one whose line has drifted lands on
    * the file the way a stranded comment does. The gate is what makes that rare. */

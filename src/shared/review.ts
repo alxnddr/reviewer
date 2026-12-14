@@ -382,7 +382,7 @@ function oneLine(max: number): z.ZodString {
   return z.string().min(1).max(max).regex(ONE_LINE, { error: "one line: it holds a line break" });
 }
 
-/** The review's front matter — the tour doc the app opens on, before any diff.
+/** The review's front matter — what the app's Summary and Guide are read from, before any diff.
  * `title` names the change the way its author would say it out loud; `body` is the
  * long-form "what this does, why it is shaped this way", written in the *same*
  * document tier a layer `description` takes — CommonMark + GFM parsed by remark, plus the
@@ -505,7 +505,7 @@ export const ReviewArtifact = z.strictObject({
       'The pull request this review is of: `{ host: "github.com", owner, repo, number }`. The app uses it to link comments to the pull request\'s lines. `rvw emit` fills this in from `--pr`; do not write it by hand.',
   }),
   patch: z.string().min(1).optional(),
-  /** The tour doc the review opens on; absent on an artifact that has none. */
+  /** The overview the review opens on (its Summary and Guide); absent on an artifact that has none. */
   overview: ReviewOverview.optional(),
   comments: z.array(ReviewComment).default([]),
   layers: z
@@ -616,7 +616,7 @@ export type ImportedReview = {
   /** The pull request the review is of, or null for one that names none — a real value, like
    * `reviewedHead` beside it. */
   pr: PullRequest | null;
-  /** The authored tour doc, or null for an artifact that carries none — modelled as
+  /** The authored overview, or null for an artifact that carries none — modelled as
    * a real value (not an optional key) so consumers branch on it, like `patch`. */
   overview: ReviewOverview | null;
   comments: Comment[];

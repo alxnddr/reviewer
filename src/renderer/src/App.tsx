@@ -96,9 +96,9 @@ function usePageShortcuts(): void {
  * session rather than on whatever is painted.
  *
  * They live here, beside `o` and F6, rather than in DiffScreen, which is where they used to be
- * and where they were only half true: DiffScreen is unmounted the whole time the tour doc is up,
- * so every one of these keys was silently dead on the doc — including the ones whose store
- * action closes the doc as its first move, which is exactly what a reader pressing `j` in there
+ * and where they were only half true: DiffScreen is unmounted the whole time a page (the Summary, the Guide) is
+ * up, so every one of these keys was silently dead there — including the ones whose store
+ * action leaves the page as its first move, which is exactly what a reader pressing `j` in there
  * means by it. The sheet says single keys work anywhere, and now they do; the actions already
  * no-op with no session and no loaded diff, so nothing has to check where it is. */
 function useReviewShortcuts(): void {

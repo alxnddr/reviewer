@@ -24,7 +24,7 @@ import { createWriteBackSlice } from "./review/write-back";
 //   picker.ts        what the diff is pointed at: the brush and the two branch endpoints
 //   progress.ts      the reader's place in the diff, and how much they have been through
 //   curation.ts      comments: authored, edited, discarded, and copied out as prompts
-//   walkthrough.ts   the way through an authored review: tour doc, layers, comments
+//   walkthrough.ts   the way through an authored review: the pages, layers, comments
 //   history.ts       back and forward, per tab — and where the reader is standing, which the
 //                    mounted surface tells it, so a step records the place with its scroll
 //   export.ts        the review as a file on disk, in either shape

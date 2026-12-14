@@ -525,7 +525,7 @@ function fixtureLayers(): ReviewLayer[] {
   ];
 }
 
-/** The tour doc over the same fixture: a title, prose that exercises the whole grammar —
+/** The overview over the same fixture: a title, prose that exercises the whole grammar —
  * both reference forms (a resolving `[label](path)` link and an inline `code` span that
  * names a file), emphasis, a heading, a list, a quote, and a fence — and nothing about
  * the layers: the doc's layer sections are derived from them. */
@@ -2250,8 +2250,7 @@ export function applyPreviewState(): void {
     }
     case "guide":
     case "overview": {
-      // Where a review with a tour doc opens: the doc on the content surface, the rail's
-      // Overview row selected beside it.
+      // The Guide over the fixture's overview, the rail's Guide row selected beside it.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:overview");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },

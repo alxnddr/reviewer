@@ -24,7 +24,7 @@ export const START_INSET = "px-2.5";
  *
  * Also inset from the *window*: it is held to the reading column rather than run edge to edge,
  * because a full-bleed rule across a window this wide is a much louder object than the boundary
- * it marks. Held to the column it reads as the document rhythm the tour doc uses. */
+ * it marks. Held to the column it reads as the document rhythm the Guide uses. */
 export function StartRule(): ReactElement {
   return <div aria-hidden="true" className="mx-2.5 border-t border-foreground/8" />;
 }
@@ -38,7 +38,7 @@ export function StartRule(): ReactElement {
  * Headings in one register do the naming and the dividing at once, and cost a word each. `id`
  * is for a section that names itself by its heading (`aria-labelledby`).
  *
- * 16px at 500 — one clear step above the 14px rows it names, and one step below the tour doc's
+ * 16px at 500 — one clear step above the 14px rows it names, and one step below the Guide's
  * 18px chapter headings. Both bounds matter: at the rows' own size it read as another row, and at
  * the doc's size it would be the loudest thing on a screen whose content is the list. */
 export function StartHeading({ children, id }: { children: ReactNode; id?: string }): ReactElement {

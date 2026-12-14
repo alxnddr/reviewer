@@ -2443,7 +2443,7 @@ describe("useReviewStore layer navigation", () => {
   });
 });
 
-describe("useReviewStore tour doc navigation", () => {
+describe("useReviewStore page navigation", () => {
   // The walkthrough with a doc in front of it: the doc is stop zero, then two layers,
   // then (this diff leaves a gap) the inferred uncovered layer.
   const OVERVIEW: ReviewOverview = { title: "Add the greeting API", body: "What and why." };
@@ -3173,7 +3173,7 @@ describe("useReviewStore comment navigation", () => {
     seedComments([C_ADDED, C_GREET, C_NOTES]);
     store.getState().focusComment(ID_B);
     // The request is the half that survives the diff pane not being mounted: clicking a
-    // finding in the tour doc focuses it in the very commit the pane mounts, where "did
+    // finding on a page focuses it in the very commit the pane mounts, where "did
     // the focus change" has nothing to compare against (`lib/diff/use-diff-scroll.ts`).
     expect(active().pendingScroll).toEqual({ kind: "comment", commentId: ID_B });
 
@@ -4093,7 +4093,7 @@ describe("reading progress", () => {
     expect(active().selectedFilePath).toBe("greet.ts");
   });
 
-  it("moving is moving: it dismisses the comment walk and leaves the tour doc", () => {
+  it("moving is moving: it dismisses the comment walk and leaves the page", () => {
     patchActive({
       surface: "guide",
       activeCommentId: ID_A,

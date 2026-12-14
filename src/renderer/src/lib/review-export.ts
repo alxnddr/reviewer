@@ -87,7 +87,7 @@ export function serializeReview(review: ImportedReview): ReviewArtifactDraft {
     // The pull request, on the same rule: `rvw emit --pr` recorded it and the app never edits
     // it, so a review exported from the app still links its comments to the same PR.
     ...(review.pr === null ? {} : { pr: review.pr }),
-    // The tour doc round-trips verbatim, on the same absent-key rule: a review with no
+    // The overview round-trips verbatim, on the same absent-key rule: a review with no
     // overview re-emits without the key, never with a null one.
     ...(review.overview === null ? {} : { overview: review.overview }),
     ...(comments.length === 0 ? {} : { comments }),
@@ -202,7 +202,7 @@ export type MarkdownReview = {
   repo: RepoInfo;
   base: ReviewRef;
   head: ReviewRef;
-  /** The authored tour doc, or null: it becomes the document's title and lead, so the
+  /** The authored overview, or null: it becomes the document's title and lead, so the
    * export reads as the review the app opens on rather than a bare comment dump. */
   overview: ReviewOverview | null;
   layers: readonly ReviewLayer[];
@@ -359,7 +359,7 @@ function commentBullet(comment: ExportedComment): string {
 /** The curated review as portable Markdown: a repo + `base…head` header, then one
  * `##` section per layer in authored reading order — its summary, when it has one, and the
  * comments it covers — and a general section for any layer-less comments. A review
- * with a tour doc leads with it: its title becomes the `#` heading and its body the
+ * with an overview leads with it: its title becomes the `#` heading and its body the
  * lead paragraphs, which need no conversion — the markdown-lite grammar (paragraphs,
  * code spans, `[label](path)` links) is already Markdown. Machine tokens (paths, refs)
  * render as code spans; the output ends in exactly one newline, deterministic so it is
@@ -437,7 +437,7 @@ export type PromptReview = {
    * origin — a plain repo diff the reader commented on themselves has none to name, and
    * the payload simply omits them rather than inventing a range. */
   refs: { base: ReviewRef; head: ReviewRef } | null;
-  /** The tour doc, for its title alone: a fresh agent needs the name of the body of work,
+  /** The overview, for its title alone: a fresh agent needs the name of the body of work,
    * and the body is 100–250 words about why the change exists rather than about the fixes. */
   overview: ReviewOverview | null;
   layers: readonly ReviewLayer[];

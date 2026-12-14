@@ -15,7 +15,7 @@ import { useSettingsStore } from "@/stores/settings";
 // "the overview screen header, next to the repo name", and the overview screen has had no
 // header since the doc became a document (see `DocPage.tsx` on why the bar went). The
 // bar is where the repo name still is — the active tab reads `<repo> · base → head` — and it
-// is the only chrome on screen from *both* the tour doc and the diff, which is what a door out
+// is the only chrome on screen from *both* the document pages and the diff, which is what a door out
 // of the app has to be. Mounted beside `SidebarToggle` for the same reason that one is here:
 // this is chrome about the window's subject, not about anything inside the rail.
 //

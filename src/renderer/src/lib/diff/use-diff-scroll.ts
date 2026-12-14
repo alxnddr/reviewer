@@ -32,7 +32,7 @@ import {
 //
 // The two guards are not interchangeable. A ref-compare answers "did this change while I
 // was mounted", which is unanswerable about the commit that mounts you — and every way into
-// the diff from the tour doc is exactly that commit, since the doc replaces the diff pane
+// the diff from a page (the Summary, the Guide) is exactly that commit, since a page replaces the diff pane
 // (App.tsx). So a scroll the reader *asked* for is a request the store holds
 // (`pendingScroll`) and this hook consumes, whichever of the three it is.
 //
@@ -281,7 +281,7 @@ export function useDiffScroll(
   // A layout effect, like the restore it outranks: after paint the reader would see the
   // frame this is correcting. And a *request*, not a compare, which is the whole fix —
   // this fires whether the focus changed under a mounted surface or the click is what
-  // mounted the surface (from the tour doc), and a plain remount with nothing outstanding
+  // mounted the surface (from the Summary or the Guide), and a plain remount with nothing outstanding
   // scrolls nothing, so a tab bounce keeps the ring without losing the reader's place.
   //
   // Consumed even when nothing hosts the comment (soloed out, unplaceable, discarded):
@@ -311,7 +311,7 @@ export function useDiffScroll(
       // makes it land on the line in the split and unified layouts alike.
       // The plainest of the three, and the one the ref-compare effect below would also
       // make — same target, same alignment, so which of the two serves it is invisible.
-      // What the request buys is the mount the compare cannot see: from the tour doc this
+      // What the request buys is the mount the compare cannot see: from a document page this
       // is the whole of the jump, and without it the restore took the commit and left the
       // reader wherever the session's recorded scroll was.
       case "file": {
