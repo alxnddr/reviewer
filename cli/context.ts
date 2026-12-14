@@ -12,7 +12,7 @@ import { errnoCode, errorMessage } from "../src/shared/errors";
 //
 // Which is why the interface carries the whole process surface a verb reads, not just the
 // streams. The working directory a range defaults from, `$RVW_HOME`, the home directory under
-// it, the platform the launcher branches on and the draft on fd 0 were each read from the
+// it, the platform the launcher branches on and the text on fd 0 were each read from the
 // global `process` inside a command body, so proving any of them meant mutating the real
 // process — `chdir`, a redefined `isTTY`, a redefined `platform` — or building a git repo in a
 // temp dir for an assertion that was never about git. They are fields now: the entrypoint fills
@@ -51,13 +51,6 @@ export interface LocalContext {
   readonly platform: NodeJS.Platform;
   /** The home directory the default reviews dir hangs under (`~/.rvw/reviews`). */
   readonly home: string;
-  /** The draft on stdin, read whole. A function rather than a field because reading fd 0 is an
-   * effect, and one no verb performs unless the caller actually asked for a piped draft. */
-  readonly readStdin: () => StdinRead;
-  /** What fd 0 holds within `STDIN_PEEK_MS` (`StdinPeek`). Asked only when a draft folder was found
-   * and nothing named a draft, where a piped JSON draft would otherwise be ignored without a word
-   * (`peekStdin` says why it is bounded). */
-  readonly peekStdin: () => StdinPeek;
   /** A text on fd 0, read whole once it starts, refused as `silent` when nothing has come by
    * `STDIN_PEEK_MS` (`readStdinUnlessIdle` says why). */
   readonly readStdinUnlessIdle: () => StdinText;
@@ -80,8 +73,6 @@ export function buildContext(nodeProcess: NodeJS.Process): LocalContext {
     env: nodeProcess.env,
     platform: nodeProcess.platform,
     home: homedir(),
-    readStdin: () => readWholeStdin(processFd0(nodeProcess)),
-    peekStdin: () => peekStdin(processFd0(nodeProcess), Date.now),
     readStdinUnlessIdle: () => readStdinUnlessIdle(processFd0(nodeProcess), Date.now),
   };
 }
@@ -104,33 +95,28 @@ export const STDIN_READ_BYTES = 64 * 1024;
  * little behind costs a draft nothing a caller would notice. */
 const STDIN_RETRY_MS = 10;
 
-/** fd 0, read synchronously and whole — which is what lets a command body stay a plain
- * synchronous function, the same posture as every other read in the CLI, and what lets the
- * entrypoint set `process.exitCode` and let the loop drain with nothing holding it open.
+/** fd 0, read synchronously and whole once it starts, refused as `silent` when a pipe is still
+ * open with nothing on it by `STDIN_PEEK_MS`. For `rvw add`, whose text is required and whose
+ * caller may have forgotten the `< body.md`: an agent's shell often hands a child an open stdin
+ * nobody writes to or closes, and a read to the end of that hangs the call with nothing on either
+ * stream (measured: killed after 5 s, nothing written). Only the first byte has a deadline. Once
+ * anything arrives the read goes on to the end of input, through a slow writer's pauses, because a
+ * writer that has started is no idle stdin.
  *
- * The terminal check comes first and is the guard worth having: with a terminal on fd 0 the read
- * can never complete, so `rvw` would hang forever with nothing on either stream — the one failure
- * an agent cannot act on.
+ * The terminal check comes first: with a terminal on fd 0 the read can never complete.
  *
  * Then a loop, never one `readFileSync(0)`, because fd 0 is non-blocking in every ordinary run of
  * `rvw`, and a read of a non-blocking pipe that catches up with a writer still writing throws
- * `EAGAIN`, which means "nothing yet", not "failed". `readFileSync` gives up on the first one, so
- * `rvw emit` failed "cannot read draft from stdin: EAGAIN" at random for a draft larger than the
- * pipe, and most of the time for one of megabytes, through a plain `cat draft | rvw emit`. Here
- * `EAGAIN` pauses and asks again, and any other error fails as it always did. The loop is the
- * whole fix, so it must stay: without it the paused-writer test in `exit-gate.test.ts` fails with
- * exactly that `EAGAIN`.
+ * `EAGAIN`, which means "nothing yet", not "failed". `readFileSync` gives up on the first one, which
+ * once dropped large texts piped by `cat` at random. Here `EAGAIN` pauses and asks again, and any
+ * other error fails.
  *
  * Why fd 0 is non-blocking: node builds `process.stdin` the first time its getter is read, and
  * for a pipe that is a stream which sets O_NONBLOCK on the pipe. The bundle reads the getter while
  * it loads, before any line of `cli/` runs. `dist/rvw.js` imports `node:process` as an ES module
  * (the instance found is `vfile`'s `lib/minproc.js`), and node's ES module wrapper for a builtin
  * copies every export of it, `stdin` included. That is the bundler's and node's doing, so no edit
- * under `cli/` can prevent it, and any dependency could add another such import. Two beliefs were
- * tested and found false: that reading `process.stdin.isTTY` here was the cause (the getter has
- * already been read by then, and asking `tty.isatty(0)` instead changed nothing), and that a node
- * parent which touched its own `process.stdin` hands its child a non-blocking fd 0 (node's spawn
- * gives the child a blocking one).
+ * under `cli/` can prevent it, and any dependency could add another such import.
  *
  * The pause is `Atomics.wait` on a buffer nobody notifies: a sleep that keeps the read
  * synchronous. Rejected: asking again at once (a core spinning for as long as the writer is
@@ -138,20 +124,6 @@ const STDIN_RETRY_MS = 10;
  * `no-github-credentials.test.ts` would rightly refuse), reading `process.stdin` as a stream (an
  * asynchronous command body), and turning O_NONBLOCK off (node has no `fcntl`, and reopening
  * `/dev/stdin` on macOS shares the flag). */
-export function readWholeStdin(fd0: Fd0): StdinRead {
-  if (fd0.isTerminal()) {
-    return { ok: false, reason: "tty" };
-  }
-  return readToEnd(fd0, []);
-}
-
-/** fd 0 as `readWholeStdin` reads it, except that a pipe still open with nothing on it by
- * `STDIN_PEEK_MS` is `silent` instead of waited on. For `rvw add`, whose text is required and
- * whose caller may have forgotten the `< body.md`: an agent's shell often hands a child an open
- * stdin nobody writes to or closes, and a read to the end of that hangs the call with nothing on
- * either stream (measured: killed after 5 s, nothing written). Only the first byte has a deadline.
- * Once anything arrives the read goes on to the end of input, through a slow writer's pauses, as
- * `readWholeStdin` does, because a writer that has started is no idle stdin. */
 export function readStdinUnlessIdle(fd0: Fd0, now: () => number): StdinText {
   if (fd0.isTerminal()) {
     return { ok: false, reason: "tty" };
@@ -208,70 +180,13 @@ function readOnce(fd0: Fd0, buffer: Uint8Array): number | string {
   }
 }
 
-/** How long `peekStdin` waits for a first byte that is not whitespace. A pipe's writer
- * (`cat draft.json |`, `jq … |`) has written by the time the bundle has loaded, so this is slack
- * for a slow one; and it is the whole cost of a folder emit in a shell whose stdin is open and
- * silent, so it stays well under a second. */
+/** How long `readStdinUnlessIdle` waits for a first byte before calling the pipe silent. A
+ * pipe's writer has written by the time the bundle has loaded, so this is slack for a slow one. */
 export const STDIN_PEEK_MS = 200;
-
-/** The bytes JSON allows between tokens: a stdin holding only these holds no draft. */
-const JSON_WHITESPACE = new Set([0x20, 0x09, 0x0a, 0x0d]);
-
-/** What a bounded look at fd 0 found: `text`, a byte that is not JSON whitespace; `none`, a
- * terminal, or the end of input with nothing but whitespace before it; `silent`, the deadline
- * passed with the pipe still open, which is either an agent's idle stdin or a writer slower than
- * the deadline — the two cannot be told apart without waiting. `rvw emit` takes `silent` for no
- * draft and names the draft it read instead of warning (its header says why). */
-export type StdinPeek = "text" | "none" | "silent";
-
-/** What fd 0 holds, decided within `STDIN_PEEK_MS`.
- *
- * Bounded because the reason `rvw emit` stopped reading stdin once a draft folder exists still
- * holds: an agent's shell often hands a child an open stdin nobody writes to or closes, and a
- * read to the end would hang the one call that needs no input. Not reading it at all was the
- * other failure: a JSON draft piped beside a stale folder was dropped, and the folder emitted
- * with exit 0. So this reads only until it has its answer: the first byte that is not
- * whitespace (`text`), the end of input (`none`), or the deadline with nothing more arriving
- * (`silent`). A pipe that stays silent is not taken for a draft, but it is not the end of input
- * either: a draft that arrives a second later is still dropped, so it is not called `none`, and a
- * caller that treats it as no draft does so knowing one may have been on its way. `EAGAIN` is fd 0 being non-blocking
- * (`readWholeStdin` says why it always is), which is what lets the deadline be kept at all. The
- * bytes read are dropped: the answer is used only to refuse, never to read the draft. */
-export function peekStdin(fd0: Fd0, now: () => number): StdinPeek {
-  if (fd0.isTerminal()) {
-    return "none";
-  }
-  const deadline = now() + STDIN_PEEK_MS;
-  const buffer = new Uint8Array(STDIN_READ_BYTES);
-  for (;;) {
-    let count: number;
-    try {
-      count = fd0.read(buffer);
-    } catch (error) {
-      if (errnoCode(error) !== "EAGAIN") {
-        return "none";
-      }
-      if (now() >= deadline) {
-        return "silent";
-      }
-      fd0.pause();
-      continue;
-    }
-    if (count === 0) {
-      return "none";
-    }
-    if (buffer.subarray(0, count).some((byte) => !JSON_WHITESPACE.has(byte))) {
-      return "text";
-    }
-    if (now() >= deadline) {
-      return "silent";
-    }
-  }
-}
 
 /** The process's own fd 0. The terminal question is `process.stdin.isTTY`, read off the process
  * `buildContext` was given so a test can declare a terminal without touching the real one. It
- * builds nothing: the bundle read the getter while it loaded (see `readWholeStdin`), and the getter
+ * builds nothing: the bundle read the getter while it loaded (see `readStdinUnlessIdle`), and the getter
  * hands back the stream it built then. The bytes come from `readSync` on fd 0, never from that
  * stream. */
 function processFd0(nodeProcess: NodeJS.Process): Fd0 {

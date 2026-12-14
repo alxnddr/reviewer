@@ -10,7 +10,7 @@ import { runCli } from "./fixtures";
 // so ignores `--pretty`, or prints prose for it. A verb with no repo to read answers with its
 // cannot-run envelope, which is the same writer and so the same claim.
 
-const MISSING = join(tmpdir(), "rvw-errors-test-missing.reviewer.json");
+const MISSING = join(tmpdir(), "rvw-errors-test-missing.reviewer.zip");
 
 /** One run per verb that has a JSON form, each cheap enough to need no fixture repo. */
 const VERB_RUNS: readonly (readonly string[])[] = [

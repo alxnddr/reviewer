@@ -47,7 +47,7 @@ async function draft(unchanged: Readonly<Record<string, string>> = {}): Promise<
       cwd: repo.path,
       home,
       env: { ...FIXTURE_ENV, RVW_HOME: home },
-      ...(stdin === undefined ? {} : { readStdin: () => ({ ok: true, bytes: stdin }) }),
+      ...(stdin === undefined ? {} : { readStdinUnlessIdle: () => ({ ok: true, bytes: stdin }) }),
     });
   expect((await run(["init", "--base", repo.base])).code).toBe(0);
   return { draft: join(repo.path, ".rvw", "review"), run };

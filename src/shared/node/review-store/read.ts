@@ -1,12 +1,11 @@
 import { realpath, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
-import type * as z from "zod";
 import { errnoCode } from "../../errors";
-import { parseArtifactBytes, parseArtifactTolerantly, type ReviewArtifact } from "../../review";
+import type { ReviewArtifact } from "../../review";
 import type { ReviewFiles } from "../../review-files/names";
 import type { ReadMode, ReviewFileProblem } from "../../review-files/problems";
 import { reviewFromFiles, type FileLocations } from "../../review-files/read";
-import { reviewKindOf } from "../../review-kind";
+import { reviewKindOf, type ReviewKind } from "../../review-kind";
 import type { ReviewLeftOut } from "../../review-left-out";
 import { readCapped, readFolder } from "./folder";
 import { REVIEW_MAX_BYTES, shownName, type ReviewSourceFailure } from "./limits";
@@ -16,24 +15,21 @@ import { readZip } from "./zip";
 // A path on disk → a review, through one door for every kind. `readReviewSource` is the shell: it
 // tells the kind by name, checks the disk agrees, follows the review's own path if it is a link
 // (and keys it by the real path, which is what sessions and progress are deduped by), and reads
-// the folder, the zip or the JSON under every cap in `limits.ts`. `loadReview` hands what was read
-// to the pure core and answers the artifact, by mode: `strict` for `rvw check` and `emit`,
-// `tolerant` for the app.
-//
-// A `.reviewer.json` is read by the JSON read alone, as it always was: strict `parseArtifactBytes`,
-// tolerant `parseArtifactTolerantly` with what it left out. It is not converted to a folder and
-// read again: a second read could refuse a file the app opens today (a body holding a CR, which
-// the folder grammar refuses) and would name two sets of losses for one file. `rvw unpack` and
-// Export convert one on purpose, through `filesOfLegacyArtifact`.
+// the folder or the zip under every cap in `limits.ts`. `loadReview` hands what was read to the
+// pure core and answers the artifact, by mode: `strict` for `rvw check` and `emit`, `tolerant` for
+// the app.
 //
 // Asynchronous, so main's listing of up to two hundred reviews never blocks a window; the CLI's
 // `check` and `emit` are async verbs already, and nothing here spawns a child.
 
-/** What `readReviewSource` read: a folder's or a zip's files, root-relative, or a JSON artifact's
- * bytes, which become files only once the mode has chosen how the JSON is read. */
-export type ReviewSource =
-  | { ok: true; kind: "json"; bytes: Uint8Array; realPath: string; modifiedMs: number }
-  | { ok: true; kind: "folder" | "zip"; files: ReviewFiles; realPath: string; modifiedMs: number };
+/** What `readReviewSource` read: a folder's or a zip's files, root-relative. */
+export type ReviewSource = {
+  ok: true;
+  kind: ReviewKind;
+  files: ReviewFiles;
+  realPath: string;
+  modifiedMs: number;
+};
 
 export type ReviewSourceRead = ReviewSource | ReviewSourceFailure;
 
@@ -82,40 +78,33 @@ export async function readReviewSource(path: string): Promise<ReviewSourceRead> 
         return { ok: false, code: "unreadable", errno: errnoCode(bytes.error) ?? null };
     }
   }
-  if (kind === "json") {
-    return { ok: true, kind, bytes, realPath, modifiedMs: stats.mtimeMs };
-  }
   const zip = readZip(bytes);
   return zip.ok ? { ok: true, kind, files: zip.files, realPath, modifiedMs: stats.mtimeMs } : zip;
 }
 
 /** Whether a sealed folder or zip is still what `rvw emit` wrote: its `review.json` digest against
- * the digest of its other files. `absent` for a review sealed without one (converted from JSON,
- * or written by hand). */
+ * the digest of its other files. `absent` for a review sealed without one (written by hand). */
 export type DigestStatus = "matches" | "differs" | "absent";
 
-type Loaded = {
+/** A loaded review, with where each field's text starts in its files (`FileLocations`, for
+ * locating the gate's problems) and its digest status. */
+export type LoadedReview = {
   ok: true;
+  kind: ReviewKind;
   artifact: ReviewArtifact;
   /** What a tolerant read dropped and named; null when nothing, and always for a strict read. */
   leftOut: ReviewLeftOut | null;
+  locations: FileLocations;
+  digest: DigestStatus;
   realPath: string;
   modifiedMs: number;
 };
-
-/** A loaded review. A folder or a zip carries where each field's text starts in its files
- * (`FileLocations`, for locating the gate's problems) and its digest status; a JSON artifact has
- * neither, because its problems are JSON paths and nothing seals it. */
-export type LoadedReview = Loaded &
-  ({ kind: "json" } | { kind: "folder" | "zip"; locations: FileLocations; digest: DigestStatus });
 
 export type ReviewLoadFailure =
   | ReviewSourceFailure
   /** The core refused a folder's or a zip's files. Each problem's `file` is shown text
    * (`shownName`). */
-  | { ok: false; code: "invalidFiles"; problems: readonly ReviewFileProblem[] }
-  /** The JSON parse refused a `.reviewer.json`, with zod's issues as `review.ts` reports them. */
-  | { ok: false; code: "invalidArtifact"; issues: readonly z.core.$ZodIssue[] };
+  | { ok: false; code: "invalidFiles"; problems: readonly ReviewFileProblem[] };
 
 export type ReviewLoad = LoadedReview | ReviewLoadFailure;
 
@@ -125,10 +114,6 @@ export async function loadReview(path: string, mode: ReadMode): Promise<ReviewLo
     return source;
   }
   const { realPath, modifiedMs } = source;
-  if (source.kind === "json") {
-    const read = jsonArtifact(source.bytes, mode);
-    return read.ok ? { ...read, kind: "json", realPath, modifiedMs } : read;
-  }
   const read = reviewFromFiles(source.files, mode);
   if (!read.ok) {
     return invalidFiles(read.problems);
@@ -145,28 +130,6 @@ export async function loadReview(path: string, mode: ReadMode): Promise<ReviewLo
     realPath,
     modifiedMs,
   };
-}
-
-/** Decoded as `readFile(path, "utf8")` decodes, which is how the app has always read one: lossy,
- * and a byte order mark kept for the JSON parse to refuse. */
-const jsonDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
-
-type JsonArtifact =
-  | { ok: true; artifact: ReviewArtifact; leftOut: ReviewLeftOut | null }
-  | ReviewLoadFailure;
-
-function jsonArtifact(bytes: Uint8Array, mode: ReadMode): JsonArtifact {
-  const text = jsonDecoder.decode(bytes);
-  if (mode === "strict") {
-    const parsed = parseArtifactBytes(text);
-    return parsed.ok
-      ? { ok: true, artifact: parsed.artifact, leftOut: null }
-      : { ok: false, code: "invalidArtifact", issues: parsed.issues };
-  }
-  const parsed = parseArtifactTolerantly(text);
-  return parsed.ok
-    ? { ok: true, artifact: parsed.artifact, leftOut: parsed.leftOut }
-    : { ok: false, code: "invalidArtifact", issues: parsed.issues };
 }
 
 function invalidFiles(problems: readonly ReviewFileProblem[]): ReviewLoadFailure {

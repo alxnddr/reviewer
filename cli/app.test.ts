@@ -1,13 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildCommand, buildRouteMap } from "@stricli/core";
 import { describe, expect, it } from "vitest";
 import type { ReviewArtifact } from "../src/shared/review";
-import { reviewArtifactJsonSchema, reviewFolderSchema } from "../src/tools/review-schema";
+import { reviewFolderSchema } from "../src/tools/review-schema";
 import { buildRvwApplication } from "./app";
 import type { LocalContext } from "./context";
-import { REPO_ROOT, runCli, type CliResult } from "./fixtures";
+import { REPO_ROOT, runCli, writeSealedFolder, type CliResult } from "./fixtures";
 
 // The `rvw` surface driven the way the shipped entrypoint drives it — through Stricli's
 // `run` against the real application — but bound to capturing streams so the whole
@@ -66,13 +66,12 @@ const MIS_ANCHORED: ReviewArtifact = {
   ],
 };
 
-/** Write an artifact (object or raw string) to a temp file and return its path, so
- * check reads real untrusted bytes exactly as it does in production. */
-function artifactFile(artifact: ReviewArtifact | string): string {
-  const dir = mkdtempSync(join(tmpdir(), "reviewer-cli-"));
-  const file = join(dir, "artifact.reviewer.json");
-  writeFileSync(file, typeof artifact === "string" ? artifact : JSON.stringify(artifact));
-  return file;
+/** Write an artifact as the sealed folder `rvw emit` writes and return its path, so check reads
+ * real files exactly as it does in production. */
+function artifactFile(artifact: ReviewArtifact): string {
+  const root = join(mkdtempSync(join(tmpdir(), "reviewer-cli-")), "artifact.reviewer");
+  writeSealedFolder(root, artifact);
+  return root;
 }
 
 /** The `{ok:false,error:{code,message}}` document every verb owes a `--json` caller on a
@@ -253,27 +252,6 @@ describe("rvw check — the validation half", () => {
     expect(result.stdout).not.toContain("coverage");
   });
 
-  it("exits 1 on a key the review has no place for — the rule rvw emit holds a draft to", async () => {
-    // The app would open this file with the key dropped; `emit` would never have written it.
-    // `check` sides with `emit`, so an artifact assembled by hand is held to the same keys.
-    const stray = JSON.stringify({
-      ...VALID,
-      comments: VALID.comments.map((comment) => ({ ...comment, suggestion: "use x" })),
-    });
-    const result = await runCli(["check", artifactFile(stray), "--json"]);
-    expect(result.code).toBe(1);
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      ok: false,
-      stage: "validate",
-      problems: [{ kind: "schema", path: "comments[0].suggestion" }],
-    });
-  });
-
-  it("exits 1 (ran, found problems) on garbage bytes without throwing", async () => {
-    const result = await runCli(["check", artifactFile("}{ not json")]);
-    expect(result.code).toBe(1);
-  });
-
   it("accepts a comments-only and a layers-only artifact — each is a whole review", async () => {
     const commentsOnly: ReviewArtifact = { ...VALID, layers: [] };
     const layersOnly: ReviewArtifact = { ...VALID, comments: [] };
@@ -305,7 +283,9 @@ describe("rvw check — the validation half", () => {
     const text = await runCli(["check", artifactFile(long)]);
     expect(text.code).toBe(0);
     expect(text.stdout).toContain("valid — every anchor places");
-    expect(text.stderr).toMatch(/^warning: the overview body is 450 words/mu);
+    expect(text.stderr).toMatch(
+      /^warning: review\.md:4:1 overviewLong the overview body is 450 words/mu,
+    );
 
     const json = await runCli(["check", artifactFile(long), "--json"]);
     expect(json.code).toBe(0);
@@ -337,9 +317,6 @@ describe("rvw check — the validation half", () => {
     ]);
     expect(refused.code).toBe(1);
     expect(refused.stdout).toContain("overview prose: 3 words (aim 100–250; warns past 400)\n");
-    // Bytes that are not JSON have nothing to count, and say nothing about it.
-    const garbage = await runCli(["check", artifactFile("}{ not json"), "--json"]);
-    expect(JSON.parse(garbage.stdout)).toMatchObject({ ok: false, overviewWords: null });
   });
 
   it("refuses a content-free artifact whose patch is not a diff, never `ready to hand over`", async () => {
@@ -511,7 +488,7 @@ function wideArtifact(count: number): ReviewArtifact {
 // could not run. The codes are the contract; the messages are not.
 describe("the --json failure envelope", () => {
   it("names an unreadable artifact rather than leaving check's caller a bare stderr line", async () => {
-    const missing = join(tmpdir(), "reviewer-cli-does-not-exist.reviewer.json");
+    const missing = join(tmpdir(), "reviewer-cli-does-not-exist.reviewer.zip");
     const result = await runCli(["check", missing, "--json"]);
     expect(result.code).toBe(2);
     expect(errorEnvelope(result).code).toBe("artifactUnreadable");
@@ -541,7 +518,7 @@ describe("the --json failure envelope", () => {
   it("keeps the plain-text channel unchanged for a caller who did not ask for JSON", async () => {
     const result = await runCli(["open", join(tmpdir(), "notes.txt")]);
     expect(result.code).toBe(2);
-    expect(result.stderr).toContain(".reviewer.json");
+    expect(result.stderr).toContain(".reviewer or .reviewer.zip");
     expect(result.stdout).toBe("");
   });
 });
@@ -551,15 +528,6 @@ describe("rvw schema", () => {
     const result = await runCli(["schema", "--json"]);
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(`${JSON.stringify(reviewFolderSchema())}\n`);
-  });
-
-  it("emits the deprecated .reviewer.json artifact's schema with --artifact", async () => {
-    const result = await runCli(["schema", "--artifact", "--json"]);
-    expect(result.code).toBe(0);
-    expect(result.stdout).toBe(`${JSON.stringify(reviewArtifactJsonSchema())}\n`);
-    const text = await runCli(["schema", "--artifact"]);
-    expect(text.stdout).toContain("`rvw check` enforces both");
-    expect(text.stdout).toContain("this is the deprecated .reviewer.json form");
   });
 
   it("appends what JSON Schema cannot express in text mode, and omits it under --json", async () => {
@@ -589,7 +557,7 @@ describe("rvw components", () => {
     expect(result.stdout).toContain("<Diff>  block · self-closing");
     expect(result.stdout).toContain("<Code>  block · self-closing");
     expect(result.stdout).toContain("    at  string  (required)");
-    expect(result.stdout).toContain("single quotes");
+    expect(result.stdout).toContain("Either quote works");
     expect(result.stderr).toBe("");
   });
 
@@ -645,22 +613,24 @@ describe("rvw skills", () => {
 // resolve without spawning `/usr/bin/open`; the launch decision itself is proven pure in
 // `launch.test.ts`, and driving a real launch would depend on whether Reviewer is installed.
 describe("rvw open", () => {
-  it("refuses a path that is not a .reviewer.json before touching disk", async () => {
-    const result = await runCli(["open", join(tmpdir(), "notes.txt")]);
-    expect(result.code).toBe(2);
-    expect(result.stderr).toContain(".reviewer.json");
+  it("refuses a path that is not a review before touching disk, a .reviewer.json among them", async () => {
+    for (const name of ["notes.txt", "change.reviewer.json"]) {
+      const result = await runCli(["open", join(tmpdir(), name)]);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain("the path must end .reviewer or .reviewer.zip");
+    }
   });
 
   it("refuses a review path that does not exist, naming the failure not a stack trace", async () => {
-    const missing = join(tmpdir(), "reviewer-open-missing.reviewer.json");
+    const missing = join(tmpdir(), "reviewer-open-missing.reviewer.zip");
     const result = await runCli(["open", missing]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("cannot open");
     expect(result.stderr).not.toContain("at Object.");
   });
 
-  it("refuses a directory that merely ends .reviewer.json — a review is a file", async () => {
-    const dir = join(mkdtempSync(join(tmpdir(), "reviewer-open-")), "decoy.reviewer.json");
+  it("refuses a directory that merely ends .reviewer.zip — a zip is a file", async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), "reviewer-open-")), "decoy.reviewer.zip");
     mkdirSync(dir);
     const result = await runCli(["open", dir]);
     expect(result.code).toBe(2);

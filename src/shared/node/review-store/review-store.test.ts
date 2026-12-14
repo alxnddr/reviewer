@@ -4,20 +4,17 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { getRandomValues } from "node:crypto";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { zipSync } from "fflate/browser";
 import { afterAll, describe, expect, it } from "vitest";
-import { parseArtifactTolerantly, type ReviewArtifact } from "../../review";
+import type { ReviewArtifact } from "../../review";
 import { EDGES_ARTIFACT, GENERATED_SEEDS, generatedArtifact } from "../../review-files/fixtures";
-import { filesOfLegacyArtifact } from "../../review-files/legacy";
 import type { ReviewFiles } from "../../review-files/names";
 import { filesOfArtifact } from "../../review-files/write";
 import { MAX_REVIEW_ENTRIES, REVIEW_MAX_BYTES } from "./limits";
@@ -25,16 +22,11 @@ import { loadReview, readReviewSource, type ReviewLoad } from "./read";
 import { digestOf, sealedFiles, writeReviewFolder, writeReviewZip } from "./write";
 import { zipReview } from "./zip";
 
-// The three forms of one review read as one review. Every fixture the repository carries (the
-// guided-build artifacts, the hand-made artifact holding every edge, and the seeded generator's
-// three hundred) is written as a `.reviewer.json`, as a sealed folder and as its zip, on a real
-// disk, and `loadReview` reads the three back to deep-equal artifacts: tolerantly always, and
-// strictly where the JSON is one this build writes. Then the zip's determinism and digest, the
+// The two forms of one review read as one review. Every fixture (the hand-made artifact holding
+// every edge, and the seeded generator's three hundred) is written as a sealed folder and as its
+// zip, on a real disk, and `loadReview` reads both back to the artifact in either mode. Then the zip's determinism and digest, the
 // zips other tools make (Finder's Compress, `ditto`), the review's own path as a link, and the
 // writers' refusals. The refusals of hostile input are `hostile.test.ts`.
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const GUIDED = resolve(HERE, "../../../tools/guided-artifacts");
 
 // One directory for the file's scratch, removed by one `rm` at the end: a root and an `rm` per
 // scratch cost this suite 324 spawns and 2.5 s idle in its `afterAll`, past the 10 s hook timeout
@@ -63,19 +55,10 @@ function sealed(files: ReviewFiles): ReviewFiles {
   return result.files;
 }
 
-/** The three forms of a review in a fresh directory: `json` holds the given bytes, the folder and
- * the zip hold `files` sealed. */
-async function threeForms(
-  json: string,
-  files: ReviewFiles,
-): Promise<{ json: string; folder: string; zip: string }> {
+/** The two forms of a review in a fresh directory, each holding `files` sealed. */
+async function bothForms(files: ReviewFiles): Promise<{ folder: string; zip: string }> {
   const root = scratch();
-  const paths = {
-    json: join(root, "a.reviewer.json"),
-    folder: join(root, "a.reviewer"),
-    zip: join(root, "a.reviewer.zip"),
-  };
-  writeFileSync(paths.json, json);
+  const paths = { folder: join(root, "a.reviewer"), zip: join(root, "a.reviewer.zip") };
   const seal = sealed(files);
   expect(await writeReviewFolder(paths.folder, seal)).toEqual({ ok: true, path: paths.folder });
   expect(await writeReviewZip(paths.zip, seal)).toEqual({ ok: true, path: paths.zip });
@@ -89,49 +72,27 @@ function loaded(load: ReviewLoad): Extract<ReviewLoad, { ok: true }> {
   return load;
 }
 
-async function holdsThreeWay(artifact: ReviewArtifact): Promise<void> {
-  const paths = await threeForms(JSON.stringify(artifact, null, 2), filesOfArtifact(artifact));
+async function holdsBothForms(artifact: ReviewArtifact): Promise<void> {
+  const paths = await bothForms(filesOfArtifact(artifact));
   for (const mode of ["tolerant", "strict"] as const) {
-    const [json, folder, zip] = await Promise.all(
-      [paths.json, paths.folder, paths.zip].map(async (path) =>
-        loaded(await loadReview(path, mode)),
-      ),
+    const [folder, zip] = await Promise.all(
+      [paths.folder, paths.zip].map(async (path) => loaded(await loadReview(path, mode))),
     );
-    expect(json?.artifact).toEqual(artifact);
     expect(folder?.artifact).toEqual(artifact);
     expect(zip?.artifact).toEqual(artifact);
-    expect([json?.leftOut, folder?.leftOut, zip?.leftOut]).toEqual([null, null, null]);
+    expect([folder?.leftOut, zip?.leftOut]).toEqual([null, null]);
   }
 }
 
-describe("a review as JSON, as a folder and as a zip", () => {
-  it.each(readdirSync(GUIDED).filter((name) => name.endsWith(".reviewer.json")))(
-    "reads the guided-build artifact %s as one review in every form, and keeps what the JSON read left out",
-    async (name) => {
-      const raw = readFileSync(join(GUIDED, name), "utf8");
-      const parsed = parseArtifactTolerantly(raw);
-      if (!parsed.ok) {
-        throw new Error(`${name} must read`);
-      }
-      const paths = await threeForms(raw, filesOfLegacyArtifact(parsed.artifact));
-      const json = loaded(await loadReview(paths.json, "tolerant"));
-      const folder = loaded(await loadReview(paths.folder, "tolerant"));
-      const zip = loaded(await loadReview(paths.zip, "tolerant"));
-      expect(folder.artifact).toEqual(json.artifact);
-      expect(zip.artifact).toEqual(json.artifact);
-      expect(json.leftOut).toEqual(parsed.leftOut);
-      expect(zip.leftOut).toEqual(folder.leftOut);
-    },
-  );
-
-  it("reads the artifact holding every edge as one review in every form and mode", async () => {
-    await holdsThreeWay(EDGES_ARTIFACT);
+describe("a review as a folder and as a zip", () => {
+  it("reads the artifact holding every edge as one review in both forms and modes", async () => {
+    await holdsBothForms(EDGES_ARTIFACT);
   });
 
   it.each(GENERATED_SEEDS)(
-    "reads generated artifact %i as one review in every form and mode",
+    "reads generated artifact %i as one review in both forms and modes",
     async (seed) => {
-      await holdsThreeWay(generatedArtifact(seed));
+      await holdsBothForms(generatedArtifact(seed));
     },
   );
 
@@ -141,7 +102,7 @@ describe("a review as JSON, as a folder and as a zip", () => {
       ["notes.txt", new Uint8Array([1])],
       ["layers/draft.txt", new Uint8Array([2])],
     ]);
-    const paths = await threeForms("{}", files);
+    const paths = await bothForms(files);
     const folder = loaded(await loadReview(paths.folder, "tolerant"));
     const zip = loaded(await loadReview(paths.zip, "tolerant"));
     expect(folder.leftOut).toEqual({
@@ -166,12 +127,12 @@ describe("digests", () => {
       throw new Error("must seal");
     }
     expect(seal.digest).toBe(digestOf(files));
-    const paths = await threeForms("{}", files);
+    const paths = await bothForms(files);
     const [folder, zip] = await Promise.all([
       readReviewSource(paths.folder),
       readReviewSource(paths.zip),
     ]);
-    if (!folder.ok || folder.kind === "json" || !zip.ok || zip.kind === "json") {
+    if (!folder.ok || !zip.ok) {
       throw new Error("must read");
     }
     expect(digestOf(folder.files)).toBe(seal.digest);
@@ -180,23 +141,20 @@ describe("digests", () => {
       loadReview(paths.folder, "strict"),
       loadReview(paths.zip, "strict"),
     ]);
-    expect(loads.map((load) => (load.ok && load.kind !== "json" ? load.digest : null))).toEqual([
-      "matches",
-      "matches",
-    ]);
+    expect(loads.map((load) => (load.ok ? load.digest : null))).toEqual(["matches", "matches"]);
   });
 
   it("tell a folder edited since it was sealed, and say absent for one sealed without a digest", async () => {
-    const paths = await threeForms("{}", filesOfArtifact(EDGES_ARTIFACT));
+    const paths = await bothForms(filesOfArtifact(EDGES_ARTIFACT));
     writeFileSync(join(paths.folder, "review.md"), "---\ntitle: edited\n---\nbody\n");
     const edited = loaded(await loadReview(paths.folder, "strict"));
-    expect(edited.kind !== "json" && edited.digest).toBe("differs");
+    expect(edited.digest).toBe("differs");
 
     const root = scratch();
     const unsealed = join(root, "b.reviewer");
     await writeReviewFolder(unsealed, filesOfArtifact(EDGES_ARTIFACT));
     const absent = loaded(await loadReview(unsealed, "strict"));
-    expect(absent.kind !== "json" && absent.digest).toBe("absent");
+    expect(absent.digest).toBe("absent");
   });
 
   it("refuse to seal a draft or a folder without review.json", () => {
@@ -268,7 +226,7 @@ describe("zips other tools make", () => {
     writeFileSync(zip, zipSync(entries));
     const read = loaded(await loadReview(zip, "strict"));
     expect(read.artifact).toEqual(EDGES_ARTIFACT);
-    expect(read.kind !== "json" && read.digest).toBe("matches");
+    expect(read.digest).toBe("matches");
   });
 
   it("reads a zip whose files sit at its root", async () => {
@@ -283,20 +241,20 @@ describe("zips other tools make", () => {
   it.skipIf(!existsSync(ditto))(
     "reads what `ditto -c -k --keepParent` makes of a written folder (macOS only: ditto ships with it)",
     async () => {
-      const paths = await threeForms("{}", filesOfArtifact(EDGES_ARTIFACT));
+      const paths = await bothForms(filesOfArtifact(EDGES_ARTIFACT));
       const made = join(dirname(paths.folder), "made.reviewer.zip");
       const run = spawnSync(ditto, ["-c", "-k", "--keepParent", paths.folder, made]);
       expect(run.status).toBe(0);
       const read = loaded(await loadReview(made, "strict"));
       expect(read.artifact).toEqual(EDGES_ARTIFACT);
-      expect(read.kind !== "json" && read.digest).toBe("matches");
+      expect(read.digest).toBe("matches");
     },
   );
 
   it.skipIf(!existsSync(ditto))(
     "reads what Finder's Compress makes, `ditto -c -k --sequesterRsrc --keepParent` (macOS only)",
     async () => {
-      const paths = await threeForms("{}", filesOfArtifact(EDGES_ARTIFACT));
+      const paths = await bothForms(filesOfArtifact(EDGES_ARTIFACT));
       const made = join(dirname(paths.folder), "compressed.reviewer.zip");
       const run = spawnSync(ditto, [
         "-c",
@@ -309,7 +267,7 @@ describe("zips other tools make", () => {
       expect(run.status).toBe(0);
       const read = loaded(await loadReview(made, "strict"));
       expect(read.artifact).toEqual(EDGES_ARTIFACT);
-      expect(read.kind !== "json" && read.digest).toBe("matches");
+      expect(read.digest).toBe("matches");
     },
   );
 
@@ -317,7 +275,7 @@ describe("zips other tools make", () => {
   it.skipIf(!existsSync(infoZip))(
     "reads what Info-ZIP's `zip -r` writes to a file (needs /usr/bin/zip, which macOS ships)",
     async () => {
-      const paths = await threeForms("{}", filesOfArtifact(EDGES_ARTIFACT));
+      const paths = await bothForms(filesOfArtifact(EDGES_ARTIFACT));
       const made = join(dirname(paths.folder), "zipped.reviewer.zip");
       const run = spawnSync(infoZip, ["-q", "-r", made, "a.reviewer"], {
         cwd: dirname(paths.folder),
@@ -325,14 +283,14 @@ describe("zips other tools make", () => {
       expect(run.status).toBe(0);
       const read = loaded(await loadReview(made, "strict"));
       expect(read.artifact).toEqual(EDGES_ARTIFACT);
-      expect(read.kind !== "json" && read.digest).toBe("matches");
+      expect(read.digest).toBe("matches");
     },
   );
 
   it.skipIf(!existsSync(infoZip))(
     "reads what Info-ZIP's `zip -r -` streams to a pipe, sizes after the data (needs /usr/bin/zip, which macOS ships)",
     async () => {
-      const paths = await threeForms("{}", filesOfArtifact(EDGES_ARTIFACT));
+      const paths = await bothForms(filesOfArtifact(EDGES_ARTIFACT));
       const run = spawnSync(infoZip, ["-q", "-r", "-", "a.reviewer"], {
         cwd: dirname(paths.folder),
         maxBuffer: REVIEW_MAX_BYTES,
@@ -350,7 +308,7 @@ describe("zips other tools make", () => {
       writeFileSync(made, run.stdout);
       const read = loaded(await loadReview(made, "strict"));
       expect(read.artifact).toEqual(EDGES_ARTIFACT);
-      expect(read.kind !== "json" && read.digest).toBe("matches");
+      expect(read.digest).toBe("matches");
     },
   );
 });
@@ -378,7 +336,7 @@ function localSums(
 
 describe("the review's own path", () => {
   it("follows a link to a folder and answers the folder's real path", async () => {
-    const paths = await threeForms("{}", filesOfArtifact(EDGES_ARTIFACT));
+    const paths = await bothForms(filesOfArtifact(EDGES_ARTIFACT));
     const link = join(scratch(), "link.reviewer");
     symlinkSync(paths.folder, link);
     const read = loaded(await loadReview(`${link}/`, "strict"));
@@ -387,7 +345,7 @@ describe("the review's own path", () => {
   });
 
   it("dates a folder by the newest thing in it, not by its own entry", async () => {
-    const paths = await threeForms("{}", filesOfArtifact(EDGES_ARTIFACT));
+    const paths = await bothForms(filesOfArtifact(EDGES_ARTIFACT));
     const before = loaded(await loadReview(paths.folder, "tolerant")).modifiedMs;
     const deep = readdirSync(join(paths.folder, "findings"))[0] ?? "";
     const later = new Date(Date.now() + 60_000);

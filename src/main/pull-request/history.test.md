@@ -23,7 +23,7 @@ Written 2026-12-08T09:30:00.000Z.
 - Title: Retry uploads: the loop never ends on a 503
 - Verdict: blocked: something has to change first.
 - Text: as the agent wrote it in the review file.
-- Review file: `<home>/rvw/reviews/first.reviewer.json`
+- Review file: `<home>/rvw/reviews/first.reviewer.zip`
 
 #### Finding 1.1
 
@@ -71,7 +71,7 @@ Removing the drain here is fine: nothing else enqueued after shutdown.
 - Title: Retry cap: one test disagrees
 - Verdict: caution: can land once the comments are read.
 - Text: as the reader left it in the review, which is open in Reviewer.
-- Review file: `<home>/rvw/reviews/second.reviewer.json`
+- Review file: `<home>/rvw/reviews/second.reviewer.zip`
 
 #### Finding 2.1
 

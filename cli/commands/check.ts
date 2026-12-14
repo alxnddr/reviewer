@@ -1,7 +1,5 @@
 import { buildCommand } from "@stricli/core";
 import {
-  describeProblem,
-  parseReviewArtifact,
   reviewWarnings,
   validatePlacement,
   type ValidationDeps,
@@ -14,11 +12,10 @@ import {
   layerExtentsOf,
   type CoverageReport,
 } from "../../src/tools/review-coverage";
-import { parseJsonDocument, type ReviewArtifact } from "../../src/shared/review";
+import type { ReviewArtifact } from "../../src/shared/review";
 import { emitReviewArtifact } from "../../src/tools/review-emit";
 import { coverageSummaryLines, uncoveredRanges } from "../coverage-report";
 import { pinnedPatch } from "../draft";
-import { unknownArtifactKeys } from "../draft-keys";
 import { artifactDiff } from "../git";
 import {
   locatedFileProblem,
@@ -28,7 +25,6 @@ import {
   type LocatedProblem,
 } from "../located";
 import { chaptersOf } from "../scaffold";
-import { shownField } from "../shown-text";
 import {
   defaultReviewPath,
   NO_OVERVIEW_PROBLEM,
@@ -46,21 +42,19 @@ import {
   type JsonFlags,
   type JsonLayout,
 } from "../errors";
-import { writeDeprecations, writeWarnings, type Deprecation } from "../warnings";
+import { writeWarnings } from "../warnings";
 import { diagramDeps, mentionsMermaid } from "../diagrams";
 import { headFailureMessage, headFiles } from "../head-files";
-import { readBodyFile, withOverviewBody } from "../overview-body";
 import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words";
 
 // `rvw check [<review>]` — the one question an agent asks about a review it already has: does
 // this open clean? With no path it is the draft the agent is writing (`.rvw/review/`, or the review
 // folder it is standing in); with one, any form (`cli/review-source.ts`): a draft is gated exactly
-// as `rvw emit` would gate it, held to its pins; a sealed folder or zip, and a `.reviewer.json`, are
-// placed where the app places them (`artifactDiff`: at `head`, wherever the branch is now, or
-// against the diff they embed — never at `reviewedHead`, which is provenance). A sealed review whose
-// files no longer match its digest is checked as it stands, with one `warning:` line saying so. A
-// folder's problems are printed where they sit (`cli/located.ts`); a JSON artifact's keep their
-// JSON paths, as before.
+// as `rvw emit` would gate it, held to its pins; a sealed folder or zip is placed where the app
+// places it (`artifactDiff`: at `head`, wherever the branch is now, or against the diff it embeds —
+// never at `reviewedHead`, which is provenance). A sealed review whose files no longer match its
+// digest is checked as it stands, with one `warning:` line saying so. Problems are printed where
+// they sit (`cli/located.ts`).
 // It is the whole of the old `validate` (parse + placement, hard-fail) with
 // the old `coverage` folded in behind `--coverage`, over one diff re-derived from the
 // artifact's own repo/refs — a rare embedded/frozen artifact supplies it directly.
@@ -74,12 +68,6 @@ import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words
 // in no layer" is telling it off for a walkthrough it never claimed to write. A review with no
 // layers has no coverage story to be incomplete about, so it is not given one.
 //
-// Validation also holds the authored parts to their keys, the same check `rvw emit` runs on a
-// draft (`cli/draft-keys.ts`): a comment, range or overview key the review has no place for is
-// dropped by the app on open, so the two verbs agree that a file carrying one is not ready —
-// `emit` would never have written it. It is a check on the *file*, not on opening it: `rvw open`
-// and the app still open such an artifact, minus the key.
-//
 // A warning (`reviewWarnings` — an overview past its word budget, a diagram finding) is reported
 // on a valid artifact only, and never moves the exit code: it is advice about a review that opens
 // clean, and beside a refusal it would only lengthen the list of things that must be fixed. The
@@ -92,12 +80,7 @@ import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words
 // one that does, where the head cannot be read, exits 2: the check could not be made, which is
 // neither a pass nor the review's fault.
 //
-// `--body <file>` checks the artifact as if its overview's body were that markdown file — the
-// merge `rvw emit --body` makes (`cli/overview-body.ts`), except that it replaces the body every
-// artifact carries — so a rewritten body can be checked against a written review, located by the
-// file's own lines, before it is emitted into a new one. Nothing is written.
-//
-// Every run that reads the artifact as JSON also prints how many words of running prose its
+// Every run that reads the review also prints how many words of running prose its
 // overview has (`tools/review-words.ts`), refused or not — the same line `rvw emit` prints, so an
 // author trimming an overview sees the number move without waiting for the warning;
 // `overviewWords` on every arm of the `--json` report.
@@ -111,7 +94,6 @@ import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words
 // review outcome.
 
 type CheckFlags = JsonFlags & {
-  readonly body?: string;
   readonly coverage?: boolean;
   readonly requireComplete?: boolean;
 };
@@ -126,10 +108,9 @@ export type CheckReport = (
       readonly ok: false;
       readonly stage: "validate";
       readonly problems: ValidationProblem[];
-      /** For a folder: every problem where it sits, as the text form prints it — the gate's and
-       * the format's own, which have no JSON path (`problems` is then the gate's alone). Absent
-       * for a `.reviewer.json`. */
-      readonly located?: LocatedProblem[];
+      /** Every problem where it sits, as the text form prints it — the gate's and the format's
+       * own, which have no JSON path (`problems` is then the gate's alone). */
+      readonly located: LocatedProblem[];
     }
   | { readonly ok: true; readonly stage: "validate"; readonly warnings: ValidationWarning[] }
   | {
@@ -156,7 +137,7 @@ export type CheckReport = (
     }
 ) & {
   /** Words of running prose in the overview body (`tools/review-words.ts`), 0 with no
-   * overview; null when the file is not JSON, or its overview has no readable body. */
+   * overview; null when its overview has no readable body. */
   readonly overviewWords: number | null;
 };
 
@@ -165,8 +146,8 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
     brief: "The pre-handoff gate: does this review open clean? (--coverage to also score it)",
     fullDescription: [
       "With no path, checks the draft at .rvw/review/ in the checkout (or the review folder you are",
-      "standing in); with one, any review: a draft folder, a .reviewer folder, a .reviewer.zip or a",
-      ".reviewer.json. Runs the same parse and placement check the app anchors with, over the diff the",
+      "standing in); with one, any review: a draft folder, a .reviewer folder or a .reviewer.zip.",
+      "Runs the same parse and placement check the app anchors with, over the diff the",
       "review is read against: a draft's pinned commits (exit 2 when a ref has moved off its pin:",
       "rvw init --repin); a written review's head as it is now, as the app places it, or the diff it",
       "embeds. So the repo must be present unless the diff is embedded. A written review edited since",
@@ -175,8 +156,8 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       "read at the review's head: the file must be there and the lines inside it), a component tag",
       "the app cannot draw (`rvw components` lists them), a ```mermaid or ```reladraw diagram that",
       "does not parse or draw, a key or a file the review has no place for, or a range with no changes",
-      "is a hard failure: exit 1. A folder's problems are printed where they sit, one per line:",
-      "<file>:<line>:<column> <kind> <what is wrong>; a .reviewer.json's by their JSON path.",
+      "is a hard failure: exit 1. Problems are printed where they sit, one per line:",
+      "<file>:<line>:<column> <kind> <what is wrong>.",
       "Advice — an overview body past its word budget, a reladraw layout finding — is a warning",
       "on a valid review and exits 0.",
       "Every run prints `overview prose: N words`: paragraphs, list items and callout text, not",
@@ -189,8 +170,6 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       "promotes it to exit 1. Exit 2 when the review cannot be read or its diff cannot be",
       "re-derived, when a file outside the diff it names cannot be read at its head, or when",
       "mermaid cannot be loaded to check a diagram.",
-      "--body <file> (deprecated) checks a .reviewer.json as if overview.body were that markdown file;",
-      "problems in it are located by the file's own lines. Nothing is written.",
     ].join("\n"),
     customUsage: [
       "",
@@ -198,18 +177,10 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       "--require-complete --json",
       "change.reviewer",
       "change.reviewer.zip --coverage",
-      "change.reviewer.json",
     ],
   },
   parameters: {
     flags: {
-      body: {
-        kind: "parsed",
-        placeholder: "file",
-        parse: String,
-        brief: "Deprecated: check a .reviewer.json as if overview.body were this markdown file",
-        optional: true,
-      },
       json: {
         kind: "boolean",
         brief: "Emit the structured CheckReport as JSON on stdout for an agent to parse",
@@ -231,8 +202,7 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       kind: "tuple",
       parameters: [
         {
-          brief:
-            "The review: a draft folder, .reviewer, .reviewer.zip or .reviewer.json; default the draft",
+          brief: "The review: a draft folder, .reviewer or .reviewer.zip; default the draft",
           parse: String,
           placeholder: "review",
           optional: true,
@@ -242,25 +212,21 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
   },
   async func(this: LocalContext, flags: CheckFlags, given: string | undefined): Promise<void> {
     const layout = jsonLayout(flags);
-    // Said on every run that used the form, refused or not (`Deprecation` says why).
-    const deprecations: Deprecation[] =
-      flags.body === undefined ? [] : [{ kind: "deprecated", use: "bodyFlag" }];
     let artifact = given;
     if (artifact === undefined) {
       const found = defaultReviewPath(this.env, this.cwd, undefined);
       if (!found.ok) {
-        writeCannotRun(this, layout, found.error, deprecations);
+        writeCannotRun(this, layout, found.error);
         return;
       }
       artifact = found.path;
     }
     const read = await readCliReview(this.cwd, artifact);
     if (read.kind === "cannotRun") {
-      writeCannotRun(this, layout, read.error, deprecations);
+      writeCannotRun(this, layout, read.error);
       return;
     }
     if (read.kind === "refused") {
-      writeDeprecations(this, deprecations);
       writeValidationFailure(this, layout, artifact, {
         problems: [],
         located: [
@@ -273,36 +239,17 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       return;
     }
     const review = read.review;
-    if (review.form !== "json" && flags.body !== undefined) {
-      writeCannotRun(
-        this,
-        layout,
-        {
-          code: "flagConflict",
-          message: "--body is for a .reviewer.json — a folder's overview body is review.md's text",
-        },
-        deprecations,
-      );
-      return;
-    }
-    let checked: Checked;
-    if (review.form === "json") {
-      checked = await checkJson(this, review.text, flags.body);
-    } else if (review.form === "draft") {
-      checked = await checkDraft(this, review);
-    } else {
-      checked = await checkSealed(this, review);
-    }
+    const checked =
+      review.form === "draft" ? await checkDraft(this, review) : await checkSealed(this, review);
     if (review.form === "sealed" && review.digest === "differs") {
       this.process.stderr.write(
         `warning: ${artifact} was edited since rvw sealed it — its files are not the ones the gate passed\n`,
       );
     }
     if (checked.kind === "cannotRun") {
-      writeCannotRun(this, layout, checked.error, deprecations);
+      writeCannotRun(this, layout, checked.error);
       return;
     }
-    writeDeprecations(this, deprecations);
     if (checked.kind === "problems") {
       writeValidationFailure(this, layout, artifact, checked);
       return;
@@ -377,7 +324,7 @@ type Checked =
       readonly patch: string;
       readonly warnings: ValidationWarning[];
       readonly overviewWords: number | null;
-      readonly map: FolderMap | null;
+      readonly map: FolderMap;
       /** The layers coverage counts: a draft's without `rvw init`'s Unsorted scaffold
        * (`cli/scaffold.ts`), every layer of a written review. */
       readonly chapters: ReviewArtifact["layers"];
@@ -392,44 +339,12 @@ type Checked =
       readonly map: FolderMap;
     };
 
-/** A refusal: the gate's problems, and for a folder each problem where it sits. */
+/** A refusal: the gate's problems, and each problem where it sits. */
 type Failure = {
   readonly problems: ValidationProblem[];
-  readonly located: LocatedProblem[] | null;
+  readonly located: LocatedProblem[];
   readonly overviewWords: number | null;
 };
-
-/** A `.reviewer.json`, checked as it always was: parse, keys, then placement. */
-async function checkJson(
-  context: LocalContext,
-  text: string,
-  bodyPath: string | undefined,
-): Promise<Checked> {
-  let bytes = text;
-  if (bodyPath !== undefined) {
-    const withBody = artifactWithBody(bytes, bodyPath);
-    if (!withBody.ok) {
-      return { kind: "cannotRun", error: withBody.error };
-    }
-    bytes = withBody.bytes;
-  }
-
-  const overviewWords = overviewWordsOf(jsonOrNull(bytes));
-  const parsed = parseReviewArtifact(bytes);
-  if (!parsed.ok) {
-    return { kind: "problems", problems: parsed.problems, located: null, overviewWords };
-  }
-
-  // Keys need no diff, so they are refused here, beside the parse, before git is asked for
-  // anything. The bytes parsed a moment ago, within the shared depth bound, so this
-  // `JSON.parse` cannot throw and the key walk cannot run out of stack; the schema
-  // has stripped the keys this looks for from `parsed.artifact`, which is why it reads them.
-  const keyProblems = unknownArtifactKeys(JSON.parse(bytes) as Record<string, unknown>);
-  if (keyProblems.length > 0) {
-    return { kind: "problems", problems: keyProblems, located: null, overviewWords };
-  }
-  return await place(context, parsed.artifact, overviewWords, null);
-}
 
 /** A sealed folder or zip: its artifact, placed, every problem located in its files. */
 async function checkSealed(context: LocalContext, review: SealedReview): Promise<Checked> {
@@ -447,7 +362,7 @@ async function place(
   context: LocalContext,
   artifact: ReviewArtifact,
   overviewWords: number | null,
-  map: FolderMap | null,
+  map: FolderMap,
 ): Promise<Checked> {
   const capture = artifactDiff(context.env, artifact);
   if (!capture.ok) {
@@ -486,7 +401,7 @@ async function place(
     return {
       kind: "problems",
       problems,
-      located: map === null ? null : locatedProblems(problems, map),
+      located: locatedProblems(problems, map),
       overviewWords,
     };
   }
@@ -576,42 +491,6 @@ async function checkDraft(context: LocalContext, draft: DraftFolder): Promise<Ch
   };
 }
 
-/** The artifact's bytes with its overview's body set from `--body`. Bytes that are not a JSON
- * object, or nest deeper than any review, pass through untouched, for the parse below to refuse
- * in its own words — read through the shared bound (`parseJsonDocument`) because the merge writes
- * the document back with `JSON.stringify`, which recurses, and threw `RangeError` out of the
- * command on a file 100000 levels deep. */
-function artifactWithBody(
-  bytes: string,
-  path: string,
-): { ok: true; bytes: string } | { ok: false; error: CliError } {
-  const body = readBodyFile(path);
-  if (!body.ok) {
-    return body;
-  }
-  const parsed = parseJsonDocument(bytes);
-  if (!parsed.ok) {
-    return { ok: true, bytes };
-  }
-  const json = parsed.document;
-  if (typeof json !== "object" || json === null || Array.isArray(json)) {
-    return { ok: true, bytes };
-  }
-  const record = json as Record<string, unknown>;
-  const merged = withOverviewBody(record["overview"], body.body, path, "replace");
-  return merged.ok
-    ? { ok: true, bytes: JSON.stringify({ ...record, overview: merged.overview }) }
-    : merged;
-}
-
-/** The bytes as JSON, or null when they are not, or nest deeper than any review — the word
- * count's input, which must not throw on a file the parse below is about to refuse in its own
- * words. */
-function jsonOrNull(bytes: string): unknown {
-  const parsed = parseJsonDocument(bytes);
-  return parsed.ok ? parsed.document : null;
-}
-
 /** The overview word line, when there is a body to count. */
 function writeWordsLine(context: LocalContext, words: number | null): void {
   if (words !== null) {
@@ -620,8 +499,7 @@ function writeWordsLine(context: LocalContext, words: number | null): void {
 }
 
 /** The hard-fail arm, exit 1: each problem with its exact locator, so the agent edits the draft
- * rather than guessing — a folder's as `<file>:<line>:<column> <kind> <message>`, a JSON
- * artifact's by its JSON path. Structured on `--json` under the same `CheckReport` union. */
+ * rather than guessing, as `<file>:<line>:<column> <kind> <message>`. Structured on `--json` under the same `CheckReport` union. */
 function writeValidationFailure(
   context: LocalContext,
   layout: JsonLayout | null,
@@ -635,17 +513,14 @@ function writeValidationFailure(
       ok: false,
       stage: "validate",
       problems,
-      ...(located === null ? {} : { located }),
+      located,
       overviewWords,
     };
     writeJson(context, report, layout);
     return;
   }
   writeWordsLine(context, overviewWords);
-  const lines =
-    located === null
-      ? problems.map((problem) => `  - ${shownField(describeProblem(problem))}`)
-      : located.map((problem) => locatedLine(problem));
+  const lines = located.map((problem) => locatedLine(problem));
   context.process.stderr.write(`${artifact}: ${lines.length} problem(s) — not ready\n`);
   for (const line of lines) {
     context.process.stderr.write(`${line}\n`);
@@ -710,7 +585,7 @@ function writeCoverageOutcome(
   artifact: string,
   report: Extract<CheckReport, { stage: "coverage" }>,
   hasLayers: boolean,
-  map: FolderMap | null,
+  map: FolderMap,
 ): void {
   context.process.stdout.write(`${artifact}: valid — every anchor places, every link resolves\n`);
   writeWordsLine(context, report.overviewWords);

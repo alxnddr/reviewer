@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import * as z from "zod";
 import {
   ARTIFACT_JSON_FORMAT,
   Comment,
-  importReview,
+  firstIssueReason,
+  importArtifact,
   parseArtifactBytes,
   pinReview,
   repoDisplayName,
@@ -45,6 +45,21 @@ function fixedStamp(): ReviewStamp {
   return {
     newId: () => `id-${(next += 1)}`,
   };
+}
+
+/** `artifact` parsed and imported as an open does, after the read that made it. */
+function imported(artifact: Record<string, unknown>) {
+  const parsed = ReviewArtifact.safeParse(artifact);
+  return parsed.success
+    ? {
+        ok: true as const,
+        review: importArtifact(parsed.data, { leftOut: null, digest: null }, fixedStamp()),
+      }
+    : {
+        ok: false as const,
+        error: "invalidContent",
+        reason: firstIssueReason(parsed.error.issues),
+      };
 }
 
 describe("the anchor extend chain", () => {
@@ -149,7 +164,7 @@ describe("ReviewArtifact", () => {
   });
 });
 
-describe("importReview", () => {
+describe("importArtifact", () => {
   it("stamps a uuid id on each imported comment", () => {
     const twoComments = validArtifact({
       layers: [],
@@ -158,7 +173,7 @@ describe("importReview", () => {
         { file: "src/b.ts", side: "deletions", startLine: 4, endLine: 5, body: "two" },
       ],
     });
-    const result = importReview(JSON.stringify(twoComments), fixedStamp());
+    const result = imported(twoComments);
 
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -185,7 +200,7 @@ describe("importReview", () => {
   });
 
   it("derives the repo's display name from its path — the artifact never carries one", () => {
-    const result = importReview(JSON.stringify(validArtifact()), fixedStamp());
+    const result = imported(validArtifact());
 
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -222,7 +237,7 @@ describe("importReview", () => {
         { label: "Tail", ranges: [{ file: "c.ts", side: "additions", startLine: 1, endLine: 1 }] },
       ],
     });
-    const result = importReview(JSON.stringify(artifact), fixedStamp());
+    const result = imported(artifact);
 
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -249,7 +264,7 @@ describe("importReview", () => {
         },
       ],
     });
-    const result = importReview(JSON.stringify(artifact), fixedStamp());
+    const result = imported(artifact);
 
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -272,7 +287,7 @@ describe("importReview", () => {
         { label: "A", summary: "first" },
       ],
     });
-    const result = importReview(JSON.stringify(artifact), fixedStamp());
+    const result = imported(artifact);
 
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -283,7 +298,7 @@ describe("importReview", () => {
   });
 
   it("models a missing embedded patch as null, never undefined", () => {
-    const result = importReview(JSON.stringify(validArtifact()), fixedStamp());
+    const result = imported(validArtifact());
 
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -294,7 +309,7 @@ describe("importReview", () => {
 
   it("rejects a base ref that smuggles a flag before it can reach a spawn", () => {
     const tampered = validArtifact({ base: "--upload-pack=/tmp/evil" });
-    const result = importReview(JSON.stringify(tampered), fixedStamp());
+    const result = imported(tampered);
 
     expect(result).toEqual({
       ok: false,
@@ -305,7 +320,7 @@ describe("importReview", () => {
 
   it("rejects a flag smuggled through the head ref too, not only base", () => {
     const tampered = validArtifact({ head: "--upload-pack=/tmp/evil" });
-    const result = importReview(JSON.stringify(tampered), fixedStamp());
+    const result = imported(tampered);
 
     expect(result).toEqual({
       ok: false,
@@ -315,20 +330,12 @@ describe("importReview", () => {
   });
 
   it("rejects a relative repo path — the artifact records the work-tree toplevel", () => {
-    const result = importReview(JSON.stringify(validArtifact({ repo: "repos/app" })), fixedStamp());
+    const result = imported(validArtifact({ repo: "repos/app" }));
 
     expect(result).toEqual({
       ok: false,
       error: "invalidContent",
       reason: expect.stringContaining("Repo path must be absolute"),
-    });
-  });
-
-  it("returns a typed failure for corrupt bytes instead of throwing", () => {
-    expect(importReview("{ not json", fixedStamp())).toEqual({
-      ok: false,
-      error: "invalidContent",
-      reason: expect.stringContaining("JSON"),
     });
   });
 
@@ -338,7 +345,7 @@ describe("importReview", () => {
         { file: "src/a.ts", side: "sideways", startLine: 10, endLine: 12, body: "look here" },
       ],
     });
-    const result = importReview(JSON.stringify(broken), fixedStamp());
+    const result = imported(broken);
 
     expect(result.ok).toBe(false);
     if (result.ok) {
@@ -347,379 +354,6 @@ describe("importReview", () => {
     // The locator is the dot path zod itself would print — array indices bracketed — so the
     // reader can find the one place in the file that has to change.
     expect(result.reason).toContain("comments[0].side");
-  });
-
-  it("bounds the name of a key it left out — the name is the untrusted file's own text", () => {
-    // An artifact is up to 32 MiB of JSON somebody else may have written: the line on the
-    // overview must not become a 5 KB text node.
-    const bloated = validArtifact({ ["k".repeat(5_000)]: 1 });
-    const result = importReview(JSON.stringify(bloated), fixedStamp());
-
-    expect(result.ok && result.review.leftOut).toEqual({
-      fields: [`${"k".repeat(40)}…`],
-      moreFields: 0,
-      wholeFileRanges: 0,
-    });
-  });
-});
-
-describe("importReview of a file another build of rvw wrote", () => {
-  // The guided build's layer: everything this build knows, plus the two keys it does not. The
-  // same artifact is refused by the gate `rvw emit` runs (`tools/review-validator.test.ts`).
-  const GUIDED_LAYER = {
-    label: "Number events per stream",
-    ranges: [{ file: "src/a.ts", side: "additions", startLine: 10, endLine: 20 }],
-    focus: { file: "src/a.ts", side: "additions", startLine: 12, endLine: 14 },
-    visual: {
-      kind: "skeleton",
-      caption: "What publish() now does",
-      lines: [{ depth: 0, code: "publish(stream)", status: "same" }],
-    },
-  };
-
-  it("opens it without the keys this build does not know, and names them", () => {
-    const result = importReview(
-      JSON.stringify(validArtifact({ comments: [], layers: [GUIDED_LAYER] })),
-      fixedStamp(),
-    );
-
-    expect(result).toEqual({
-      ok: true,
-      review: expect.objectContaining({
-        layers: [
-          {
-            id: "id-1",
-            label: "Number events per stream",
-            ranges: [{ file: "src/a.ts", side: "additions", startLine: 10, endLine: 20 }],
-          },
-        ],
-        leftOut: { fields: ["focus", "visual"], moreFields: 0, wholeFileRanges: 0 },
-      }),
-    });
-  });
-
-  it("reports nothing left out of a file this build wrote", () => {
-    const result = importReview(JSON.stringify(validArtifact()), fixedStamp());
-
-    expect(result.ok && result.review.leftOut).toBeUndefined();
-  });
-
-  it("drops unknown keys at every depth of the outline in one more pass", () => {
-    // A parent and its child both carry unknown keys: zod reports both in the first pass, so
-    // one removal and one more parse are enough.
-    const artifact = validArtifact({
-      comments: [],
-      layers: [{ ...GUIDED_LAYER, children: [{ ...GUIDED_LAYER, label: "Child", hue: 3 }] }],
-    });
-    const result = importReview(JSON.stringify(artifact), fixedStamp());
-
-    expect(result.ok && result.review.layers.map((layer) => layer.label)).toEqual([
-      "Number events per stream",
-      "Child",
-    ]);
-    expect(result.ok && result.review.leftOut).toEqual({
-      fields: ["focus", "visual", "hue"],
-      moreFields: 0,
-      wholeFileRanges: 0,
-    });
-  });
-
-  it("names a key once, never the keys inside it", () => {
-    // `visual` holds `kind`, `caption` and `lines`; only `visual` was left out.
-    const result = importReview(
-      JSON.stringify(validArtifact({ layers: [GUIDED_LAYER, GUIDED_LAYER] })),
-      fixedStamp(),
-    );
-
-    expect(result.ok && result.review.leftOut?.fields).toEqual(["focus", "visual"]);
-  });
-
-  it("names a key a plain object drops without a word: on the overview, a comment, the pull request", () => {
-    const artifact = validArtifact({
-      overview: { title: "T", body: "B", visual: { kind: "flow" } },
-      comments: [
-        { file: "src/a.ts", side: "additions", startLine: 1, endLine: 1, body: "b", mood: "x" },
-      ],
-      // `pr` is a discriminated union, whose one arm is a plain object: the unknown key inside
-      // the arm is dropped by the arm, not reported as an `invalid_union`.
-      pr: { host: "github.com", owner: "acme", repo: "app", number: 4, draft: true },
-    });
-    const result = importReview(JSON.stringify(artifact), fixedStamp());
-
-    // In the order the file has them: `comments` comes before `overview` in `validArtifact`.
-    expect(result.ok && result.review.leftOut?.fields).toEqual(["mood", "visual", "draft"]);
-    expect(result.ok && result.review.pr).toEqual({
-      host: "github.com",
-      owner: "acme",
-      repo: "app",
-      number: 4,
-    });
-  });
-
-  it("drops an own __proto__ key as a key, and leaves the prototype alone", () => {
-    const bytes = JSON.stringify(validArtifact({ comments: [] })).replace(
-      '"layers":[{',
-      '"layers":[{"__proto__":{"polluted":true},',
-    );
-    const result = importReview(bytes, fixedStamp());
-
-    expect(result.ok && result.review.leftOut?.fields).toEqual(["__proto__"]);
-    expect(Object.hasOwn(Object.prototype, "polluted")).toBe(false);
-  });
-
-  it("still refuses a file with a real problem, and names the problem rather than a key", () => {
-    const artifact = validArtifact({ comments: [], layers: [GUIDED_LAYER], repo: "repos/app" });
-
-    expect(importReview(JSON.stringify(artifact), fixedStamp())).toEqual({
-      ok: false,
-      error: "invalidContent",
-      reason: "repo — Repo path must be absolute",
-    });
-  });
-
-  it("still refuses a file that names no repository", () => {
-    const { repo: _repo, ...artifact } = validArtifact();
-
-    expect(importReview(JSON.stringify(artifact), fixedStamp())).toEqual({
-      ok: false,
-      error: "invalidContent",
-      reason: "repo — Invalid input: expected string, received undefined",
-    });
-  });
-
-  it("leaves out and counts a range that names a whole file, at any depth", () => {
-    const line = { file: "src/a.ts", side: "additions", startLine: 1, endLine: 2 };
-    const artifact = validArtifact({
-      comments: [],
-      layers: [
-        {
-          label: "Parent",
-          ranges: [{ file: "src/b.ts" }, line],
-          children: [{ label: "Child", ranges: [{ file: "src/c.ts", note: "all of it" }] }],
-        },
-      ],
-    });
-    const result = importReview(JSON.stringify(artifact), fixedStamp());
-
-    expect(result.ok && result.review.layers.map((layer) => layer.ranges)).toEqual([[line], []]);
-    expect(result.ok && result.review.leftOut).toEqual({
-      fields: [],
-      moreFields: 0,
-      wholeFileRanges: 2,
-    });
-  });
-
-  it("reads the overview's lede and steps into its body, ahead of the notes", () => {
-    const artifact = validArtifact({
-      overview: {
-        title: "Hold one socket",
-        lede: "Clients polled; now they subscribe.",
-        steps: ["Number the events", "Subscribe once"],
-        body: "Checked: the counter.",
-        verdict: "caution",
-      },
-    });
-    const result = importReview(JSON.stringify(artifact), fixedStamp());
-
-    expect(result.ok && result.review.overview).toEqual({
-      title: "Hold one socket",
-      body: "Clients polled; now they subscribe.\n\n1. Number the events\n2. Subscribe once\n\nChecked: the counter.",
-      verdict: "caution",
-    });
-    expect(result.ok && result.review.leftOut).toBeUndefined();
-  });
-
-  it("reads a lede alone as the whole body", () => {
-    const artifact = validArtifact({ overview: { title: "T", lede: "What and why." } });
-    const result = importReview(JSON.stringify(artifact), fixedStamp());
-
-    expect(result.ok && result.review.overview).toEqual({ title: "T", body: "What and why." });
-  });
-
-  it("leaves out an overview with no text under its title, and names it", () => {
-    const result = importReview(
-      JSON.stringify(validArtifact({ overview: { title: "Hold one socket" } })),
-      fixedStamp(),
-    );
-
-    expect(result.ok && result.review.overview).toBeNull();
-    expect(result.ok && result.review.leftOut?.fields).toEqual(["overview"]);
-  });
-
-  it("reads a good lede beside a steps it cannot read, and names the steps", () => {
-    const artifact = validArtifact({
-      overview: { title: "T", lede: "What and why.", steps: { not: "a list" }, body: "Notes." },
-    });
-    const result = importReview(JSON.stringify(artifact), fixedStamp());
-
-    expect(result.ok && result.review.overview).toEqual({
-      title: "T",
-      body: "What and why.\n\nNotes.",
-    });
-    expect(result.ok && result.review.leftOut?.fields).toEqual(["steps"]);
-  });
-
-  it("reads good steps beside a lede it cannot read, and names the lede", () => {
-    const artifact = validArtifact({ overview: { title: "T", lede: 7, steps: ["One", "Two"] } });
-    const result = importReview(JSON.stringify(artifact), fixedStamp());
-
-    expect(result.ok && result.review.overview).toEqual({ title: "T", body: "1. One\n2. Two" });
-    expect(result.ok && result.review.leftOut?.fields).toEqual(["lede"]);
-  });
-
-  it("refuses a body that is not text rather than writing the lede over it", () => {
-    const artifact = validArtifact({ overview: { title: "T", lede: "What and why.", body: 7 } });
-
-    expect(importReview(JSON.stringify(artifact), fixedStamp())).toEqual({
-      ok: false,
-      error: "invalidContent",
-      reason: "overview.body — Invalid input: expected string, received number",
-    });
-  });
-
-  it("drops an unknown key only where it was found, never a known key of the same name elsewhere", () => {
-    // A top-level `summary` is unknown; a layer's `summary` is the layer's own. The layer's
-    // `focus` is unknown too, so the removal passes through the layer on its way to `focus`.
-    const artifact = validArtifact({
-      summary: "not a top-level key",
-      layers: [{ label: "L", summary: "The layer's own", ranges: [], focus: 1 }],
-    });
-    const result = importReview(JSON.stringify(artifact), fixedStamp());
-
-    expect(result.ok && result.review.layers[0]?.summary).toBe("The layer's own");
-    // In the file's order: `validArtifact` has `layers` before the added `summary`.
-    expect(result.ok && result.review.leftOut?.fields).toEqual(["focus", "summary"]);
-  });
-});
-
-describe("importReview of a file nested deeper than any review", () => {
-  /** `count` arrays, each inside the last, as JSON text. */
-  const nestedArrays = (count: number): string => `${"[".repeat(count)}${"]".repeat(count)}`;
-  /** A valid artifact's text with `marker`'s JSON string replaced by `json`. */
-  const withJsonAt = (artifact: Record<string, unknown>, marker: string, json: string): string =>
-    JSON.stringify(artifact).replace(JSON.stringify(marker), json);
-  const TOO_DEEP = {
-    ok: false,
-    error: "invalidContent",
-    reason: "The file nests more than 100 levels deep, and no review does.",
-  };
-
-  it("refuses 100000 levels under an unknown key beside a key the strict schema reports, quickly and without throwing", () => {
-    const artifact = validArtifact({
-      comments: [
-        {
-          file: "src/a.ts",
-          side: "additions",
-          startLine: 1,
-          endLine: 1,
-          body: "b",
-          deep: "DEEP",
-        },
-      ],
-      layers: [{ label: "L", ranges: [], focus: 1 }],
-    });
-    const bytes = withJsonAt(artifact, "DEEP", nestedArrays(100_000));
-    const started = performance.now();
-
-    expect(importReview(bytes, fixedStamp())).toEqual(TOO_DEEP);
-    expect(performance.now() - started).toBeLessThan(500);
-  });
-
-  it("refuses an outline nested deeper than the bound, which zod's own parse cannot follow", () => {
-    // Written as text: `JSON.stringify` recurses too, and cannot write it.
-    const levels = 10_000;
-    const outline = `${'{"label":"Group","children":['.repeat(levels)}{"label":"Leaf"}${"]}".repeat(levels)}`;
-
-    expect(
-      importReview(
-        withJsonAt(validArtifact({ layers: "OUTLINE" }), "OUTLINE", `[${outline}]`),
-        fixedStamp(),
-      ),
-    ).toEqual(TOO_DEEP);
-  });
-
-  it("opens a file just inside the bound, deep under an unknown key, and names the key", () => {
-    // The document is 1 + comments 2 + comment 3; 97 arrays more makes 100 levels.
-    const artifact = validArtifact({
-      comments: [
-        {
-          file: "src/a.ts",
-          side: "additions",
-          startLine: 1,
-          endLine: 1,
-          body: "b",
-          deep: "DEEP",
-        },
-      ],
-      layers: [{ label: "L", ranges: [], focus: 1 }],
-    });
-    const at = (count: number): string => withJsonAt(artifact, "DEEP", nestedArrays(count));
-
-    expect(importReview(at(97), fixedStamp())).toEqual({
-      ok: true,
-      review: expect.objectContaining({
-        leftOut: { fields: ["deep", "focus"], moreFields: 0, wholeFileRanges: 0 },
-      }),
-    });
-    expect(importReview(at(98), fixedStamp())).toEqual(TOO_DEEP);
-  });
-});
-
-describe("the unions in ReviewArtifact", () => {
-  // `parseArtifactTolerantly` removes the unknown keys zod reports as `unrecognized_keys`. Inside
-  // a union arm they would come back folded into an `invalid_union`, never removed, and the file
-  // would be refused for a key this build is meant to drop. So no union may have a strict arm.
-  // Walked over the schema rather than listed, so a union added anywhere is checked.
-  /** One union the walk found: how many arms it has, and how many of them are strict. */
-  type UnionArms = { arms: number; strictArms: number };
-
-  /** Every union reachable from `schema`. */
-  function unionsIn(schema: z.core.$ZodType): UnionArms[] {
-    const seen = new Set<z.core.$ZodType>();
-    const unions: UnionArms[] = [];
-    const visit = (node: z.core.$ZodType): void => {
-      if (seen.has(node)) {
-        return;
-      }
-      seen.add(node);
-      if (node instanceof z.ZodObject) {
-        for (const field of Object.values<z.core.$ZodType>(node.shape)) {
-          visit(field);
-        }
-      } else if (node instanceof z.ZodUnion) {
-        const arms: readonly z.core.$ZodType[] = node.options;
-        unions.push({
-          arms: arms.length,
-          strictArms: arms.filter(
-            (arm) => arm instanceof z.ZodObject && arm.def.catchall instanceof z.ZodNever,
-          ).length,
-        });
-        for (const arm of arms) {
-          visit(arm);
-        }
-      } else if (node instanceof z.ZodOptional || node instanceof z.ZodDefault) {
-        visit(node.unwrap());
-      } else if (node instanceof z.ZodArray) {
-        visit(node.element);
-      }
-    };
-    visit(schema);
-    return unions;
-  }
-
-  it("have no strictObject arm, so an unknown key in one is dropped like any other", () => {
-    const unions = unionsIn(ReviewArtifact);
-
-    // `ReviewRef` (a branch or a sha; `base` and `head` are the one schema) and `pr`: the walk
-    // reached them.
-    expect(unions.length).toBeGreaterThanOrEqual(2);
-    expect(unions.filter((union) => union.strictArms > 0)).toEqual([]);
-  });
-
-  it("would find a strict arm if one were added", () => {
-    const planted = z.object({ pick: z.union([z.strictObject({ a: z.string() }), z.string()]) });
-
-    expect(unionsIn(planted)).toEqual([{ arms: 2, strictArms: 1 }]);
   });
 });
 
@@ -996,10 +630,7 @@ describe("the overview verdict", () => {
   });
 
   it("reaches the imported review verbatim — the app derives nothing about it", () => {
-    const result = importReview(
-      JSON.stringify(validArtifact({ overview: { ...overview, verdict: "caution" } })),
-      fixedStamp(),
-    );
+    const result = imported(validArtifact({ overview: { ...overview, verdict: "caution" } }));
     expect(result.ok).toBe(true);
     if (!result.ok) {
       return;
@@ -1030,18 +661,8 @@ describe("the overview's because and about", () => {
   };
 
   it("reach the imported review verbatim, with nothing left out", () => {
-    const result = importReview(JSON.stringify(validArtifact({ overview })), fixedStamp());
+    const result = imported(validArtifact({ overview }));
     expect(result.ok && result.review.overview).toEqual(overview);
-    expect(result.ok && result.review.leftOut).toBeUndefined();
-  });
-
-  it("are kept beside a guided build's lede, which is folded into the body as before", () => {
-    const { body: _body, ...keys } = overview;
-    const result = importReview(
-      JSON.stringify(validArtifact({ overview: { ...keys, lede: "The lede." } })),
-      fixedStamp(),
-    );
-    expect(result.ok && result.review.overview).toEqual({ ...keys, body: "The lede." });
     expect(result.ok && result.review.leftOut).toBeUndefined();
   });
 
@@ -1055,7 +676,7 @@ describe("the pull request a review is of", () => {
   const PR = { host: "github.com", owner: "acme", repo: "widgets", number: 42 } as const;
 
   it("parses on the artifact and reaches the imported review and its origin verbatim", () => {
-    const result = importReview(JSON.stringify(validArtifact({ pr: PR })), fixedStamp());
+    const result = imported(validArtifact({ pr: PR }));
     expect(result.ok).toBe(true);
     if (!result.ok) {
       return;
@@ -1068,8 +689,8 @@ describe("the pull request a review is of", () => {
 
   it("takes the worktree's pull request only when the artifact names none", () => {
     const WORKTREE_PR = { host: "github.com", owner: "acme", repo: "widgets", number: 7 } as const;
-    const named = importReview(JSON.stringify(validArtifact({ pr: PR })), fixedStamp());
-    const unnamed = importReview(JSON.stringify(validArtifact()), fixedStamp());
+    const named = imported(validArtifact({ pr: PR }));
+    const unnamed = imported(validArtifact());
     if (!named.ok || !unnamed.ok) {
       throw new Error("the fixture artifacts must import");
     }
@@ -1079,7 +700,7 @@ describe("the pull request a review is of", () => {
   });
 
   it("models an artifact that names none as null, never undefined", () => {
-    const result = importReview(JSON.stringify(validArtifact()), fixedStamp());
+    const result = imported(validArtifact());
     expect(result.ok && result.review.pr).toBe(null);
   });
 

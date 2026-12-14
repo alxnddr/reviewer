@@ -8,9 +8,8 @@ import { launchReviewer } from "../launch";
 import { EXIT_READY, type LocalContext } from "../context";
 import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
 
-// `rvw open <review>` — hand a finished review to the installed Reviewer: a `.reviewer` folder, a
-// `.reviewer.zip`, or a legacy `.reviewer.json`. `rvw
-// emit` already opens what it writes, so this is the verb for everything else: re-opening an
+// `rvw open <review>` — hand a finished review to the installed Reviewer: a `.reviewer` folder or
+// a `.reviewer.zip`. `rvw emit` already opens what it writes, so this is the verb for everything else: re-opening an
 // artifact from `~/.rvw/reviews`, one that arrived from elsewhere, or one whose launch failed
 // the first time. The app owns every arrival path already (cold-start argv, `second-instance`,
 // `open-file`); this verb is only the launch.
@@ -49,12 +48,11 @@ type OpenReport = {
 
 export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
   docs: {
-    brief:
-      "Open a finished review (.reviewer, .reviewer.zip, .reviewer.json) in the installed Reviewer",
+    brief: "Open a finished review (.reviewer, .reviewer.zip) in the installed Reviewer",
     fullDescription: [
       "Hands the review to the installed Reviewer, which imports it and reveals it — the",
       "authoring loop's final step, so an emitted review opens without a manual File → Open. The",
-      "path must be a .reviewer folder, or a .reviewer.zip or .reviewer.json file; the app is the authority on the",
+      "path must be a .reviewer folder or a .reviewer.zip file; the app is the authority on the",
       "contents, so `open` validates the path but not the review (run `rvw check` for that). The",
       "app is launched by bundle id, so it is found wherever installed and the same running app is",
       "reused if one is open. Exit 0 once the app has been asked to open it; exit 2 when the path",
@@ -68,7 +66,7 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
     customUsage: [
       "change.reviewer",
       "change.reviewer.zip --json",
-      "change.reviewer.json --repo ~/src/app",
+      "change.reviewer --repo ~/src/app",
     ],
   },
   parameters: {
@@ -91,7 +89,7 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
       kind: "tuple",
       parameters: [
         {
-          brief: "The review to open: a .reviewer folder, a .reviewer.zip or a .reviewer.json",
+          brief: "The review to open: a .reviewer folder or a .reviewer.zip",
           parse: String,
           placeholder: "artifact",
         },
@@ -106,7 +104,7 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
     if (kind === null) {
       writeCannotRun(this, layout, {
         code: "badArtifactPath",
-        message: `${artifact} is not a review — the path must end .reviewer, .reviewer.zip or .reviewer.json`,
+        message: `${artifact} is not a review — the path must end .reviewer or .reviewer.zip`,
       });
       return;
     }

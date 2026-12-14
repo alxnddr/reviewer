@@ -19,9 +19,7 @@ import { REVIEW_FORMAT, type SealedReviewJson } from "./review-json";
 import { encodeText, markdownFile, wholeTextFile } from "./text";
 
 // A review → the files of its folder: the inverse of `reviewFromFiles`, and the one writer behind
-// `rvw emit`, `rvw unpack`, the app's Export and the legacy converter (a `.reviewer.json` is read
-// by `parseArtifactTolerantly` and arrives here through `legacy.ts`, which re-nests layers past
-// `MAX_LAYER_DEPTH` the way the app draws them).
+// `rvw emit`, `rvw unpack` and the app's Export.
 //
 // Deterministic and byte-stable: the same review always gives the same paths and the same bytes,
 // in the same order, so a folder can be compared, zipped to identical bytes and hashed. Names come

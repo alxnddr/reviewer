@@ -15,7 +15,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { commentFingerprint } from "../../shared/fingerprint";
 import { githubPullRequestOf } from "../../shared/pull-request";
 import type { ConversationRead } from "../../shared/pull-request-history";
-import type { ReviewArtifactDraft, ReviewComment } from "../../shared/review";
+import { ReviewArtifact, type ReviewArtifactDraft, type ReviewComment } from "../../shared/review";
+import { filesOfArtifact } from "../../shared/review-files/write";
+import { sealedFiles } from "../../shared/node/review-store/write";
+import { zipReview } from "../../shared/node/review-store/zip";
 import { NO_PROGRESS } from "../../shared/review-progress";
 import { Session } from "../../shared/session";
 import { reviewsDir } from "../../shared/node/reviews-dir";
@@ -71,10 +74,15 @@ function makeHome(): Home {
   return { home, env, reviews, progress: createProgressStore(join(home, "userData", "progress")) };
 }
 
-/** An artifact in the reviews directory, its file dated `at`. */
+/** An artifact in the reviews directory as the `.reviewer.zip` `rvw emit --zip` writes, dated `at`. */
 function emit(home: Home, name: string, draft: ReviewArtifactDraft, at: string): string {
-  const path = join(home.reviews, `${name}.reviewer.json`);
-  writeFileSync(path, JSON.stringify(draft));
+  const sealed = sealedFiles(filesOfArtifact(ReviewArtifact.parse(draft)));
+  const zipped = sealed.ok ? zipReview(sealed.files, `${name}.reviewer`) : null;
+  if (zipped === null || !zipped.ok) {
+    throw new Error("the fixture did not zip");
+  }
+  const path = join(home.reviews, `${name}.reviewer.zip`);
+  writeFileSync(path, zipped.bytes);
   utimesSync(path, new Date(at), new Date(at));
   return path;
 }

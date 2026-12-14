@@ -17,7 +17,6 @@ import { loadReview } from "../src/shared/node/review-store/read";
 import type { ReviewKind } from "../src/shared/review-kind";
 import { DRAFT_EXCLUDE } from "./draft";
 import {
-  deprecationLines,
   FIXTURE_ENV,
   fixtureGit,
   minimalRepo,
@@ -29,8 +28,7 @@ import {
 
 // The folder form end to end, in process, against real temp repositories: `rvw init` writes a
 // draft in the checkout, `check` and `emit` read it with no flags and hold it to its pins, a
-// problem is printed at the file and line it sits on, `emit` writes a sealed folder (or a zip, or a
-// deprecated JSON), and `unpack` / `pack` move a review between its forms. Every run's home is a
+// problem is printed at the file and line it sits on, `emit` writes a sealed folder (or a zip), and `unpack` / `pack` move a review between its forms. Every run's home is a
 // temp directory, so nothing here touches the real `~/.rvw`.
 
 vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS });
@@ -41,7 +39,7 @@ type Bench = {
   readonly home: string;
   readonly draft: string;
   readonly reviews: string;
-  run(args: readonly string[], stdin?: string): Promise<CliResult>;
+  run(args: readonly string[]): Promise<CliResult>;
 };
 
 function bench(): Bench {
@@ -52,13 +50,7 @@ function bench(): Bench {
     home,
     draft: join(repo.path, ".rvw", "review"),
     reviews: join(home, "reviews"),
-    run: (args, stdin) =>
-      runCli(args, {
-        cwd: repo.path,
-        home,
-        env: { ...FIXTURE_ENV, RVW_HOME: home },
-        ...(stdin === undefined ? {} : { readStdin: () => ({ ok: true, bytes: stdin }) }),
-      }),
+    run: (args) => runCli(args, { cwd: repo.path, home, env: { ...FIXTURE_ENV, RVW_HOME: home } }),
   };
 }
 
@@ -360,14 +352,6 @@ describe("rvw emit from the draft folder", () => {
     expect(await loadReview(out, "strict")).toMatchObject({ ok: true, digest: "matches" });
   });
 
-  it("--format json still writes a .reviewer.json, and says it is deprecated", async () => {
-    const b = await writtenDraft();
-    const run = await b.run(["emit", "--no-open", "--format", "json"]);
-    expect(run.code).toBe(0);
-    expect(onlyEntry(b.reviews).endsWith(".reviewer.json")).toBe(true);
-    expect(run.stderr).toBe(`${deprecationLines("jsonOutput")}${draftLine(b.draft)}\n`);
-  });
-
   it("--dry-run gates the draft and writes nothing", async () => {
     const b = await writtenDraft();
     const run = await b.run(["emit", "--dry-run", "--json"]);
@@ -396,72 +380,8 @@ describe("rvw emit from the draft folder", () => {
   });
 });
 
-describe("rvw emit's deprecated JSON forms", () => {
-  const draft = JSON.stringify({
-    overview: { title: "Capitalise two" },
-    comments: [{ file: "a.txt", side: "additions", startLine: 4, endLine: 4, body: "New." }],
-  });
-
-  it("a JSON draft on stdin writes the folder and warns, under --json as a warning", async () => {
-    const b = bench();
-    const body = join(b.home, "overview.md");
-    writeFileSync(body, "The body.\n");
-    const run = await b.run(
-      ["emit", "--no-open", "--base", b.repo.base, "--body", body, "--json"],
-      draft,
-    );
-    expect(run.code).toBe(0);
-    expect(JSON.parse(run.stdout).warnings).toEqual([
-      { kind: "deprecated", use: "jsonDraft" },
-      { kind: "deprecated", use: "bodyFlag" },
-    ]);
-    expect(onlyEntry(b.reviews).endsWith(".reviewer")).toBe(true);
-  });
-
-  it("a JSON draft carries because and about into the review, and refuses a misspelt one", async () => {
-    const b = bench();
-    const overview = {
-      title: "Capitalise two",
-      body: "The body.",
-      verdict: "ready",
-      because: "Nothing here stops it.",
-      about: "Two is shouted now.",
-    };
-    const keyed = JSON.stringify({ ...JSON.parse(draft), overview });
-    const run = await b.run(
-      ["emit", "--no-open", "--base", b.repo.base, "--format", "json"],
-      keyed,
-    );
-    expect(run.code).toBe(0);
-    const out = onlyEntry(b.reviews);
-    expect(JSON.parse(readFileSync(out, "utf8")).overview).toEqual(overview);
-    const misspelt = JSON.stringify({
-      ...JSON.parse(draft),
-      overview: { title: "T", body: "B.", becuase: "typo" },
-    });
-    const refused = await b.run(["emit", "--no-open", "--base", b.repo.base, "--json"], misspelt);
-    expect(refused.code).toBe(1);
-    expect(JSON.parse(refused.stdout).problems).toEqual([
-      expect.objectContaining({ kind: "schema", path: "overview.becuase" }),
-    ]);
-  });
-
-  it("says the deprecation on a refused run too, above the problems", async () => {
-    const b = bench();
-    const bad = JSON.stringify({
-      comments: [{ file: "a.txt", side: "additions", startLine: 9, endLine: 9, body: "Off." }],
-    });
-    const run = await b.run(["emit", "--no-open", "--base", b.repo.base], bad);
-    expect(run.code).toBe(1);
-    expect(run.stderr.split("\n").slice(0, 2)).toEqual([
-      "warning: a JSON draft is deprecated — run rvw init and write the review as files under .rvw/review/, which rvw check and rvw emit read with no flags",
-      "draft stdin refused: 1 problem(s) — nothing written",
-    ]);
-  });
-});
-
 describe("rvw check on each written form", () => {
-  it.each(["folder", "zip", "json"] as const)("passes the %s emit wrote", async (kind) => {
+  it.each(["folder", "zip"] as const)("passes the %s emit wrote", async (kind) => {
     const b = await writtenDraft();
     const out = await emitted(b, kind);
     const run = await b.run(["check", out]);
@@ -469,7 +389,7 @@ describe("rvw check on each written form", () => {
     expect(run.stdout).toContain(`${out}: valid`);
   });
 
-  it.each(["folder", "zip", "json"] as const)(
+  it.each(["folder", "zip"] as const)(
     "places a written %s at its head, where the app places it, never at reviewedHead",
     async (kind) => {
       const b = await writtenDraft();
@@ -501,7 +421,7 @@ describe("the overview's because and about", () => {
   const BECAUSE_LINE =
     "review.md:3:1 becauseWithoutVerdict the overview's because is the reason for a verdict, and it has none — set verdict, or remove because";
 
-  it.each(["folder", "zip", "json"] as const)(
+  it.each(["folder", "zip"] as const)(
     "ride from the draft into the %s emit writes, which check passes",
     async (kind) => {
       const b = await writtenDraft();
@@ -541,38 +461,19 @@ describe("the overview's because and about", () => {
       expect(run.stderr).toContain(`${BECAUSE_LINE}\n`);
     }
   });
-
-  it("check refuses a because with no verdict in a .reviewer.json, by its path", async () => {
-    const b = await writtenDraft();
-    put(b.draft, "review.md", KEYED);
-    const out = await emitted(b, "json");
-    const artifact = JSON.parse(readFileSync(out, "utf8"));
-    delete artifact.overview.verdict;
-    writeFileSync(out, JSON.stringify(artifact));
-    const run = await b.run(["check", out, "--json"]);
-    expect(run.code).toBe(1);
-    expect(JSON.parse(run.stdout).problems).toEqual([{ kind: "becauseWithoutVerdict" }]);
-  });
 });
 
 describe("rvw unpack and rvw pack", () => {
-  it("unpacks a .reviewer.json into a sealed folder beside it, which packs", async () => {
+  it("unpacks a zip into a sealed folder beside it, holding the same review", async () => {
     const b = await writtenDraft();
-    const json = await emitted(b, "json");
-    const run = await b.run(["unpack", json]);
-    expect(run.code).toBe(0);
-    const folder = json.replace(/\.json$/u, "");
-    const fromFolder = await loadReview(folder, "strict");
-    const fromJson = await loadReview(json, "strict");
+    const zip = await emitted(b, "zip");
+    expect((await b.run(["unpack", zip])).code).toBe(0);
+    const fromFolder = await loadReview(zip.replace(/\.zip$/u, ""), "strict");
+    const fromZip = await loadReview(zip, "strict");
     expect(fromFolder).toMatchObject({ ok: true, digest: "matches" });
-    expect(fromFolder.ok && fromJson.ok ? fromFolder.artifact : null).toEqual(
-      fromJson.ok ? fromJson.artifact : undefined,
+    expect(fromFolder.ok && fromZip.ok ? fromFolder.artifact : null).toEqual(
+      fromZip.ok ? fromZip.artifact : undefined,
     );
-    expect((await b.run(["pack", folder])).code).toBe(0);
-    expect(await loadReview(`${folder}.zip`, "strict")).toMatchObject({
-      ok: true,
-      digest: "matches",
-    });
   });
 
   it("unpacks a zip into the folder it holds, and refuses a destination that exists", async () => {
@@ -657,54 +558,18 @@ describe("the whole loop", () => {
 });
 
 describe("which draft a path-less verb means", () => {
-  const PIPED = JSON.stringify({ overview: { title: "Piped", body: "From stdin." } });
-
-  it("refuses a draft piped beside a draft folder, naming both and how to pick one", async () => {
+  it("names the draft it read, in text and under --json", async () => {
     const b = await writtenDraft();
-    const run = await b.run(["emit", "--no-open", "--json"], PIPED);
-    expect(run.code).toBe(2);
-    const { error } = JSON.parse(run.stdout);
-    expect(error.code).toBe("twoDrafts");
-    expect(error.message).toContain(`rvw emit ${b.draft}`);
-    expect(error.message).toContain("--draft -");
-    expect(existsSync(b.reviews)).toBe(false);
-    // Each named one is taken as named.
-    expect((await b.run(["emit", "--no-open", b.draft], PIPED)).code).toBe(0);
-    expect(
-      (await b.run(["emit", "--no-open", "--draft", "-", "--base", b.repo.base], PIPED)).code,
-    ).toBe(0);
-  });
-
-  it("takes the folder when stdin holds nothing but whitespace", async () => {
-    const b = await writtenDraft();
-    const run = await b.run(["emit", "--no-open"], " \n\t\n");
-    expect(run.code).toBe(0);
-    expect(run.stderr).not.toContain("stdin");
-  });
-
-  it("takes the folder from a stdin still open and silent at the peek, warning nothing and naming the draft", async () => {
-    // An agent harness's stdin is an open pipe nobody writes to, on every call, so this is the
-    // path the skill teaches: it must be quiet. The draft line is what still tells a slow JSON
-    // piper the folder won.
-    const b = await writtenDraft();
-    const silent = (args: readonly string[]): Promise<CliResult> =>
-      runCli(args, {
-        cwd: b.repo.path,
-        home: b.home,
-        env: { ...FIXTURE_ENV, RVW_HOME: b.home },
-        peekStdin: () => "silent",
-      });
-    const text = await silent(["emit", "--no-open", "--dry-run"]);
+    const text = await b.run(["emit", "--no-open", "--dry-run"]);
     expect(text.code).toBe(0);
     expect(text.stderr).toBe(`${draftLine(b.draft)}\n`);
-    const json = await silent(["emit", "--no-open", "--dry-run", "--json"]);
-    expect(json.code).toBe(0);
+    const json = await b.run(["emit", "--no-open", "--dry-run", "--json"]);
     expect(JSON.parse(json.stdout)).toMatchObject({ draft: b.draft, warnings: [] });
   });
 
-  it("with no folder, an empty stdin is no draft, pointing at rvw init", async () => {
+  it("with no folder there is no draft, pointing at rvw init", async () => {
     const b = bench();
-    const run = await b.run(["emit", "--no-open", "--json"], "");
+    const run = await b.run(["emit", "--no-open", "--json"]);
     expect(run.code).toBe(2);
     expect(JSON.parse(run.stdout)).toMatchObject({
       error: { code: "noDraft", message: expect.stringContaining("run rvw init") },
@@ -835,49 +700,6 @@ describe("rvw unpack --draft in another repository", () => {
 });
 
 describe("what rvw says beside the result", () => {
-  it("emit's help says which destinations are replaced", async () => {
-    const help = await runCli(["emit", "--help"]);
-    expect(help.stdout).not.toContain("an existing destination is refused, never replaced");
-    expect(help.stdout).toContain("existing folder or zip is refused, never replaced");
-    expect(help.stdout).toContain("overwritten");
-  });
-
-  it("names the JSON field holding a carriage return, and --format json still writes it", async () => {
-    const b = bench();
-    const draft = join(b.home, "draft.json");
-    writeFileSync(
-      draft,
-      JSON.stringify({ overview: { title: "T", body: "Line one.\r\nLine two." } }),
-    );
-    const run = await b.run([
-      "emit",
-      "--no-open",
-      "--draft",
-      draft,
-      "--base",
-      b.repo.base,
-      "--json",
-    ]);
-    expect(run.code).toBe(1);
-    const report = JSON.parse(run.stdout);
-    expect(report.problems).toEqual([
-      expect.objectContaining({ kind: "schema", path: "overview.body" }),
-    ]);
-    expect(report.problems[0].message).toContain("--format json");
-    expect(report).not.toHaveProperty("located");
-    const json = await b.run([
-      "emit",
-      "--no-open",
-      "--draft",
-      draft,
-      "--base",
-      b.repo.base,
-      "--format",
-      "json",
-    ]);
-    expect(json.code).toBe(0);
-  });
-
   it("init --layers files names no layer file it did not write", async () => {
     const b = bench();
     // A range whose one change is a binary: nothing to range over.
@@ -899,24 +721,5 @@ describe("what rvw says beside the result", () => {
     const run = await b.run(["check", folder]);
     expect(run.code).toBe(0);
     expect(run.stderr.match(/^warning: .*edited since rvw sealed it/gmu)).toHaveLength(1);
-  });
-
-  it("says each deprecated form on a run that could not run, too", async () => {
-    const b = bench();
-    const draft = join(b.home, "draft.json");
-    writeFileSync(draft, JSON.stringify({ comments: [] }));
-    const args = ["emit", "--no-open", "--base", "nope", "--draft", draft, "--format", "json"];
-    const text = await b.run(args);
-    expect(text.code).toBe(2);
-    expect(text.stderr.startsWith(deprecationLines("jsonOutput", "jsonDraft"))).toBe(true);
-    const json = await b.run([...args, "--json"]);
-    expect(json.code).toBe(2);
-    expect(JSON.parse(json.stdout)).toMatchObject({
-      error: { code: "badRef" },
-      warnings: [
-        { kind: "deprecated", use: "jsonOutput" },
-        { kind: "deprecated", use: "jsonDraft" },
-      ],
-    });
   });
 });

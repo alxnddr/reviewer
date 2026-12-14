@@ -176,7 +176,3 @@ To fix what a review found, read it back without opening every file:
 - `rvw show` lists the draft's findings, one line each: id, severity, place and claim; then its layers by id. Name a written review to read that one: `rvw show ~/.rvw/reviews/x.reviewer`.
 - `rvw brief 010` prints one finding as a self-contained prompt for the agent that will fix it: the place, the claim, the evidence and the code it was written about. It is the prompt the app's Copy as Prompt writes.
 - After the fixes, `rvw carry ~/.rvw/reviews/x.reviewer` says which findings' lines changed.
-
-## Deprecated: the JSON draft
-
-Older guides wrote the review as one JSON object piped to `rvw emit` (or passed with `--draft draft.json`, with the overview body in `--body overview.md`) and wrote a `.reviewer.json` (`--format json`). These still work, and each prints a `warning:` line naming the folder replacement. Do not start a review that way. The app keeps opening `.reviewer.json` files, and `rvw unpack x.reviewer.json` converts one into a folder (`rvw unpack x.reviewer.json --draft` makes it an editable draft).

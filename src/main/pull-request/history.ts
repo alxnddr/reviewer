@@ -85,7 +85,7 @@ function isOf(pr: PullRequest, review: RecentReview): boolean {
   return named !== null && samePullRequest(named, pr);
 }
 
-/** One earlier review — a `.reviewer` folder, a `.reviewer.zip` or a `.reviewer.json` — read
+/** One earlier review — a `.reviewer` folder or a `.reviewer.zip` — read
  * whole, or null when it is no longer one (gone, over a cap, not a review): it is left out, like
  * an unreadable row in the list. */
 async function earlierReview(

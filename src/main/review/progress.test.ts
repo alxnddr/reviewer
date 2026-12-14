@@ -36,8 +36,8 @@ afterEach(() => {
   tempDirs = [];
 });
 
-const REVIEW = "/Users/dev/.rvw/reviews/app-main-feature-1700000000000.reviewer.json";
-const OTHER = "/Users/dev/.rvw/reviews/api-main-fix-1700000000001.reviewer.json";
+const REVIEW = "/Users/dev/.rvw/reviews/app-main-feature-1700000000000.reviewer.zip";
+const OTHER = "/Users/dev/.rvw/reviews/api-main-fix-1700000000001.reviewer.zip";
 
 function progress(overrides: Partial<ReadProgress> = {}): ReadProgress {
   return {
@@ -116,7 +116,7 @@ describe("createProgressStore", () => {
     const dir = makeDir();
     const artifactDir = mkdtempSync(join(tmpdir(), "reviewer-artifact-"));
     tempDirs.push(artifactDir);
-    const artifact = join(artifactDir, "app.reviewer.json");
+    const artifact = join(artifactDir, "app.reviewer.zip");
     const authored = `${JSON.stringify({ repo: "/repo", base: "main", head: "feature" })}\n`;
     writeFileSync(artifact, authored, "utf8");
 
@@ -138,11 +138,11 @@ describe("createProgressStore", () => {
   it("finds one record for a review whichever path through a link it is asked by", async () => {
     // A session holds the guard's real path and the listing the path through `RVW_HOME`; both
     // must reach the record either one wrote.
-    const real = makeArtifact("linked.reviewer.json");
+    const real = makeArtifact("linked.reviewer.zip");
     const link = join(mkdtempSync(join(tmpdir(), "reviewer-link-")), "rvw");
     tempDirs.push(dirname(link));
     symlinkSync(dirname(real), link);
-    const linked = join(link, "linked.reviewer.json");
+    const linked = join(link, "linked.reviewer.zip");
     const store = createProgressStore(makeDir());
 
     await store.write(linked, progress({ readTotal: 5 }));
@@ -264,7 +264,7 @@ describe("createProgressStore", () => {
     const store = createProgressStore(dir);
     // A real file deleted out of a real directory: "gone" is only provable where the
     // directory is still there to say so, so an invented path no longer stages an orphan.
-    const gone = makeArtifact("gone.reviewer.json");
+    const gone = makeArtifact("gone.reviewer.zip");
     await store.write(REVIEW, progress());
     await store.write(gone, progress());
     rmSync(gone);
@@ -281,7 +281,7 @@ describe("createProgressStore", () => {
   it("a pruned review that comes back is written afresh, not skipped as unchanged", async () => {
     const dir = makeDir();
     const store = createProgressStore(dir);
-    const review = makeArtifact("comes-back.reviewer.json");
+    const review = makeArtifact("comes-back.reviewer.zip");
     await store.write(review, progress());
     rmSync(review);
     await store.prune([]);
@@ -299,7 +299,7 @@ describe("createProgressStore", () => {
   it("keeps a record whose artifact is elsewhere on disk than the directory that was listed", async () => {
     const dir = makeDir();
     const store = createProgressStore(dir);
-    const elsewhere = makeArtifact("opened-by-path.reviewer.json");
+    const elsewhere = makeArtifact("opened-by-path.reviewer.zip");
     await store.write(elsewhere, progress());
 
     // What the recents listing hands over: the paths it found in ~/.rvw/reviews, which a
@@ -314,7 +314,7 @@ describe("createProgressStore", () => {
   it("sweeps a record whose artifact is really gone from disk", async () => {
     const dir = makeDir();
     const store = createProgressStore(dir);
-    const deleted = makeArtifact("deleted.reviewer.json");
+    const deleted = makeArtifact("deleted.reviewer.zip");
     await store.write(deleted, progress());
     rmSync(deleted);
 
@@ -326,7 +326,7 @@ describe("createProgressStore", () => {
   it("keeps a record whose artifact's whole directory is missing, as on an ejected disk", async () => {
     const dir = makeDir();
     const store = createProgressStore(dir);
-    const onVolume = makeArtifact("on-a-volume.reviewer.json");
+    const onVolume = makeArtifact("on-a-volume.reviewer.zip");
     await store.write(onVolume, progress());
     // What ejecting a disk does on macOS: the mount point under /Volumes goes with it, so the
     // artifact answers a plain `ENOENT` — indistinguishable from deleted by errno alone.
@@ -347,7 +347,7 @@ describe("createProgressStore", () => {
     // no volume to stage, standing for every other one — EACCES, EIO, ELOOP. This is the arm
     // the safety rests on: an `artifactIsGone` reduced to `catch { return true }` sweeps this
     // record, and until this case existed that reduction passed the whole suite.
-    const unlookable = join(makeArtifact("a-file.reviewer.json"), "child.reviewer.json");
+    const unlookable = join(makeArtifact("a-file.reviewer.zip"), "child.reviewer.zip");
     await store.write(unlookable, progress());
 
     await store.prune([]);

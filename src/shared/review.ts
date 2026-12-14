@@ -2,22 +2,16 @@ import * as z from "zod";
 import { errorMessage } from "./errors";
 import { CommitSha, type GitFailure, ReviewRef, RepoInfo, RepoPath } from "./git";
 import { PullRequest } from "./pull-request";
-import {
-  droppedKeys,
-  leftOutOf,
-  readOtherBuildShapes,
-  ReviewLeftOut,
-  withoutUnknownKeys,
-} from "./review-left-out";
+import { ReviewLeftOut } from "./review-left-out";
 
-// The review domain contract: `.reviewer.json` is the single integration
-// point, defined here as zod schemas — the schema *is* the format, so every read
+// The review domain contract: the artifact a review folder is read into, defined here as zod
+// schemas — the schema *is* the format, so every read
 // of disk/CLI JSON is parsed, never trusted. Ref-bearing fields reuse the git.ts
 // schemas so a tampered artifact can't smuggle a spawn arg past the same
 // validation that guards a `git` child.
 //
 // The wire shape is the *authored* shape and nothing else: no identifiers to invent, no
-// field the app can derive. `importReview` stamps identity (a comment's `id`, a layer's
+// field the app can derive. `importArtifact` stamps identity (a comment's `id`, a layer's
 // `id`/`parent`) and derives what follows from what was written (the repo's display name
 // from its path, the flat layer array from the nested one), so the artifact carries only
 // decisions a reviewer actually made.
@@ -157,7 +151,7 @@ export function reservedTag(tag: string | undefined): ReservedTag | null {
  * keys opens in 0.6.0 and earlier with them dropped without a word, where a `strictObject`'s
  * unknown key (`skim`, `reviewedHead`) makes those builds refuse the file outright. From this
  * build on, the open path drops an unknown key either way and says so on the overview
- * (`parseArtifactTolerantly`), and `rvw emit` refuses one either way (`cli/draft-keys.ts`). */
+ * (the folder reader's tolerant mode), and `rvw emit` refuses one either way. */
 export const ReviewComment = ReviewAnchor.extend({
   body: z.string().min(1),
   tag: z
@@ -192,7 +186,7 @@ export type ReviewComment = z.infer<typeof ReviewComment>;
 export type CommentProse = "body" | "postable";
 
 /** The in-app comment: the authored shape plus the app-assigned `id` stamped by
- * `importReview`. Non-optional — once imported a comment always has identity, so
+ * `importArtifact`. Non-optional — once imported a comment always has identity, so
  * the illegal "comment without an id" state is unrepresentable. Extended from
  * `ReviewComment` rather than rebuilt beside it, so the in-app shape cannot drift from
  * the wire one. */
@@ -274,7 +268,7 @@ export type ReviewLayerRange = z.infer<typeof ReviewLayerRange>;
  * whole artifact over an unknown layer key (contrast `ReviewComment`'s optional fields, plain
  * `z.object` keys those builds drop without a word), which is why `skim` shipped with
  * `reviewedHead` as one compatibility break instead of two. This build and later open the file
- * without the key and say on the overview that it was left out (`parseArtifactTolerantly`): the
+ * without the key and say on the overview that it was left out (the folder reader's tolerant mode, `review-files/read.ts`): the
  * guided build's `focus` and `visual` are read that way. */
 export const ReviewLayerInput = z
   .strictObject({
@@ -314,7 +308,7 @@ export type ReviewLayerInput = z.infer<typeof ReviewLayerInput>;
  * writes, where a leaf is `{ label, ranges }` and nothing more. */
 export type ReviewLayerDraft = z.input<typeof ReviewLayerInput>;
 
-/** The in-app layer: the authored fields plus the identity `importReview` stamps —
+/** The in-app layer: the authored fields plus the identity `importArtifact` stamps —
  * `id`, and `parent` naming the id of the layer it hangs off. Flat, and in document order
  * by construction (the flatten walks the tree pre-order), so every surface renders the
  * array as it stands and nothing re-sorts it. Identity is app-assigned for the same reason
@@ -337,7 +331,7 @@ export type ReviewLayer = z.infer<typeof ReviewLayer>;
  * wrote, and the same section number the rail shows) and its 1-based nesting depth. */
 export type LayerInputEntry = { layer: ReviewLayerInput; ordinal: string; depth: number };
 
-/** Every layer of an authored outline, depth-first — the same pre-order `importReview`
+/** Every layer of an authored outline, depth-first — the same pre-order `importArtifact`
  * flattens by, so an ordinal names the row the reader will end up seeing. */
 export function walkLayerInputs(layers: readonly ReviewLayerInput[]): LayerInputEntry[] {
   const entries: LayerInputEntry[] = [];
@@ -411,8 +405,7 @@ function oneLine(max: number): z.ZodString {
  * has no link to check in them. 220 is the guided build's measured lede cap: 280 wrapped to four
  * lines, the paragraph a line at the top exists to replace. One line because they are front-matter
  * values, and a line break there is written as an escape no author edits by hand (`yamlScalar`).
- * Not named `lede` or `steps`, which `readOtherBuildShapes` folds into `body` on every tolerant
- * JSON read, nor `summary`, the layer's key, whose grammar-card note is keyed by name. */
+ * Not named `summary`, the layer's key, whose grammar-card note is keyed by name. */
 export const ReviewOverview = z.object({
   title: z.string().min(1),
   body: z.string().min(1),
@@ -433,11 +426,11 @@ export const ReviewOverview = z.object({
 });
 export type ReviewOverview = z.infer<typeof ReviewOverview>;
 
-/** The `.reviewer.json` artifact — every key a decision someone made, and nothing else.
+/** The review artifact — every key a decision someone made, and nothing else.
  * `repo`/`base`/`head` say which diff this reviews: the work-tree toplevel and the two
  * refs, flat, because there has only ever been one kind of source and a wrapper around a
  * single arm is a key an author writes for no reason. The repo's display name is *not*
- * here — it is always the path's last segment, so `importReview` derives it.
+ * here — it is always the path's last segment, so `importArtifact` derives it.
  *
  * The `rvw` CLI emits **refs-only** artifacts — no `patch` — which the app re-derives
  * `base...head` from git on open; the anchors then resolve positionally against that diff.
@@ -454,7 +447,7 @@ export type ReviewOverview = z.infer<typeof ReviewOverview>;
  * author sees instead of a field that silently vanishes. That is the rule for *authoring* —
  * `rvw emit` and `rvw check` parse with this schema as it stands. *Reading* is tolerant from this
  * build on: the app's open path removes the keys this schema refuses, parses again, and tells the
- * reader on the overview what it left out (`parseArtifactTolerantly`), because the reader of a
+ * reader on the overview what it left out (the folder reader's tolerant mode, `review-files/read.ts`), because the reader of a
  * file another build wrote cannot fix it, and refusing it left them nothing to read. 0.6.0 and
  * earlier refuse such a file. */
 export const ReviewArtifact = z.strictObject({
@@ -477,7 +470,7 @@ export const ReviewArtifact = z.strictObject({
    *
    * A key of this `strictObject`, added with `skim` as one compatibility break: a build from
    * before both refuses a file carrying either. Builds from this one on drop a top-level key they
-   * do not know and say so on the overview instead (`parseArtifactTolerantly`). */
+   * do not know and say so on the overview instead (the folder reader's tolerant mode, `review-files/read.ts`). */
   reviewedHead: CommitSha.optional().meta({
     description:
       "The full commit sha `head` resolved to at emit time — provenance, so the app can tell a reader their branch has moved on since the review was written. `rvw emit` fills this in; do not write it by hand.",
@@ -498,7 +491,7 @@ export const ReviewArtifact = z.strictObject({
    * lose, without a word, the one thing the artifact was emitted with `--pr` for — and it cost
    * only the reviews that carry it, which were new by construction. From this build on the
    * reason is kept another way: the open path drops a key it does not know and names it on the
-   * overview (`parseArtifactTolerantly`), so the loss is no longer silent. 0.6.0 and earlier
+   * overview (the folder reader's tolerant mode, `review-files/read.ts`), so the loss is no longer silent. 0.6.0 and earlier
    * still refuse. */
   pr: PullRequest.optional().meta({
     description:
@@ -621,12 +614,11 @@ export type ImportedReview = {
   overview: ReviewOverview | null;
   comments: Comment[];
   layers: ReviewLayer[];
-  /** What the read left out of a file another build of rvw wrote (`parseArtifactTolerantly`).
+  /** What the read left out of a file another build of rvw wrote (the folder reader's tolerant mode, `review-files/read.ts`).
    * Absent when it left out nothing, the spelling `ReviewOrigin` persists it in, so the review
    * hands it to the origin as it is. */
   leftOut?: ReviewLeftOut;
-  /** Whether a sealed folder or zip is still what `rvw emit` wrote (`ReviewDigest`). Absent for a
-   * `.reviewer.json`, which nothing seals, the spelling `ReviewOrigin` persists it in. */
+  /** Whether a sealed folder or zip is still what `rvw emit` wrote (`ReviewDigest`). */
   digest?: ReviewDigest;
 };
 
@@ -639,7 +631,7 @@ export const ReviewDigest = z.enum(["matches", "differs", "absent"]);
 export type ReviewDigest = z.infer<typeof ReviewDigest>;
 
 /** The authored artifact provenance a review session carries so it can re-emit the
- * same `.reviewer.json` it opened: the repo and refs its diff came from, and the
+ * same review it opened: the repo and refs its diff came from, and the
  * optional embedded `patch`, exactly as imported. Kept apart from the session's
  * `reviewDiff` render pin, which is *cleared* the moment the reviewer navigates to
  * their own diff — the origin is stable, so export always reproduces the
@@ -679,9 +671,8 @@ export const ReviewOrigin = z.object({
   leftOut: ReviewLeftOut.optional(),
   /** The digest status of the folder or zip the session was opened from (`ReviewDigest`), for the
    * overview's line saying it was edited since rvw wrote it. On the origin for `leftOut`'s reason:
-   * a fact about the bytes opened, which a relaunch does not read again. Absent for a
-   * `.reviewer.json` and for every session persisted before folders existed, so those parse
-   * strictly as they are; a build from before this key drops it when it parses the origin. Never
+   * a fact about the bytes opened, which a relaunch does not read again. Absent for every
+   * session persisted before folders existed, so those parse strictly as they are; a build from before this key drops it when it parses the origin. Never
    * exported, like `leftOut`. */
   digest: ReviewDigest.optional(),
 });
@@ -713,14 +704,7 @@ export function reviewOriginFor(
   };
 }
 
-export type ImportReviewResult =
-  | { ok: true; review: ImportedReview }
-  /** `reason` is what zod objected to first (see `firstIssueReason`), carried rather than
-   * dropped so the banner over a hand-edited artifact can say which field is wrong instead
-   * of only that the file is not a review. */
-  | { ok: false; error: "invalidContent"; reason: string };
-
-/** Injected identity so `importReview` stays pure and deterministic: main
+/** Injected identity so `importArtifact` stays pure and deterministic: main
  * supplies `crypto.randomUUID`, tests supply fixed values. */
 export type ReviewStamp = {
   newId: () => string;
@@ -786,13 +770,9 @@ export type ParsedArtifactBytes =
 export const ARTIFACT_JSON_FORMAT = "json";
 
 /** Untrusted bytes → a validated artifact, or every reason zod refused them: the author's parse,
- * which refuses a key the review has no place for. The CLI's pre-handoff check reads bytes
- * through it (`tools/review-validator.ts`); the app's readers take `parseArtifactTolerantly`
- * below, which is this parse with what it cannot read left out. Each reader used to run its own
- * `JSON.parse` in a try/catch followed by its own `safeParse`, then collapse both outcomes into
- * its own single word, and only one of them kept *why*. Both steps happen here once and the
- * issues survive, so each caller projects them into its own failure vocabulary instead of
- * discarding the diagnosis.
+ * which refuses a key the review has no place for. `rvw emit`'s gate reads the artifact it
+ * assembled through it (`tools/review-validator.ts`), and the issues survive, so the caller
+ * projects them into its own failure vocabulary instead of discarding the diagnosis.
  *
  * Bytes that are not JSON at all report as an issue rather than as an arm of their own: the
  * caller that cares reads the distinction off the issue (`ARTIFACT_JSON_FORMAT`), and the ones
@@ -810,22 +790,10 @@ export function parseArtifactBytes(bytes: string): ParsedArtifactBytes {
 
 type ParsedJson = { ok: true; document: unknown } | { ok: false; issues: z.core.$ZodIssue[] };
 
-/** How deep a document may nest, counting each object and array as one level. A review this
- * format describes is at most 13 deep (a range in a layer at `MAX_LAYER_DEPTH`), and the guided
- * build's pictures add a few more under an unknown key; 100 leaves room for a hand-made outline
- * deeper than the gate allows, which the app reads as flat.
- *
- * The bound exists because every reader after this one recurses as deep as the document goes:
- * zod's own parse follows `children` (it ran out of stack between 3,000 and 10,000 nested layers,
- * measured under bun), and so do `flattenLayers`, `walkLayerInputs`, the start screen's peek and
- * the tolerant read's walks in `review-left-out.ts`. A recursion in a library cannot be made a
- * loop from here, so the depth is checked once, with a loop, before any of them runs, and a file
- * deeper than this is refused with a sentence instead of throwing out of an open. It sits in the
- * JSON step both parses share (`parseJsonDocument`), so `rvw check` refuses such a file as a
- * problem rather than crashing too. `rvw emit` reads its draft through the same step, because its
- * key walk (`cli/draft-keys.ts`) and the artifact's assembly (`JSON.stringify` in
- * `tools/review-emit.ts`) recurse over the draft before the artifact's parse is reached: a draft
- * 100000 deep threw out of emit while one 101 deep was refused. */
+/** How deep a JSON document may nest, counting each object and array as one level. A folder's
+ * `review.json` is a few levels deep; the bound keeps a hostile one away from zod's recursive
+ * parse and the tolerant read's walks in `review-left-out.ts`, checked once, with a loop, before
+ * any of them runs. */
 const MAX_DOCUMENT_DEPTH = 100;
 
 /** The sentence a file deeper than `MAX_DOCUMENT_DEPTH` is refused with. */
@@ -851,9 +819,7 @@ function nestsDeeperThan(document: unknown, limit: number): boolean {
 }
 
 /** Bytes → a JSON document no deeper than `MAX_DOCUMENT_DEPTH`, or the one issue that says they
- * were never one (`ARTIFACT_JSON_FORMAT`) or nest too deep to read. Every untrusted review
- * document is parsed here first: by both artifact parses, and as `rvw emit`'s draft, which is not
- * an artifact yet. */
+ * were never one (`ARTIFACT_JSON_FORMAT`) or nest too deep to read. */
 export function parseJsonDocument(bytes: string): ParsedJson {
   const parsed = parseJsonText(bytes);
   if (parsed.ok && nestsDeeperThan(parsed.document, MAX_DOCUMENT_DEPTH)) {
@@ -888,70 +854,12 @@ function parseJsonText(bytes: string): ParsedJson {
   }
 }
 
-/** A tolerant read of artifact bytes: the artifact, and what was left out of it to get there. */
-export type ReadArtifactBytes =
-  | { ok: true; artifact: ReviewArtifact; leftOut: ReviewLeftOut | null }
-  | { ok: false; issues: z.core.$ZodIssue[] };
-
-/** Untrusted bytes → the artifact this build can read out of them, and what it left out; or every
- * reason it could not. The reader's parse, where `parseArtifactBytes` is the author's: the app's
- * open path (`importReview`), the recents lister's peek and the pull request history read through
- * this one, so a file the start screen lists is a file that opens; `rvw emit` and `rvw check`
- * (`tools/review-validator.ts`) keep the strict one. `review-left-out.ts`'s header is the
- * argument for the split.
- *
- * Three steps. The shapes another build wrote that are not a key (`readOtherBuildShapes`) are read
- * first. Then the strict schema: when it objects to keys it does not know, they are removed where
- * zod found them and the document is parsed once more. One more pass is enough, and only one is
- * made. zod checks a `strictObject`'s known keys whatever else it holds, so the first pass reports
- * every unknown key in the tree at once, and removing a key changes nothing a known key is checked
- * against; a key inside an unknown key is never reported because zod never looks inside one. No
- * union anywhere in `ReviewArtifact` has a `strictObject` arm (an arm's unknown key would come back
- * folded inside an `invalid_union` and never be removed, so the file would be refused). Both are
- * held in `review.test.ts`: the one more pass by an outline with unknown keys at two depths, and
- * the unions by a walk over the schema itself. Last, what reached the artifact is compared with
- * what was read (`droppedKeys`), which names every key the parse did not keep, the ones a plain
- * `z.object` drops without a word among them.
- *
- * A file that fails for any reason but unknown keys fails with the second pass's issues: the same
- * as before for a file with no unknown key, and for one with both, the problem that is still
- * there rather than a key that is no longer one. */
-export function parseArtifactTolerantly(bytes: string): ReadArtifactBytes {
-  const parsedJson = parseJsonDocument(bytes);
-  if (!parsedJson.ok) {
-    return parsedJson;
-  }
-  const shapes = readOtherBuildShapes(parsedJson.document);
-  let parsed = ReviewArtifact.safeParse(shapes.document);
-  if (!parsed.success) {
-    const unknown = parsed.error.issues.filter(
-      (issue): issue is z.core.$ZodIssueUnrecognizedKeys => issue.code === "unrecognized_keys",
-    );
-    if (unknown.length === 0) {
-      return { ok: false, issues: parsed.error.issues };
-    }
-    parsed = ReviewArtifact.safeParse(withoutUnknownKeys(shapes.document, unknown));
-    if (!parsed.success) {
-      return { ok: false, issues: parsed.error.issues };
-    }
-  }
-  return {
-    ok: true,
-    artifact: parsed.data,
-    leftOut: leftOutOf(
-      [...shapes.fields, ...droppedKeys(shapes.document, parsed.data)],
-      shapes.wholeFileRanges,
-    ),
-  };
-}
-
 /** Bound on the sentence below, because part of it can be the file's own text, and an artifact
  * is up to 32 MiB of untrusted JSON: an absurd piece of it would otherwise ride into the
  * open-failure banner as one unbreakable text node — the bound `RepoPath` carries, for the same
- * reason. zod names an unrecognized key back, which the open path no longer reports (it drops the
- * key, `parseArtifactTolerantly`), but a JSON engine's message quotes the bytes it stopped at, and
- * how much of them is the engine's choice: V8 quotes about ten characters, JavaScriptCore over
- * two hundred. No honest message comes close. */
+ * reason. A JSON engine's message quotes the bytes it stopped at, and how much of them is the
+ * engine's choice: V8 quotes about ten characters, JavaScriptCore over two hundred. No honest
+ * message comes close. */
 const MAX_REASON_LENGTH = 200;
 
 /** The first thing zod objected to, as one line a reader can act on: `path — message`, or the
@@ -978,26 +886,10 @@ export function firstIssueReason(issues: readonly z.core.$ZodIssue[]): string {
  * and, for a folder or a zip, its digest status. */
 export type ImportFacts = { leftOut: ReviewLeftOut | null; digest: ReviewDigest | null };
 
-/** Untrusted artifact text → a validated review, or a typed failure — never a throw. Parses with
- * `parseArtifactTolerantly` (never trusts disk/CLI bytes, and says what it left out), then
- * `importArtifact`. The app's open reads every kind through `shared/node/review-store/` and calls
- * `importArtifact` itself; this is the same import for a JSON text in hand. */
-export function importReview(bytes: string, stamp: ReviewStamp): ImportReviewResult {
-  const parsed = parseArtifactTolerantly(bytes);
-  if (!parsed.ok) {
-    return { ok: false, error: "invalidContent", reason: firstIssueReason(parsed.issues) };
-  }
-  return {
-    ok: true,
-    review: importArtifact(parsed.artifact, { leftOut: parsed.leftOut, digest: null }, stamp),
-  };
-}
-
 /** A parsed artifact → the review a session is made from. Stamps app-assigned identity onto each
  * comment and each layer, and derives what the artifact deliberately does not carry: the repo's
  * name from its path, the flat layer array from the nested one. Separate from any parse, so a
- * folder, a zip and a `.reviewer.json` are stamped by one function whichever read made the
- * artifact. */
+ * folder and a zip are stamped by one function whichever read made the artifact. */
 export function importArtifact(
   artifact: ReviewArtifact,
   facts: ImportFacts,

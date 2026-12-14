@@ -13,9 +13,8 @@ import type { ReadMode, ReviewFileProblem } from "./problems";
 //   every command in the draft reviews one range even when a fetch moves a branch between `check`
 //   and `emit`. `emit` refuses when a ref has moved off its pin.
 // - A **sealed** review (`rvw emit`): the refs, the commit `head` was (`reviewedHead`), and the
-//   digest of the folder's other files. A review converted from a JSON artifact may lack either,
-//   as the artifact may: `reviewedHead` is optional there, and the digest is the node shell's to
-//   add, because hashing is not something `shared/` can do.
+//   digest of the folder's other files. Either may be absent from a folder written by hand; the
+//   digest is the node shell's to add, because hashing is not something `shared/` can do.
 //
 // `format` is 2 (the JSON artifact was 1). A higher integer is a review this build cannot know the
 // shape of, and is refused with that sentence rather than read as a broken one; additions within

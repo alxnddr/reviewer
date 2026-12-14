@@ -1,5 +1,5 @@
 import { basename, join } from "node:path";
-import { reviewSuffix } from "../review-kind";
+import { reviewSuffix, type ReviewKind } from "../review-kind";
 
 // Where `rvw emit` writes a review when it is given no `--out`, and — because it is the same
 // place — where the app looks to list what has been reviewed before. A refs-only artifact
@@ -19,14 +19,8 @@ import { reviewSuffix } from "../review-kind";
 // excluded from `tsconfig.web.json`, so `node:path` is available here and a renderer module that
 // reached for this file would not compile.
 
-/** The `.reviewer.json` suffix: what `reviewFileName` below ends the managed directory's names
- * with, and what `rvw emit` cuts off one to put a folder's or a zip's suffix in its place. The open
- * paths no longer gate on it; they tell the three kinds apart with `shared/review-kind.ts`'s
- * `reviewKindOf`. */
-export const REVIEW_EXTENSION = reviewSuffix("json");
-
 /** The switch that carries a local checkout for the artifact beside it on the app's argv — `rvw
- * open --repo`. Here for the reason the extension is: the CLI writes it and main's
+ * open --repo`. Here because the CLI writes it and main's
  * `reviewOpenFromArgv` reads it, and a spelling kept on each side is a flag the app quietly
  * stops hearing.
  *
@@ -54,7 +48,7 @@ export function reviewsDir(
     : join(home || "/", ".rvw", "reviews");
 }
 
-/** A filename for a review of `repoPath`'s `base..head`. Every component is slugged to a
+/** A filename for a review of `repoPath`'s `base..head`, ending with `kind`'s suffix. Every component is slugged to a
  * filesystem-safe token — a branch ref carries slashes a path separator would swallow, a sha
  * does not — and each ref is capped so a 40-char sha does not swamp the name. `stamp` (the
  * caller's `Date.now()`) makes each emit unique, so re-reviewing a range never silently
@@ -65,11 +59,12 @@ export function reviewFileName(
   base: string,
   head: string,
   stamp: number,
+  kind: ReviewKind,
 ): string {
   // `basename("/")` is the empty string, which `slug` passes through and the `||` reads as
   // "no name here".
   const repo = slug(basename(repoPath)) || "review";
-  return `${repo}-${slug(base)}-${slug(head)}-${stamp}${REVIEW_EXTENSION}`;
+  return `${repo}-${slug(base)}-${slug(head)}-${stamp}${reviewSuffix(kind)}`;
 }
 
 /** A ref or repo name reduced to a short, filesystem-safe token: runs of non-alphanumerics
@@ -77,7 +72,7 @@ export function reviewFileName(
  * result is capped. Empty in, empty out — the caller supplies the fallback.
  *
  * ASCII-only, knowingly: a non-Latin repo or branch collapses to nothing, so
- * `reviewFileName("/w/repo", "фича", "главная", 1)` yields `repo---1.reviewer.json`. The stamp
+ * `reviewFileName("/w/repo", "фича", "главная", 1, "folder")` yields `repo---1.reviewer`. The stamp
  * still makes the name unique, so nothing is clobbered — the loss is cosmetic, and a
  * transliterating slug library would be a poor trade for a 16-char filesystem token. */
 function slug(value: string): string {

@@ -4,12 +4,12 @@ import { lstat, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { IpcChannel } from "../../shared/ipc";
 import type { ReviewFiles } from "../../shared/review-files/names";
-import { filesOfLegacyArtifact } from "../../shared/review-files/legacy";
 import {
   describeReviewFileProblem,
   type ReviewFileProblem,
 } from "../../shared/review-files/problems";
 import { reviewFromFiles } from "../../shared/review-files/read";
+import { filesOfArtifact } from "../../shared/review-files/write";
 import type {
   ReviewExportRequest,
   ReviewSaveRequest,
@@ -27,8 +27,7 @@ import { registerIpcHandler } from "../ipc-registry";
 // Export writes a `.reviewer.zip`: the form a review is sent in, which opens by drag, argv or
 // `rvw open`, and which Archive Utility turns into the `.reviewer` folder on a double-click. The
 // renderer sends the artifact (`serializeReview`), parsed by the IPC row; main makes the folder's
-// files with the converter `rvw unpack` uses (`filesOfLegacyArtifact`: a review opened from a
-// JSON nested past the folder's depth is re-nested as the app draws it), reads them back strictly
+// files (`filesOfArtifact`), reads them back strictly
 // so a text the folder cannot hold is refused here with its place rather than written as a zip
 // the app would refuse to open, seals them with their digest, and zips them deterministically.
 // The Markdown export is a text and goes straight to disk.
@@ -72,7 +71,7 @@ export async function saveReviewMarkdown(request: ReviewSaveRequest): Promise<Re
 type ExportFiles = { ok: true; files: ReviewFiles } | { ok: false; response: ReviewSaveResponse };
 
 function exportFiles(request: ReviewExportRequest): ExportFiles {
-  const files = filesOfLegacyArtifact(request.artifact);
+  const files = filesOfArtifact(request.artifact);
   const readBack = reviewFromFiles(files, "strict");
   if (!readBack.ok) {
     return { ok: false, response: notRepresentable(readBack.problems) };

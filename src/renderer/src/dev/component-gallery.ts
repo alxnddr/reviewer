@@ -39,7 +39,7 @@ export const GALLERY_WIDE_MERMAID = [
   "  emit -->|base...head| capture[Capture the patch]",
   "  capture --> gate{Every anchor places?}",
   "  gate -->|no| refused[Exit 1, each problem located]",
-  "  gate -->|yes| write[Write the .reviewer.json]",
+  "  gate -->|yes| write[Write the .reviewer folder]",
   "  write --> open[Open Reviewer]",
   "  open --> derive[Re-derive the diff from git]",
   "  derive --> place[Place the comments]",

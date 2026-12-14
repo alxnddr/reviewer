@@ -2,7 +2,7 @@ import { MAX_LAYER_DEPTH } from "../../layers";
 import { withinOneLine } from "../../unshowable";
 
 // The caps a review on disk is held to before the pure core (`shared/review-files/`) sees a byte,
-// and the closed set of refusals a shell answers with. A folder, a zip and a `.reviewer.json` are
+// and the closed set of refusals a shell answers with. A folder and a zip are
 // untrusted alike: a path from a drop, a dialog, argv or `rvw check` can name anything, and every
 // bound here is checked before the work it bounds (a listing before it is walked, a declared size
 // before anything is inflated, a running count while it is).
@@ -12,7 +12,7 @@ import { withinOneLine } from "../../unshowable";
 // someone else's text, so it is shown as `review-left-out.ts` shows a file it left out: cleaned of
 // what is not text and bounded (`shownName`).
 
-/** The byte cap on a review, as the app has always held a `.reviewer.json` to it: the sum of a
+/** The byte cap on a review, the sum of a
  * folder's files, a zip's own size, and the sum of a zip's declared sizes (each entry is stopped
  * once it inflates past its own, so that bounds what it inflates to). */
 export const REVIEW_MAX_BYTES = 32 * 1024 * 1024;

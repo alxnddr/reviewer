@@ -34,10 +34,7 @@ import { decodeText, splitFrontMatter, withoutFinalNewline } from "./text";
 
 // The one importer: a review folder's files → the review they spell. Pure and node-free, so main,
 // the CLI and the tests share it; the shells that walk a folder or open a zip own every byte of
-// I/O and every cap, and hand this a map of root-relative paths to bytes. A `.reviewer.json` does
-// not come through here when it is opened: the open path reads it with the JSON read alone
-// (`node/review-store/read.ts` says why). Only `rvw unpack` and Export convert one to files, through
-// `legacy.ts`, and read those back here.
+// I/O and every cap, and hand this a map of root-relative paths to bytes.
 //
 // Every prose field is a whole file's text, never cut out of another's markdown by headings or
 // sentinel lines: `body` and `evidence` may hold any heading or line (evidence is verbatim tool
@@ -694,8 +691,7 @@ function rangeOf(
   if (reading.mode === "strict") {
     reading.problems.push({ file: path, ...item.at, kind: "wholeFileSealed", value: item.value });
   } else {
-    // What a tolerant JSON read does with the same range (`readOtherBuildShapes`): left out and
-    // counted, its file shown under "Not covered by layers".
+    // Left out and counted, its file shown under "Not covered by layers".
     reading.wholeFileRanges += 1;
   }
   return null;

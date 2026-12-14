@@ -80,14 +80,6 @@ export const packCommand = buildCommand<PackFlags, [string], LocalContext>({
       writeCannotRun(this, layout, sourceError(path, source));
       return;
     }
-    if (source.kind === "json") {
-      // A name ending `.reviewer` is a folder by `reviewKindOf`; the shell read it as one.
-      writeCannotRun(this, layout, {
-        code: "internal",
-        message: `${path} read as JSON — this is a bug`,
-      });
-      return;
-    }
     const unsealed = unsealedReason(source.files);
     if (unsealed !== null) {
       this.process.exitCode = EXIT_PROBLEMS;

@@ -835,11 +835,11 @@ describe("a hostile folder", () => {
     },
   );
 
-  it("refuses a JSON artifact past the cap by its size, before reading it", async () => {
-    const json = join(scratch(), "big.reviewer.json");
-    writeFileSync(json, "");
-    truncateSync(json, REVIEW_MAX_BYTES + 1);
-    expect(await readReviewSource(json)).toEqual({
+  it("refuses a zip past the cap by its size, before reading it", async () => {
+    const zip = join(scratch(), "big.reviewer.zip");
+    writeFileSync(zip, "");
+    truncateSync(zip, REVIEW_MAX_BYTES + 1);
+    expect(await readReviewSource(zip)).toEqual({
       ok: false,
       code: "tooLarge",
       measure: "onDisk",

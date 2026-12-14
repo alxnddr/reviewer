@@ -175,12 +175,6 @@ describe("componentCatalog on <Compare> and <Chapter>", () => {
       "decision (a call the reader has to make",
     );
   });
-
-  it("tells an author the body may be a file", () => {
-    expect(componentCatalog().rules.some((line) => line.startsWith("rvw emit --body <file>"))).toBe(
-      true,
-    );
-  });
 });
 
 describe("the quoting rule", () => {

@@ -27,7 +27,7 @@ import type { ProgressListing, ProgressStore } from "./progress";
 // mtime, a summary read a moment before someone rewrote it) without any of that reaching a
 // session.
 //
-// Every kind is listed: a `.reviewer` folder, a `.reviewer.zip`, a `.reviewer.json`. Each row is
+// Both kinds are listed: a `.reviewer` folder and a `.reviewer.zip`. Each row is
 // read whole, through the one reading the open uses (`loadReview`, tolerant, under the same caps),
 // so a row shown as readable is a review that opens, and one the open would refuse is listed as
 // unreadable rather than hidden. Not a two-file peek at `review.json` and `review.md`: a peek that
@@ -132,10 +132,10 @@ function artifactFacts(artifact: ReviewArtifact): ArtifactFacts {
 type Candidate = { path: string; kind: ReviewKind; modified: number; size: number };
 
 /** Every entry of `dir` whose name says a review kind and whose type agrees (a `.reviewer` that
- * is a directory, a `.reviewer.zip` or `.reviewer.json` that is a file), with its own mtime. One
+ * is a directory, a `.reviewer.zip` that is a file), with its own mtime. One
  * that vanishes between the listing and the stat is dropped rather than reported — it is a race
  * with the CLI, not a state worth showing anyone. A name whose type disagrees (a directory called
- * `x.reviewer.json`) is no review and is left out like any other stray. */
+ * `x.reviewer.zip`) is no review and is left out like any other stray. */
 async function candidates(dir: string, names: readonly string[]): Promise<Candidate[]> {
   const stated = await Promise.all(
     names.map(async (name): Promise<Candidate | null> => {

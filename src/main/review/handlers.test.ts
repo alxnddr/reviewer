@@ -3,7 +3,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { reviewOriginFor, type ImportedReview } from "../../shared/review";
+import { sealedFiles } from "../../shared/node/review-store/write";
+import { zipReview } from "../../shared/node/review-store/zip";
+import { ReviewArtifact, reviewOriginFor, type ImportedReview } from "../../shared/review";
+import { filesOfArtifact } from "../../shared/review-files/write";
 import { NO_PROGRESS } from "../../shared/review-progress";
 import type { Session } from "../../shared/session";
 import { getDiff } from "../git/ops";
@@ -230,9 +233,15 @@ function open(path: string, repoPath: string | null = null): ReviewOpenRequest {
   return { path, repo: repoPath };
 }
 
-function writeReview(name: string, content: string): string {
+/** The artifact `text` written at `name` as the sealed `.reviewer.zip` `rvw emit --zip` writes. */
+function writeReview(name: string, text: string): string {
+  const sealed = sealedFiles(filesOfArtifact(ReviewArtifact.parse(JSON.parse(text))));
+  const zipped = sealed.ok ? zipReview(sealed.files, "a.reviewer") : null;
+  if (zipped === null || !zipped.ok) {
+    throw new Error("the fixture did not zip");
+  }
   const path = join(root, name);
-  writeFileSync(path, content, "utf8");
+  writeFileSync(path, zipped.bytes);
   reviewFiles.push(path);
   return path;
 }
@@ -249,7 +258,7 @@ function pickNext(directory: string | null): void {
 describe("openReviewFromPath", () => {
   it("creates a session and answers opened with its id for a valid path", async () => {
     const { store, createFromReview } = spyStore();
-    const path = writeReview("x.reviewer.json", artifactFor(repo));
+    const path = writeReview("x.reviewer.zip", artifactFor(repo));
 
     const response = await openReviewFromPath(depsFor(store), open(path));
 
@@ -263,7 +272,7 @@ describe("openReviewFromPath", () => {
 
   it("seats the session on the work-tree toplevel, and keeps the path the artifact named as its origin", async () => {
     const { store, createFromReview } = spyStore();
-    const path = writeReview("sub.reviewer.json", artifactFor(join(repo, "src")));
+    const path = writeReview("sub.reviewer.zip", artifactFor(join(repo, "src")));
 
     const response = await openReviewFromPath(depsFor(store), open(path));
 
@@ -280,7 +289,7 @@ describe("openReviewFromPath", () => {
     // The C1 case: the artifact's author picks the repo, so a review pointing at
     // ~/.ssh would otherwise make those files readable through git:file-contents.
     const { store, createFromReview } = spyStore();
-    const path = writeReview("hostile.reviewer.json", artifactFor(secrets));
+    const path = writeReview("hostile.reviewer.zip", artifactFor(secrets));
 
     const response = await openReviewFromPath(depsFor(store), open(path));
 
@@ -294,7 +303,7 @@ describe("openReviewFromPath", () => {
   it("refuses an artifact naming a git directory, which has no work tree to read", async () => {
     const { store, createFromReview } = spyStore();
     const gitDir = join(repo, ".git");
-    const path = writeReview("gitdir.reviewer.json", artifactFor(gitDir));
+    const path = writeReview("gitdir.reviewer.zip", artifactFor(gitDir));
 
     const response = await openReviewFromPath(depsFor(store), open(path));
 
@@ -308,7 +317,7 @@ describe("openReviewFromPath", () => {
   it("refuses an artifact naming a path that does not exist", async () => {
     const { store, createFromReview } = spyStore();
     const missing = join(root, "gone");
-    const path = writeReview("missing.reviewer.json", artifactFor(missing));
+    const path = writeReview("missing.reviewer.zip", artifactFor(missing));
 
     const response = await openReviewFromPath(depsFor(store), open(path));
 
@@ -324,7 +333,7 @@ describe("openReviewFromPath", () => {
     // where node would throw synchronously) — so this must be a typed failure.
     const { store, createFromReview } = spyStore();
     const file = join(secrets, "id_rsa");
-    const path = writeReview("file.reviewer.json", artifactFor(file));
+    const path = writeReview("file.reviewer.zip", artifactFor(file));
 
     const response = await openReviewFromPath(depsFor(store), open(path));
 
@@ -337,7 +346,7 @@ describe("openReviewFromPath", () => {
 
   it("refuses a refs-only artifact whose head this checkout does not have, naming it", async () => {
     const { store, createFromReview } = spyStore();
-    const path = writeReview("unfetched.reviewer.json", artifactFor(repo, { head: MISSING_SHA }));
+    const path = writeReview("unfetched.reviewer.zip", artifactFor(repo, { head: MISSING_SHA }));
 
     const response = await openReviewFromPath(depsFor(store), open(path));
 
@@ -357,19 +366,6 @@ describe("openReviewFromPath", () => {
     expect(response).toEqual({ ok: false, failure: { code: "wrongExtension" } });
     expect(createFromReview).not.toHaveBeenCalled();
   });
-
-  it("surfaces invalidContent for a malformed artifact without creating a session", async () => {
-    const { store, createFromReview } = spyStore();
-    const path = writeReview("bad.reviewer.json", "{ nope");
-
-    const response = await openReviewFromPath(depsFor(store), open(path));
-
-    expect(response).toEqual({
-      ok: false,
-      failure: { code: "invalidContent", reason: expect.stringContaining("JSON") },
-    });
-    expect(createFromReview).not.toHaveBeenCalled();
-  });
 });
 
 describe("a review that carries its own diff", () => {
@@ -377,7 +373,7 @@ describe("a review that carries its own diff", () => {
     // The `--embed-patch` handoff: written on a box, read where the box's path means nothing.
     // Nothing about rendering a frozen patch touches the repo, so the repo must not be asked for.
     const { store, createFromReview } = spyStore();
-    const path = writeReview("frozen.reviewer.json", artifactFor(BOX_REPO, { patch }));
+    const path = writeReview("frozen.reviewer.zip", artifactFor(BOX_REPO, { patch }));
 
     const response = await openReviewFromPath(depsFor(store), open(path));
 
@@ -393,7 +389,7 @@ describe("a review that carries its own diff", () => {
 
   it("goes live beside a checkout whose refs reproduce the patch it carries", async () => {
     const { store, createFromReview } = spyStore();
-    const path = writeReview("pulled.reviewer.json", artifactFor(repo, { patch }));
+    const path = writeReview("pulled.reviewer.zip", artifactFor(repo, { patch }));
 
     await openReviewFromPath(depsFor(store), open(path));
 
@@ -405,7 +401,7 @@ describe("a review that carries its own diff", () => {
   it("opens frozen, not failed, when this checkout lacks its head", async () => {
     const { store, createFromReview } = spyStore();
     const path = writeReview(
-      "behind.reviewer.json",
+      "behind.reviewer.zip",
       artifactFor(repo, { patch, head: MISSING_SHA }),
     );
 
@@ -422,7 +418,7 @@ describe("a review that carries its own diff", () => {
     // The app's own working-tree export: `base === head`, with the uncommitted diff embedded.
     // Both refs resolve, and rendering them live would show an empty diff under every anchor.
     const { store, createFromReview } = spyStore();
-    const path = writeReview("worktree.reviewer.json", artifactFor(repo, { patch, base: head }));
+    const path = writeReview("worktree.reviewer.zip", artifactFor(repo, { patch, base: head }));
 
     await openReviewFromPath(depsFor(store), open(path));
 
@@ -450,7 +446,7 @@ describe("a review written in a Review Pull Request… worktree", () => {
 
   async function originOf(artifact: string, worktreesDir: string): Promise<unknown> {
     const { store, createFromReview } = spyStore();
-    const path = writeReview("pr.reviewer.json", artifact);
+    const path = writeReview("pr.reviewer.zip", artifact);
     await openReviewFromPath(depsFor(store, { worktreesDir }), open(path));
     return createFromReview.mock.results[0]?.value.reviewOrigin.pr;
   }
@@ -477,7 +473,7 @@ describe("relocating a review's repository", () => {
   it("reads an artifact against the checkout `rvw open --repo` handed over, and remembers it", async () => {
     const { store } = spyStore();
     const relocations = memoryRelocations();
-    const path = writeReview("box.reviewer.json", artifactFor(BOX_REPO));
+    const path = writeReview("box.reviewer.zip", artifactFor(BOX_REPO));
 
     const session = (
       await importReviewSessionFromArg(
@@ -496,7 +492,7 @@ describe("relocating a review's repository", () => {
   it("opens live from a remembered checkout with nothing handed over", async () => {
     const { store, createFromReview } = spyStore();
     const relocations = memoryRelocations({ [BOX_REPO]: repo });
-    const path = writeReview("again.reviewer.json", artifactFor(BOX_REPO, { patch }));
+    const path = writeReview("again.reviewer.zip", artifactFor(BOX_REPO, { patch }));
 
     await openReviewFromPath(depsFor(store, { relocations }), open(path));
 
@@ -508,7 +504,7 @@ describe("relocating a review's repository", () => {
   it("forgets a remembered checkout that is no longer a repository", async () => {
     const { store, createFromReview } = spyStore();
     const relocations = memoryRelocations({ [BOX_REPO]: secrets });
-    const path = writeReview("stale.reviewer.json", artifactFor(BOX_REPO, { patch }));
+    const path = writeReview("stale.reviewer.zip", artifactFor(BOX_REPO, { patch }));
 
     await openReviewFromPath(depsFor(store, { relocations }), open(path));
 
@@ -521,7 +517,7 @@ describe("relocating a review's repository", () => {
     const { store } = spyStore();
     const relocations = memoryRelocations({ [BOX_REPO]: repo });
     const path = writeReview(
-      "unfetched.reviewer.json",
+      "unfetched.reviewer.zip",
       artifactFor(BOX_REPO, { patch, head: MISSING_SHA }),
     );
 
@@ -533,7 +529,7 @@ describe("relocating a review's repository", () => {
   it("does not remember a handed-over path that did not make the review live", async () => {
     const { store } = spyStore();
     const relocations = memoryRelocations();
-    const path = writeReview("wrong.reviewer.json", artifactFor(BOX_REPO, { patch }));
+    const path = writeReview("wrong.reviewer.zip", artifactFor(BOX_REPO, { patch }));
 
     const session = (
       await importReviewSessionFromArg(depsFor(store, { relocations }), open(path, stranger))
@@ -546,7 +542,7 @@ describe("relocating a review's repository", () => {
   it("re-seats a review already open when `rvw open --repo` names its checkout", async () => {
     const { store, createFromReview, update } = spyStore();
     const deps = depsFor(store);
-    const path = writeReview("reopen.reviewer.json", artifactFor(BOX_REPO, { patch }));
+    const path = writeReview("reopen.reviewer.zip", artifactFor(BOX_REPO, { patch }));
     await openReviewFromPath(deps, open(path));
 
     const session = (await importReviewSessionFromArg(deps, open(path, repo)))?.opened;
@@ -580,7 +576,7 @@ describe("locateReviewRepo", () => {
   }
 
   it("re-seats an open frozen review on the picked checkout, and remembers it", async () => {
-    const { deps, store, relocations } = await openFrozen("locate.reviewer.json");
+    const { deps, store, relocations } = await openFrozen("locate.reviewer.zip");
     pickNext(repo);
 
     const response = await locateReviewRepo(deps, { kind: "session", sessionId: CREATED_ID });
@@ -595,7 +591,7 @@ describe("locateReviewRepo", () => {
   });
 
   it("reports a picked directory that is not a repository, and the review stays frozen", async () => {
-    const { deps, store, relocations } = await openFrozen("not-a-repo.reviewer.json");
+    const { deps, store, relocations } = await openFrozen("not-a-repo.reviewer.zip");
     pickNext(secrets);
 
     const response = await locateReviewRepo(deps, { kind: "session", sessionId: CREATED_ID });
@@ -609,7 +605,7 @@ describe("locateReviewRepo", () => {
   });
 
   it("reports a repository that does not have the review's commits", async () => {
-    const { deps, store } = await openFrozen("stranger.reviewer.json");
+    const { deps, store } = await openFrozen("stranger.reviewer.zip");
     pickNext(stranger);
 
     const response = await locateReviewRepo(deps, { kind: "session", sessionId: CREATED_ID });
@@ -622,7 +618,7 @@ describe("locateReviewRepo", () => {
   });
 
   it("reports a checkout whose refs spell a different diff than the review carries", async () => {
-    const { deps, store } = await openFrozen("moved.reviewer.json", { base: head });
+    const { deps, store } = await openFrozen("moved.reviewer.zip", { base: head });
     pickNext(repo);
 
     const response = await locateReviewRepo(deps, { kind: "session", sessionId: CREATED_ID });
@@ -632,7 +628,7 @@ describe("locateReviewRepo", () => {
   });
 
   it("changes nothing on a dismissed picker, or for a review that is not open", async () => {
-    const { deps, store } = await openFrozen("dismissed.reviewer.json");
+    const { deps, store } = await openFrozen("dismissed.reviewer.zip");
     pickNext(null);
 
     expect(await locateReviewRepo(deps, { kind: "session", sessionId: CREATED_ID })).toEqual({
@@ -651,7 +647,7 @@ describe("locateReviewRepo", () => {
   it("opens an artifact that could not open, against the picked checkout", async () => {
     const { store, createFromReview } = spyStore();
     const deps = depsFor(store);
-    const path = writeReview("refs-only.reviewer.json", artifactFor(BOX_REPO));
+    const path = writeReview("refs-only.reviewer.zip", artifactFor(BOX_REPO));
     expect((await openReviewFromPath(deps, open(path))).ok).toBe(false);
     pickNext(repo);
 
@@ -688,7 +684,7 @@ describe("one tab per artifact", () => {
   }
 
   it("answers with the open session, and creates nothing, for a review already open", async () => {
-    const path = writeReview("dupe.reviewer.json", artifactFor(repo));
+    const path = writeReview("dupe.reviewer.zip", artifactFor(repo));
     const { store, createFromReview } = spyStore([openOn(path)]);
 
     const response = await openReviewFromPath(depsFor(store), open(path));
@@ -703,8 +699,8 @@ describe("one tab per artifact", () => {
   });
 
   it("matches through a symlink, so a link and its target are one tab", async () => {
-    const path = writeReview("real.reviewer.json", artifactFor(repo));
-    const link = join(root, "link.reviewer.json");
+    const path = writeReview("real.reviewer.zip", artifactFor(repo));
+    const link = join(root, "link.reviewer.zip");
     symlinkSync(path, link);
     reviewFiles.push(link);
     const { store, createFromReview } = spyStore([openOn(realpathSync(path))]);
@@ -729,7 +725,7 @@ describe("one tab per artifact", () => {
   });
 
   it("seeds a newly opened review with the progress already recorded against it", async () => {
-    const path = writeReview("resume.reviewer.json", artifactFor(repo));
+    const path = writeReview("resume.reviewer.zip", artifactFor(repo));
     const { store, createFromReview } = spyStore();
     const recorded = {
       readFiles: { "src/a.ts": "modified::aaa..bbb" },
@@ -755,7 +751,7 @@ describe("one tab per artifact", () => {
 describe("importReviewSessionFromArg", () => {
   it("returns the created session for a valid launch arg", async () => {
     const { store, createFromReview } = spyStore();
-    const path = writeReview("x.reviewer.json", artifactFor(repo));
+    const path = writeReview("x.reviewer.zip", artifactFor(repo));
 
     const session = (await importReviewSessionFromArg(depsFor(store), open(path)))?.opened;
 
@@ -789,7 +785,7 @@ describe("importReviewSessionFromArg", () => {
 
   it("returns null for a launch arg whose artifact names a non-repo", async () => {
     const { store, createFromReview } = spyStore();
-    const path = writeReview("hostile.reviewer.json", artifactFor(secrets));
+    const path = writeReview("hostile.reviewer.zip", artifactFor(secrets));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const arrival = await importReviewSessionFromArg(depsFor(store), open(path));
@@ -836,7 +832,7 @@ describe("repinReviewSessions", () => {
   it("thaws a review opened frozen once its repo and refs are on this machine", async () => {
     const store = realStore();
     const created = store.createFromReview(reviewOf(repo), {
-      path: "/reviews/thaw.reviewer.json",
+      path: "/reviews/thaw.reviewer.zip",
       progress: NO_PROGRESS,
       repo: { path: repo, name: basename(repo) },
       reviewDiff: { kind: "frozenPatch", patch },
@@ -853,7 +849,7 @@ describe("repinReviewSessions", () => {
   it("thaws through a remembered relocation when the authored path is not here", async () => {
     const store = realStore();
     store.createFromReview(reviewOf(BOX_REPO), {
-      path: "/reviews/box.reviewer.json",
+      path: "/reviews/box.reviewer.zip",
       progress: NO_PROGRESS,
       repo: { path: BOX_REPO, name: "app" },
       reviewDiff: { kind: "frozenPatch", patch },
@@ -875,7 +871,7 @@ describe("repinReviewSessions", () => {
   it("freezes a live review whose head is gone, dropping a subrange it can no longer narrow", async () => {
     const store = realStore();
     const created = store.createFromReview(reviewOf(repo, { head: MISSING_SHA }), {
-      path: "/reviews/gone.reviewer.json",
+      path: "/reviews/gone.reviewer.zip",
       progress: NO_PROGRESS,
       repo: { path: repo, name: basename(repo) },
       reviewDiff: { kind: "refs", base, head: MISSING_SHA },
@@ -896,7 +892,7 @@ describe("repinReviewSessions", () => {
   it("leaves a refs-only review alone, even with its repo gone", async () => {
     const store = realStore();
     const created = store.createFromReview(reviewOf(BOX_REPO, { patch: null }), {
-      path: "/reviews/refs.reviewer.json",
+      path: "/reviews/refs.reviewer.zip",
       progress: NO_PROGRESS,
       repo: { path: BOX_REPO, name: "app" },
       reviewDiff: { kind: "refs", base, head },

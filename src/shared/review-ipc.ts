@@ -47,7 +47,7 @@ export const ReviewOpenFailure = z.discriminatedUnion("code", [
   z.object({ code: z.literal("wrongExtension") }),
   z.object({ code: z.literal("fileNotFound") }),
   /** The name says one kind and the disk another: a `.reviewer` that is not a folder, or a
-   * `.reviewer.zip` / `.reviewer.json` that is not a file. `expected` is what the name called for. */
+   * `.reviewer.zip` that is not a file. `expected` is what the name called for. */
   z.object({ code: z.literal("wrongType"), expected: z.enum(["folder", "file"]) }),
   z.object({ code: z.literal("tooLarge") }),
   z.object({ code: z.literal("unreadable") }),

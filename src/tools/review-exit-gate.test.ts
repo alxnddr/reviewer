@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  importReview,
+  importArtifact,
   pinReview,
-  type ReviewArtifact,
+  ReviewArtifact,
   type ReviewLayerDraft,
   type ReviewStamp,
 } from "../shared/review";
@@ -10,15 +10,15 @@ import { TWO_FILE_PATCH } from "../shared/diff/fixtures";
 import { parsePatch } from "../shared/diff/patch";
 import { buildDiffItems, type CommentUiState } from "../shared/diff/comment-annotations";
 
-// The one claim about a **frozen** artifact nothing else composes: bytes that carry their own
-// diff, read through the app's whole open path (importReview → pinReview →
+// The one claim about a **frozen** artifact nothing else composes: an artifact that carries its own
+// diff, read through the app's whole open path (importArtifact → pinReview →
 // buildDiffItems), render with every anchor on its authored line. The CLI never emits one —
 // `rvw emit` writes refs-only unless asked — so the frozen pin is the path with no gate of its
 // own in front of it, and an artifact imported from elsewhere is exactly the case that would
 // otherwise go unproven end to end.
 //
 // The exit gate proper is `cli/exit-gate.test.ts`, which spawns `node dist/rvw.js` against a
-// foreign repo with the draft on stdin — the only thing that proves the *shipped bundle*
+// foreign repo — the only thing that proves the *shipped bundle*
 // works, and the reason this file no longer re-composes the same claim in-process. The
 // remaining pieces are each proven where they live: the pre-handoff gate in
 // `review-emit.test.ts`, the derived render and its outdated pinning in
@@ -55,7 +55,7 @@ const LAYERS: ReviewLayerDraft[] = [
   },
 ];
 
-/** Deterministic identity so importReview stays reproducible: the app assigns these
+/** Deterministic identity so an import stays reproducible: the app assigns these
  * on open (crypto.randomUUID + wall clock); the test pins them. */
 function stamp(): ReviewStamp {
   let n = 0;
@@ -81,18 +81,15 @@ function annotationFor(
 
 describe("an imported frozen artifact", () => {
   it("renders verbatim, every anchor placed by passthrough", () => {
-    // A hand-authored artifact on the wire whose bytes embed the diff — the shape the CLI
-    // never writes and an import from elsewhere may still carry.
-    const bytes = JSON.stringify({
+    // A hand-authored artifact that embeds the diff — the shape the CLI never writes unless
+    // asked, and a review from elsewhere may still carry.
+    const artifact = ReviewArtifact.parse({
       ...SOURCE,
       patch: TWO_FILE_PATCH,
       comments: [FOO_COMMENT, BAR_COMMENT],
       layers: LAYERS,
     });
-
-    const imported = importReview(bytes, stamp());
-    expect(imported.ok).toBe(true);
-    if (!imported.ok) return;
+    const imported = { review: importArtifact(artifact, { leftOut: null, digest: null }, stamp()) };
     // Imported from elsewhere: the repo it names is not on this machine, so the pin is its patch.
     const pin = pinReview(imported.review, {
       kind: "repoMissing",

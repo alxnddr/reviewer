@@ -1,5 +1,4 @@
 import { EXIT_CANNOT_RUN, type LocalContext } from "./context";
-import { writeDeprecations, type Deprecation } from "./warnings";
 
 // How the CLI reports the failures that are not review verdicts. Exit 1 is a *review* answer
 // and every verb renders it in its own shape; exit 2 is "the shell could not run", and there is
@@ -27,19 +26,13 @@ import { writeDeprecations, type Deprecation } from "./warnings";
  * - `fileNotInDiff` — a `rvw diff --file` that names no file in the range: fix the path.
  * - `placeNotInDiff` — a `rvw diff --numbered --at` place no line of the diff is near (past the
  *   file's end, or far from every hunk): the sentence says which lines the hunks hold.
- * - `draftUnreadable` — the draft could not be read or is not a JSON object: fix the input.
- * - `draftEmpty` — the draft is well-formed and presents nothing: there is no review to show.
- * - `bodyUnreadable` — the `--body` file could not be read: fix the path.
- * - `bodyConflict` — `rvw emit --body` was given and the draft's overview has a body too: drop one.
  * - `badPullRequest` — a `--pr` that names no github.com pull request, or a bare number whose
  *   `origin` remote cannot say which repository it is in: pass the PR's URL or `owner/repo#n`.
  * - `badArtifactPath` — a path that names no review: not a `.reviewer` folder, a
- *   `.reviewer.zip`, a `.reviewer.json` or a draft folder, or one whose kind the disk disputes.
+ *   `.reviewer.zip` or a draft folder, or one whose kind the disk disputes.
  * - `artifactUnreadable` — the review could not be read, or is past a size, count or depth cap.
  * - `noDraft` — no draft where rvw looked (`.rvw/review/` in the repo): run `rvw init`, or name
  *   a review.
- * - `twoDrafts` — `rvw emit` found a draft folder and a draft piped on stdin, and nothing said
- *   which: name the folder, or `--draft -` for stdin.
  * - `draftExists` — `rvw init` found a draft already: `--repin` to re-pin it, or remove it.
  * - `pinMoved` — a ref the draft pinned names another commit now: `rvw init --repin`.
  * - `outExists` — the destination is already there; a review is never replaced: pick another.
@@ -68,15 +61,10 @@ export type CliErrorCode =
   | "flagConflict"
   | "fileNotInDiff"
   | "placeNotInDiff"
-  | "draftUnreadable"
-  | "draftEmpty"
-  | "bodyUnreadable"
-  | "bodyConflict"
   | "badPullRequest"
   | "badArtifactPath"
   | "artifactUnreadable"
   | "noDraft"
-  | "twoDrafts"
   | "draftExists"
   | "pinMoved"
   | "outExists"
@@ -100,13 +88,8 @@ export type CliErrorCode =
 export type CliError = { readonly code: CliErrorCode; readonly message: string };
 
 /** The `--json` failure document. `ok: false` sits at the top level, matching the success
- * shapes, so one field decides whether to read the rest. `warnings` carries the deprecated forms
- * the run used, present only when it used one (`Deprecation` says why a refused run says them). */
-export type CliErrorEnvelope = {
-  readonly ok: false;
-  readonly error: CliError;
-  readonly warnings?: readonly Deprecation[];
-};
+ * shapes, so one field decides whether to read the rest. */
+export type CliErrorEnvelope = { readonly ok: false; readonly error: CliError };
 
 /** How a JSON document is laid out: on one line, or indented by two spaces. */
 export type JsonLayout = "compact" | "pretty";
@@ -122,7 +105,7 @@ export type JsonFlags = { readonly json?: boolean; readonly pretty?: boolean };
  *
  * A separate boolean rather than `--json=pretty`, because Stricli can only give `--json` an
  * optional value through a parsed flag with `inferEmpty`, and such a flag takes the next bare
- * word as its value: `rvw check --json change.reviewer.json` would read the artifact path as
+ * word as its value: `rvw check --json change.reviewer.zip` would read the artifact path as
  * the layout and refuse it. Implies `--json`, the way `rvw diff --lines` does, so a lone
  * `--pretty` is never a flag that silently does nothing. */
 export const PRETTY_FLAG = {
@@ -156,17 +139,11 @@ export function writeCannotRun(
   context: LocalContext,
   layout: JsonLayout | null,
   error: CliError,
-  deprecations: readonly Deprecation[] = [],
 ): void {
   if (layout === null) {
-    writeDeprecations(context, deprecations);
     context.process.stderr.write(`${error.message}\n`);
   } else {
-    const envelope: CliErrorEnvelope = {
-      ok: false,
-      error,
-      ...(deprecations.length === 0 ? {} : { warnings: deprecations }),
-    };
+    const envelope: CliErrorEnvelope = { ok: false, error };
     writeJson(context, envelope, layout);
   }
   context.process.exitCode = EXIT_CANNOT_RUN;

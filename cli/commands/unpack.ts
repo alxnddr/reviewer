@@ -1,17 +1,15 @@
 import { join, resolve } from "node:path";
 import { buildCommand } from "@stricli/core";
-import * as z from "zod";
 import type { ReviewArtifact } from "../../src/shared/review";
 import type { ReviewLeftOut } from "../../src/shared/review-left-out";
-import { filesOfLegacyArtifact } from "../../src/shared/review-files/legacy";
 import { PATCH_DIFF, REVIEW_JSON, type ReviewFiles } from "../../src/shared/review-files/names";
 import { reviewFromFiles } from "../../src/shared/review-files/read";
 import { REVIEW_FORMAT, type DraftReviewJson } from "../../src/shared/review-files/review-json";
 import { encodeText } from "../../src/shared/review-files/text";
 import { filesOfArtifact } from "../../src/shared/review-files/write";
 import { reviewKindOf, reviewSuffix } from "../../src/shared/review-kind";
-import { loadReview, readReviewSource } from "../../src/shared/node/review-store/read";
-import { sealedFiles, writeReviewFolder } from "../../src/shared/node/review-store/write";
+import { readReviewSource } from "../../src/shared/node/review-store/read";
+import { writeReviewFolder } from "../../src/shared/node/review-store/write";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
 import { draftReviewJsonText, excludeDrafts, resolveCommit, writeDraftFolder } from "../draft";
 import {
@@ -29,16 +27,10 @@ import { DRAFT_DIR, outInsideReview, sourceError } from "../review-source";
 import { writeLeftOut } from "../warnings";
 import { writtenOrError } from "./emit";
 
-// `rvw unpack` — a review in another form, as a folder. Three errands, one verb, because each is
-// "give me this review as files I can read or edit":
+// `rvw unpack` — a review as files to read or edit:
 //
-//   - a legacy `.reviewer.json` → a sealed `.reviewer` folder beside it, through the converter the
-//     app's Export uses (`filesOfLegacyArtifact`), read the way the app reads it (tolerantly: what
-//     this build does not know is dropped and named), then read back strictly, so a text the
-//     folder form cannot hold (a carriage return) is a located problem rather than a folder that
-//     does not open. Sealed with its digest, so `rvw pack` takes it;
 //   - a `.reviewer.zip` → the folder it holds, byte for byte, digest and all;
-//   - any of the three with `--draft` → an editable draft at `.rvw/review/` in the checkout, pinned
+//   - either form with `--draft` → an editable draft at `.rvw/review/` in the checkout, pinned
 //     where the review was written (its `reviewedHead`, else where its head is now), so the
 //     findings can be worked on and emitted again. A draft holds no `patch.diff`: it is emitted
 //     against the repository.
@@ -57,29 +49,19 @@ type UnpackReport = {
   readonly leftOut: ReviewLeftOut | null;
 };
 
-/** The review's files, and what reading it left out. */
-type Unpacked =
-  | { readonly kind: "files"; readonly files: ReviewFiles; readonly leftOut: ReviewLeftOut | null }
-  | { readonly kind: "cannotRun"; readonly error: CliError }
-  | { readonly kind: "refused"; readonly located: readonly LocatedProblem[] };
-
 export const unpackCommand = buildCommand<UnpackFlags, [string], LocalContext>({
   docs: {
-    brief:
-      "A .reviewer.json or .reviewer.zip as a .reviewer folder; --draft to edit any review again",
+    brief: "A .reviewer.zip as a .reviewer folder; --draft to edit any review again",
     fullDescription: [
-      "Writes x.reviewer beside x.reviewer.json (converted, sealed with its digest) or beside",
-      "x.reviewer.zip (its files as they are), or where --out names; a .reviewer.json is read as",
-      "Reviewer reads it, and a key this rvw does not know is left out and named.",
+      "Writes x.reviewer beside x.reviewer.zip (its files as they are), or where --out names.",
       "--draft writes an editable draft at .rvw/review/ in the checkout instead (or at --out), from",
-      "any of the three forms, pinned where the review was written: its reviewedHead, else the",
+      "a .reviewer or a .reviewer.zip, pinned where the review was written: its reviewedHead, else the",
       "commit its head names now. Then rvw check, and rvw emit when it passes; a draft whose head has",
       "moved since is refused by both until rvw init --repin.",
-      "An existing destination is refused (exit 2). Exit 1 when the review holds a text the folder",
-      "form cannot (a carriage return, a byte order mark), each located in the file it would be.",
+      "An existing destination is refused (exit 2). Exit 1 when --draft cannot read the review,",
+      "each problem located in its file; a key or file this rvw does not know is left out and named.",
     ].join("\n"),
     customUsage: [
-      "change.reviewer.json",
       "change.reviewer.zip --out ~/reviews/change.reviewer",
       "~/.rvw/reviews/change.reviewer --draft",
     ],
@@ -105,16 +87,16 @@ export const unpackCommand = buildCommand<UnpackFlags, [string], LocalContext>({
       kind: "tuple",
       parameters: [
         {
-          brief: "The review: a .reviewer.json, a .reviewer.zip, or with --draft a .reviewer",
+          brief: "The review: a .reviewer.zip, or with --draft a .reviewer",
           parse: String,
           placeholder: "review",
         },
       ],
     },
   },
-  async func(this: LocalContext, flags: UnpackFlags, source: string): Promise<void> {
+  async func(this: LocalContext, flags: UnpackFlags, given: string): Promise<void> {
     const layout = jsonLayout(flags);
-    const path = resolve(this.cwd, source);
+    const path = resolve(this.cwd, given);
     const kind = reviewKindOf(path);
     const draft = flags.draft === true;
     if (kind === null || (kind === "folder" && !draft)) {
@@ -122,34 +104,30 @@ export const unpackCommand = buildCommand<UnpackFlags, [string], LocalContext>({
         code: "badArtifactPath",
         message:
           kind === null
-            ? `${path} is not a review: name a .reviewer.json, a .reviewer.zip, or with --draft a .reviewer`
+            ? `${path} is not a review: name a .reviewer.zip, or with --draft a .reviewer`
             : `${path} is a folder already — --draft makes an editable draft of it, rvw pack zips it`,
       });
       return;
     }
-    const unpacked = kind === "json" ? await fromJson(path) : await fromSource(path);
-    if (unpacked.kind === "cannotRun") {
-      writeCannotRun(this, layout, unpacked.error);
-      return;
-    }
-    if (unpacked.kind === "refused") {
-      writeRefused(this, layout, path, unpacked.located);
+    const source = await readReviewSource(path);
+    if (!source.ok) {
+      writeCannotRun(this, layout, sourceError(path, source));
       return;
     }
     if (draft) {
-      writeDraft(this, layout, flags.out, unpacked.files, unpacked.leftOut);
+      writeDraft(this, layout, flags.out, source.files);
       return;
     }
     const out = resolve(this.cwd, flags.out ?? siblingFolder(path));
     if (insideReview(this, layout, out)) {
       return;
     }
-    const written = writtenOrError(out, await writeReviewFolder(out, unpacked.files));
+    const written = writtenOrError(out, await writeReviewFolder(out, source.files));
     if (!written.ok) {
       writeCannotRun(this, layout, written.error);
       return;
     }
-    report(this, layout, { ok: true, out, draft: false, pinned: null, leftOut: unpacked.leftOut });
+    report(this, layout, { ok: true, out, draft: false, pinned: null, leftOut: null });
   },
 });
 
@@ -163,71 +141,18 @@ function insideReview(context: LocalContext, layout: JsonLayout | null, out: str
   return true;
 }
 
-/** `x.reviewer.json` or `x.reviewer.zip` → `x.reviewer`, beside it. */
+/** `x.reviewer.zip` → `x.reviewer`, beside it. */
 function siblingFolder(path: string): string {
-  const kind = reviewKindOf(path);
-  const suffix = kind === null ? "" : reviewSuffix(kind);
-  return `${path.slice(0, path.length - suffix.length)}${reviewSuffix("folder")}`;
+  return `${path.slice(0, path.length - reviewSuffix("zip").length)}${reviewSuffix("folder")}`;
 }
 
-/** A `.reviewer.json` read as the app reads it, converted, read back strictly, and sealed. */
-async function fromJson(path: string): Promise<Unpacked> {
-  const loaded = await loadReview(path, "tolerant");
-  if (!loaded.ok) {
-    switch (loaded.code) {
-      case "invalidArtifact":
-        return {
-          kind: "refused",
-          located: loaded.issues.map((issue) => ({
-            file: path,
-            line: 1,
-            column: 1,
-            kind: "artifactInvalid",
-            message: `${z.core.toDotPath(issue.path) || "(root)"}: ${issue.message}`,
-          })),
-        };
-      case "invalidFiles":
-        return { kind: "refused", located: loaded.problems.map(locatedFileProblem) };
-      default:
-        return { kind: "cannotRun", error: sourceError(path, loaded) };
-    }
-  }
-  const files = filesOfLegacyArtifact(loaded.artifact);
-  const readBack = reviewFromFiles(files, "strict");
-  if (!readBack.ok) {
-    return { kind: "refused", located: readBack.problems.map(locatedFileProblem) };
-  }
-  const sealed = sealedFiles(files);
-  return sealed.ok
-    ? { kind: "files", files: sealed.files, leftOut: loaded.leftOut }
-    : { kind: "refused", located: sealed.problems.map(locatedFileProblem) };
-}
-
-/** A folder's or a zip's files as they are. */
-async function fromSource(path: string): Promise<Unpacked> {
-  const source = await readReviewSource(path);
-  if (!source.ok) {
-    return { kind: "cannotRun", error: sourceError(path, source) };
-  }
-  return source.kind === "json"
-    ? await fromJson(path)
-    : { kind: "files", files: source.files, leftOut: null };
-}
-
-/** The review as a draft: read as the app reads it, written back as a draft's files — no patch,
- * a draft `review.json` pinned in the checkout the cwd is in.
- *
- * What was left out is named from whichever read dropped it. A `.reviewer.json` was read
- * tolerantly before it became files (`leftOut`), and the converter's files hold nothing this
- * build does not know; a folder's or a zip's files are read tolerantly only here (`read.leftOut`),
- * and reporting the parameter alone wrote the draft without an edited-in key or file and said
- * nothing. */
+/** The review as a draft: read as the app reads it (tolerantly, what was left out named), written
+ * back as a draft's files — no patch, a draft `review.json` pinned in the checkout the cwd is in. */
 function writeDraft(
   context: LocalContext,
   layout: JsonLayout | null,
   out: string | undefined,
   files: ReviewFiles,
-  leftOut: ReviewLeftOut | null,
 ): void {
   const read = reviewFromFiles(files, "tolerant");
   if (!read.ok) {
@@ -284,7 +209,7 @@ function writeDraft(
     out: root,
     draft: true,
     pinned: draft.json.pinned,
-    leftOut: leftOut ?? read.leftOut,
+    leftOut: read.leftOut,
   });
 }
 

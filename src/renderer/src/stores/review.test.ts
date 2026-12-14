@@ -5,7 +5,7 @@ import type { BranchName, DiffResponse, LogEntry } from "../../../shared/git";
 import type { ReviewerBridge } from "../../../shared/ipc";
 import type { Session, SessionSnapshot } from "../../../shared/session";
 import {
-  importReview,
+  importArtifact,
   reviewOriginFor,
   ReviewArtifact,
   type Comment,
@@ -3740,11 +3740,11 @@ describe("exit gate", () => {
   }
 
   function openExit(): ImportedReview {
-    const result = importReview(JSON.stringify(EXIT_ARTIFACT), realStamp());
-    if (!result.ok) {
-      throw new Error("the exit artifact must import cleanly");
-    }
-    return result.review;
+    return importArtifact(
+      ReviewArtifact.parse(EXIT_ARTIFACT),
+      { leftOut: null, digest: null },
+      realStamp(),
+    );
   }
 
   function seedImportedReview(review: ImportedReview): void {
@@ -3803,14 +3803,17 @@ describe("exit gate", () => {
     store.getState().editComment(editId, "postable", "curated: for the author");
     store.getState().discardComment(discardId);
 
-    // Export through the real serializer, then re-import the emitted bytes.
+    // Export through the real serializer, then re-import what it handed main to write.
     await store.getState().exportReview();
     const artifact = vi.mocked(bridge.saveReviewZip).mock.calls[0]?.[0]?.artifact;
-    const reopened = importReview(JSON.stringify(artifact), realStamp());
-    expect(reopened.ok).toBe(true);
-    if (!reopened.ok) {
+    const parsed = ReviewArtifact.safeParse(artifact);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) {
       return;
     }
+    const reopened = {
+      review: importArtifact(parsed.data, { leftOut: null, digest: null }, realStamp()),
+    };
 
     const bodies = reopened.review.comments.map((comment) => comment.body);
     expect(bodies).toContain("curated: edited guard"); // the edit survived

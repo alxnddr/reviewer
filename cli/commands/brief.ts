@@ -60,7 +60,7 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
       "Exit 2 when the id names no finding, or two, when a draft's ref has moved off its pin, or when",
       "the diff cannot be read; exit 1 when the review does not read.",
     ].join("\n"),
-    customUsage: ["010", "010 change.reviewer", "020 change.reviewer.json --json"],
+    customUsage: ["010", "010 change.reviewer", "020 change.reviewer.zip --json"],
   },
   parameters: {
     flags: {
@@ -76,8 +76,7 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
       parameters: [
         { brief: "The finding's id, as rvw show lists it", parse: String, placeholder: "id" },
         {
-          brief:
-            "The review: a draft folder, .reviewer, .reviewer.zip or .reviewer.json; default the draft",
+          brief: "The review: a draft folder, .reviewer or .reviewer.zip; default the draft",
           parse: String,
           placeholder: "review",
           optional: true,

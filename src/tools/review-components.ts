@@ -70,7 +70,7 @@ const DOCUMENT_FIELDS = ["overview.body", "layers[].description"];
 const RULES = [
   "Tags are read in overview.body and in a layer's description, nowhere else: a comment's body, evidence and postable stay plain markdown.",
   "A tag's name is PascalCase and from this list. HTML (<br>, <kbd>, <details>) is refused — write markdown instead.",
-  "Attribute values are quoted strings: no {expressions}, no {...spreads}, no class or style. Inside a JSON string, quote them with single quotes — <Callout tone='risk'> — so nothing needs escaping; in a --body file either quote works.",
+  "Attribute values are quoted strings: no {expressions}, no {...spreads}, no class or style. Either quote works: <Callout tone='risk'> or <Callout tone=\"risk\">.",
   "Inside a value, character references are decoded, the same for the check and the app: an apostrophe in a single-quoted value is &apos; (or &#39;) — title='the parser&apos;s fallback' — and a double quote in a double-quoted value is &quot;. There is no backslash escape: \\' ends the value. A <Chapter label> is matched against the label as decoded.",
   "A block tag starts on a line of its own. Its content is markdown, references included, and may be indented: four spaces do not make code here.",
   "A block tag may stand inside a list item — a <Diff> under a numbered step — when it is indented to the item's text: three spaces under `1. `, two under `- `, on the line after the item's text or after a blank line. Written at the left margin it ends the list instead, and the next item starts a new one.",
@@ -82,7 +82,6 @@ const RULES = [
   "Code is a fenced block, never a tag's content. In this prose `<` opens a tag, so a literal one goes in backticks or is written \\<, and a link is [text](url), never <url>.",
   "A fence that names a language (```ts, ```py) is highlighted as the diff is; a ```mermaid or ```reladraw fence is drawn as a diagram (see Diagrams).",
   "rvw emit and rvw check refuse a tag the app cannot draw, with its line and column inside the field's string.",
-  "rvw emit --body <file> reads overview.body from a markdown file rather than a JSON string, so nothing in it is escaped; a problem in it is then located by the file's own line and column. rvw check --body <file> checks an artifact as if its body were that file.",
 ];
 
 /** The slice of JSON Schema an attribute row is read from. Parsed rather than cast: it is

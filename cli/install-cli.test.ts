@@ -157,29 +157,19 @@ describe("install-cli.sh", () => {
         format: 2,
       });
 
-      const out = join(repo.path, "change.reviewer.json");
-      const draft = JSON.stringify({
-        comments: [{ file: "a.txt", side: "additions", startLine: 2, endLine: 2, body: "why" }],
-        layers: [
-          {
-            label: "All",
-            summary: "the change",
-            ranges: [
-              { file: "a.txt", side: "additions", startLine: 2, endLine: 4 },
-              { file: "a.txt", side: "deletions", startLine: 2, endLine: 2 },
-            ],
-          },
-        ],
-      });
-      const emitted = launch(
-        home,
-        repo.path,
-        ["emit", "--base", repo.base, "--embed-patch", "--no-open", "--out", out],
-        draft,
-      );
-      expect(emitted.status, `${emitted.stdout}${emitted.stderr}`).toBe(0);
-      const artifact = JSON.parse(readFileSync(out, "utf8")) as { patch?: unknown };
-      expect(typeof artifact.patch).toBe("string");
+      const out = join(repo.path, "change.reviewer");
+      const steps: [readonly string[], string?][] = [
+        [["init", "--base", repo.base]],
+        [["add", "overview", "--title", "Capitalise two"], "Two is shouted now."],
+        [["add", "finding", "a.txt:2"], "why"],
+        [["add", "layer", "All", "a.txt:2-4", "a.txt:2@deletions"]],
+        [["emit", "--embed-patch", "--no-open", "--out", out]],
+      ];
+      for (const [args, input] of steps) {
+        const ran = launch(home, repo.path, args, input);
+        expect(ran.status, `${args.join(" ")}: ${ran.stdout}${ran.stderr}`).toBe(0);
+      }
+      expect(readFileSync(join(out, "patch.diff"), "utf8")).toContain("diff --git a/a.txt b/a.txt");
     } finally {
       rmSync(repo.path, { recursive: true, force: true });
     }

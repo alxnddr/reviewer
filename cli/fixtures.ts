@@ -7,9 +7,15 @@ import { fileURLToPath } from "node:url";
 import type { Application, StricliProcess } from "@stricli/core";
 import { run } from "@stricli/core";
 import { MAX_PATCH_BYTES } from "../src/shared/node/git-diff";
+import { sealedFiles } from "../src/shared/node/review-store/write";
+import { ReviewArtifact } from "../src/shared/review";
+import { PATCH_DIFF, REVIEW_JSON } from "../src/shared/review-files/names";
+import { REVIEW_FORMAT } from "../src/shared/review-files/review-json";
+import { encodeText } from "../src/shared/review-files/text";
+import { filesOfArtifact } from "../src/shared/review-files/write";
 import { app } from "./app";
-import { normalizeExitCode, type LocalContext, type StdinRead } from "./context";
-import { describeDeprecation, type Deprecation } from "./warnings";
+import { normalizeExitCode, type LocalContext } from "./context";
+import { draftReviewJsonText } from "./draft";
 
 // The harness for the CLI suites that must run `rvw` the way an agent does: as the
 // distributed bundle, under `node`, from a git repo that is not this checkout and has no
@@ -52,6 +58,39 @@ export const SPAWN_SUITE_TIMEOUT_MS = 120_000;
  * developer's git config. `path` is also the root to remove when the suite ends. */
 export type ForeignRepo = { readonly path: string; readonly base: string; readonly head: string };
 
+/** What an agent authors into a draft: the parts of a review the range does not decide. */
+export type DraftParts = { comments?: unknown; layers?: unknown; overview?: unknown };
+
+/** `parts` as a draft folder pinned to `range`, in a temp dir outside the repo, as `rvw init` and
+ * `rvw add` would leave it. The folder's path is returned, for `rvw emit <path>`. */
+export function draftFolderOf(range: ForeignRepo, parts: DraftParts): string {
+  const root = join(realpathSync(mkdtempSync(join(tmpdir(), "rvw-draft-"))), "draft");
+  const { path: repo, base, head } = range;
+  const files = new Map(filesOfArtifact(ReviewArtifact.parse({ repo, base, head, ...parts })));
+  files.delete(PATCH_DIFF);
+  const pinned = { base, head };
+  const reviewJson = { format: REVIEW_FORMAT, repo, base, head, pinned } as const;
+  files.set(REVIEW_JSON, encodeText(draftReviewJsonText(reviewJson)));
+  writeFiles(root, files);
+  return root;
+}
+
+/** `artifact` written at `root` as the sealed folder `rvw emit` writes. */
+export function writeSealedFolder(root: string, artifact: ReviewArtifact): void {
+  const sealed = sealedFiles(filesOfArtifact(artifact));
+  if (!sealed.ok) {
+    throw new Error("the fixture did not seal");
+  }
+  writeFiles(root, sealed.files);
+}
+
+function writeFiles(root: string, files: ReadonlyMap<string, Uint8Array>): void {
+  for (const [path, bytes] of files) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), bytes);
+  }
+}
+
 /** The bundle as an agent receives it: `dist/rvw.js` under a throwaway install root that
  * carries its skills and nothing else. `root` is the directory to remove when done. */
 export type InstalledCli = { readonly root: string; readonly bundle: string };
@@ -86,13 +125,12 @@ export const FIXTURE_ENV = {
  * about overridden. The defaults are as load-bearing as the overrides — `cwd` is a directory
  * that is deliberately *not* a repo, so a verb reaching for a defaulted range fails loudly
  * instead of quietly reviewing this checkout; `home` likewise points away from the developer's;
- * `platform` is the one platform Reviewer ships for; and `readStdin` says "a terminal, nothing
- * piped", so a suite that means to pipe a draft has to say so. */
+ * `platform` is the one platform Reviewer ships for; and `readStdinUnlessIdle` says "a terminal,
+ * nothing piped", so a suite that means to pipe a text has to say so. */
 export function testContext(
   process: StricliProcess,
   overrides: Partial<LocalContext> = {},
 ): LocalContext {
-  const readStdin = overrides.readStdin ?? ((): StdinRead => ({ ok: false, reason: "tty" }));
   return {
     process,
     cwd: tmpdir(),
@@ -102,13 +140,7 @@ export function testContext(
     env: { ...FIXTURE_ENV, RVW_HOME: undefined },
     platform: "darwin",
     home: tmpdir(),
-    readStdin,
-    // The probe sees what the read would, so a suite that pipes a draft has piped it for both.
-    peekStdin: () => {
-      const read = readStdin();
-      return read.ok && /[^ \t\n\r]/u.test(read.bytes) ? "text" : "none";
-    },
-    readStdinUnlessIdle: readStdin,
+    readStdinUnlessIdle: () => ({ ok: false, reason: "tty" }),
     ...overrides,
   };
 }
@@ -365,16 +397,6 @@ export function walkthroughRepo(): ForeignRepo {
     write(head, "src/util.ts", "u1\nu2 changed\nu3\n");
     fixtureGit(head, "mv", "src/old-name.ts", "src/new-name.ts");
   });
-}
-
-/** What a run that uses deprecated forms says first on stderr: one `warning:` line per form, in
- * the order `rvw emit` meets them — the output (`jsonOutput`), then the draft (`jsonDraft`), then
- * `--body` (`bodyFlag`). Built from `describeDeprecation` so a suite asserts the lines the CLI
- * writes, not a copy of them. */
-export function deprecationLines(...uses: readonly Deprecation["use"][]): string {
-  return uses
-    .map((use) => `warning: ${describeDeprecation({ kind: "deprecated", use })}\n`)
-    .join("");
 }
 
 /** Whether `rvw <word>` routes to a route map of its own (`rvw add`), whose next word names the

@@ -63,17 +63,17 @@ export const showCommand = buildCommand<ShowFlags, [string | undefined], LocalCo
   docs: {
     brief: "A review's findings, one line each, and its layers as an outline",
     fullDescription: [
-      "Prints one line per finding: its id (the numeric prefix of its file; position x 10 in a",
-      ".reviewer.json), severity, place as `at:` spells it, and the first line of its body. Then the",
+      "Prints one line per finding: its id (the numeric prefix of its file), severity, place as `at:`",
+      "spells it, and the first line of its body. Then the",
       "layers: each one's id (rvw add layer --after takes it), its number as rvw check names it,",
       "and its range count.",
       "With no path, reads the draft at .rvw/review/ in the checkout; with one, any review: a draft",
-      "folder, a .reviewer folder, a .reviewer.zip or a .reviewer.json. Runs no git and judges",
+      "folder, a .reviewer folder or a .reviewer.zip. Runs no git and judges",
       "nothing: rvw check says whether the anchors place. rvw brief <id> prints one finding as a",
       "prompt for a fixer. A draft is listed while it is being written: what of it reads, then how",
       "many problems rvw check would list. Exit 1 when any other form does not read, with its problems.",
     ].join("\n"),
-    customUsage: ["", "change.reviewer", "change.reviewer.json --json"],
+    customUsage: ["", "change.reviewer", "change.reviewer.zip --json"],
   },
   parameters: {
     flags: {
@@ -84,8 +84,7 @@ export const showCommand = buildCommand<ShowFlags, [string | undefined], LocalCo
       kind: "tuple",
       parameters: [
         {
-          brief:
-            "The review: a draft folder, .reviewer, .reviewer.zip or .reviewer.json; default the draft",
+          brief: "The review: a draft folder, .reviewer or .reviewer.zip; default the draft",
           parse: String,
           placeholder: "review",
           optional: true,

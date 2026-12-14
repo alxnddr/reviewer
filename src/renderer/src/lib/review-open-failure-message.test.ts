@@ -27,7 +27,7 @@ describe("reviewOpenFailureMessage", () => {
 
   it("names every form a review comes in when the name is none of them", () => {
     expect(reviewOpenFailureMessage({ code: "wrongExtension" })).toBe(
-      "That is not a review: open a .reviewer folder, a .reviewer.zip or a .reviewer.json.",
+      "That is not a review: open a .reviewer folder or a .reviewer.zip.",
     );
   });
 

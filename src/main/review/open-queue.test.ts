@@ -75,7 +75,7 @@ describe("createReviewOpenQueue", () => {
     const deps = makeDeps();
     const queue = createReviewOpenQueue(deps);
 
-    queue.enqueue(open("/abs/x.reviewer.json"));
+    queue.enqueue(open("/abs/x.reviewer.zip"));
     await flush();
     // Nothing imported while not ready.
     expect(deps.importSession).not.toHaveBeenCalled();
@@ -84,7 +84,7 @@ describe("createReviewOpenQueue", () => {
     await flush();
 
     expect(deps.importSession).toHaveBeenCalledTimes(1);
-    expect(deps.importSession).toHaveBeenCalledWith(open("/abs/x.reviewer.json"));
+    expect(deps.importSession).toHaveBeenCalledWith(open("/abs/x.reviewer.zip"));
     expect(deps.notifySessionsChanged).toHaveBeenCalledTimes(1);
   });
 
@@ -93,13 +93,13 @@ describe("createReviewOpenQueue", () => {
     const queue = createReviewOpenQueue(deps);
     queue.markReady();
 
-    queue.enqueue(open("/abs/a.reviewer.json"));
-    queue.enqueue(open("/abs/b.reviewer.json"));
+    queue.enqueue(open("/abs/a.reviewer.zip"));
+    queue.enqueue(open("/abs/b.reviewer.zip"));
     await flush();
 
     expect(deps.importSession.mock.calls.map((call) => call[0].path)).toEqual([
-      "/abs/a.reviewer.json",
-      "/abs/b.reviewer.json",
+      "/abs/a.reviewer.zip",
+      "/abs/b.reviewer.zip",
     ]);
   });
 
@@ -109,7 +109,7 @@ describe("createReviewOpenQueue", () => {
     const queue = createReviewOpenQueue(deps);
     queue.markReady();
 
-    queue.enqueue(open("/abs/x.reviewer.json"));
+    queue.enqueue(open("/abs/x.reviewer.zip"));
     await flush();
 
     expect(deps.createWindow).toHaveBeenCalledTimes(1);
@@ -126,7 +126,7 @@ describe("createReviewOpenQueue", () => {
     // The launch order in index.ts: the window object exists, so `hasWindow()` is true, but
     // its page has not loaded yet.
     queue.markReady();
-    queue.enqueue(open("/abs/x.reviewer.json"));
+    queue.enqueue(open("/abs/x.reviewer.zip"));
     await flush();
 
     expect(deps.importSession).toHaveBeenCalledTimes(1);
@@ -147,7 +147,7 @@ describe("createReviewOpenQueue", () => {
     const queue = createReviewOpenQueue(deps);
 
     queue.markReady();
-    queue.enqueue(open("/abs/x.reviewer.json"));
+    queue.enqueue(open("/abs/x.reviewer.zip"));
     await flush();
 
     expect(deps.notifySessionsChanged).not.toHaveBeenCalled();
@@ -189,11 +189,11 @@ describe("createReviewOpenQueue", () => {
     const queue = createReviewOpenQueue(deps);
     queue.markReady();
 
-    queue.enqueue({ path: "/abs/x.reviewer.json", repo: "/src/app" });
+    queue.enqueue({ path: "/abs/x.reviewer.zip", repo: "/src/app" });
     await flush();
 
     expect(deps.importSession).toHaveBeenCalledWith({
-      path: "/abs/x.reviewer.json",
+      path: "/abs/x.reviewer.zip",
       repo: "/src/app",
     });
   });

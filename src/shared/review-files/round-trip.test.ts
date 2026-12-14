@@ -1,10 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 import { commentFingerprint } from "../fingerprint";
-import { parseArtifactTolerantly, ReviewArtifact } from "../review";
+import { ReviewArtifact } from "../review";
 import { digestInput } from "./digest";
 import { EDGES_ARTIFACT, GENERATED_SEEDS, generatedArtifact } from "./fixtures";
 import type { ReviewFiles } from "./names";
@@ -13,14 +10,11 @@ import { filesOfArtifact } from "./write";
 
 // The folder is a lossless store of a review: `reviewFromFiles(filesOfArtifact(a))` is `a`, every
 // comment keeps its fingerprint, and `filesOfArtifact` gives the same bytes every time and again
-// after a round trip. Held over every artifact the repository carries and over generated ones that
+// after a round trip. Held over generated artifacts that
 // reach every field of the schema and the edges each spelling has (a path holding `:` or ` | `, a
 // note holding `: ` or ` #`, a text ending in a newline, nesting to the cap).
 //
 // The artifacts are `fixtures.ts`'s: a seeded generator and one artifact holding every edge.
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const GUIDED = resolve(HERE, "../../tools/guided-artifacts");
 
 function roundTrip(artifact: ReviewArtifact): ReviewArtifact {
   const read = reviewFromFiles(filesOfArtifact(artifact), "strict");
@@ -53,17 +47,6 @@ function holdsRoundTrip(artifact: ReviewArtifact): void {
 }
 
 describe("a review folder round trip", () => {
-  it.each(readdirSync(GUIDED).filter((name) => name.endsWith(".reviewer.json")))(
-    "reads back the guided-build artifact %s as the tolerant JSON read left it",
-    (name) => {
-      const read = parseArtifactTolerantly(readFileSync(join(GUIDED, name), "utf8"));
-      if (!read.ok) {
-        throw new Error(`${name} must read: ${JSON.stringify(read.issues)}`);
-      }
-      holdsRoundTrip(read.artifact);
-    },
-  );
-
   it("reads back an artifact holding every edge by hand", () => {
     holdsRoundTrip(EDGES_ARTIFACT);
   });

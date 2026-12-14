@@ -1,5 +1,4 @@
 import * as z from "zod";
-import { ReviewArtifact } from "../shared/review";
 import {
   FINDINGS_DIR,
   INDEX_MD,
@@ -14,57 +13,7 @@ import {
   SealedReviewJson,
 } from "../shared/review-files/review-json";
 
-// Two contracts, serialized for `rvw schema`: the `.reviewer.json` artifact (`--artifact`), and
-// the review folder below it (the default).
-//
-// The `.reviewer.json` contract. An authoring agent needs the artifact
-// shape before it writes one; this derives that shape from the *same* `ReviewArtifact` zod
-// schema `rvw emit`/`rvw check` parse with, so the published shape can never drift from the
-// enforced one (a hand-written schema would). Pure and I/O-free: the CLI shell owns stdout.
-//
-// One asymmetry is load-bearing and stated in the emitted document rather than hidden:
-// `ReviewArtifact`'s ascending-range `.refine` compares `endLine` against its sibling
-// `startLine`, and JSON Schema has no keyword that relates two sibling properties. Zod
-// drops such refinements silently — it does not even raise them as `unrepresentable`. So a
-// consumer that only runs the emitted schema accepts a descending range that
-// `rvw check` rejects. Rather than leak that gap, the schema carries the rule as prose
-// (`description`, from the zod schemas themselves) and names the command that enforces the
-// whole contract.
-
-/** The emitted JSON Schema document. Aliased so callers name the contract rather than
- * zod's internal shape, and so a target change stays one edit. */
-export type ReviewJsonSchema = z.core.JSONSchema.BaseSchema;
-
-const SCHEMA_TITLE = ".reviewer.json";
-
-const SCHEMA_DESCRIPTION = [
-  "The Reviewer review artifact, derived from the zod contract that `rvw emit` and `rvw check`",
-  "enforce. JSON Schema cannot express two of its rules: an anchor's ascending line range",
-  "(endLine >= startLine compares sibling properties), and whether an anchor places on a hunk",
-  "of the review's diff. `rvw emit` / `rvw check` check both, so a document that satisfies",
-  "this schema is well-formed, not necessarily valid. A draft for `rvw emit` carries only",
-  "`overview`, `comments` and `layers`: emit supplies `repo`, `base`, `head` and the rest,",
-  "though this schema of the finished artifact lists them as required. A draft's layer range",
-  'may also be the whole-file form `{ "file": path }` (with an optional `note`), which this',
-  "schema does not list because no artifact holds it: `rvw emit` expands it into one range per",
-  "hunk per side of that file before writing.",
-].join(" ");
-
-/** `ReviewArtifact` as a JSON Schema document an agent authors against. Draft 2020-12 is
- * zod's default target and the one modern validators default to.
- *
- * `io: "input"` is the load-bearing option: the emitted document describes what may be
- * *written*, not what a parse yields. On the output side the schema-filled arrays
- * (`comments`, `layers`, a layer's `ranges`/`children`) all read as required, which would
- * tell an authoring agent to write `"children": []` under every leaf — the exact
- * ceremony this contract exists to remove. The layer schema is recursive, so it lands in
- * `$defs` and is referenced rather than inlined; everything else is self-contained. */
-export function reviewArtifactJsonSchema(): ReviewJsonSchema {
-  const schema = z.toJSONSchema(ReviewArtifact, { target: "draft-2020-12", io: "input" });
-  return { ...schema, title: SCHEMA_TITLE, description: SCHEMA_DESCRIPTION };
-}
-
-// The review folder (format 2), serialized the same way: one entry per kind of file that holds
+// The review folder (format 2), serialized for `rvw schema`: one entry per kind of file that holds
 // structured data, each with a JSON Schema derived from the very zod object the folder reader
 // parses it with — `review.json`'s two forms (`review-json.ts`), and each markdown file's front
 // matter (`read.ts`'s `OverviewKeys`, `LayerKeys`, `FindingKeys`), the objects `rvw skills --brief`
@@ -75,6 +24,9 @@ export function reviewArtifactJsonSchema(): ReviewJsonSchema {
 // authoring, so every front-matter schema is closed. `review-schema.test.ts` runs the result
 // through Ajv over the files `filesOfArtifact` writes, and over files the reader refuses, so the
 // published shape and the read one cannot part.
+
+/** An emitted JSON Schema document. */
+type ReviewJsonSchema = z.core.JSONSchema.BaseSchema;
 
 /** One kind of file in a review folder, and the JSON Schema of what it holds: `review.json`'s
  * document, or a markdown file's front matter (its text, after the front matter, is `text`). */

@@ -3,7 +3,8 @@ import { toString } from "mdast-util-to-string";
 import { visit } from "unist-util-visit";
 import { parseMarkdown } from "../../../shared/markdown";
 import {
-  importReview,
+  importArtifact,
+  ReviewArtifact,
   type Comment,
   type ImportedReview,
   type ReviewArtifactDraft,
@@ -101,11 +102,11 @@ const FIXTURE: ReviewArtifactDraft = {
 };
 
 function importFixture(artifact: ReviewArtifactDraft, prefix: string): ImportedReview {
-  const result = importReview(JSON.stringify(artifact), stamp(prefix));
-  if (!result.ok) {
-    throw new Error(`fixture failed to import: ${result.error}`);
-  }
-  return result.review;
+  return importArtifact(
+    ReviewArtifact.parse(artifact),
+    { leftOut: null, digest: null },
+    stamp(prefix),
+  );
 }
 
 /** The authored projection of an in-app comment: identity stripped, so the

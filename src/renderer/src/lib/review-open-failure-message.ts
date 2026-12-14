@@ -11,7 +11,7 @@ import { shortRef } from "./refs";
 export function reviewOpenFailureMessage(failure: ReviewOpenFailure): string {
   switch (failure.code) {
     case "wrongExtension":
-      return `That is not a review: open a ${reviewSuffix("folder")} folder, a ${reviewSuffix("zip")} or a ${reviewSuffix("json")}.`;
+      return `That is not a review: open a ${reviewSuffix("folder")} folder or a ${reviewSuffix("zip")}.`;
     case "fileNotFound":
       return "That review could not be found.";
     case "wrongType":

@@ -13,13 +13,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitHubPostRecord } from "../../shared/github-posting";
-import { parseArtifactTolerantly, ReviewArtifact } from "../../shared/review";
+import { ReviewArtifact } from "../../shared/review";
 import { filesOfArtifact } from "../../shared/review-files/write";
 import {
   sealedFiles,
   writeReviewFolder,
   writeReviewZip,
 } from "../../shared/node/review-store/write";
+import { zipReview } from "../../shared/node/review-store/zip";
 import { NO_PROGRESS } from "../../shared/review-progress";
 import { reviewsDir } from "../../shared/node/reviews-dir";
 import { createProgressStore, type ProgressStore } from "./progress";
@@ -114,9 +115,9 @@ const PENDING_ONE: GitHubPostRecord = {
   },
 };
 
-/** Write an artifact with a stated mtime, so ordering is asserted against a fact rather than
+/** Write a file with a stated mtime, so ordering is asserted against a fact rather than
  * against how fast the test happened to run. */
-function write(dir: string, name: string, content: string, secondsAgo = 0): string {
+function write(dir: string, name: string, content: string | Uint8Array, secondsAgo = 0): string {
   const path = join(dir, name);
   writeFileSync(path, content);
   const when = new Date(Date.now() - secondsAgo * 1000);
@@ -124,10 +125,20 @@ function write(dir: string, name: string, content: string, secondsAgo = 0): stri
   return path;
 }
 
-/** An artifact's text, read as the open reads a `.reviewer.json`, then summarized. */
+/** An artifact's text, parsed, then summarized. */
 function summarized(text: string, local: LocalFacts): ReturnType<typeof summarizeArtifact> | null {
-  const parsed = parseArtifactTolerantly(text);
-  return parsed.ok ? summarizeArtifact(parsed.artifact, local) : null;
+  const parsed = ReviewArtifact.safeParse(JSON.parse(text));
+  return parsed.success ? summarizeArtifact(parsed.data, local) : null;
+}
+
+/** An artifact's text as the bytes of the sealed `.reviewer.zip` `rvw emit --zip` writes. */
+function zipOf(text: string): Uint8Array {
+  const sealed = sealedFiles(filesOfArtifact(ReviewArtifact.parse(JSON.parse(text))));
+  const zipped = sealed.ok ? zipReview(sealed.files, "a.reviewer") : null;
+  if (zipped === null || !zipped.ok) {
+    throw new Error("the fixture did not zip");
+  }
+  return zipped.bytes;
 }
 
 /** `text` written as `rvw emit` writes a sealed folder or zip, every entry dated `secondsAgo`
@@ -244,76 +255,60 @@ describe("summarizeArtifact", () => {
     expect(summarized(artifact({ patch: "diff --git a/a b/a\n" }), NO_LOCAL)?.portable).toBe(true);
     expect(summarized(artifact(), NO_LOCAL)?.portable).toBe(false);
   });
-
-  it("lists a file another build of rvw wrote, as the open path reads it", () => {
-    // The guided build's layer `focus`: the open path drops it and opens the review, so the
-    // row is a row like any other rather than "not a readable review".
-    const guided = artifact({
-      layers: [
-        {
-          label: "One",
-          ranges: [{ file: "a.ts", side: "additions", startLine: 1, endLine: 1 }],
-          focus: { file: "a.ts", side: "additions", startLine: 1, endLine: 1 },
-        },
-      ],
-    });
-
-    expect(summarized(guided, NO_LOCAL)).toMatchObject({ title: "The change", layers: 1 });
-  });
 });
 
 describe("listRecentReviews", () => {
   it("lists the directory newest first, with each artifact's own facts", async () => {
     const { env, home, dir } = makeHome();
-    write(dir, "old.reviewer.json", artifact({ overview: { title: "Older", body: "b" } }), 600);
-    write(dir, "new.reviewer.json", artifact({ overview: { title: "Newer", body: "b" } }), 10);
+    write(
+      dir,
+      "old.reviewer.zip",
+      zipOf(artifact({ overview: { title: "Older", body: "b" } })),
+      600,
+    );
+    write(
+      dir,
+      "new.reviewer.zip",
+      zipOf(artifact({ overview: { title: "Newer", body: "b" } })),
+      10,
+    );
 
     const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.dir).toBe(dir);
     expect(result.unreadable).toBe(false);
     expect(result.truncated).toBe(0);
     expect(result.reviews.map((review) => review.summary?.title)).toEqual(["Newer", "Older"]);
-    expect(result.reviews[0]?.path).toBe(join(dir, "new.reviewer.json"));
+    expect(result.reviews[0]?.path).toBe(join(dir, "new.reviewer.zip"));
     expect(Date.parse(result.reviews[0]?.modified ?? "")).not.toBeNaN();
   });
 
-  it("ignores everything in the folder that is not a .reviewer.json", async () => {
+  it("ignores everything in the folder that is not a review", async () => {
     const { env, home, dir } = makeHome();
-    write(dir, "real.reviewer.json", artifact());
+    write(dir, "real.reviewer.zip", zipOf(artifact()));
     write(dir, "notes.json", artifact());
     write(dir, "README.md", "# hello");
-    mkdirSync(join(dir, "nested.reviewer.json"));
+    mkdirSync(join(dir, "nested.reviewer.zip"));
 
     const result = await listRecentReviews(sourcesIn(home), env, home);
-    expect(result.reviews.map((review) => review.path)).toEqual([join(dir, "real.reviewer.json")]);
-  });
-
-  it("lists a review the open would refuse as unreadable, the same parse the open runs", async () => {
-    // A relative repo path fails `RepoPath` in the open's own read, so the row says the file
-    // will not open rather than promising a review the click then refuses.
-    const { env, home, dir } = makeHome();
-    write(dir, "relative.reviewer.json", artifact({ repo: "relative/path" }));
-
-    const result = await listRecentReviews(sourcesIn(home), env, home);
-    expect(result.reviews.map((review) => review.summary)).toEqual([null]);
+    expect(result.reviews.map((review) => review.path)).toEqual([join(dir, "real.reviewer.zip")]);
   });
 
   it("lists a file that is named like an artifact and is not one, marked unreadable", async () => {
     // Hiding it would be the worse failure: a reader who knows they emitted a review and
     // cannot find it here has no way to learn that the file is broken.
     const { env, home, dir } = makeHome();
-    write(dir, "broken.reviewer.json", "}{ truncated mid-write");
+    write(dir, "broken.reviewer.zip", "}{ truncated mid-write");
 
     const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews).toHaveLength(1);
     expect(result.reviews[0]?.summary).toBeNull();
-    expect(result.reviews[0]?.path).toBe(join(dir, "broken.reviewer.json"));
+    expect(result.reviews[0]?.path).toBe(join(dir, "broken.reviewer.zip"));
   });
 
   it("follows a symlinked artifact, which is a real way to keep a review around", async () => {
     const { env, home, dir } = makeHome();
-    const target = write(dir, "target.reviewer.json", artifact(), 5);
-    symlinkSync(target, join(dir, "link.reviewer.json"));
+    const target = write(dir, "target.reviewer.zip", zipOf(artifact()), 5);
+    symlinkSync(target, join(dir, "link.reviewer.zip"));
 
     const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews).toHaveLength(2);
@@ -348,13 +343,18 @@ describe("listRecentReviews", () => {
     const { env, home, dir } = makeHome();
     write(
       dir,
-      "started.reviewer.json",
-      artifact({ overview: { title: "Started", body: "b" } }),
+      "started.reviewer.zip",
+      zipOf(artifact({ overview: { title: "Started", body: "b" } })),
       10,
     );
-    write(dir, "fresh.reviewer.json", artifact({ overview: { title: "Fresh", body: "b" } }), 20);
+    write(
+      dir,
+      "fresh.reviewer.zip",
+      zipOf(artifact({ overview: { title: "Fresh", body: "b" } })),
+      20,
+    );
     const progress = progressIn(home);
-    await progress.write(join(dir, "started.reviewer.json"), {
+    await progress.write(join(dir, "started.reviewer.zip"), {
       readFiles: { "src/a.ts": "modified::aaa..bbb", "src/b.ts": "added::..ccc" },
       collapsedFiles: [],
       foldsSeeded: false,
@@ -383,7 +383,7 @@ describe("listRecentReviews", () => {
     mkdirSync(join(real, "reviews"), { recursive: true });
     const env = { RVW_HOME: join(home, "linked-rvw") } as NodeJS.ProcessEnv;
     symlinkSync(real, join(home, "linked-rvw"));
-    const listed = write(reviewsDir(env, home), "started.reviewer.json", artifact(), 10);
+    const listed = write(reviewsDir(env, home), "started.reviewer.zip", zipOf(artifact()), 10);
     const opened = realpathSync(listed);
     expect(opened).not.toBe(listed);
     const progress = progressIn(home);
@@ -411,7 +411,7 @@ describe("listRecentReviews", () => {
     mkdirSync(join(real, "reviews"), { recursive: true });
     const env = { RVW_HOME: join(home, "linked-rvw") } as NodeJS.ProcessEnv;
     symlinkSync(real, join(home, "linked-rvw"));
-    const listed = write(reviewsDir(env, home), "kept.reviewer.json", artifact(), 10);
+    const listed = write(reviewsDir(env, home), "kept.reviewer.zip", zipOf(artifact()), 10);
     const opened = realpathSync(listed);
     const store = progressIn(home);
     await store.write(opened, {
@@ -443,9 +443,9 @@ describe("listRecentReviews", () => {
 
   it("sweeps progress for a review that is no longer in the directory", async () => {
     const { env, home, dir } = makeHome();
-    write(dir, "kept.reviewer.json", artifact(), 10);
+    write(dir, "kept.reviewer.zip", zipOf(artifact()), 10);
     const progress = progressIn(home);
-    const gone = join(dir, "deleted.reviewer.json");
+    const gone = join(dir, "deleted.reviewer.zip");
     await progress.write(gone, {
       readFiles: { "a.ts": "s" },
       collapsedFiles: [],
@@ -453,7 +453,7 @@ describe("listRecentReviews", () => {
       readTotal: 1,
       resolvedComments: {},
     });
-    await progress.write(join(dir, "kept.reviewer.json"), {
+    await progress.write(join(dir, "kept.reviewer.zip"), {
       readFiles: { "a.ts": "s" },
       collapsedFiles: [],
       foldsSeeded: false,
@@ -472,16 +472,16 @@ describe("listRecentReviews", () => {
     await vi.waitFor(async () => {
       expect(await progress.read(gone)).toEqual(NO_PROGRESS);
     });
-    expect((await progress.read(join(dir, "kept.reviewer.json"))).readTotal).toBe(1);
+    expect((await progress.read(join(dir, "kept.reviewer.zip"))).readTotal).toBe(1);
   });
 
   it("keeps progress for a review pushed past the cap — it is still on disk", async () => {
     const { env, home, dir } = makeHome();
     for (let index = 0; index < RECENT_MAX + 1; index++) {
-      write(dir, `r${index}.reviewer.json`, artifact(), index * 60);
+      write(dir, `r${index}.reviewer.zip`, zipOf(artifact()), index * 60);
     }
     const progress = progressIn(home);
-    const dropped = join(dir, `r${RECENT_MAX}.reviewer.json`);
+    const dropped = join(dir, `r${RECENT_MAX}.reviewer.zip`);
     await progress.write(dropped, {
       readFiles: { "a.ts": "s" },
       collapsedFiles: [],
@@ -504,9 +504,8 @@ describe("listRecentReviews", () => {
     });
   });
 
-  it("lists a .reviewer folder and a .reviewer.zip beside a .reviewer.json, each read whole", async () => {
+  it("lists a .reviewer folder and a .reviewer.zip, each read whole", async () => {
     const { env, home, dir } = makeHome();
-    write(dir, "c.reviewer.json", artifact({ overview: { title: "Json", body: "b" } }), 30);
     await writeSealed(
       dir,
       "b.reviewer.zip",
@@ -524,7 +523,6 @@ describe("listRecentReviews", () => {
     expect(result.reviews.map((review) => [review.path, review.summary?.title])).toEqual([
       [join(dir, "a.reviewer"), "Folder"],
       [join(dir, "b.reviewer.zip"), "Zip"],
-      [join(dir, "c.reviewer.json"), "Json"],
     ]);
   });
 
@@ -532,13 +530,13 @@ describe("listRecentReviews", () => {
     // Editing `review.md` in place leaves the folder's own mtime where it was; the row moves up
     // because the read sees the newer file.
     const { env, home, dir } = makeHome();
-    write(dir, "middle.reviewer.json", artifact(), 300);
+    write(dir, "middle.reviewer.zip", zipOf(artifact()), 300);
     await writeSealed(dir, "edited.reviewer", artifact(), 10, 600);
 
     const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews.map((review) => review.path)).toEqual([
       join(dir, "edited.reviewer"),
-      join(dir, "middle.reviewer.json"),
+      join(dir, "middle.reviewer.zip"),
     ]);
   });
 
@@ -556,7 +554,7 @@ describe("listRecentReviews", () => {
     const count = RECENT_MAX + 3;
     for (let index = 0; index < count; index++) {
       // Oldest last: index 0 is the newest, so the three dropped must be the final three.
-      write(dir, `r${index}.reviewer.json`, artifact(), index * 60);
+      write(dir, `r${index}.reviewer.zip`, zipOf(artifact()), index * 60);
     }
 
     const result = await listRecentReviews(sourcesIn(home), env, home);
@@ -564,9 +562,9 @@ describe("listRecentReviews", () => {
     expect(result.truncated).toBe(3);
     // Sorted over the whole directory and *then* capped: the newest is still first, which
     // would not hold if the cap were applied to whatever `readdir` returned first.
-    expect(result.reviews[0]?.path).toBe(join(dir, "r0.reviewer.json"));
+    expect(result.reviews[0]?.path).toBe(join(dir, "r0.reviewer.zip"));
     expect(result.reviews.map((review) => review.path)).not.toContain(
-      join(dir, `r${count - 1}.reviewer.json`),
+      join(dir, `r${count - 1}.reviewer.zip`),
     );
   });
 });

@@ -52,7 +52,7 @@ export type OpenedReview = {
 export type SessionStore = {
   list: () => SessionSnapshot;
   create: (source: SessionSource) => Session;
-  /** An opened `.reviewer.json` as a new active session: its comments/layers ride along, and
+  /** An opened review as a new active session: its comments/layers ride along, and
    * its authored repo, refs and patch become the origin an export re-emits.
    *
    * `opened` carries what the artifact could not: the path it was read from, which is this

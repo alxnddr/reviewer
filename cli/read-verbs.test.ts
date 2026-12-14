@@ -9,11 +9,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { commentToPrompt, promptCommentOf } from "../src/shared/comment-prompt";
 import { ANALYSIS_CACHE_KEY, filesByAnchorPath, parsePatch } from "../src/shared/diff/patch";
-import { ReviewArtifact } from "../src/shared/review";
 import {
   FIXTURE_ENV,
   fixtureGit,
@@ -23,8 +21,8 @@ import {
 } from "./fixtures";
 
 // `rvw show`, `rvw brief` and `rvw carry` end to end, in process, against one real temp repository:
-// a draft written by `rvw init`, emitted as a sealed folder, a zip and a `.reviewer.json` (each
-// read by all three verbs), then commits on top that move, edit and delete the lines the findings
+// a draft written by `rvw init`, emitted as a sealed folder and a zip (each read by all three
+// verbs), then commits on top that move, edit and delete the lines the findings
 // stand on, and `carry` over each written form. Every run's home is a temp directory, so nothing
 // here touches the real `~/.rvw`.
 
@@ -105,7 +103,7 @@ async function drafted(): Promise<Bench> {
         cwd: repo,
         home,
         env: { ...FIXTURE_ENV, RVW_HOME: home },
-        ...(stdin === undefined ? {} : { readStdin: () => ({ ok: true, bytes: stdin }) }),
+        ...(stdin === undefined ? {} : { readStdinUnlessIdle: () => ({ ok: true, bytes: stdin }) }),
       }),
   };
   expect((await bench.run(["init", "--base", base])).code).toBe(0);
@@ -117,16 +115,15 @@ async function drafted(): Promise<Bench> {
 }
 
 /** The draft emitted as each written form, with `--out` so each path is known. */
-async function emitted(bench: Bench): Promise<{ folder: string; zip: string; json: string }> {
+async function emitted(bench: Bench): Promise<{ folder: string; zip: string }> {
   const folder = join(bench.reviews, "x.reviewer");
   const zip = join(bench.reviews, "x.reviewer.zip");
-  const json = join(bench.reviews, "x.reviewer.json");
   mkdirSync(bench.reviews, { recursive: true });
-  for (const out of [folder, zip, json]) {
+  for (const out of [folder, zip]) {
     const result = await bench.run(["emit", "--no-open", "--out", out]);
     expect(result.code).toBe(0);
   }
-  return { folder, zip, json };
+  return { folder, zip };
 }
 
 /** The commit on top of the reviewed one that moves, edits and deletes the findings' lines. */
@@ -146,7 +143,7 @@ describe("rvw show", () => {
   it("lists the same findings under the same ids in every written form", async () => {
     const bench = await drafted();
     const forms = await emitted(bench);
-    for (const path of [forms.folder, forms.zip, forms.json]) {
+    for (const path of [forms.folder, forms.zip]) {
       const result = await bench.run(["show", path]);
       expect(result).toEqual({ code: 0, stdout: `${SHOWN}\n`, stderr: "" });
     }
@@ -187,17 +184,6 @@ describe("rvw show", () => {
     });
     const after = await bench.run(["add", "layer", "Between", "--after", "010", "a.txt:8"]);
     expect(after.stdout).toBe("layers/015-between.md: 1 range(s), each places\n");
-  });
-
-  it("names a .reviewer.json's layers as rvw unpack writes them", async () => {
-    const bench = await drafted();
-    put(bench.draft, "layers/010-shouted.md", "---\nlabel: Shouted\nranges: |\n  a.txt\n---\n");
-    put(bench.draft, "layers/020-new.md", "---\nlabel: New\nranges: |\n  b.txt\n---\n");
-    const { json } = await emitted(bench);
-    const result = await bench.run(["show", json]);
-    expect(result.stdout).toContain(
-      "layers:\n  010  1  Shouted (2 ranges)\n  020  2  New (1 range)\n",
-    );
   });
 
   it("gives the same as compact JSON", async () => {
@@ -255,31 +241,6 @@ describe("rvw show", () => {
     );
     const absent = await bench.run(["brief", "70"]);
     expect(absent.stderr).toContain(`no finding 70 in ${bench.draft}`);
-  });
-
-  it("reads a file the guided build wrote as the app opens it, naming what it left out", async () => {
-    const bench = await drafted();
-    const guided = join(
-      dirname(fileURLToPath(import.meta.url)),
-      "..",
-      "src",
-      "tools",
-      "guided-artifacts",
-      "everything.reviewer.json",
-    );
-    // The premise: the author's gate refuses this file, which the app opens.
-    expect((await bench.run(["check", guided])).code).toBe(1);
-
-    const text = await bench.run(["show", guided]);
-    expect(text.code).toBe(0);
-    expect(text.stderr).toBe("warning: left out what this rvw does not read: visual, focus\n");
-    expect(text.stdout).toContain("Nothing reconnects when the socket drops.");
-    const json = await bench.run(["show", guided, "--json"]);
-    expect(JSON.parse(json.stdout).leftOut).toEqual({
-      fields: ["visual", "focus"],
-      moreFields: 0,
-      wholeFileRanges: 2,
-    });
   });
 
   it("reads a sealed folder holding a file it has no place for, as the app opens it", async () => {
@@ -406,7 +367,7 @@ describe("rvw brief", () => {
     const bench = await drafted();
     const fromDraft = (await bench.run(["brief", "10"])).stdout;
     const forms = await emitted(bench);
-    for (const path of [forms.folder, forms.zip, forms.json]) {
+    for (const path of [forms.folder, forms.zip]) {
       expect((await bench.run(["brief", "010", path])).stdout).toBe(fromDraft);
     }
   });
@@ -460,7 +421,6 @@ describe("rvw brief", () => {
       [undefined, "020-nine"],
       [forms.folder, "020-nine-is-shouted-ten-is-not"],
       [forms.zip, "020-nine-is-shouted-ten-is-not"],
-      [forms.json, "020-nine-is-shouted-ten-is-not"],
     ];
     for (const [path, whole] of wholeNames) {
       const at = path === undefined ? [] : [path];
@@ -492,7 +452,7 @@ describe("rvw carry", () => {
     const bench = await drafted();
     const forms = await emitted(bench);
     fix(bench);
-    for (const path of [forms.folder, forms.zip, forms.json]) {
+    for (const path of [forms.folder, forms.zip]) {
       expect(await bench.run(["carry", path])).toEqual({
         code: 0,
         stdout: `${CARRIED}\n`,
@@ -601,7 +561,7 @@ describe("rvw carry", () => {
     fix(bench);
     rmSync(bench.draft, { recursive: true });
     expect((await bench.run(["init", "--base", bench.base])).code).toBe(0);
-    const result = await bench.run(["carry", forms.json, "--into", bench.draft]);
+    const result = await bench.run(["carry", forms.zip, "--into", bench.draft]);
     expect(result.stdout).toContain(
       `wrote into ${bench.draft}: 010 (was 010), 020 (was 020), 030 (was 030)\n`,
     );
@@ -613,10 +573,10 @@ describe("rvw carry", () => {
   it("refuses a review that records no reviewed commit", async () => {
     const bench = await drafted();
     const forms = await emitted(bench);
-    const legacy = join(bench.reviews, "old.reviewer.json");
-    const written = ReviewArtifact.parse(JSON.parse(readFileSync(forms.json, "utf8")));
-    const { reviewedHead: _dropped, ...older } = written;
-    writeFileSync(legacy, JSON.stringify(older));
+    const legacy = forms.folder;
+    const reviewJson = join(legacy, "review.json");
+    const { reviewedHead: _dropped, ...older } = JSON.parse(readFileSync(reviewJson, "utf8"));
+    writeFileSync(reviewJson, JSON.stringify(older));
     const result = await bench.run(["carry", legacy, "--json"]);
     expect(result.code).toBe(2);
     expect(JSON.parse(result.stdout)).toEqual({

@@ -18,11 +18,7 @@ import { commandsIn, REPO_ROOT, runCli } from "./fixtures";
 // which a span alone cannot say, and every front-matter `key: value` in a code span is one the
 // folder reader takes. Whether the sentences around them are true stays prose.
 //
-// The skill teaches the folder loop and nothing else: the JSON draft is deprecated, and an agent
-// follows the first form it is shown. So the test also holds that the skill names every verb of
-// the loop, and that the JSON draft's spellings (`--draft`, `--body`, `--format json`, a
-// `.reviewer.json`, a heredoc of JSON, the draft's keys) appear only under its one "Deprecated"
-// heading.
+// The test also holds that the skill names every verb of the folder loop.
 
 const SKILL = readFileSync(join(REPO_ROOT, "skills", "present-review", "SKILL.md"), "utf8");
 
@@ -41,32 +37,6 @@ function helpOf(verb: string): Promise<string> {
 }
 
 const COMMANDS = commandsIn(SKILL);
-
-/** The one section that may name the JSON draft: from its heading to the next `## ` or the end. */
-const DEPRECATED_HEADING = "## Deprecated";
-
-function outsideDeprecated(text: string): string {
-  const start = text.indexOf(DEPRECATED_HEADING);
-  if (start === -1) {
-    return text;
-  }
-  const next = text.indexOf("\n## ", start + DEPRECATED_HEADING.length);
-  return text.slice(0, start) + (next === -1 ? "" : text.slice(next));
-}
-
-/** What only the JSON draft is spelled with. */
-const JSON_DRAFT_SPELLINGS = [
-  "--draft",
-  "--body",
-  "--format",
-  ".reviewer.json",
-  "<<'JSON'",
-  '"overview"',
-  '"comments"',
-  '"layers"',
-  '"startLine"',
-  '{ "file"',
-];
 
 /** The verbs of the loop the skill teaches, in order: start, read, write, gate, publish, address. */
 const LOOP_VERBS = [
@@ -170,12 +140,6 @@ describe("the present-review skill teaches the review folder", () => {
     expect(missing).toEqual([]);
   });
 
-  it("spells the JSON draft only under its Deprecated heading", () => {
-    expect(SKILL).toContain(DEPRECATED_HEADING);
-    const outside = outsideDeprecated(SKILL);
-    expect(JSON_DRAFT_SPELLINGS.filter((spelling) => outside.includes(spelling))).toEqual([]);
-  });
-
   it("writes each front-matter key as the folder reader takes it", () => {
     expect(KEY_SPANS.length).toBeGreaterThan(0);
     for (const { key, value } of KEY_SPANS) {
@@ -187,12 +151,6 @@ describe("the present-review skill teaches the review folder", () => {
 });
 
 describe("how the skill's commands are read", () => {
-  it("finds the JSON draft outside its section, and not inside it", () => {
-    const text =
-      "Write `rvw emit --draft d.json`.\n\n## Deprecated: JSON\n\n`--body` here.\n\n## Next\n";
-    expect(outsideDeprecated(text)).toBe("Write `rvw emit --draft d.json`.\n\n\n## Next\n");
-  });
-
   it("reads a nested verb as two words, so its own flags are the ones checked", async () => {
     expect(commandsIn("`rvw add finding a.txt:1 -s minor --tag bug`")).toEqual([
       { verb: "add finding", rest: " a.txt:1 -s minor --tag bug" },

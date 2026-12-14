@@ -1,20 +1,7 @@
 import { resolve } from "node:path";
-import { describeProblem, problemOfIssue } from "../src/tools/review-validator";
-import {
-  parseArtifactTolerantly,
-  type ReviewArtifact,
-  type ReviewComment,
-} from "../src/shared/review";
+import type { ReviewArtifact, ReviewComment } from "../src/shared/review";
 import type { ReviewLeftOut } from "../src/shared/review-left-out";
-import {
-  classifyPath,
-  FINDING_SLUG,
-  findingNameText,
-  findingStems,
-  LAYER_SLUG,
-  namePrefix,
-  numberedNames,
-} from "../src/shared/review-files/names";
+import { classifyPath, findingStems, namePrefix } from "../src/shared/review-files/names";
 import {
   readDraftEntries,
   type FileLocations,
@@ -25,7 +12,6 @@ import { EXIT_PROBLEMS, type LocalContext } from "./context";
 import { openDraft } from "./draft";
 import type { CliError } from "./errors";
 import { locatedFileProblem, locatedLine } from "./located";
-import { shownField } from "./shown-text";
 import { defaultReviewPath, readCliReview, type CliReview } from "./review-source";
 
 // A review read for the verbs that only read one — `rvw show`, `rvw brief` and `rvw carry` — as
@@ -33,9 +19,7 @@ import { defaultReviewPath, readCliReview, type CliReview } from "./review-sourc
 //
 // A finding's id is its file's numeric prefix (`010` for `findings/010-rerun-discards.md`), in a
 // draft and in a sealed folder or zip alike, because that is the name an agent sees in the folder
-// and types back; its whole name is the file's stem. A `.reviewer.json` has no files, so its
-// findings carry the names `filesOfArtifact` would give them, which is the file `rvw unpack` writes
-// each one under. One id and one name, read by one lookup (`cli/entry-id.ts`), so `show`, `brief`
+// and types back; its whole name is the file's stem. One id and one name, read by one lookup (`cli/entry-id.ts`), so `show`, `brief`
 // and `add evidence` name the same finding the same ways.
 //
 // A written review is read the way the app opens it: tolerantly, what this build does not know
@@ -56,8 +40,7 @@ export type IdentifiedFinding = {
 /** One layer under the whole name of its file or folder (`020-callers`) and its id, that name's
  * prefix (`020`): the id `rvw add layer --after` takes. A child's id and name are written below its
  * parent's (`020/010`, `020-callers/010-setup`), the way its file sits in the folder, so no two
- * rows of `rvw show` share an id. A `.reviewer.json`'s layers carry the names `rvw unpack` would
- * write them under, as its findings do. */
+ * rows of `rvw show` share an id. */
 export type IdentifiedLayer = {
   readonly id: string;
   readonly name: string;
@@ -136,32 +119,9 @@ export async function readReviewForReading(
   return readable(path, read.review);
 }
 
-/** A review that read, listed; a `.reviewer.json`'s text is parsed here, tolerantly. */
+/** A review that read, listed. */
 function readable(path: string, review: CliReview): ReadableReviewRead {
   switch (review.form) {
-    case "json": {
-      const parsed = parseArtifactTolerantly(review.text);
-      if (!parsed.ok) {
-        return {
-          kind: "refused",
-          path,
-          lines: parsed.issues.map((issue) => shownField(describeProblem(problemOfIssue(issue)))),
-        };
-      }
-      const { artifact } = parsed;
-      return {
-        kind: "read",
-        review: {
-          path,
-          findings: jsonFindings(artifact.comments),
-          unreadFindings: [],
-          layers: jsonLayers(artifact.layers),
-          origin: { form: "written", artifact },
-          leftOut: parsed.leftOut,
-          problems: 0,
-        },
-      };
-    }
     case "draft":
     case "sealed": {
       const comments = review.form === "draft" ? review.comments : review.artifact.comments;
@@ -275,39 +235,6 @@ function folderLayers(
     });
   }
   return named;
-}
-
-/** A `.reviewer.json`'s layers under the names `filesOfArtifact` writes them as, level by level. */
-function jsonLayers(layers: readonly FolderLayer[], above = ""): IdentifiedLayer[] {
-  const names = numberedNames(
-    layers.map((layer) => layer.label),
-    LAYER_SLUG,
-  );
-  return layers.map((layer, index) => {
-    const name = `${above}${names[index] ?? ""}`;
-    return {
-      id: name
-        .split("/")
-        .map((part) => namePrefix(part))
-        .join("/"),
-      name,
-      layer,
-      children: jsonLayers(layer.children, `${name}/`),
-    };
-  });
-}
-
-/** A `.reviewer.json`'s comments under the names `rvw unpack` writes them as (`filesOfArtifact`'s
- * `numberedNames`), so its ids and whole names are the ones its folder form would have. */
-function jsonFindings(comments: readonly ReviewComment[]): IdentifiedFinding[] {
-  const names = numberedNames(
-    comments.map((comment) => findingNameText(comment.body)),
-    FINDING_SLUG,
-  );
-  return comments.map((comment, index) => {
-    const name = names[index] ?? "";
-    return { id: namePrefix(name), name, comment };
-  });
 }
 
 /** A review that does not read, as every reading verb reports it: exit 1, the count, then each

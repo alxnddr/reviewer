@@ -2,12 +2,7 @@ import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { loadReview, type ReviewLoadFailure } from "../../shared/node/review-store/read";
 import { REVIEW_REPO_SWITCH } from "../../shared/node/reviews-dir";
-import {
-  firstIssueReason,
-  importArtifact,
-  type ImportedReview,
-  type ReviewStamp,
-} from "../../shared/review";
+import { importArtifact, type ImportedReview, type ReviewStamp } from "../../shared/review";
 import { describeReviewFileProblem } from "../../shared/review-files/problems";
 import type { ReviewOpenFailure } from "../../shared/review-ipc";
 import { reviewKindOf } from "../../shared/review-kind";
@@ -17,11 +12,10 @@ import { reviewKindOf } from "../../shared/review-kind";
 // has passed. Electron-free on purpose: each entry delivers a string; this turns a string into an
 // `ImportedReview` or a typed failure, never a throw.
 //
-// A review is a `.reviewer` folder, its `.reviewer.zip`, or a legacy `.reviewer.json`, told apart
-// by name (`shared/review-kind.ts`). The reading is the shared shell's (`loadReview`, tolerant, the
+// A review is a `.reviewer` folder or its `.reviewer.zip`, told apart by name (`shared/review-kind.ts`). The reading is the shared shell's (`loadReview`, tolerant, the
 // one the CLI reads with strictly): it checks the name before touching the disk, the disk against
 // the name, and every cap and refusal in `shared/node/review-store/limits.ts` before the core
-// sees a byte; a `.reviewer.json` is read by the JSON read alone, as it always was. What is left
+// sees a byte. What is left
 // here is the mapping of its refusals onto the codes the renderer has sentences for, and the
 // stamping every kind shares (`importArtifact`).
 //
@@ -53,7 +47,7 @@ export async function importReviewFromPath(
   }
   const review = importArtifact(
     loaded.artifact,
-    { leftOut: loaded.leftOut, digest: loaded.kind === "json" ? null : loaded.digest },
+    { leftOut: loaded.leftOut, digest: loaded.digest },
     stamp,
   );
   return { ok: true, review, path: loaded.realPath };
@@ -103,16 +97,13 @@ function openFailureOf(failure: ReviewLoadFailure, rawPath: string): ReviewOpenF
       return { code: "notAZip", reason: "unreadable" };
     case "manyTopFolders":
       return { code: "notAZip", reason: "manyFolders" };
-    case "invalidArtifact":
-      return { code: "invalidContent", reason: firstIssueReason(failure.issues) };
     case "invalidFiles":
       return { code: "invalidContent", reason: firstProblemReason(failure) };
   }
 }
 
 /** The first problem the folder grammar found, located in the review's own files as the CLI
- * prints it (`file:line:column`, then the sentence). Only the first, for `firstIssueReason`'s
- * reason: the banner is one line, and `rvw check` prints the list. The file name is the shell's
+ * prints it (`file:line:column`, then the sentence). Only the first: the banner is one line, and `rvw check` prints the list. The file name is the shell's
  * shown text and every quoted value in the sentence is bounded, so the line is bounded too. */
 function firstProblemReason(failure: Extract<ReviewLoadFailure, { code: "invalidFiles" }>): string {
   const problem = failure.problems[0];

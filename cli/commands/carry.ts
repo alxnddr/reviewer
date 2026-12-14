@@ -156,7 +156,7 @@ export const carryCommand = buildCommand<CarryFlags, [string], LocalContext>({
       kind: "tuple",
       parameters: [
         {
-          brief: "The earlier review: a .reviewer, .reviewer.zip or .reviewer.json",
+          brief: "The earlier review: a .reviewer or .reviewer.zip",
           parse: String,
           placeholder: "review",
         },

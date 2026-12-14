@@ -212,10 +212,9 @@ async function openReviewViaDialog(deps: ReviewOpenDeps): Promise<ReviewOpenResp
     // folder could not be picked at all. The cost is that any folder can be picked, and the guard
     // refuses one whose name says no review (`wrongExtension`) before it reads anything.
     properties: ["openFile" as const, "openDirectory" as const],
-    // macOS matches only the last extension segment, so `.reviewer.zip` and `.reviewer.json`
-    // files surface under `zip` and `json` (every zip and JSON file does too); the guard holds
-    // whatever is picked to the full suffix.
-    filters: [{ name: "Reviewer review", extensions: ["reviewer", "zip", "json"] }],
+    // macOS matches only the last extension segment, so a `.reviewer.zip` surfaces under `zip`
+    // (every zip does too); the guard holds whatever is picked to the full suffix.
+    filters: [{ name: "Reviewer review", extensions: ["reviewer", "zip"] }],
   };
   const owner = BrowserWindow.getFocusedWindow();
   const picked = await (owner === null

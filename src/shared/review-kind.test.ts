@@ -9,13 +9,13 @@ describe("reviewKindOf", () => {
     ["/abs/x.reviewer/", "folder"],
     ["x.reviewer//", "folder"],
     ["dir/x.reviewer.zip", "zip"],
-    ["x.reviewer.json", "json"],
   ] as const)("reads %j as a %s", (path, kind) => {
     expect(reviewKindOf(path)).toBe(kind);
   });
 
   it.each([
     "x.json",
+    "x.reviewer.json",
     "x.zip",
     "x.Reviewer",
     "x.reviewer.txt",

@@ -165,30 +165,21 @@ describe("rvw runs from a repo that is not the Reviewer checkout", () => {
 
   it("emits an artifact, then checks it — the authoring loop, entirely outside the checkout", () => {
     const foreign = repo();
-    const draft = JSON.stringify({
-      comments: [{ file: "a.txt", side: "additions", startLine: 2, endLine: 2, body: "why" }],
-      layers: [
-        {
-          label: "All",
-          summary: "the change",
-          ranges: [
-            { file: "a.txt", side: "additions", startLine: 2, endLine: 4 },
-            { file: "a.txt", side: "deletions", startLine: 2, endLine: 2 },
-          ],
-        },
-      ],
-    });
-    const out = join(foreign.path, "change.reviewer.json");
+    const out = join(foreign.path, "change.reviewer");
 
-    // Draft on stdin, range defaulted to the repo the bundle is standing in: the invocation an
-    // agent actually makes, proven across the bundle boundary.
-    const emitted = rvw(
-      cli,
-      foreign,
-      ["emit", "--base", foreign.base, "--no-open", "--out", out],
-      draft,
-    );
-    expect(emitted.status, output(emitted)).toBe(0);
+    // The draft written by `rvw init` and `rvw add`, the range defaulted to the repo the bundle
+    // is standing in: the invocations an agent actually makes, proven across the bundle boundary.
+    const steps: [readonly string[], string?][] = [
+      [["init", "--base", foreign.base]],
+      [["add", "overview", "--title", "Capitalise two"], "Two is shouted now."],
+      [["add", "finding", "a.txt:2"], "why"],
+      [["add", "layer", "All", "a.txt:2-4", "a.txt:2@deletions"]],
+      [["emit", "--no-open", "--out", out]],
+    ];
+    for (const [args, input] of steps) {
+      const ran = rvw(cli, foreign, args, input);
+      expect(ran.status, `${args.join(" ")}: ${output(ran)}`).toBe(0);
+    }
 
     const checked = rvw(cli, foreign, ["check", out, "--require-complete"]);
     expect(checked.status, output(checked)).toBe(0);
@@ -234,16 +225,15 @@ describe("rvw runs from a repo that is not the Reviewer checkout", () => {
   it("keeps the 0/1/2 exit contract across the bundle boundary", () => {
     const foreign = repo();
     expect(rvw(cli, foreign, ["frobnicate"]).status).toBe(2);
-    expect(rvw(cli, foreign, ["check", join(foreign.path, "missing.reviewer.json")]).status).toBe(
-      2,
-    );
+    expect(rvw(cli, foreign, ["check", join(foreign.path, "missing.reviewer.zip")]).status).toBe(2);
     // `open` is wired into the bundle: its pre-launch path check refuses a non-review with
     // exit 2 without spawning a launcher, so the verb is provably reachable from a foreign
     // repo. The actual launch is not driven here — it would depend on Reviewer being installed.
     expect(rvw(cli, foreign, ["open", join(foreign.path, "not-a-review.txt")]).status).toBe(2);
 
-    const misAnchored = join(foreign.path, "bad.reviewer.json");
-    writeFileSync(misAnchored, "}{ not json");
-    expect(rvw(cli, foreign, ["check", misAnchored]).status).toBe(1);
+    const unreadable = join(foreign.path, "bad.reviewer");
+    mkdirSync(unreadable);
+    writeFileSync(join(unreadable, "review.md"), "no front matter\n");
+    expect(rvw(cli, foreign, ["check", unreadable]).status).toBe(1);
   });
 });

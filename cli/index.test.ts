@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { SPAWN_SUITE_TIMEOUT_MS } from "./fixtures";
+import { ReviewArtifact } from "../src/shared/review";
+import { SPAWN_SUITE_TIMEOUT_MS, writeSealedFolder } from "./fixtures";
 
 // Real processes, so not the 5s default — see `SPAWN_SUITE_TIMEOUT_MS` for why and how long.
 vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS, hookTimeout: SPAWN_SUITE_TIMEOUT_MS });
@@ -41,11 +42,11 @@ const VALID_ARTIFACT = JSON.stringify({
   ],
 });
 
-function fixture(bytes: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "reviewer-rvw-"));
-  const file = join(dir, "artifact.reviewer.json");
-  writeFileSync(file, bytes);
-  return file;
+/** The artifact `text` as the sealed folder `rvw emit` writes. */
+function fixture(text: string): string {
+  const root = join(mkdtempSync(join(tmpdir(), "reviewer-rvw-")), "artifact.reviewer");
+  writeSealedFolder(root, ReviewArtifact.parse(JSON.parse(text)));
+  return root;
 }
 
 function rvw(args: readonly string[]): {

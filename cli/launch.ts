@@ -46,7 +46,7 @@ export type LaunchResult = { readonly ok: true } | { readonly ok: false; readonl
  * instance lock and reads the review off its own argv (cold), or loses it and hands its argv
  * to the primary through `second-instance`, which imports the review and focuses (running).
  * `--args` puts the path on the app's `process.argv`, where `reviewOpenFromArgv` finds it —
- * so this needs no `.reviewer.json` document-type declaration in the app's Info.plist, only
+ * so this needs no document-type declaration in the app's Info.plist, only
  * the argv handling that already exists. The path must be absolute: a `second-instance`
  * resolves a relative arg against the *new* instance's working directory, which an `open`
  * launch does not control.
@@ -68,7 +68,7 @@ export function openArgsFor(
 }
 
 /** Dispatch the launch for the current platform. `absolutePath` must already be a resolved,
- * validated `.reviewer.json` path — the launcher does not re-check it; content and existence
+ * validated review path — the launcher does not re-check it; content and existence
  * are the command body's and the app's jobs. `open -n` returns as soon as the launch is
  * handed to LaunchServices, so a `0` exit means "the app was asked to open it", not "the app
  * finished opening it"; a non-zero exit is the app not being installed (unknown bundle id)

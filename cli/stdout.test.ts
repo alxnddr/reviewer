@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   BULK_COVERABLE_LINES,
   bulkyRepo,
+  draftFolderOf,
   installBundle,
   rvw,
   SPAWN_SUITE_TIMEOUT_MS,
@@ -68,11 +69,11 @@ describe("rvw writes all of stdout, even past the pipe buffer", () => {
   });
 
   it("emits a complete --coverage --json report on a diff far past the buffer", () => {
-    const out = join(bulky.path, "bulk.reviewer.json");
+    const out = join(bulky.path, "bulk.reviewer");
     // One layer over the first few changed lines: enough for the gate to accept the draft, and
     // little enough that nearly every changed line stays uncovered — which is what makes the
     // report megabytes wide rather than a four-line summary.
-    const draft = JSON.stringify({
+    const draft = draftFolderOf(bulky, {
       comments: [{ file: "bulk.txt", side: "additions", startLine: 1, endLine: 1, body: "why" }],
       layers: [
         {
@@ -82,12 +83,7 @@ describe("rvw writes all of stdout, even past the pipe buffer", () => {
         },
       ],
     });
-    const emitted = rvw(
-      cli,
-      bulky,
-      ["emit", "--base", bulky.base, "--head", bulky.head, "--no-open", "--out", out],
-      draft,
-    );
+    const emitted = rvw(cli, bulky, ["emit", draft, "--no-open", "--out", out]);
     expect(emitted.status, emitted.stderr).toBe(0);
 
     // No `--require-complete`, so the coverage gap warns and still exits 0.

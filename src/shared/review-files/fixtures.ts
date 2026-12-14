@@ -16,7 +16,7 @@ import {
 // Artifacts that reach every field of the schema and the edges each spelling of a review folder
 // has (a path holding `:` or ` | `, a note holding `: ` or ` #`, a text ending in a newline,
 // nesting to the cap): a seeded generator and one artifact holding every edge by hand. Shared by
-// the round trip (`round-trip.test.ts`) and the node shells' three-way read
+// the round trip (`round-trip.test.ts`) and the node shells' two-way read
 // (`shared/node/review-store/review-store.test.ts`), so both hold the same reviews.
 //
 // The generator is seeded and hand-rolled rather than `fast-check`: the edges are the point, and

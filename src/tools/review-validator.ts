@@ -58,7 +58,7 @@ import { MAX_LAYER_DEPTH } from "../shared/layers";
 import type { Root } from "mdast";
 import { OVERVIEW_WORD_BUDGET, overviewProseWords } from "./review-words";
 
-// The pre-handoff check an agent runs on a `.reviewer.json` before giving it over. It reuses
+// The pre-handoff check an agent runs on a review before giving it over. It reuses
 // the review domain rather than re-deriving it: the *same* `resolveAnchor`/`parsePatch`/
 // `parseMarkdown` the app anchors and renders with — run in **derived** mode against
 // the review's diff, so a pass provably implies "it opens in Reviewer with zero manual
@@ -405,10 +405,8 @@ export type ParsedArtifact =
  * untrusted). Placement is not checked here — the caller supplies the diff to place against
  * (`validatePlacement`), which the CLI re-derives from the artifact's own repo/refs.
  *
- * The parse itself is `parseArtifactBytes` (shared), the author's strict parse: a key the review
- * has no place for is a problem here, where the app's readers drop it and say so
- * (`parseArtifactTolerantly`). This is the reader of that seam that keeps every issue, and
- * projecting them here is what it exists for. */
+ * The parse itself is `parseArtifactBytes` (shared), the strict parse: a key the review has no
+ * place for is a problem here. */
 export function parseReviewArtifact(bytes: string): ParsedArtifact {
   const parsed = parseArtifactBytes(bytes);
   if (!parsed.ok) {
@@ -481,8 +479,7 @@ export function validateOutline(layers: readonly ReviewLayerInput[]): Validation
  * give the reason for. It takes the two keys alone, as strings, so it can judge a `review.md` the
  * strict read refuses, one with no body yet among them, whose keys never reach an artifact: a
  * verdict the enum refuses is still a verdict to this rule, and its own problem says the rest.
- * `validatePlacement` runs it for every gate that reads (a draft's, a sealed folder's, a
- * `.reviewer.json`'s); `cli/review-source.ts`'s `overviewKeyProblems` runs it on the front matter
+ * `validatePlacement` runs it for every gate that reads (a draft's, a sealed folder's or zip's); `cli/review-source.ts`'s `overviewKeyProblems` runs it on the front matter
  * for `rvw add overview` before it writes, and for `check` and `emit` when the read refuses. */
 export function validateOverview(keys: {
   readonly verdict?: string | undefined;

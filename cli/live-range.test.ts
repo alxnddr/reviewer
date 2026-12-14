@@ -7,7 +7,7 @@ import { rangeDiff } from "../src/shared/node/git-diff";
 import type { ReviewArtifact, ReviewLayerInput, ReviewSide } from "../src/shared/review";
 import { coverageOfPatch, type FileUniverse } from "../src/tools/review-coverage";
 import { artifactDiff, capturePatch, git } from "./git";
-import { deprecationLines, FIXTURE_ENV, fixtureGit, runCli } from "./fixtures";
+import { draftFolderOf, FIXTURE_ENV, fixtureGit, runCli } from "./fixtures";
 
 // The live-range surface — `rvw diff` and the range resolution behind it — driven against a
 // real git fixture in a temp dir, the only way to prove the byte-stable capture and the exit-2
@@ -162,16 +162,13 @@ describe("rvw diff", () => {
       file.hunks.map((hunk) => ({ file: file.file, ...hunk })),
     );
     expect(extents.length).toBeGreaterThan(0);
-    const draft = join(root, "every-hunk.json");
-    writeFileSync(
-      draft,
-      JSON.stringify({ comments: extents.map((extent) => ({ ...extent, body: "here" })) }),
+    const draft = draftFolderOf(
+      { path: repo, base: baseSha, head: headSha },
+      { comments: extents.map((extent) => ({ ...extent, body: "here" })) },
     );
-    const out = join(root, "every-hunk.reviewer.json");
-    const result = await runCli(["emit", ...range(), "--draft", draft, "--no-open", "--out", out]);
-    expect(result.stderr).toBe(
-      `${deprecationLines("jsonOutput", "jsonDraft")}${draftLine(draft)}\n`,
-    );
+    const out = join(root, "every-hunk.reviewer");
+    const result = await runCli(["emit", draft, "--no-open", "--out", out]);
+    expect(result.stderr).toBe(`${draftLine(draft)}\n`);
     expect(result.code).toBe(0);
   });
 
@@ -224,10 +221,9 @@ describe("rvw diff", () => {
       body: "here",
     }));
     expect(comments).toHaveLength(9);
-    const draft = join(root, "every-numbered-line.json");
-    writeFileSync(draft, JSON.stringify({ comments }));
-    const emitted = await runCli(["emit", ...range(), "--draft", draft, "--dry-run"]);
-    expect(emitted.stderr).toBe(`${deprecationLines("jsonDraft")}${draftLine(draft)}\n`);
+    const draft = draftFolderOf({ path: repo, base: baseSha, head: headSha }, { comments });
+    const emitted = await runCli(["emit", draft, "--dry-run"]);
+    expect(emitted.stderr).toBe(`${draftLine(draft)}\n`);
     expect(emitted.code).toBe(0);
   });
 

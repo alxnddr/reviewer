@@ -76,7 +76,7 @@ export const Session = z.object({
   // re-serializes to its authored range. Null for a plain repo session.
   // `.default(null)` keeps an older session parsing strictly, like `reviewDiff`.
   reviewOrigin: ReviewOrigin.nullable().default(null),
-  // The `.reviewer.json` this session was opened from, resolved to an absolute real
+  // The review this session was opened from, resolved to an absolute real
   // path. Identity, not content: it is what makes "this review is already open" and
   // "this review's progress lives here" the same question with the same answer, so a
   // reader who closes a tab and reopens the artifact resumes where they stopped. Null

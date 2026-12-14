@@ -26,14 +26,12 @@ import type { CliError } from "./errors";
 import { git } from "./git";
 import { locatedProblems, type LocatedProblem } from "./located";
 
-// What `rvw` is pointed at, read and told apart. A review now comes in four forms, and the verbs
-// that read one (`check`, `emit`, `unpack`, `pack`) all start here:
+// What `rvw` is pointed at, read and told apart. The verbs that read a review (`check`, `emit`,
+// `unpack`, `pack`) all start here, and it is one of two forms:
 //
 //   - a **draft** folder, which `rvw init` writes at `.rvw/review/` in the checkout: refs pinned
 //     to commits, layers that may name whole files, no `reviewedHead`;
-//   - a **sealed** review, a `.reviewer` folder or its `.reviewer.zip`, which `rvw emit` writes;
-//   - a legacy `.reviewer.json`, read as JSON bytes, because its problems are JSON paths and the
-//     verbs that read it keep the JSON reading they always had.
+//   - a **sealed** review, a `.reviewer` folder or its `.reviewer.zip`, which `rvw emit` writes.
 //
 // A folder is told a draft or sealed by its `review.json` (`pinned` or not), never by its name: a
 // draft may sit anywhere `--draft` or a path says, and a sealed folder may have lost its suffix
@@ -75,10 +73,7 @@ export type SealedReview = {
   readonly files: ReviewFiles;
 };
 
-/** A `.reviewer.json`, as its text. */
-export type JsonReview = { readonly form: "json"; readonly path: string; readonly text: string };
-
-export type CliReview = DraftFolder | SealedReview | JsonReview;
+export type CliReview = DraftFolder | SealedReview;
 
 export type CliReviewRead =
   | { readonly kind: "read"; readonly review: CliReview }
@@ -95,13 +90,9 @@ export type CliReviewRead =
   /** Nothing to judge: exit 2. */
   | { readonly kind: "cannotRun"; readonly error: CliError };
 
-/** Decoded the way the app has always read a `.reviewer.json`: a byte order mark is kept for the
- * JSON parse to refuse in its own words. */
-const jsonDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
-
 /** Reads the review at `path`, resolved against `cwd`. A path whose name says no kind is read as
  * a folder when it is one, which is how a draft at `.rvw/review/` is named. `mode` is how a folder's
- * or a zip's files are read; a `.reviewer.json` is handed back as text whatever it is. */
+ * or a zip's files are read. */
 export async function readCliReview(
   cwd: string,
   path: string,
@@ -116,12 +107,6 @@ export async function readCliReview(
   if (!source.ok) {
     return { kind: "cannotRun", error: sourceError(absolute, source) };
   }
-  if (source.kind === "json") {
-    return {
-      kind: "read",
-      review: { form: "json", path: absolute, text: jsonDecoder.decode(source.bytes) },
-    };
-  }
   return fromFiles(source.realPath, source.kind, source.files, mode);
 }
 
@@ -135,7 +120,7 @@ async function unnamedFolder(absolute: string, mode: ReadMode): Promise<CliRevie
         kind: "cannotRun",
         error: {
           code: "badArtifactPath",
-          message: `${absolute} is not a review: name a .reviewer folder, a .reviewer.zip, a .reviewer.json, or a draft folder`,
+          message: `${absolute} is not a review: name a .reviewer folder, a .reviewer.zip, or a draft folder`,
         },
       };
     }
@@ -324,12 +309,12 @@ export function sourceError(path: string, failure: ReviewSourceFailure): CliErro
     case "wrongExtension":
       return {
         code: "badArtifactPath",
-        message: `${path} is not a review: the name must end .reviewer, .reviewer.zip or .reviewer.json`,
+        message: `${path} is not a review: the name must end .reviewer or .reviewer.zip`,
       };
     case "wrongType":
       return {
         code: "badArtifactPath",
-        message: `${path} is not what its name says: a .reviewer is a folder, a .reviewer.zip or .reviewer.json a file`,
+        message: `${path} is not what its name says: a .reviewer is a folder, a .reviewer.zip a file`,
       };
     case "notFound":
       return unreadable("no such file or folder");

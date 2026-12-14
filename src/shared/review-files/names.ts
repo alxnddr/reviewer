@@ -227,8 +227,7 @@ function prefixText(prefix: number): string {
 }
 
 /** The prefix a tool gives the entry at 1-based `position` in its folder: position × 10,
- * zero-padded to three digits. It is also a finding's id wherever no file names it (a
- * `.reviewer.json`), so `rvw show` names the finding a later `rvw unpack` writes under it. */
+ * zero-padded to three digits. */
 export function numberedPrefix(position: number): string {
   return prefixText(positionPrefix(position));
 }

@@ -182,7 +182,7 @@ if (app.requestSingleInstanceLock()) {
   });
 
   app.on("second-instance", (_event, argv, workingDirectory) => {
-    // `reviewer path/to/x.reviewer.json` against a running app: resolve the arg
+    // `reviewer path/to/x.reviewer` against a running app: resolve the arg
     // against the caller's cwd (guaranteed after `ready`), import, and re-list.
     const request = reviewOpenFromArgv(argv, workingDirectory);
     if (request !== null) {
@@ -269,7 +269,7 @@ if (app.requestSingleInstanceLock()) {
       }),
     );
 
-    // A first-instance launch-by-file (`reviewer x.reviewer.json` cold start)
+    // A first-instance launch-by-file (`reviewer x.reviewer` cold start)
     // arrives on argv; queue it behind any `open-file` paths that landed early.
     const firstInstance = reviewOpenFromArgv(process.argv, process.cwd());
     if (firstInstance !== null) {
