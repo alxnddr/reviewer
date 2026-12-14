@@ -29,8 +29,6 @@ import {
   GitHubCompareResponse,
   GitHubDiffCheckRequest,
   GitHubDiffCheckResponse,
-  GitHubInboxRequest,
-  GitHubInboxResponse,
   GitHubPullRequestActivityResponse,
   GitHubPullRequestRequest,
   GitHubPullRequestResponse,
@@ -40,15 +38,11 @@ import {
 import {
   GitHubDeletePendingRequest,
   GitHubDeletePendingResponse,
-  GitHubForgetTokenRequest,
   GitHubPostedRequest,
   GitHubPostedResponse,
   GitHubPostRequest,
   GitHubPostResponse,
-  GitHubSetTokenRequest,
-  GitHubSetTokenResponse,
   GitHubStatus,
-  GitHubChooseGhResponse,
 } from "./github-posting";
 import type { IpcChannelName } from "./ipc";
 import {
@@ -150,19 +144,12 @@ export const IPC_SCHEMAS = {
   "pr:history": { request: PullRequestRequest, response: PullRequestHistoryResponse },
   // GitHub's API. Each answers a `GitHubResult` envelope: the parsed value, or a failure code
   // whose sentence the renderer composes (`lib/github-failure-message.ts`).
-  "github:inbox": { request: GitHubInboxRequest, response: GitHubInboxResponse },
   "github:pull-request": { request: GitHubPullRequestRequest, response: GitHubPullRequestResponse },
   "github:compare": { request: GitHubCompareRequest, response: GitHubCompareResponse },
   "github:check-diff": { request: GitHubDiffCheckRequest, response: GitHubDiffCheckResponse },
   // Layer C. No response schema here has a field a token could ride in — the parse on the way
-  // out is the last check that none does.
-  "github:set-token": { request: GitHubSetTokenRequest, response: GitHubSetTokenResponse },
+  // out is the last check that none does. The status detects gh again while it is not connected.
   "github:status": { request: NoPayload, response: GitHubStatus },
-  "github:forget": { request: GitHubForgetTokenRequest, response: GitHubStatus },
-  // Detect the reader's `gh` again — after they install it or sign in — and answer the status.
-  "github:check-gh": { request: NoPayload, response: GitHubStatus },
-  "github:choose-gh": { request: NoPayload, response: GitHubChooseGhResponse },
-  "github:reset-gh": { request: NoPayload, response: GitHubStatus },
   "github:post-comments": { request: GitHubPostRequest, response: GitHubPostResponse },
   "github:posted": { request: GitHubPostedRequest, response: GitHubPostedResponse },
   "github:delete-pending-comment": {

@@ -11,7 +11,7 @@ import type {
   GitHubResult,
 } from "../../shared/github-ipc";
 import { pullRequestLabel, type PullRequest } from "../../shared/pull-request";
-import { ANONYMOUS, authScope, type GitHubAuth, type GitHubClient } from "./client";
+import { authScope, type GitHubAuth, type GitHubClient } from "./client";
 import { getComparisonDiff, type PullRequestReader } from "./rest";
 
 // B4 (`next-features.md`): for a review of a pull request, would GitHub take each comment as a
@@ -21,7 +21,7 @@ import { getComparisonDiff, type PullRequestReader } from "./rest";
 // state: the renderer holds it on the session's slice and never persists it (the
 // inputs-not-derived precedent), so a relaunch asks again.
 //
-// **Spending the unauthenticated budget (60 requests an hour, per network) carefully.**
+// **Spending the reader's budget carefully** (every ask is a gh run and counts against their limit).
 //
 //   - The head is read first, and the diff only when it matches `reviewedHead`. A pull request
 //     that has moved costs one request and answers `moved`: GitHub's diff at another commit says
@@ -47,15 +47,12 @@ import { getComparisonDiff, type PullRequestReader } from "./rest";
 //     tab switch; and only for a review that has a comment written for the author, because the
 //     only surfaces that read the answer sit on those comments.
 //
-// A failure — a private repository (`notFound` without a token), a spent limit, no network — is
+// A failure — gh not signed in (`noToken`), a spent limit, no network — is
 // returned as is, and the renderer treats it as "not checked": the local diff is trusted and the
 // tooltip says, quietly, that it was not checked.
 //
-// **With a token (Layer C).** When main holds a token for the pull request's owner, the check
-// asks with it (`handlers.ts` picks it per request), which reaches a private repository and the
-// token's own, larger limit. Everything kept is keyed by who asked (`authScope`) as well as by the
-// pull request and the commits, so a diff read with a token — possibly of a private repository —
-// is never served to an anonymous ask. The poster (`posting.ts`) reads the same cache through
+// Everything kept is keyed by who asked (`authScope`) as well as by the pull request and the
+// commits, so one account's diff is never served to another. The poster (`posting.ts`) reads the same cache through
 // `indexAt`, at the reviewed commit whatever the head is now: the comments it posts pin to that
 // commit, so that is the diff GitHub places them on.
 
@@ -64,10 +61,10 @@ import { getComparisonDiff, type PullRequestReader } from "./rest";
 const MAX_CACHED = 16;
 
 export type DiffChecker = {
-  /** B4's check, asked as `auth` (anonymous unless main holds a token for the owner). */
+  /** B4's check, asked as `auth`. */
   check: (
     request: GitHubDiffCheckRequest,
-    auth?: GitHubAuth,
+    auth: GitHubAuth,
   ) => Promise<GitHubResult<GitHubDiffCheck>>;
   /** GitHub's diff of the pull request from `baseSha` to `head`, as an index — cached. */
   indexAt: (
@@ -136,7 +133,7 @@ export function createDiffChecker(
 
   return {
     indexAt,
-    check: async ({ pullRequest, reviewedHead, anchors, fresh }, auth = ANONYMOUS) => {
+    check: async ({ pullRequest, reviewedHead, anchors, fresh }, auth) => {
       const info = await readPullRequest(pullRequest, { fresh: fresh === true, auth });
       if (!info.ok) {
         return info;

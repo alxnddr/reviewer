@@ -3,13 +3,12 @@ import { PULL_REQUEST_BODY_MAX } from "../../shared/github-ipc";
 import { githubPullRequestOf } from "../../shared/pull-request";
 import { createGitHubClient } from "./client";
 import {
+  AS_GH,
   compareBody,
   fakeTransport,
   jsonResponse,
   notFoundResponse,
   pullRequestBody,
-  searchBody,
-  searchItem,
   SHA_HEAD,
   SHA_OTHER,
 } from "./fixtures";
@@ -17,9 +16,6 @@ import {
   createPullRequestReader,
   getComparison,
   getPullRequestInfo,
-  INBOX_PAGE_SIZE,
-  listReviewRequests,
-  reviewRequestedQuery,
   wireInfo,
 } from "./rest";
 
@@ -36,107 +32,10 @@ function github(respond: Parameters<typeof fakeTransport>[0]) {
   };
 }
 
-describe("listReviewRequests", () => {
-  it("searches for the login's open review requests, newest first, one page", async () => {
-    const { client, calls } = github(() => jsonResponse(searchBody([])));
-    await listReviewRequests(client, "octo-cat");
-    const url = new URL(calls[0]?.url ?? "");
-    expect(url.origin + url.pathname).toBe("https://api.github.com/search/issues");
-    expect(url.searchParams.get("q")).toBe(reviewRequestedQuery("octo-cat"));
-    expect(url.searchParams.get("q")).toBe(
-      "is:pr is:open archived:false review-requested:octo-cat",
-    );
-    expect(url.searchParams.get("sort")).toBe("updated");
-    expect(url.searchParams.get("order")).toBe("desc");
-    expect(url.searchParams.get("per_page")).toBe(String(INBOX_PAGE_SIZE));
-  });
-
-  it("asks for @me as the signed-in reader through the gh transport, and names no login", async () => {
-    const http = fakeTransport(() => jsonResponse(searchBody([])));
-    const gh = fakeTransport(() => jsonResponse(searchBody([])));
-    const client = createGitHubClient({
-      transport: http.transport,
-      gh: gh.transport,
-      userAgent: "Reviewer/test",
-    });
-    await listReviewRequests(client, "@me", { kind: "gh", login: "octocat" });
-    expect(http.calls).toEqual([]);
-    expect(new URL(gh.calls[0]?.url ?? "").searchParams.get("q")).toBe(
-      "is:pr is:open archived:false review-requested:@me",
-    );
-  });
-
-  it("reads each row's pull request out of its own address", async () => {
-    const { client } = github(() => jsonResponse(searchBody([searchItem()], 31)));
-    expect(await listReviewRequests(client, "gaearon")).toEqual({
-      ok: true,
-      value: {
-        items: [
-          {
-            pullRequest: githubPullRequestOf({ owner: "vercel", repo: "next.js" }, 98114),
-            title: "Add no-adhoc-sleep lint rule and migrate ad-hoc sleep promises",
-            author: "wbinnssmith",
-            updatedAt: "2026-10-01T00:50:57Z",
-            draft: true,
-          },
-        ],
-        total: 31,
-        incomplete: false,
-      },
-    });
-  });
-
-  it("drops a row it cannot act on, and keeps the rest", async () => {
-    const { client } = github(() =>
-      jsonResponse(
-        searchBody([
-          // An issue, not a pull request.
-          searchItem({ pull_request: undefined, html_url: "https://github.com/a/b/issues/3" }),
-          // An address that disagrees with its own number.
-          searchItem({ number: 1 }),
-          // Not GitHub's shape at all.
-          { html_url: 42 },
-          searchItem({ user: null, draft: undefined, title: "t".repeat(5000) }),
-        ]),
-      ),
-    );
-    const result = await listReviewRequests(client, "gaearon");
-    expect(result.ok && result.value.items).toEqual([
-      expect.objectContaining({ author: null, draft: false, title: "t".repeat(1024) }),
-    ]);
-  });
-
-  it("names an app's login as it is", async () => {
-    const { client } = github(() =>
-      jsonResponse(searchBody([searchItem({ user: { login: "dependabot[bot]" } })])),
-    );
-    const result = await listReviewRequests(client, "gaearon");
-    expect(result.ok && result.value.items[0]?.author).toBe("dependabot[bot]");
-  });
-
-  it("refuses a page that is not a search answer", async () => {
-    const { client } = github(() => jsonResponse('{"items":"nope"}'));
-    expect(await listReviewRequests(client, "gaearon")).toEqual({
-      ok: false,
-      failure: { code: "badResponse", status: null },
-    });
-  });
-
-  it("answers an unknown user as unprocessable", async () => {
-    const { client } = github(() =>
-      jsonResponse('{"message":"Validation Failed"}', { status: 422 }),
-    );
-    expect(await listReviewRequests(client, "nobody-at-all")).toEqual({
-      ok: false,
-      failure: { code: "unprocessable" },
-    });
-  });
-});
-
 describe("getComparison", () => {
   it("asks for the reviewed commit against the head, one commit per page, and keeps the counts", async () => {
     const { client, calls } = github(() => jsonResponse(compareBody()));
-    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD, AS_GH)).toEqual({
       ok: true,
       value: { status: "ahead", aheadBy: 2, behindBy: 0 },
     });
@@ -149,7 +48,7 @@ describe("getComparison", () => {
     const { client } = github(() =>
       jsonResponse(compareBody({ status: "diverged", ahead_by: 3, behind_by: 1 })),
     );
-    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD, AS_GH)).toEqual({
       ok: true,
       value: { status: "diverged", aheadBy: 3, behindBy: 1 },
     });
@@ -157,7 +56,7 @@ describe("getComparison", () => {
 
   it("answers a reviewed commit GitHub no longer has as notFound", async () => {
     const { client } = github(() => notFoundResponse());
-    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD, AS_GH)).toEqual({
       ok: false,
       failure: { code: "notFound" },
     });
@@ -165,7 +64,7 @@ describe("getComparison", () => {
 
   it("refuses a status it does not know rather than guessing at it", async () => {
     const { client } = github(() => jsonResponse(compareBody({ status: "sideways" })));
-    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD)).toEqual({
+    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD, AS_GH)).toEqual({
       ok: false,
       failure: { code: "badResponse", status: null },
     });
@@ -175,7 +74,7 @@ describe("getComparison", () => {
 describe("getPullRequestInfo", () => {
   it("asks for the pull request and keeps its title, state, author, branches, size and head", async () => {
     const { client, calls } = github(() => jsonResponse(pullRequestBody()));
-    expect(await getPullRequestInfo(client, HELLO)).toEqual({
+    expect(await getPullRequestInfo(client, HELLO, AS_GH)).toEqual({
       ok: true,
       value: {
         title: "Edited README via GitHub",
@@ -208,7 +107,7 @@ describe("getPullRequestInfo", () => {
         }),
       ),
     );
-    expect(await getPullRequestInfo(client, HELLO)).toMatchObject({
+    expect(await getPullRequestInfo(client, HELLO, AS_GH)).toMatchObject({
       ok: true,
       value: { headRef: "feature", headOwner: null },
     });
@@ -226,7 +125,7 @@ describe("getPullRequestInfo", () => {
         }),
       ),
     );
-    const read = await getPullRequestInfo(client, HELLO);
+    const read = await getPullRequestInfo(client, HELLO, AS_GH);
     expect(read).toMatchObject({
       ok: true,
       value: {
@@ -244,11 +143,11 @@ describe("getPullRequestInfo", () => {
       jsonResponse(pullRequestBody({ merged: true, merged_at: "2026-01-01T00:00:00Z" })),
     );
     const draft = github(() => jsonResponse(pullRequestBody({ state: "open", draft: true })));
-    expect(await getPullRequestInfo(merged.client, HELLO)).toMatchObject({
+    expect(await getPullRequestInfo(merged.client, HELLO, AS_GH)).toMatchObject({
       ok: true,
       value: { state: "merged" },
     });
-    expect(await getPullRequestInfo(draft.client, HELLO)).toMatchObject({
+    expect(await getPullRequestInfo(draft.client, HELLO, AS_GH)).toMatchObject({
       ok: true,
       value: { state: "open", draft: true },
     });
@@ -258,7 +157,7 @@ describe("getPullRequestInfo", () => {
     const { client } = github(() =>
       jsonResponse(pullRequestBody({ base: { ref: "-rf", sha: SHA_HEAD } })),
     );
-    expect(await getPullRequestInfo(client, HELLO)).toMatchObject({
+    expect(await getPullRequestInfo(client, HELLO, AS_GH)).toMatchObject({
       ok: true,
       value: { base: null },
     });
@@ -268,12 +167,12 @@ describe("getPullRequestInfo", () => {
     const { client } = github(() =>
       jsonResponse(pullRequestBody({ head: { sha: "abc", ref: "x" } })),
     );
-    expect((await getPullRequestInfo(client, HELLO)).ok).toBe(false);
+    expect((await getPullRequestInfo(client, HELLO, AS_GH)).ok).toBe(false);
   });
 
-  it("answers a private repository, as an unauthenticated call sees it, as notFound", async () => {
+  it("answers a private repository, as an account without access sees it, as notFound", async () => {
     const { client } = github(() => notFoundResponse());
-    expect(await getPullRequestInfo(client, HELLO)).toEqual({
+    expect(await getPullRequestInfo(client, HELLO, AS_GH)).toEqual({
       ok: false,
       failure: { code: "notFound" },
     });
@@ -286,18 +185,18 @@ describe("createPullRequestReader", () => {
     const { client, calls } = github(() => jsonResponse(pullRequestBody()));
     const read = createPullRequestReader(client, { now: () => now });
     await Promise.all([
-      read(HELLO),
-      read(githubPullRequestOf({ owner: "OCTOCAT", repo: "hello-world" }, 1)),
+      read(HELLO, { auth: AS_GH }),
+      read(githubPullRequestOf({ owner: "OCTOCAT", repo: "hello-world" }, 1), { auth: AS_GH }),
     ]);
     expect(calls).toHaveLength(1);
     now = 59_999;
-    await read(HELLO);
+    await read(HELLO, { auth: AS_GH });
     expect(calls).toHaveLength(1);
     now = 60_000;
-    await read(HELLO);
+    await read(HELLO, { auth: AS_GH });
     expect(calls).toHaveLength(2);
     // Another pull request is another answer.
-    await read(githubPullRequestOf({ owner: "octocat", repo: "Hello-World" }, 2));
+    await read(githubPullRequestOf({ owner: "octocat", repo: "Hello-World" }, 2), { auth: AS_GH });
     expect(calls).toHaveLength(3);
   });
 
@@ -307,25 +206,25 @@ describe("createPullRequestReader", () => {
       missing ? notFoundResponse() : jsonResponse(pullRequestBody()),
     );
     const read = createPullRequestReader(client);
-    expect((await read(HELLO)).ok).toBe(false);
+    expect((await read(HELLO, { auth: AS_GH })).ok).toBe(false);
     missing = false;
-    expect((await read(HELLO)).ok).toBe(true);
+    expect((await read(HELLO, { auth: AS_GH })).ok).toBe(true);
     expect(calls).toHaveLength(2);
   });
 
   it("keeps the base sha in main", async () => {
     const { client } = github(() => jsonResponse(pullRequestBody()));
-    const read = await createPullRequestReader(client)(HELLO);
+    const read = await createPullRequestReader(client)(HELLO, { auth: AS_GH });
     expect(read.ok && wireInfo(read.value)).not.toHaveProperty("baseSha");
   });
 
   it("asks again when the read must be fresh, and keeps that answer", async () => {
     const { client, calls } = github(() => jsonResponse(pullRequestBody()));
     const read = createPullRequestReader(client);
-    await read(HELLO);
-    await read(HELLO, { fresh: true });
+    await read(HELLO, { auth: AS_GH });
+    await read(HELLO, { auth: AS_GH, fresh: true });
     expect(calls).toHaveLength(2);
-    await read(HELLO);
+    await read(HELLO, { auth: AS_GH });
     expect(calls).toHaveLength(2);
   });
 });

@@ -1,6 +1,5 @@
 import * as z from "zod";
 import { AGENT_COMMAND_MAX } from "../shared/agent-command";
-import { ChosenGhPath } from "../shared/github-posting";
 import { SETTING_KEYS, Settings } from "../shared/settings";
 import { appStore, type AppStore } from "./store";
 
@@ -14,13 +13,9 @@ export const SettingsFile = Settings.extend({
   // before", which is exactly the condition the guide opens on — so the unset state carries the
   // meaning and there is no separate "first launch" record to keep in sync with it.
   onboarded: z.boolean().optional().catch(undefined),
-  // The gh the reader picked in main's open dialog (`github/gh/chosen-gh.ts`), absent for "find
-  // it". The reader's choice, but not a `Settings` key: those are the window's to write, and main
-  // runs this file. Checked again before every use, and dropped when it no longer passes.
-  ghPath: ChosenGhPath.optional().catch(undefined),
   // The command Review runs (`agent-command/`), absent for none: the reader's line, kept only
-  // after they confirmed the exact text in main's own dialog. Not a `Settings` key for `ghPath`'s
-  // reason: those are the window's to write, and main runs this. One line with no NUL here; the
+  // after they confirmed the exact text in main's own dialog. Not a `Settings` key: those are the
+  // window's to write, and main runs this. One line with no NUL here; the
   // rest of what a saved line must be is `agent-command/handlers.ts`'s, which keeps one that fails
   // and never runs it.
   agentCommand: z
@@ -117,22 +112,6 @@ export function writeUserSettings(next: Settings): void {
     }
   }
   writeSettings(written);
-}
-
-/** The gh the reader picked, as stored, or null for none. */
-export function readChosenGhPath(): string | null {
-  return readSettings().ghPath ?? null;
-}
-
-/** Keeps (or, with null, forgets) the gh the reader picked. Main's own: no IPC row writes it. */
-export function writeChosenGhPath(path: string | null): void {
-  const next: SettingsFile = { ...readSettings() };
-  if (path === null) {
-    delete next.ghPath;
-  } else {
-    next.ghPath = path;
-  }
-  writeSettings(next);
 }
 
 /** The reader's command as stored, or null for none. */

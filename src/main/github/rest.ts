@@ -2,33 +2,17 @@ import * as z from "zod";
 import { BranchName, CommitSha } from "../../shared/git";
 import {
   DISPLAY_NAME_MAX,
-  GitHubInboxItem,
   PULL_REQUEST_BODY_MAX,
   TITLE_MAX,
   type GitHubComparison,
-  type GitHubInbox,
-  type GitHubInboxRequest,
   type GitHubPullRequestInfo,
   type GitHubResult,
 } from "../../shared/github-ipc";
-import { parsePullRequestArg, pullRequestLabel, type PullRequest } from "../../shared/pull-request";
-import {
-  ANONYMOUS,
-  apiPath,
-  authScope,
-  getJson,
-  type GitHubAuth,
-  type GitHubClient,
-} from "./client";
+import { pullRequestLabel, type PullRequest } from "../../shared/pull-request";
+import { apiPath, authScope, getJson, type GitHubAuth, type GitHubClient } from "./client";
 
-/** A login the inbox request has already held to `GitHubOwner`. */
-type Login = GitHubInboxRequest["login"];
-
-// The REST reads Layer B makes (`next-features.md`, B3–B5), anonymous unless a caller passes a
-// credential (`connection.ts` picks it: the lookup, the compare and the diff check pass the one
-// for the pull request's owner, the inbox passes the reader's `gh` and never a pasted token): the
-// inbox search, one pull request, how two of its commits relate, and its diff between two
-// commits. Each is a `GitHubCall` through the
+// The REST reads Layer B makes, each asked as the reader's `gh`: one pull request, how two of
+// its commits relate, and its diff between two commits. Each is a `GitHubCall` through the
 // client (`client.ts` holds the allowlist, the timeout, the cap and the failure codes) and a
 // mapping from GitHub's documented JSON to the app's own wire shape (`shared/github-ipc.ts`).
 //
@@ -36,24 +20,14 @@ type Login = GitHubInboxRequest["login"];
 // fields this file reads, as plain objects that ignore the rest, so a field GitHub adds costs
 // nothing; the mapping then holds every value to the app's schemas — a sha to `CommitSha`, a
 // base to `BranchName`, a row's address to `parsePullRequestArg` — and what does not fit is
-// dropped (one inbox row) or refused (`badResponse`), never passed on. The shapes are those of
+// refused (`badResponse`), never passed on. The shapes are those of
 // API version `GITHUB_API_VERSION`, checked against live answers (2026-10-03): the fixtures in
 // `fixtures.ts` are cut down from them.
-//
-// The `auth` parameter is the credential seam (`client.ts`): every read here takes it, defaulting
-// to anonymous, so a pasted token or the reader's `gh` reaches these reads — a private
-// repository's pull request, a higher limit — without a second copy of any of them.
 
-/** Response caps. A search page of 50 rows is ~250 KB and a pull request's JSON ~30 KB; a diff is
- * whatever the pull request is, and a compare diff has no file limit of its own
- * (`getComparisonDiff`), so this cap is what bounds it. */
-const SEARCH_MAX_BYTES = 4 * 1024 * 1024;
+/** Response caps. A pull request's JSON is ~30 KB; a diff is whatever the pull request is, and a
+ * compare diff has no file limit of its own (`getComparisonDiff`), so this cap is what bounds it. */
 const PULL_REQUEST_MAX_BYTES = 2 * 1024 * 1024;
 export const DIFF_MAX_BYTES = 16 * 1024 * 1024;
-
-/** One page of the inbox, newest first. Fifty is past what anyone has waiting on them, and
- * still one request. */
-export const INBOX_PAGE_SIZE = 50;
 
 /** The `owner/repo/pulls/<n>` path of a pull request. A value-returning switch on the host with
  * no `default:` — a second host is a compile error here, and its own client. */
@@ -62,102 +36,6 @@ function pullRequestPath(pr: PullRequest): string {
     case "github.com":
       return apiPath("repos", pr.owner, pr.repo, "pulls", pr.number);
   }
-}
-
-// --- the inbox ------------------------------------------------------------------------------
-
-/** Whose review the inbox lists: `@me`, which means the signed-in reader and so only with a
- * sign-in (`connection.ts` asks it with the reader's `gh`), or a login — without one, `@me` means
- * nobody, so the anonymous search names the login from Settings. */
-export type Reviewer = "@me" | Login;
-
-/** The search for the open pull requests that request `reviewer`'s review. A login is a
- * validated `GitHubOwner` (`Login`) — letters, digits, `-`, `_` — so it is one token of the query
- * and cannot add a qualifier of its own, and it can never be `@me`; the query string is
- * URL-encoded by the client (`URLSearchParams`), not here. `archived:false` because an archived
- * repository's pull request can no longer be reviewed. */
-export function reviewRequestedQuery(reviewer: Reviewer): string {
-  return `is:pr is:open archived:false review-requested:${reviewer}`;
-}
-
-const RawSearch = z.object({
-  total_count: z.int().nonnegative(),
-  incomplete_results: z.boolean(),
-  // Rows are checked one at a time (`RawSearchItem`): one row GitHub shaped unexpectedly costs
-  // that row, not the inbox.
-  items: z.array(z.unknown()),
-});
-
-const RawSearchItem = z.object({
-  html_url: z.string(),
-  number: z.int(),
-  title: z.string(),
-  updated_at: z.string(),
-  draft: z.boolean().nullish(),
-  user: z.object({ login: z.string() }).nullable(),
-  /** Present on a pull request, absent on an issue — the query asks for pull requests only, and
-   * this is the check that it got them. */
-  pull_request: z.object({}).loose(),
-});
-
-/** A search row as an inbox row, or null when it is not one the app can act on. The pull
- * request is read out of the row's own web address by the parser a pasted address goes through,
- * so a row and a paste cannot disagree about which pull request they name. */
-function inboxRow(raw: unknown): GitHubInbox["items"][number] | null {
-  const item = RawSearchItem.safeParse(raw);
-  if (!item.success) {
-    return null;
-  }
-  const read = parsePullRequestArg(item.data.html_url);
-  if (
-    !read.ok ||
-    read.arg.kind !== "pullRequest" ||
-    read.arg.pullRequest.number !== item.data.number
-  ) {
-    return null;
-  }
-  const row = GitHubInboxItem.safeParse({
-    pullRequest: read.arg.pullRequest,
-    title: item.data.title.slice(0, TITLE_MAX),
-    author: item.data.user?.login.slice(0, 128) ?? null,
-    updatedAt: item.data.updated_at,
-    draft: item.data.draft ?? false,
-  });
-  return row.success ? row.data : null;
-}
-
-export async function listReviewRequests(
-  client: GitHubClient,
-  reviewer: Reviewer,
-  auth: GitHubAuth = ANONYMOUS,
-): Promise<GitHubResult<GitHubInbox>> {
-  const page = await getJson(
-    client,
-    {
-      path: apiPath("search", "issues"),
-      query: {
-        q: reviewRequestedQuery(reviewer),
-        sort: "updated",
-        order: "desc",
-        per_page: String(INBOX_PAGE_SIZE),
-      },
-      auth,
-      resource: "search",
-      maxBytes: SEARCH_MAX_BYTES,
-    },
-    RawSearch,
-  );
-  if (!page.ok) {
-    return page;
-  }
-  return {
-    ok: true,
-    value: {
-      items: page.value.items.flatMap((raw) => inboxRow(raw) ?? []),
-      total: page.value.total_count,
-      incomplete: page.value.incomplete_results,
-    },
-  };
 }
 
 // --- one pull request -----------------------------------------------------------------------
@@ -223,7 +101,7 @@ export function wireInfo({
 export async function getPullRequestInfo(
   client: GitHubClient,
   pr: PullRequest,
-  auth: GitHubAuth = ANONYMOUS,
+  auth: GitHubAuth,
 ): Promise<GitHubResult<PullRequestSnapshot>> {
   const raw = await getJson(
     client,
@@ -273,29 +151,26 @@ export async function getPullRequestInfo(
  * short enough that "has it moved?" is still answered by GitHub, not by this memo. */
 export const PULL_REQUEST_MEMO_MS = 60_000;
 
-/** How a pull request is read: who asks (`auth`, anonymous by default), and whether the answer
+/** How a pull request is read: who asks (`auth`), and whether the answer
  * must be GitHub's own *now* (`fresh`) — skipping the memo, though still through the client's
  * conditional request. Fresh is for the moments a stale head would mislead: right after a fetch,
  * which may have just seen the pull request move, and Layer C's "the head moved — ask before
  * posting" gate. */
-export type PullRequestReadOptions = { fresh?: boolean; auth?: GitHubAuth };
+export type PullRequestReadOptions = { fresh?: boolean; auth: GitHubAuth };
 
 export type PullRequestReader = (
   pr: PullRequest,
-  options?: PullRequestReadOptions,
+  options: PullRequestReadOptions,
 ) => Promise<GitHubResult<PullRequestSnapshot>>;
 
 /** `getPullRequestInfo`, with each pull request's answer reused for `PULL_REQUEST_MEMO_MS` and a
  * concurrent second ask waiting on the first. One reader serves both the dialog's lookup
  * (`github:pull-request`) and the diff check (`diff-check.ts`), which are often the same pull
- * request within seconds — the unauthenticated core limit is 60 an hour, and a 304 does not spare
- * it (`client.ts`), so this is what does. Only answers are kept; a failure is asked again. A
+ * request within seconds, and each ask is a gh run. Only answers are kept; a failure is asked again. A
  * `fresh` read asks GitHub regardless and keeps what it answers.
  *
- * Keyed by `authScope(auth)` — the credential's identity, never the credential (`client.ts`'s
- * `RateLimitScope`) — and the pull request case-folded (GitHub's names are case-insensitive), so a
- * token's answer, which can see a private repository, is never served to an anonymous ask or the
- * other way round. */
+ * Keyed by `authScope(auth)` and the pull request case-folded (GitHub's names are
+ * case-insensitive), so one account's answer is never served to another. */
 export function createPullRequestReader(
   client: GitHubClient,
   options: { now?: () => number; memoMs?: number } = {},
@@ -306,8 +181,8 @@ export function createPullRequestReader(
     string,
     { at: number; answer: Promise<GitHubResult<PullRequestSnapshot>> }
   >();
-  return (pr, read = {}) => {
-    const auth = read.auth ?? ANONYMOUS;
+  return (pr, read) => {
+    const { auth } = read;
     const key = `${authScope(auth)}|${pullRequestLabel(pr).toLowerCase()}`;
     const kept = answers.get(key);
     if (read.fresh !== true && kept !== undefined && now() - kept.at < memoMs) {
@@ -356,7 +231,7 @@ export async function getComparison(
   pr: PullRequest,
   baseSha: CommitSha,
   headSha: CommitSha,
-  auth: GitHubAuth = ANONYMOUS,
+  auth: GitHubAuth,
 ): Promise<GitHubResult<GitHubComparison>> {
   const raw = await getJson(
     client,
@@ -404,7 +279,7 @@ export function getComparisonDiff(
   pr: PullRequest,
   baseSha: CommitSha,
   headSha: CommitSha,
-  auth: GitHubAuth = ANONYMOUS,
+  auth: GitHubAuth,
 ): Promise<GitHubResult<string>> {
   return client.send({
     path: comparePath(pr, baseSha, headSha),

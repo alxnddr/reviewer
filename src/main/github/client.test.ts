@@ -1,19 +1,20 @@
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 import {
-  ANONYMOUS,
   apiPath,
   apiUrl,
-  authKind,
-  authScope,
   createGitHubClient,
   getJson,
   GITHUB_API_VERSION,
-  tokenAuth,
-  type GitHubAuth,
   type GitHubCall,
 } from "./client";
-import { fakeTransport, jsonResponse, notFoundResponse, rateLimitedResponse } from "./fixtures";
+import {
+  AS_GH,
+  fakeTransport,
+  jsonResponse,
+  notFoundResponse,
+  rateLimitedResponse,
+} from "./fixtures";
 import { GRAPHQL } from "./graphql-documents";
 
 // The boundary's guarantees, each against a fake transport: what is sent, where it may go, how
@@ -39,7 +40,7 @@ function call(overrides: Partial<GitHubCall> = {}): GitHubCall {
   return {
     path: apiPath("repos", "octocat", "Hello-World", "pulls", 1),
     media: "json",
-    auth: ANONYMOUS,
+    auth: AS_GH,
     resource: "core",
     maxBytes: 1024,
     ...overrides,
@@ -130,7 +131,7 @@ describe("createGitHubClient", () => {
 
   it("posts exactly one thing: a known GraphQL document to /graphql", async () => {
     const { client: github, calls } = client(() => jsonResponse("{}"));
-    await github.graphql(ANONYMOUS, GRAPHQL.COMMENT_STATE, { id: "C1" });
+    await github.graphql(AS_GH, GRAPHQL.COMMENT_STATE, { id: "C1" });
     expect(calls[0]?.url).toBe("https://api.github.com/graphql");
     expect(calls[0]?.init).toMatchObject({
       method: "POST",
@@ -146,7 +147,6 @@ describe("createGitHubClient", () => {
         ok: false,
         failure: { code: "badResponse", status: null },
       });
-      expect((await github.sendWithHeaders(call({ path }), [])).ok).toBe(false);
     }
     expect(calls).toEqual([]);
   });
@@ -156,7 +156,6 @@ describe("createGitHubClient", () => {
     // A cast or a spread that smuggles a body onto a call: dropped, not sent.
     const smuggled = { ...call(), json: { event: "x" }, graphql: { document: "q", variables: {} } };
     await github.send(smuggled);
-    await github.sendWithHeaders(smuggled, []);
     for (const sent of calls) {
       expect(sent.init.method).toBe("GET");
       expect(sent.init.body).toBeUndefined();
@@ -204,7 +203,7 @@ describe("createGitHubClient", () => {
     expect((await following.client.send(call())).ok).toBe(false);
     expect(following.calls).toHaveLength(4);
     const posting = client(loop);
-    expect((await posting.client.graphql(ANONYMOUS, GRAPHQL.COMMENT_STATE, {})).ok).toBe(false);
+    expect((await posting.client.graphql(AS_GH, GRAPHQL.COMMENT_STATE, {})).ok).toBe(false);
     expect(posting.calls).toHaveLength(1);
   });
 
@@ -236,19 +235,19 @@ describe("createGitHubClient", () => {
     const primary = client(() => rateLimitedResponse(1_791_000_600));
     expect(await primary.client.send(call())).toEqual({
       ok: false,
-      failure: { code: "rateLimited", resetAt: 1_791_000_600_000, scope: "anonymous" },
+      failure: { code: "rateLimited", resetAt: 1_791_000_600_000 },
     });
     const secondary = client(() =>
       jsonResponse("{}", { status: 403, headers: { "retry-after": "30" } }),
     );
     expect(await secondary.client.send(call())).toEqual({
       ok: false,
-      failure: { code: "rateLimited", resetAt: NOW + 30_000, scope: "anonymous" },
+      failure: { code: "rateLimited", resetAt: NOW + 30_000 },
     });
     const bare = client(() => jsonResponse("{}", { status: 429 }));
     expect(await bare.client.send(call())).toEqual({
       ok: false,
-      failure: { code: "rateLimited", resetAt: NOW + 60_000, scope: "anonymous" },
+      failure: { code: "rateLimited", resetAt: NOW + 60_000 },
     });
   });
 
@@ -293,7 +292,7 @@ describe("createGitHubClient", () => {
     // Same limit, before the reset: answered without a request.
     expect(await github.send(call({ resource: "search" }))).toEqual({
       ok: false,
-      failure: { code: "rateLimited", resetAt: NOW + 60_000, scope: "anonymous" },
+      failure: { code: "rateLimited", resetAt: NOW + 60_000 },
     });
     expect(calls).toHaveLength(1);
     // Another limit is not shut by it.
@@ -478,8 +477,8 @@ describe("createGitHubClient: conditional requests", () => {
     const { client: github, calls } = client(() =>
       jsonResponse("{}", { headers: { etag: '"p1"' } }),
     );
-    await github.graphql(ANONYMOUS, GRAPHQL.COMMENT_STATE, {});
-    await github.graphql(ANONYMOUS, GRAPHQL.COMMENT_STATE, {});
+    await github.graphql(AS_GH, GRAPHQL.COMMENT_STATE, {});
+    await github.graphql(AS_GH, GRAPHQL.COMMENT_STATE, {});
     expect(calls[1]?.init.headers).not.toHaveProperty("If-None-Match");
 
     const unasked = client(() => new Response(null, { status: 304 }));
@@ -509,96 +508,16 @@ describe("getJson", () => {
   });
 });
 
-describe("createGitHubClient: a token (Layer C)", () => {
-  const SECRET = "PLANTEDsecret";
-  const token = (scope: string): GitHubAuth =>
-    tokenAuth(scope, () => `github_pat_${SECRET}${"x".repeat(40)}`);
-
-  it("sends the token as a bearer header and keys it by whose it is, never by the token", () => {
-    expect(authScope(token("acme"))).toBe("token:acme");
-    expect(authScope(token("*"))).toBe("token:*");
-    expect(authKind(token("acme"))).toBe("token");
-    expect(authScope(ANONYMOUS)).toBe("anonymous");
-  });
-
-  it("puts the token in the Authorization header and nowhere else", async () => {
-    const fake = fakeTransport(() => jsonResponse("{}"));
-    const tokenClient = createGitHubClient({
-      transport: fake.transport,
-      userAgent: "t",
-      now: () => NOW,
-    });
-    await tokenClient.graphql(token("acme"), GRAPHQL.COMMENT_STATE, { id: "C1" });
-    const sent = fake.calls[0];
-    const headers = sent?.init.headers as Record<string, string> | undefined;
-    expect(headers?.["Authorization"]).toBe(`Bearer github_pat_${SECRET}${"x".repeat(40)}`);
-    expect(sent?.url).not.toContain(SECRET);
-    expect(String(sent?.init.body)).not.toContain(SECRET);
-  });
-
-  it("sends a token credential it did not make as nothing at all", async () => {
-    const fake = fakeTransport(() => jsonResponse("{}"));
-    const tokenClient = createGitHubClient({ transport: fake.transport, userAgent: "t" });
-    const forged: GitHubAuth = JSON.parse('{"kind":"token","scope":"acme","handle":{}}');
-    expect(await tokenClient.send(call({ auth: forged }))).toEqual({
-      ok: false,
-      failure: { code: "network" },
-    });
-    expect(fake.calls).toEqual([]);
-  });
-
-  it("says a spent token limit is the token's, and keeps it apart from the anonymous one", async () => {
+describe("createGitHubClient: who asks", () => {
+  it("keeps one account's spent limit apart from another's", async () => {
     let limited = true;
     const fake = fakeTransport(() =>
       limited ? rateLimitedResponse(Math.floor(NOW / 1000) + 600) : jsonResponse("{}"),
     );
-    const tokenClient = createGitHubClient({
-      transport: fake.transport,
-      userAgent: "t",
-      now: () => NOW,
-    });
-    const answer = await tokenClient.send(call({ auth: token("acme") }));
-    expect(answer).toMatchObject({ ok: false, failure: { code: "rateLimited", scope: "token" } });
-    expect(JSON.stringify(answer)).not.toContain(SECRET);
+    const github = createGitHubClient({ transport: fake.transport, userAgent: "t", now: () => NOW });
+    expect(await github.send(call())).toMatchObject({ ok: false, failure: { code: "rateLimited" } });
     limited = false;
-    // The anonymous gate is its own: still open.
-    expect((await tokenClient.send(call())).ok).toBe(true);
-    // The token's is shut, and another owner's token has its own.
-    expect(await tokenClient.send(call({ auth: token("acme") }))).toMatchObject({ ok: false });
-    expect((await tokenClient.send(call({ auth: token("other") }))).ok).toBe(true);
-  });
-
-  it("reads back only the headers it is asked for by name", async () => {
-    const fake = fakeTransport(() =>
-      jsonResponse('{"login":"me"}', {
-        headers: { "x-oauth-scopes": "public_repo", "set-cookie": "a=b", etag: '"e"' },
-      }),
-    );
-    const tokenClient = createGitHubClient({ transport: fake.transport, userAgent: "t" });
-    const answer = await tokenClient.sendWithHeaders(call({ path: "/user", noStore: true }), [
-      "x-oauth-scopes",
-      "github-authentication-token-expiration",
-    ]);
-    expect(answer).toEqual({
-      ok: true,
-      value: {
-        body: '{"login":"me"}',
-        headers: {
-          "x-oauth-scopes": "public_repo",
-          "github-authentication-token-expiration": null,
-        },
-      },
-    });
-  });
-
-  it("keeps a noStore answer out of the ETag cache both ways", async () => {
-    const fake = fakeTransport(() => jsonResponse("{}", { headers: { etag: '"e"' } }));
-    const tokenClient = createGitHubClient({ transport: fake.transport, userAgent: "t" });
-    await tokenClient.send(call({ noStore: true }));
-    await tokenClient.send(call({ noStore: true }));
-    await tokenClient.send(call());
-    for (const sent of fake.calls) {
-      expect(sent.init.headers).not.toHaveProperty("If-None-Match");
-    }
+    expect(await github.send(call())).toMatchObject({ ok: false });
+    expect((await github.send(call({ auth: { kind: "gh", login: "other" } }))).ok).toBe(true);
   });
 });

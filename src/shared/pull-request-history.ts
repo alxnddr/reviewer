@@ -1,5 +1,5 @@
 import type { CommitSha } from "./git";
-import type { GitHubActivityFailure } from "./github-ipc";
+import type { GitHubFailure } from "./github-ipc";
 import type { GitHubPostedRecordEntry, GitHubPostRecord } from "./github-posting";
 import { commentFingerprint } from "./fingerprint";
 import { codeSpan, postableComment } from "./postable-comment";
@@ -102,7 +102,7 @@ export type PullRequestConversation = {
 /** The conversation, or why GitHub could not be asked for it. */
 export type ConversationRead =
   | { kind: "read"; conversation: PullRequestConversation }
-  | { kind: "unavailable"; failure: GitHubActivityFailure };
+  | { kind: "unavailable"; failure: GitHubFailure };
 
 /** Reviewer's record of what was posted from one review: none, one it could not read, or one. */
 export type PostingRecordRead =
@@ -541,7 +541,7 @@ function commitWords(commit: CommitSha | null): string {
 
 /** Why GitHub could not be asked, in the words the file uses once. A closed switch over the
  * failure codes the reads answer, so a new code has to be worded here before it builds. */
-function unavailableWords(failure: GitHubActivityFailure): string {
+function unavailableWords(failure: GitHubFailure): string {
   switch (failure.code) {
     case "noToken":
       return "Reviewer is not signed in to GitHub for this pull request, and GitHub answers this question only to a signed-in account.";

@@ -280,7 +280,7 @@ export async function getPullRequestConversation(
   if (pullRequest === null) {
     return {
       ok: false,
-      failure: errors.length > 0 ? failureForErrors(errors, auth, now) : { code: "notFound" },
+      failure: errors.length > 0 ? failureForErrors(errors, now) : { code: "notFound" },
     };
   }
   return { ok: true, value: conversationOf(pullRequest) };
@@ -290,11 +290,11 @@ export async function getPullRequestConversation(
  * request's owner, and with nobody to ask as, `noToken` without a request. */
 export async function readConversation(
   client: GitHubClient,
-  authFor: (owner: string) => Promise<GitHubAuth | null>,
+  authFor: () => Promise<GitHubAuth | null>,
   pr: PullRequest,
   now: number,
 ): Promise<ConversationRead> {
-  const auth = await authFor(pr.owner);
+  const auth = await authFor();
   if (auth === null) {
     return { kind: "unavailable", failure: { code: "noToken" } };
   }

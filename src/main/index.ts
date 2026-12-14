@@ -1,7 +1,7 @@
 // First, before any other module of main's own runs: Node's network globals go (the module says
 // why, and what the bundle loads ahead of it).
 import "./network-globals";
-import { app, BrowserWindow, net } from "electron";
+import { app, BrowserWindow } from "electron";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { optimizer } from "@electron-toolkit/utils";
@@ -19,9 +19,7 @@ import { bringForward, keepDrivenRunOffScreen } from "./drive-background";
 import { createGitRunner } from "./git/runner";
 import { createGitHubClient } from "./github/client";
 import { exposingSwitches } from "./github/exposure";
-import { chosenGhNow, type ChosenGhStore } from "./github/gh/chosen-gh";
 import { createReaderGh } from "./github/gh/gh";
-import { netTransport } from "./github/net-transport";
 import { registerIpcHandlers } from "./ipc";
 import { installApplicationMenu, syncPullRequestMenuItem } from "./menu";
 import { pullRequestDeps } from "./pull-request/handlers";
@@ -37,14 +35,7 @@ import { repinReviewSessions } from "./review/source";
 import { createSessionStore } from "./sessions";
 import { flushSessionsThenTerminateGit } from "./shutdown";
 import { applyPersistedTheme } from "./theme";
-import {
-  readAgentCommand,
-  readChosenGhPath,
-  writeAgentCommand,
-  writeChosenGhPath,
-} from "./settings";
-import { getUserSettings } from "./user-settings";
-import { resolveSettings } from "../shared/settings";
+import { readAgentCommand, writeAgentCommand } from "./settings";
 import { createMainWindow, whenPageLoaded } from "./window";
 
 // Pin the product name imperatively so an unpackaged run matches the packaged app
@@ -74,16 +65,10 @@ if (app.requestSingleInstanceLock()) {
   // at module scope.
   const progressStore = createProgressStore(join(app.getPath("userData"), "progress"));
   // The reader's `gh`, found and asked lazily — nothing runs until a GitHub call or the status
-  // wants it (`main/github/gh/gh.ts`). Run from userData, which is no repository. The gh the
-  // reader picked is main's own key, checked again at each detection (`gh/chosen-gh.ts`).
+  // wants it (`main/github/gh/gh.ts`). Run from userData, which is no repository.
   // `ssh -G`, for Review Pull Request…'s locate of a checkout cloned through an ssh alias.
   const ssh = createSshRunner(process.env);
-  const chosenGh: ChosenGhStore = { read: readChosenGhPath, write: writeChosenGhPath };
-  const gh = createReaderGh({
-    cwd: app.getPath("userData"),
-    useGh: () => resolveSettings(getUserSettings(), { systemDark: false }).useGh,
-    chosenGh: () => chosenGhNow(chosenGh, app.getPath("userData")),
-  });
+  const gh = createReaderGh({ cwd: app.getPath("userData") });
   // Read once: a run's switches do not change under it (`github/exposure.ts`). One function for
   // the GitHub rows and the reader's command, which both refuse what a door into the window could
   // drive.
@@ -234,24 +219,18 @@ if (app.requestSingleInstanceLock()) {
     applyPersistedTheme();
     installApplicationMenu();
     syncPullRequestMenuItem(sessionStore.list());
-    // GitHub's API goes through Chromium's network stack (`net.request`, through
-    // `main/github/net-transport.ts`), not Node's `fetch`, so it honours the system proxy and
-    // trust store — `main/github/client.ts` says why that matters, and `net-transport.ts` why it
-    // is not `net.fetch`. Created after `ready`, which `net` requires. A call made as the
-    // reader's `gh` sign-in goes by `gh api` instead (`main/github/gh/transport.ts`, reached only
-    // as `gh.transport`).
+    // GitHub's API is reached only through the reader's `gh` (`gh api`, `main/github/gh/
+    // transport.ts`, reached only as `gh.transport`).
     registerIpcHandlers(
       reviewDeps,
       sessionsRepinned,
       pullRequestDeps(reviewDeps, ssh.run),
       {
         client: createGitHubClient({
-          transport: netTransport((options) => net.request(options)),
-          gh: gh.transport,
+          transport: gh.transport,
           userAgent: `Reviewer/${app.getVersion()}`,
         }),
         gh,
-        chosenGh,
         exposedBy,
       },
       // A pull request's history for the agent goes beside the progress records and the

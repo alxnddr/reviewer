@@ -182,7 +182,6 @@ function conversationFrom(body: string): HistoryDeps["conversation"] {
   const fake = fakeTransport(() => jsonResponse(body));
   const client = createGitHubClient({
     transport: fake.transport,
-    gh: fake.transport,
     userAgent: "t",
   });
   return (pr) =>

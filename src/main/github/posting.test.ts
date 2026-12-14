@@ -10,12 +10,12 @@ import { githubPullRequestOf, samePullRequest, type PullRequest } from "../../sh
 import type { Comment } from "../../shared/review";
 import { NO_PROGRESS } from "../../shared/review-progress";
 import { Session } from "../../shared/session";
-import { createGitHubClient } from "./client";
+import { createGitHubClient, type GitHubAuth } from "./client";
 import { createGitHubConnection } from "./connection";
-import { createCredentialVault, type CredentialVault } from "./credentials";
 import { createDiffChecker } from "./diff-check";
 import { createStandIn, ghOf, signedInAs } from "./gh-fixture";
 import {
+  AS_GH,
   DIFF_TYPE,
   diffResponse,
   fakeTransport,
@@ -25,7 +25,7 @@ import {
   SHA_HEAD,
   SHA_OTHER,
 } from "./fixtures";
-import { createPoster, PACE_MS, type PostedEntries, type PostingCredentials } from "./posting";
+import { createPoster, PACE_MS, type PostedEntries } from "./posting";
 import { createPullRequestReader } from "./rest";
 import { createProgressStore, type ProgressStore } from "../review/progress";
 
@@ -41,8 +41,6 @@ import { createProgressStore, type ProgressStore } from "../review/progress";
 
 const PR = githubPullRequestOf({ owner: "octocat", repo: "Hello-World" }, 1);
 const BASE_SHA = "553c2077f0edc3d5dc5d17262f6aa498e69d6f8e";
-const TOKEN = "github_pat_PLANTEDsecretTokenValue0123456789abcdefghijklmnopqrstuvwxyzABCDEFGH";
-const SECRET = "PLANTEDsecret";
 const SESSION_ID = "22222222-2222-4222-8222-222222222222";
 const ARTIFACT = "/reviews/hello.reviewer.json";
 
@@ -349,11 +347,9 @@ function fakeGitHub(
   return { state, operations, fake, names: () => operations.map((op) => op.name) };
 }
 
-/** The vault alone as the poster's credentials: no `gh` in these tests (`gh/posting.test.ts`
- * posts through one). */
-function credentialsOf(vault: CredentialVault): PostingCredentials {
-  return { authFor: (owner) => Promise.resolve(vault.authFor(owner)), expired: vault.expired };
-}
+/** Who the poster asks as: the reader's gh, signed in, or nobody. */
+const authOf = (signedIn: boolean) => (): Promise<GitHubAuth | null> =>
+  Promise.resolve(signedIn ? AS_GH : null);
 
 type Harness = ReturnType<typeof harness>;
 
@@ -361,9 +357,8 @@ function harness(
   options: {
     comments?: Comment[];
     github?: ReturnType<typeof fakeGitHub>;
-    vault?: CredentialVault;
+    signedIn?: boolean;
     evidence?: boolean;
-    expiresAt?: string | null;
     now?: number;
     /** The record on disk cannot be read. */
     unreadable?: boolean;
@@ -378,22 +373,12 @@ function harness(
     userAgent: "Reviewer/test",
   });
   const reader = createPullRequestReader(client, { memoMs: 0 });
-  const vault = options.vault ?? createCredentialVault();
-  if (options.vault === undefined) {
-    vault.add({
-      kind: "fineGrained",
-      login: "octocat",
-      owner: "octocat",
-      expiresAt: options.expiresAt ?? null,
-      token: TOKEN,
-    });
-  }
   let current = session(options.comments ?? [ON, ALSO, OFF, NONE]);
   const records = new Map<string, GitHubPostRecord>();
   const pause = vi.fn((_ms: number) => Promise.resolve());
   const poster = createPoster({
     client,
-    credentials: credentialsOf(vault),
+    authFor: authOf(options.signedIn ?? true),
     readPullRequest: reader,
     indexAt: createDiffChecker(client, reader).indexAt,
     findSession: (id) => (id === current.id ? current : undefined),
@@ -474,16 +459,6 @@ function entriesElsewhere(
     }
   }
   return found;
-}
-
-/** Every request a harness made, and every answer it gave, as one string — for the token checks. */
-function everything(h: Harness, answers: unknown[]): string {
-  return JSON.stringify({
-    answers,
-    records: [...h.records.values()],
-    bodies: h.github.fake.calls.map((call) => call.init.body ?? null),
-    urls: h.github.fake.calls.map((call) => call.url),
-  });
 }
 
 const consoleCalls: unknown[][] = [];
@@ -579,8 +554,8 @@ describe("posting pending comments", () => {
     expect(h.github.fake.calls).toEqual([]);
   });
 
-  it("answers noToken with no token for the owner, and asks nothing", async () => {
-    const h = harness({ vault: createCredentialVault() });
+  it("answers noToken while gh is not signed in, and asks nothing", async () => {
+    const h = harness({ signedIn: false });
     expect(await h.ask([ON])).toEqual({ ok: false, failure: { code: "noToken" } });
     expect(h.github.fake.calls).toEqual([]);
   });
@@ -737,17 +712,17 @@ describe("posting pending comments", () => {
     );
   });
 
-  it("calls a 401 after the reported expiry tokenExpired, and before it unauthorized", async () => {
+  it("calls a 401 unauthorized", async () => {
     const github = fakeGitHub();
     const refuse = (): Response => jsonResponse('{"message":"Bad credentials"}', { status: 401 });
     vi.mocked(github.fake.transport).mockImplementation((url: string, init: RequestInit) => {
       github.fake.calls.push({ url, init });
       return Promise.resolve(refuse());
     });
-    const expired = harness({ github, expiresAt: "2026-01-01T00:00:00.000Z" });
-    expect(await expired.ask([ON])).toEqual({ ok: false, failure: { code: "tokenExpired" } });
-    const revoked = harness({ github, expiresAt: "2027-01-01T00:00:00.000Z" });
-    expect(await revoked.ask([ON])).toEqual({ ok: false, failure: { code: "unauthorized" } });
+    expect(await harness({ github }).ask([ON])).toEqual({
+      ok: false,
+      failure: { code: "unauthorized" },
+    });
   });
 
   it("refuses a comment already submitted on GitHub", async () => {
@@ -951,7 +926,7 @@ describe("re-reading what was posted", () => {
     await h.ask([ON]);
     const withoutToken = createPoster({
       client: createGitHubClient({ transport: h.github.fake.transport, userAgent: "t" }),
-      credentials: credentialsOf(createCredentialVault()),
+      authFor: authOf(false),
       readPullRequest: () => Promise.reject(new Error("not asked")),
       indexAt: () => Promise.reject(new Error("not asked")),
       findSession: () => session([ON, ALSO, OFF, NONE]),
@@ -1060,15 +1035,11 @@ describe("what posting never does", () => {
     );
   });
 
-  it("sends the token only as the Authorization header, and puts it nowhere else", async () => {
-    const { h, answers } = await everyFlow();
+  it("sends no credential of its own: gh signs every request", async () => {
+    const { h } = await everyFlow();
     for (const call of h.github.fake.calls) {
-      expect((call.init.headers as Record<string, string>)["Authorization"]).toBe(
-        `Bearer ${TOKEN}`,
-      );
+      expect(call.init.headers).not.toHaveProperty("Authorization");
     }
-    expect(everything(h, answers)).not.toContain(SECRET);
-    expect(JSON.stringify(consoleCalls)).not.toContain(SECRET);
   });
 });
 
@@ -1435,15 +1406,11 @@ describe("posting through the reader's gh", () => {
       try {
         const gh = ghOf(made);
         const client = createGitHubClient({
-          transport: () => Promise.reject(new Error("a gh call went over HTTP")),
-          gh: gh.transport,
+          transport: gh.transport,
           userAgent: "Reviewer/test",
         });
         const connection = createGitHubConnection({
-          vault: createCredentialVault(),
           gh,
-          useGh: () => true,
-          chosenGh: () => made.path,
           exposedBy: () => [],
           changed: () => {},
         });
@@ -1451,7 +1418,7 @@ describe("posting through the reader's gh", () => {
         const records = new Map<string, GitHubPostRecord>();
         const poster = createPoster({
           client,
-          credentials: { authFor: connection.authFor, expired: () => false },
+          authFor: connection.authFor,
           readPullRequest: reader,
           indexAt: createDiffChecker(client, reader).indexAt,
           findSession: () => session([ON]),

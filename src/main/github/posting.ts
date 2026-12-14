@@ -1,7 +1,6 @@
 import { placesOnDiff, remotePath, type RemoteDiffIndex } from "../../shared/diff/remote-diff";
 import { commentFingerprint } from "../../shared/fingerprint";
 import type { CommitSha } from "../../shared/git";
-import type { GitHubFailure } from "../../shared/github-ipc";
 import {
   POSTED_BODY_MAX,
   postableDigest,
@@ -52,8 +51,7 @@ import type { PullRequestReader } from "./rest";
 //
 // **The order, and why it is this one.**
 //
-//   1. The credential for the pull request's owner (`connection.ts`: a token pasted for that
-//      owner, the reader's `gh`, a classic token), or `noToken`.
+//   1. The reader's `gh` (`connection.ts`), or `noToken`.
 //   2. The pull request read *fresh* with it. A head that is not the reviewed commit answers
 //      `headMoved` and posts nothing; the renderer asks the reader, and a confirmed request names
 //      the head it accepted. The comments still pin to the reviewed commit, and GitHub shows them
@@ -131,8 +129,7 @@ import type { PullRequestReader } from "./rest";
 // post finds it by its text if it did land.
 //
 // **Errors as codes.** GitHub's messages never reach a failure; `graphql.ts` maps its errors by
-// type. A 401 from a token whose reported expiry has passed is `tokenExpired`; any other 401 is
-// `unauthorized` (a revoked token). A batch that stops partway answers which failure stopped it
+// type. A 401 is `unauthorized` (gh's sign-in is gone). A batch that stops partway answers which failure stopped it
 // (`stoppedBy`), and each comment it did not reach says so (`skipped`, `because`).
 
 /** How far apart thread mutations are sent: GitHub's secondary rate limit on creating content is
@@ -145,16 +142,10 @@ export type PostedEntries = GitHubPostRecord["comments"];
 /** The record as read: none yet, one, or one on disk this build cannot read. */
 export type StoredRecord = { ok: true; record: GitHubPostRecord | null } | { ok: false };
 
-/** Who a post is made as (`connection.ts`'s `authFor`), and whether a 401 is a token's expiry
- * (`credentials.ts`'s vault; never, for a `gh` sign-in, whose refresh is gh's). */
-export type PostingCredentials = {
-  authFor: (owner: string) => Promise<GitHubAuth | null>;
-  expired: (auth: GitHubAuth, now: number) => boolean;
-};
-
 export type PostingDeps = {
   client: GitHubClient;
-  credentials: PostingCredentials;
+  /** Who a post is made as (`connection.ts`'s `authFor`): the reader's gh, or nobody. */
+  authFor: () => Promise<GitHubAuth | null>;
   readPullRequest: PullRequestReader;
   indexAt: DiffChecker["indexAt"];
   /** The session main persists — the source of every body posted. */
@@ -320,12 +311,6 @@ export function createPoster(deps: PostingDeps): Poster {
   const queue = createKeyedQueue();
   const keyOf = (pr: PullRequest): string => pullRequestLabel(pr).toLowerCase();
 
-  /** `failure`, with a 401 read as an expired token when the token's reported expiry passed. */
-  const explained = (failure: GitHubFailure, auth: GitHubAuth): GitHubPostFailure =>
-    failure.code === "unauthorized" && deps.credentials.expired(auth, now())
-      ? { code: "tokenExpired" }
-      : failure;
-
   const fail = (failure: GitHubPostFailure): { ok: false; failure: GitHubPostFailure } => ({
     ok: false,
     failure,
@@ -422,14 +407,14 @@ export function createPoster(deps: PostingDeps): Poster {
       return fail({ code: "recordUnreadable" });
     }
 
-    const auth = await deps.credentials.authFor(pr.owner);
+    const auth = await deps.authFor();
     if (auth === null) {
       return fail({ code: "noToken" });
     }
 
     const info = await deps.readPullRequest(pr, { fresh: true, auth });
     if (!info.ok) {
-      return fail(explained(info.failure, auth));
+      return fail(info.failure);
     }
     if (info.value.head !== reviewedHead && request.acceptHead !== info.value.head) {
       return fail({ code: "headMoved", head: info.value.head });
@@ -437,7 +422,7 @@ export function createPoster(deps: PostingDeps): Poster {
 
     const index = await deps.indexAt(pr, reviewedHead, info.value.baseSha, auth);
     if (!index.ok) {
-      return fail(explained(index.failure, auth));
+      return fail(index.failure);
     }
 
     const record = withCopies(
@@ -464,7 +449,7 @@ export function createPoster(deps: PostingDeps): Poster {
 
     const lookup = await findPendingReview(deps.client, auth, pr, now());
     if (!lookup.ok) {
-      return fail(explained(lookup.failure, auth));
+      return fail(lookup.failure);
     }
     const [first, ...others] = lookup.value.mine;
     if (others.length > 0 || (first !== undefined && first.commit !== reviewedHead)) {
@@ -496,7 +481,7 @@ export function createPoster(deps: PostingDeps): Poster {
             kind: "failed",
             failure: reviews.ok
               ? { code: "badResponse", status: null }
-              : explained(reviews.failure, auth),
+              : reviews.failure,
           };
           settled.add(item);
           continue;
@@ -576,7 +561,7 @@ export function createPoster(deps: PostingDeps): Poster {
       if (started.ok) {
         pending = { id: started.value, commit: reviewedHead, comments: [], complete: true };
       } else {
-        const failure = explained(started.failure, auth);
+        const failure = started.failure;
         // Started, with the answer lost? GitHub allows one pending review per reader, so the one
         // read back is it.
         pending = uncertain(failure) ? await readBack() : null;
@@ -633,7 +618,7 @@ export function createPoster(deps: PostingDeps): Poster {
         }
         continue;
       }
-      const failure = explained(added.failure, auth);
+      const failure = added.failure;
       if (uncertain(failure)) {
         const after = await readBack();
         const landed =
@@ -659,11 +644,9 @@ export function createPoster(deps: PostingDeps): Poster {
         continue;
       }
       outcomes[item.comment.id] = { kind: "failed", failure };
-      // Only a line outside the diff is about this one comment. Everything else — including
+      // A line outside the diff came back as `notInDiff` above; every failure — including
       // `unprocessable`, which a review no longer pending can answer — stops the batch.
-      if (failure.code !== "lineNotInDiff") {
-        stoppedBy = failure;
-      }
+      stoppedBy = failure;
     }
     return finish(stoppedBy);
   };
@@ -699,7 +682,7 @@ export function createPoster(deps: PostingDeps): Poster {
       if (reviewIds.length === 0) {
         return { ok: true, value: postedStateOf(session.comments, record, null) };
       }
-      const auth = await deps.credentials.authFor(pr.owner);
+      const auth = await deps.authFor();
       if (auth === null) {
         return { ok: true, value: postedStateOf(session.comments, record, { code: "noToken" }) };
       }
@@ -707,7 +690,7 @@ export function createPoster(deps: PostingDeps): Poster {
       if (!reviews.ok) {
         return {
           ok: true,
-          value: postedStateOf(session.comments, record, explained(reviews.failure, auth)),
+          value: postedStateOf(session.comments, record, reviews.failure),
         };
       }
       const before = JSON.stringify(record);
@@ -771,7 +754,7 @@ export function createPoster(deps: PostingDeps): Poster {
       if (fingerprint === null || entry === undefined || entry.state !== "pending") {
         return fail({ code: "notPending" });
       }
-      const auth = await deps.credentials.authFor(pr.owner);
+      const auth = await deps.authFor();
       if (auth === null) {
         return fail({ code: "noToken" });
       }
@@ -779,7 +762,7 @@ export function createPoster(deps: PostingDeps): Poster {
       // that on its own: the review may have been submitted on GitHub since.
       const state = await commentState(deps.client, auth, entry.commentId, now());
       if (!state.ok) {
-        return fail(explained(state.failure, auth));
+        return fail(state.failure);
       }
       switch (state.value) {
         case "gone":
@@ -791,7 +774,7 @@ export function createPoster(deps: PostingDeps): Poster {
         case "pendingMine": {
           const deleted = await deletePendingComment(deps.client, auth, entry.commentId, now());
           if (!deleted.ok) {
-            return fail(explained(deleted.failure, auth));
+            return fail(deleted.failure);
           }
           break;
         }

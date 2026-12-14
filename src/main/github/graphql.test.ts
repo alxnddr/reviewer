@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { githubPullRequestOf } from "../../shared/pull-request";
-import { ANONYMOUS, createGitHubClient } from "./client";
-import { fakeTransport, jsonResponse } from "./fixtures";
+import { createGitHubClient } from "./client";
+import { AS_GH, fakeTransport, jsonResponse } from "./fixtures";
 import {
   addPendingThread,
   commentState,
@@ -26,26 +26,25 @@ function answering(body: unknown) {
 
 describe("failureForErrors", () => {
   it("maps by type, and anything unknown to badResponse", () => {
-    expect(failureForErrors([{ type: "NOT_FOUND" }], ANONYMOUS, NOW)).toEqual({ code: "notFound" });
-    expect(failureForErrors([{ type: "FORBIDDEN" }], ANONYMOUS, NOW)).toEqual({
+    expect(failureForErrors([{ type: "NOT_FOUND" }], NOW)).toEqual({ code: "notFound" });
+    expect(failureForErrors([{ type: "FORBIDDEN" }], NOW)).toEqual({
       code: "forbidden",
     });
-    expect(failureForErrors([{ type: "INSUFFICIENT_SCOPES" }], ANONYMOUS, NOW)).toEqual({
+    expect(failureForErrors([{ type: "INSUFFICIENT_SCOPES" }], NOW)).toEqual({
       code: "forbidden",
     });
-    expect(failureForErrors([{ type: "UNPROCESSABLE" }], ANONYMOUS, NOW)).toEqual({
+    expect(failureForErrors([{ type: "UNPROCESSABLE" }], NOW)).toEqual({
       code: "unprocessable",
     });
-    expect(failureForErrors([{ type: "RATE_LIMITED" }], ANONYMOUS, NOW)).toEqual({
+    expect(failureForErrors([{ type: "RATE_LIMITED" }], NOW)).toEqual({
       code: "rateLimited",
       resetAt: NOW + 60_000,
-      scope: "anonymous",
     });
-    expect(failureForErrors([{ type: "SOMETHING_NEW" }], ANONYMOUS, NOW)).toEqual({
+    expect(failureForErrors([{ type: "SOMETHING_NEW" }], NOW)).toEqual({
       code: "badResponse",
       status: null,
     });
-    expect(failureForErrors([], ANONYMOUS, NOW)).toEqual({ code: "badResponse", status: null });
+    expect(failureForErrors([], NOW)).toEqual({ code: "badResponse", status: null });
   });
 });
 
@@ -91,7 +90,7 @@ describe("addPendingThread", () => {
       },
     ]) {
       const { client } = answering(body);
-      expect(await addPendingThread(client, ANONYMOUS, input, NOW)).toEqual({
+      expect(await addPendingThread(client, AS_GH, input, NOW)).toEqual({
         ok: true,
         value: { kind: "notInDiff" },
       });
@@ -103,7 +102,7 @@ describe("addPendingThread", () => {
       data: { addPullRequestReviewThread: null },
       errors: [{ type: "FORBIDDEN", message: "Resource not accessible by personal access token" }],
     });
-    const answer = await addPendingThread(client, ANONYMOUS, input, NOW);
+    const answer = await addPendingThread(client, AS_GH, input, NOW);
     expect(answer).toEqual({ ok: false, failure: { code: "forbidden" } });
     expect(JSON.stringify(answer)).not.toContain("accessible");
   });
@@ -117,7 +116,7 @@ describe("addPendingThread", () => {
         },
       },
     });
-    expect(await addPendingThread(client, ANONYMOUS, input, NOW)).toEqual({
+    expect(await addPendingThread(client, AS_GH, input, NOW)).toEqual({
       ok: true,
       value: { kind: "added", threadId: "PRRT_1", commentId: "PRRC_1", pending: true, url },
     });
@@ -141,7 +140,7 @@ describe("addPendingThread", () => {
           },
         },
       });
-      expect(await addPendingThread(client, ANONYMOUS, input, NOW), String(url)).toEqual({
+      expect(await addPendingThread(client, AS_GH, input, NOW), String(url)).toEqual({
         ok: true,
         value: { kind: "added", threadId: "PRRT_1", commentId: "PRRC_1", pending: true, url: null },
       });
@@ -156,7 +155,7 @@ describe("addPendingThread", () => {
         },
       },
     });
-    expect(await addPendingThread(client, ANONYMOUS, input, NOW)).toMatchObject({
+    expect(await addPendingThread(client, AS_GH, input, NOW)).toMatchObject({
       ok: true,
       value: { pending: false },
     });
@@ -181,7 +180,7 @@ describe("findPendingReview", () => {
         },
       },
     });
-    const answer = await findPendingReview(client, ANONYMOUS, PR, NOW);
+    const answer = await findPendingReview(client, AS_GH, PR, NOW);
     expect(answer).toMatchObject({
       ok: true,
       value: { pullRequestId: "PR_1", mine: [{ id: "PRR_mine" }] },
@@ -197,7 +196,7 @@ describe("findPendingReview", () => {
       data: { repository: null },
       errors: [{ type: "NOT_FOUND", message: "Could not resolve to a Repository" }],
     });
-    expect(await findPendingReview(client, ANONYMOUS, PR, NOW)).toEqual({
+    expect(await findPendingReview(client, AS_GH, PR, NOW)).toEqual({
       ok: false,
       failure: { code: "notFound" },
     });
@@ -255,7 +254,7 @@ describe("findPendingReview's lines and sides", () => {
         },
       },
     });
-    const answer = await findPendingReview(client, ANONYMOUS, PR, NOW);
+    const answer = await findPendingReview(client, AS_GH, PR, NOW);
     expect(answer.ok && answer.value.mine[0]?.comments).toEqual([
       {
         id: "C1",
@@ -287,7 +286,7 @@ describe("commentState", () => {
       data: { node: null },
       errors: [{ type: "NOT_FOUND", path: ["node"] }],
     });
-    expect(await commentState(gone.client, ANONYMOUS, "C1", NOW)).toEqual({
+    expect(await commentState(gone.client, AS_GH, "C1", NOW)).toEqual({
       ok: true,
       value: "gone",
     });
@@ -295,12 +294,12 @@ describe("commentState", () => {
       data: { node: null },
       errors: [{ type: "FORBIDDEN", path: ["node"], message: "SAML enforcement" }],
     });
-    expect(await commentState(forbidden.client, ANONYMOUS, "C1", NOW)).toEqual({
+    expect(await commentState(forbidden.client, AS_GH, "C1", NOW)).toEqual({
       ok: false,
       failure: { code: "forbidden" },
     });
     const silent = answering({ data: { node: null } });
-    expect((await commentState(silent.client, ANONYMOUS, "C1", NOW)).ok).toBe(false);
+    expect((await commentState(silent.client, AS_GH, "C1", NOW)).ok).toBe(false);
   });
 });
 
@@ -313,7 +312,7 @@ describe("postedReviews", () => {
         { type: "FORBIDDEN", path: ["nodes", 1], message: "Resource protected by SSO" },
       ],
     });
-    expect(await postedReviews(client, ANONYMOUS, ["PRR_1", "PRR_2"], NOW)).toEqual({
+    expect(await postedReviews(client, AS_GH, ["PRR_1", "PRR_2"], NOW)).toEqual({
       ok: false,
       failure: { code: "forbidden" },
     });
@@ -321,7 +320,7 @@ describe("postedReviews", () => {
 
   it("never reads a null with no error at all as gone", async () => {
     const { client } = answering({ data: { nodes: [null] } });
-    expect((await postedReviews(client, ANONYMOUS, ["PRR_1"], NOW)).ok).toBe(false);
+    expect((await postedReviews(client, AS_GH, ["PRR_1"], NOW)).ok).toBe(false);
   });
 
   it("reads a discarded review as gone, beside the NOT_FOUND that says so", async () => {
@@ -349,7 +348,7 @@ describe("postedReviews", () => {
         },
       ],
     });
-    const answer = await postedReviews(client, ANONYMOUS, ["PRR_1", "PRR_2", "PRR_3"], NOW);
+    const answer = await postedReviews(client, AS_GH, ["PRR_1", "PRR_2", "PRR_3"], NOW);
     expect(answer.ok && [...answer.value]).toEqual([
       ["PRR_1", { kind: "gone" }],
       ["PRR_2", { kind: "pending", commentIds: new Set(["C1"]), complete: true }],
@@ -359,7 +358,7 @@ describe("postedReviews", () => {
 
   it("refuses an answer that does not line up with what was asked", async () => {
     const { client } = answering({ data: { nodes: [] } });
-    expect(await postedReviews(client, ANONYMOUS, ["PRR_1"], NOW)).toEqual({
+    expect(await postedReviews(client, AS_GH, ["PRR_1"], NOW)).toEqual({
       ok: false,
       failure: { code: "badResponse", status: null },
     });

@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { BranchName, CommitSha } from "./git";
-import { GitHubOwner, GitHubPullRequest, GitHubRepo, PullRequest } from "./pull-request";
+import { GitHubPullRequest, GitHubRepo, PullRequest } from "./pull-request";
 import { ReviewSide } from "./review";
 
 // The wire contracts for what main asks GitHub's API on the reader's behalf (`main/github/`):
@@ -10,11 +10,8 @@ import { ReviewSide } from "./review";
 // own diff of a pull request carries each comment's lines (B4), and what is happening on a pull
 // request — checks, reviewers, threads, the issues it closes — for the overview of a review of
 // it, and the reader's review queue — the open pull requests they are a reviewer on, and where
-// their own review of each stands. Each is asked as whoever `main/github/connection.ts` picks — a
-// token the reader pasted for the pull request's owner, the reader's own `gh`, or nobody — which
-// decides whether a private repository answers and which limit applies; nothing here changes
-// shape for it except `rateLimited.scope`, the activity, which is not asked of nobody, and the
-// queue, which only the reader's `gh` asks.
+// their own review of each stands. Each is asked as the reader's own `gh`, or not at all
+// (`noToken`) while gh is not signed in (`main/github/connection.ts`).
 //
 // **The renderer never talks to GitHub.** It names a login or a pull request, main builds the
 // URL against an allowlist of exactly `https://api.github.com`, and what crosses back is the
@@ -28,18 +25,16 @@ import { ReviewSide } from "./review";
  * failures — an expired token, a line outside the diff — are new arms there and here, and a
  * compile error at every place that has to say something about them.
  *
- * - `rateLimited`: the limit `scope` counts against is spent. `resetAt` is when it refills, in
- *   epoch milliseconds on *this* machine's clock — GitHub's `x-ratelimit-reset` (or
- *   `retry-after`, for a secondary limit) translated through its `Date` header and clamped to an
- *   hour (`main/github/client.ts`'s `resetAtFrom`). `scope` is which kind of limit it is:
- *   `anonymous` (per network address) or `token` (a signed-in caller's: a pasted token or the
- *   reader's `gh`, `client.ts`'s `authKind`); a closed
- *   switch in the renderer gives each its own sentence — "without a sign-in" is wrong for a
- *   token. Never *which* token: the wire carries the kind, main keeps the key. Main also stops
- *   asking until then, so a Refresh pressed in the meantime costs nothing.
- * - `notFound`: no such repository or pull request *visible to whoever asked* — which is what a
- *   private repository looks like to an unauthenticated call, and to a token not granted it, so
- *   the copy never claims the pull request does not exist.
+ * - `noToken`: gh is not signed in (or not there), so there is nobody to ask as; no request was
+ *   made.
+ * - `rateLimited`: the reader's limit is spent. `resetAt` is when it refills, in epoch
+ *   milliseconds on *this* machine's clock — GitHub's `x-ratelimit-reset` (or `retry-after`, for
+ *   a secondary limit) translated through its `Date` header and clamped to an hour
+ *   (`main/github/client.ts`'s `resetAtFrom`). Main also stops asking until then, so a Refresh
+ *   pressed in the meantime costs nothing.
+ * - `notFound`: no such repository or pull request *visible to the reader's account*, which is
+ *   what a private repository of another account looks like, so the copy never claims the pull
+ *   request does not exist.
  * - `unauthorized` / `forbidden`: 401 / a 403 that is not a rate limit.
  * - `unprocessable`: 422 — the search names a user GitHub does not know.
  * - `tooLarge`: past the response cap main reads up to, or GitHub's own "diff too large" (406).
@@ -51,11 +46,8 @@ import { ReviewSide } from "./review";
  * - `unexpected`: not GitHub's doing — a throw in main, or the IPC call itself failing in the
  *   renderer. Logged where it happened; the reader is told it failed and to try again. */
 export const GitHubFailure = z.discriminatedUnion("code", [
-  z.object({
-    code: z.literal("rateLimited"),
-    resetAt: z.int().nonnegative(),
-    scope: z.enum(["anonymous", "token"]),
-  }),
+  z.object({ code: z.literal("noToken") }),
+  z.object({ code: z.literal("rateLimited"), resetAt: z.int().nonnegative() }),
   z.object({ code: z.literal("notFound") }),
   z.object({ code: z.literal("unauthorized") }),
   z.object({ code: z.literal("forbidden") }),
@@ -83,56 +75,6 @@ export function GitHubResultOf<Value extends z.ZodType>(value: Value) {
  * wire takes four times that so a longer one is truncated in main (`main/github/rest.ts`)
  * rather than failing the whole answer here. */
 export const TITLE_MAX = 1024;
-
-// --- B5: the inbox -------------------------------------------------------------------------
-
-/** The inbox's request: the login the reader typed into Settings, when they typed one. Main asks
- * as the reader through their `gh` when it is signed in and needs no login then
- * (`main/github/connection.ts`'s `inboxAsk`); without `gh` it searches by this login. Validated
- * again here — main writes it into a search query, and the schema's charset (letters, digits,
- * `-`, `_`) is what makes it one token there that cannot add a qualifier of its own. */
-export const GitHubInboxRequest = z.object({ login: GitHubOwner.optional() });
-export type GitHubInboxRequest = z.infer<typeof GitHubInboxRequest>;
-
-/** One open pull request that requests the reader's review. `pullRequest` is read back out of
- * the result's own address with the parser a paste goes through (`parsePullRequestArg`), so a
- * row picked from the list and a pasted URL are the same value. `author` is a display string,
- * not a `GitHubOwner`: an app's login (`dependabot[bot]`) is outside the user charset. */
-export const GitHubInboxItem = z.object({
-  pullRequest: GitHubPullRequest,
-  title: z.string().max(TITLE_MAX),
-  author: z.string().max(128).nullable(),
-  /** GitHub's `updated_at`. */
-  updatedAt: z.iso.datetime(),
-  draft: z.boolean(),
-});
-export type GitHubInboxItem = z.infer<typeof GitHubInboxItem>;
-
-/** The search's answer: newest first, at most one page. `total` is GitHub's count of matches,
- * which can exceed the rows; `incomplete` is GitHub saying the search timed out on its side and
- * the rows may be missing some. */
-export const GitHubInbox = z.object({
-  items: z.array(GitHubInboxItem),
-  total: z.int().nonnegative(),
-  incomplete: z.boolean(),
-});
-export type GitHubInbox = z.infer<typeof GitHubInbox>;
-
-/** Why the inbox has no list: every `GitHubFailure`, plus `noLogin` — `gh` is not signed in and
- * no username is in Settings, so there is nobody whose review requests main could ask for. */
-export const GitHubInboxFailure = z.discriminatedUnion("code", [
-  ...GitHubFailure.options,
-  z.object({ code: z.literal("noLogin") }),
-]);
-export type GitHubInboxFailure = z.infer<typeof GitHubInboxFailure>;
-
-export const GitHubInboxResponse = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), value: GitHubInbox }),
-  z.object({ ok: z.literal(false), failure: GitHubInboxFailure }),
-]);
-export type GitHubInboxResponse =
-  | { ok: true; value: GitHubInbox }
-  | { ok: false; failure: GitHubInboxFailure };
 
 // --- B3's prefill: one pull request ---------------------------------------------------------
 
@@ -420,22 +362,13 @@ export const GitHubPullRequestActivity = z.object({
 });
 export type GitHubPullRequestActivity = z.infer<typeof GitHubPullRequestActivity>;
 
-/** Why there is no activity: every `GitHubFailure`, plus `noToken` — main holds no credential
- * that covers the pull request's owner, so it did not ask (GitHub's GraphQL answers nobody
- * anonymously). The same code, and the same meaning, as posting's (`github-posting.ts`). */
-export const GitHubActivityFailure = z.discriminatedUnion("code", [
-  ...GitHubFailure.options,
-  z.object({ code: z.literal("noToken") }),
-]);
-export type GitHubActivityFailure = z.infer<typeof GitHubActivityFailure>;
-
 export const GitHubPullRequestActivityResponse = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), value: GitHubPullRequestActivity }),
-  z.object({ ok: z.literal(false), failure: GitHubActivityFailure }),
+  z.object({ ok: z.literal(false), failure: GitHubFailure }),
 ]);
 export type GitHubPullRequestActivityResponse =
   | { ok: true; value: GitHubPullRequestActivity }
-  | { ok: false; failure: GitHubActivityFailure };
+  | { ok: false; failure: GitHubFailure };
 
 // --- the review queue ------------------------------------------------------------------------
 
@@ -459,7 +392,7 @@ export type GitHubQueueMine = z.infer<typeof GitHubQueueMine>;
 
 /** One open pull request the reader is involved in as a reviewer, and where the reader stands on
  * it. `pullRequest` is read out of the result's own address by the parser a paste goes through,
- * as the inbox's is. `updatedAt` is GitHub's: any activity moves it, not only a push. `base` is
+ * as a pasted address is. `updatedAt` is GitHub's: any activity moves it, not only a push. `base` is
  * the base branch, null when it is not a name this app's git would take (`GitHubPullRequestInfo`
  * says why); `head` is the commit GitHub has as the head now. `requested` is whether a request
  * for the reader's review is open now; `mine` the reader's latest submitted review, or null for
@@ -488,20 +421,13 @@ export const GitHubQueue = z.object({
 });
 export type GitHubQueue = z.infer<typeof GitHubQueue>;
 
-/** Why there is no queue: every `GitHubFailure`, plus `noToken` — the reader's `gh` is not
- * signed in (or not used, or the run is exposed), so there is nobody whose queue main could ask
- * for, and it did not ask. The activity's code, in the activity's meaning: GitHub's GraphQL
- * answers nobody anonymously. */
-export const GitHubQueueFailure = z.discriminatedUnion("code", [
-  ...GitHubFailure.options,
-  z.object({ code: z.literal("noToken") }),
-]);
-export type GitHubQueueFailure = z.infer<typeof GitHubQueueFailure>;
+/** The start screen's name for the queue's failure, which is any `GitHubFailure`. */
+export type GitHubQueueFailure = GitHubFailure;
 
 export const GitHubQueueResponse = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), value: GitHubQueue }),
-  z.object({ ok: z.literal(false), failure: GitHubQueueFailure }),
+  z.object({ ok: z.literal(false), failure: GitHubFailure }),
 ]);
 export type GitHubQueueResponse =
   | { ok: true; value: GitHubQueue }
-  | { ok: false; failure: GitHubQueueFailure };
+  | { ok: false; failure: GitHubFailure };

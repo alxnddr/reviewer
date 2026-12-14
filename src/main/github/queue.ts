@@ -195,7 +195,7 @@ export async function getReviewQueue(
   }
   const { data, errors } = answer.value;
   if (data === null) {
-    return { ok: false, failure: failureForErrors(errors, auth, now) };
+    return { ok: false, failure: failureForErrors(errors, now) };
   }
   return {
     ok: true,

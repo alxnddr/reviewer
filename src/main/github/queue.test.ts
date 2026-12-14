@@ -3,7 +3,6 @@ import type { GitHubQueue, GitHubQueueItem } from "../../shared/github-ipc";
 import { githubPullRequestOf } from "../../shared/pull-request";
 import { createGitHubClient, type GitHubAuth } from "./client";
 import { createGitHubConnection } from "./connection";
-import { createCredentialVault } from "./credentials";
 import {
   fakeTransport,
   graphqlAnswer,
@@ -39,7 +38,7 @@ function answering(body: string) {
   const fake = fakeTransport(() => jsonResponse(body));
   return {
     fake,
-    client: createGitHubClient({ transport: fake.transport, gh: fake.transport, userAgent: "t" }),
+    client: createGitHubClient({ transport: fake.transport, userAgent: "t" }),
   };
 }
 
@@ -290,15 +289,11 @@ describe("the queue through the reader's gh", () => {
       try {
         const gh = ghOf(made);
         const client = createGitHubClient({
-          transport: () => Promise.reject(new Error("a gh call went over HTTP")),
-          gh: gh.transport,
+          transport: gh.transport,
           userAgent: "Reviewer/test",
         });
         const connection = createGitHubConnection({
-          vault: createCredentialVault(),
           gh,
-          useGh: () => true,
-          chosenGh: () => made.path,
           exposedBy: () => [],
           changed: () => {},
         });

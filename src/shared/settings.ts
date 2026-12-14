@@ -1,6 +1,5 @@
 import * as z from "zod";
 import { defaultTheme, EditorChoice, ThemeId } from "./contracts";
-import { GitHubOwner } from "./pull-request";
 
 // The app's settings: the reader's own choices, as opposed to a session's state. This module is
 // the contract every side agrees on — main persists exactly this shape, the IPC rows for
@@ -99,33 +98,16 @@ export const Settings = z.object({
    * the reader — the command they would rerun, the output that convinced the agent — and
    * sending it to someone else is a choice, not something a copy should do unasked. */
   postableIncludesEvidence: choice(z.boolean()),
-  /** What Review Pull Request… and the start screen's Review put on the clipboard once the
-   * worktree is ready — the words the reader's agent is given: pasted by the reader, or handed to
-   * the command they set (`main/agent-command/`). */
+  /** What Review and Re-review put on the clipboard once the worktree is ready — the words the
+   * reader's agent is given: pasted by the reader, or handed to the command they set
+   * (`main/agent-command/`). One template for both: what a re-review differs by is in the
+   * history file it names. */
   pullRequestPrompt: choice(PromptTemplate),
-  /** What the overview's "the pull request moved" line and the start screen's Re-review copy once
-   * the new commits are fetched into the pull request's worktree: the reader's way of asking their
-   * agent to review what changed since the commit the last review read — the same template as
-   * `pullRequestPrompt`, plus `{since}`, that commit. */
-  pullRequestReReviewPrompt: choice(PromptTemplate),
-  /** The reader's GitHub login, for Review Pull Request…'s inbox: the open pull requests that
-   * request this user's review. Not a credential — a name anyone can read on their profile —
-   * and needed only because an unauthenticated search cannot say "me". Held to GitHub's login
-   * charset (`GitHubOwner`), so a hand-edited value with a space or a `:` in it reads as never
-   * chosen rather than reaching the search as an extra qualifier. */
-  githubUsername: choice(GitHubOwner),
-  /** Whether GitHub calls may go through the reader's own `gh` when it is installed and signed
-   * in (`main/github/gh/`), so no token has to be pasted. On by default: it asks gh to make a
-   * request, never for its token, and with no gh it changes nothing. */
-  useGh: choice(z.boolean()),
   /** Whether main asks GitHub for the review queue in the background, and how often, to tell the
    * reader when a pull request starts needing their review (`main/queue-watch/`). A setting and
    * not main's own key like the command, because it names no program: the window can at most
    * make main ask the reader's own queue more often. */
   queueWatch: choice(QueueWatchEvery),
-  // Which gh to run is deliberately not a setting: a value here is one the window can write
-  // (`settings:set`), and main runs it. Main alone keeps it, from its own open dialog
-  // (`main/github/gh/chosen-gh.ts`).
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -191,22 +173,12 @@ export const SETTINGS_DEFAULTS: Omit<ResolvedSettings, "theme"> = {
   // against some other diff, or none. Quoted, because the worktree lives under userData,
   // which on macOS is `~/Library/Application Support/…` — a space a shell would split on.
   //
-  // The last sentence hands the agent the pull request's history (`{history}`, a file main writes
-  // the moment the prompt is built): the earlier reviews here and GitHub's conversation, so a
-  // review of a pull request someone already discussed does not raise again what was settled.
-  // Quoted like `{worktree}`, for the same space.
+  // The last sentences hand the agent the pull request's history (`{history}`, a file main writes
+  // the moment the prompt is built): the earlier reviews here, the commit the last one read, and
+  // GitHub's conversation, so a re-review knows what changed and what was settled. Quoted like
+  // `{worktree}`, for the same space.
   pullRequestPrompt:
-    '/code-review PR {pr} in {worktree} against {base} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {base}. Before you start, read "{history}" for the earlier reviews of this pull request and the conversation so far.',
-  // The same shape, narrowed to the new commits: the review and the rvw clause both start at
-  // `{since}`, the commit the last review read, so the new review is a short tour of what changed
-  // rather than the whole pull request again. Its history sentence asks for one thing more: what
-  // became of each earlier finding, which is the question a re-review exists to answer.
-  pullRequestReReviewPrompt:
-    '/code-review what PR {pr} changed since {since}, in {worktree} against {since} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {since}. Before you start, read "{history}" for the earlier reviews and the conversation so far, and say for each earlier finding whether it was addressed.',
-  // No login until the reader gives one: the empty string is "not set", which the inbox reads as
-  // the pointer to Settings rather than as a search (`githubLogin`).
-  githubUsername: "",
-  useGh: true,
+    '/code-review PR {pr} in {worktree} against {base} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {base}. Before you start, read "{history}": it holds the earlier reviews of this pull request, the commit the last one read, and the conversation so far. If there was an earlier review, look hardest at what changed since that commit, and say for each earlier finding whether it was addressed.',
   // Off until the reader turns it on: it is the one ask made while nobody looks, every check costs
   // `gh` runs, and on a signed build the first notification asks macOS's permission, which is
   // better asked while the reader is looking at the setting than while they are away.
@@ -233,18 +205,8 @@ export function resolveSettings(
     postableIncludesEvidence:
       settings.postableIncludesEvidence ?? SETTINGS_DEFAULTS.postableIncludesEvidence,
     pullRequestPrompt: settings.pullRequestPrompt ?? SETTINGS_DEFAULTS.pullRequestPrompt,
-    pullRequestReReviewPrompt:
-      settings.pullRequestReReviewPrompt ?? SETTINGS_DEFAULTS.pullRequestReReviewPrompt,
-    githubUsername: settings.githubUsername ?? SETTINGS_DEFAULTS.githubUsername,
-    useGh: settings.useGh ?? SETTINGS_DEFAULTS.useGh,
     queueWatch: settings.queueWatch ?? SETTINGS_DEFAULTS.queueWatch,
   };
-}
-
-/** The resolved GitHub login, or null while none is set — the one reading of the empty default,
- * so no caller compares against `""` itself. */
-export function githubLogin(resolved: Pick<ResolvedSettings, "githubUsername">): string | null {
-  return resolved.githubUsername === "" ? null : resolved.githubUsername;
 }
 
 /** The row height the diff renders at, in pixels: the multiplier applied to the font size and

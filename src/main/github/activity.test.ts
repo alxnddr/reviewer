@@ -34,7 +34,7 @@ function answering(body: string) {
   const fake = fakeTransport(() => jsonResponse(body));
   return {
     fake,
-    client: createGitHubClient({ transport: fake.transport, gh: fake.transport, userAgent: "t" }),
+    client: createGitHubClient({ transport: fake.transport, userAgent: "t" }),
   };
 }
 
@@ -397,17 +397,12 @@ describe("answerActivity", () => {
       asked.push({ owner: options.auth.kind, fresh: options.fresh });
       return Promise.resolve({ ok: true, value: FULL });
     };
-    const owners: string[] = [];
-    const authFor = (owner: string): Promise<GitHubAuth> => {
-      owners.push(owner);
-      return Promise.resolve(GH);
-    };
+    const authFor = (): Promise<GitHubAuth> => Promise.resolve(GH);
     expect(await answerActivity({ pullRequest: PR, fresh: true }, authFor, reader)).toEqual({
       ok: true,
       value: FULL,
     });
     await answerActivity({ pullRequest: PR }, authFor, reader);
-    expect(owners).toEqual(["acme", "acme"]);
     expect(asked).toEqual([
       { owner: "gh", fresh: true },
       { owner: "gh", fresh: undefined },

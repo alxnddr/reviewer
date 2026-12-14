@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { QUOTED_PATH_HOST_PATCH } from "../../shared/diff/fixtures";
+import type { GitHubDiffCheckRequest } from "../../shared/github-ipc";
 import { githubPullRequestOf } from "../../shared/pull-request";
 import { createGitHubClient } from "./client";
 import { createDiffChecker } from "./diff-check";
 import { createPullRequestReader } from "./rest";
 import {
+  AS_GH,
   diffResponse,
   fakeTransport,
   HELLO_WORLD_DIFF,
@@ -47,12 +49,13 @@ function github(
   const accepts = (): (string | undefined)[] =>
     fake.calls.map((call) => (call.init.headers as Record<string, string>)["Accept"]);
   const client = createGitHubClient({ transport: fake.transport, userAgent: "Reviewer/test" });
+  const checker = createDiffChecker(
+    client,
+    createPullRequestReader(client, { memoMs: options.memoMs ?? 0 }),
+  );
   return {
     accepts,
-    check: createDiffChecker(
-      client,
-      createPullRequestReader(client, { memoMs: options.memoMs ?? 0 }),
-    ).check,
+    check: (request: GitHubDiffCheckRequest) => checker.check(request, AS_GH),
   };
 }
 
@@ -108,7 +111,9 @@ describe("createDiffChecker", () => {
     const fake = fakeTransport(() => notFoundResponse());
     const client = createGitHubClient({ transport: fake.transport, userAgent: "Reviewer/test" });
     const { check } = createDiffChecker(client, createPullRequestReader(client));
-    expect(await check({ pullRequest: HELLO, reviewedHead: SHA_HEAD, anchors: ANCHORS })).toEqual({
+    expect(
+      await check({ pullRequest: HELLO, reviewedHead: SHA_HEAD, anchors: ANCHORS }, AS_GH),
+    ).toEqual({
       ok: false,
       failure: { code: "notFound" },
     });
@@ -155,11 +160,10 @@ describe("createDiffChecker", () => {
         : jsonResponse(pullRequestBody({ base: { ref: "master", sha: SHA_OTHER } })),
     );
     const client = createGitHubClient({ transport: fake.transport, userAgent: "Reviewer/test" });
-    await createDiffChecker(client, createPullRequestReader(client)).check({
-      pullRequest: HELLO,
-      reviewedHead: SHA_HEAD,
-      anchors: ANCHORS,
-    });
+    await createDiffChecker(client, createPullRequestReader(client)).check(
+      { pullRequest: HELLO, reviewedHead: SHA_HEAD, anchors: ANCHORS },
+      AS_GH,
+    );
     expect(fake.calls.map((call) => new URL(call.url).pathname)).toEqual([
       "/repos/octocat/Hello-World/pulls/1",
       `/repos/octocat/Hello-World/compare/${SHA_OTHER}...${SHA_HEAD}`,
@@ -176,12 +180,12 @@ describe("createDiffChecker", () => {
     const client = createGitHubClient({ transport: fake.transport, userAgent: "Reviewer/test" });
     const { check } = createDiffChecker(client, createPullRequestReader(client));
     const request = { pullRequest: HELLO, reviewedHead: SHA_HEAD, anchors: ANCHORS };
-    expect((await check(request)).ok).toBe(true);
+    expect((await check(request, AS_GH)).ok).toBe(true);
     head = SHA_OTHER;
     // The memo still remembers the reviewed head…
-    expect(await check(request)).toMatchObject({ ok: true, value: { kind: "compared" } });
+    expect(await check(request, AS_GH)).toMatchObject({ ok: true, value: { kind: "compared" } });
     // …and a fresh check, the one after a fetch, does not.
-    expect(await check({ ...request, fresh: true })).toEqual({
+    expect(await check({ ...request, fresh: true }, AS_GH)).toEqual({
       ok: true,
       value: { kind: "moved", head: SHA_OTHER },
     });

@@ -4,16 +4,10 @@ import { CommitSha } from "./git";
 import { GitHubFailure } from "./github-ipc";
 import { GitHubOwner, PullRequest } from "./pull-request";
 
-// Layer C's wire and disk contracts (`next-features.md`, C1–C3): the reader's GitHub token as main
-// describes it back, posting a review's comments to its pull request as *pending* review comments,
-// and the record of what was posted. Main does every step (`main/github/posting.ts`); the renderer
-// names a session and comment ids and draws what comes back.
-//
-// **The token goes one way.** `github:set-token` is the only message that carries it, renderer to
-// main, once, from a password field that clears itself. Nothing defined here has a field a token
-// could ride back in: a token is described by its kind, its login, the owner it covers and its
-// expiry, all of which GitHub tells anyone who asks. `main/github/credentials.ts` holds it in a
-// closure and nowhere else.
+// Layer C's wire and disk contracts: how main reaches GitHub, as the window may know it, posting a
+// review's comments to its pull request as *pending* review comments, and the record of what was
+// posted. Main does every step (`main/github/posting.ts`); the renderer names a session and comment
+// ids and draws what comes back.
 //
 // **Posting names comments, never text.** `github:post-comments` carries comment ids and a digest
 // of the postable text the reader was looking at — never a body. Main builds every body itself
@@ -25,46 +19,6 @@ import { GitHubOwner, PullRequest } from "./pull-request";
 // **Never submit.** Nothing in this file, and nothing that reads it, can ask GitHub to submit,
 // approve or request changes: a pending review becomes a review only when the reader presses
 // Submit on GitHub. `main/github/never-submit.test.ts` holds that against the source.
-
-// --- tokens (C1, C2) ---------------------------------------------------------------------
-
-/** The two kinds of personal access token the app accepts (C1). A fine-grained token
- * (`github_pat_`) covers one resource owner's selected repositories with the permissions it was
- * made with; a classic one (`ghp_`) is accepted only when its single scope is `public_repo` —
- * every public repository, nothing private anywhere. */
-export const GitHubTokenKind = z.enum(["fineGrained", "classic"]);
-export type GitHubTokenKind = z.infer<typeof GitHubTokenKind>;
-
-/** GitHub caps a token at 255 characters; the request takes no more, so a pasted paragraph is
- * refused by the schema before main reads it. */
-export const TOKEN_MAX = 255;
-
-/** A token as the reader pastes it, and which account or organisation it is for. `owner` is
- * asked because a fine-grained token's resource owner cannot be read back from GitHub; absent, it
- * is the token's own login. A classic `public_repo` token covers every owner and ignores it.
- *
- * The schema refuses on length and type only, and zod v4 does not copy the input into an issue,
- * so a refused request's error carries no part of the token (`credentials.test.ts` checks). */
-export const GitHubSetTokenRequest = z.object({
-  token: z.string().min(1).max(TOKEN_MAX),
-  owner: GitHubOwner.optional(),
-});
-export type GitHubSetTokenRequest = z.infer<typeof GitHubSetTokenRequest>;
-
-/** One token as main describes it, with no part of the token in it. `owner` is the account or
- * organisation it covers, or null for a classic `public_repo` token (every owner's public
- * repositories). `expiresAt` is what GitHub's `github-authentication-token-expiration` header
- * said, when it said anything — advisory: it is known to be unreliable for fine-grained tokens. */
-export const GitHubTokenStatus = z.object({
-  kind: GitHubTokenKind,
-  login: GitHubOwner,
-  owner: GitHubOwner.nullable(),
-  expiresAt: z.iso.datetime().nullable(),
-});
-export type GitHubTokenStatus = z.infer<typeof GitHubTokenStatus>;
-
-/** Bounds the status list; one token per owner, and nobody reviews in thirty-two organisations. */
-export const TOKENS_MAX = 32;
 
 // --- the switches that expose a run -------------------------------------------------------------
 //
@@ -184,31 +138,12 @@ export function exposureKind(name: ExposingSwitch): ExposureKind {
   }
 }
 
-/** The reader's `gh`, as main last found it (`main/github/gh/gh.ts`'s `GhState`, cut to what the
- * window may know): `off` in Settings, not installed, older than the app needs, installed but not
- * signed in to github.com (and why: no sign-in, one GitHub refused, no answer in time, a refresh
- * token past its expiry), or signed in as `login`. No version or token source crosses: the
- * window has no use for them, and none is the window's to show. */
-export const GhStatus = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("off") }),
-  z.object({ kind: z.literal("missing") }),
-  z.object({ kind: z.literal("tooOld") }),
-  z.object({
-    kind: z.literal("signedOut"),
-    why: z.enum(["none", "error", "timeout", "refreshExpired"]),
-  }),
-  z.object({ kind: z.literal("ready"), login: GitHubOwner }),
-]);
-export type GhStatus = z.infer<typeof GhStatus>;
-
 /** A gh release, as `gh --version` names it. */
 export type GhVersion = { major: number; minor: number; patch: number };
 
 /** The first gh whose `auth status --json hosts` exists: a machine-readable answer that never
- * holds a token and always exits 0. Main reads an older one as `tooOld`
- * (`main/github/gh/gh.ts`). Here rather than beside main's version checks because Settings ▸
- * GitHub names it to a reader whose gh is too old: `tooOld` carries no version across IPC, so
- * both sides read the one constant instead. */
+ * holds a token and always exits 0. Main reads an older one as `tooOld` (`main/github/gh/gh.ts`);
+ * Settings names it to a reader whose gh is too old, so both sides read the one constant. */
 export const GH_MIN_VERSION: GhVersion = { major: 2, minor: 81, patch: 0 };
 
 /** `2.81.0`. */
@@ -216,97 +151,29 @@ export function ghVersionLabel(version: GhVersion): string {
   return `${version.major}.${version.minor}.${version.patch}`;
 }
 
-/** A file the reader picked in main's own open dialog as their `gh` (`main/github/gh/chosen-gh.ts`
- * says what it must be). Only main writes it — the window asks main to show the dialog and gets
- * this back to draw the Settings row from. */
-export const ChosenGhPath = z
-  .string()
-  .max(1024)
-  .regex(/^\/[^\n\r]*$/u)
-  .refine((path) => !path.includes("\u0000"));
-
-/** What `github:status` answers: the tokens main holds, the reader's `gh` (`GhStatus`), the gh the
- * reader chose in Settings (`chosenGh`, absent for "find it"), and the switches this packaged app
- * was started with that would let another program read its window or its network traffic
- * (`main/github/exposure.ts`) — while there are any, adding a token and posting are refused
- * (`debuggingEnabled`), whatever the credential, gh is not used at all (`gh` reads `off`), and
- * Settings says which. */
-export const GitHubStatus = z.object({
-  tokens: z.array(GitHubTokenStatus).max(TOKENS_MAX),
-  gh: GhStatus,
-  chosenGh: ChosenGhPath.optional(),
-  exposedBy: z.array(ExposingSwitch).max(32),
-});
+/** What `github:status` answers: how Reviewer reaches GitHub, which is only ever the reader's
+ * `gh`. Not installed, older than the app needs, installed but not signed in to github.com, or
+ * connected as `login`; or `exposed`, a packaged run started with a switch that lets another
+ * program read its window or its traffic (`main/github/exposure.ts`), on which gh is never run
+ * and posting is refused, naming the switches. No version, path or token crosses. */
+export const GitHubStatus = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("notInstalled") }),
+  z.object({ kind: z.literal("tooOld") }),
+  z.object({ kind: z.literal("signedOut") }),
+  z.object({ kind: z.literal("connected"), login: GitHubOwner }),
+  z.object({ kind: z.literal("exposed"), by: z.array(ExposingSwitch).min(1).max(32) }),
+]);
 export type GitHubStatus = z.infer<typeof GitHubStatus>;
 
-/** Why a file the reader picked as their gh was not taken: it is gone (or not a path), it is not
- * a regular file with an execute bit, or it sits inside Reviewer's own data directory — where the
- * worktrees of other people's pull requests are, so a file one of them committed could be named. */
-export const GhChoiceRefusal = z.enum(["notFound", "notExecutable", "insideApp"]);
-export type GhChoiceRefusal = z.infer<typeof GhChoiceRefusal>;
-
-/** What `github:choose-gh` answers: the status after the choice (unchanged when the reader
- * cancelled the dialog), or why the file was refused, with the status as it stands. */
-export const GitHubChooseGhResponse = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), status: GitHubStatus }),
-  z.object({ ok: z.literal(false), refused: GhChoiceRefusal, status: GitHubStatus }),
-]);
-export type GitHubChooseGhResponse = z.infer<typeof GitHubChooseGhResponse>;
-
-/** A classic token scope as `X-OAuth-Scopes` lists it (`public_repo`, `repo:status`,
- * `admin:org`). Only ever a name GitHub defines — never a value derived from the token. */
-export const GitHubScopeName = z
-  .string()
-  .regex(/^[a-z][a-z0-9_:]*$/u)
-  .max(64);
-
-/** Why a pasted token was not accepted, before or after asking GitHub about it:
- *
- * - `malformed`: not a token at all — a character no GitHub token has, or far too short.
- * - `unsupportedKind`: a token GitHub issues, but not one the app takes: `oauth` (`gho_`, what
- *   `gh` and OAuth apps hold — as broad as the reader's whole account), `appUser` (`ghu_`),
- *   `installation` (`ghs_`), `refresh` (`ghr_`), or `unknown` (no prefix GitHub uses today,
- *   which includes a 40-character classic token from before 2021).
- * - `classicScopes`: a classic token whose scopes are not exactly `public_repo`; `scopes` names
- *   what it has, so the reader can see why (`repo` is every private repository).
- * - `classicScopesUnknown`: a classic token GitHub answered for without saying its scopes, so
- *   the app cannot tell how much it can do.
- *
- * Plus every `GitHubFailure` the check against `GET /user` can answer — `unauthorized` is a token
- * GitHub does not accept (mistyped, revoked or expired). */
-export const GitHubTokenRefusal = z.discriminatedUnion("code", [
-  z.object({ code: z.literal("malformed") }),
-  z.object({
-    code: z.literal("unsupportedKind"),
-    kind: z.enum(["oauth", "appUser", "installation", "refresh", "unknown"]),
-  }),
-  z.object({ code: z.literal("classicScopes"), scopes: z.array(GitHubScopeName).max(64) }),
-  z.object({ code: z.literal("classicScopesUnknown") }),
-  z.object({ code: z.literal("debuggingEnabled") }),
-  ...GitHubFailure.options,
-]);
-export type GitHubTokenRefusal = z.infer<typeof GitHubTokenRefusal>;
-
-/** `github:set-token`'s answer: the token as described back (no part of it), or why not.
- * `clipboardCleared`, on both arms, says main found the very text it was handed on the clipboard
- * and emptied it — on receipt, whatever came of the token: a refused paste is a secret too, and
- * would otherwise sit there for the next program that reads it (`credentials.ts`). */
-export const GitHubSetTokenResponse = z.discriminatedUnion("ok", [
-  GitHubTokenStatus.extend({ ok: z.literal(true), clipboardCleared: z.boolean() }),
-  z.object({ ok: z.literal(false), failure: GitHubTokenRefusal, clipboardCleared: z.boolean() }),
-]);
-export type GitHubSetTokenResponse = z.infer<typeof GitHubSetTokenResponse>;
-
-/** Forget one token: the one for `owner`, or the classic one (`null`). */
-export const GitHubForgetTokenRequest = z.object({ owner: GitHubOwner.nullable() });
-export type GitHubForgetTokenRequest = z.infer<typeof GitHubForgetTokenRequest>;
+/** The login gh is signed in as, or null when Reviewer cannot ask GitHub as anyone. */
+export function connectedLogin(status: GitHubStatus | null): string | null {
+  return status?.kind === "connected" ? status.login : null;
+}
 
 // --- posting (C3) ------------------------------------------------------------------------
 
 /** Why posting — or one comment of it — did not happen. `GitHubFailure`'s codes, plus:
  *
- * - `noToken`: main holds no token that covers the pull request's owner.
- * - `tokenExpired`: GitHub refused the token (401) after the expiry it reported has passed.
  * - `headMoved`: the pull request's head is not the reviewed commit. Nothing was posted; the
  *   renderer asks, and a confirmed re-request names `head` as accepted (`acceptHead`) — the
  *   comments then pin to the reviewed commit and GitHub shows them as outdated.
@@ -335,8 +202,6 @@ export type GitHubForgetTokenRequest = z.infer<typeof GitHubForgetTokenRequest>;
  *   it; the comment GitHub took went out with it, and the batch stopped. */
 export const GitHubPostFailure = z.discriminatedUnion("code", [
   ...GitHubFailure.options,
-  z.object({ code: z.literal("noToken") }),
-  z.object({ code: z.literal("tokenExpired") }),
   z.object({ code: z.literal("headMoved"), head: CommitSha }),
   z.object({ code: z.literal("pendingReviewConflict") }),
   z.object({ code: z.literal("lineNotInDiff") }),

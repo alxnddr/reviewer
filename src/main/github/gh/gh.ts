@@ -41,23 +41,24 @@ import { ghTransport, type GhReady } from "./transport";
 // answer is parsed into the three fields read (`AuthEntry`) and its text goes nowhere else: not
 // into a state, an error, a log line or an answer to the window.
 //
-// **Detection** (`state`), once and then kept: the setting (`useGh` off is `off`), a binary (the
-// gh the reader chose in Settings, else `shell-env.ts`'s `findGh`, or `missing`), `gh --version`
+// **Detection** (`state`), once and then kept: a binary (`shell-env.ts`'s `findGh`, or
+// `missing`), `gh --version`
 // at `GH_MIN_VERSION` or newer (else `tooOld` — older ones have no machine-readable `auth
 // status`), then `gh auth status --json hosts --hostname github.com --active`, read for its
 // `state`, never its exit code, which is 0 whatever the sign-in's state. Each answers within
 // `DETECT_TIMEOUT_MS`: `auth status` makes a request per account and gh sets no timeout of its
 // own. The binary a detection found travels with its answer (`Detection`), so a run always spawns
-// the gh whose sign-in the state names: a detection that was overtaken — the reader chose another
-// gh while the first was still asking — resolves into a promise nobody holds any more and cannot
-// change what runs.
+// the gh whose sign-in the state names: a detection that was overtaken resolves into a promise
+// nobody holds any more and cannot change what runs. A state that is not ready is detected again
+// when the window asks for the status (`connection.ts`), which it does on focus and when Settings
+// opens: the reader installs gh or signs in in Terminal and comes back.
 //
 // **The sign-in is read again** with one `auth status` (`verify`), not a whole detection: after
 // GitHub answers 401 or gh exits 4 (`gh/transport.ts` marks the state stale), and on the next ask
 // once a ready answer is `REVERIFY_MS` old — the window asks on focus (`App.tsx`), so a `gh auth
 // switch` in a terminal reaches the login shown and the key every cache uses (`client.ts`'s
 // `authScope` is `gh:<login>`) by the next return to the window. A run that finds the binary gone
-// (`missing`) forgets the detection whole, so the next call falls back to a token or anonymous.
+// (`missing`) forgets the detection whole, so the next call detects again.
 // Either way the run also tells whoever listens (`onStale`): `connection.ts` asks again at once
 // and tells the window when the answer differs, so a refused post is not followed by a window
 // still offering Post.
@@ -75,15 +76,10 @@ import { ghTransport, type GhReady } from "./transport";
 
 /** Why the reader's gh cannot be used, or who it is signed in as. */
 export type GhState =
-  | { kind: "off" }
   | { kind: "missing" }
   | { kind: "tooOld" }
-  | { kind: "signedOut"; why: GhSignedOutWhy }
+  | { kind: "signedOut" }
   | { kind: "ready"; login: string; version: GhVersion };
-
-/** What `auth status` said instead of `success`: no sign-in for github.com at all, a token GitHub
- * refused, no answer in time, or an expiring token whose refresh token has expired too. */
-export type GhSignedOutWhy = "none" | "error" | "timeout" | "refreshExpired";
 
 /** Why a run ended without an exit code of gh's own. */
 export type GhStop = "missing" | "timeout" | "cancelled" | "overflow" | "failed";
@@ -96,10 +92,7 @@ export type GhRun = { stdout: ReadableStream<Uint8Array>; exit: Promise<GhExit> 
 export type Gh = {
   /** Detection, kept once answered; the sign-in read again once stale or `REVERIFY_MS` old. */
   state: () => Promise<GhState>;
-  /** Detection from scratch: the shell asked again, gh found again. */
-  recheck: () => Promise<GhState>;
-  /** Drop the kept state, so the next `state` detects again — after the reader chose another gh
-   * or turned it off. The shell's answer is kept. */
+  /** Drop the kept state, so the next `state` detects again. The shell's answer is kept. */
   forget: () => void;
   /** Calls `listener` each time a run found the kept state stale — GitHub refused gh's sign-in,
    * gh said it has none, or gh is gone — so the next ask reads it again. Answers unsubscribe. */
@@ -114,10 +107,6 @@ export type GhDeps = {
   /** Asks the reader's login shell (`shell-env.ts`'s `resolveShellEnv`), stopping when `signal`
    * aborts; kept per launch here. */
   shellEnv: (signal: AbortSignal) => Promise<ShellEnv>;
-  /** Whether to use gh at all, read at each detection. */
-  useGh: () => boolean;
-  /** The gh the reader chose in Settings, checked again (`chosen-gh.ts`), or null for "find it". */
-  chosenGh: () => Promise<string | null>;
   /** HOME, USER, LOGNAME, TMPDIR of this process: what the child gets when the shell says
    * nothing (`env.ts` takes the shell's values over these). */
   base: Readonly<Record<string, string>>;
@@ -167,31 +156,18 @@ export function stateFromAuthStatus(stdout: string, version: GhVersion): GhState
   try {
     raw = JSON.parse(stdout);
   } catch {
-    return { kind: "signedOut", why: "error" };
+    return { kind: "signedOut" };
   }
   const status = AuthStatus.safeParse(raw);
   if (!status.success) {
-    return { kind: "signedOut", why: "error" };
+    return { kind: "signedOut" };
   }
   const entries = status.data.hosts["github.com"] ?? [];
   const entry = entries.find((candidate) => candidate.active === true) ?? entries[0];
-  if (entry === undefined) {
-    return { kind: "signedOut", why: "none" };
-  }
-  switch (entry.state) {
-    case "success": {
-      const login = GitHubOwner.safeParse(entry.login);
-      return login.success
-        ? { kind: "ready", login: login.data, version }
-        : { kind: "signedOut", why: "error" };
-    }
-    case "timeout":
-      return { kind: "signedOut", why: "timeout" };
-    case "refresh_expired":
-      return { kind: "signedOut", why: "refreshExpired" };
-    default:
-      return { kind: "signedOut", why: "error" };
-  }
+  const login = GitHubOwner.safeParse(entry?.login);
+  return entry?.state === "success" && login.success
+    ? { kind: "ready", login: login.data, version }
+    : { kind: "signedOut" };
 }
 
 /** A run's stdout read whole, and how it ended — for detection's two small answers. */
@@ -406,17 +382,12 @@ export function createGh(deps: GhDeps): Gh {
     const state = ((): GhState => {
       switch (status.exit.kind) {
         case "stopped":
-          if (status.exit.why === "missing") {
-            return { kind: "missing" };
-          }
-          return status.exit.why === "timeout"
-            ? { kind: "signedOut", why: "timeout" }
-            : { kind: "signedOut", why: "error" };
+          return status.exit.why === "missing" ? { kind: "missing" } : { kind: "signedOut" };
         case "exited":
           // With `--json` gh exits 0 whatever the sign-in's state; 4 is "no hosts, no token" from
           // a gh that ran its sign-in check before the command.
           return status.exit.code === 4
-            ? { kind: "signedOut", why: "none" }
+            ? { kind: "signedOut" }
             : stateFromAuthStatus(status.text, version);
       }
     })();
@@ -438,19 +409,13 @@ export function createGh(deps: GhDeps): Gh {
 
   const detect = async (): Promise<Detection> => {
     const nothing = (state: GhState): Detection => ({ state, target: null, verifiedAt: now() });
-    if (!deps.useGh()) {
-      return nothing({ kind: "off" });
-    }
-    const chosen = await deps.chosenGh();
     const found = await shellOnce();
-    const path =
-      chosen ??
-      (await findGh({
-        shell: found,
-        home: deps.home,
-        user: deps.user,
-        ...(deps.isExecutable === undefined ? {} : { isExecutable: deps.isExecutable }),
-      }));
+    const path = await findGh({
+      shell: found,
+      home: deps.home,
+      user: deps.user,
+      ...(deps.isExecutable === undefined ? {} : { isExecutable: deps.isExecutable }),
+    });
     if (path === null) {
       return nothing({ kind: "missing" });
     }
@@ -527,11 +492,6 @@ export function createGh(deps: GhDeps): Gh {
 
   return {
     state: async () => (await detection()).state,
-    recheck: async () => {
-      shell = null;
-      forget();
-      return (await detection()).state;
-    },
     forget,
     onStale: (listener) => {
       staleListeners.add(listener);
@@ -562,7 +522,7 @@ export function createGh(deps: GhDeps): Gh {
 
 /** The app's gh: the reader's login shell asked for where gh is and how it runs, this process's
  * account for the rest, and `cwd` (userData — no repository) to run it in. */
-export function createReaderGh(options: Pick<GhDeps, "cwd" | "useGh" | "chosenGh">): Gh {
+export function createReaderGh(options: Pick<GhDeps, "cwd">): Gh {
   const account = userInfo();
   const home = homedir();
   const temp = tmpdir();
@@ -575,8 +535,6 @@ export function createReaderGh(options: Pick<GhDeps, "cwd" | "useGh" | "chosenGh
         tmpdir: temp,
         signal,
       }),
-    useGh: options.useGh,
-    chosenGh: options.chosenGh,
     base: { HOME: home, USER: account.username, LOGNAME: account.username, TMPDIR: temp },
     home,
     user: account.username,

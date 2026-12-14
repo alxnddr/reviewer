@@ -151,14 +151,12 @@ export function isAlive(pid: number): boolean {
   }
 }
 
-/** The app's `Gh` pointed at `made`: its path as the gh the reader chose, its directory as gh's
- * config directory (as the reader's shell would say it) and as where gh runs. */
+/** The app's `Gh` pointed at `made`: its path as the gh the reader's shell finds, its directory as
+ * gh's config directory (as the reader's shell would say it) and as where gh runs. */
 export function ghOf(made: StandIn, overrides: Partial<GhDeps> = {}): Gh {
   const home = realpathSync(tmpdir());
   return createGh({
-    shellEnv: () => Promise.resolve({ env: { GH_CONFIG_DIR: made.dir }, gh: null }),
-    useGh: () => true,
-    chosenGh: () => Promise.resolve(made.path),
+    shellEnv: () => Promise.resolve({ env: { GH_CONFIG_DIR: made.dir }, gh: made.path }),
     base: { HOME: home, USER: "reader", LOGNAME: "reader", TMPDIR: home },
     home,
     user: "reader",

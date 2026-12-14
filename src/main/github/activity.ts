@@ -601,7 +601,7 @@ export async function getPullRequestActivity(
   if (pullRequest === null) {
     return {
       ok: false,
-      failure: errors.length > 0 ? failureForErrors(errors, auth, now) : { code: "notFound" },
+      failure: errors.length > 0 ? failureForErrors(errors, now) : { code: "notFound" },
     };
   }
   const head = CommitSha.safeParse(pullRequest.headRefOid);
@@ -623,10 +623,10 @@ export async function getPullRequestActivity(
  * answers nobody anonymously, so asking would only spend the reader's network on a refusal. */
 export async function answerActivity(
   request: GitHubPullRequestRequest,
-  authFor: (owner: string) => Promise<GitHubAuth | null>,
+  authFor: () => Promise<GitHubAuth | null>,
   read: ActivityReader,
 ): Promise<GitHubPullRequestActivityResponse> {
-  const auth = await authFor(request.pullRequest.owner);
+  const auth = await authFor();
   if (auth === null) {
     return { ok: false, failure: { code: "noToken" } };
   }

@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  apiPath,
-  createGitHubClient,
-  tokenAuth,
-  type GitHubAuth,
-  type GitHubTransport,
-} from "../client";
+import { apiPath, createGitHubClient, type GitHubAuth, type GitHubTransport } from "../client";
 import { jsonResponse } from "../fixtures";
 import { GRAPHQL } from "../graphql-documents";
 import {
@@ -54,7 +48,7 @@ const path = (text: string): ApiPath => ApiPath.parse(text);
 describe("ghCallFor, on what client.ts sends", () => {
   it("turns a JSON GET into a get with its path and query", async () => {
     const { transport, sent } = capturing();
-    const client = createGitHubClient({ transport, gh: transport, userAgent: "t" });
+    const client = createGitHubClient({ transport, userAgent: "t" });
     await client.send({
       path: apiPath("search", "issues"),
       query: { q: "is:pr is:open review-requested:@me", per_page: "50" },
@@ -79,7 +73,7 @@ describe("ghCallFor, on what client.ts sends", () => {
 
   it("asks for a diff with escape sequences allowed only from gh 2.97.0", async () => {
     const { transport, sent } = capturing();
-    const client = createGitHubClient({ transport, gh: transport, userAgent: "t" });
+    const client = createGitHubClient({ transport, userAgent: "t" });
     await client.send({
       path: apiPath("repos", "o", "r", "compare", `${"a".repeat(40)}...${"b".repeat(40)}`),
       media: "diff",
@@ -101,7 +95,7 @@ describe("ghCallFor, on what client.ts sends", () => {
     const { transport, sent } = capturing(() =>
       jsonResponse("{}", { headers: { etag: 'W/"abc"' } }),
     );
-    const client = createGitHubClient({ transport, gh: transport, userAgent: "t" });
+    const client = createGitHubClient({ transport, userAgent: "t" });
     const call = {
       path: "/user",
       media: "json",
@@ -119,7 +113,7 @@ describe("ghCallFor, on what client.ts sends", () => {
 
   it("carries a GraphQL document and its variables as the body, and nothing else", async () => {
     const { transport, sent } = capturing();
-    const client = createGitHubClient({ transport, gh: transport, userAgent: "t" });
+    const client = createGitHubClient({ transport, userAgent: "t" });
     await client.graphql(GH, GRAPHQL.COMMENT_STATE, { id: "PRRC_1" });
     expect(callsFor(sent)).toEqual([
       {
@@ -134,17 +128,12 @@ describe("ghCallFor, on what client.ts sends", () => {
     );
   });
 
-  it("refuses a request carrying the app's own credential", async () => {
-    const { transport, sent } = capturing();
-    const client = createGitHubClient({ transport, gh: transport, userAgent: "t" });
-    await client.send({
-      path: "/user",
-      media: "json",
-      auth: tokenAuth("acme", () => "github_pat_x"),
-      resource: "core",
-      maxBytes: 64,
+  it("refuses a request carrying a credential of the app's own", () => {
+    const init: RequestInit = { method: "GET", headers: { Authorization: "Bearer github_pat_x" } };
+    expect(ghCallFor("https://api.github.com/user", init, V2_106)).toEqual({
+      ok: false,
+      refused: "authorization",
     });
-    expect(callsFor(sent)).toEqual([{ ok: false, refused: "authorization" }]);
   });
 });
 

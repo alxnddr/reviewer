@@ -3,7 +3,7 @@ import type { CommitSha } from "../../shared/git";
 import type { GitHubFailure, GitHubResult } from "../../shared/github-ipc";
 import { GitHubCommentUrl, GitHubNodeId } from "../../shared/github-posting";
 import type { PullRequest } from "../../shared/pull-request";
-import { authKind, type GitHubAuth, type GitHubClient } from "./client";
+import type { GitHubAuth, GitHubClient } from "./client";
 import { GRAPHQL, type GraphqlDocument } from "./graphql-documents";
 
 // Layer C's GraphQL, as typed operations: each one a document from `graphql-documents.ts`, its
@@ -55,7 +55,6 @@ export type GraphqlAnswer<T> = { data: T | null; errors: GraphqlError[] };
  * 200 names no reset, so it is the client's unspecified minute. */
 export function failureForErrors(
   errors: readonly Pick<GraphqlError, "type">[],
-  auth: GitHubAuth,
   now: number,
 ): GitHubFailure {
   switch (errors[0]?.type) {
@@ -65,7 +64,7 @@ export function failureForErrors(
     case "INSUFFICIENT_SCOPES":
       return { code: "forbidden" };
     case "RATE_LIMITED":
-      return { code: "rateLimited", resetAt: now + 60_000, scope: authKind(auth) };
+      return { code: "rateLimited", resetAt: now + 60_000 };
     case "UNPROCESSABLE":
       return { code: "unprocessable" };
     default:
@@ -131,14 +130,13 @@ export async function runGraphql<T>(
 /** `answer`'s data, or the failure its errors stand for when there is none. */
 function required<T>(
   answer: GitHubResult<GraphqlAnswer<T>>,
-  auth: GitHubAuth,
   now: number,
 ): GitHubResult<T> {
   if (!answer.ok) {
     return answer;
   }
   if (answer.value.data === null) {
-    return { ok: false, failure: failureForErrors(answer.value.errors, auth, now) };
+    return { ok: false, failure: failureForErrors(answer.value.errors, now) };
   }
   return { ok: true, value: answer.value.data };
 }
@@ -265,7 +263,6 @@ export async function findPendingReview(
       { owner: pr.owner, repo: pr.repo, number: pr.number },
       RawPending,
     ),
-    auth,
     now,
   );
   if (!answer.ok) {
@@ -332,7 +329,6 @@ export async function startPendingReview(
       { pullRequestId, commitOID: reviewedHead },
       RawStarted,
     ),
-    auth,
     now,
   );
   if (!answer.ok) {
@@ -421,7 +417,7 @@ export async function addPendingThread(
   const { data, errors } = answer.value;
   const payload = data?.addPullRequestReviewThread ?? null;
   if (payload === null) {
-    return { ok: false, failure: failureForErrors(errors, auth, now) };
+    return { ok: false, failure: failureForErrors(errors, now) };
   }
   if (payload.thread === null) {
     // Whatever error rode along, a null thread is GitHub declining the line.
@@ -480,7 +476,7 @@ export async function commentState(
       ? { ok: true, value: "gone" }
       : {
           ok: false,
-          failure: failureForErrors(errorsAt(errors, ["node"]).concat(errors), auth, now),
+          failure: failureForErrors(errorsAt(errors, ["node"]).concat(errors), now),
         };
   }
   const node = data.node;
@@ -522,7 +518,7 @@ export async function deletePendingComment(
   ) {
     return { ok: true, value: undefined };
   }
-  return { ok: false, failure: failureForErrors(errors, auth, now) };
+  return { ok: false, failure: failureForErrors(errors, now) };
 }
 
 const RawPostedReviews = z.object({
@@ -564,7 +560,7 @@ export async function postedReviews(
   }
   const { data, errors } = answer.value;
   if (data === null) {
-    return { ok: false, failure: failureForErrors(errors, auth, now) };
+    return { ok: false, failure: failureForErrors(errors, now) };
   }
   if (data.nodes.length !== ids.length) {
     return { ok: false, failure: { code: "badResponse", status: null } };
@@ -575,7 +571,7 @@ export async function postedReviews(
     if (node === null) {
       if (!notFoundAt(errors, ["nodes", index])) {
         const here = errorsAt(errors, ["nodes", index]);
-        return { ok: false, failure: failureForErrors(here.length > 0 ? here : errors, auth, now) };
+        return { ok: false, failure: failureForErrors(here.length > 0 ? here : errors, now) };
       }
       reviews.set(id, { kind: "gone" });
     } else if (node.state === "PENDING") {

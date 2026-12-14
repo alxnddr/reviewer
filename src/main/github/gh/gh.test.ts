@@ -14,7 +14,7 @@ import {
 } from "../gh-fixture";
 import { addPendingThread } from "../graphql";
 import { GRAPHQL } from "../graphql-documents";
-import { ghStatusOf } from "../connection";
+import { statusOf } from "../connection";
 import type { GhVersion } from "../../../shared/github-posting";
 import { GH_AUTH_STATUS, GH_VERSION, ghArgv, ghCallFor } from "./call";
 import { REVERIFY_MS, stateFromAuthStatus, type Gh, type GhDeps } from "./gh";
@@ -63,7 +63,7 @@ function ghFor(made: StandIn, overrides: Partial<GhDeps> = {}): Gh {
     shellEnv: () =>
       Promise.resolve({
         env: { GH_CONFIG_DIR: made.dir, HTTPS_PROXY: "http://proxy.example:3128", ...PLANTED },
-        gh: null,
+        gh: made.path,
       }),
     base: { HOME, USER: "reader", LOGNAME: "reader", TMPDIR: HOME, ...PLANTED },
     ...overrides,
@@ -137,37 +137,25 @@ describe("detection", () => {
     );
   });
 
-  it("detects again after forget, and asks the shell again only on recheck", async () => {
+  it("detects again after forget, asking the shell only once", async () => {
     const made = standIn();
-    const shellEnv = vi.fn(() => Promise.resolve({ env: { GH_CONFIG_DIR: made.dir }, gh: null }));
+    const shellEnv = vi.fn(() =>
+      Promise.resolve({ env: { GH_CONFIG_DIR: made.dir }, gh: made.path }),
+    );
     const gh = ghFor(made, { shellEnv });
     await gh.state();
-    gh.forget();
-    await gh.state();
-    expect(shellEnv).toHaveBeenCalledTimes(1);
     made.setTable({ version: "2.106.1", auth: { hosts: {} } });
-    expect(await gh.recheck()).toEqual({ kind: "signedOut", why: "none" });
-    expect(shellEnv).toHaveBeenCalledTimes(2);
-    expect(made.calls()).toHaveLength(6);
+    gh.forget();
+    expect(await gh.state()).toEqual({ kind: "signedOut" });
+    expect(shellEnv).toHaveBeenCalledTimes(1);
+    expect(made.calls()).toHaveLength(4);
   });
 
-  it("is off when the setting is, and runs nothing", async () => {
-    const made = standIn();
-    const gh = ghFor(made, { useGh: () => false });
-    expect(await gh.state()).toEqual({ kind: "off" });
-    expect(made.calls()).toEqual([]);
-  });
-
-  it("is missing when the chosen file is not there, and when nothing is found", async () => {
+  it("is missing when nothing is found, and runs nothing", async () => {
     const made = standIn();
     expect(
       await ghFor(made, {
-        chosenGh: () => Promise.resolve(`${made.dir}/nothing-here`),
-      }).state(),
-    ).toEqual({ kind: "missing" });
-    expect(
-      await ghFor(made, {
-        chosenGh: () => Promise.resolve(null),
+        shellEnv: () => Promise.resolve({ env: {}, gh: null }),
         isExecutable: () => Promise.resolve(false),
       }).state(),
     ).toEqual({ kind: "missing" });
@@ -184,15 +172,15 @@ describe("detection", () => {
 
   it("reads auth status's state, never its exit code", async () => {
     const cases: [unknown, unknown][] = [
-      [{ hosts: {} }, { kind: "signedOut", why: "none" }],
-      [{ hosts: { "github.com": [] } }, { kind: "signedOut", why: "none" }],
+      [{ hosts: {} }, { kind: "signedOut" }],
+      [{ hosts: { "github.com": [] } }, { kind: "signedOut" }],
       [
         {
           hosts: {
             "github.com": [{ state: "error", active: true, host: "github.com", login: "octocat" }],
           },
         },
-        { kind: "signedOut", why: "error" },
+        { kind: "signedOut" },
       ],
       [
         {
@@ -202,11 +190,11 @@ describe("detection", () => {
             ],
           },
         },
-        { kind: "signedOut", why: "timeout" },
+        { kind: "signedOut" },
       ],
       [
         { hosts: { "github.com": [{ state: "refresh_expired", active: true, login: "octocat" }] } },
-        { kind: "signedOut", why: "refreshExpired" },
+        { kind: "signedOut" },
       ],
       [
         {
@@ -221,9 +209,9 @@ describe("detection", () => {
       ],
       [
         { hosts: { "github.com": [{ state: "success", active: true, login: "-bad-" }] } },
-        { kind: "signedOut", why: "error" },
+        { kind: "signedOut" },
       ],
-      ["not json", { kind: "signedOut", why: "error" }],
+      ["not json", { kind: "signedOut" }],
     ];
     for (const [auth, state] of cases) {
       const made = standIn({ version: "2.106.1", auth });
@@ -233,13 +221,13 @@ describe("detection", () => {
 
   it("reads exit 4 with no answer as no sign-in", async () => {
     const made = standIn({ version: "2.106.1", auth: null, authExit: 4 });
-    expect(await ghFor(made).state()).toEqual({ kind: "signedOut", why: "none" });
+    expect(await ghFor(made).state()).toEqual({ kind: "signedOut" });
   });
 
   it("gives up on an auth status that never answers, and kills its whole process group", async () => {
     const made = standIn({ version: "2.106.1", auth: null, authHang: true });
     const gh = ghFor(made, { detectTimeoutMs: 1_500, killGraceMs: 200 });
-    expect(await gh.state()).toEqual({ kind: "signedOut", why: "timeout" });
+    expect(await gh.state()).toEqual({ kind: "signedOut" });
     const [hung] = made.hanging();
     expect(hung).toBeDefined();
     expect(
@@ -455,9 +443,14 @@ describe("keeping the state true", () => {
     let chosen = slow.path;
     const gh = ghFor(slow, {
       // No GH_CONFIG_DIR from the shell: each stand-in keeps its table beside itself, so which
-      // one ran is which one answered.
-      shellEnv: () => Promise.resolve({ env: {}, gh: null }),
-      chosenGh: () => Promise.resolve(chosen),
+      // one ran is which one answered. The shell's answer is kept, so its gh is read live.
+      shellEnv: () =>
+        Promise.resolve({
+          env: {},
+          get gh() {
+            return chosen;
+          },
+        }),
       detectTimeoutMs: 2_000,
       killGraceMs: 200,
     });
@@ -466,7 +459,7 @@ describe("keeping the state true", () => {
     chosen = fast.path;
     gh.forget();
     expect(await gh.state()).toMatchObject({ kind: "ready", login: "hubot" });
-    expect(await first).toEqual({ kind: "signedOut", why: "timeout" });
+    expect(await first).toEqual({ kind: "signedOut" });
     expect(await gh.state()).toMatchObject({ kind: "ready", login: "hubot" });
     await getUser(gh);
     expect(fast.calls().filter((call) => call.argv[0] === "api")).toHaveLength(1);
@@ -482,7 +475,7 @@ describe("keeping the state true", () => {
     });
     const state = stateFromAuthStatus(answer, V2_106);
     expect(state).toEqual({ kind: "ready", login: "octocat", version: V2_106 });
-    expect(JSON.stringify(ghStatusOf(state))).not.toContain(SECRET);
+    expect(JSON.stringify(statusOf(state))).not.toContain(SECRET);
     for (const broken of [answer.replace('"success"', '"error"'), `${answer}x`]) {
       expect(JSON.stringify(stateFromAuthStatus(broken, V2_106))).not.toContain(SECRET);
     }
@@ -502,7 +495,7 @@ describe("keeping the state true", () => {
     const gh = ghFor(made, { runTimeoutMs: 500, killGraceMs: 100 });
     const state = await gh.state();
     expect(JSON.stringify(state)).not.toContain(SECRET);
-    expect(JSON.stringify(ghStatusOf(state))).not.toContain(SECRET);
+    expect(JSON.stringify(statusOf(state))).not.toContain(SECRET);
     const error = await getUser(gh).then(
       () => null,
       (thrown: unknown) => thrown,
@@ -514,11 +507,7 @@ describe("keeping the state true", () => {
 describe("the client through the gh transport", () => {
   function clientFor(made: StandIn, overrides: Partial<GhDeps> = {}) {
     const gh = ghFor(made, overrides);
-    const unused = () => Promise.reject(new Error("the HTTP transport is not for gh calls"));
-    return {
-      gh,
-      client: createGitHubClient({ transport: unused, gh: gh.transport, userAgent: "t" }),
-    };
+    return { gh, client: createGitHubClient({ transport: gh.transport, userAgent: "t" }) };
   }
 
   it("makes a GET, keeps its ETag, and serves a 304 from what it kept", async () => {
@@ -605,7 +594,7 @@ describe("the client through the gh transport", () => {
     expect(told).toHaveBeenCalledTimes(1);
     made.setTable({ version: "2.106.1", auth: { hosts: {} } });
     const before = made.calls().length;
-    expect(await gh.state()).toEqual({ kind: "signedOut", why: "none" });
+    expect(await gh.state()).toEqual({ kind: "signedOut" });
     expect(
       made
         .calls()
@@ -637,7 +626,7 @@ describe("the client through the gh transport", () => {
     expect(await client.send(call)).toEqual({ ok: false, failure: { code: "network" } });
     expect(told).toHaveBeenCalledTimes(1);
     made.setTable({ version: "2.106.1", auth: { hosts: {} } });
-    expect(await gh.state()).toEqual({ kind: "signedOut", why: "none" });
+    expect(await gh.state()).toEqual({ kind: "signedOut" });
   });
 
   it("refuses a body larger than the call allows, and stops the gh writing it", async () => {

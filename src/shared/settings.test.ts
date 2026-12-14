@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   DIFF_FONT_SIZE,
   diffLineHeightPx,
-  githubLogin,
   mergeSettings,
   resolveSettings,
   SETTING_KEYS,
@@ -46,18 +45,6 @@ describe("Settings", () => {
       "review {pr}\nplease",
     );
     expect(resolveSettings({}, { systemDark: false }).pullRequestPrompt).toContain("--pr {pr}");
-  });
-
-  it("holds the GitHub username to GitHub's login charset, and reads unset as no login", () => {
-    expect(Settings.parse({ githubUsername: "octo-cat" }).githubUsername).toBe("octo-cat");
-    // Each of these would otherwise reach the inbox search as a qualifier of its own.
-    for (const bad of ["octo cat", "a:b", "-octo", "octo/cat", ""]) {
-      expect(Settings.parse({ githubUsername: bad }).githubUsername, bad).toBeUndefined();
-    }
-    expect(githubLogin(resolveSettings({}, { systemDark: false }))).toBeNull();
-    expect(githubLogin(resolveSettings({ githubUsername: "octocat" }, { systemDark: false }))).toBe(
-      "octocat",
-    );
   });
 
   it("still fails whole on something that is not a settings object", () => {

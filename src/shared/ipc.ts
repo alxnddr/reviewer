@@ -61,29 +61,18 @@ export const IpcChannel = {
   // of its own in userData and answers the path (`main/pull-request/history.ts`). The renderer
   // names the pull request and never a path.
   pullRequestHistory: "pr:history",
-  // GitHub's API (`main/github/`): the pull requests waiting on the reader's review (asked as the
-  // reader's `gh` when it is ready, else anonymously by the username in Settings; the window asks
-  // it only for a reader without a ready `gh`, who has no review queue), one pull request's title,
-  // state and base, and whether GitHub's own diff of a pull request carries each comment's lines
-  // (both with the owner's token when main holds one). Main builds every URL against an allowlist of
-  // api.github.com; the renderer names a login or a pull request and gets back parsed values
-  // or a typed failure, never a response it would have to trust.
-  githubInbox: "github:inbox",
+  // GitHub's API (`main/github/`), asked only as the reader's `gh`: one pull request's title,
+  // state and base, and whether GitHub's own diff of a pull request carries each comment's lines.
+  // The renderer names a pull request and gets back parsed values or a typed failure, never a
+  // response it would have to trust.
   githubPullRequest: "github:pull-request",
   // How the pull request's head now relates to the commit a review read (`GitHubComparison`).
   githubCompare: "github:compare",
   githubCheckDiff: "github:check-diff",
-  // Layer C: the reader's token and posting pending comments (`shared/github-posting.ts`). The
-  // token crosses once, renderer to main, on `github:set-token`; nothing answers with it. Posting
-  // names comments by id — main builds every body from the session it holds — and never submits.
-  githubSetToken: "github:set-token",
+  // Layer C: how main reaches GitHub, and posting pending comments (`shared/github-posting.ts`).
+  // Posting names comments by id — main builds every body from the session it holds — and never
+  // submits.
   githubStatus: "github:status",
-  githubForgetToken: "github:forget",
-  githubCheckGh: "github:check-gh",
-  // Which gh main runs, chosen in main's own open dialog — the window asks for the dialog and
-  // never names a path — or reset to "find it".
-  githubChooseGh: "github:choose-gh",
-  githubResetGh: "github:reset-gh",
   githubPostComments: "github:post-comments",
   githubPosted: "github:posted",
   githubDeletePendingComment: "github:delete-pending-comment",
@@ -312,11 +301,6 @@ export type ReviewerBridge = {
   writePullRequestHistory: (
     request: IpcRequest<"pr:history">,
   ) => Promise<IpcResponse<"pr:history">>;
-  /** The open pull requests on GitHub that request the reader's review: as their `gh` when it is
-   * ready, else anonymously for `login`, public repositories only. Review Pull Request… asks it on
-   * demand, never on a timer, and only while `gh` is not ready: with `gh` ready the start
-   * screen's review queue is that list. */
-  listReviewRequests: (request: IpcRequest<"github:inbox">) => Promise<IpcResponse<"github:inbox">>;
   /** One pull request as GitHub describes it: title, state, draft, base branch, head. */
   getGitHubPullRequest: (
     request: IpcRequest<"github:pull-request">,
@@ -329,24 +313,8 @@ export type ReviewerBridge = {
   checkGitHubDiff: (
     request: IpcRequest<"github:check-diff">,
   ) => Promise<IpcResponse<"github:check-diff">>;
-  /** Hands main a pasted token to check and keep in memory until quit. The answer describes the
-   * token — kind, login, owner, expiry — and never contains it. */
-  setGitHubToken: (
-    request: IpcRequest<"github:set-token">,
-  ) => Promise<IpcResponse<"github:set-token">>;
-  /** The tokens main holds (described, never shown). */
+  /** How main reaches GitHub; gh is looked for again while it is not connected. */
   getGitHubStatus: () => Promise<IpcResponse<"github:status">>;
-  /** Forgets one token; answers the status after. */
-  forgetGitHubToken: (
-    request: IpcRequest<"github:forget">,
-  ) => Promise<IpcResponse<"github:forget">>;
-  /** Looks for the reader's `gh` again (installed, signed in since); answers the status after. */
-  checkGitHubGh: () => Promise<IpcResponse<"github:check-gh">>;
-  /** Shows main's open dialog for the reader to pick their gh; answers the status after, or why
-   * the file was refused. */
-  chooseGitHubGh: () => Promise<IpcResponse<"github:choose-gh">>;
-  /** Forgets the gh the reader picked, so main finds one again; answers the status after. */
-  resetGitHubGh: () => Promise<IpcResponse<"github:reset-gh">>;
   /** Posts comments of a review to its pull request as pending (draft) review comments. */
   postGitHubComments: (
     request: IpcRequest<"github:post-comments">,

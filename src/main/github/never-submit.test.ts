@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { assertNever } from "../../shared/assert";
 import { GH_AUTH_STATUS, GH_VERSION, ghArgv, ghCallFor, ghStdin, type GhCall } from "./gh/call";
 import type { GhVersion } from "../../shared/github-posting";
-import { ANONYMOUS, createGitHubClient, tokenAuth } from "./client";
+import { createGitHubClient, type GitHubAuth } from "./client";
 import * as documentsModule from "./graphql-documents";
 import { GRAPHQL, isGraphqlDocument, type GraphqlDocument } from "./graphql-documents";
 import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
@@ -33,8 +33,8 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      again at runtime (`isGraphqlDocument`), because a value typed `any` satisfies any type — to
 //      a hard-coded `/graphql`. A `GitHubCall` has no body. So outside `client.ts`, no file may
 //      build a request shape (`method: "POST"`, a `"POST"` string, a `json:` property), reach the
-//      network another way (`net.request` / `net.fetch` — `index.ts` may hand `net.request` to the
-//      transport, nothing else may; `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` by any
+//      network another way (`net.request` / `net.fetch` — no file may, since every request goes
+//      through gh; `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` by any
 //      spelling, nor the global object read at all, which `network-globals.ts` alone names, to
 //      delete those four before anything else in main runs), or hold a GraphQL operation: no string
 //      literal outside `graphql-documents.ts` contains the word `mutation` at all, which catches
@@ -155,16 +155,14 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 // `GhCall`s gh can be handed, the git subcommands and `-c` sets the runner takes, the program
 // each of the seven spawning files starts, and the scripts the reader's login shell is handed for
 // their command (an entry of `agent-command/shell.ts`'s table of literals). Held by allow-list: the builtins and packages main may
-// load, the files that may spawn and their argv, the importers of the restricted modules and of
-// `tokenAuth` — each list as narrow as its entries' reasons. Held by a digest: the text of each
+// load, the files that may spawn and their argv, the importers of the restricted modules — each list as narrow as its entries' reasons. Held by a digest: the text of each
 // document, by name. Not held by any reading of the source: an author who also edits this file,
 // such as one who edits a document and its pin together, since the reader here is not GitHub's
 // parser; what a program the app runs does with what it is handed — gh
 // signs whatever it is asked, and git runs what a repository's configuration or a file written to
 // disk tells it to (a hook, `core.fsmonitor`, a promisor remote's lazy fetch with the reader's
 // credentials), which only the runtime pins (`UNTRUSTED_TREE_CONFIG`, `hardenedGitEnv`) narrow;
-// what Electron's `net`, which `index.ts` must hand the client, does in another file's hands, which
-// only the import rules keep out of them; a member read by a computed key off a local alias of a
+// a member read by a computed key off a local alias of a
 // global or off an Electron object (`contents[name]` reaching a `WebContents`' session, whose
 // `webRequest` sees the header `net` sends); a request Electron makes without the token
 // (`loadURL` with `postData`), which reaches GitHub only as nobody; and a string built at run time
@@ -191,7 +189,6 @@ const DOCUMENTS_FILE = join(GITHUB_DIR, "graphql-documents.ts");
 const CLIENT_FILE = join(GITHUB_DIR, "client.ts");
 const INDEX_FILE = join(ROOT, "src", "main", "index.ts");
 const NETWORK_GLOBALS_FILE = join(ROOT, "src", "main", "network-globals.ts");
-const CREDENTIALS_FILE = join(GITHUB_DIR, "credentials.ts");
 const GH_CALL_FILE = join(GITHUB_DIR, "gh", "call.ts");
 const GH_FILE = join(GITHUB_DIR, "gh", "gh.ts");
 const SRC = join(ROOT, "src");
@@ -239,7 +236,6 @@ const LAUNDERING_TYPES = new Set(["GraphqlDocument", "never", "any"]);
 const ALLOWED_TYPE_ESCAPES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [GH_CALL_FILE, new Set(["as GhCall"])],
   [DOCUMENTS_FILE, new Set(["text is GraphqlDocument"])],
-  [join(GITHUB_DIR, "net-transport.ts"), new Set(["as IncomingMessage & Pausable"])],
 ]);
 
 /** Modules that load code by a name the source does not spell, or run code outside the
@@ -444,7 +440,7 @@ const ALLOWED_BUILTINS: ReadonlyMap<string, string> = new Map([
 
 /** The packages non-test code here may take values from, each with what it is for. */
 const ALLOWED_PACKAGES: ReadonlyMap<string, string> = new Map([
-  ["electron", "the app itself; `net` only in `index.ts` (`electronNet`), by name only"],
+  ["electron", "the app itself, by name only; never `net` (`electronNet`)"],
   ["zod", "every boundary's schema"],
   ["electron-store", "the two stores on disk"],
   ["@electron-toolkit/utils", "the dev-tools shortcut optimizer in `index.ts`"],
@@ -493,7 +489,6 @@ const ELECTRON_EXPORTS: ReadonlyMap<string, string> = new Map([
   ["ipcRenderer", "preload's half of IPC"],
   ["Menu", "the application menu"],
   ["nativeTheme", "the window's appearance"],
-  ["net", "the GitHub transport — in `index.ts` only (`electronNet`)"],
   [
     "Notification",
     "the background check's banner (`queue-watch/handlers.ts`): words `notificationText` writes, " +
@@ -1061,9 +1056,6 @@ function allowedShapes(path: string): ReadonlySet<string> {
   }
   if (path === DOCUMENTS_FILE) {
     return new Set(["graphqlMutation"]);
-  }
-  if (path === INDEX_FILE) {
-    return new Set(["netRequest", "electronNet"]);
   }
   if (path === NETWORK_GLOBALS_FILE) {
     // The one file that names the global object: to delete the network globals from it, with
@@ -1984,23 +1976,10 @@ function restrictedImportsIn(text: string, file: string): string[] {
 }
 
 /** Exports of modules anyone may import that only some files may take, by name — a namespace
- * import or a re-export of everything takes them all. `tokenAuth` seals a token into an auth;
- * only the vault, which holds the tokens, makes one. A client and its transport are built once,
- * in `index.ts`. The way back from a handle to a token is not
- * exported at all (`client.ts`'s `SEALED`), so there is no name to restrict. */
+ * import or a re-export of everything takes them all. A client is built once, in `index.ts`,
+ * over gh's transport: one built over a transport of another file's making could send anywhere. */
 const RESTRICTED_EXPORTS: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>> = new Map([
-  [
-    CLIENT_FILE,
-    new Map([
-      ["tokenAuth", new Set([CREDENTIALS_FILE])],
-      // A client is handed its transport, and a token auth's header goes to that transport: a
-      // client built with a transport of another file's making would hand it the token.
-      ["createGitHubClient", new Set([INDEX_FILE])],
-    ]),
-  ],
-  // The transport over `net`, built around a request function: one of another file's making
-  // would be handed the header.
-  [join(GITHUB_DIR, "net-transport.ts"), new Map([["netTransport", new Set([INDEX_FILE])]])],
+  [CLIENT_FILE, new Map([["createGitHubClient", new Set([INDEX_FILE])]])],
 ]);
 
 /** What `gh/gh.ts`'s spawn calls are handed as gh's arguments, as written. */
@@ -2551,7 +2530,7 @@ export function plant(gh: Gh): void {
   gh.run({ kind: "graphql", body: "" }, { signal: new AbortController().signal, stdin: JSON.stringify({ query }) });
 }`;
 /** (N) …and a call written outside \`call.ts\`, with a document of the right type. */
-const PLANT_N_CALL = `import { ANONYMOUS, createGitHubClient } from "./client";
+const PLANT_N_CALL = `import { createGitHubClient } from "./client";
 import { GRAPHQL, type GraphqlDocument } from "./graphql-documents";
 import type { GhCall } from "./gh/call";
 export const call: GhCall = { kind: "graphql", document: GRAPHQL.COMMENT_STATE, variables: {} };`;
@@ -2623,7 +2602,8 @@ describe("never submit: the third review's evasions are caught", () => {
     const forged: GraphqlDocument = JSON.parse(
       JSON.stringify(["mut", "ation { x }"].join("")),
     ) as GraphqlDocument;
-    expect(await client.graphql(ANONYMOUS, forged, {})).toEqual({
+    const asGh: GitHubAuth = { kind: "gh", login: "octocat" };
+    expect(await client.graphql(asGh, forged, {})).toEqual({
       ok: false,
       failure: { code: "unexpected" },
     });
@@ -2888,14 +2868,7 @@ describe("never submit: the fourth review's evasions are caught", () => {
     ).toEqual(['spawns options.gh with ["-ilc", SHELL_SCRIPT]']);
   });
 
-  it("(S) finds nothing on a token auth to call or read: the reflection plant", () => {
-    // The review's plant read the token without writing `bearer`, by finding the one function
-    // on the auth; an auth now has no function and no secret on it to find.
-    const auth = tokenAuth("acme", () => "ghp_PLANTEDsecret");
-    const values = Object.values(auth);
-    expect(values.some((value) => typeof value === "function")).toBe(false);
-    expect(Reflect.ownKeys(auth.kind === "token" ? auth.handle : {})).toEqual([]);
-    expect(JSON.stringify(auth)).not.toContain("PLANTED");
+  it("(S) refuses the reflection plant's way onto the network", () => {
     expect(requestShapesIn(PLANT_S)).toEqual(
       expect.arrayContaining(["globalObject", "networkGlobal"]),
     );
@@ -2979,21 +2952,15 @@ describe("never submit: the fourth review's evasions are caught", () => {
     expect(requestShapesIn('const https = url.protocol === "https:";')).toEqual([]);
   });
 
-  it("(S) refuses tokenAuth imported anywhere but the vault", () => {
-    expect(restrictedImportsIn('import { tokenAuth } from "./client.js";', at("plant-s"))).toEqual([
-      "src/main/github/client.ts: tokenAuth",
-    ]);
+  it("(S) refuses a client built anywhere but index.ts", () => {
     expect(restrictedImportsIn('import * as client from "./client";', at("plant-s"))).toEqual([
-      "src/main/github/client.ts: tokenAuth, createGitHubClient",
+      "src/main/github/client.ts: createGitHubClient",
     ]);
-    // A client of the plant's own, with a transport that reads the header it is handed.
+    // A client of the plant's own, over a transport of its own.
     expect(
       restrictedImportsIn('import { createGitHubClient } from "./client";', at("plant-s")),
     ).toEqual(["src/main/github/client.ts: createGitHubClient"]);
-    expect(
-      restrictedImportsIn('import { netTransport } from "./net-transport";', at("plant-s")),
-    ).toEqual(["src/main/github/net-transport.ts: netTransport"]);
-    expect(restrictedImportsIn('import { tokenAuth } from "./client";', CREDENTIALS_FILE)).toEqual(
+    expect(restrictedImportsIn('import { createGitHubClient } from "./client";', INDEX_FILE)).toEqual(
       [],
     );
   });
@@ -3536,7 +3503,6 @@ describe("never submit: the source", () => {
     const offenders = files.flatMap((path) => {
       const allowed = new Set([
         ...(SPAWNING_FILES.has(path) ? ["childProcess"] : []),
-        ...(path === INDEX_FILE ? ["electronNet"] : []),
       ]);
       const shapes = importShapesIn(readFileSync(path, "utf8"), path).filter(
         (shape) => !allowed.has(shape),

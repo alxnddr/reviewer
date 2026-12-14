@@ -3,7 +3,6 @@ import { withStoredPin } from "../shared/session";
 import { cliStatus, installCli } from "./cli-install";
 import { registerGitIpcHandlers } from "./git/handlers";
 import type { GitHubClient } from "./github/client";
-import type { ChosenGhStore } from "./github/gh/chosen-gh";
 import type { Gh } from "./github/gh/gh";
 import type { ExposingSwitch } from "../shared/github-posting";
 import { registerGitHubIpcHandlers } from "./github/handlers";
@@ -31,7 +30,6 @@ export function registerIpcHandlers(
   github: {
     client: GitHubClient;
     gh: Gh;
-    chosenGh: ChosenGhStore;
     exposedBy: () => readonly ExposingSwitch[];
   },
   /** Where pull request histories are written: `<userData>/history` (`pull-request/history.ts`). */
@@ -65,7 +63,6 @@ export function registerIpcHandlers(
     sessions: () => sessionStore.list().sessions,
     progress: progressStore,
     settings: () => getUserSettings(),
-    chosenGh: github.chosenGh,
     exposedBy: github.exposedBy,
   });
   registerPullRequestHistoryHandler(historyDeps(reviewDeps, historyDir, githubReads));

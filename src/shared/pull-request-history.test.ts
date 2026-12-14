@@ -222,7 +222,7 @@ describe("composeHistory", () => {
     const text = compose({
       conversation: {
         kind: "unavailable",
-        failure: { code: "rateLimited", resetAt: Date.UTC(2026, 11, 8, 10), scope: "token" },
+        failure: { code: "rateLimited", resetAt: Date.UTC(2026, 11, 8, 10) },
       },
     });
     expect(

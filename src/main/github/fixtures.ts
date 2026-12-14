@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { GitHubTransport } from "./client";
+import type { GitHubAuth, GitHubTransport } from "./client";
 
 // GitHub's answers as the tests replay them, and the fake transport that replays them — so no
 // test in this directory touches the network. The JSON bodies are cut down from live answers of
@@ -9,43 +9,11 @@ import type { GitHubTransport } from "./client";
 // ones those answers carried. The GraphQL answers of the last section are the exception: built
 // from GitHub's published schema, not from a live answer (that section says so).
 
+/** A call made as the reader's gh, signed in as `sam`. */
+export const AS_GH: GitHubAuth = { kind: "gh", login: "sam" };
+
 export const SHA_HEAD = "7044a8a032e85b6ab611033b2ac8af7ce85805b2";
 export const SHA_OTHER = "1".repeat(40);
-
-/** One page of `GET /search/issues?q=is:pr is:open review-requested:<login>`. */
-export function searchBody(items: readonly unknown[], total = items.length): string {
-  return JSON.stringify({
-    total_count: total,
-    incomplete_results: false,
-    items,
-    search_type: "legacy",
-  });
-}
-
-/** One search row, a pull request. */
-export function searchItem(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    url: "https://api.github.com/repos/vercel/next.js/issues/98114",
-    repository_url: "https://api.github.com/repos/vercel/next.js",
-    html_url: "https://github.com/vercel/next.js/pull/98114",
-    id: 3_456_789_012,
-    number: 98114,
-    title: "Add no-adhoc-sleep lint rule and migrate ad-hoc sleep promises",
-    user: { login: "wbinnssmith", id: 1, type: "User" },
-    state: "open",
-    draft: true,
-    created_at: "2026-09-30T21:12:03Z",
-    updated_at: "2026-10-01T00:50:57Z",
-    pull_request: {
-      url: "https://api.github.com/repos/vercel/next.js/pulls/98114",
-      html_url: "https://github.com/vercel/next.js/pull/98114",
-      diff_url: "https://github.com/vercel/next.js/pull/98114.diff",
-      patch_url: "https://github.com/vercel/next.js/pull/98114.patch",
-      merged_at: null,
-    },
-    ...overrides,
-  };
-}
 
 /** `GET /repos/octocat/Hello-World/pulls/1`, trimmed. */
 export function pullRequestBody(overrides: Record<string, unknown> = {}): string {

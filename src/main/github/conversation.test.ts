@@ -10,7 +10,6 @@ import {
   readConversation,
   COMMENT_TEXT_MAX,
 } from "./conversation";
-import { createCredentialVault } from "./credentials";
 import {
   actor,
   conversationAnswer,
@@ -41,7 +40,7 @@ function answering(body: string) {
   const fake = fakeTransport(() => jsonResponse(body));
   return {
     fake,
-    client: createGitHubClient({ transport: fake.transport, gh: fake.transport, userAgent: "t" }),
+    client: createGitHubClient({ transport: fake.transport, userAgent: "t" }),
   };
 }
 
@@ -299,25 +298,13 @@ describe("readConversation", () => {
     expect(fake.calls).toEqual([]);
   });
 
-  it("asks as whoever the owner's credential is, and answers the failure GitHub gave", async () => {
+  it("asks as the reader's gh, and answers the failure GitHub gave", async () => {
     const { client } = answering(graphqlAnswer(null, [{ type: "RATE_LIMITED", path: [] }]));
-    const owners: string[] = [];
-    const answer = await readConversation(
-      client,
-      (owner) => {
-        owners.push(owner);
-        return Promise.resolve(GH);
-      },
-      PR,
-      NOW,
-    );
-    expect([owners, answer]).toEqual([
-      ["acme"],
-      {
-        kind: "unavailable",
-        failure: { code: "rateLimited", resetAt: NOW + 60_000, scope: "token" },
-      },
-    ]);
+    const answer = await readConversation(client, () => Promise.resolve(GH), PR, NOW);
+    expect(answer).toEqual({
+      kind: "unavailable",
+      failure: { code: "rateLimited", resetAt: NOW + 60_000 },
+    });
   });
 });
 
@@ -340,15 +327,11 @@ describe("the conversation through the reader's gh", () => {
       try {
         const gh = ghOf(made);
         const client = createGitHubClient({
-          transport: () => Promise.reject(new Error("a gh call went over HTTP")),
-          gh: gh.transport,
+          transport: gh.transport,
           userAgent: "Reviewer/test",
         });
         const connection = createGitHubConnection({
-          vault: createCredentialVault(),
           gh,
-          useGh: () => true,
-          chosenGh: () => made.path,
           exposedBy: () => [],
           changed: () => {},
         });
