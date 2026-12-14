@@ -9,10 +9,12 @@ import { Textarea } from "@/components/ui/textarea";
 const inputGroupVariants = cva("", {
   variants: {
     // `search` is the mock-up's soft field: an ink wash, no border, a faint glyph and placeholder.
+    // Focused, the wash deepens, the glyph and placeholder step up and a hairline appears — no
+    // accent ring, the start screen's search field's own recipe.
     variant: {
       field: "rounded-md border-border bg-background",
       search:
-        "rounded-[9px] border-transparent bg-field text-text-faint has-[[data-slot=input-group-control]:focus-visible]:border-transparent has-[[data-slot=input-group-control]:focus-visible]:ring-2 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/40 [&_[data-slot=input-group-addon]]:text-text-faint [&_input]:placeholder:text-text-faint",
+        "rounded-[9px] border-transparent bg-field text-text-faint duration-120 has-[[data-slot=input-group-control]:focus-visible]:border-transparent has-[[data-slot=input-group-control]:focus-visible]:bg-foreground/[0.06] has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-foreground/10 has-[[data-slot=input-group-control]:focus-visible]:ring-inset [&_[data-slot=input-group-addon]]:text-text-faint [&_[data-slot=input-group-addon]]:transition-colors [&_[data-slot=input-group-addon]]:duration-120 has-[[data-slot=input-group-control]:focus-visible]:[&_[data-slot=input-group-addon]]:text-muted-foreground [&_input]:placeholder:text-text-faint [&_input]:focus-visible:placeholder:text-muted-foreground",
     },
   },
   defaultVariants: { variant: "field" },
