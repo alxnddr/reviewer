@@ -29,6 +29,12 @@ const ALERT_TRIANGLE =
   "M6.3 4.9h1.4v3.9H6.3z" +
   "M7 9.55a.8.8 0 1 1 0 1.6a.8.8 0 1 1 0-1.6z";
 
+// A stop sign with "!", so a blocked verdict never repeats the blocking count's square beside it.
+const ALERT_OCTAGON =
+  "M4.6 1h4.8L13 4.6v4.8L9.4 13H4.6L1 9.4V4.6z" +
+  "M6.3 3.6h1.4v4.6H6.3z" +
+  "M7 9.3a.85.85 0 1 1 0 1.7a.85.85 0 1 1 0-1.7z";
+
 const BAR_X = [1.5, 5.75, 10] as const;
 const BAR_WIDTH = 2.5;
 const BAR_BOTTOM = 12.5;
@@ -171,6 +177,6 @@ function verdictShape(verdict: ReviewVerdict): ReactElement {
     case "caution":
       return <path fillRule="evenodd" d={ALERT_TRIANGLE} />;
     case "blocked":
-      return <path fillRule="evenodd" d={ALERT_SQUARE} />;
+      return <path fillRule="evenodd" d={ALERT_OCTAGON} />;
   }
 }
