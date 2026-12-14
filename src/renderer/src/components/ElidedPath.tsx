@@ -1,4 +1,4 @@
-import { Fragment, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { Elided } from "@/components/Elided";
 import { splitPath } from "@/lib/split-path";
 import { cn } from "@/lib/utils";
@@ -63,25 +63,26 @@ export function ElidedPath({ path, marker }: ElidedPathProps): ReactElement {
   );
 }
 
-/** The whole path and marker as wrapping text, for a tooltip: it may break after any slash, and
- * inside a segment only when that segment alone is wider than the line (`wrap-break-word`, which
- * the caller sets). `<wbr>` rather than a zero-width space, which would ride into a copy. */
+/** The whole path and marker as wrapping text, for a tooltip. Each segment and its slash is an
+ * atomic inline box, so a line breaks between segments and nowhere else; a segment wider than the
+ * line is capped at it (`max-w-full`) and breaks inside itself (`wrap-anywhere`, which, unlike
+ * `break-word`, lowers the box's least width, so it does give way). The last segment carries the
+ * marker, which never breaks. The root may shrink below its longest segment (`min-w-0`), because
+ * the tooltip's popup is a flex box and a flex item does not shrink below its least width without
+ * it. Rejected: `<wbr>` after each slash with `wrap-break-word`, which broke a segment that fit at
+ * a hyphen and let one wider than the tooltip run out of its box. */
 export function WholePath({ path, marker }: ElidedPathProps): ReactElement {
   const segments = path.split("/");
+  const last = segments.length - 1;
   return (
-    <span>
+    <span className="min-w-0">
       {segments.map((segment, index) => (
         // A path's segments never reorder, so the position is the identity; two may be equal.
-        <Fragment key={index}>
+        <span key={index} className="inline-block max-w-full wrap-anywhere">
           {segment}
-          {index < segments.length - 1 && (
-            <>
-              /<wbr />
-            </>
-          )}
-        </Fragment>
+          {index < last ? "/" : <span className="whitespace-nowrap">{marker}</span>}
+        </span>
       ))}
-      {marker}
     </span>
   );
 }

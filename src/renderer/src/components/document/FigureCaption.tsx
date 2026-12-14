@@ -99,8 +99,8 @@ function Place({ place: { path, span }, links }: PlaceProps): ReactElement {
     </>
   );
   // A place with a directory names itself whole in its tooltip, the rail heading's rule; on a
-  // root-level file it would repeat the caption. The path may break after a slash, and inside a
-  // segment only when the segment alone is wider than the tooltip.
+  // root-level file it would repeat the caption. `WholePath` says where it breaks; the column it
+  // sits in beside "Open in the diff" may shrink (`min-w-0`) for the same reason it does.
   const whole = path.includes("/") ? <WholePath path={path} marker={marker} /> : null;
   return links !== undefined && links.paths.includes(path) ? (
     <TooltipHint
@@ -108,7 +108,7 @@ function Place({ place: { path, span }, links }: PlaceProps): ReactElement {
         whole === null ? (
           OPEN_IN_DIFF
         ) : (
-          <span className="flex flex-col">
+          <span className="flex min-w-0 flex-col">
             {whole}
             <span className="opacity-70">{OPEN_IN_DIFF}</span>
           </span>
@@ -116,7 +116,6 @@ function Place({ place: { path, span }, links }: PlaceProps): ReactElement {
       }
       side="top"
       align="center"
-      className="wrap-break-word"
     >
       <Button
         type="button"
@@ -131,7 +130,7 @@ function Place({ place: { path, span }, links }: PlaceProps): ReactElement {
   ) : (
     // `select-all`: a selection that touches a label takes the whole place, so a copy of it is
     // the path and marker as drawn, ready for a terminal, never a fragment of a cut path.
-    <TooltipHint content={whole} side="top" align="center" className="wrap-break-word">
+    <TooltipHint content={whole} side="top" align="center">
       <span className="flex min-w-0 items-baseline overflow-hidden leading-5 select-all">
         {label}
       </span>
