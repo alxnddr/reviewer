@@ -202,9 +202,11 @@ export function TextControl({
     <div className="flex w-full flex-col gap-1.5">
       <Textarea
         value={draft}
+        // Past the schema's cap the stored value reads back as unset.
         maxLength={maxLength}
         aria-label={label}
         spellCheck={false}
+        // No ligatures: Geist Mono joins " --" and hides the space.
         className="min-h-20 font-mono text-code leading-5 [font-variant-ligatures:none] md:text-code"
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}

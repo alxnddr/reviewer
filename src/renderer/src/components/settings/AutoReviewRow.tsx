@@ -211,6 +211,7 @@ function Knob({ label, children }: { label: string; children: ReactElement }): R
   );
 }
 
+// Saved on blur and on unmount too, so typed names are never lost.
 function SendersField({
   senders,
   onChange,

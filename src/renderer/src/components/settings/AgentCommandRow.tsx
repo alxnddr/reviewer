@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { Check, ChevronDownIcon, ChevronRight, LoaderCircle, TriangleAlert } from "lucide-react";
+import { ChevronDownIcon, ChevronRight, LoaderCircle } from "lucide-react";
 import {
   AGENT_COMMAND_MAX,
-  COMMAND_VALUES,
-  variableOf,
   type CommandReading,
   type CommandValueName,
 } from "../../../../shared/agent-command";
@@ -14,20 +12,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { WARNING_CALLOUT } from "@/components/ui/surface";
 import { Textarea } from "@/components/ui/textarea";
-import { TooltipHint } from "@/components/ui/tooltip";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
-import {
-  dataFolderOf,
-  previewArgument,
-  previewHeading,
-  previewSource,
-  previewValues,
-  shownValue,
-  type PreviewPiece,
-  type PreviewValues,
-} from "@/lib/agent-command-preview";
 import {
   commandRowState,
   EXAMPLES,
@@ -35,30 +21,18 @@ import {
   type CommandRowState,
   type EditingNotice,
 } from "@/lib/agent-command-row";
-import { checkLine, type CheckLine, valueMeaning } from "@/lib/agent-command-words";
-import {
-  lineRefusalSentence,
-  noteSentence,
-  offSentence,
-  proposeRefusalSentence,
-  refusalSentence,
-  STORED_REFUSED_SENTENCE,
-} from "@/lib/agent-command-refusal-words";
+import { proposeRefusalSentence } from "@/lib/agent-command-words";
 import { cn } from "@/lib/utils";
 import { useAgentCommandStore } from "@/stores/agent-command";
-import { useGitHubStore } from "@/stores/github";
 import { usePullRequestStore } from "@/stores/pull-request";
-import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
-import { useSettingsStore } from "@/stores/settings";
+import { FAINT_LINK, SavedLine } from "@/components/settings/CommandCheck";
+import { Preview, Problems, usePreview, ValuesTable } from "@/components/settings/CommandPreview";
 
 type AgentCommandRowProps = { label: string };
 
 const CHIPS: readonly CommandValueName[] = ["worktree", "prompt_file", "prompt", "title", "label"];
 
 const PLACEHOLDER = "my-review {worktree} {prompt_file} {title}";
-
-const FAINT_LINK =
-  "inline-flex items-center gap-1 rounded-sm text-text-muted outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
 export function AgentCommandRow({ label }: AgentCommandRowProps): ReactElement {
   const status = useAgentCommandStore((state) => state.status);
@@ -74,28 +48,13 @@ export function AgentCommandRow({ label }: AgentCommandRowProps): ReactElement {
 
   const { heading: preview, values } = usePreview();
 
-  useEffect(() => {
-    const store = useAgentCommandStore.getState();
-    void store.load().then(() => {
-      const after = useAgentCommandStore.getState().status;
-      if (after !== null && after.command !== null && after.off === null) {
-        void useAgentCommandStore.getState().check();
-      }
-    });
-    const pullRequests = usePullRequestStore.getState();
-    if (pullRequests.worktrees.phase === "idle") {
-      void pullRequests.refreshWorktrees();
-    }
-  }, []);
+  useEffect(loadCommandRow, []);
 
   const state = commandRowState({ status, draft, busy, refusal, draftFromBefore });
   const text = fieldText(state);
-  const editable =
-    state.kind === "off" ||
-    state.kind === "editing" ||
-    state.kind === "saved" ||
-    state.kind === "refused";
+  const editable = EDITABLE.has(state.kind);
   const canSave = state.kind === "editing" && state.canSave;
+  const previewed = acceptedReading(state);
 
   const save = (): void => {
     if (canSave) {
@@ -150,36 +109,79 @@ export function AgentCommandRow({ label }: AgentCommandRowProps): ReactElement {
         <SavedLine state={state} onCheck={check} />
       )}
       {editable && (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
-          <span>Add</span>
-          {CHIPS.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className="rounded-md border border-border px-1.5 py-px font-mono text-code text-foreground/80 outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => addValue(name)}
-            >
-              {`{${name}}`}
-            </button>
-          ))}
-          <button
-            type="button"
-            aria-expanded={valuesOpen}
-            className={cn(FAINT_LINK, "ml-1")}
-            onClick={() => setValuesOpen(!valuesOpen)}
-          >
-            <Chevron open={valuesOpen} />
-            All values
-          </button>
-        </div>
+        <ValueChips
+          valuesOpen={valuesOpen}
+          onAdd={addValue}
+          onToggleValues={() => setValuesOpen(!valuesOpen)}
+        />
       )}
       {valuesOpen && editable && <ValuesTable values={values} />}
-      {(state.kind === "editing" || state.kind === "confirming" || state.kind === "saved") &&
-        state.reading.kind === "accepted" && (
-          <Preview heading={preview} reading={state.reading} values={values} />
-        )}
+      {previewed !== null && <Preview heading={preview} reading={previewed} values={values} />}
       {state.kind === "editing" && <Problems reading={state.reading} line={state.text} />}
       <RowFoot state={state} onSave={save} onDiscard={() => setDraft(null)} />
+    </div>
+  );
+}
+
+const EDITABLE: ReadonlySet<CommandRowState["kind"]> = new Set([
+  "off",
+  "editing",
+  "saved",
+  "refused",
+]);
+
+type AcceptedReading = Extract<CommandReading, { kind: "accepted" }>;
+
+type ValueChipsProps = {
+  valuesOpen: boolean;
+  onAdd: (name: CommandValueName) => void;
+  onToggleValues: () => void;
+};
+
+function loadCommandRow(): void {
+  void useAgentCommandStore
+    .getState()
+    .load()
+    .then(() => {
+      const after = useAgentCommandStore.getState().status;
+      if (after !== null && after.command !== null && after.off === null) {
+        void useAgentCommandStore.getState().check();
+      }
+    });
+  const pullRequests = usePullRequestStore.getState();
+  if (pullRequests.worktrees.phase === "idle") {
+    void pullRequests.refreshWorktrees();
+  }
+}
+
+function acceptedReading(state: CommandRowState): AcceptedReading | null {
+  const shown = state.kind === "editing" || state.kind === "confirming" || state.kind === "saved";
+  return shown && state.reading.kind === "accepted" ? state.reading : null;
+}
+
+function ValueChips({ valuesOpen, onAdd, onToggleValues }: ValueChipsProps): ReactElement {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
+      <span>Add</span>
+      {CHIPS.map((name) => (
+        <button
+          key={name}
+          type="button"
+          className="rounded-md border border-border px-1.5 py-px font-mono text-code text-foreground/80 outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => onAdd(name)}
+        >
+          {`{${name}}`}
+        </button>
+      ))}
+      <button
+        type="button"
+        aria-expanded={valuesOpen}
+        className={cn(FAINT_LINK, "ml-1")}
+        onClick={onToggleValues}
+      >
+        <Chevron open={valuesOpen} />
+        All values
+      </button>
     </div>
   );
 }
@@ -197,22 +199,6 @@ function fieldText(state: CommandRowState): string {
     case "unavailable":
       return state.text ?? "";
   }
-}
-
-function usePreview(): { heading: string; values: PreviewValues } {
-  const login = useGitHubStore((state) =>
-    state.status?.kind === "connected" ? state.status.login : null,
-  );
-  const queue = useReviewQueueStore((state) =>
-    login === null ? null : queueFor(state.entry, login),
-  );
-  const worktrees = usePullRequestStore((state) => state.worktrees.rows);
-  const template = useSettingsStore((state) => state.resolved.pullRequestPrompt);
-  const source = previewSource(queue?.phase === "loaded" ? queue.value : null);
-  return {
-    heading: previewHeading(source),
-    values: previewValues(source, dataFolderOf(worktrees), template),
-  };
 }
 
 function Chevron({ open }: { open: boolean }): ReactElement {
@@ -259,124 +245,6 @@ function ExamplesMenu({
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
-
-function ValuesTable({ values }: { values: PreviewValues }): ReactElement {
-  return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-md border border-border px-3 py-2 text-xs">
-      {COMMAND_VALUES.map((name) => {
-        const value = shownValue(name, values[name]);
-        return (
-          <div key={name} className="contents">
-            <dt className="font-mono text-code text-foreground">{`{${name}}`}</dt>
-            <dd className="min-w-0 leading-snug text-text-muted">
-              {valueMeaning(name)}
-              <span className="block truncate text-text-faint">
-                <span className="font-mono">{variableOf(name)}</span>
-                {!value.empty && " "}
-                {!value.empty && (
-                  <TooltipHint content={value.whole} side="top" align="start">
-                    <span className="ml-3">{value.shown}</span>
-                  </TooltipHint>
-                )}
-              </span>
-            </dd>
-          </div>
-        );
-      })}
-    </dl>
-  );
-}
-
-function Preview({
-  heading,
-  reading,
-  values,
-}: {
-  heading: string;
-  reading: Extract<CommandReading, { kind: "accepted" }>;
-  values: PreviewValues;
-}): ReactElement {
-  return (
-    <div className="flex flex-col gap-1.5 rounded-md bg-foreground/[0.04] px-3 py-2">
-      <p className="text-xs text-text-muted">{heading}</p>
-      <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 font-mono text-code leading-6 text-foreground [font-variant-ligatures:none]">
-        <span data-command-program className="font-semibold break-all">
-          {reading.program}
-        </span>
-        {reading.line.arguments.map((word, index) => (
-          <ArgumentBox key={index} pieces={previewArgument(word, values)} />
-        ))}
-      </p>
-      <p className="text-xs leading-snug text-text-muted">
-        {`Each box is one argument, handed to ${reading.program} whole. A long value is cut short here to fit; point at it to see all of it. Your shell never reads what is inside a box, so a value's quotes, spaces or $ stay as they are.`}
-      </p>
-      <p className="text-xs leading-snug text-text-muted">
-        {`For &&, a pipe or a shell variable, write a script and name it here. Reviewer also sets every value as an environment variable, such as ${variableOf("worktree")}, for a script to read.`}
-      </p>
-    </div>
-  );
-}
-
-function ArgumentBox({ pieces }: { pieces: readonly PreviewPiece[] }): ReactElement {
-  return (
-    <span
-      data-command-argument
-      className="inline-flex min-h-6 max-w-full min-w-4 flex-wrap items-center gap-y-0.5 rounded border border-border bg-background px-1 leading-5 whitespace-pre-wrap"
-    >
-      {pieces.map((piece, index) =>
-        piece.kind === "text" ? (
-          <span key={index} className="break-all">
-            {piece.text}
-          </span>
-        ) : (
-          <TooltipHint key={index} content={piece.value.whole} side="top" align="start">
-            <span
-              className={cn(
-                "inline-block rounded-sm bg-foreground/[0.08] px-1 whitespace-nowrap text-foreground",
-                piece.value.empty && "font-sans text-xs text-text-faint italic",
-              )}
-            >
-              {piece.value.shown}
-            </span>
-          </TooltipHint>
-        ),
-      )}
-    </span>
-  );
-}
-
-function Problems({
-  reading,
-  line,
-}: {
-  reading: CommandReading;
-  line: string;
-}): ReactElement | null {
-  switch (reading.kind) {
-    case "empty":
-      return null;
-    case "refused":
-      return (
-        <ul className="flex flex-col gap-0.5 text-sm leading-snug">
-          {reading.refusals.map((refusal) => (
-            <li key={JSON.stringify(refusal)} className="text-destructive">
-              {refusalSentence(refusal, line)}
-            </li>
-          ))}
-        </ul>
-      );
-    case "accepted":
-      return reading.notes.length === 0 ? null : (
-        <ul className="flex flex-col gap-0.5 text-sm leading-snug">
-          {reading.notes.map((note) => (
-            <li key={JSON.stringify(note)} className="text-text-muted">
-              {noteSentence(note)}
-            </li>
-          ))}
-        </ul>
-      );
-  }
 }
 
 function RowFoot({
@@ -426,123 +294,6 @@ function RowFoot({
         </div>
       );
   }
-}
-
-function SavedLine({
-  state,
-  onCheck,
-}: {
-  state: Extract<CommandRowState, { kind: "saved" | "unavailable" | "refused" }>;
-  onCheck: () => Promise<void>;
-}): ReactElement {
-  switch (state.kind) {
-    case "saved":
-      return (
-        <CheckAnswer
-          words={checkLine(state.check, {
-            program: state.reading.kind === "accepted" ? state.reading.program : null,
-          })}
-          onCheck={onCheck}
-        />
-      );
-    case "refused":
-      return <StoredRefusal state={state} />;
-    case "unavailable":
-      return (
-        <p role="status" className="text-sm leading-snug text-text-muted">
-          <WithSettingsLink text={offSentence(state.off, state.shell)} />
-        </p>
-      );
-  }
-}
-
-function CheckAnswer({
-  words,
-  onCheck,
-}: {
-  words: CheckLine;
-  onCheck: () => Promise<void>;
-}): ReactElement {
-  const again = words.checkAgain && (
-    <>
-      {" "}
-      <button
-        type="button"
-        className={cn(
-          FAINT_LINK,
-          "whitespace-nowrap underline decoration-text-faint underline-offset-2",
-        )}
-        onClick={() => void onCheck()}
-      >
-        Check again
-      </button>
-    </>
-  );
-  switch (words.tone) {
-    case "found":
-      return (
-        <p role="status" className="flex items-start gap-2 text-sm leading-5 text-foreground">
-          <Check aria-hidden="true" className="size-4 shrink-0 translate-y-0.5" />
-          <span>
-            {words.sentence}
-            {again}
-          </span>
-        </p>
-      );
-    case "missing":
-      return (
-        <div
-          role="status"
-          className={cn(
-            "flex items-start gap-2 rounded-md border px-3 py-2 text-sm leading-5",
-            WARNING_CALLOUT,
-          )}
-        >
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-          <p>
-            {words.sentence}
-            {again}
-          </p>
-        </div>
-      );
-    case "plain":
-      return (
-        <p role="status" className="text-sm leading-5 text-text-muted">
-          {words.sentence}
-          {again}
-        </p>
-      );
-  }
-}
-
-function StoredRefusal({
-  state,
-}: {
-  state: Extract<CommandRowState, { kind: "refused" }>;
-}): ReactElement {
-  const reasons =
-    state.why.code === "invalid"
-      ? state.why.refusals.map((refusal) => refusalSentence(refusal, state.text))
-      : [lineRefusalSentence(state.why, state.text)];
-  return (
-    <div
-      role="status"
-      className={cn(
-        "flex items-start gap-2 rounded-md border px-3 py-2 text-sm leading-5",
-        WARNING_CALLOUT,
-      )}
-    >
-      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-      <div className="flex flex-col gap-1">
-        <p>{STORED_REFUSED_SENTENCE}</p>
-        <ul className="flex flex-col gap-0.5 text-text-muted">
-          {reasons.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
 }
 
 function noticeSentence(
