@@ -3043,6 +3043,13 @@ describe("useReviewStore page navigation", () => {
     store.getState().markFinding(minor?.id ?? "", "skipped");
     expect(active().activeCommentId).toBeNull();
 
+    // Another word on a finding already in Done changes the mark and leaves the focus on it.
+    store.getState().focusFinding(blocking?.id ?? null);
+    store.getState().markFinding(blocking?.id ?? "", "skipped");
+    expect(mark(blocking?.id)).toBe("skipped");
+    expect(active().activeCommentId).toBe(blocking?.id);
+    store.getState().markFinding(blocking?.id ?? "", "disagree");
+
     // The same word again clears it, and the row comes back.
     store.getState().markFinding(blocking?.id ?? "", "disagree");
     expect(mark(blocking?.id)).toBeNull();

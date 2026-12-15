@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode } from "react";
+import { type ReactElement } from "react";
 import { CircleCheck, CircleMinus, CircleSlash, CircleX } from "lucide-react";
 import { CommentResolution } from "../../../shared/review-progress";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Kbd } from "@/components/ui/kbd";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
@@ -226,37 +227,33 @@ export function CommentMarkMenu({
   );
 }
 
-/** One mark as a toggle on a Summary row, so triage is one click: pressed when the finding carries
- * that word, and pressing it again clears it. */
+/** One mark as a labeled toggle at the foot of an open Summary finding, with its key beside the
+ * word: pressed when the finding carries that word, and pressing it again clears it. */
 export function MarkToggle({
   word,
   label,
+  shortcutKey,
   resolution,
-  hint,
   onToggle,
 }: {
   word: CommentResolution;
   label: string;
+  shortcutKey: string;
   resolution: CommentResolution | null;
-  hint: ReactNode;
   onToggle: () => void;
 }): ReactElement {
   const on = resolution === word;
   return (
-    <TooltipHint content={hint} side="top" align="center">
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label={label}
-        aria-pressed={on}
-        onClick={onToggle}
-        className={cn(
-          "hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10",
-          on ? "text-foreground" : "text-text-muted",
-        )}
-      >
-        <span className="[&_svg]:size-3.5">{markGlyph(word)}</span>
-      </Button>
-    </TooltipHint>
+    <Button
+      variant="outline"
+      size="sm"
+      aria-pressed={on}
+      onClick={onToggle}
+      className={cn("font-normal", on && "bg-muted")}
+    >
+      {markGlyph(word)}
+      {label}
+      <Kbd className="ml-0.5 text-text-muted">{shortcutKey}</Kbd>
+    </Button>
   );
 }

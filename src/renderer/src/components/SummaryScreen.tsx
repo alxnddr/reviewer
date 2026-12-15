@@ -42,9 +42,8 @@ import { BranchReReview } from "@/components/BranchRows";
 import { ChangeStats, DriftLine } from "@/components/ChangeFacts";
 import { CommentBody } from "@/components/CommentBody";
 import { CommentEvidence } from "@/components/CommentEvidence";
-import { CommentMark, CommentMarkMenu, MarkToggle } from "@/components/CommentMark";
+import { CommentMark, MarkToggle } from "@/components/CommentMark";
 import { CommentPostable } from "@/components/CommentPostable";
-import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
 import { DocPageFrame, useDocumentProse } from "@/components/DocPage";
 import { FindingSlice } from "@/components/document/FindingSlice";
 import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
@@ -648,7 +647,6 @@ function FindingRow({
   const openLayerComment = useReviewStore((state) => state.openLayerComment);
   const focusComment = useReviewStore((state) => state.focusComment);
   const editComment = useReviewStore((state) => state.editComment);
-  const setCommentResolution = useReviewStore((state) => state.setCommentResolution);
   const markFinding = useReviewStore((state) => state.markFinding);
   const { comment } = row;
   const rest = useMemo(() => (open ? bodyAfterClaim(comment.body) : null), [open, comment.body]);
@@ -669,76 +667,49 @@ function FindingRow({
         quiet && "opacity-55 hover:opacity-100 focus-within:opacity-100",
       )}
     >
-      <div
+      <button
+        type="button"
+        id={findingRowDomId(comment.id)}
+        data-finding-row=""
+        aria-expanded={open}
+        // The row `N`/`P` stand on, for assistive technology as the mark is for the eye.
+        aria-current={focused ? "true" : undefined}
+        onClick={() => {
+          focusFinding(comment.id);
+          toggleFinding(comment.id);
+        }}
+        onFocus={() => focusFinding(comment.id)}
         className={cn(
           // Bled out past the column so the claim stays flush with the Findings heading.
-          "group -mx-3 flex w-[calc(100%+1.5rem)] min-w-0 items-start rounded-md hover:bg-foreground/5",
+          "group -mx-3 flex w-[calc(100%+1.5rem)] min-w-0 items-start gap-3 rounded-md px-3 py-1.5 text-left outline-none hover:bg-foreground/5",
           focused && "bg-foreground/5 ring-1 ring-primary ring-inset",
         )}
       >
-        <button
-          type="button"
-          id={findingRowDomId(comment.id)}
-          data-finding-row=""
-          aria-expanded={open}
-          // The row `N`/`P` stand on, for assistive technology as the mark is for the eye.
-          aria-current={focused ? "true" : undefined}
-          onClick={() => {
-            focusFinding(comment.id);
-            toggleFinding(comment.id);
-          }}
-          onFocus={() => focusFinding(comment.id)}
-          className="flex min-w-0 flex-1 items-start gap-3 rounded-md py-1.5 pr-1 pl-3 text-left outline-none"
-        >
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span
-              className={cn(
-                "text-[15px]/6 text-foreground",
-                open ? "font-medium break-words" : "truncate",
-              )}
-            >
-              <Claim runs={row.claim} />
-            </span>
-            <RowPlace row={row} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span
+            className={cn(
+              "text-[15px]/6 text-foreground",
+              open ? "font-medium break-words" : "truncate",
+            )}
+          >
+            <Claim runs={row.claim} />
           </span>
-          {/* In the claim's 24px line, so they stay on its first line when an open row wraps it. */}
-          <span className="flex h-6 shrink-0 items-center gap-3">
-            <RowState row={row} />
-            <Chevron
-              aria-hidden="true"
-              className={cn(
-                "size-4 text-text-faint",
-                !open &&
-                  !focused &&
-                  "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
-              )}
-            />
-          </span>
-        </button>
-        {/* Siblings of the header, never inside it: a button in a button is one click doing two
-          things. Shown on the focused row, and on any row under the pointer. */}
-        <span
-          className={cn(
-            "mt-1.5 flex h-6 shrink-0 items-center gap-0.5 pr-2",
-            !focused && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
-          )}
-        >
-          <MarkToggle
-            word="skipped"
-            label="Skip"
-            resolution={row.mark}
-            hint={<ShortcutHint id="summary.skip" />}
-            onToggle={() => markFinding(comment.id, "skipped")}
-          />
-          <MarkToggle
-            word="disagree"
-            label="Disagree"
-            resolution={row.mark}
-            hint={<ShortcutHint id="summary.disagree" />}
-            onToggle={() => markFinding(comment.id, "disagree")}
+          <RowPlace row={row} />
+        </span>
+        {/* In the claim's 24px line, so they stay on its first line when an open row wraps it. */}
+        <span className="flex h-6 shrink-0 items-center gap-3">
+          <RowState row={row} />
+          <Chevron
+            aria-hidden="true"
+            className={cn(
+              "size-4 text-text-faint",
+              !open &&
+                !focused &&
+                "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
+            )}
           />
         </span>
-      </div>
+      </button>
       {open && (
         <div className="space-y-3 pt-2 pb-5">
           {row.outdated && (
@@ -766,12 +737,22 @@ function FindingRow({
               {comment.evidence !== undefined && <CommentEvidence evidence={comment.evidence} />}
             </div>
           )}
-          <div className="flex items-center gap-1">
-            <CommentMarkMenu
-              resolution={row.mark}
-              onSetResolution={(resolution) => setCommentResolution(comment.id, resolution)}
-            />
-            <CopyCommentPromptButton commentId={comment.id} />
+          {/* Triage sits where reading ends. The press makes this the focused finding first, so
+              it folds into Done and the next one opens here, as the keys do. */}
+          <div className="flex items-center gap-2">
+            {TRIAGE.map(({ word, label, shortcutKey }) => (
+              <MarkToggle
+                key={word}
+                word={word}
+                label={label}
+                shortcutKey={shortcutKey}
+                resolution={row.mark}
+                onToggle={() => {
+                  focusFinding(comment.id);
+                  markFinding(comment.id, word);
+                }}
+              />
+            ))}
             <OpenCommentOnGitHubButton
               comment={comment}
               className="text-text-muted hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10"
@@ -793,6 +774,12 @@ function FindingRow({
     </li>
   );
 }
+
+const TRIAGE = [
+  { word: "disagree", label: "Disagree", shortcutKey: "D" },
+  { word: "skipped", label: "Skip", shortcutKey: "S" },
+  { word: "addressed", label: "Addressed", shortcutKey: "A" },
+] as const;
 
 /** The finding's second line: where it is, then its tag when it has one, in one quiet ink. */
 function RowPlace({ row }: { row: SummaryRow }): ReactElement {

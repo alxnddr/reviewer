@@ -368,10 +368,17 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
       if (comment === undefined) {
         return;
       }
-      const word = resolutionOf(slice.resolvedComments, comment) === resolution ? null : resolution;
+      const was = resolutionOf(slice.resolvedComments, comment);
+      const word = was === resolution ? null : resolution;
       const order = summaryOrder(summaryEntries(slice), slice.resolvedComments);
       get().setCommentResolution(commentId, word, id);
-      if (word === null || slice.activeCommentId !== commentId || !listsFindings(slice.surface)) {
+      // Only a finding leaving the open list hands the focus on; one already in Done stays put.
+      if (
+        word === null ||
+        was !== null ||
+        slice.activeCommentId !== commentId ||
+        !listsFindings(slice.surface)
+      ) {
         return;
       }
       const after = withResolution(slice.resolvedComments, comment, word);

@@ -246,18 +246,6 @@ function groupOf(page, claim) {
   }, claim);
 }
 
-/** How visible the row's Disagree toggle is: its own opacity times its ancestors' up to the row. */
-function toggleOpacity(item) {
-  return item.evaluate((li) => {
-    const button = li.querySelector('button[aria-label="Disagree"]');
-    let opacity = button === null ? 0 : 1;
-    for (let node = button; node !== null && node !== li; node = node.parentElement) {
-      opacity *= Number(getComputedStyle(node).opacity);
-    }
-    return opacity;
-  });
-}
-
 /** What the diff says about a walk through the comments: whether the stepper is up, and the
  * focused card's place on screen. */
 async function diffWalk(page, claim) {
@@ -411,9 +399,8 @@ export const SUMMARY_SCENARIOS = {
         (await row.header.getAttribute("aria-expanded")) ?? null,
       );
 
-      // A mark made on the row.
-      await row.item.getByRole("button", { name: "Mark this comment" }).click();
-      await page.getByRole("menuitemradio", { name: /addressed/iu }).click();
+      // A mark made at the foot of the open row folds it into Done; opened again from there.
+      await row.item.getByRole("button", { name: /^Addressed/u }).click();
       const marked = await until(async () =>
         (await row.header.innerText()).includes("Addressed") ? true : null,
       );
@@ -424,11 +411,8 @@ export const SUMMARY_SCENARIOS = {
       );
       const markedGroup = await groupOf(page, BLOCKING.claim);
       run.check("the marked row sinks under Done", markedGroup === "Done", markedGroup);
-      // A radio item keeps the menu open, as a reader sees it; Esc closes it, as a reader would.
-      // The row moved to Done, which remounts it and its menu with it, so the menu may be gone.
-      if ((await page.getByRole("menu").count()) > 0) {
-        await page.keyboard.press("Escape");
-        await page.getByRole("menu").waitFor({ state: "detached" });
+      if ((await row.header.getAttribute("aria-expanded")) !== "true") {
+        await row.header.click();
       }
       await run.shot("row-open-marked");
 
@@ -479,31 +463,21 @@ export const SUMMARY_SCENARIOS = {
       );
       await run.shot("back");
 
-      // ⏎ belongs to whatever answered it. On a mark-menu item it sets the mark, and the open
-      // row the menu belongs to stays open: the window's ⏎ (open or shut the focused row) stands
-      // down on a key the menu handled.
-      const markButton = row.item.getByRole("button", { name: "Mark this comment" });
-      await markButton.focus();
-      await page.keyboard.press("Enter");
-      const skipped = page.getByRole("menuitemradio", { name: /skipped/iu });
-      await skipped.waitFor();
-      await skipped.focus();
+      // ⏎ belongs to whatever answered it. On a triage button it presses the button once: the
+      // mark changes, and a row already in Done stays where it is, open.
+      await row.item.getByRole("button", { name: /^Skip/u }).focus();
       await page.keyboard.press("Enter");
       const markedByKey = await until(async () =>
         /skipped/iu.test(await row.header.innerText()) ? true : null,
       );
       const openAfterMenu = await row.header.getAttribute("aria-expanded");
-      run.observe("enterOnMenuItem", { markedByKey, openAfterMenu });
+      run.observe("enterOnTriageButton", { markedByKey, openAfterMenu });
       run.check(
-        "⏎ on a mark-menu item sets the mark, and the row stays open",
+        "⏎ on a triage button changes the mark once, and the Done row stays open",
         markedByKey === true && openAfterMenu === "true",
         { header: await row.header.innerText(), openAfterMenu },
       );
       await run.shot("enter-on-menu-item");
-      if ((await page.getByRole("menu").count()) > 0) {
-        await page.keyboard.press("Escape");
-        await page.getByRole("menu").waitFor({ state: "detached" });
-      }
 
       // ⏎ on a row of the rail's file tree, a button inside the tree's shadow root, with the
       // Summary's row focused: the file opens in the diff, and the row is left as it was.
@@ -591,26 +565,29 @@ export const SUMMARY_SCENARIOS = {
         keyed,
       );
 
-      // Triage. The minor row's Skip and Disagree show under the pointer, and Disagree sends it to
-      // Done; the focused, open important row marked with s hands focus and openness to the next
-      // unmarked row and sinks; s again on it in Done brings it back; ⌫ and d do the same as s.
+      // Triage. The minor row opened and Disagree at its foot sends it to Done, the next unmarked
+      // row taking focus and openness; the focused, open important row marked with s does the
+      // same; s again on it in Done brings it back; ⌫ and d do the same as s.
       const minor = findingRow(page, MINOR);
       const unranked = findingRow(page, UNRANKED);
-      await page.mouse.move(1, 1);
-      await page.waitForTimeout(200);
-      const triage = { togglesBefore: await toggleOpacity(minor.item) };
-      await minor.header.hover();
-      await page.waitForTimeout(300);
-      triage.togglesHovered = await toggleOpacity(minor.item);
-      await minor.item.getByRole("button", { name: "Disagree", exact: true }).click();
-      triage.minorGroup = await until(async () =>
-        (await groupOf(page, MINOR)) === "Done" ? "Done" : null,
-      );
+      const triage = {};
+      await minor.header.click();
+      await minor.item.getByRole("button", { name: /^Disagree/u }).click();
+      triage.afterDisagree = await until(async () => {
+        const seen = {
+          group: await groupOf(page, MINOR),
+          focused: await focusedRow(page),
+          nextOpen: await unranked.header.getAttribute("aria-expanded"),
+        };
+        return seen.group === "Done" ? seen : null;
+      });
       run.check(
-        "a row's Skip and Disagree show under the pointer, and Disagree sends it to Done",
-        triage.togglesBefore === 0 && triage.togglesHovered === 1 && triage.minorGroup === "Done",
+        "Disagree at an open row's foot sends it to Done and opens the next unmarked row",
+        triage.afterDisagree?.focused === UNRANKED && triage.afterDisagree.nextOpen === "true",
         triage,
       );
+      await unranked.header.click();
+      await important.header.focus();
       await page.keyboard.press("Enter");
       triage.importantOpen = await until(async () =>
         (await important.header.getAttribute("aria-expanded")) === "true" ? true : null,
@@ -661,8 +638,8 @@ export const SUMMARY_SCENARIOS = {
         triage,
       );
       // The minor row's pressed Disagree clears it, and every mark but the blocking one is gone.
-      await minor.header.hover();
-      await minor.item.getByRole("button", { name: "Disagree", exact: true }).click();
+      await minor.header.click();
+      await minor.item.getByRole("button", { name: /^Disagree/u }).click();
       triage.minorBack = await until(async () =>
         (await groupOf(page, MINOR)) === "Minor" ? "Minor" : null,
       );
