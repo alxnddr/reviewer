@@ -35,6 +35,8 @@ import {
 } from "@/lib/summary";
 import { readerFor } from "@/lib/github-connection";
 import { identityFacts } from "@/lib/pull-request-facts";
+import { refreshPullRequest } from "@/lib/pull-request-refresh";
+import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { activityView, descriptionView } from "@/lib/pull-request-activity";
 import { connectedLogin } from "../../../shared/github-posting";
 import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
@@ -191,6 +193,10 @@ export function SummaryScreen(): ReactElement | null {
   const githubStatus = useGitHubStore((state) => state.status);
   const canAskActivity = pr !== null && readerFor(githubStatus).kind !== "nobody";
   const prFacts = usePullRequestFacts(pr, canAskActivity);
+  const sessionId = useReviewStore((state) => state.activeSessionId);
+  const readerRefresh = usePullRequestFactsStore((state) =>
+    pr === null ? null : (state.readerRefreshes[factsKey(pr)] ?? null),
+  );
   // The Ready group, for the Findings heading's door: the same view the rail's foot and the sheet
   // read, so the three cannot count differently.
   const postingView = usePostingView();
@@ -234,6 +240,19 @@ export function SummaryScreen(): ReactElement | null {
             agentTitle={overview.title}
             facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus), pr)}
             pending={{ count: pendingDrafts, checked: pendingChecked }}
+            refresh={
+              // Shown with nobody to ask as only to keep a failed press's line on screen.
+              canAskActivity || readerRefresh !== null
+                ? {
+                    state: readerRefresh,
+                    onRefresh: () => {
+                      if (sessionId !== null) {
+                        void refreshPullRequest(sessionId);
+                      }
+                    },
+                  }
+                : null
+            }
             moved={
               moved !== null && reviewedHead !== null ? (
                 <PullRequestMovedLine

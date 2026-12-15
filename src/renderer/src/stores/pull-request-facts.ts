@@ -49,6 +49,11 @@ import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request
 // that the head moved until a new credential arrives. A failed compare of a head GitHub no longer
 // reports is not on screen, so it waits for `refreshFailed`.
 //
+// **`refreshByReader` is the reader's Refresh** (the pull request block's button, View ▸ Refresh
+// from GitHub): `refresh` whatever `lib/focus-refresh.ts`'s clock says, with what another store
+// keeps asked beside it, one at a time per pull request. Its state (`readerRefreshes`) is the
+// button's spinner and the one line a failure leaves, until the next press.
+//
 // **The activity is asked only by a surface that can say it may be.** GitHub's GraphQL answers
 // nobody anonymously, so `loadActivity` is called only while the connection can ask (the caller
 // decides, from `stores/github.ts`'s status — this store reads no other); main answers `noToken`
@@ -77,6 +82,10 @@ export type PullRequestFacts = {
   activity: Loadable<GitHubPullRequestActivity, GitHubFailure>;
 };
 
+/** The reader's Refresh of one pull request: out, or the failure the last one came back with.
+ * Absent when none was pressed or the last came back whole. */
+export type ReaderRefresh = { phase: "asking" } | { phase: "failed"; failure: GitHubFailure };
+
 /** The parts of an entry, each asked through its own channel. */
 type FactsPart = Exclude<keyof PullRequestFacts, "pr">;
 
@@ -97,6 +106,8 @@ type PullRequestFactsState = {
   facts: Readonly<Record<string, PullRequestFacts>>;
   /** GitHub's compare of a reviewed commit with a head, by `compareKey`. */
   compares: Readonly<Record<string, Loadable<GitHubComparison>>>;
+  /** The reader's Refresh, by `factsKey`. */
+  readerRefreshes: Readonly<Record<string, ReaderRefresh>>;
   /** Ask GitHub about `pr`, unless it has been asked this launch. */
   load: (pr: PullRequest) => Promise<void>;
   /** Ask GitHub what is happening on `pr`, unless it has been asked this launch. Only while the
@@ -105,8 +116,16 @@ type PullRequestFactsState = {
   /** Ask GitHub how `head` relates to `base` on `pr`, unless that pair was asked this launch. */
   loadCompare: (pr: PullRequest, base: CommitSha, head: CommitSha) => Promise<void>;
   /** Ask GitHub about `pr` now, whatever was asked before — and its activity, when that was
-   * asked before, and the compare of `reviewedHead` with GitHub's head, when that one failed. */
-  refresh: (pr: PullRequest, reviewedHead: CommitSha | null) => Promise<void>;
+   * asked before, and the compare of `reviewedHead` with GitHub's head, when that one failed.
+   * Answers the first failure GitHub gave, or null. */
+  refresh: (pr: PullRequest, reviewedHead: CommitSha | null) => Promise<GitHubFailure | null>;
+  /** The reader pressed Refresh: `refresh`, and `alongside` (what another store keeps about the
+   * pull request) at the same time, unless a press for `pr` is already out. */
+  refreshByReader: (
+    pr: PullRequest,
+    reviewedHead: CommitSha | null,
+    alongside: () => Promise<GitHubFailure | null>,
+  ) => Promise<void>;
   /** Ask again for every part GitHub gave no answer for: info, activity and compares alike. */
   refreshFailed: () => Promise<void>;
 };
@@ -141,10 +160,12 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
     /** The parts that were out when `refreshFailed` ran: asked once more if they answer a failure. */
     const againIfFailed = new Set<string>();
 
-    const ask = async <Value, Failure>(part: Ask<Value, Failure>): Promise<void> => {
+    /** Asks one part; answers the failure it came back with, or null for an answer or for an ask
+     * that joined one already out. */
+    const ask = async <Value, Failure>(part: Ask<Value, Failure>): Promise<Failure | null> => {
       const bridge = window.reviewer;
       if (!bridge || asking.has(part.key)) {
-        return;
+        return null;
       }
       asking.add(part.key);
       const before = part.read();
@@ -164,7 +185,7 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
       const again = againIfFailed.delete(part.key);
       if (response.ok) {
         part.write({ phase: "loaded", value: response.value, fetchedAt: now() });
-        return;
+        return null;
       }
       if (before?.phase !== "loaded") {
         part.write({ phase: "failed", failure: response.failure });
@@ -172,6 +193,7 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
       if (again) {
         await part.fresh();
       }
+      return response.failure;
     };
 
     const entry = (pr: PullRequest): PullRequestFacts | undefined => get().facts[factsKey(pr)];
@@ -185,7 +207,7 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
         return { facts: { ...state.facts, [key]: { ...kept, pr, ...part } } };
       });
 
-    const askInfo = (pr: PullRequest, fresh: boolean): Promise<void> =>
+    const askInfo = (pr: PullRequest, fresh: boolean): Promise<GitHubFailure | null> =>
       ask({
         key: `info|${factsKey(pr)}`,
         what: "about a pull request",
@@ -194,10 +216,12 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
         call: (bridge) =>
           bridge.getGitHubPullRequest(fresh ? { pullRequest: pr, fresh } : { pullRequest: pr }),
         unexpected: UNEXPECTED,
-        fresh: () => askInfo(pr, true),
+        fresh: async () => {
+          await askInfo(pr, true);
+        },
       });
 
-    const askActivity = (pr: PullRequest, fresh: boolean): Promise<void> =>
+    const askActivity = (pr: PullRequest, fresh: boolean): Promise<GitHubFailure | null> =>
       ask({
         key: `activity|${factsKey(pr)}`,
         what: "what is happening on a pull request",
@@ -208,17 +232,19 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
             fresh ? { pullRequest: pr, fresh } : { pullRequest: pr },
           ),
         unexpected: UNEXPECTED,
-        fresh: () => askActivity(pr, true),
+        fresh: async () => {
+          await askActivity(pr, true);
+        },
       });
 
     /** The request each compare was asked with, by `compareKey`, so `refreshFailed` can ask a
      * failed one again: the key is case-folded and cannot be read back into a pull request. */
     const compareRequests = new Map<string, GitHubCompareRequest>();
 
-    const askCompare = (key: string): Promise<void> => {
+    const askCompare = (key: string): Promise<GitHubFailure | null> => {
       const request = compareRequests.get(key);
       if (request === undefined) {
-        return Promise.resolve();
+        return Promise.resolve(null);
       }
       return ask({
         key: `compare|${key}`,
@@ -228,13 +254,41 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
         call: (bridge) => bridge.compareGitHubCommits(request),
         unexpected: UNEXPECTED,
         // The way `refreshFailed` asks a failed compare again.
-        fresh: () => askCompare(key),
+        fresh: async () => {
+          await askCompare(key);
+        },
       });
     };
+
+    const refresh = async (
+      pr: PullRequest,
+      reviewedHead: CommitSha | null,
+    ): Promise<GitHubFailure | null> => {
+      const againFailedCompare = (): Promise<GitHubFailure | null> => {
+        const info = entry(pr)?.info;
+        if (reviewedHead === null || info?.phase !== "loaded") {
+          return Promise.resolve(null);
+        }
+        const key = compareKey(pr, reviewedHead, info.value.head);
+        return get().compares[key]?.phase === "failed" ? askCompare(key) : Promise.resolve(null);
+      };
+      const failures = await Promise.all([
+        askInfo(pr, true).then(async (failure) => failure ?? (await againFailedCompare())),
+        phase(pr, "activity") === "idle" ? null : askActivity(pr, true),
+      ]);
+      return failures.find((failure) => failure !== null) ?? null;
+    };
+
+    const putRefresh = (pr: PullRequest, next: ReaderRefresh | null): void =>
+      set((state) => {
+        const { [factsKey(pr)]: _left, ...rest } = state.readerRefreshes;
+        return { readerRefreshes: next === null ? rest : { ...rest, [factsKey(pr)]: next } };
+      });
 
     return {
       facts: {},
       compares: {},
+      readerRefreshes: {},
       load: async (pr) => {
         if (phase(pr, "info") === "idle") {
           await askInfo(pr, false);
@@ -252,19 +306,15 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
           await askCompare(key);
         }
       },
-      refresh: async (pr, reviewedHead) => {
-        const againFailedCompare = (): Promise<void> => {
-          const info = entry(pr)?.info;
-          if (reviewedHead === null || info?.phase !== "loaded") {
-            return Promise.resolve();
-          }
-          const key = compareKey(pr, reviewedHead, info.value.head);
-          return get().compares[key]?.phase === "failed" ? askCompare(key) : Promise.resolve();
-        };
-        await Promise.all([
-          askInfo(pr, true).then(againFailedCompare),
-          phase(pr, "activity") === "idle" ? null : askActivity(pr, true),
-        ]);
+      refresh,
+      refreshByReader: async (pr, reviewedHead, alongside) => {
+        if (get().readerRefreshes[factsKey(pr)]?.phase === "asking") {
+          return;
+        }
+        putRefresh(pr, { phase: "asking" });
+        const failures = await Promise.all([refresh(pr, reviewedHead), alongside()]);
+        const failure = failures.find((candidate) => candidate !== null) ?? null;
+        putRefresh(pr, failure === null ? null : { phase: "failed", failure });
       },
       refreshFailed: async () => {
         for (const key of asking) {

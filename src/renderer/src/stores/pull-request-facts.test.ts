@@ -234,6 +234,66 @@ describe("the pull request facts store", () => {
   });
 });
 
+describe("the reader's Refresh", () => {
+  it("asks every part again with what the other store keeps, shows it asking, once at a time", async () => {
+    const bridge = stubBridge({
+      getGitHubPullRequest: vi.fn().mockResolvedValue(LOADED),
+      getGitHubPullRequestActivity: vi.fn().mockResolvedValue(ACTIVITY),
+    });
+    const store = createPullRequestFactsStore(() => AT);
+    await store.getState().load(PR);
+    await store.getState().loadActivity(PR);
+    let finishAlongside: () => void = () => {};
+    const alongside = vi.fn(
+      () =>
+        new Promise<null>((resolve) => {
+          finishAlongside = () => resolve(null);
+        }),
+    );
+    const pressed = store.getState().refreshByReader(PR, null, alongside);
+    expect(store.getState().readerRefreshes[factsKey(PR)]).toEqual({ phase: "asking" });
+    // A second press while the first is out asks nothing.
+    await store.getState().refreshByReader(PR, null, alongside);
+    expect(alongside).toHaveBeenCalledTimes(1);
+    finishAlongside();
+    await pressed;
+    expect(bridge.getGitHubPullRequest).toHaveBeenLastCalledWith({ pullRequest: PR, fresh: true });
+    expect(bridge.getGitHubPullRequestActivity).toHaveBeenLastCalledWith({
+      pullRequest: PR,
+      fresh: true,
+    });
+    expect(store.getState().readerRefreshes[factsKey(PR)]).toBeUndefined();
+  });
+
+  it("keeps the loaded answer and says why when GitHub could not be asked, until a press succeeds", async () => {
+    stubBridge({
+      getGitHubPullRequest: vi
+        .fn()
+        .mockResolvedValueOnce(LOADED)
+        .mockResolvedValueOnce({ ok: false, failure: { code: "network" } })
+        .mockResolvedValue(LOADED),
+    });
+    const store = createPullRequestFactsStore(() => AT);
+    await store.getState().load(PR);
+    await store.getState().refreshByReader(PR, null, () => Promise.resolve(null));
+    expect(store.getState().readerRefreshes[factsKey(PR)]).toEqual({
+      phase: "failed",
+      failure: { code: "network" },
+    });
+    expect(store.getState().facts[factsKey(PR)]?.info.phase).toBe("loaded");
+    await store.getState().refreshByReader(PR, null, () => Promise.resolve(null));
+    expect(store.getState().readerRefreshes[factsKey(PR)]).toBeUndefined();
+    // The other store's failure is the press's failure too.
+    await store
+      .getState()
+      .refreshByReader(PR, null, () => Promise.resolve({ code: "timeout" } as const));
+    expect(store.getState().readerRefreshes[factsKey(PR)]).toEqual({
+      phase: "failed",
+      failure: { code: "timeout" },
+    });
+  });
+});
+
 describe("the compares it keeps", () => {
   const AHEAD = { ok: true, value: { status: "ahead", aheadBy: 2, behindBy: 0 } } as const;
 

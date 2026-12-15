@@ -1,5 +1,9 @@
 import type { StateCreator } from "zustand";
-import type { GitHubPostResponse, GitHubStatus } from "../../../../shared/github-posting";
+import type {
+  GitHubPostFailure,
+  GitHubPostResponse,
+  GitHubStatus,
+} from "../../../../shared/github-posting";
 import type { SessionId } from "../../../../shared/session";
 import { hasPostable } from "../../../../shared/postable-comment";
 import type { GitHubReader } from "../../lib/github-connection";
@@ -48,8 +52,11 @@ export type PostingSlice = {
   ) => Promise<void>;
   /** Ask main where the comments stand on GitHub. Main re-checks only when it has a record and a
    * credential to ask with (a token or the reader's `gh`) — one request per call — and answers the
-   * record alone otherwise. */
-  refreshPosted: (sessionId: SessionId) => Promise<void>;
+   * record alone otherwise. Answers why GitHub could not be asked, or null. */
+  refreshPosted: (sessionId: SessionId) => Promise<GitHubPostFailure | null>;
+  /** The reader's Refresh, this store's half: where the comments stand, and the check against
+   * GitHub's diff with the pull request's head read now. Answers `refreshPosted`'s failure. */
+  recheckGitHub: (sessionId: SessionId) => Promise<GitHubPostFailure | null>;
   /** A token was just added for `owner` (null: a classic one, every owner): ask again, with it,
    * about every open review of a pull request it covers — B4's check, which a private repository
    * answered "not found" to without one, and where its comments stand. Without this the token
@@ -204,7 +211,7 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
     const bridge = window.reviewer;
     const slice = get().sessions[sessionId];
     if (!bridge || slice === undefined || slice.reviewOrigin?.pr == null) {
-      return;
+      return null;
     }
     const origin = slice.reviewOrigin;
     let response: Awaited<ReturnType<typeof bridge.getGitHubPosted>>;
@@ -217,7 +224,7 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
     const current = get().sessions[sessionId];
     // A re-seated session carries a new origin and asks for itself.
     if (current === undefined || current.reviewOrigin !== origin) {
-      return;
+      return null;
     }
     // A failed ask keeps the states already on screen — they are still the last word — and says
     // they were not checked just now, rather than presenting them as fact.
@@ -227,5 +234,14 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
         ? response.value
         : { comments: posting.posted?.comments ?? {}, unverified: response.failure },
     }));
+    return response.ok ? response.value.unverified : response.failure;
+  },
+
+  recheckGitHub: async (sessionId) => {
+    const [posted] = await Promise.all([
+      get().refreshPosted(sessionId),
+      checkGitHubDiff(set, get, sessionId, { fresh: true }),
+    ]);
+    return posted;
   },
 });

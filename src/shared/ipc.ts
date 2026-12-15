@@ -141,6 +141,9 @@ export const IpcEvent = {
   // pull request through `window.open`, the https-only door every link takes, so main never
   // takes a URL off the wire for it.
   menuOpenPullRequestOnGitHub: "menu:open-pull-request-on-github",
+  // ⌘R — View ▸ Refresh from GitHub: the active review's pull request asked again. Payload-free;
+  // which review is active is the renderer's.
+  menuRefreshPullRequest: "menu:refresh-pull-request",
   // Export commands: like the open commands they carry no data — the
   // renderer owns the serialize→save flow the same way it owns the open flow.
   menuExportReview: "menu:export-review",
@@ -415,6 +418,8 @@ export type ReviewerBridge = {
   onOpenRepoInEditorCommand: (listener: () => void) => () => void;
   /** Subscribes to the File ▸ Open Pull Request on GitHub command; returns unsubscribe. */
   onOpenPullRequestOnGitHubCommand: (listener: () => void) => () => void;
+  /** Subscribes to the View ▸ Refresh from GitHub command (⌘R); returns unsubscribe. */
+  onRefreshPullRequestCommand: (listener: () => void) => () => void;
   /** Subscribes to the File → Export Review (.reviewer.zip) command; unsubscribe. */
   onExportReviewCommand: (listener: () => void) => () => void;
   /** Subscribes to the File → Export Review as Markdown command; unsubscribe. */

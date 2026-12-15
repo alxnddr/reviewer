@@ -141,6 +141,13 @@ import {
 //   pr-activity-withheld the answer's checks null beside a `FORBIDDEN` error at their path, the
 //                        rest filled, and the stand-in exiting 1 for it as `gh api` does for any
 //                        answer with `errors`: what the window draws then.
+//   refresh-press        post-through-gh's review with the activity strip: three drafts posted,
+//                        then the stand-in moved on (the pending review submitted on GitHub, every
+//                        check passing) and the pull request block's Refresh pressed: gh asked
+//                        again for the pull request, its activity and the drafts' review, and the
+//                        block reads 4 checks passing with no pending line. Then View ▸ Refresh
+//                        from GitHub with GitHub failing the pull request: one line says so, and
+//                        the answers already drawn stay.
 //   focus-refresh        the activity up, then the stand-in moved on (a commit pushed, every check
 //                        passing) and the window's focus taken and given back: inside the five
 //                        minutes `lib/focus-refresh.ts` waits, nothing asked; past it, one pull
@@ -1376,6 +1383,58 @@ const SERVER_ERROR = {
   headers: { "content-type": "application/json; charset=utf-8" },
   body: JSON.stringify({ message: "Server Error" }),
 };
+
+// --- refresh-press -----------------------------------------------------------------------------
+
+const REFRESH_FAILED = "Couldn't refresh from GitHub: GitHub is having trouble.";
+
+/** The posting scenario's GitHub with the activity strip's checks at `checks`, and the reader's
+ * pending review at `reviewState`: still PENDING with the three drafts, or SUBMITTED on GitHub. */
+function refreshTable(fixtures, { checks, reviewState }) {
+  const posting = postingFixture(fixtures);
+  const { head } = posting.repo;
+  const table = postingTable(posting);
+  return {
+    ...table,
+    api: {
+      ...table.api,
+      [ACTIVITY_KEY]: [
+        graphqlAnswer(
+          activityData({
+            head,
+            reviewedHead: head,
+            statusCheckRollup: rollup(checks, checks === "SUCCESS" ? PASSING_RUNS : FAILING_RUNS),
+          }),
+        ),
+      ],
+      "POST graphql PostedReviews": [
+        graphqlAnswer({
+          nodes: [
+            {
+              id: PENDING_REVIEW_NODE,
+              state: reviewState,
+              comments: {
+                pageInfo: { hasNextPage: false },
+                nodes: THREADS.map((made) => ({ id: made.comment })),
+              },
+            },
+          ],
+        }),
+      ],
+    },
+  };
+}
+
+/** How many times gh was asked where the posted drafts' reviews stand. */
+function postedReviewReads(run) {
+  return run.standIn.calls().filter((call) => {
+    try {
+      return /^query PostedReviews\b/u.test(JSON.parse(call.stdin ?? "").query ?? "");
+    } catch {
+      return false;
+    }
+  }).length;
+}
 
 // --- sign-in-lost ------------------------------------------------------------------------------
 
@@ -3700,6 +3759,92 @@ export const GITHUB_SCENARIOS = {
         focuses.every((focus) => focus.how.startsWith("a second window")),
         focuses,
       );
+    },
+  },
+
+  "refresh-press": {
+    standIn: (fixtures) => refreshTable(fixtures, { checks: "FAILURE", reviewState: "PENDING" }),
+    settings: () => ({}),
+    argv: (fixtures) => [postingFixture(fixtures).artifact],
+    run: async (run) => {
+      const { page } = run;
+      const failing = await activityShown(run, "2 of 4 checks failing");
+      run.check("the Summary first shows 2 of 4 checks failing", failing !== null, failing);
+      // Three drafts posted from the sheet, so the block has a pending line and the cards a mark.
+      await summaryEntry(page).click();
+      const primary = page.getByRole("dialog").getByRole("button", { name: "Post 3 as drafts" });
+      await primary.waitFor({ timeout: 20_000 });
+      await primary.click();
+      const marked = await countPendingMarks(page, 3);
+      await page.keyboard.press("Escape");
+      const pendingBefore = await until(async () => {
+        const rows = await pendingRows(page);
+        return rows.some((row) => row.startsWith("3 drafts pending on GitHub")) ? rows : null;
+      }, 20_000);
+      run.check(
+        "posted, three comments read Pending on GitHub and the block says 3 drafts are pending",
+        marked !== null && pendingBefore !== null,
+        { marked, pendingBefore },
+      );
+      const before = { ...askedSoFar(run), postedReads: postedReviewReads(run) };
+      run.observe("askedBeforeRefresh", before);
+      await run.shot("before-refresh");
+
+      // On GitHub meanwhile: the reader submitted the pending review, and every check passed.
+      run.standIn.setTable(
+        refreshTable(run.fixtures, { checks: "SUCCESS", reviewState: "SUBMITTED" }),
+      );
+      const button = page.locator(IDENTITY).getByRole("button", { name: "Refresh from GitHub" });
+      await button.click();
+      const passing = await activityShown(run, "4 checks passing");
+      const pendingAfter = await until(async () => {
+        const rows = await pendingRows(page);
+        return rows.length === 0 ? rows : null;
+      }, 20_000);
+      const after = { ...askedSoFar(run), postedReads: postedReviewReads(run) };
+      run.observe("askedAfterRefresh", after);
+      run.check(
+        "Refresh asks gh again for the pull request, its activity and where the drafts stand, and the block takes the answers: 4 checks passing and no pending line",
+        passing !== null &&
+          pendingAfter !== null &&
+          after.pullRequestReads > before.pullRequestReads &&
+          after.activityQueries === before.activityQueries + 1 &&
+          after.postedReads === before.postedReads + 1,
+        { before, after, rows: passing?.rows ?? null, pendingAfter },
+      );
+      await run.shot("after-refresh");
+
+      // View ▸ Refresh from GitHub asks the same things; GitHub having trouble leaves one line.
+      run.standIn.setTable({
+        ...refreshTable(run.fixtures, { checks: "SUCCESS", reviewState: "SUBMITTED" }),
+        api: {
+          ...refreshTable(run.fixtures, { checks: "SUCCESS", reviewState: "SUBMITTED" }).api,
+          [PR_ENDPOINT]: [SERVER_ERROR],
+        },
+      });
+      // A tab command goes to the focused window, and the driven one never takes focus.
+      await focusWindow(run);
+      const clicked = await clickMenu(run.app, ["View", "Refresh from GitHub"]);
+      run.check(
+        "View ▸ Refresh from GitHub is enabled on a review of a pull request",
+        clicked,
+        clicked,
+      );
+      const failed = await until(async () => {
+        const text = await page.locator(IDENTITY).innerText();
+        return text.includes(REFRESH_FAILED) ? text : null;
+      }, 20_000);
+      const byMenu = { ...askedSoFar(run), postedReads: postedReviewReads(run) };
+      run.observe("askedAfterMenu", byMenu);
+      run.check(
+        `View ▸ Refresh from GitHub asks again, and GitHub's trouble leaves one line, "${REFRESH_FAILED}", with 4 checks passing still drawn`,
+        failed !== null &&
+          byMenu.pullRequestReads > after.pullRequestReads &&
+          byMenu.activityQueries === after.activityQueries + 1 &&
+          (await activityShown(run, "4 checks passing")) !== null,
+        { byMenu, failed },
+      );
+      await run.shot("refresh-failed");
     },
   },
 

@@ -104,6 +104,8 @@ const bridge: ReviewerBridge = {
     subscribeCommand(IpcEvent.menuOpenRepoInEditor, listener),
   onOpenPullRequestOnGitHubCommand: (listener) =>
     subscribeCommand(IpcEvent.menuOpenPullRequestOnGitHub, listener),
+  onRefreshPullRequestCommand: (listener) =>
+    subscribeCommand(IpcEvent.menuRefreshPullRequest, listener),
   onExportReviewCommand: (listener) => subscribeCommand(IpcEvent.menuExportReview, listener),
   onExportReviewMarkdownCommand: (listener) =>
     subscribeCommand(IpcEvent.menuExportReviewMarkdown, listener),

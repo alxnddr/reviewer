@@ -26,6 +26,7 @@ import { editorRequestFor } from "@/lib/editor-target";
 import { nextRegion, visibleRegions } from "@/lib/focus-regions";
 import { shouldRefreshOnFocus, shouldRefreshQueueOnFocus } from "@/lib/focus-refresh";
 import { readerFor } from "@/lib/github-connection";
+import { refreshPullRequest } from "@/lib/pull-request-refresh";
 import { connectedLogin } from "../../shared/github-posting";
 import { startStopFor } from "@/lib/queue-watch-visit";
 import { rereadGitHubSignIn } from "@/lib/github-recheck";
@@ -378,6 +379,21 @@ function useOpenPullRequestOnGitHubCommand(): void {
   );
 }
 
+/** View ▸ Refresh from GitHub (⌘R) — the pull request block's Refresh, for the active review. Main
+ * enables the item only while the active session names a pull request. */
+function useRefreshPullRequestCommand(): void {
+  useEffect(
+    () =>
+      window.reviewer?.onRefreshPullRequestCommand(() => {
+        const sessionId = useReviewStore.getState().activeSessionId;
+        if (sessionId !== null) {
+          void refreshPullRequest(sessionId);
+        }
+      }),
+    [],
+  );
+}
+
 /** GitHub's facts about the active review's pull request, and what is happening on it, asked
  * again when the window comes back to the front — signed in, past `FOCUS_REFRESH_MS`, and for
  * that one pull request only (`lib/focus-refresh.ts` holds the rules). Everything is read at the
@@ -590,6 +606,7 @@ export function App(): ReactElement {
   useQueueWatch();
   useOpenRepoInEditorCommand();
   useOpenPullRequestOnGitHubCommand();
+  useRefreshPullRequestCommand();
 
   useEffect(() => {
     const bridge = window.reviewer;

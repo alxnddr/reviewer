@@ -481,6 +481,7 @@ async function drivePullRequestSession(run, home) {
   const railLabel = await run.page.evaluate(
     () =>
       [...document.querySelectorAll("span")]
+        .filter((span) => span.closest('[role="tab"]') === null)
         .map((span) => span.textContent ?? "")
         .find((text) => text.startsWith("#42 ")) ?? null,
   );

@@ -71,18 +71,20 @@ function appMenu(): MenuItemConstructorOptions {
 }
 
 const OPEN_PULL_REQUEST_ITEM_ID = "open-pull-request-on-github";
+const REFRESH_PULL_REQUEST_ITEM_ID = "refresh-pull-request";
 
-/** Enable File ▸ Open Pull Request on GitHub exactly while the active session names a pull
- * request. Called on every change to the sessions (`createSessionStore`'s `onChange`) and once
+/** Enable File ▸ Open Pull Request on GitHub and View ▸ Refresh from GitHub exactly while the
+ * active session names a pull request. Called on every change to the sessions (`createSessionStore`'s `onChange`) and once
  * after the menu is installed; a no-op before there is a menu. A menu item's `enabled` can be
  * set in place, so the template is never rebuilt for it. */
 export function syncPullRequestMenuItem(snapshot: SessionSnapshot): void {
-  const item = Menu.getApplicationMenu()?.getMenuItemById(OPEN_PULL_REQUEST_ITEM_ID);
-  if (item === undefined || item === null) {
-    return;
-  }
   const active = snapshot.sessions.find((session) => session.id === snapshot.activeSessionId);
-  item.enabled = active?.reviewOrigin?.pr != null;
+  for (const id of [OPEN_PULL_REQUEST_ITEM_ID, REFRESH_PULL_REQUEST_ITEM_ID]) {
+    const item = Menu.getApplicationMenu()?.getMenuItemById(id);
+    if (item !== undefined && item !== null) {
+      item.enabled = active?.reviewOrigin?.pr != null;
+    }
+  }
 }
 
 /** Explicit application menu: native roles plus the custom commands. */
@@ -230,7 +232,7 @@ export function installApplicationMenu(): void {
     // resolved by menu order — File comes first, so the picker did win — but that is a
     // coincidence of template order holding up an advertised shortcut, and the View menu
     // sat there naming ⇧⌘R as something else. Force Reload is a devtools affordance nobody
-    // reviewing a diff reaches for; plain Reload keeps ⌘R and the collision goes away. The
+    // reviewing a diff reaches for; plain Reload stays (on ⌥⌘R) and the collision goes away. The
     // sidebar toggle then needed somewhere to live, and this is already that menu.
     {
       label: "View",
@@ -243,8 +245,17 @@ export function installApplicationMenu(): void {
           accelerator: "CmdOrCtrl+B",
           click: () => requestTabCommand(IpcEvent.menuToggleSidebar),
         },
+        // ⌘R, the Mac's chord for asking a source again (Safari, Mail). It was the window's
+        // Reload, which here only throws away the window's state, so Reload moves to ⌥⌘R.
+        {
+          id: REFRESH_PULL_REQUEST_ITEM_ID,
+          label: "Refresh from GitHub",
+          accelerator: "CmdOrCtrl+R",
+          enabled: false,
+          click: () => requestTabCommand(IpcEvent.menuRefreshPullRequest),
+        },
         { type: "separator" },
-        { role: "reload" },
+        { role: "reload", accelerator: "Alt+CmdOrCtrl+R" },
         { role: "toggleDevTools" },
         { type: "separator" },
         { role: "resetZoom" },

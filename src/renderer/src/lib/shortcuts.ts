@@ -133,6 +133,14 @@ const SHORTCUTS = {
     label: "Open the pull request on GitHub",
     short: "Open on GitHub",
   },
+  // A menu accelerator (View ▸ Refresh from GitHub), so it fires from a text field too. Only for
+  // a review of a pull request.
+  "pr.refresh": {
+    group: "reading",
+    keys: ["⌘R"],
+    label: "Ask GitHub again about the pull request",
+    short: "Refresh from GitHub",
+  },
   "file.openOnGitHub": {
     group: "reading",
     keys: ["⇧G"],

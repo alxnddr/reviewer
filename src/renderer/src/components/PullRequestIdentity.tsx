@@ -5,6 +5,7 @@ import {
   GitPullRequest,
   GitPullRequestClosed,
   GitPullRequestDraft,
+  RotateCw,
 } from "lucide-react";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { GitHubPullRequestInfo } from "../../../shared/github-ipc";
@@ -15,6 +16,8 @@ import { ShortcutHint } from "@/components/ui/kbd";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { openFilesPageOnGitHub } from "@/lib/open-on-github";
 import type { IdentityFacts } from "@/lib/pull-request-facts";
+import { refreshFailureLine } from "@/lib/pull-request-refresh";
+import type { ReaderRefresh } from "@/stores/pull-request-facts";
 import {
   githubTitleShown,
   type BranchSpelling,
@@ -64,12 +67,20 @@ import { cn } from "@/lib/utils";
 //    to follow it here; on the Summary the Findings heading carries that door, beside the
 //    findings it posts, and one page with two doors to one sheet is one too many.
 //
+// Refresh sits at the end of the name line, drawn only while gh can ask: it asks GitHub again
+// for everything above and for where the review's comments stand (`lib/pull-request-refresh.ts`).
+// While it asks its glyph turns and it takes no second press; a failure leaves one muted line
+// under the name until the next press.
+//
 // Cut from the block, each for a reason: the issues the pull request closes, and the note on
 // GitHub conversations where this review comments, which belongs where comments are posted
 // (`lib/pull-request-activity.ts` says both).
 //
 // No avatar, and no remote image of any kind: the app draws none, and one here would be a fetch
 // on every open.
+
+/** The block's Refresh: how the reader's last press stands, and the press. */
+export type RefreshControl = { state: ReaderRefresh | null; onRefresh: () => void };
 
 /** Drafts in the reader's pending review on this pull request, as the session last heard. */
 export type PendingDrafts = {
@@ -89,6 +100,8 @@ type PullRequestIdentityProps = {
   moved: ReactNode;
   /** The status strip and the description fold, or null when there are none to draw. */
   activity: ReactNode;
+  /** Refresh, or null while nobody is signed in to ask as. */
+  refresh: RefreshControl | null;
 };
 
 export function PullRequestIdentity({
@@ -98,6 +111,7 @@ export function PullRequestIdentity({
   pending,
   moved,
   activity,
+  refresh,
 }: PullRequestIdentityProps): ReactElement {
   // Here rather than in the page: the minute tick that keeps "Merged 3d ago" true repaints
   // this block, not the document.
@@ -116,37 +130,50 @@ export function PullRequestIdentity({
       <div className="mx-auto max-w-3xl px-6 pt-3 pb-2 short:pt-2 short:pb-1">
         {/* Every part wraps rather than truncating: a branch named the way people name them is
             wider than the column at 800px, and a cut one says nothing. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="flex min-w-0 items-center gap-2">
-            <StateIcon state={facts.kind === "loaded" ? stateOf(facts.info) : null} />
-            <TooltipHint
-              content={
-                <span className="flex flex-col gap-1">
-                  <span>
-                    <ShortcutHint id="pr.openOnGitHub" label={openPullRequestHint(pr)} />
+        <div className="flex items-start gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="flex min-w-0 items-center gap-2">
+              <StateIcon state={facts.kind === "loaded" ? stateOf(facts.info) : null} />
+              <TooltipHint
+                content={
+                  <span className="flex flex-col gap-1">
+                    <span>
+                      <ShortcutHint id="pr.openOnGitHub" label={openPullRequestHint(pr)} />
+                    </span>
+                    {facts.kind === "unchecked" && <span>{facts.hint}</span>}
                   </span>
-                  {facts.kind === "unchecked" && <span>{facts.hint}</span>}
-                </span>
-              }
-              side="bottom"
-              align="start"
-            >
-              <a
-                href={pullRequestUrl(pr)}
-                className="inline-flex min-w-0 items-center gap-1 rounded-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                }
+                side="bottom"
+                align="start"
               >
-                <span className="[overflow-wrap:anywhere]">{name}</span>
-                <ExternalLink aria-hidden="true" className="size-3.5 shrink-0 text-text-faint" />
-              </a>
-            </TooltipHint>
-          </span>
-          {facts.kind === "loaded" && <FactsLine info={facts.info} now={now} />}
-          {title !== null && (
-            <span className="min-w-0 text-text-faint select-text [overflow-wrap:anywhere]">
-              {title}
+                <a
+                  href={pullRequestUrl(pr)}
+                  className="inline-flex min-w-0 items-center gap-1 rounded-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <span className="[overflow-wrap:anywhere]">{name}</span>
+                  <ExternalLink aria-hidden="true" className="size-3.5 shrink-0 text-text-faint" />
+                </a>
+              </TooltipHint>
             </span>
+            {facts.kind === "loaded" && <FactsLine info={facts.info} now={now} />}
+            {title !== null && (
+              <span className="min-w-0 text-text-faint select-text [overflow-wrap:anywhere]">
+                {title}
+              </span>
+            )}
+          </div>
+          {refresh !== null && (
+            <RefreshButton
+              asking={refresh.state?.phase === "asking"}
+              onRefresh={refresh.onRefresh}
+            />
           )}
         </div>
+        {refresh?.state?.phase === "failed" && (
+          <p className="mt-1 text-text-muted select-text">
+            {refreshFailureLine(refresh.state.failure)}
+          </p>
+        )}
         {facts.kind === "hidden" && (
           <p className="mt-1 text-text-muted">
             <WithSettingsLink text={facts.sentence} />
@@ -180,6 +207,29 @@ export function PullRequestIdentity({
         )}
       </div>
     </section>
+  );
+}
+
+function RefreshButton({
+  asking,
+  onRefresh,
+}: {
+  asking: boolean;
+  onRefresh: () => void;
+}): ReactElement {
+  return (
+    <TooltipHint content={<ShortcutHint id="pr.refresh" />} side="bottom" align="end">
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={asking ? "Refreshing from GitHub" : "Refresh from GitHub"}
+        disabled={asking}
+        onClick={onRefresh}
+        className="-my-0.5 shrink-0 text-text-muted"
+      >
+        <RotateCw aria-hidden="true" className={cn("size-3.5", asking && "animate-spin")} />
+      </Button>
+    </TooltipHint>
   );
 }
 
