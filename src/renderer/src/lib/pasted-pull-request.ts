@@ -38,7 +38,7 @@ export function readStartField(text: string): StartField {
 
 export type PullRequestState = GitHubPullRequestInfo["state"];
 
-type PastedPullRequest =
+export type PastedPullRequest =
   | { kind: "queued"; rows: readonly QueueRow[] }
   | { kind: "unconnected"; pr: GitHubPullRequest }
   | { kind: "reading"; pr: GitHubPullRequest }

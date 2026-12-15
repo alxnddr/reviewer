@@ -22,7 +22,7 @@ export type FitToContentRefs = {
   contentRef: RefObject<HTMLDivElement | null>;
 };
 
-type FitToContent = {
+export type FitToContent = {
   group: {
     elementRef: RefObject<HTMLDivElement | null>;
     groupRef: RefObject<GroupImperativeHandle | null>;

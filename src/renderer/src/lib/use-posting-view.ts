@@ -16,14 +16,12 @@ import {
   type GitHubReader,
 } from "@/lib/github-connection";
 import { githubPostFailureMessage } from "@/lib/github-failure-message";
+import { canPost, unverifiedReason, type PostingState } from "@/lib/github-posting";
 import {
-  canPost,
   postSheet,
-  unverifiedReason,
   type ConversationsOnGitHub,
-  type PostingState,
   type PostSheet as PostSheetModel,
-} from "@/lib/github-posting";
+} from "@/lib/github-post-sheet";
 import { useGitHubStore } from "@/stores/github";
 import { usePostSheetStore } from "@/stores/post-sheet";
 import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";

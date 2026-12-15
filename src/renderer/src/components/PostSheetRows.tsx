@@ -5,20 +5,18 @@ import { pullRequestLabel } from "../../../shared/pull-request";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { CommentMarkGlyph } from "@/components/CommentMark";
-import { ConversationLine, postableNow } from "@/components/CommentPostable";
+import { postableNow } from "@/components/CommentPostableText";
+import { ConversationLine } from "@/components/CommentConversation";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { Markdown } from "@/components/Markdown";
 import { commentLocation } from "@/lib/comment-location";
 import { OUTSIDE_GITHUB_DIFF_HINT, OUTSIDE_GITHUB_DIFF_NOTE } from "@/lib/github-links";
-import {
-  cardNoteText,
-  conversationNote,
-  editedSincePostedHint,
-  rowsIn,
-  type PostSheetAction,
-  type PostSheetGroup,
-  type PostSheetRow,
-} from "@/lib/github-posting";
+import { cardNoteText, editedSincePostedHint } from "@/lib/github-posting";
+import { type PostSheetRow } from "@/lib/github-post-sheet";
+import { type PostSheetGroup } from "@/lib/github-post-sheet";
+import { type PostSheetAction } from "@/lib/github-post-sheet";
+import { rowsIn } from "@/lib/github-post-sheet";
+import { conversationNote } from "@/lib/github-post-sheet";
 import { openPostedCommentOnGitHub } from "@/lib/open-on-github";
 import { cn } from "@/lib/utils";
 import { useReviewStore } from "@/stores/review";

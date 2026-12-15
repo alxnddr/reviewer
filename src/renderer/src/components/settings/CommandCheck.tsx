@@ -3,14 +3,11 @@ import { Check, TriangleAlert } from "lucide-react";
 import { WARNING_CALLOUT } from "@/components/ui/surface";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { type CommandRowState } from "@/lib/agent-command-row";
-import {
-  checkLine,
-  type CheckLine,
-  lineRefusalSentence,
-  offSentence,
-  refusalSentence,
-  STORED_REFUSED_SENTENCE,
-} from "@/lib/agent-command-words";
+import { checkLine, type CheckLine } from "@/lib/agent-command-words";
+import { STORED_REFUSED_SENTENCE } from "@/lib/agent-command-refusal-words";
+import { refusalSentence } from "@/lib/agent-command-refusal-words";
+import { offSentence } from "@/lib/agent-command-refusal-words";
+import { lineRefusalSentence } from "@/lib/agent-command-refusal-words";
 import { cn } from "@/lib/utils";
 
 export const FAINT_LINK =

@@ -21,7 +21,7 @@ import {
   type CommandRowState,
   type EditingNotice,
 } from "@/lib/agent-command-row";
-import { proposeRefusalSentence } from "@/lib/agent-command-words";
+import { proposeRefusalSentence } from "@/lib/agent-command-refusal-words";
 import { cn } from "@/lib/utils";
 import { useAgentCommandStore } from "@/stores/agent-command";
 import { usePullRequestStore } from "@/stores/pull-request";

@@ -11,7 +11,9 @@ import {
   type PreviewPiece,
   type PreviewValues,
 } from "@/lib/agent-command-preview";
-import { noteSentence, refusalSentence, valueMeaning } from "@/lib/agent-command-words";
+import { valueMeaning } from "@/lib/agent-command-words";
+import { refusalSentence } from "@/lib/agent-command-refusal-words";
+import { noteSentence } from "@/lib/agent-command-refusal-words";
 import { cn } from "@/lib/utils";
 import { useGitHubStore } from "@/stores/github";
 import { usePullRequestStore } from "@/stores/pull-request";

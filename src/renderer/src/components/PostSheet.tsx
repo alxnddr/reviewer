@@ -18,12 +18,10 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { type GitHubReader } from "@/lib/github-connection";
 import { githubPostFailureMessage } from "@/lib/github-failure-message";
-import {
-  postBatchLabel,
-  submitPanel,
-  submittedSentence,
-  type SubmitPanel as SubmitPanelModel,
-} from "@/lib/github-posting";
+import { type SubmitPanel as SubmitPanelModel } from "@/lib/github-submit-panel";
+import { submittedSentence } from "@/lib/github-submit-panel";
+import { submitPanel } from "@/lib/github-submit-panel";
+import { postBatchLabel } from "@/lib/github-post-sheet";
 import { openFilesPageOnGitHub, openPullRequestOnGitHub } from "@/lib/open-on-github";
 import { cn } from "@/lib/utils";
 import { draftFor, usePostSheetStore } from "@/stores/post-sheet";

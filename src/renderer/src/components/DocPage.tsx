@@ -105,7 +105,7 @@ function serveDocReturn(scroller: HTMLElement, docReturn: DocReturn, top: number
   }
 }
 
-type DocumentProse = {
+export type DocumentProse = {
   overview: ReviewOverview | null;
   layers: ReviewLayer[];
   comments: Comment[];
