@@ -6,7 +6,7 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import { editorAvailability, editorTargetFor, fileForPath } from "@/lib/editor-target";
 import { cn } from "@/lib/utils";
 import { useEditorStore } from "@/stores/editor";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { selectActiveSlice, useReviewStore, selectActiveFrozen } from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
 
 type OpenInEditorButtonProps = {
@@ -22,9 +22,7 @@ export const OpenInEditorButton = memo(function OpenInEditorButton({
 }: OpenInEditorButtonProps): ReactElement {
   const editor = useSettingsStore((state) => state.resolved.editor);
   const sessionId = useReviewStore((state) => state.activeSessionId);
-  const frozen = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
-  );
+  const frozen = useReviewStore(selectActiveFrozen);
   const file = useReviewStore((state) => {
     const diff = selectActiveSlice(state)?.diff;
     return diff?.phase === "loaded" ? fileForPath(diff.files, path) : null;

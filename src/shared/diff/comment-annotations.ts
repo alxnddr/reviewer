@@ -63,7 +63,7 @@ function slotKey(annotation: DiffLineAnnotation<DiffSlot>): string {
   }
 }
 
-export function groupByFile(
+function groupByFile(
   files: readonly PatchFile[],
   comments: readonly Comment[],
 ): Map<string, Comment[]> {

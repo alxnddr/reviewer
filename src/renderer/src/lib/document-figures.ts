@@ -308,8 +308,8 @@ export function fenceCacheKey(language: SupportedLanguages, text: string): strin
 }
 
 // Pierre's --diffs-gap-fallback (8px) above and below the code.
-export const FIGURE_PADDING_PX = 16;
+const FIGURE_PADDING_PX = 16;
 
-export function reservedHeight(rows: number, lineHeight: number, padding: number): number {
-  return rows * lineHeight + padding;
+export function reservedHeight(rows: number, lineHeight: number): number {
+  return rows * lineHeight + FIGURE_PADDING_PX;
 }

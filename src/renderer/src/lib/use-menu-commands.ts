@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { openActiveOnGitHub } from "@/components/OpenOnGitHub";
-import { refreshPullRequest } from "@/lib/pull-request-refresh";
+import { refreshPullRequest } from "@/stores/pull-request-refresh";
 import { useEditorStore } from "@/stores/editor";
 import { usePullRequestStore } from "@/stores/pull-request";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";

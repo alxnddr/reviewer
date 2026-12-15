@@ -21,10 +21,10 @@ import {
 import { byHandOffered, canPost } from "@/lib/github-posting";
 import { reviewDrift } from "@/lib/review-drift";
 import { useGitHubStore } from "@/stores/github";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { selectActiveSlice, useReviewStore, selectActivePr } from "@/stores/review";
 
 export function ByHandButtons({ comment }: { comment: Comment }): ReactElement | null {
-  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pr = useReviewStore(selectActivePr);
   const recorded = useReviewStore((state) => selectActiveSlice(state)?.reviewPath != null);
   const covered = useGitHubStore((state) => canPost(state.status, pr));
   const offered = useReviewStore((state) => {
@@ -73,7 +73,7 @@ function CopyPostableButton({ comment }: { comment: Comment }): ReactElement {
 
 function OpenOnGitHubButton({ comment }: { comment: Comment }): ReactElement | null {
   const { copied, confirm } = useCopyFeedback();
-  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pr = useReviewStore(selectActivePr);
   const reviewedHead = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
   );

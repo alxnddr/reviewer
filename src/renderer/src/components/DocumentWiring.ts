@@ -1,13 +1,17 @@
 import { useMemo } from "react";
-import type { Comment, ReviewLayer } from "../../../shared/review";
+import type { ReviewLayer } from "../../../shared/review";
 import type { ChapterLinks } from "@/lib/chapter-link";
 import { figureFiles, type FigureFiles } from "@/lib/document-figures";
 import type { FindingLinks } from "@/lib/finding-link";
 import { headSource, type HeadSource } from "@/lib/head-files";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import {
+  selectActiveSlice,
+  useReviewStore,
+  selectActiveFrozen,
+  selectActiveComments,
+} from "@/stores/review";
 
-// Stable empty arrays: a fresh [] from a selector re-renders in a loop.
-export const EMPTY_COMMENTS: Comment[] = [];
+// A stable empty array: a fresh [] from a selector re-renders in a loop.
 export const EMPTY_LAYERS: ReviewLayer[] = [];
 
 type DocumentWiring = {
@@ -19,11 +23,9 @@ type DocumentWiring = {
 
 export function useDocumentWiring(): DocumentWiring {
   const layers = useReviewStore((state) => selectActiveSlice(state)?.layers ?? EMPTY_LAYERS);
-  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
+  const comments = useReviewStore(selectActiveComments);
   const diff = useReviewStore((state) => selectActiveSlice(state)?.diff ?? null);
-  const frozen = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
-  );
+  const frozen = useReviewStore(selectActiveFrozen);
   const narrowed = useReviewStore(
     (state) => (selectActiveSlice(state)?.reviewSubrange ?? null) !== null,
   );

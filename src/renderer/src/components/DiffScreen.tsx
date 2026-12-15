@@ -5,17 +5,21 @@ import { ChapterIntro } from "@/components/DiffChapterIntro";
 import { useDiffActions } from "@/components/DiffScreenActions";
 import { DiffStatus, EmptySoloState } from "@/components/DiffScreenStates";
 import { SessionDiffView } from "@/components/DiffSessionView";
-import { EMPTY_COMMENTS } from "@/components/DocumentWiring";
 import { UnplaceableComments } from "@/components/UnplaceableComments";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { useFitToContent } from "@/lib/fit-panel";
-import { selectActiveSlice, selectSoloedDiff, useReviewStore } from "@/stores/review";
+import {
+  selectActiveSlice,
+  selectSoloedDiff,
+  useReviewStore,
+  selectActiveComments,
+} from "@/stores/review";
 
 export function DiffScreen(): ReactElement | null {
   const activeSessionId = useReviewStore((state) => state.activeSessionId);
   const diff = useReviewStore((state) => selectActiveSlice(state)?.diff ?? null);
   const selection = useReviewStore((state) => selectActiveSlice(state)?.selection ?? null);
-  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
+  const comments = useReviewStore(selectActiveComments);
   const activeLayerId = useReviewStore((state) => selectActiveSlice(state)?.activeLayerId ?? null);
   const { layers: effLayers, activeLayer, files: visibleFiles } = useReviewStore(selectSoloedDiff);
   const narrowed = useReviewStore(

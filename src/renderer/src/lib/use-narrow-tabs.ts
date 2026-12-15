@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { px } from "@/lib/css-pixels";
+import { sameMembers } from "@/lib/history";
 import { narrowTabs } from "@/lib/tab-narrow";
 
 const NARROW_TAB_PX = 76;
@@ -16,10 +17,6 @@ function nameWidth(tab: HTMLElement): number {
   const text = document.createRange();
   text.selectNodeContents(title);
   return text.getBoundingClientRect().width;
-}
-
-function sameMembers(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
-  return a.size === b.size && [...a].every((id) => b.has(id));
 }
 
 function narrowTabIds(strip: HTMLElement, box: HTMLElement, filler: HTMLElement): Set<string> {

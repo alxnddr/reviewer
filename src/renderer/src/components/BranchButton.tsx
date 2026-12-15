@@ -1,18 +1,19 @@
-import { useEffect, useRef, type ReactElement } from "react";
-import { Check, Copy, LoaderCircle, SquareTerminal } from "lucide-react";
+import type { ReactElement } from "react";
+import { LoaderCircle, SquareTerminal } from "lucide-react";
 import type { CommandTarget } from "../../../shared/agent-command-ipc";
 import type { BranchRow } from "../../../shared/local-branches";
 import { localBranchKey } from "../../../shared/local-branches-ipc";
 import type { QueuePressAction } from "../../../shared/review-queue";
 import { CommandRunLine } from "@/components/CommandRunLine";
+import { FailedPressLine, PromptPressLine } from "@/components/PressOutcomeLine";
 import { FocusChevron } from "@/components/ReviewFocus";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { copiesPrompt, pressPlan } from "@/lib/agent-command-press";
+import { copiesPrompt, usePressPlan } from "@/lib/agent-command-press";
 import { stillRunningHint } from "@/lib/agent-command-words";
 import { pressBranch } from "@/lib/branch-press";
 import { branchButton, branchPressHint } from "@/lib/branch-rows";
-import { useCopyFeedback } from "@/lib/copy-feedback";
+import { useMounted } from "@/lib/use-mounted";
 import { localPrepareFailureWords } from "@/lib/local-prepare-failure-message";
 import { cn } from "@/lib/utils";
 import { runForTarget, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
@@ -26,13 +27,7 @@ type OnPress = (action: QueuePressAction, focus: string) => void;
 export function useBranchPress(): BranchPress {
   const setOutcome = useLocalBranchesStore((state) => state.setOutcome);
   const refresh = useLocalBranchesStore((state) => state.refresh);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMounted();
   return async (row, action, focus) => {
     const key = localBranchKey(row.branch.repo, row.branch.name);
     setOutcome(key, { kind: "preparing" });
@@ -73,7 +68,7 @@ type BranchButtonViewProps = {
 
 export function BranchButtonView({ row, outcome, onPress }: BranchButtonViewProps): ReactElement {
   const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
-  const plan = pressPlan(useAgentCommandStore((state) => state.status));
+  const plan = usePressPlan();
   const running = useAgentCommandStore((state) =>
     runIsOut(runForTarget(state.runs, targetOf(row))),
   );
@@ -134,20 +129,6 @@ export function BranchButtonView({ row, outcome, onPress }: BranchButtonViewProp
   );
 }
 
-type FailedOutcome = Extract<BranchOutcome, { kind: "failed" }>;
-
-function FailedLine({ outcome }: { outcome: FailedOutcome }): ReactElement {
-  const words = localPrepareFailureWords(outcome.failure);
-  return (
-    <p role="status" className="mt-0.5 text-xs leading-relaxed text-text-muted">
-      <TooltipHint content={words.path} side="bottom" align="start">
-        <span>{words.problem}</span>
-      </TooltipHint>
-      {words.remedy !== null && ` ${words.remedy}`}
-    </p>
-  );
-}
-
 type PromptOutcome = Extract<BranchOutcome, { kind: "prompt" }>;
 
 function RunLine({
@@ -186,44 +167,18 @@ export function BranchOutcomeView({
     return null;
   }
   if (outcome?.kind === "failed") {
-    return <FailedLine outcome={outcome} />;
+    return <FailedPressLine words={localPrepareFailureWords(outcome.failure)} className="mt-0.5" />;
   }
   if (outcome?.kind === "prompt" && outcome.command.kind === "none") {
     return (
-      <PromptCopiedLine
+      <PromptPressLine
         prompt={outcome.prompt}
         onClipboard={outcome.onClipboard}
         notice={outcome.historyNotice}
+        ready="The prompt is ready."
+        className="mt-0.5"
       />
     );
   }
   return <RunLine outcome={outcome} target={target} />;
-}
-
-type PromptCopiedLineProps = {
-  prompt: string;
-  onClipboard: boolean;
-  notice: string | null;
-};
-
-function PromptCopiedLine({ prompt, onClipboard, notice }: PromptCopiedLineProps): ReactElement {
-  const { copied, confirm } = useCopyFeedback();
-  return (
-    <p role="status" className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
-      <span>{onClipboard ? "Prompt copied. Paste it to your agent." : "The prompt is ready."}</span>
-      <button
-        type="button"
-        onClick={() => void navigator.clipboard.writeText(prompt).then(confirm, () => {})}
-        className="inline-flex items-center gap-1 rounded-sm text-text-muted underline decoration-text-faint underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {copied ? (
-          <Check aria-hidden="true" className="size-3" />
-        ) : (
-          <Copy aria-hidden="true" className="size-3" />
-        )}
-        {onClipboard ? "Copy again" : "Copy"}
-      </button>
-      {notice !== null && <span className="basis-full">{notice}</span>}
-    </p>
-  );
 }

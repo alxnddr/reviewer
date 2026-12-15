@@ -1,7 +1,6 @@
 import type { BranchName } from "../../../shared/git";
 import type { GitHubQueue, GitHubQueueMine } from "../../../shared/github-ipc";
 import { samePullRequest, type PullRequest } from "../../../shared/pull-request";
-import type { PreparedPullRequest } from "../../../shared/pull-request-ipc";
 import type { RecentReview } from "../../../shared/review-ipc";
 import {
   queueBandOf,
@@ -14,7 +13,6 @@ import {
   type QueueStanding,
 } from "../../../shared/review-queue";
 import { countLabel } from "../../../shared/plural";
-import { promptFor } from "../../../shared/pull-request-prompt";
 
 const BAND_ORDER: readonly QueueBandKind[] = ["toRead", "toReview", "waiting"];
 
@@ -237,13 +235,4 @@ function queueAction(standing: QueueStanding): QueueAction | null {
     case "waiting":
       return null;
   }
-}
-
-export function queuePrompt(
-  pr: PullRequest,
-  prepared: PreparedPullRequest,
-  history: string,
-  template: string,
-): string {
-  return promptFor(template, pr, prepared, history);
 }

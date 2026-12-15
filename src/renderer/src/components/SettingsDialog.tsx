@@ -5,7 +5,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { SettingRow } from "@/components/settings/SettingRow";
 import { listMonospaceFonts } from "@/lib/local-fonts";
-import { rereadGitHubSignIn } from "@/lib/github-recheck";
+import { rereadGitHubSignIn } from "@/stores/github-recheck";
 import {
   filterSettings,
   SETTING_ENTRIES,

@@ -2,13 +2,13 @@ import { useState, type ReactElement } from "react";
 import { Check, LoaderCircle, SquareTerminal, TriangleAlert } from "lucide-react";
 import { pullRequestTarget } from "../../../shared/agent-command-ipc";
 import type { CommitSha } from "../../../shared/git";
-import type { PullRequest } from "../../../shared/pull-request";
+import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import type { PullRequestBase } from "../../../shared/pull-request-ipc";
 import { CommandRunLine } from "@/components/CommandRunLine";
 import { Button } from "@/components/ui/button";
 import { WARNING_CALLOUT } from "@/components/ui/surface";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { copiesPrompt, pressPlan, type PressPlan } from "@/lib/agent-command-press";
+import { copiesPrompt, type PressPlan, usePressPlan } from "@/lib/agent-command-press";
 import { calloutRunHint, stillRunningHint } from "@/lib/agent-command-words";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { refetchFailureWords } from "@/lib/pull-request-failure-message";
@@ -17,7 +17,7 @@ import { shortSha } from "@/lib/refs";
 import { pressReview } from "@/lib/review-press";
 import { cn } from "@/lib/utils";
 import { runFor, runIsOut, useAgentCommandStore, type PressCommand } from "@/stores/agent-command";
-import { refetchKey, usePullRequestStore, type RefetchState } from "@/stores/pull-request";
+import { usePullRequestStore, type RefetchState } from "@/stores/pull-request";
 
 const CALLOUT_CLASS =
   "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-2 text-sm leading-5";
@@ -93,7 +93,7 @@ function useReReviewPress({
 }
 
 function useRefetch(pr: PullRequest): RefetchState {
-  const about = refetchKey(pr);
+  const about = pullRequestKey(pr);
   return usePullRequestStore((state) => (state.refetch?.about === about ? state.refetch : null));
 }
 
@@ -157,11 +157,11 @@ type ReReviewButtonProps = {
 };
 
 function ReReviewButton({ pr, state, onPress }: ReReviewButtonProps): ReactElement {
-  const about = refetchKey(pr);
+  const about = pullRequestKey(pr);
   const waitsFor = usePullRequestStore((store) =>
     fetchWaitsFor(store.refetch, about, store.busy !== null),
   );
-  const plan = pressPlan(useAgentCommandStore((store) => store.status));
+  const plan = usePressPlan();
   const running = useAgentCommandStore((store) => runIsOut(runFor(store.runs, pr)));
   const busy = state.fetching || state.preparing;
   const holds = waitsFor ?? (running && plan.kind === "run" ? stillRunningHint(plan.name) : null);

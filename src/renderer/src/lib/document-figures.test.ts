@@ -167,7 +167,7 @@ describe("fence geometry and identity", () => {
   });
 
   it("reserves rows at the line height plus the frame's padding", () => {
-    expect(reservedHeight(4, 20, 16)).toBe(96);
+    expect(reservedHeight(4, 20)).toBe(96);
   });
 });
 

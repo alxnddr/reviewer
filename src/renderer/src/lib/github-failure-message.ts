@@ -1,5 +1,5 @@
 import { assertNever } from "../../../shared/assert";
-import type { GitHubFailure, GitHubQueueFailure } from "../../../shared/github-ipc";
+import type { GitHubFailure } from "../../../shared/github-ipc";
 import type { GitHubPostFailure } from "../../../shared/github-posting";
 import { GH_REFRESH, GH_SIGN_IN } from "./gh-commands";
 import type { GitHubReader } from "./github-connection";
@@ -86,10 +86,6 @@ export function githubUncheckedReason(failure: GitHubFailure): string {
     default:
       return assertNever(failure);
   }
-}
-
-export function queueFailureMessage(failure: GitHubQueueFailure): string {
-  return githubFailureMessage(failure);
 }
 
 const DEBUGGING_SENTENCE =

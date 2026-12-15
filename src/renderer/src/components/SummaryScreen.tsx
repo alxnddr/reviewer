@@ -1,6 +1,6 @@
 import { useMemo, type ComponentProps, type ReactElement } from "react";
 import { ArrowRight, BookOpen } from "lucide-react";
-import type { PullRequest } from "../../../shared/pull-request";
+import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import { NO_DISCARDS } from "../../../shared/comment-discard";
 import { orderedComments } from "@/lib/diff/comment-navigation";
 import { NO_POSTING, pendingCount, unverifiedReason } from "@/lib/github-posting";
@@ -12,8 +12,8 @@ import {
 } from "@/lib/summary";
 import { readerFor } from "@/lib/github-connection";
 import { identityFacts } from "@/lib/pull-request-facts";
-import { refreshPullRequest } from "@/lib/pull-request-refresh";
-import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
+import { refreshPullRequest } from "@/stores/pull-request-refresh";
+import { usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { activityView, descriptionView } from "@/lib/pull-request-activity";
 import { connectedLogin } from "../../../shared/github-posting";
 import { usePullRequestFacts } from "@/lib/use-pull-request-facts";
@@ -271,7 +271,7 @@ function SummaryBanner({
   });
   const sessionId = useReviewStore((state) => state.activeSessionId);
   const readerRefresh = usePullRequestFactsStore(
-    (state) => state.readerRefreshes[factsKey(pr)] ?? null,
+    (state) => state.readerRefreshes[pullRequestKey(pr)] ?? null,
   );
   const info = prFacts?.info ?? null;
   const loaded = info?.phase === "loaded" ? info.value : null;

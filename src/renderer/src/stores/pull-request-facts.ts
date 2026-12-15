@@ -8,7 +8,7 @@ import type {
   GitHubPullRequestInfo,
 } from "../../../shared/github-ipc";
 import type { ReviewerBridge } from "../../../shared/ipc";
-import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
+import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import { orFallback } from "./ipc-guard";
 
 export type Loadable<Value, Failure = GitHubFailure> =
@@ -29,12 +29,8 @@ type FactsPart = Exclude<keyof PullRequestFacts, "pr">;
 
 const IDLE = { phase: "idle" } as const;
 
-export function factsKey(pr: PullRequest): string {
-  return pullRequestLabel(pr).toLowerCase();
-}
-
 export function compareKey(pr: PullRequest, base: CommitSha, head: CommitSha): string {
-  return `${factsKey(pr)}|${base}...${head}`;
+  return `${pullRequestKey(pr)}|${base}...${head}`;
 }
 
 type PullRequestFactsState = {
@@ -104,20 +100,21 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
       return response.failure;
     };
 
-    const entry = (pr: PullRequest): PullRequestFacts | undefined => get().facts[factsKey(pr)];
+    const entry = (pr: PullRequest): PullRequestFacts | undefined =>
+      get().facts[pullRequestKey(pr)];
     const phase = (pr: PullRequest, part: FactsPart): Loadable<unknown, unknown>["phase"] =>
       entry(pr)?.[part].phase ?? "idle";
 
     const put = (pr: PullRequest, part: Partial<Omit<PullRequestFacts, "pr">>): void =>
       set((state) => {
-        const key = factsKey(pr);
+        const key = pullRequestKey(pr);
         const kept = state.facts[key] ?? { pr, info: IDLE, activity: IDLE };
         return { facts: { ...state.facts, [key]: { ...kept, pr, ...part } } };
       });
 
     const askInfo = (pr: PullRequest, fresh: boolean): Promise<GitHubFailure | null> =>
       ask({
-        key: `info|${factsKey(pr)}`,
+        key: `info|${pullRequestKey(pr)}`,
         what: "about a pull request",
         read: () => entry(pr)?.info,
         write: (info) => put(pr, { info }),
@@ -131,7 +128,7 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
 
     const askActivity = (pr: PullRequest, fresh: boolean): Promise<GitHubFailure | null> =>
       ask({
-        key: `activity|${factsKey(pr)}`,
+        key: `activity|${pullRequestKey(pr)}`,
         what: "what is happening on a pull request",
         read: () => entry(pr)?.activity,
         write: (activity) => put(pr, { activity }),
@@ -186,8 +183,8 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
 
     const putRefresh = (pr: PullRequest, next: ReaderRefresh | null): void =>
       set((state) => {
-        const { [factsKey(pr)]: _left, ...rest } = state.readerRefreshes;
-        return { readerRefreshes: next === null ? rest : { ...rest, [factsKey(pr)]: next } };
+        const { [pullRequestKey(pr)]: _left, ...rest } = state.readerRefreshes;
+        return { readerRefreshes: next === null ? rest : { ...rest, [pullRequestKey(pr)]: next } };
       });
 
     return {
@@ -213,7 +210,7 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
       },
       refresh,
       refreshByReader: async (pr, reviewedHead, alongside) => {
-        if (get().readerRefreshes[factsKey(pr)]?.phase === "asking") {
+        if (get().readerRefreshes[pullRequestKey(pr)]?.phase === "asking") {
           return;
         }
         putRefresh(pr, { phase: "asking" });

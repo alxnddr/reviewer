@@ -12,9 +12,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { countLabel } from "../../../shared/plural";
 import { tallyDiscards, NO_DISCARDS } from "../../../shared/comment-discard";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { selectActiveSlice, useReviewStore, selectActiveComments } from "@/stores/review";
 import { CARD_ACTION } from "@/components/CardAction";
-import { EMPTY_COMMENTS } from "@/components/DocumentWiring";
 
 export const CopyCommentPromptButton = memo(function CopyCommentPromptButton({
   commentId,
@@ -54,7 +53,7 @@ export function CopyAllCommentsPromptButton(): ReactElement {
     state.promptCopy?.scope === "all" ? state.promptCopy.nonce : null,
   );
   const copied = useCopiedFlash(nonce);
-  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
+  const comments = useReviewStore(selectActiveComments);
   const discards = useReviewStore((state) => selectActiveSlice(state)?.discards ?? NO_DISCARDS);
   const { open, total } = tallyDiscards(comments, discards);
 

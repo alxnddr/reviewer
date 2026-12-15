@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitHubQueueResponse } from "../../../shared/github-ipc";
 import type { ReviewOrigin } from "../../../shared/review";
-import { stubBridge } from "../stores/__fixtures__/bridge";
-import { connectedAs } from "../stores/__fixtures__/github";
-import { useGitHubStore } from "../stores/github";
-import { createSessionSlice, useReviewStore } from "../stores/review";
-import { queueFor, useReviewQueueStore, type QueueEntry } from "../stores/review-queue";
-import { NO_POSTING } from "./github-posting";
+import { stubBridge } from "./__fixtures__/bridge";
+import { connectedAs } from "./__fixtures__/github";
+import { useGitHubStore } from "./github";
+import { createSessionSlice, useReviewStore } from "./review";
+import { queueFor, useReviewQueueStore, type QueueEntry } from "./review-queue";
+import { NO_POSTING } from "../lib/github-posting";
 import { rereadGitHubSignIn } from "./github-recheck";
 
 describe("a re-read, after a post GitHub refused gh's sign-in for", () => {

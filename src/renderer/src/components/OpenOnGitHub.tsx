@@ -11,11 +11,7 @@ import { reviewedFilesFor } from "@/lib/github-links";
 import { gitHubTargetFor, openFileOnGitHub, openPullRequestOnGitHub } from "@/lib/open-on-github";
 import { openPullRequestHint } from "@/lib/pull-request-names";
 import { headShaOf } from "@/lib/session-projection";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
-
-function useActivePullRequest(): PullRequest | null {
-  return useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
-}
+import { selectActiveSlice, useReviewStore, selectActivePr } from "@/stores/review";
 
 function reviewedFilesNow(): readonly PatchFile[] | null {
   const slice = selectActiveSlice(useReviewStore.getState());
@@ -54,7 +50,7 @@ export function openActiveOnGitHub(what: "pullRequest" | "focused"): void {
 }
 
 export function OpenPullRequestIconButton(): ReactElement | null {
-  const pr = useActivePullRequest();
+  const pr = useReviewStore(selectActivePr);
   if (pr === null) {
     return null;
   }
@@ -107,7 +103,7 @@ export const OpenFileOnGitHubButton = memo(function OpenFileOnGitHubButton({
 }: {
   path: string;
 }): ReactElement | null {
-  const pr = useActivePullRequest();
+  const pr = useReviewStore(selectActivePr);
   if (pr === null) {
     return null;
   }
@@ -135,7 +131,7 @@ export function OpenCommentOnGitHubButton({
   comment: Comment;
   className?: string;
 }): ReactElement | null {
-  const pr = useActivePullRequest();
+  const pr = useReviewStore(selectActivePr);
   if (pr === null || hasPostable(comment)) {
     return null;
   }

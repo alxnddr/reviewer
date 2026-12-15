@@ -5,8 +5,7 @@ import {
   type GitHubPostFailure,
   type GitHubStatus,
 } from "../../../shared/github-posting";
-import { type PullRequest } from "../../../shared/pull-request";
-import type { Comment } from "../../../shared/review";
+import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import type { SessionId } from "../../../shared/session";
 import {
   blockedSaysMore,
@@ -24,10 +23,13 @@ import {
 } from "@/lib/github-post-sheet";
 import { useGitHubStore } from "@/stores/github";
 import { usePostSheetStore } from "@/stores/post-sheet";
-import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
-
-const EMPTY_COMMENTS: Comment[] = [];
+import { usePullRequestFactsStore } from "@/stores/pull-request-facts";
+import {
+  selectActiveSlice,
+  useReviewStore,
+  selectActivePr,
+  selectActiveComments,
+} from "@/stores/review";
 
 export type PostingView = {
   sessionId: SessionId;
@@ -42,21 +44,21 @@ export type PostingView = {
 
 export function usePostingView(): PostingView | null {
   const sessionId = useReviewStore((state) => state.activeSessionId);
-  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pr = useReviewStore(selectActivePr);
   const reviewedHead = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
   );
   const recorded = useReviewStore((state) => selectActiveSlice(state)?.reviewPath != null);
-  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
+  const comments = useReviewStore(selectActiveComments);
   const posting = useReviewStore((state) => selectActiveSlice(state)?.posting ?? null);
   const check = useReviewStore((state) => selectActiveSlice(state)?.githubCheck ?? null);
   const discards = useReviewStore((state) => selectActiveSlice(state)?.discards ?? NO_DISCARDS);
   const status = useGitHubStore((state) => state.status);
   const activity = usePullRequestFactsStore((state) =>
-    pr === null ? null : (state.facts[factsKey(pr)]?.activity ?? null),
+    pr === null ? null : (state.facts[pullRequestKey(pr)]?.activity ?? null),
   );
   const author = usePullRequestFactsStore((state) => {
-    const info = pr === null ? null : (state.facts[factsKey(pr)]?.info ?? null);
+    const info = pr === null ? null : (state.facts[pullRequestKey(pr)]?.info ?? null);
     return info?.phase === "loaded" ? info.value.author : null;
   });
   const me = connectedLogin(status);

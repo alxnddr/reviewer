@@ -12,6 +12,7 @@ import type {
   ReviewOrigin,
   ReviewOverview,
 } from "../../../../shared/review";
+import type { PullRequest } from "../../../../shared/pull-request";
 import type { SessionId } from "../../../../shared/session";
 import { NO_FILES, soloedDiff, type SoloedDiff } from "../../lib/soloed-diff";
 import type { ReadFiles } from "../../lib/read-progress";
@@ -87,6 +88,21 @@ export type SessionsView = Pick<ReviewState, "sessions" | "activeSessionId">;
 
 export function selectActiveSlice(state: SessionsView): SessionSlice | null {
   return state.activeSessionId === null ? null : (state.sessions[state.activeSessionId] ?? null);
+}
+
+// A stable empty array: a fresh [] from a selector re-renders in a loop.
+const NO_COMMENTS: Comment[] = [];
+
+export function selectActiveComments(state: SessionsView): Comment[] {
+  return selectActiveSlice(state)?.comments ?? NO_COMMENTS;
+}
+
+export function selectActivePr(state: SessionsView): PullRequest | null {
+  return selectActiveSlice(state)?.reviewOrigin?.pr ?? null;
+}
+
+export function selectActiveFrozen(state: SessionsView): boolean {
+  return selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch";
 }
 
 export function commentFocus(

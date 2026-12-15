@@ -3,7 +3,6 @@ import { FileTree, useFileTree } from "@pierre/trees/react";
 import type { GitStatus } from "@pierre/trees";
 import { Search } from "lucide-react";
 import { assertNever } from "../../../shared/assert";
-import type { Comment } from "../../../shared/review";
 import { countLabel } from "../../../shared/plural";
 import { commentCountsByFile } from "@/lib/diff/comment-navigation";
 import { RailFoot, RailNote } from "@/components/rail";
@@ -14,7 +13,12 @@ import { ReadRing, readLabel } from "@/components/ReadRing";
 import type { FileChangeStatus, PatchFile } from "../../../shared/diff/patch";
 import { NO_READ_FILES, readPaths, tallyRead } from "@/lib/read-progress";
 import { fuzzyMatches } from "@/lib/fuzzy";
-import { selectActiveSlice, selectSoloedDiff, useReviewStore } from "@/stores/review";
+import {
+  selectActiveSlice,
+  selectSoloedDiff,
+  useReviewStore,
+  selectActiveComments,
+} from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
 
 function toTreeGitStatus(status: FileChangeStatus): GitStatus {
@@ -33,7 +37,6 @@ function toTreeGitStatus(status: FileChangeStatus): GitStatus {
 }
 
 const EMPTY_FILES: PatchFile[] = [];
-const EMPTY_COMMENTS: Comment[] = [];
 
 export function FileTreePanel(): ReactElement {
   const [filter, setFilter] = useState("");
@@ -42,7 +45,7 @@ export function FileTreePanel(): ReactElement {
     const diff = selectActiveSlice(state)?.diff;
     return diff !== undefined && diff.phase === "loaded" ? diff.files : EMPTY_FILES;
   });
-  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
+  const comments = useReviewStore(selectActiveComments);
   const commentCounts = useMemo(
     () => commentCountsByFile(loadedFiles, comments),
     [loadedFiles, comments],

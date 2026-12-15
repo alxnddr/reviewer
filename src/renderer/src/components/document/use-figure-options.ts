@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { FileDiffProps } from "@pierre/diffs/react";
 import { useSurfaceAppearance } from "@/lib/diff/use-diff-options";
-import { FIGURE_PADDING_PX, reservedHeight } from "@/lib/document-figures";
+import { reservedHeight } from "@/lib/document-figures";
 
 type FigureOptions = NonNullable<FileDiffProps<undefined>["options"]>;
 
@@ -29,6 +29,6 @@ export function useFigureOptions(
   );
   return {
     options,
-    reserve: (rows) => reservedHeight(rows, appearance.lineHeight, FIGURE_PADDING_PX),
+    reserve: (rows) => reservedHeight(rows, appearance.lineHeight),
   };
 }

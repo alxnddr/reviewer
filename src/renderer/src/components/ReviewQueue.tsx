@@ -1,3 +1,4 @@
+import { pullRequestKey } from "../../../shared/pull-request";
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { Bell, ChevronDown, TriangleAlert } from "lucide-react";
 import type { GitHubQueue, GitHubQueueFailure } from "../../../shared/github-ipc";
@@ -8,7 +9,7 @@ import { SettingsPlaceLink, WithSettingsLink } from "@/components/GitHubSettings
 import { ColumnHeading } from "@/components/ReviewHistory";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { queueCommandLine } from "@/lib/agent-command-words";
-import { queueFailureMessage } from "@/lib/github-failure-message";
+import { githubFailureMessage } from "@/lib/github-failure-message";
 import { type PastedEntry, type PullRequestState } from "@/lib/pasted-pull-request";
 import { NOTIFY_ME_EVERY, NOTIFY_ME_HINT } from "@/lib/queue-watch-words";
 import { bandLabel, queueEntryBands, type QueueEntry } from "@/lib/review-queue";
@@ -16,7 +17,6 @@ import type { AccountView } from "@/lib/github-connection";
 import { cn } from "@/lib/utils";
 import { useAgentCommandStore } from "@/stores/agent-command";
 import { usePullRequestFactsStore, type Loadable } from "@/stores/pull-request-facts";
-import { refetchKey } from "@/stores/pull-request";
 import { useArchiveUndoStore } from "@/stores/archive-undo";
 import { useQueueWatchStore } from "@/stores/queue-watch";
 import { outcomesFor, useReviewQueueStore } from "@/stores/review-queue";
@@ -98,7 +98,7 @@ function ConnectedQueue({
   const waitingOnly = bands.every((band) => band.kind === "waiting");
   const count = rows.filter((row) => row.stage.kind !== "waiting").length;
   const drawRow = (row: QueueRow, inStack = false): ReactElement => {
-    const key = refetchKey(row.item.pullRequest);
+    const key = pullRequestKey(row.item.pullRequest);
     return (
       <QueueRowView
         key={key}
@@ -117,7 +117,7 @@ function ConnectedQueue({
   };
   const drawPasted = (row: QueueRow, state: PullRequestState): ReactElement => {
     const pr = row.item.pullRequest;
-    const key = refetchKey(pr);
+    const key = pullRequestKey(pr);
     return (
       <QueueRowView
         key={key}
@@ -282,7 +282,7 @@ function ArchivedRows({
     <ArchivedEntry count={archived.length} className="mt-4">
       {archived.map((row) => (
         <ArchivedQueueRow
-          key={refetchKey(row.item.pullRequest)}
+          key={pullRequestKey(row.item.pullRequest)}
           row={row}
           onUnarchive={() => void setArchived(login, row.item, false)}
         />
@@ -340,7 +340,9 @@ function QueueBands({
 function useRevealMarked(rows: readonly QueueRow[], marked: ReadonlySet<string>): void {
   const pending = useQueueWatchStore((state) => state.revealPending);
   const revealDone = useQueueWatchStore((state) => state.revealDone);
-  const first = rows.map((row) => refetchKey(row.item.pullRequest)).find((key) => marked.has(key));
+  const first = rows
+    .map((row) => pullRequestKey(row.item.pullRequest))
+    .find((key) => marked.has(key));
   useEffect(() => {
     if (!pending || first === undefined) {
       return;
@@ -366,7 +368,7 @@ function QueueBody({
   if (queue.phase === "failed") {
     return (
       <p className={line}>
-        <WithSettingsLink text={queueFailureMessage(queue.failure)} />
+        <WithSettingsLink text={githubFailureMessage(queue.failure)} />
       </p>
     );
   }

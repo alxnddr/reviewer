@@ -1,11 +1,11 @@
 import { type ReactElement } from "react";
 import { Markdown } from "@/components/Markdown";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { useReviewStore, selectActivePr } from "@/stores/review";
 
 type CommentBodyProps = { body: string };
 
 export function CommentBody({ body }: CommentBodyProps): ReactElement {
-  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pr = useReviewStore(selectActivePr);
   return (
     <Markdown
       text={body}

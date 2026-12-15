@@ -1,9 +1,8 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Check, Copy } from "lucide-react";
 import type { CommandTarget } from "../../../shared/agent-command-ipc";
-import { SettingsPlaceLink } from "@/components/GitHubSettingsLink";
+import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { commandName } from "@/lib/agent-command-words";
-import { GITHUB_SETTINGS_PLACE } from "@/lib/github-failure-message";
 import { runLine, type RunLine } from "@/lib/command-run-line";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { cn } from "@/lib/utils";
@@ -82,16 +81,8 @@ const LINK_CLASS =
   "inline-flex items-center gap-1 rounded-sm text-text-muted underline decoration-text-faint underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
 function RunSentence({ words }: { words: RunLine }): ReactElement {
-  const at = words.settingsLink ? words.sentence.indexOf(GITHUB_SETTINGS_PLACE) : -1;
-  if (at === -1) {
-    return <span>{words.sentence}</span>;
-  }
   return (
-    <span>
-      {words.sentence.slice(0, at)}
-      <SettingsPlaceLink section="github" place={GITHUB_SETTINGS_PLACE} />
-      {words.sentence.slice(at + GITHUB_SETTINGS_PLACE.length)}
-    </span>
+    <span>{words.settingsLink ? <WithSettingsLink text={words.sentence} /> : words.sentence}</span>
   );
 }
 

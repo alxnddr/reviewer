@@ -2,13 +2,7 @@ import { useMemo, type ReactElement } from "react";
 import { File, type FileProps } from "@pierre/diffs/react";
 import type { FileContents, SupportedLanguages } from "@pierre/diffs";
 import { useSurfaceAppearance } from "@/lib/diff/use-diff-options";
-import {
-  FIGURE_PADDING_PX,
-  fenceCacheKey,
-  fenceContents,
-  fenceRows,
-  reservedHeight,
-} from "@/lib/document-figures";
+import { fenceCacheKey, fenceContents, fenceRows, reservedHeight } from "@/lib/document-figures";
 
 type CodeFenceProps = { language: SupportedLanguages; text: string };
 
@@ -39,7 +33,7 @@ export function CodeFence({ language, text }: CodeFenceProps): ReactElement {
     <div
       className="overflow-hidden rounded-md border border-border bg-diff-surface"
       style={{
-        minHeight: reservedHeight(fenceRows(text), appearance.lineHeight, FIGURE_PADDING_PX),
+        minHeight: reservedHeight(fenceRows(text), appearance.lineHeight),
       }}
     >
       <File file={file} options={options} />

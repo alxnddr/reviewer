@@ -16,7 +16,7 @@ import { ShortcutHint } from "@/components/ui/kbd";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { openFilesPageOnGitHub } from "@/lib/open-on-github";
 import type { IdentityFacts } from "@/lib/pull-request-facts";
-import { refreshFailureLine } from "@/lib/pull-request-refresh";
+import { refreshFailureLine } from "@/stores/pull-request-refresh";
 import type { ReaderRefresh } from "@/stores/pull-request-facts";
 import {
   githubTitleShown,

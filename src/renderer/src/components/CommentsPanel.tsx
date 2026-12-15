@@ -12,7 +12,6 @@ import type { PatchFile } from "../../../shared/diff/patch";
 import type { FitToContentRefs } from "@/lib/fit-panel";
 import { orderedComments, type CommentNavEntry } from "@/lib/diff/comment-navigation";
 import { CopyAllCommentsPromptButton } from "@/components/CopyPromptButton";
-import { EMPTY_COMMENTS } from "@/components/DocumentWiring";
 import { FlatRuns } from "@/components/document/FlatRuns";
 import { PostingFoot } from "@/components/GitHubPosting";
 import { Elided } from "@/components/Elided";
@@ -34,7 +33,12 @@ import {
   RailSection,
 } from "@/components/rail";
 import { cn } from "@/lib/utils";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import {
+  selectActiveSlice,
+  useReviewStore,
+  selectActiveFrozen,
+  selectActiveComments,
+} from "@/stores/review";
 
 const EMPTY_FILES: PatchFile[] = [];
 
@@ -81,10 +85,8 @@ export function CommentsPanel({
     const diff = selectActiveSlice(state)?.diff;
     return diff !== undefined && diff.phase === "loaded" ? diff.files : EMPTY_FILES;
   });
-  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
-  const frozen = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
-  );
+  const comments = useReviewStore(selectActiveComments);
+  const frozen = useReviewStore(selectActiveFrozen);
   const activeCommentId = useReviewStore(
     (state) => selectActiveSlice(state)?.activeCommentId ?? null,
   );

@@ -10,7 +10,7 @@ import { useScrollIntoViewById } from "@/lib/use-scroll-into-view";
 import { RAIL_GLYPH, RAIL_LIST, RailSection } from "@/components/rail";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { selectActiveSlice, useReviewStore, selectActiveFrozen } from "@/stores/review";
 import { rowDomId, TreeRow } from "@/components/LayerTreeRow";
 import {
   buildLayerRows,
@@ -178,9 +178,7 @@ function useLayerRows({
   activeLayerId,
   uncovered,
 }: LayerRowsArgs): LayerRow[] {
-  const frozen = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
-  );
+  const frozen = useReviewStore(selectActiveFrozen);
   const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
   const outdatedIds = useMemo(
     () => outdatedLayerIds(layers, files, frozen),

@@ -1,14 +1,14 @@
 import { type ReactElement, type ComponentProps } from "react";
-import { Check, Copy, LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { pullRequestTarget } from "../../../shared/agent-command-ipc";
-import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import { pullRequestKey, pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { QueueRow } from "../../../shared/review-queue";
 import { ARCHIVABLE, ArchiveButton, UNDER_ARCHIVE, UnarchiveButton } from "@/components/Archive";
 import { Avatar } from "@/components/Avatar";
 import { CommandRunLine } from "@/components/CommandRunLine";
+import { FailedPressLine, PromptPressLine } from "@/components/PressOutcomeLine";
 import { ReadRing } from "@/components/ReadRing";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { useCopyFeedback } from "@/lib/copy-feedback";
 import { pastedLine, type PullRequestState } from "@/lib/pasted-pull-request";
 import { refetchFailureWords } from "@/lib/pull-request-failure-message";
 import { openPullRequestHint } from "@/lib/pull-request-names";
@@ -17,7 +17,6 @@ import { absoluteTime, shortAge } from "@/lib/relative-time";
 import { stageButton, stageLine, type QueueAction, type StageLine } from "@/lib/review-queue";
 import { cn } from "@/lib/utils";
 import { RowButton } from "@/components/QueueRowButton";
-import { refetchKey } from "@/stores/pull-request";
 import { type RowOutcome } from "@/stores/review-queue";
 
 export function queueRowId(key: string): string {
@@ -48,7 +47,7 @@ export function QueueRowView({
   const { item, stage } = row;
   const stack = item.stack ?? null;
   const pr = item.pullRequest;
-  const about = refetchKey(pr);
+  const about = pullRequestKey(pr);
   const line =
     pastedState === null
       ? stageLine(stage, now.getTime())
@@ -171,8 +170,19 @@ function RowOutcomeView({
   if (outcome?.kind === "preparing") {
     return null;
   }
-  if (outcome !== null && (outcome.kind === "failed" || outcome.command.kind === "none")) {
-    return <RowOutcomeLine outcome={outcome} pr={pr} />;
+  if (outcome?.kind === "failed") {
+    return <FailedPressLine words={refetchFailureWords(outcome.failure, pr)} className="mt-1" />;
+  }
+  if (outcome !== null && outcome.command.kind === "none") {
+    return (
+      <PromptPressLine
+        prompt={outcome.prompt}
+        onClipboard={outcome.onClipboard}
+        notice={outcome.historyNotice}
+        ready="The prompt is ready. Copy it for your agent."
+        className="mt-1"
+      />
+    );
   }
   return (
     <>
@@ -181,54 +191,6 @@ function RowOutcomeView({
         <p className="text-xs text-text-muted">{outcome.historyNotice}</p>
       )}
     </>
-  );
-}
-
-function RowOutcomeLine({
-  outcome,
-  pr,
-}: {
-  outcome: Exclude<RowOutcome, { kind: "preparing" }>;
-  pr: PullRequest;
-}): ReactElement {
-  const { copied, confirm } = useCopyFeedback();
-  if (outcome.kind === "failed") {
-    const words = refetchFailureWords(outcome.failure, pr);
-    return (
-      <p role="status" className="mt-1 text-xs leading-relaxed text-text-muted">
-        <TooltipHint content={words.path} side="bottom" align="start">
-          <span>{words.problem}</span>
-        </TooltipHint>
-        {words.remedy !== null && ` ${words.remedy}`}
-      </p>
-    );
-  }
-  const copy = (): void => {
-    navigator.clipboard.writeText(outcome.prompt).then(confirm, () => {});
-  };
-  return (
-    <p role="status" className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
-      <span>
-        {outcome.onClipboard
-          ? "Prompt copied. Paste it to your agent."
-          : "The prompt is ready. Copy it for your agent."}
-      </span>
-      <button
-        type="button"
-        onClick={copy}
-        className="inline-flex items-center gap-1 rounded-sm text-text-muted underline decoration-text-faint underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {copied ? (
-          <Check aria-hidden="true" className="size-3" />
-        ) : (
-          <Copy aria-hidden="true" className="size-3" />
-        )}
-        {outcome.onClipboard ? "Copy again" : "Copy"}
-      </button>
-      {outcome.historyNotice !== null && (
-        <span className="basis-full">{outcome.historyNotice}</span>
-      )}
-    </p>
   );
 }
 

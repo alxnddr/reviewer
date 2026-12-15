@@ -6,8 +6,8 @@ import { useReviewStore } from "../stores/review";
 import { useReviewQueueStore } from "../stores/review-queue";
 import { useSettingsStore } from "../stores/settings";
 import { pressCommand, pressPlan, runRequest } from "./agent-command-press";
-import { withPressNotes } from "../../../shared/pull-request-prompt";
-import { queuePrompt, type QueueAction } from "./review-queue";
+import { promptFor, withPressNotes } from "../../../shared/pull-request-prompt";
+import type { QueueAction } from "./review-queue";
 
 export type PressInput = {
   pr: PullRequest;
@@ -46,12 +46,7 @@ export async function pressReview(
   const focus = (input.focus ?? "").trim();
   const stack = input.stack ?? null;
   const prompt = withPressNotes(
-    queuePrompt(
-      pr,
-      prepared,
-      history.value,
-      useSettingsStore.getState().resolved.pullRequestPrompt,
-    ),
+    promptFor(useSettingsStore.getState().resolved.pullRequestPrompt, pr, prepared, history.value),
     { focus, stack: stack === null ? null : { ...stack, trunk: base } },
   );
   const commands = useAgentCommandStore.getState();

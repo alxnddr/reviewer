@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { githubPullRequestOf } from "../../../shared/pull-request";
+import { pullRequestKey, githubPullRequestOf } from "../../../shared/pull-request";
 import type { GitHubPullRequestResponse } from "../../../shared/github-ipc";
 import type { PullRequestLocateResponse } from "../../../shared/pull-request-ipc";
 import { HISTORY_NOT_WRITTEN, NO_HISTORY } from "../../../shared/prompt-history";
@@ -10,7 +10,6 @@ import { pullRequestInfo } from "./__fixtures__/github";
 import {
   type DialogPrompt,
   promptHistoryFor,
-  refetchKey,
   suggestedBase,
   usePullRequestStore,
   validBase,
@@ -299,7 +298,7 @@ describe("usePullRequestStore", () => {
   it("starts nothing for the pull request the overview is fetching", async () => {
     const bridge = stubBridge({ locatePullRequestCheckout: vi.fn().mockResolvedValue(FOUND) });
     await usePullRequestStore.getState().locate(PR);
-    usePullRequestStore.setState({ refetch: { phase: "fetching", about: refetchKey(PR) } });
+    usePullRequestStore.setState({ refetch: { phase: "fetching", about: pullRequestKey(PR) } });
 
     expect(await usePullRequestStore.getState().prepare(template("{pr}"))).toBeNull();
     await usePullRequestStore.getState().cloneCheckout();
@@ -451,7 +450,7 @@ describe("the overview's Fetch new commits", () => {
     const fetching = usePullRequestStore.getState().fetchNewCommits(PR, "main");
     expect(usePullRequestStore.getState().refetch).toEqual({
       phase: "fetching",
-      about: refetchKey(PR),
+      about: pullRequestKey(PR),
     });
     expect(await fetching).toEqual({ kind: "fetched", prepared: PREPARED.value });
     expect(bridge.preparePullRequest).toHaveBeenCalledWith({
@@ -478,7 +477,7 @@ describe("the overview's Fetch new commits", () => {
     });
     expect(usePullRequestStore.getState().refetch).toEqual({
       phase: "failed",
-      about: refetchKey(PR),
+      about: pullRequestKey(PR),
       failure: { code: "flow", failure: refusal },
     });
     expect(bridge.listPullRequestWorktrees).toHaveBeenCalledTimes(1);
@@ -512,7 +511,7 @@ describe("the overview's Fetch new commits", () => {
     });
     expect(usePullRequestStore.getState().refetch).toEqual({
       phase: "failed",
-      about: refetchKey(PR),
+      about: pullRequestKey(PR),
       failure: { code: "unexpected" },
     });
 

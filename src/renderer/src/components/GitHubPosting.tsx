@@ -17,7 +17,7 @@ import { shortSha } from "@/lib/refs";
 import { postingStatusShown, usePostingView } from "@/lib/use-posting-view";
 import { RailFoot } from "@/components/rail";
 import { usePostSheetStore } from "@/stores/post-sheet";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { selectActiveSlice, useReviewStore, selectActivePr } from "@/stores/review";
 
 export function PostingFoot(): ReactElement | null {
   const view = usePostingView();
@@ -70,7 +70,7 @@ export function HeadMovedDialog(): ReactElement {
   const reviewedHead = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
   );
-  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pr = useReviewStore(selectActivePr);
   const confirmHeadMoved = useReviewStore((state) => state.confirmHeadMoved);
   const dismissHeadMoved = useReviewStore((state) => state.dismissHeadMoved);
   const count = question?.ids.length ?? 0;

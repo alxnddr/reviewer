@@ -27,7 +27,7 @@ import {
 import { openPostedCommentOnGitHub } from "@/lib/open-on-github";
 import { cn } from "@/lib/utils";
 import { useGitHubStore } from "@/stores/github";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { selectActiveSlice, useReviewStore, selectActivePr } from "@/stores/review";
 
 export function OutsideGitHubDiffNote({ commentId }: { commentId: string }): ReactElement | null {
   const outside = useReviewStore((state) =>
@@ -171,7 +171,7 @@ function CardNoteView({ label, hint }: CardNoteViewProps): ReactElement {
 
 // Rendered in a CodeView portal that repaints only on its item's version bump, so PR state is read from the store, not props.
 export function PostControls({ comment }: { comment: Comment }): ReactElement | null {
-  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pr = useReviewStore(selectActivePr);
   const recorded = useReviewStore((state) => selectActiveSlice(state)?.reviewPath != null);
   const covered = useGitHubStore((state) => canPost(state.status, pr));
   const githubStatus = useGitHubStore((state) => state.status);

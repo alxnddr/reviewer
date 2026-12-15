@@ -3,11 +3,15 @@ import type { PatchFile } from "../../../shared/diff/patch";
 import { NO_DISCARDS } from "../../../shared/comment-discard";
 import { useDiffActions } from "@/components/DiffScreenActions";
 import { DiffView } from "@/components/DiffView";
-import { EMPTY_COMMENTS } from "@/components/DocumentWiring";
 import { NO_COLLAPSED_FILES } from "@/lib/read-progress";
 import { resolveExpandLoader } from "@/lib/diff/expand-context";
 import { movedBlocksFor } from "@/lib/diff/moved-blocks";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import {
+  selectActiveSlice,
+  useReviewStore,
+  selectActiveFrozen,
+  selectActiveComments,
+} from "@/stores/review";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
 
 type SessionDiffViewProps = {
@@ -23,15 +27,13 @@ export function SessionDiffView({ files, allFiles }: SessionDiffViewProps): Reac
     (state) => selectActiveSlice(state)?.selectedFilePath ?? null,
   );
   const scrollTop = useReviewStore((state) => selectActiveSlice(state)?.scrollTop ?? 0);
-  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
+  const comments = useReviewStore(selectActiveComments);
   const activeLayerId = useReviewStore((state) => selectActiveSlice(state)?.activeLayerId ?? null);
   const activeCommentId = useReviewStore(
     (state) => selectActiveSlice(state)?.activeCommentId ?? null,
   );
   const pendingScroll = useReviewStore((state) => selectActiveSlice(state)?.pendingScroll ?? null);
-  const frozen = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
-  );
+  const frozen = useReviewStore(selectActiveFrozen);
   const collapsedPaths = useReviewStore(
     (state) => selectActiveSlice(state)?.collapsedFiles ?? NO_COLLAPSED_FILES,
   );

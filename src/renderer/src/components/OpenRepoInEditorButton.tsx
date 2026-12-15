@@ -5,16 +5,14 @@ import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { repoEditorAvailability } from "@/lib/editor-target";
 import { useEditorStore } from "@/stores/editor";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { selectActiveSlice, useReviewStore, selectActiveFrozen } from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
 
 export function OpenRepoInEditorButton({ disabled }: { disabled: boolean }): ReactElement {
   const editor = useSettingsStore((state) => state.resolved.editor);
   const sessionId = useReviewStore((state) => state.activeSessionId);
   const repoName = useReviewStore((state) => selectActiveSlice(state)?.repo.name ?? null);
-  const frozen = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
-  );
+  const frozen = useReviewStore(selectActiveFrozen);
   const open = useEditorStore((state) => state.open);
 
   if (disabled || sessionId === null) {

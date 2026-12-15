@@ -5,7 +5,12 @@ import { EMPTY_LAYERS, useDocumentWiring } from "@/components/DocumentWiring";
 import { LayerIntro } from "@/components/LayerIntro";
 import type { FitToContentRefs } from "@/lib/fit-panel";
 import { isFullyRead, NO_READ_FILES, tallyRead } from "@/lib/read-progress";
-import { selectActiveSlice, selectSoloedDiff, useReviewStore } from "@/stores/review";
+import {
+  selectActiveSlice,
+  selectSoloedDiff,
+  useReviewStore,
+  selectActivePr,
+} from "@/stores/review";
 
 type ChapterIntroProps = {
   fill: boolean;
@@ -24,7 +29,7 @@ export function ChapterIntro({
   const layers = useReviewStore((state) => selectActiveSlice(state)?.layers ?? EMPTY_LAYERS);
   const { layers: effLayers, activeLayer, files: visibleFiles } = useReviewStore(selectSoloedDiff);
   const hasOverview = useReviewStore((state) => selectActiveSlice(state)?.overview != null);
-  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pr = useReviewStore(selectActivePr);
   const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
   const setLayerRead = useReviewStore((state) => state.setLayerRead);
   const stepLayer = useReviewStore((state) => state.stepLayer);

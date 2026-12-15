@@ -1,9 +1,9 @@
 import type { GitHubFailure } from "../../../shared/github-ipc";
 import type { GitHubPostFailure } from "../../../shared/github-posting";
 import type { SessionId } from "../../../shared/session";
-import { usePullRequestFactsStore } from "../stores/pull-request-facts";
-import { useReviewStore } from "../stores/review";
-import { githubUncheckedReason } from "./github-failure-message";
+import { usePullRequestFactsStore } from "./pull-request-facts";
+import { useReviewStore } from "./review";
+import { githubUncheckedReason } from "../lib/github-failure-message";
 
 function asGitHubFailure(failure: GitHubPostFailure | null): GitHubFailure | null {
   if (failure === null) {

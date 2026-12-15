@@ -1,9 +1,10 @@
+import { pullRequestKey } from "../../../shared/pull-request";
 import { type ReactElement } from "react";
 import { ExternalLink, LoaderCircle, SquareTerminal } from "lucide-react";
 import type { QueueRow } from "../../../shared/review-queue";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { pressPlan, type PressPlan } from "@/lib/agent-command-press";
+import { type PressPlan, usePressPlan } from "@/lib/agent-command-press";
 import { queueRunHint, stillRunningHint } from "@/lib/agent-command-words";
 import { FocusChevron } from "@/components/ReviewFocus";
 import { openFilesPageOnGitHub } from "@/lib/open-on-github";
@@ -11,7 +12,7 @@ import { fetchWaitsFor } from "@/lib/pull-request-moved";
 import { type QueueAction, type StageButton } from "@/lib/review-queue";
 import { cn } from "@/lib/utils";
 import { runFor, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
-import { refetchKey, usePullRequestStore } from "@/stores/pull-request";
+import { usePullRequestStore } from "@/stores/pull-request";
 import { useReviewStore } from "@/stores/review";
 import { type RowOutcome } from "@/stores/review-queue";
 
@@ -66,14 +67,14 @@ type PressState = {
 
 function usePressState(row: QueueRow, outcome: RowOutcome | null): PressState {
   const pr = row.item.pullRequest;
-  const about = refetchKey(pr);
+  const about = pullRequestKey(pr);
   const fetching = usePullRequestStore(
     (state) => state.refetch?.phase === "fetching" && state.refetch.about === about,
   );
   const waitsFor = usePullRequestStore((state) =>
     fetchWaitsFor(state.refetch, about, state.busy !== null),
   );
-  const plan = pressPlan(useAgentCommandStore((state) => state.status));
+  const plan = usePressPlan();
   const running = useAgentCommandStore((state) => runIsOut(runFor(state.runs, pr)));
   const holds = waitsFor ?? (running && plan.kind === "run" ? stillRunningHint(plan.name) : null);
   return { fetching, preparing: outcome?.kind === "preparing", plan, running, holds };

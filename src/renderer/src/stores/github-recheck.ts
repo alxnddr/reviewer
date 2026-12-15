@@ -1,7 +1,7 @@
 import type { PullRequest } from "../../../shared/pull-request";
-import { useGitHubStore } from "../stores/github";
-import { usePullRequestFactsStore } from "../stores/pull-request-facts";
-import { useReviewStore } from "../stores/review";
+import { useGitHubStore } from "./github";
+import { usePullRequestFactsStore } from "./pull-request-facts";
+import { useReviewStore } from "./review";
 
 export async function rereadGitHubSignIn(pr: PullRequest | null): Promise<void> {
   if (!(await useGitHubStore.getState().load())) {

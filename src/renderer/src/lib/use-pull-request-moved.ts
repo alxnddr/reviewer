@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 import type { CommitSha } from "../../../shared/git";
-import type { PullRequest } from "../../../shared/pull-request";
+import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import { usePullRequestStore } from "../stores/pull-request";
-import { compareKey, factsKey, usePullRequestFactsStore } from "../stores/pull-request-facts";
+import { compareKey, usePullRequestFactsStore } from "../stores/pull-request-facts";
 import {
   movedProgress,
   pullRequestMoved,
@@ -22,7 +22,7 @@ export function usePullRequestMoved(
   progress: MovedProgress;
 } {
   const info = usePullRequestFactsStore((state) =>
-    pr === null ? null : (state.facts[factsKey(pr)]?.info ?? null),
+    pr === null ? null : (state.facts[pullRequestKey(pr)]?.info ?? null),
   );
   const head = info?.phase === "loaded" ? info.value.head : null;
   const asks = pr !== null && reviewedHead !== null && head !== null && head !== reviewedHead;

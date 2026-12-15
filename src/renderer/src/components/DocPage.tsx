@@ -14,7 +14,7 @@ import type { CommitSha } from "../../../shared/git";
 import type { PatchFile } from "../../../shared/diff/patch";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { Comment, ReviewLayer, ReviewOverview } from "../../../shared/review";
-import { EMPTY_COMMENTS, EMPTY_LAYERS, useDocumentWiring } from "@/components/DocumentWiring";
+import { EMPTY_LAYERS, useDocumentWiring } from "@/components/DocumentWiring";
 import { layerSectionDomId } from "@/components/OverviewLayerSection";
 import type { ChapterLinks } from "@/lib/chapter-link";
 import type { FigureFiles } from "@/lib/document-figures";
@@ -26,7 +26,13 @@ import { NO_READ_FILES } from "@/lib/read-progress";
 import { reviewDrift, type ReviewDrift } from "@/lib/review-drift";
 import { createScrollCapture, docMountReturn, type DocPage, type DocReturn } from "@/lib/scroll";
 import { usePullRequestMoved } from "@/lib/use-pull-request-moved";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import {
+  selectActiveSlice,
+  useReviewStore,
+  selectActivePr,
+  selectActiveFrozen,
+  selectActiveComments,
+} from "@/stores/review";
 import type { WalkthroughSlice } from "@/stores/review/walkthrough";
 
 function useDocPosition(page: DocPage): {
@@ -129,11 +135,9 @@ export type DocumentProse = {
 export function useDocumentProse(): DocumentProse {
   const overview = useReviewStore((state) => selectActiveSlice(state)?.overview ?? null);
   const layers = useReviewStore((state) => selectActiveSlice(state)?.layers ?? EMPTY_LAYERS);
-  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
+  const comments = useReviewStore(selectActiveComments);
   const diff = useReviewStore((state) => selectActiveSlice(state)?.diff ?? null);
-  const frozen = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
-  );
+  const frozen = useReviewStore(selectActiveFrozen);
   const reviewDiff = useReviewStore((state) => selectActiveSlice(state)?.reviewDiff ?? null);
   const log = useReviewStore((state) => selectActiveSlice(state)?.log ?? null);
   const reviewedHead = useReviewStore(
@@ -141,7 +145,7 @@ export function useDocumentProse(): DocumentProse {
   );
   const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
   const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
-  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pr = useReviewStore(selectActivePr);
   const { moved, progress } = usePullRequestMoved(pr, reviewedHead, repoPath);
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const focusReference = useReviewStore((state) => state.focusReference);

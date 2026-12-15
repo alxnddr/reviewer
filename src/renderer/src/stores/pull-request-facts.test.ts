@@ -3,10 +3,10 @@ import type {
   GitHubPullRequestActivityResponse,
   GitHubPullRequestResponse,
 } from "../../../shared/github-ipc";
-import { githubPullRequestOf } from "../../../shared/pull-request";
+import { pullRequestKey, githubPullRequestOf } from "../../../shared/pull-request";
 import { stubBridge } from "./__fixtures__/bridge";
 import { pullRequestActivity, pullRequestInfo } from "./__fixtures__/github";
-import { compareKey, createPullRequestFactsStore, factsKey } from "./pull-request-facts";
+import { compareKey, createPullRequestFactsStore } from "./pull-request-facts";
 
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);
 const LOADED: GitHubPullRequestResponse = { ok: true, value: pullRequestInfo() };
@@ -28,7 +28,7 @@ describe("the pull request facts store", () => {
     await store.getState().load(PR);
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(1);
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledWith({ pullRequest: PR });
-    expect(store.getState().facts[factsKey(PR)]).toEqual({
+    expect(store.getState().facts[pullRequestKey(PR)]).toEqual({
       pr: PR,
       info: { phase: "loaded", value: pullRequestInfo(), fetchedAt: AT },
       activity: { phase: "idle" },
@@ -44,13 +44,13 @@ describe("the pull request facts store", () => {
     });
     const store = createPullRequestFactsStore(() => AT);
     await store.getState().load(PR);
-    expect(store.getState().facts[factsKey(PR)]?.info).toEqual({
+    expect(store.getState().facts[pullRequestKey(PR)]?.info).toEqual({
       phase: "failed",
       failure: { code: "notFound" },
     });
     await store.getState().refreshFailed();
     expect(bridge.getGitHubPullRequest).toHaveBeenLastCalledWith({ pullRequest: PR, fresh: true });
-    expect(store.getState().facts[factsKey(PR)]?.info.phase).toBe("loaded");
+    expect(store.getState().facts[pullRequestKey(PR)]?.info.phase).toBe("loaded");
     await store.getState().refreshFailed();
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(2);
   });
@@ -74,7 +74,7 @@ describe("the pull request facts store", () => {
     answer({ ok: false, failure: { code: "notFound" } });
     await asked;
     await vi.waitFor(() => {
-      expect(store.getState().facts[factsKey(PR)]?.info.phase).toBe("loaded");
+      expect(store.getState().facts[pullRequestKey(PR)]?.info.phase).toBe("loaded");
     });
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(2);
     expect(bridge.getGitHubPullRequest).toHaveBeenLastCalledWith({ pullRequest: PR, fresh: true });
@@ -103,10 +103,10 @@ describe("the pull request facts store", () => {
     await store.getState().refresh(PR, null);
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(2);
     const loaded = { phase: "loaded", value: pullRequestInfo(), fetchedAt: AT };
-    expect(store.getState().facts[factsKey(PR)]?.info).toEqual(loaded);
+    expect(store.getState().facts[pullRequestKey(PR)]?.info).toEqual(loaded);
     answer({ ok: false, failure: { code: "network" } });
     await refreshing;
-    expect(store.getState().facts[factsKey(PR)]?.info).toEqual(loaded);
+    expect(store.getState().facts[pullRequestKey(PR)]?.info).toEqual(loaded);
   });
 
   it("settles a rejected IPC call as a failure, never an entry left loading", async () => {
@@ -114,7 +114,7 @@ describe("the pull request facts store", () => {
     stubBridge({ getGitHubPullRequest: vi.fn().mockRejectedValue(new Error("IPC rejected")) });
     const store = createPullRequestFactsStore();
     await store.getState().load(PR);
-    expect(store.getState().facts[factsKey(PR)]?.info).toEqual({
+    expect(store.getState().facts[pullRequestKey(PR)]?.info).toEqual({
       phase: "failed",
       failure: { code: "unexpected" },
     });
@@ -133,7 +133,7 @@ describe("the pull request facts store", () => {
     expect(bridge.getGitHubPullRequestActivity).toHaveBeenCalledTimes(1);
     expect(bridge.getGitHubPullRequestActivity).toHaveBeenCalledWith({ pullRequest: PR });
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(1);
-    expect(store.getState().facts[factsKey(PR)]).toEqual({
+    expect(store.getState().facts[pullRequestKey(PR)]).toEqual({
       pr: PR,
       info: { phase: "loaded", value: pullRequestInfo(), fetchedAt: AT },
       activity: { phase: "loaded", value: pullRequestActivity(), fetchedAt: AT },
@@ -151,7 +151,7 @@ describe("the pull request facts store", () => {
     const store = createPullRequestFactsStore(() => AT);
     await store.getState().load(PR);
     await store.getState().loadActivity(PR);
-    expect(store.getState().facts[factsKey(PR)]?.activity).toEqual({
+    expect(store.getState().facts[pullRequestKey(PR)]?.activity).toEqual({
       phase: "failed",
       failure: { code: "noToken" },
     });
@@ -161,7 +161,7 @@ describe("the pull request facts store", () => {
       fresh: true,
     });
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(1);
-    expect(store.getState().facts[factsKey(PR)]?.activity.phase).toBe("loaded");
+    expect(store.getState().facts[pullRequestKey(PR)]?.activity.phase).toBe("loaded");
   });
 
   it("refreshes the activity with the pull request once it has been asked, and not before", async () => {
@@ -204,10 +204,10 @@ describe("the pull request facts store", () => {
     expect(bridge.getGitHubPullRequestActivity).toHaveBeenCalledTimes(2);
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(1);
     const loaded = { phase: "loaded", value: pullRequestActivity(), fetchedAt: AT };
-    expect(store.getState().facts[factsKey(PR)]?.activity).toEqual(loaded);
+    expect(store.getState().facts[pullRequestKey(PR)]?.activity).toEqual(loaded);
     answer({ ok: false, failure: { code: "network" } });
     await refreshing;
-    expect(store.getState().facts[factsKey(PR)]?.activity).toEqual(loaded);
+    expect(store.getState().facts[pullRequestKey(PR)]?.activity).toEqual(loaded);
   });
 
   it("settles a rejected activity call as a failure", async () => {
@@ -217,7 +217,7 @@ describe("the pull request facts store", () => {
     });
     const store = createPullRequestFactsStore();
     await store.getState().loadActivity(PR);
-    expect(store.getState().facts[factsKey(PR)]?.activity).toEqual({
+    expect(store.getState().facts[pullRequestKey(PR)]?.activity).toEqual({
       phase: "failed",
       failure: { code: "unexpected" },
     });
@@ -241,7 +241,7 @@ describe("the reader's Refresh", () => {
         }),
     );
     const pressed = store.getState().refreshByReader(PR, null, alongside);
-    expect(store.getState().readerRefreshes[factsKey(PR)]).toEqual({ phase: "asking" });
+    expect(store.getState().readerRefreshes[pullRequestKey(PR)]).toEqual({ phase: "asking" });
     await store.getState().refreshByReader(PR, null, alongside);
     expect(alongside).toHaveBeenCalledTimes(1);
     finishAlongside();
@@ -251,7 +251,7 @@ describe("the reader's Refresh", () => {
       pullRequest: PR,
       fresh: true,
     });
-    expect(store.getState().readerRefreshes[factsKey(PR)]).toBeUndefined();
+    expect(store.getState().readerRefreshes[pullRequestKey(PR)]).toBeUndefined();
   });
 
   it("keeps the loaded answer and says why when GitHub could not be asked, until a press succeeds", async () => {
@@ -265,17 +265,17 @@ describe("the reader's Refresh", () => {
     const store = createPullRequestFactsStore(() => AT);
     await store.getState().load(PR);
     await store.getState().refreshByReader(PR, null, () => Promise.resolve(null));
-    expect(store.getState().readerRefreshes[factsKey(PR)]).toEqual({
+    expect(store.getState().readerRefreshes[pullRequestKey(PR)]).toEqual({
       phase: "failed",
       failure: { code: "network" },
     });
-    expect(store.getState().facts[factsKey(PR)]?.info.phase).toBe("loaded");
+    expect(store.getState().facts[pullRequestKey(PR)]?.info.phase).toBe("loaded");
     await store.getState().refreshByReader(PR, null, () => Promise.resolve(null));
-    expect(store.getState().readerRefreshes[factsKey(PR)]).toBeUndefined();
+    expect(store.getState().readerRefreshes[pullRequestKey(PR)]).toBeUndefined();
     await store
       .getState()
       .refreshByReader(PR, null, () => Promise.resolve({ code: "timeout" } as const));
-    expect(store.getState().readerRefreshes[factsKey(PR)]).toEqual({
+    expect(store.getState().readerRefreshes[pullRequestKey(PR)]).toEqual({
       phase: "failed",
       failure: { code: "timeout" },
     });

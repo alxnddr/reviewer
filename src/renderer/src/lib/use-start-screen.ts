@@ -16,7 +16,7 @@ import { FOCUS_REFRESH_MS } from "@/lib/focus-refresh";
 import { pastedPullRequest, readStartField } from "@/lib/pasted-pull-request";
 import { runFor, runForTarget, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
 import { useLocalBranchesStore } from "@/stores/local-branches";
-import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
+import { usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
 import { useQueueWatchStore } from "@/stores/queue-watch";
@@ -109,13 +109,13 @@ export function usePastedPullRequest({ query, login, rows, now }: PastedInput): 
   const loadFacts = usePullRequestFactsStore((state) => state.load);
   const refreshFacts = usePullRequestFactsStore((state) => state.refresh);
   const pastedInfo = usePullRequestFactsStore((state) =>
-    pastedPr === null ? null : (state.facts[factsKey(pastedPr)]?.info ?? null),
+    pastedPr === null ? null : (state.facts[pullRequestKey(pastedPr)]?.info ?? null),
   );
   useEffect(() => {
     if (login === null || pastedPr === null) {
       return;
     }
-    const info = usePullRequestFactsStore.getState().facts[factsKey(pastedPr)]?.info;
+    const info = usePullRequestFactsStore.getState().facts[pullRequestKey(pastedPr)]?.info;
     if (info?.phase === "loaded" && Date.now() - info.fetchedAt >= FOCUS_REFRESH_MS) {
       void refreshFacts(pastedPr, null);
     } else {

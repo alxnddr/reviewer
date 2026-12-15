@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
-import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import { useState, type ReactElement } from "react";
+import { pullRequestKey, pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { QueueRow } from "../../../shared/review-queue";
 import { CheckoutSheet } from "@/components/CheckoutSheet";
-import { copiesPrompt, pressPlan } from "@/lib/agent-command-press";
+import { copiesPrompt, usePressPlan } from "@/lib/agent-command-press";
 import { StackHeader, type StackChoice } from "@/components/ReviewFocus";
+import { useMounted } from "@/lib/use-mounted";
 import { pressReview, type PressInput } from "@/lib/review-press";
 import { stackPress, type QueueAction, type QueueStackGroup } from "@/lib/review-queue";
-import { useAgentCommandStore } from "@/stores/agent-command";
-import { refetchKey, usePullRequestStore, validBase } from "@/stores/pull-request";
+import { usePullRequestStore, validBase } from "@/stores/pull-request";
 import { useReviewQueueStore, type RowOutcome } from "@/stores/review-queue";
 
 type PressOptions = Pick<PressInput, "focus" | "stack" | "copies"> & { base?: string };
@@ -22,13 +22,7 @@ type StackLayersPress = (
 export function useRowPress(login: string): [RowPress, StackLayersPress, ReactElement] {
   const setOutcome = useReviewQueueStore((state) => state.setOutcome);
   const [asking, setAsking] = useState<{ pr: PullRequest; retry: () => void } | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMounted();
 
   const run = async (
     row: QueueRow,
@@ -36,7 +30,7 @@ export function useRowPress(login: string): [RowPress, StackLayersPress, ReactEl
     options: PressOptions,
   ): Promise<"done" | "noCheckout"> => {
     const pr = row.item.pullRequest;
-    const key = refetchKey(pr);
+    const key = pullRequestKey(pr);
     const settle = (outcome: RowOutcome | null): void => setOutcome(login, key, outcome);
     const base = validBase(options.base ?? row.item.base ?? "");
     if (base === null) {
@@ -128,7 +122,7 @@ export function StackGroupView({
   onPress: (choice: StackChoice, focus: string) => Promise<void>;
 }): ReactElement {
   const [busy, setBusy] = useState(false);
-  const runs = pressPlan(useAgentCommandStore((state) => state.status)).kind === "run";
+  const runs = usePressPlan().kind === "run";
   const waits = usePullRequestStore(
     (state) => state.refetch?.phase === "fetching" || state.busy !== null,
   );

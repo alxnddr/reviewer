@@ -22,7 +22,7 @@ import {
   type BrushRange,
 } from "@/lib/selection";
 import { cn } from "@/lib/utils";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { selectActiveSlice, useReviewStore, selectActiveFrozen } from "@/stores/review";
 
 function useSelectionLabel(): readonly string[] {
   const selection = useReviewStore((state) => selectActiveSlice(state)?.selection ?? null);
@@ -281,9 +281,7 @@ function ReviewCommitsSection(): ReactElement {
 function ReviewSelectionPanel(): ReactElement | null {
   const sessionId = useReviewStore((state) => selectActiveSlice(state)?.id ?? null);
   const origin = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin ?? null);
-  const frozen = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
-  );
+  const frozen = useReviewStore(selectActiveFrozen);
   const locateReviewRepository = useReviewStore((state) => state.locateReviewRepository);
 
   if (origin === null || sessionId === null) {

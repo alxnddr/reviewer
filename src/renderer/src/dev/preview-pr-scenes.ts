@@ -4,13 +4,12 @@ import { MULTI_STATUS_PATCH } from "../../../shared/diff/fixtures";
 import { parsePatch } from "../../../shared/diff/patch";
 import { usePullRequestStore } from "../stores/pull-request";
 import { useSettingsStore } from "../stores/settings";
-import { type PullRequest } from "../../../shared/pull-request";
+import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import type { GitHubPullRequestInfo } from "../../../shared/github-ipc";
 import { useGitHubStore } from "../stores/github";
 import {
   compareKey,
-  factsKey,
   usePullRequestFactsStore,
   type Loadable,
   type PullRequestFacts,
@@ -161,7 +160,7 @@ function seedFacts(
   info: Loadable<GitHubPullRequestInfo>,
   activity: PullRequestFacts["activity"] = NOT_ASKED,
 ): void {
-  usePullRequestFactsStore.setState({ facts: { [factsKey(pr)]: { pr, info, activity } } });
+  usePullRequestFactsStore.setState({ facts: { [pullRequestKey(pr)]: { pr, info, activity } } });
 }
 
 const SETTINGS_GITHUB_SCENES: Readonly<Record<string, GitHubStatus | null>> = {
@@ -211,7 +210,7 @@ function seedPullRequestMovedOverview(scene: string): void {
   seedPullRequestOverview(PREVIEW_PR, 0, undefined, ACTIVITY_REVIEWED_EARLIER);
   usePullRequestFactsStore.setState({
     facts: {
-      [factsKey(PREVIEW_PR)]: {
+      [pullRequestKey(PREVIEW_PR)]: {
         pr: PREVIEW_PR,
         info: { phase: "loaded", value: info, fetchedAt: Date.now() },
         activity: { phase: "loaded", value: movedSceneActivity(), fetchedAt: Date.now() },

@@ -4,7 +4,7 @@ import type { ReviewVerdict } from "../../../shared/review";
 import { MULTI_STATUS_PATCH } from "../../../shared/diff/fixtures";
 import { parsePatch } from "../../../shared/diff/patch";
 import { useCliStore } from "../stores/cli";
-import { refetchKey, usePullRequestStore } from "../stores/pull-request";
+import { usePullRequestStore } from "../stores/pull-request";
 import { useSettingsStore } from "../stores/settings";
 import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import { useReviewQueueStore } from "../stores/review-queue";
@@ -519,7 +519,7 @@ function startQueueFailedScene(): void {
 
 function startQueueCopiedScene(): void {
   seedQueueScene(loadedQueue());
-  useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, refetchKey(QUEUE_PRS.asked), {
+  useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, pullRequestKey(QUEUE_PRS.asked), {
     kind: "prompt",
     prompt: "…",
     onClipboard: true,

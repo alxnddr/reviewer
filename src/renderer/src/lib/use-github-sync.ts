@@ -1,12 +1,13 @@
+import { pullRequestKey } from "../../../shared/pull-request";
 import { useEffect } from "react";
 import { connectedLogin } from "../../../shared/github-posting";
 import { shouldRefreshOnFocus, shouldRefreshQueueOnFocus } from "@/lib/focus-refresh";
 import { readerFor } from "@/lib/github-connection";
-import { rereadGitHubSignIn } from "@/lib/github-recheck";
+import { rereadGitHubSignIn } from "@/stores/github-recheck";
 import { startStopFor } from "@/lib/queue-watch-visit";
 import { useAgentCommandStore } from "@/stores/agent-command";
 import { useGitHubStore } from "@/stores/github";
-import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
+import { usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { useQueueWatchStore } from "@/stores/queue-watch";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewQueueStore } from "@/stores/review-queue";
@@ -30,7 +31,7 @@ function refreshOnFocus(): void {
   }
   const facts = usePullRequestFactsStore.getState();
   const reader = readerFor(github.status);
-  if (shouldRefreshOnFocus(facts.facts[factsKey(pr)] ?? null, reader, Date.now())) {
+  if (shouldRefreshOnFocus(facts.facts[pullRequestKey(pr)] ?? null, reader, Date.now())) {
     void facts.refresh(pr, origin.reviewedHead);
   }
 }

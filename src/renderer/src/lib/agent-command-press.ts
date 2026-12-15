@@ -3,7 +3,7 @@ import type { CommitSha } from "../../../shared/git";
 import { TITLE_MAX } from "../../../shared/github-ipc";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestBase } from "../../../shared/pull-request-ipc";
-import type { PressCommand, RunAnswer } from "../stores/agent-command";
+import { useAgentCommandStore, type PressCommand, type RunAnswer } from "../stores/agent-command";
 import { runTarget, type RunTarget } from "./agent-command-words";
 import type { QueueAction } from "./review-queue";
 
@@ -14,6 +14,10 @@ export function pressPlan(status: AgentCommandStatus | null): PressPlan {
     return { kind: "copy" };
   }
   return { kind: "run", ...runTarget(status) };
+}
+
+export function usePressPlan(): PressPlan {
+  return pressPlan(useAgentCommandStore((state) => state.status));
 }
 
 export async function pressCommand(

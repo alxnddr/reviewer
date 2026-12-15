@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { Comment, ReviewLayer } from "../../../shared/review";
+import type { ReviewLayer } from "../../../shared/review";
 import { CommentsPanel } from "@/components/CommentsPanel";
 import { FileTreePanel } from "@/components/FileTreePanel";
 import { LayerList } from "@/components/LayerList";
@@ -11,10 +11,14 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { emptySoloReason } from "../../../shared/layers";
 import type { DiffState } from "@/lib/load-state";
 import { useFitToContent, type FitToContent } from "@/lib/fit-panel";
-import { selectActiveSlice, selectSoloedDiff, useReviewStore } from "@/stores/review";
+import {
+  selectActiveSlice,
+  selectSoloedDiff,
+  useReviewStore,
+  selectActiveComments,
+} from "@/stores/review";
 
 const EMPTY_LAYERS: ReviewLayer[] = [];
-const EMPTY_COMMENTS: Comment[] = [];
 
 type ReviewRailProps = {
   diff: Extract<DiffState, { phase: "loaded" }>;
@@ -32,7 +36,7 @@ export function ReviewRail({
   onToggleComments,
 }: ReviewRailProps): ReactElement {
   const layers = useReviewStore((state) => selectActiveSlice(state)?.layers ?? EMPTY_LAYERS);
-  const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
+  const comments = useReviewStore(selectActiveComments);
   const hasOverview = useReviewStore((state) => selectActiveSlice(state)?.overview != null);
   const leftOut = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.leftOut ?? null,

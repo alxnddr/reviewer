@@ -1,17 +1,13 @@
 import { useEffect } from "react";
-import type { PullRequest } from "../../../shared/pull-request";
-import {
-  factsKey,
-  usePullRequestFactsStore,
-  type PullRequestFacts,
-} from "../stores/pull-request-facts";
+import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
+import { usePullRequestFactsStore, type PullRequestFacts } from "../stores/pull-request-facts";
 
 export function usePullRequestFacts(
   pr: PullRequest | null,
   activity = false,
 ): PullRequestFacts | null {
   const facts = usePullRequestFactsStore((state) =>
-    pr === null ? null : (state.facts[factsKey(pr)] ?? null),
+    pr === null ? null : (state.facts[pullRequestKey(pr)] ?? null),
   );
   const load = usePullRequestFactsStore((state) => state.load);
   const loadActivity = usePullRequestFactsStore((state) => state.loadActivity);

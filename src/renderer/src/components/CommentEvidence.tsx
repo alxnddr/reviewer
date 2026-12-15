@@ -2,11 +2,11 @@ import { useState, type ReactElement } from "react";
 import { ChevronDown, ChevronUp, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "@/components/Markdown";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { useReviewStore, selectActivePr } from "@/stores/review";
 
 export function CommentEvidence({ evidence }: { evidence: string }): ReactElement {
   const [expanded, setExpanded] = useState(false);
-  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pr = useReviewStore(selectActivePr);
 
   return (
     <div>

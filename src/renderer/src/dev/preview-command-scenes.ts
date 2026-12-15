@@ -1,4 +1,5 @@
-import { refetchKey, usePullRequestStore } from "../stores/pull-request";
+import { pullRequestKey } from "../../../shared/pull-request";
+import { usePullRequestStore } from "../stores/pull-request";
 import { useSettingsStore } from "../stores/settings";
 import { useReviewQueueStore } from "../stores/review-queue";
 import { useAgentCommandStore } from "../stores/agent-command";
@@ -50,7 +51,7 @@ export function seedWatchScene(name: string): boolean {
       void useSettingsStore.getState().update({ queueWatch: "10m" });
       useQueueWatchStore.setState({
         status: WATCH_MARKED_STATUS,
-        marked: new Set([refetchKey(QUEUE_PRS.asked), refetchKey(QUEUE_PRS.moved)]),
+        marked: new Set([pullRequestKey(QUEUE_PRS.asked), pullRequestKey(QUEUE_PRS.moved)]),
       });
       break;
   }
@@ -146,7 +147,7 @@ function seedQueueRun(run: CommandRun | null, status: AgentCommandStatus = COMMA
     runs: run === null ? {} : { [commandTargetKey(run.target)]: run },
   });
   if (run !== null) {
-    useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, refetchKey(QUEUE_PRS.moved), {
+    useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, pullRequestKey(QUEUE_PRS.moved), {
       kind: "prompt",
       prompt: "…",
       onClipboard: false,
@@ -185,7 +186,7 @@ function dialogCommandResultScene(): void {
   useAgentCommandStore.setState({
     status: COMMAND_SAVED,
     runs: {
-      [refetchKey(PREVIEW_PR)]: {
+      [pullRequestKey(PREVIEW_PR)]: {
         ...commandRun({ kind: "running" }),
         target: { kind: "pullRequest", pullRequest: PREVIEW_PR },
       },

@@ -8,7 +8,6 @@ import {
   queueActionFor,
   queueEntryBands,
   type QueueEntry,
-  queuePrompt,
   stackPress,
   stageLine,
 } from "./review-queue";
@@ -89,22 +88,6 @@ describe("stageLine", () => {
       detail: "5 findings, 1 blocking",
       mark: null,
     });
-  });
-});
-
-describe("queuePrompt", () => {
-  const prepared = {
-    worktree: "/wt/acme/widget-482",
-    head: HEAD,
-    base: "origin/main",
-    change: "moved",
-  } as const;
-  const history = "/userData/history/acme/widget-482.md";
-
-  it("builds the one template's prompt with the remote-tracking base the fetch updated", () => {
-    expect(queuePrompt(PR, prepared, history, "R {pr} {base} {head} {worktree} {history}")).toBe(
-      `R https://github.com/acme/widget/pull/482 origin/main ${HEAD} /wt/acme/widget-482 ${history}`,
-    );
   });
 });
 

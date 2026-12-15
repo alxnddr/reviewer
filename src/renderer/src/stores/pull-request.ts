@@ -1,11 +1,7 @@
 import { create } from "zustand";
 import { assertNever } from "../../../shared/assert";
 import type { GitHubFailure, GitHubPullRequestInfo } from "../../../shared/github-ipc";
-import {
-  pullRequestKey,
-  type PullRequest,
-  type PullRequestKey,
-} from "../../../shared/pull-request";
+import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import {
   PullRequestBase,
   type BaseSuggestion,
@@ -59,12 +55,8 @@ export type RefetchState =
   | { phase: "failed"; about: string; failure: RefetchFailure }
   | null;
 
-export function refetchKey(pr: PullRequest): PullRequestKey {
-  return pullRequestKey(pr);
-}
-
 export function refetchRunsFor(refetch: RefetchState, pr: PullRequest | null): boolean {
-  return pr !== null && refetch?.phase === "fetching" && refetch.about === refetchKey(pr);
+  return pr !== null && refetch?.phase === "fetching" && refetch.about === pullRequestKey(pr);
 }
 
 const UNEXPECTED: PullRequestFailure = { code: "git", failure: { code: "unexpected" } };
@@ -338,7 +330,7 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
       if (!bridge || get().busy !== null || get().refetch?.phase === "fetching") {
         return { kind: "waits" };
       }
-      const about = refetchKey(pr);
+      const about = pullRequestKey(pr);
       const fail = (failure: RefetchFailure): RefetchAnswer => {
         set({ refetch: { phase: "failed", about, failure } });
         return { kind: "failed", failure };

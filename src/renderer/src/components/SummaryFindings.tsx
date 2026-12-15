@@ -9,7 +9,6 @@ import {
 } from "react";
 import { ArrowRight, ChevronDown, ChevronRight, CircleSlash, History } from "lucide-react";
 import { countLabel } from "../../../shared/plural";
-import type { PlainRun } from "../../../shared/markdown";
 import {
   bodyAfterClaim,
   countPhrase,
@@ -21,11 +20,13 @@ import {
 import type { FigureFiles } from "@/lib/document-figures";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { CARD_ACTION } from "@/components/CardAction";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { CommentBody } from "@/components/CommentBody";
 import { CommentEvidence } from "@/components/CommentEvidence";
 import { CommentPostable } from "@/components/CommentPostable";
 import { FindingSlice } from "@/components/document/FindingSlice";
+import { FlatRuns } from "@/components/document/FlatRuns";
 import { OpenCommentOnGitHubButton } from "@/components/OpenOnGitHub";
 import { SeverityGlyph } from "@/components/StatusGlyph";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
@@ -268,7 +269,7 @@ const FindingRow = memo(function FindingRow({
               open ? "font-medium break-words" : "truncate",
             )}
           >
-            <Claim runs={row.claim} />
+            <FlatRuns runs={row.claim} codeClassName="font-mono text-[0.92em]" />
           </span>
           <RowPlace row={row} />
         </span>
@@ -342,10 +343,7 @@ function FindingDetail({
         </div>
       )}
       <TriageFoot row={row}>
-        <OpenCommentOnGitHubButton
-          comment={comment}
-          className="text-text-muted hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10"
-        />
+        <OpenCommentOnGitHubButton comment={comment} className={CARD_ACTION} />
         {row.outdated && (
           <Button variant="ghost" size="sm" className="ml-auto text-primary" onClick={onOpenInDiff}>
             Open in diff
@@ -380,20 +378,4 @@ function RowState({ row }: { row: SummaryRow }): ReactElement | null {
         <span className="text-xs text-text-muted">Discarded</span>
       );
   }
-}
-
-function Claim({ runs }: { runs: readonly PlainRun[] }): ReactElement {
-  return (
-    <>
-      {runs.map((run, index) =>
-        run.code ? (
-          <code key={index} className="font-mono text-[0.92em]">
-            {run.text}
-          </code>
-        ) : (
-          <span key={index}>{run.text}</span>
-        ),
-      )}
-    </>
-  );
 }

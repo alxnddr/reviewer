@@ -32,6 +32,9 @@ export type ReviewStore = ReturnType<typeof createReviewStore>;
 
 export { selectCanTravel, type PlaceReader } from "./review/history";
 export {
+  selectActiveComments,
+  selectActiveFrozen,
+  selectActivePr,
   selectActiveSlice,
   selectSoloedDiff,
   type SessionSlice,

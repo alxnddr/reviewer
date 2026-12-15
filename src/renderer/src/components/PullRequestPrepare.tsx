@@ -11,17 +11,24 @@ import { pullRequestTarget } from "../../../shared/agent-command-ipc";
 import type { GitHubFailure } from "../../../shared/github-ipc";
 import { connectedLogin } from "../../../shared/github-posting";
 import type { BaseSuggestion, WorktreeChange } from "../../../shared/pull-request-ipc";
+import { promptFor } from "../../../shared/pull-request-prompt";
 import { CommandRunLine } from "@/components/CommandRunLine";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SettingsPlaceLink } from "@/components/GitHubSettingsLink";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { copiesPrompt, pressCommand, pressPlan, runRequest } from "@/lib/agent-command-press";
+import {
+  copiesPrompt,
+  pressCommand,
+  pressPlan,
+  runRequest,
+  usePressPlan,
+} from "@/lib/agent-command-press";
 import { dialogRunLine } from "@/lib/agent-command-words";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { githubUncheckedReason } from "@/lib/github-failure-message";
 import { reviewedHere } from "@/lib/recent-reviews";
-import { queueActionFor, queuePrompt } from "@/lib/review-queue";
+import { queueActionFor } from "@/lib/review-queue";
 import { shortSha } from "@/lib/refs";
 import { shortPath } from "@/lib/short-path";
 import { absoluteTime } from "@/lib/relative-time";
@@ -94,7 +101,7 @@ function usePrepareRun(target: PullRequest | null, validated: string | null): Pr
     const login = connectedLogin(githubStatus);
     const queue = login === null ? null : queueFor(queueEntry, login);
     const action = queueActionFor(queue?.phase === "loaded" ? queue.value : null, recents, target);
-    const prompt: DialogPrompt = (pr, made, history) => queuePrompt(pr, made, history, template);
+    const prompt: DialogPrompt = (pr, made, history) => promptFor(template, pr, made, history);
     void prepare(prompt).then(async (result) => {
       if (result === null) {
         return;
@@ -183,7 +190,7 @@ function BaseForm({ target, checkout, validated, onRun }: BaseFormProps): ReactE
   const overviewFetching = usePullRequestStore((state) =>
     refetchRunsFor(state.refetch, state.target),
   );
-  const plan = pressPlan(useAgentCommandStore((state) => state.status));
+  const plan = usePressPlan();
   const preparing = busy === "preparing";
   return (
     <form className="flex flex-col gap-1.5" onSubmit={onRun}>

@@ -1,3 +1,4 @@
+import { pullRequestKey } from "../../../shared/pull-request";
 import { useMemo, type ReactElement } from "react";
 import { ExternalLink } from "lucide-react";
 import type { Comment } from "../../../shared/review";
@@ -8,15 +9,15 @@ import { postedStateOf } from "@/lib/github-posting";
 import { overlappingThreads } from "@/lib/pull-request-activity";
 import { cn } from "@/lib/utils";
 import { useGitHubStore } from "@/stores/github";
-import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
-import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { usePullRequestFactsStore } from "@/stores/pull-request-facts";
+import { selectActiveSlice, useReviewStore, selectActivePr } from "@/stores/review";
 
 const NO_THREADS: readonly GitHubReviewThread[] = [];
 
 type ConversationNote = { text: string; url: string | null };
 
 export function CardConversation({ comment }: { comment: Comment }): ReactElement | null {
-  const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
+  const pr = useReviewStore(selectActivePr);
   const reviewedHead = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
   );
@@ -25,7 +26,7 @@ export function CardConversation({ comment }: { comment: Comment }): ReactElemen
     return slice !== null && postedStateOf(slice.posting, comment.id) !== null;
   });
   const activity = usePullRequestFactsStore((state) =>
-    pr === null ? null : (state.facts[factsKey(pr)]?.activity ?? null),
+    pr === null ? null : (state.facts[pullRequestKey(pr)]?.activity ?? null),
   );
   const status = useGitHubStore((state) => state.status);
   const note = useMemo(() => {
