@@ -6,24 +6,13 @@ import {
   type LocalPrepareFailure,
   type ProjectFolders,
 } from "../../../shared/local-branches-ipc";
-import type { PressCommand } from "./agent-command";
+import type { PressOutcome, Unexpected } from "./agent-command";
+import { MAIN_MEMO_MS } from "./review-queue";
 import type { Loadable } from "./pull-request-facts";
 import { orFallback } from "./ipc-guard";
+import { archiveOptimistically, withArchivedAt } from "./optimistic-archive";
 
-const BRANCHES_FRESH_MS = 60_000;
-
-type Unexpected = { code: "unexpected" };
-
-export type BranchOutcome =
-  | { kind: "preparing" }
-  | {
-      kind: "prompt";
-      prompt: string;
-      onClipboard: boolean;
-      historyNotice: string | null;
-      command: PressCommand;
-    }
-  | { kind: "failed"; failure: LocalPrepareFailure | Unexpected };
+export type BranchOutcome = PressOutcome<LocalPrepareFailure | Unexpected>;
 
 type LocalBranchesState = {
   folders: ProjectFolders | null;
@@ -88,7 +77,7 @@ function createLocalBranchesStore(now: () => number = Date.now): LocalBranchesSt
       outcomes: {},
       load: async () => {
         const scan = get().scan;
-        const fresh = scan.phase === "loaded" && now() - scan.fetchedAt < BRANCHES_FRESH_MS;
+        const fresh = scan.phase === "loaded" && now() - scan.fetchedAt < MAIN_MEMO_MS;
         await Promise.all([readFolders(), fresh ? Promise.resolve() : ask(false)]);
       },
       refresh: () => ask(true),
@@ -138,28 +127,24 @@ function createLocalBranchesStore(now: () => number = Date.now): LocalBranchesSt
             if (state.scan.phase !== "loaded") {
               return state;
             }
-            const branches = state.scan.value.branches.map((row) => {
-              if (localBranchKey(row.repo, row.name) !== key) {
-                return row;
-              }
-              const { archivedAt: _was, ...rest } = row;
-              return archivedAt === undefined ? rest : { ...rest, archivedAt };
-            });
+            const branches = state.scan.value.branches.map((row) =>
+              localBranchKey(row.repo, row.name) === key ? withArchivedAt(row, archivedAt) : row,
+            );
             return { scan: { ...state.scan, value: { ...state.scan.value, branches } } };
           });
-        mark(archived ? new Date(now()).toISOString() : undefined);
-        const kept = await bridge
-          .setArchived({
-            kind: "branch",
-            repo: branch.repo,
-            branch: branch.name,
-            head: branch.tip,
-            archived,
-          })
-          .catch(() => ({ ok: false }) as const);
-        if (!kept.ok) {
-          mark(branch.archivedAt);
-        }
+        await archiveOptimistically({
+          mark,
+          archivedAt: archived ? new Date(now()).toISOString() : undefined,
+          was: branch.archivedAt,
+          ask: () =>
+            bridge.setArchived({
+              kind: "branch",
+              repo: branch.repo,
+              branch: branch.name,
+              head: branch.tip,
+              archived,
+            }),
+        });
       },
     };
   });

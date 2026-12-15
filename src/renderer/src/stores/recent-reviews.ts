@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { RecentReview } from "../../../shared/review-ipc";
 import { filterRecents, stepIndex } from "../lib/recent-reviews";
 import { splitArchived } from "../../../shared/archive";
+import { archiveOptimistically, withArchivedAt } from "./optimistic-archive";
 
 type RecentReviewsState = {
   open: boolean;
@@ -83,22 +84,17 @@ export const useRecentReviewsStore = create<RecentReviewsState>((set, get) => ({
     const was = get().reviews.find((review) => review.path === path)?.archivedAt;
     const mark = (archivedAt: string | undefined): void =>
       set((state) => {
-        const reviews = state.reviews.map((review) => {
-          if (review.path !== path) {
-            return review;
-          }
-          const { archivedAt: _was, ...rest } = review;
-          return archivedAt === undefined ? rest : { ...rest, archivedAt };
-        });
+        const reviews = state.reviews.map((review) =>
+          review.path === path ? withArchivedAt(review, archivedAt) : review,
+        );
         const shown = visibleRecents({ reviews, query: state.query }).length;
         return { reviews, activeIndex: Math.min(state.activeIndex, shown - 1) };
       });
-    mark(archived ? new Date().toISOString() : undefined);
-    const kept = await bridge
-      .setArchived({ kind: "review", path, archived })
-      .catch(() => ({ ok: false }) as const);
-    if (!kept.ok) {
-      mark(was);
-    }
+    await archiveOptimistically({
+      mark,
+      archivedAt: archived ? new Date().toISOString() : undefined,
+      was,
+      ask: () => bridge.setArchived({ kind: "review", path, archived }),
+    });
   },
 }));

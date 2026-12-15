@@ -19,11 +19,22 @@ export type PressCommand =
   | { kind: "started" }
   | { kind: "refused"; code: RunRefusal };
 
+export type PressOutcome<Failure> =
+  | { kind: "preparing" }
+  | {
+      kind: "prompt";
+      prompt: string;
+      onClipboard: boolean;
+      historyNotice: string | null;
+      command: PressCommand;
+    }
+  | { kind: "failed"; failure: Failure };
+
 export type RunAnswer = { ok: true; run: CommandRun } | { ok: false; code: RunRefusal };
 
 type ProposeAnswer = { ok: true } | { ok: false; refusal: ProposeRefusal | Unexpected };
 
-type Unexpected = { code: "unexpected" };
+export type Unexpected = { code: "unexpected" };
 
 export type CommandBusy = "proposing" | "checking" | "removing" | null;
 

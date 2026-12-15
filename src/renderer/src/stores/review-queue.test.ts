@@ -6,7 +6,7 @@ import {
   createReviewQueueStore,
   outcomesFor,
   queueFor,
-  QUEUE_FRESH_MS,
+  MAIN_MEMO_MS,
   type RowOutcome,
 } from "./review-queue";
 
@@ -47,7 +47,7 @@ describe("the review queue store", () => {
     let clock = AT;
     const store = createReviewQueueStore(() => clock);
     await store.getState().load("sam");
-    clock = AT + QUEUE_FRESH_MS - 1;
+    clock = AT + MAIN_MEMO_MS - 1;
     await store.getState().load("sam");
     expect(bridge.getGitHubReviewQueue).toHaveBeenCalledTimes(1);
     expect(bridge.getGitHubReviewQueue).toHaveBeenCalledWith({});
@@ -56,7 +56,7 @@ describe("the review queue store", () => {
       queue: { phase: "loaded", value: QUEUE, fetchedAt: AT },
       outcomes: {},
     });
-    clock = AT + QUEUE_FRESH_MS;
+    clock = AT + MAIN_MEMO_MS;
     await store.getState().load("sam");
     expect(bridge.getGitHubReviewQueue).toHaveBeenCalledTimes(2);
   });

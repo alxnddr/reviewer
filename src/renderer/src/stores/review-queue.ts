@@ -7,12 +7,13 @@ import type {
 } from "../../../shared/github-ipc";
 import { samePullRequest } from "../../../shared/pull-request";
 import type { QueuePress } from "../../../shared/review-queue";
-import type { PressCommand } from "./agent-command";
+import type { PressOutcome } from "./agent-command";
 import type { Loadable } from "./pull-request-facts";
 import type { RefetchFailure } from "./pull-request";
 import { orFallback } from "./ipc-guard";
+import { archiveOptimistically, withArchivedAt } from "./optimistic-archive";
 
-export const QUEUE_FRESH_MS = 60_000;
+export const MAIN_MEMO_MS = 60_000;
 
 type QueueLoad = Loadable<GitHubQueue, GitHubQueueFailure>;
 
@@ -22,16 +23,7 @@ export type QueueEntry = {
   outcomes: Readonly<Record<string, RowOutcome>>;
 };
 
-export type RowOutcome =
-  | { kind: "preparing" }
-  | {
-      kind: "prompt";
-      prompt: string;
-      onClipboard: boolean;
-      historyNotice: string | null;
-      command: PressCommand;
-    }
-  | { kind: "failed"; failure: RefetchFailure };
+export type RowOutcome = PressOutcome<RefetchFailure>;
 
 type ReviewQueueState = {
   entry: QueueEntry | null;
@@ -126,7 +118,7 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
         const queue = queueFor(get().entry, login);
         if (
           queue?.phase === "loaded" &&
-          now() - queue.fetchedAt < QUEUE_FRESH_MS &&
+          now() - queue.fetchedAt < MAIN_MEMO_MS &&
           (since === undefined || queue.fetchedAt >= since)
         ) {
           return;
@@ -145,13 +137,11 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
             if (entry?.queue.phase !== "loaded") {
               return state;
             }
-            const items = entry.queue.value.items.map((row) => {
-              if (!samePullRequest(row.pullRequest, item.pullRequest)) {
-                return row;
-              }
-              const { archivedAt: _was, ...rest } = row;
-              return archivedAt === undefined ? rest : { ...rest, archivedAt };
-            });
+            const items = entry.queue.value.items.map((row) =>
+              samePullRequest(row.pullRequest, item.pullRequest)
+                ? withArchivedAt(row, archivedAt)
+                : row,
+            );
             const value = { ...entry.queue.value, items };
             return { entry: { ...entry, queue: { ...entry.queue, value } } };
           });
@@ -161,18 +151,18 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
             ? was.value.items.find((row) => samePullRequest(row.pullRequest, item.pullRequest))
                 ?.archivedAt
             : undefined;
-        mark(archived ? new Date(now()).toISOString() : undefined);
-        const kept = await bridge
-          .setArchived({
-            kind: "pullRequest",
-            pullRequest: item.pullRequest,
-            request: item.request ?? null,
-            archived,
-          })
-          .catch(() => ({ ok: false }) as const);
-        if (!kept.ok) {
-          mark(before);
-        }
+        await archiveOptimistically({
+          mark,
+          archivedAt: archived ? new Date(now()).toISOString() : undefined,
+          was: before,
+          ask: () =>
+            bridge.setArchived({
+              kind: "pullRequest",
+              pullRequest: item.pullRequest,
+              request: item.request ?? null,
+              archived,
+            }),
+        });
       },
     };
   });
