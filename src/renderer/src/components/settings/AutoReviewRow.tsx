@@ -101,13 +101,14 @@ export function AutoReviewRow({
 
   const state = autoReviewRowState({ settings: value, watch, command, status });
   const confirm = useQueueWatchStore((store) => store.confirmAuto);
-  const change = async (knobs: Partial<StoredAutoReview>): Promise<void> => {
+  const change = async (knobs: Partial<StoredAutoReview>): Promise<boolean> => {
     const next = autoReviewPatch(stored, knobs);
     const nextValue = resolveAutoReview(next ?? {});
     if (asksMain(value, nextValue) && !(await confirm(limitsOf(nextValue)))) {
-      return;
+      return false;
     }
     onChange(next);
+    return true;
   };
   const blockedOff = state.kind === "blocked" && !state.on;
 
@@ -147,7 +148,7 @@ export function AutoReviewRow({
           </Button>
         </div>
       )}
-      {value.on && !blockedOff && <Knobs value={value} change={(knobs) => void change(knobs)} />}
+      {value.on && !blockedOff && <Knobs value={value} change={change} />}
       <StatusLines state={state} perDay={value.perDay} now={now} />
     </div>
   );
@@ -158,7 +159,7 @@ function Knobs({
   change,
 }: {
   value: AutoReviewSettings;
-  change: (knobs: Partial<StoredAutoReview>) => void;
+  change: (knobs: Partial<StoredAutoReview>) => Promise<boolean>;
 }): ReactElement {
   return (
     <div className="mt-3 flex max-w-xl flex-col gap-2.5 border-l border-border pl-4">
@@ -218,13 +219,15 @@ function Knob({ label, children }: { label: string; children: ReactElement }): R
   );
 }
 
-/** The names, typed as text: committed on blur and on ⏎, Esc puts the saved names back. */
+/** The names, typed as text: committed on ⏎, never on blur, because a loosening opens main's
+ * dialog, which takes the focus; Esc, or a change main was not allowed to make, puts the saved
+ * names back. */
 function SendersField({
   senders,
   onChange,
 }: {
   senders: readonly string[];
-  onChange: (senders: AutoReviewSender[]) => void;
+  onChange: (senders: AutoReviewSender[]) => Promise<boolean>;
 }): ReactElement {
   const saved = senders.join(", ");
   const [draft, setDraft] = useState(saved);
@@ -236,7 +239,11 @@ function SendersField({
     const read = readSenders(draft);
     setLeft(read.left);
     setDraft(read.senders.join(", "));
-    onChange(read.senders);
+    void onChange(read.senders).then((written) => {
+      if (!written) {
+        setDraft(saved);
+      }
+    });
   };
   return (
     <div className="flex flex-col gap-1">
@@ -245,7 +252,6 @@ function SendersField({
         aria-label="People and teams"
         placeholder="Logins or org/team, separated by commas"
         onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();

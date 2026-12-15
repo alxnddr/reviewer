@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import { Archive, ChevronDown, ChevronRight } from "lucide-react";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { POPOVER_SURFACE } from "@/components/ui/surface";
 import { cn } from "@/lib/utils";
-import { UNDO_MS, useArchiveUndoStore } from "@/stores/archive-undo";
+import { useArchiveUndoStore } from "@/stores/archive-undo";
 
 // Archiving on the start screen and in the reviews picker (`shared/archive.ts` says what it is):
 // the hover action a row carries, the Undo offered after it, and the Archived entry at a column's
@@ -65,13 +65,6 @@ export function ArchiveUndo({
 }): ReactElement | null {
   const offer = useArchiveUndoStore((state) => state.offer);
   const dismiss = useArchiveUndoStore((state) => state.dismiss);
-  useEffect(() => {
-    if (offer === null) {
-      return;
-    }
-    const timer = setTimeout(() => dismiss(offer.id), UNDO_MS);
-    return () => clearTimeout(timer);
-  }, [offer, dismiss]);
   if (offer === null) {
     return null;
   }

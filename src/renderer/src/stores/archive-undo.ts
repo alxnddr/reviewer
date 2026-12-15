@@ -25,7 +25,10 @@ export const useArchiveUndoStore = create<ArchiveUndoState>((set, get) => ({
   offer: null,
   offerUndo: (title, undo) => {
     offers += 1;
-    set({ offer: { id: offers, title, undo } });
+    const id = offers;
+    set({ offer: { id, title, undo } });
+    // The clock is the store's, not a surface's: one closed mid-offer must not keep it for later.
+    setTimeout(() => get().dismiss(id), UNDO_MS);
   },
   dismiss: (id) => {
     if (get().offer?.id === id) {
