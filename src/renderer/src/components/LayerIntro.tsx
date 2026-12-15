@@ -57,19 +57,9 @@ export function LayerIntro({
   fit,
 }: LayerIntroProps): ReactElement {
   const content = layerBandProse(layer);
-  const complete = isFullyRead(readTally);
 
   return (
-    <section
-      className={cn(
-        "bg-diff-surface",
-        fill
-          ? "flex h-full min-h-0 flex-col"
-          : collapsed
-            ? "flex h-11 shrink-0 items-center border-b border-border"
-            : "shrink-0 border-b border-border",
-      )}
-    >
+    <section className={cn("bg-diff-surface", sectionLayout(fill, collapsed))}>
       <div
         className={cn("flex w-full shrink-0 items-center gap-3 pl-6 pr-3.5", !collapsed && "h-11")}
       >
@@ -110,27 +100,7 @@ export function LayerIntro({
           >
             <ChevronRight aria-hidden="true" />
           </Button>
-          {readTally.total > 0 && (
-            <TooltipHint
-              side="bottom"
-              align="end"
-              content={
-                complete
-                  ? `Layer read — click to mark its ${readTally.total === 1 ? "file" : `${readTally.total} files`} unread`
-                  : `${readLabel(readTally)} — click to mark the layer read`
-              }
-            >
-              <Button
-                variant="chrome"
-                size="icon-sm"
-                aria-pressed={complete}
-                aria-label={complete ? "Mark this layer unread" : "Mark this layer read"}
-                onClick={onToggleRead}
-              >
-                <ReadRing tally={readTally} className="size-3.5" />
-              </Button>
-            </TooltipHint>
-          )}
+          <ReadToggle readTally={readTally} onToggleRead={onToggleRead} />
         </div>
       </div>
       {!collapsed && content !== null && (
@@ -153,5 +123,44 @@ export function LayerIntro({
         </div>
       )}
     </section>
+  );
+}
+
+type ReadToggleProps = Pick<LayerIntroProps, "readTally" | "onToggleRead">;
+
+function sectionLayout(fill: boolean, collapsed: boolean): string {
+  if (fill) {
+    return "flex h-full min-h-0 flex-col";
+  }
+  return collapsed
+    ? "flex h-11 shrink-0 items-center border-b border-border"
+    : "shrink-0 border-b border-border";
+}
+
+function ReadToggle({ readTally, onToggleRead }: ReadToggleProps): ReactElement | null {
+  if (readTally.total <= 0) {
+    return null;
+  }
+  const complete = isFullyRead(readTally);
+  return (
+    <TooltipHint
+      side="bottom"
+      align="end"
+      content={
+        complete
+          ? `Layer read — click to mark its ${readTally.total === 1 ? "file" : `${readTally.total} files`} unread`
+          : `${readLabel(readTally)} — click to mark the layer read`
+      }
+    >
+      <Button
+        variant="chrome"
+        size="icon-sm"
+        aria-pressed={complete}
+        aria-label={complete ? "Mark this layer unread" : "Mark this layer read"}
+        onClick={onToggleRead}
+      >
+        <ReadRing tally={readTally} className="size-3.5" />
+      </Button>
+    </TooltipHint>
   );
 }

@@ -39,32 +39,12 @@ export function GuideScreen(): ReactElement | null {
 
   const openLayer = (layerId: string): void => setActiveLayer(layerId);
 
-  const island = (resumeLayerId !== null || firstLayerId !== null) && (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center pb-6">
-      <div data-glass className="pointer-events-auto flex items-center rounded-full p-1">
-        {resumeLayerId === null ? (
-          firstLayerId !== null && (
-            <Button
-              variant="ghost"
-              className={cn("rounded-full", GLASS_PRIMARY)}
-              onClick={() => setActiveLayer(firstLayerId)}
-            >
-              Open the first layer
-              <ArrowRight aria-hidden="true" data-icon="inline-end" />
-            </Button>
-          )
-        ) : (
-          <Button
-            variant="ghost"
-            className={cn("rounded-full", GLASS_PRIMARY)}
-            onClick={() => setActiveLayer(resumeLayerId)}
-          >
-            {model.read.read === 0 ? "Start reviewing" : "Continue reviewing"}
-            <ArrowRight aria-hidden="true" data-icon="inline-end" />
-          </Button>
-        )}
-      </div>
-    </div>
+  const target = resumeLayerId ?? firstLayerId;
+  const island = target !== null && (
+    <GuideIsland
+      label={islandLabel(resumeLayerId !== null, model.read.read)}
+      onOpen={() => setActiveLayer(target)}
+    />
   );
 
   return (
@@ -126,5 +106,25 @@ export function GuideScreen(): ReactElement | null {
         </p>
       )}
     </DocPageFrame>
+  );
+}
+
+function islandLabel(resuming: boolean, readCount: number): string {
+  if (!resuming) {
+    return "Open the first layer";
+  }
+  return readCount === 0 ? "Start reviewing" : "Continue reviewing";
+}
+
+function GuideIsland({ label, onOpen }: { label: string; onOpen: () => void }): ReactElement {
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center pb-6">
+      <div data-glass className="pointer-events-auto flex items-center rounded-full p-1">
+        <Button variant="ghost" className={cn("rounded-full", GLASS_PRIMARY)} onClick={onOpen}>
+          {label}
+          <ArrowRight aria-hidden="true" data-icon="inline-end" />
+        </Button>
+      </div>
+    </div>
   );
 }
