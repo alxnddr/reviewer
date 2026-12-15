@@ -11,7 +11,7 @@ import {
 import { spawnSync } from "node:child_process";
 import { basename, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { readCommand } from "../../shared/agent-command";
+import { readCommand } from "../../shared/agent-command-read";
 import type { CommandCheck, CommandRunState } from "../../shared/agent-command-ipc";
 import type { PullRequest } from "../../shared/pull-request";
 import { worktreeLocation } from "../pull-request/worktrees";
