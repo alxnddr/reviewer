@@ -28,7 +28,7 @@ export function SettingsDialog(): ReactElement {
   const active = useSettingsStore((state) => state.dialogSection);
   const setActive = useSettingsStore((state) => state.setDialogSection);
   const [query, setQuery] = useState("");
-  const [fonts, setFonts] = useState<readonly string[]>([resolved.diffFontFamily]);
+  const fonts = useMonospaceFonts(open, resolved.diffFontFamily);
 
   const sections = useMemo(() => settingSections(filterSettings(SETTING_ENTRIES, query)), [query]);
   const current = sections.find((section) => section.id === active) ?? sections[0] ?? null;
@@ -58,21 +58,6 @@ export function SettingsDialog(): ReactElement {
     if (open) {
       void rereadGitHubSignIn(null);
     }
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    let stale = false;
-    void listMonospaceFonts().then((families) => {
-      if (!stale) {
-        setFonts(families);
-      }
-    });
-    return () => {
-      stale = true;
-    };
   }, [open]);
 
   return (
@@ -106,35 +91,11 @@ export function SettingsDialog(): ReactElement {
         </header>
 
         <div className="flex min-h-0 flex-1">
-          <nav
-            role="tablist"
-            aria-label="Settings sections"
-            aria-orientation="vertical"
-            className="flex w-40 shrink-0 flex-col gap-0.5 border-r border-border bg-sidebar px-2 py-3"
-          >
-            {SETTING_GROUPS.map((group) => {
-              const present = sections.some((section) => section.id === group.id);
-              const selected = current?.id === group.id;
-              return (
-                <button
-                  key={group.id}
-                  type="button"
-                  role="tab"
-                  disabled={!present}
-                  aria-selected={selected}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 text-left text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40",
-                    selected
-                      ? "bg-selected font-medium text-foreground"
-                      : "text-text-muted hover:bg-border/40 hover:text-foreground",
-                  )}
-                  onClick={() => setActive(group.id)}
-                >
-                  {group.title}
-                </button>
-              );
-            })}
-          </nav>
+          <SectionTabs
+            presentIds={sections.map((section) => section.id)}
+            currentId={current?.id ?? null}
+            onSelect={setActive}
+          />
 
           <div
             role="tabpanel"
@@ -155,4 +116,65 @@ export function SettingsDialog(): ReactElement {
       </DialogContent>
     </Dialog>
   );
+}
+
+type SectionId = (typeof SETTING_GROUPS)[number]["id"];
+
+type SectionTabsProps = {
+  presentIds: readonly SectionId[];
+  currentId: SectionId | null;
+  onSelect: (id: SectionId) => void;
+};
+
+function SectionTabs({ presentIds, currentId, onSelect }: SectionTabsProps): ReactElement {
+  return (
+    <nav
+      role="tablist"
+      aria-label="Settings sections"
+      aria-orientation="vertical"
+      className="flex w-40 shrink-0 flex-col gap-0.5 border-r border-border bg-sidebar px-2 py-3"
+    >
+      {SETTING_GROUPS.map((group) => {
+        const present = presentIds.includes(group.id);
+        const selected = currentId === group.id;
+        return (
+          <button
+            key={group.id}
+            type="button"
+            role="tab"
+            disabled={!present}
+            aria-selected={selected}
+            className={cn(
+              "rounded-md px-2.5 py-1 text-left text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40",
+              selected
+                ? "bg-selected font-medium text-foreground"
+                : "text-text-muted hover:bg-border/40 hover:text-foreground",
+            )}
+            onClick={() => onSelect(group.id)}
+          >
+            {group.title}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function useMonospaceFonts(open: boolean, current: string): readonly string[] {
+  const [fonts, setFonts] = useState<readonly string[]>([current]);
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    let stale = false;
+    void listMonospaceFonts().then((families) => {
+      if (!stale) {
+        setFonts(families);
+      }
+    });
+    return () => {
+      stale = true;
+    };
+  }, [open]);
+  return fonts;
 }
