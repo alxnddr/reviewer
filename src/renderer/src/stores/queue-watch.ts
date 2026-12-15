@@ -1,6 +1,6 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
-import type { QueueWatchStatus } from "../../../shared/queue-watch-ipc";
+import type { AutoReviewStatus, QueueWatchStatus } from "../../../shared/queue-watch-ipc";
 
 // Main's background check of the review queue as the window knows it (`main/queue-watch/`): how
 // it stands (`queue-watch:status`), and which rows of the start page's queue are marked New for
@@ -43,6 +43,9 @@ import type { QueueWatchStatus } from "../../../shared/queue-watch-ipc";
 type QueueWatchState = {
   /** What main reports, or null until it has answered. */
   status: QueueWatchStatus | null;
+  /** What Review automatically has done (`auto-review:status`), asked with every `load`, or null
+   * until main has answered. */
+  auto: AutoReviewStatus | null;
   /** The rows marked New for this visit to the start page, by `pullRequestKey`. */
   marked: ReadonlySet<string>;
   /** A click on the notification asked for the first marked row to be scrolled into view, and
@@ -108,10 +111,14 @@ export function createQueueWatchStore(): QueueWatchStore {
     const load = oneAtATime(async () => {
       const bridge = window.reviewer;
       if (bridge) {
-        await ask(
-          () => bridge.getQueueWatchStatus(),
-          "Asking main for the background check failed:",
-        );
+        await Promise.all([
+          ask(() => bridge.getQueueWatchStatus(), "Asking main for the background check failed:"),
+          bridge.getAutoReviewStatus().then(
+            (auto) => set({ auto }),
+            (error: unknown) =>
+              console.error("Asking main for Review automatically failed:", error),
+          ),
+        ]);
       }
     });
 
@@ -129,6 +136,7 @@ export function createQueueWatchStore(): QueueWatchStore {
 
     return {
       status: null,
+      auto: null,
       marked: NO_MARKS,
       revealPending: false,
       load,

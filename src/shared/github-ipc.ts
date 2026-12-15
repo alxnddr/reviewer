@@ -443,6 +443,9 @@ export const GitHubQueueStack = z.object({
 });
 export type GitHubQueueStack = z.infer<typeof GitHubQueueStack>;
 
+/** The most teams with an open review request read per pull request: the query's own `first`. */
+export const QUEUE_TEAMS_MAX = 20;
+
 /** One open pull request the reader is involved in as a reviewer, and where the reader stands on
  * it. `pullRequest` is read out of the result's own address by the parser a paste goes through,
  * as a pasted address is. `updatedAt` is GitHub's: any activity moves it, not only a push. `base` is
@@ -470,6 +473,10 @@ export const GitHubQueueItem = z.object({
   request: ReviewRequestId.optional(),
   /** When the reader archived it, set by main on the rows it answers; absent when it is not. */
   archivedAt: ArchivedAt.optional(),
+  /** Lines added and deleted, as GitHub counts them; absent when it gave no count. */
+  changedLines: z.int().nonnegative().optional(),
+  /** The teams whose review is requested now, as `org/team` slugs; absent when GitHub gave none. */
+  teams: z.array(z.string().min(1).max(DISPLAY_NAME_MAX)).max(QUEUE_TEAMS_MAX).optional(),
 });
 export type GitHubQueueItem = z.infer<typeof GitHubQueueItem>;
 

@@ -133,6 +133,7 @@ function setup(options: { exposed?: boolean; recents?: RecentReview[] | null } =
     teller,
     changed,
     exposed: () => options.exposed === true,
+    consider: () => {},
     now: time.now,
     schedule: time.schedule,
   };

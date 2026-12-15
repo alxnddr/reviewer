@@ -322,6 +322,14 @@ export function notificationText(told: ToldList): NotificationText {
   return { title, body: cutToBytes(`${named.join(", ")} and ${more} more`, BODY_BYTES_UNDER - 1) };
 }
 
+/** The notification for a review main started by itself (Review automatically). */
+export function autoReviewText(pr: PullRequest, title: string): NotificationText {
+  return {
+    title: `Reviewing ${headingName(pr)} automatically`,
+    body: cutToBytes(shownTitle(title), BODY_BYTES_UNDER - 1),
+  };
+}
+
 function singleTitle(reason: NeedsReviewReason): string {
   switch (reason.kind) {
     case "requested":

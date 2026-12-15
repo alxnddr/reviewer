@@ -4,10 +4,12 @@ import { assertNever } from "../../../../shared/assert";
 import type { ResolvedSettings, Settings, SettingsPatch } from "../../../../shared/settings";
 import {
   settingPatch,
+  type AutoReviewEntry,
   type SettingEntry,
   type SettingKeyEntry,
   type WatchEntry,
 } from "@/lib/settings-catalog";
+import { AutoReviewRow } from "@/components/settings/AutoReviewRow";
 import { GitHubAccount } from "@/components/settings/GitHubAccount";
 import { ProjectFoldersRow } from "@/components/settings/ProjectFoldersRow";
 import { QueueWatchRow } from "@/components/settings/QueueWatchRow";
@@ -40,7 +42,7 @@ type SettingRowProps = {
  * switch has no default on purpose: a new kind in the catalog has to be drawn here before the
  * build passes. */
 function control(
-  entry: Exclude<SettingKeyEntry, WatchEntry>,
+  entry: Exclude<SettingKeyEntry, WatchEntry | AutoReviewEntry>,
   resolved: ResolvedSettings,
   fonts: readonly string[],
   onChange: (patch: SettingsPatch) => void,
@@ -123,6 +125,18 @@ export function SettingRow({
       <QueueWatchRow
         entry={entry}
         value={resolved.queueWatch}
+        onChange={(value) => onChange(settingPatch(entry.key, value))}
+      />
+    );
+  }
+  // Its knobs sit under it, and it says what main did with them (`AutoReviewRow`).
+  if (entry.kind === "autoReview") {
+    return (
+      <AutoReviewRow
+        entry={entry}
+        value={resolved.autoReview}
+        stored={stored.autoReview}
+        watch={resolved.queueWatch}
         onChange={(value) => onChange(settingPatch(entry.key, value))}
       />
     );

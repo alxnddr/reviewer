@@ -20,7 +20,14 @@ import { listRecentReviews } from "./review/recent";
 import { registerReviewIpcHandlers, type ReviewOpenDeps } from "./review/handlers";
 import { registerReviewSaveHandlers } from "./review/save";
 import { getUserSettings, setUserSettings } from "./user-settings";
-import { resolveSettings, SETTINGS_DEFAULTS, type QueueWatchEvery } from "../shared/settings";
+import {
+  resolveSettings,
+  SETTINGS_DEFAULTS,
+  type QueueWatchEvery,
+  type ResolvedSettings,
+} from "../shared/settings";
+import type { AgentCommandHandlers } from "./agent-command/handlers";
+import { locateCheckout } from "./pull-request/flow";
 
 export function registerIpcHandlers(
   reviewDeps: ReviewOpenDeps,
@@ -35,6 +42,9 @@ export function registerIpcHandlers(
   },
   /** Where pull request histories are written: `<userData>/history` (`pull-request/history.ts`). */
   historyDir: string,
+  /** The reader's command (`agent-command/handlers.ts`), which Review automatically runs as a
+   * press does. */
+  agentCommand: AgentCommandHandlers,
 ): void {
   const { runner: gitRunner, store: sessionStore, progress: progressStore } = reviewDeps;
 
@@ -60,7 +70,7 @@ export function registerIpcHandlers(
   registerGitIpcHandlers(gitRunner);
   registerReviewIpcHandlers(reviewDeps, archive);
   registerReviewSaveHandlers();
-  registerPullRequestIpcHandlers(pullRequestDeps);
+  const prepare = registerPullRequestIpcHandlers(pullRequestDeps);
   const githubReads = registerGitHubIpcHandlers({
     client: github.client,
     gh: github.gh,
@@ -71,7 +81,12 @@ export function registerIpcHandlers(
     archive,
   });
   registerIpcHandler(IpcChannel.archiveSet, (request) => archive.set(request, githubReads.login));
-  registerPullRequestHistoryHandler(historyDeps(reviewDeps, historyDir, githubReads));
+  const writeHistory = registerPullRequestHistoryHandler(
+    historyDeps(reviewDeps, historyDir, githubReads),
+  );
+  // `systemDark` decides only the theme, which is not read here.
+  const resolved = (): ResolvedSettings =>
+    resolveSettings(getUserSettings(), { systemDark: false });
   // Main's background check of the review queue (`queue-watch/`): the queue through the reader
   // the GitHub rows use, joined with the reviews made here as the start screen joins them.
   const queueWatch = registerQueueWatch({
@@ -81,10 +96,23 @@ export function registerIpcHandlers(
       return listed.unreadable ? null : listed.reviews;
     },
     exposedBy: github.exposedBy,
+    autoReview: {
+      settings: () => resolved().autoReview,
+      ready: () => {
+        const status = agentCommand.status();
+        return status.command !== null && status.off === null;
+      },
+      runs: () => agentCommand.runs(),
+      press: {
+        locate: (pr) => locateCheckout(pullRequestDeps, pr),
+        prepare,
+        history: writeHistory,
+        template: () => resolved().pullRequestPrompt,
+        run: (request) => agentCommand.run(request),
+      },
+    },
   });
-  // `systemDark` decides only the theme, which is not read here.
-  const queueWatchSetting = (): QueueWatchEvery =>
-    resolveSettings(getUserSettings(), { systemDark: false }).queueWatch;
+  const queueWatchSetting = (): QueueWatchEvery => resolved().queueWatch;
   queueWatch.start(queueWatchSetting());
 
   registerIpcHandler(IpcChannel.settingsGet, () => getUserSettings());

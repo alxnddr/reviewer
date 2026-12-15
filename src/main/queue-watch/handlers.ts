@@ -6,6 +6,18 @@ import type { QueueReads } from "../github/queue";
 import { bringForward } from "../drive-background";
 import { registerIpcHandler } from "../ipc-registry";
 import { requestMenuCommand } from "../menu";
+import {
+  EMPTY_AUTO_REVIEW,
+  readAutoReviewRecord,
+  type AutoReviewRecord,
+} from "../../shared/auto-review";
+import { appStore } from "../store";
+import {
+  createAutoReviewer,
+  pressAutomatically,
+  type AutoPressDeps,
+  type AutoReviewDeps,
+} from "./auto-review";
 import { createTeller, type TellSurface } from "./tell";
 import { createQueueWatch, type QueueWatch } from "./watch";
 
@@ -98,18 +110,54 @@ export type QueueWatchBinding = {
   /** The reviews made here, or null when the directory could not be listed. */
   recents: () => Promise<readonly RecentReview[] | null>;
   exposedBy: () => readonly ExposingSwitch[];
+  /** What Review automatically reads and runs through, besides its record. */
+  autoReview: Pick<AutoReviewDeps, "settings" | "ready" | "runs"> & { press: AutoPressDeps };
 };
+
+/** The one key Review automatically owns in the shared app store: the day's count, the last start
+ * and the last skip, so a relaunch keeps the count. */
+const AUTO_REVIEW_KEY = "autoReviewRecord";
+
+function readAutoReview(): AutoReviewRecord {
+  try {
+    return readAutoReviewRecord(appStore().get(AUTO_REVIEW_KEY));
+  } catch (error) {
+    console.error("Review automatically's record is unreadable, starting from none:", error);
+    return EMPTY_AUTO_REVIEW;
+  }
+}
+
+function writeAutoReview(record: AutoReviewRecord): void {
+  try {
+    appStore().set(AUTO_REVIEW_KEY, record);
+  } catch (error) {
+    console.error("Review automatically's record could not be persisted:", error);
+  }
+}
 
 /** Makes the check, binds it to Electron and its rows, and answers it for `settings:set` to
  * configure. After `ready`, which `powerMonitor` and `Notification` need. */
 export function registerQueueWatch(binding: QueueWatchBinding): QueueWatch {
   const changed = (): void => sendToWindows(IpcEvent.queueWatchChanged);
+  const teller = createTeller(electronTellSurface(), changed);
+  const exposed = (): boolean => binding.exposedBy().length > 0;
+  const reviewer = createAutoReviewer({
+    settings: binding.autoReview.settings,
+    ready: () => !exposed() && binding.autoReview.ready(),
+    runs: binding.autoReview.runs,
+    record: { read: readAutoReview, write: writeAutoReview },
+    press: (candidate) => pressAutomatically(binding.autoReview.press, candidate),
+    teller,
+    changed,
+    now: () => new Date(),
+  });
   const watch = createQueueWatch({
     queue: binding.queue,
     recents: binding.recents,
-    teller: createTeller(electronTellSurface(), changed),
+    teller,
     changed,
-    exposed: () => binding.exposedBy().length > 0,
+    exposed,
+    consider: reviewer.consider,
     now: Date.now,
     schedule: (run, ms) => {
       const timer = setTimeout(run, ms);
@@ -122,5 +170,6 @@ export function registerQueueWatch(binding: QueueWatchBinding): QueueWatch {
   powerMonitor.on("unlock-screen", () => watch.awake("lock"));
   registerIpcHandler(IpcChannel.queueWatchStatus, () => watch.status());
   registerIpcHandler(IpcChannel.queueWatchSeen, () => watch.seen());
+  registerIpcHandler(IpcChannel.autoReviewStatus, () => reviewer.status());
   return watch;
 }

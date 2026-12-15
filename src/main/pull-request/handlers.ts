@@ -3,8 +3,10 @@ import { mkdir, realpath } from "node:fs/promises";
 import { IpcChannel } from "../../shared/ipc";
 import { pullRequestLabel, type PullRequest } from "../../shared/pull-request";
 import type {
+  PreparedPullRequest,
   PullRequestCloneRequest,
   PullRequestLocateResponse,
+  PullRequestPrepareRequest,
   PullRequestResult,
 } from "../../shared/pull-request-ipc";
 import { registerIpcHandler } from "../ipc-registry";
@@ -24,7 +26,7 @@ import {
   removePullRequestWorktree,
   type PullRequestDeps,
 } from "./flow";
-import { createHistoryWriter, type HistoryDeps } from "./history";
+import { createHistoryWriter, type HistoryDeps, type HistoryWriter } from "./history";
 import { createKeyedQueue, type Queue } from "./queue";
 import { listPullRequestWorktrees, repositoryOf, worktreeLocation } from "./worktrees";
 
@@ -122,10 +124,12 @@ export function historyDeps(
 }
 
 /** `pr:history`: the pull request's history written, and its path answered. Queued per pull
- * request inside the writer (`history.ts`), so it takes no key of the flow's. */
-export function registerPullRequestHistoryHandler(deps: HistoryDeps): void {
+ * request inside the writer (`history.ts`), so it takes no key of the flow's. Answers the writer,
+ * for main's own press (Review automatically). */
+export function registerPullRequestHistoryHandler(deps: HistoryDeps): HistoryWriter {
   const write = createHistoryWriter(deps);
   registerIpcHandler(IpcChannel.pullRequestHistory, ({ pullRequest }) => write(pullRequest));
+  return write;
 }
 
 /** An unexpected throw — the worktrees directory could not be made, a disk error under
@@ -191,9 +195,26 @@ async function cloneViaPicker(
       );
 }
 
-export function registerPullRequestIpcHandlers(deps: PullRequestDeps): void {
+/** Fetch into a pull request's worktree under the flow's queue, as `pr:prepare` does. */
+export type QueuedPrepare = (
+  request: PullRequestPrepareRequest,
+) => Promise<PullRequestResult<PreparedPullRequest>>;
+
+/** Registers the rows, and answers the queued prepare, for main's own press. */
+export function registerPullRequestIpcHandlers(deps: PullRequestDeps): QueuedPrepare {
   const exclusive = createKeyedQueue();
   const { track, cancel } = createCancellation();
+  const prepare: QueuedPrepare = (request) =>
+    settled(async () => {
+      const path = worktreeLocation(await deps.worktreesRoot(), request.pullRequest);
+      // The repository as `repositoryOf` names it — the same from any of its working trees —
+      // so two prepares reaching one repository through different paths still share a key.
+      const repo = await repositoryOf(deps.runner, request.checkout.repoPath);
+      const repoKey = `repo:${repo.ok ? repo.value.path : request.checkout.repoPath}`;
+      return track(request.operation, (signal) =>
+        exclusive([repoKey, `worktree:${path}`], () => preparePullRequest(deps, request, signal)),
+      );
+    });
 
   registerIpcHandler(IpcChannel.pullRequestLocate, ({ pullRequest }) =>
     settled(() => locateCheckout(deps, pullRequest)),
@@ -204,18 +225,7 @@ export function registerPullRequestIpcHandlers(deps: PullRequestDeps): void {
   registerIpcHandler(IpcChannel.pullRequestClone, (request) =>
     settled(() => cloneViaPicker(deps, request, track, exclusive)),
   );
-  registerIpcHandler(IpcChannel.pullRequestPrepare, (request) =>
-    settled(async () => {
-      const path = worktreeLocation(await deps.worktreesRoot(), request.pullRequest);
-      // The repository as `repositoryOf` names it — the same from any of its working trees —
-      // so two prepares reaching one repository through different paths still share a key.
-      const repo = await repositoryOf(deps.runner, request.checkout.repoPath);
-      const repoKey = `repo:${repo.ok ? repo.value.path : request.checkout.repoPath}`;
-      return track(request.operation, (signal) =>
-        exclusive([repoKey, `worktree:${path}`], () => preparePullRequest(deps, request, signal)),
-      );
-    }),
-  );
+  registerIpcHandler(IpcChannel.pullRequestPrepare, prepare);
   registerIpcHandler(IpcChannel.pullRequestCancel, ({ operation }) => {
     cancel(operation);
   });
@@ -236,4 +246,5 @@ export function registerPullRequestIpcHandlers(deps: PullRequestDeps): void {
   registerIpcHandler(IpcChannel.pullRequestHead, ({ repoPath, pullRequest }) =>
     readPullRequestHead(deps.runner, repoPath, pullRequest),
   );
+  return prepare;
 }

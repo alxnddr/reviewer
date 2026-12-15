@@ -12,8 +12,15 @@ import { splitArchived } from "../../../shared/archive";
 import { branchRows, type BranchRow } from "../../../shared/local-branches";
 import { localBranchKey, type LocalBranch } from "../../../shared/local-branches-ipc";
 import type { GitFailure } from "../../../shared/git";
-import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
-import { queueRows, reviewsOf, type QueueRow, type QueueRun } from "../../../shared/review-queue";
+import { autoPress, type AutoStart } from "../../../shared/auto-review";
+import { pullRequestKey, samePullRequest, type PullRequest } from "../../../shared/pull-request";
+import {
+  queueRows,
+  reviewsOf,
+  type QueuePress,
+  type QueueRow,
+  type QueueRun,
+} from "../../../shared/review-queue";
 import { ArchiveUndo } from "@/components/Archive";
 import { BranchesSection } from "@/components/BranchRows";
 import { GitFailureText } from "@/components/GitFailureText";
@@ -32,6 +39,7 @@ import { useGitHubStore } from "@/stores/github";
 import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
+import { useQueueWatchStore } from "@/stores/queue-watch";
 import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
 
 // What the window is when it holds no review: two columns under one search field. Left, wide,
@@ -56,6 +64,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   const loadQueue = useReviewQueueStore((state) => state.load);
   const entry = useReviewQueueStore((state) => state.entry);
   const presses = useReviewQueueStore((state) => state.presses);
+  const autoStart = useQueueWatchStore((state) => state.auto?.last ?? null);
   const runs = useAgentCommandStore((state) => state.runs);
   const view = accountView(useGitHubStore((state) => state.status));
   const login = view.kind === "connected" ? view.login : null;
@@ -105,12 +114,12 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
       queueRows(
         { ...answer, items: part },
         reviews,
-        (pr) => presses[pullRequestKey(pr)] ?? null,
+        (pr) => newestPress(presses[pullRequestKey(pr)] ?? null, autoPressFor(autoStart, pr)),
         (pr) => queueRun(runs, pr),
         now.getTime(),
       );
     return [rowsOf(items.shown), rowsOf(items.archived)];
-  }, [answer, reviews, presses, runs, now]);
+  }, [answer, reviews, presses, autoStart, runs, now]);
   const listed = useMemo(() => splitArchived(reviews), [reviews]);
   const pickerOpen = useRecentReviewsStore((state) => state.open);
   const [branches, archivedBranches] = useMemo(() => {
@@ -274,6 +283,19 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
       {!pickerOpen && <ArchiveUndo placement="floating" />}
     </div>
   );
+}
+
+/** The press main made when it reviewed `pr` automatically, or null. */
+function autoPressFor(start: AutoStart | null, pr: PullRequest): QueuePress | null {
+  return start !== null && samePullRequest(start.pullRequest, pr) ? autoPress(start) : null;
+}
+
+/** The later of the reader's press and main's, as one stage reads one press. */
+function newestPress(mine: QueuePress | null, main: QueuePress | null): QueuePress | null {
+  if (mine === null || main === null) {
+    return mine ?? main;
+  }
+  return main.at > mine.at ? main : mine;
 }
 
 function queueRun(runs: Readonly<Record<string, CommandRun>>, pr: PullRequest): QueueRun | null {

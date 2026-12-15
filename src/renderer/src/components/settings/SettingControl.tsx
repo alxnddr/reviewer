@@ -194,12 +194,16 @@ export function BooleanControl({
   value,
   label,
   onChange,
+  disabled = false,
 }: {
   value: boolean;
   label: string;
   onChange: (value: boolean) => void;
+  disabled?: boolean;
 }): ReactElement {
-  return <Switch checked={value} aria-label={label} onCheckedChange={onChange} />;
+  return (
+    <Switch checked={value} aria-label={label} disabled={disabled} onCheckedChange={onChange} />
+  );
 }
 
 /** A multi-line template. Commits on blur (and on ⌘⏎, the comment editor's save) rather than

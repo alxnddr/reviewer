@@ -75,6 +75,9 @@ export type TellSurface = {
 export type Teller = {
   /** One successful check: the pull requests it told about, and how many are unseen now. */
   tell: (told: readonly ToldPullRequest[], unseen: number) => void;
+  /** Main started a review by itself: a banner that says so, replacing the one about the request,
+   * unless a Reviewer window is focused, where the row reads Agent working. */
+  started: (text: NotificationText) => void;
   /** The reader turned the check on: one notification that says what will appear, so that on a
    * signed build macOS asks its permission while the reader is looking, and on this build the
    * delivery is learned before anything needs telling. */
@@ -132,6 +135,11 @@ export function createTeller(surface: TellSurface, changed: () => void): Teller 
       surface.setBadge(plan.badge);
       if (plan.notify !== null) {
         loud(plan.notify, true);
+      }
+    },
+    started: (text) => {
+      if (!surface.focused()) {
+        loud(text, false);
       }
     },
     announce: () => {

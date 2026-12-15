@@ -7,6 +7,7 @@ import {
   GitHubQueueItem,
   GitHubQueueStack,
   QUEUE_ITEMS_MAX,
+  QUEUE_TEAMS_MAX,
   TITLE_MAX,
   type GitHubQueue,
   type GitHubQueueMine,
@@ -105,6 +106,10 @@ const RawQueueNode = z.object({
     })
     .nullable(),
   viewerLatestReviewRequest: z.object({ id: z.string() }).nullable(),
+  // Read on their own (`changedLinesOf`, `teamsOf`): a count or a request misshapen costs that fact.
+  additions: z.unknown().optional(),
+  deletions: z.unknown().optional(),
+  reviewRequests: z.unknown().optional(),
   // Read on their own (`stackOf`): a stack GitHub shaped unexpectedly costs the stack, not the row.
   stack: z.unknown().optional(),
   stackEntry: z.unknown().optional(),
@@ -161,6 +166,37 @@ function stackOf(stack: unknown, entry: unknown): GitHubQueueStack | null {
   return read.success ? read.data : null;
 }
 
+const Count = z.int().nonnegative();
+
+/** Lines added plus deleted, or null when GitHub gave no count. */
+function changedLinesOf(additions: unknown, deletions: unknown): number | null {
+  const added = Count.safeParse(additions);
+  const deleted = Count.safeParse(deletions);
+  return added.success && deleted.success ? added.data + deleted.data : null;
+}
+
+const RawReviewRequests = z.object({
+  nodes: z
+    .array(
+      z
+        .object({ requestedReviewer: z.object({ combinedSlug: z.string().optional() }).nullable() })
+        .nullable(),
+    )
+    .max(QUEUE_TEAMS_MAX),
+});
+
+/** The `org/team` slugs whose review is requested, or null when GitHub's answer did not read. */
+function teamsOf(raw: unknown): string[] | null {
+  const read = RawReviewRequests.safeParse(raw);
+  if (!read.success) {
+    return null;
+  }
+  return read.data.nodes.flatMap((node) => {
+    const slug = node?.requestedReviewer?.combinedSlug;
+    return slug === undefined || slug === "" || slug.length > DISPLAY_NAME_MAX ? [] : [slug];
+  });
+}
+
 /** A login as the wire shows it, or null: a deleted account, an empty one, or one past the bound. */
 function displayName(login: string | undefined): string | null {
   return login === undefined || login === "" || login.length > DISPLAY_NAME_MAX ? null : login;
@@ -192,6 +228,8 @@ function queueItem(raw: unknown): GitHubQueueItem | null {
   const avatar = AvatarUrl.safeParse(value.author?.avatarUrl);
   const base = BranchName.safeParse(value.baseRefName);
   const request = ReviewRequestId.safeParse(value.viewerLatestReviewRequest?.id);
+  const changedLines = changedLinesOf(value.additions, value.deletions);
+  const teams = teamsOf(value.reviewRequests);
   const row = GitHubQueueItem.safeParse({
     pullRequest,
     title: value.title.slice(0, TITLE_MAX),
@@ -205,6 +243,8 @@ function queueItem(raw: unknown): GitHubQueueItem | null {
     ...(stack === null ? {} : { stack }),
     ...(avatar.success ? { avatar: avatar.data } : {}),
     ...(request.success ? { request: request.data } : {}),
+    ...(changedLines === null ? {} : { changedLines }),
+    ...(teams === null ? {} : { teams }),
   });
   return row.success ? row.data : null;
 }

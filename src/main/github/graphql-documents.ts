@@ -223,6 +223,8 @@ const PULL_REQUEST_ACTIVITY = `query PullRequestActivity($owner: String!, $repo:
  *   - `stack` and `stackEntry` are GitHub's stacked pull requests (null outside a stack):
  *     which stack, how many layers, the trunk it merges into, and this layer's position, 1 at
  *     the trunk. Read-only on GitHub's side too: the schema has no stack mutation.
+ *   - `additions`, `deletions` and the teams in `reviewRequests` (`Team.combinedSlug`, `org/team`)
+ *     are what Review automatically's size and sender limits read (`shared/auto-review.ts`).
  *   - The page size is a variable, `QUEUE_ITEMS_MAX` (`shared/github-ipc.ts`), which the wire
  *     holds the rows to: one page, no cursor.
  *
@@ -247,6 +249,9 @@ const REVIEW_QUEUE = `query ReviewQueue($q: String!, $first: Int!) {
         repository { nameWithOwner }
         viewerLatestReview { state submittedAt commit { oid } }
         viewerLatestReviewRequest { id }
+        additions
+        deletions
+        reviewRequests(first: 20) { nodes { requestedReviewer { kind: __typename ... on Team { combinedSlug } } } }
         stack { number size baseRefName }
         stackEntry { position }
       }

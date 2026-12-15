@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { AutoReviewSkipped, AutoStart } from "./auto-review";
 import { QUEUE_ITEMS_MAX } from "./github-ipc";
 import { PullRequest } from "./pull-request";
 import type { Delivery } from "./queue-watch";
@@ -48,3 +49,12 @@ export const QueueWatchStatus = z.object({
   unseen: z.array(PullRequest).max(QUEUE_ITEMS_MAX),
 });
 export type QueueWatchStatus = z.infer<typeof QueueWatchStatus>;
+
+/** What Review automatically has done (`auto-review:status`): how many it started today, the
+ * last start, which the start screen draws as that row's Agent working, and the last skip. */
+export const AutoReviewStatus = z.object({
+  today: z.int().nonnegative(),
+  last: AutoStart.nullable(),
+  lastSkip: AutoReviewSkipped.nullable(),
+});
+export type AutoReviewStatus = z.infer<typeof AutoReviewStatus>;

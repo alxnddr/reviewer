@@ -58,6 +58,34 @@ const PromptTemplate = z.string().trim().min(1).max(PROMPT_TEMPLATE_MAX);
 export const QueueWatchEvery = z.enum(["off", "5m", "10m", "30m"]);
 export type QueueWatchEvery = z.infer<typeof QueueWatchEvery>;
 
+/** Who a pull request may come from for Reviewer to review it on its own: a login, matched
+ * against the author, or an `org/team` slug, matched against a team its review was requested of.
+ * Lowercase letters only in a team's half, as GitHub writes a slug. */
+export const AutoReviewSender = z
+  .string()
+  .max(100)
+  .regex(/^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?(?:\[bot\])?(?:\/[a-z0-9][a-z0-9_.-]*)?$/u);
+export type AutoReviewSender = z.infer<typeof AutoReviewSender>;
+
+/** The most names "Only these people" holds. */
+export const AUTO_REVIEW_SENDERS_MAX = 50;
+
+export const AutoReviewFrom = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("anyone") }),
+  z.object({
+    kind: z.literal("only"),
+    senders: z.array(AutoReviewSender).max(AUTO_REVIEW_SENDERS_MAX),
+  }),
+]);
+export type AutoReviewFrom = z.infer<typeof AutoReviewFrom>;
+
+/** The size past which a pull request is not reviewed on its own, in changed lines, or `off`. */
+export const AutoReviewMaxLines = z.union([z.int().min(1).max(1_000_000), z.literal("off")]);
+export type AutoReviewMaxLines = z.infer<typeof AutoReviewMaxLines>;
+
+/** How many reviews Reviewer may start on its own in a day. */
+export const AUTO_REVIEW_PER_DAY: NumberRange = { min: 1, max: 20, step: 1 };
+
 /** A number that must survive a hand edit: a stored value outside the range is a value the
  * dialog could never have written, so it reads as "never chosen" rather than as a clamp. */
 function bounded(range: NumberRange) {
@@ -68,6 +96,21 @@ function bounded(range: NumberRange) {
 function choice<T extends z.ZodType>(schema: T) {
   return schema.optional().catch(undefined);
 }
+
+/** The knobs of Review automatically, each salvaged on its own like a key of `Settings`. */
+export const StoredAutoReview = z.object({
+  on: choice(z.boolean()),
+  from: choice(AutoReviewFrom),
+  maxLines: choice(AutoReviewMaxLines),
+  perDay: choice(bounded(AUTO_REVIEW_PER_DAY)),
+  newCommits: choice(z.boolean()),
+});
+export type StoredAutoReview = z.infer<typeof StoredAutoReview>;
+
+/** Review automatically, decided: what main's background check acts on. */
+export type AutoReviewSettings = {
+  readonly [Key in keyof StoredAutoReview]-?: Exclude<StoredAutoReview[Key], undefined>;
+};
 
 export const Settings = z.object({
   /** One curated theme. Absent until first picked; the OS preference seeds the default. */
@@ -112,6 +155,11 @@ export const Settings = z.object({
    * not main's own key like the command, because it names no program: the window can at most
    * make main ask the reader's own queue more often. */
   queueWatch: choice(QueueWatchEvery),
+  /** Whether main's background check starts the reader's command on a new review request by
+   * itself, and within which limits (`shared/auto-review.ts`), so a stack of twenty requests does
+   * not spend the reader's agent on twenty reviews. A setting, not main's key: it names no program,
+   * and main runs only the line the reader confirmed. */
+  autoReview: choice(StoredAutoReview),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -144,8 +192,8 @@ export function mergeSettings(current: Settings, patch: SettingsPatch): Settings
 
 /** Every setting, decided: what the app actually applies. */
 export type ResolvedSettings = {
-  readonly [Key in keyof Settings]-?: Exclude<Settings[Key], undefined>;
-};
+  readonly [Key in Exclude<keyof Settings, "autoReview">]-?: Exclude<Settings[Key], undefined>;
+} & { readonly autoReview: AutoReviewSettings };
 
 /** The values a fresh install runs on. `theme` is not here because its default is not a
  * constant — it follows the OS until the reader picks one (`resolveSettings`). */
@@ -192,6 +240,8 @@ export const SETTINGS_DEFAULTS: Omit<ResolvedSettings, "theme"> = {
   // `gh` runs, and on a signed build the first notification asks macOS's permission, which is
   // better asked while the reader is looking at the setting than while they are away.
   queueWatch: "off",
+  // Off, and when on, narrow: new requests only, three a day, nothing over 800 changed lines.
+  autoReview: { on: false, from: { kind: "anyone" }, maxLines: 800, perDay: 3, newCommits: false },
 };
 
 /** Fills every unchosen key. `systemDark` is an input rather than read here so this stays a
@@ -216,6 +266,18 @@ export function resolveSettings(
     pullRequestPrompt: settings.pullRequestPrompt ?? SETTINGS_DEFAULTS.pullRequestPrompt,
     branchPrompt: settings.branchPrompt ?? SETTINGS_DEFAULTS.branchPrompt,
     queueWatch: settings.queueWatch ?? SETTINGS_DEFAULTS.queueWatch,
+    autoReview: resolveAutoReview(settings.autoReview ?? {}),
+  };
+}
+
+function resolveAutoReview(stored: StoredAutoReview): AutoReviewSettings {
+  const defaults = SETTINGS_DEFAULTS.autoReview;
+  return {
+    on: stored.on ?? defaults.on,
+    from: stored.from ?? defaults.from,
+    maxLines: stored.maxLines ?? defaults.maxLines,
+    perDay: stored.perDay ?? defaults.perDay,
+    newCommits: stored.newCommits ?? defaults.newCommits,
   };
 }
 

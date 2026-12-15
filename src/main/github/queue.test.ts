@@ -191,6 +191,30 @@ describe("getReviewQueue", () => {
     });
   });
 
+  it("reads the size and the teams asked, for Review automatically, and an odd one costs only that fact", async () => {
+    const teamAsked = {
+      nodes: [
+        { requestedReviewer: { kind: "Team", combinedSlug: "acme/platform" } },
+        { requestedReviewer: { kind: "User" } },
+      ],
+    };
+    const answer = await read(
+      graphqlAnswer(
+        queueSearch([
+          queueNode(12, { additions: 900, deletions: 340, reviewRequests: teamAsked }),
+          queueNode(11, { additions: "many", reviewRequests: { nodes: "no" } }),
+        ]),
+      ),
+    );
+    expect(answer).toEqual({
+      ok: true,
+      value: {
+        items: [row(12, { changedLines: 1240, teams: ["acme/platform"] }), row(11)],
+        total: 2,
+      },
+    });
+  });
+
   it("keeps an author's picture only from GitHub's avatar host", async () => {
     const answer = await read(
       graphqlAnswer(

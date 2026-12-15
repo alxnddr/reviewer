@@ -1,7 +1,13 @@
 import { DEVELOPER_SIGNED } from "../../shared/developer-signed";
 import type { RecentReview } from "../../shared/review-ipc";
 import type { QueueWatchPaused, QueueWatchStatus } from "../../shared/queue-watch-ipc";
-import { seenByReader, watchStep, type SeenQueue } from "../../shared/queue-watch";
+import type { GitHubQueue } from "../../shared/github-ipc";
+import {
+  seenByReader,
+  watchStep,
+  type SeenQueue,
+  type ToldPullRequest,
+} from "../../shared/queue-watch";
 import type { QueueWatchEvery } from "../../shared/settings";
 import type { QueueLogin, QueueReads } from "../github/queue";
 import type { Teller } from "./tell";
@@ -87,6 +93,13 @@ export type WatchDeps = {
   changed: () => void;
   /** Whether this run is exposed to another program (`github/exposure.ts`). */
   exposed: () => boolean;
+  /** Review automatically (`auto-review.ts`): what a successful check told, with its queue and
+   * the reviews it was joined with. */
+  consider: (
+    told: readonly ToldPullRequest[],
+    queue: GitHubQueue,
+    recents: readonly RecentReview[],
+  ) => void;
   now: () => number;
   /** Runs `run` once, `ms` from now; answers a function that cancels it. */
   schedule: (run: () => void, ms: number) => () => void;
@@ -207,6 +220,7 @@ export function createQueueWatch(deps: WatchDeps): QueueWatch {
           known = { login: asked.login, seen: step.next };
           toldAny = step.told.length > 0;
           deps.teller.tell(step.told, step.next.unseen.size);
+          deps.consider(step.told, asked.answer.value, recents);
         }
       }
     } catch (error) {

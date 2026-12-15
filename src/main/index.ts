@@ -241,6 +241,13 @@ if (app.requestSingleInstanceLock()) {
     syncPullRequestMenuItem(sessionStore.list());
     // GitHub's API is reached only through the reader's `gh` (`gh api`, `main/github/gh/
     // transport.ts`, reached only as `gh.transport`).
+    const agentCommand = createAgentCommandHandlers({
+      shell: loginShell,
+      store: commandStore,
+      runner: commandRunner,
+      exposedBy,
+      confirm: confirmInDialog,
+    });
     registerIpcHandlers(
       reviewDeps,
       sessionsRepinned,
@@ -257,16 +264,9 @@ if (app.requestSingleInstanceLock()) {
       // worktrees, for their reason: `~/.rvw` is the CLI's, and a file in the worktree would be
       // the reader's work to the flow (`main/pull-request/history.ts` says both).
       join(app.getPath("userData"), "history"),
+      agentCommand,
     );
-    registerAgentCommandIpcHandlers(
-      createAgentCommandHandlers({
-        shell: loginShell,
-        store: commandStore,
-        runner: commandRunner,
-        exposedBy,
-        confirm: confirmInDialog,
-      }),
-    );
+    registerAgentCommandIpcHandlers(agentCommand);
     registerLocalBranchesIpcHandlers(projectFolders, branchScanner, branchDeps, storeArchive());
 
     // A first-instance launch-by-file (`reviewer x.reviewer` cold start)

@@ -82,6 +82,7 @@ const bridge: ReviewerBridge = {
   stopAgentCommand: (request) => invoke(IpcChannel.commandStop, request),
   getQueueWatchStatus: () => invoke(IpcChannel.queueWatchStatus, undefined),
   markQueueWatchSeen: () => invoke(IpcChannel.queueWatchSeen, undefined),
+  getAutoReviewStatus: () => invoke(IpcChannel.autoReviewStatus, undefined),
   setArchived: (request) => invoke(IpcChannel.archiveSet, request),
   listProjectFolders: () => invoke(IpcChannel.projectFolders, undefined),
   chooseProjectFolders: () => invoke(IpcChannel.projectFoldersChoose, undefined),

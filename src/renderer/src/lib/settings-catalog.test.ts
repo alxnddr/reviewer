@@ -40,10 +40,10 @@ describe("SETTING_ENTRIES", () => {
     expect(Settings.safeParse({ agentCommand: "touch x" }).data).not.toHaveProperty("agentCommand");
   });
 
-  it("draws the GitHub tab in the order a reader sets it up: account, Review, prompt, notification", () => {
+  it("draws the GitHub tab in the order a reader sets it up: account, Review, prompt, notification, automatic review", () => {
     expect(
       SETTING_ENTRIES.filter((entry) => entry.group === "github").map((entry) => entry.key),
-    ).toEqual(["account", "agentCommand", "pullRequestPrompt", "queueWatch"]);
+    ).toEqual(["account", "agentCommand", "pullRequestPrompt", "queueWatch", "autoReview"]);
   });
 
   it("leaves no group empty", () => {

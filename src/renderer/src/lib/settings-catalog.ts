@@ -101,11 +101,17 @@ export type TextEntry = Row<KeysOf<string>> & {
  * reads main's status itself. */
 export type WatchEntry = Row<"queueWatch"> & { readonly kind: "watch" };
 
+/** Whether main starts the reader's command on a new review request by itself, and its limits:
+ * from whom, how big, how many a day, and new commits too. Drawn by
+ * `components/settings/AutoReviewRow.tsx`, which says what it did and why it cannot run. */
+export type AutoReviewEntry = Row<"autoReview"> & { readonly kind: "autoReview" };
+
 /** A row for a key of `Settings`: what the dialog stores, through the settings store. */
 export type SettingKeyEntry =
   | SelectEntry<"theme">
   | SelectEntry<"editor">
   | WatchEntry
+  | AutoReviewEntry
   | NumberEntry
   | FontEntry
   | BooleanEntry
@@ -247,7 +253,8 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     description: "Add the evidence, folded, to comments you copy or post for the author.",
   },
   // The GitHub tab, in the order a reader meets it: who Reviewer asks GitHub as, what Review does
-  // with a pull request, the prompt it hands over, and whether to be told of a new request.
+  // with a pull request, the prompt it hands over, whether to be told of a new request, and
+  // whether to review it unasked.
   {
     kind: "account",
     key: "account",
@@ -283,6 +290,15 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     label: "Tell me when a review is requested",
     description: "Reviewer checks GitHub every 10 minutes while it runs, the window closed or not.",
     keywords: "notify notification background dock badge check new review requests",
+  },
+  {
+    kind: "autoReview",
+    key: "autoReview",
+    group: "github",
+    label: "Review automatically",
+    description:
+      "When a review is requested, Reviewer runs your command for it on its own, within limits you set.",
+    keywords: "auto automatic agent run start limit team people size daily tokens",
   },
   // Your own branches: where they are found, then what Review hands the agent for one.
   {

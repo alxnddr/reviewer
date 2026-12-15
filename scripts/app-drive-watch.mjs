@@ -1,8 +1,20 @@
-import { readFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
+  CONVERSATION_KEY,
   DRAFT,
+  PR,
   QUEUE_KEY,
+  ROOT,
+  conversationAnswer,
+  git,
   auditGhCalls,
   clickMenu,
   emitReview,
@@ -12,7 +24,7 @@ import {
   START_PAGE_MARK,
   until,
 } from "./app-drive-lib.mjs";
-import { closeTabFromMenu, queueSection } from "./app-drive-github.mjs";
+import { closeTabFromMenu, gitEnvOf, queueFlow, queueSection } from "./app-drive-github.mjs";
 
 // Main's background check of the review queue (`src/main/queue-watch/`), driven in the built app:
 // turned on from the start page's Notify me and from Settings, its first check a silent baseline,
@@ -50,6 +62,14 @@ import { closeTabFromMenu, queueSection } from "./app-drive-github.mjs";
 //                        check said with no notification and no bounce.
 //   queue-watch-paused   gh signed in nowhere: the row says the check is paused and links to
 //                        Settings ▸ GitHub, the queue is never asked, nothing is told.
+//   auto-review          Review automatically on, at most one a day, with a recorder as the
+//                        reader's command (`agent-command/fixture.ts`'s machine). Two requests
+//                        arrive in one check: the command runs once, for the first, with its
+//                        values; the second is skipped, one at a time, and a later check starts
+//                        nothing; the notification says Reviewing … automatically; the row reads
+//                        Your agent is reviewing; Settings' row says 1 of 1 today, the last
+//                        review and the skip, at 800×500, and off. After Stop and a relaunch, a
+//                        third request is skipped for the day's cap and nothing runs.
 //
 // **Recorded, never shown.** Before a scenario turns the check on, main's `Notification.prototype`
 // `show` and `close`, `Notification.remove`, and `app.dock`'s `setBadge` and `bounce` are replaced
@@ -1255,3 +1275,234 @@ export const WATCH_SCENARIOS = {
     },
   }),
 };
+
+// --- Review automatically ------------------------------------------------------------------------
+
+const FIXTURE = join(ROOT, "src", "main", "agent-command", "fixture.ts");
+/** A recorder that then stays running, so its run is out until Stop. */
+const AUTO_PROGRAM = "review-holds";
+const AUTO_LINE = `${AUTO_PROGRAM} {pr} {kind} {base} {title}`;
+const AUTO_LABEL = "Review automatically";
+const AUTO_PRS = {
+  first: { number: PR.number, title: "Retry uploads with backoff" },
+  second: { number: 43, title: "Stream large responses" },
+  third: { number: 44, title: "Log the request id" },
+};
+
+/** `pr` asked of the reader, in the pull request flow's repository, 40 lines changed. */
+function autoNode(flow, pr) {
+  return {
+    ...queueNode({ number: pr.number, title: pr.title, head: flow.prHead }),
+    additions: 30,
+    deletions: 10,
+  };
+}
+
+function autoTable(flow, prs) {
+  return signedInTable({
+    [QUEUE_KEY]: [queueAnswer(prs.map((pr) => autoNode(flow, pr)))],
+    [CONVERSATION_KEY]: [conversationAnswer({ head: flow.prHead })],
+  });
+}
+
+function autoRecordings(appHome) {
+  const dir = join(appHome, "recorded");
+  return existsSync(dir)
+    ? readdirSync(dir)
+        .toSorted()
+        .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")))
+    : [];
+}
+
+function autoStatus(page) {
+  return page.evaluate(() => window.reviewer.getAutoReviewStatus());
+}
+
+/** Review automatically's row text in Settings, once it holds `words`, or null. */
+function autoRowSays(run, words) {
+  return until(async () => {
+    const text = await run.page.evaluate(
+      () => document.querySelector("[data-auto-review-row]")?.innerText ?? null,
+    );
+    return text !== null && text.includes(words) ? text : null;
+  }, 15_000);
+}
+
+const autoScenario = {
+  setup: async (fixtures, appHome) => {
+    const flow = queueFlow(fixtures, "auto-review");
+    for (const pr of [AUTO_PRS.second, AUTO_PRS.third]) {
+      git(flow.hub, "update-ref", `refs/pull/${pr.number}/head`, flow.prHead);
+    }
+    const { createCommandRig } = await import(FIXTURE);
+    const rig = createCommandRig();
+    for (const name of [".zshenv", ".zprofile", ".zshrc", ".bash_profile", ".profile"]) {
+      copyFileSync(join(rig.home, name), join(appHome, name));
+    }
+    const holds = join(rig.bin, AUTO_PROGRAM);
+    writeFileSync(holds, '#!/bin/sh\nreview-recorder "$@"\nexec sleep 600\n');
+    chmodSync(holds, 0o755);
+    fixtures.shared.set("rig:auto-review", rig);
+  },
+  teardown: (fixtures) => {
+    fixtures.shared.get("rig:auto-review")?.dispose();
+    fixtures.shared.delete("rig:auto-review");
+  },
+  standIn: (fixtures) => autoTable(queueFlow(fixtures, "auto-review"), []),
+  userData: (fixtures) => queueFlow(fixtures, "auto-review").userData,
+  rvwHome: (fixtures) => queueFlow(fixtures, "auto-review").rvwHome,
+  env: (fixtures) => gitEnvOf(queueFlow(fixtures, "auto-review")),
+  settings: () => ({
+    agentCommand: AUTO_LINE,
+    queueWatch: "10m",
+    autoReview: { on: true, perDay: 1 },
+  }),
+  argv: () => [EXPOSE_GC],
+  run: async (run) => {
+    const flow = queueFlow(run.fixtures, "auto-review");
+    const seam = await installTellRecorders(run.app, "show");
+    run.check("the recorders reach main", seam.showReachesInstances && seam.dockReplaced, seam);
+    const baseline = await until(async () => {
+      const status = await watchStatus(run.page);
+      return status.lastCheck === null ? null : status;
+    }, 30_000);
+    run.check("launched on, the first check runs and is the baseline", baseline !== null, baseline);
+
+    // Two requests in one check: one review starts, the other waits for the reader.
+    run.standIn.setTable(autoTable(flow, [AUTO_PRS.first, AUTO_PRS.second]));
+    const burst = await wakeCheck(run, "two requests");
+    const recorded = await until(() => autoRecordings(run.appHome)[0] ?? null, 90_000);
+    const status = await until(async () => {
+      const now = await autoStatus(run.page);
+      return now.last === null ? null : now;
+    }, 30_000);
+    run.observe("autoStatus", status);
+    run.observe("recording", recorded === null ? null : { argv: recorded.argv, cwd: recorded.cwd });
+    const prUrl = `https://github.com/${PR.owner}/${PR.repo}/pull/${AUTO_PRS.first.number}`;
+    run.check(
+      "the reader's command ran once, for the first request, with its values, in its worktree",
+      wakeRan(burst) &&
+        recorded !== null &&
+        recorded.argv[0] === prUrl &&
+        recorded.argv[2] === "main" &&
+        recorded.argv[3] === AUTO_PRS.first.title &&
+        recorded.cwd === flow.worktree,
+      recorded === null
+        ? null
+        : { argv: recorded.argv, cwd: recorded.cwd, worktree: flow.worktree },
+    );
+    run.check(
+      "main's record: 1 today, the last start the first request, the second skipped one at a time",
+      status?.today === 1 &&
+        status.last?.pullRequest.number === AUTO_PRS.first.number &&
+        status.lastSkip?.skip.kind === "oneAtATime" &&
+        status.lastSkip.skip.pullRequest.number === AUTO_PRS.second.number,
+      status,
+    );
+    const told = await until(async () => {
+      const seen = await recordedTelling(run.app);
+      return seen.notifications.some((each) => each.title.startsWith("Reviewing")) ? seen : null;
+    });
+    run.observe("notifications", told?.notifications ?? null);
+    run.check(
+      "the notification says it is reviewing the first request automatically, silent",
+      told?.notifications.at(-1)?.title ===
+        `Reviewing ${PR.owner}/${PR.repo} #${AUTO_PRS.first.number} automatically` &&
+        told.notifications.at(-1)?.body === AUTO_PRS.first.title &&
+        told.notifications.at(-1)?.silent === true,
+      told?.notifications ?? null,
+    );
+    const queue = queueSection(run.page);
+    const working = await until(async () => {
+      const text = await queue.innerText();
+      return text.includes("Your agent is reviewing") ? text : null;
+    }, 30_000);
+    run.check(
+      "the first request's row reads Your agent is reviewing, the second offers Review",
+      working !== null &&
+        (await queue.getByRole("button", { name: "Review", exact: true }).count()) === 1,
+      working ?? (await queue.innerText()),
+    );
+    await run.app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setSize(800, 500);
+    });
+    await run.shot("start-page");
+
+    // A later check with nothing new starts nothing.
+    const quiet = await wakeCheck(run, "nothing new");
+    await run.page.waitForTimeout(3000);
+    run.check(
+      "a later check with nothing new runs nothing more",
+      wakeRan(quiet) && autoRecordings(run.appHome).length === 1,
+      autoRecordings(run.appHome).length,
+    );
+
+    // Settings ▸ GitHub's row, on and then off, at 800×500.
+    await clickMenu(run.app, ["Reviewer", "Settings…"]);
+    await run.page.getByRole("tab", { name: "GitHub" }).click();
+    await run.page.getByLabel(AUTO_LABEL, { exact: true }).scrollIntoViewIfNeeded();
+    const onRow = await autoRowSays(run, "1 of 1 today");
+    run.observe("rowOn", onRow);
+    run.check(
+      "Settings' row says 1 of 1 today, the last review, and the skip",
+      onRow?.includes(`Last: ${PR.owner}/${PR.repo} #${AUTO_PRS.first.number}`) === true &&
+        onRow.includes(
+          `Skipped ${PR.owner}/${PR.repo} #${AUTO_PRS.second.number}: another review was still running.`,
+        ),
+      onRow,
+    );
+    await run.page.evaluate(() =>
+      document
+        .querySelector('[data-auto-review-row] [role="status"]')
+        ?.scrollIntoView({ block: "end" }),
+    );
+    await run.shot("settings-on");
+    await run.page.getByLabel(AUTO_LABEL, { exact: true }).click();
+    const offRow = await autoRowSays(run, "within limits you set");
+    const offFile = settingsFile(run).autoReview ?? null;
+    run.check(
+      "turned off, the knobs go and settings.json keeps only the cap",
+      offRow !== null &&
+        !offRow.includes("At most") &&
+        JSON.stringify(offFile) === JSON.stringify({ perDay: 1 }),
+      { row: offRow, file: offFile },
+    );
+    await run.shot("settings-off");
+    await run.page.getByLabel(AUTO_LABEL, { exact: true }).click();
+    await closeSettings(run.page);
+
+    // Stop the run, relaunch: the day's cap holds.
+    const stopped = await run.page.evaluate(
+      (pullRequest) =>
+        window.reviewer.stopAgentCommand({ target: { kind: "pullRequest", pullRequest } }),
+      PR,
+    );
+    run.observe("stopped", stopped);
+    run.standIn.setTable(autoTable(flow, [AUTO_PRS.first, AUTO_PRS.second]));
+    await run.relaunch({ argv: [EXPOSE_GC] });
+    await installTellRecorders(run.app, "show");
+    await until(async () => {
+      const now = await watchStatus(run.page);
+      return now.lastCheck === null ? null : now;
+    }, 30_000);
+    run.standIn.setTable(autoTable(flow, [AUTO_PRS.first, AUTO_PRS.second, AUTO_PRS.third]));
+    const capped = await wakeCheck(run, "after a relaunch");
+    const afterCap = await until(async () => {
+      const now = await autoStatus(run.page);
+      return now.lastSkip?.skip.kind === "dailyCap" ? now : null;
+    }, 30_000);
+    await run.page.waitForTimeout(3000);
+    run.observe("afterRelaunch", afterCap);
+    run.check(
+      "after a relaunch a third request is skipped for the day's cap, and nothing runs",
+      wakeRan(capped) &&
+        afterCap?.today === 1 &&
+        afterCap.lastSkip?.skip.pullRequest.number === AUTO_PRS.third.number &&
+        autoRecordings(run.appHome).length === 1,
+      { status: afterCap, recordings: autoRecordings(run.appHome).length },
+    );
+    run.observe("telling", await recordedTelling(run.app));
+  },
+};
+
+WATCH_SCENARIOS["auto-review"] = autoScenario;
