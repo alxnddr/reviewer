@@ -12,7 +12,6 @@ import {
   holdView,
   INLINE_FRAME,
   inlineBox,
-  inlineScale,
   VIEWER_FRAME,
   KEEP_VISIBLE,
   MAX_FIT_SCALE,
@@ -30,6 +29,7 @@ import {
   wheelZooms,
   zoomAt,
   zoomLabel,
+  type Pane,
   type Size,
   type View,
 } from "./diagram-view";
@@ -75,8 +75,7 @@ function laidOut(box: { width: string; aspectRatio: string }, room: number): Siz
 }
 
 function scaledToColumn(natural: Size, column: number, maxHeight: number): Size {
-  const scale = inlineScale(natural, column, maxHeight);
-  return { width: natural.width * scale, height: natural.height * scale };
+  return laidOut(inlineBox(natural, maxHeight), column);
 }
 
 describe("a diagram given more room than its column", () => {
@@ -89,50 +88,26 @@ describe("a diagram given more room than its column", () => {
   });
 });
 
-describe("a diagram in the column", () => {
-  const MAX = 520;
-
-  it("scales down to whichever of the column and the height cap binds harder, never up", () => {
-    expect(inlineScale({ width: 200, height: 100 }, 700, MAX)).toBe(1);
-    expect(inlineScale({ width: 1400, height: 400 }, 700, MAX)).toBe(0.5);
-    expect(inlineScale({ width: 400, height: 1040 }, 700, MAX)).toBe(0.5);
-    expect(inlineScale({ width: 1400, height: 2080 }, 700, MAX)).toBe(0.25);
-  });
-
-  it.each([
-    [{ width: 200, height: 100 }, 700],
-    [{ width: 1400, height: 400 }, 700],
-    [{ width: 400, height: 1040 }, 700],
-    [{ width: 1400, height: 2080 }, 700],
-    [{ width: 523.5, height: 300 }, 320],
-    [{ width: 900, height: 900 }, 1200],
-    [{ width: 37, height: 4000 }, 640],
-  ])("lays out %o in a %ipx column at exactly its inline scale", (natural, column) => {
-    const box = inlineBox(natural, MAX);
-    const laid = laidOut(box, column);
-    const expected = scaledToColumn(natural, column, MAX);
-    expect(laid.width).toBeCloseTo(expected.width, 6);
-    expect(laid.height).toBeCloseTo(expected.height, 6);
-  });
-});
-
 const CONTENT: Size = { width: 1000, height: 500 };
 const PANE: Size = { width: 848, height: 648 };
+const VIEWER: Pane = { content: CONTENT, viewport: PANE, frame: VIEWER_FRAME };
 
 describe("fit", () => {
   it("fits the whole diagram inside the padding, centred", () => {
-    const view = fitView(CONTENT, PANE, VIEWER_FRAME);
+    const view = fitView(VIEWER);
     expect(view.scale).toBeCloseTo((848 - 2 * VIEWER_PADDING) / 1000, 9);
     expect(view.x).toBeCloseTo(VIEWER_PADDING, 9);
     expect(view.y + CONTENT.height * view.scale).toBeCloseTo(PANE.height - view.y, 9);
   });
 
   it("scales a small diagram up, but not past MAX_FIT_SCALE", () => {
-    expect(fitScale({ width: 40, height: 20 }, PANE, VIEWER_FRAME)).toBe(MAX_FIT_SCALE);
+    expect(fitScale({ ...VIEWER, content: { width: 40, height: 20 } })).toBe(MAX_FIT_SCALE);
   });
 
   it("stays positive in a pane smaller than its padding", () => {
-    expect(fitScale(CONTENT, { width: 10, height: 10 }, VIEWER_FRAME)).toBeGreaterThan(0);
+    expect(
+      fitScale({ content: CONTENT, viewport: { width: 10, height: 10 }, frame: VIEWER_FRAME }),
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -142,31 +117,29 @@ describe("zoomAt", () => {
   it("keeps the point under the cursor where it was", () => {
     const point = { x: 400, y: 300 };
     const before = { x: (point.x - start.x) / start.scale, y: (point.y - start.y) / start.scale };
-    const view = zoomAt(start, 2, point, CONTENT, PANE, VIEWER_FRAME);
+    const view = zoomAt(start, 2, point, VIEWER);
     expect(view.scale).toBe(2);
     expect(view.x + before.x * view.scale).toBeCloseTo(point.x, 9);
     expect(view.y + before.y * view.scale).toBeCloseTo(point.y, 9);
   });
 
   it("holds the scale to the limits", () => {
-    const limits = scaleLimits(CONTENT, PANE, VIEWER_FRAME);
-    expect(zoomAt(start, 1000, { x: 0, y: 0 }, CONTENT, PANE, VIEWER_FRAME).scale).toBe(limits.max);
-    expect(zoomAt(start, 0.0001, { x: 0, y: 0 }, CONTENT, PANE, VIEWER_FRAME).scale).toBe(
-      limits.min,
-    );
+    const limits = scaleLimits(VIEWER);
+    expect(zoomAt(start, 1000, { x: 0, y: 0 }, VIEWER).scale).toBe(limits.max);
+    expect(zoomAt(start, 0.0001, { x: 0, y: 0 }, VIEWER).scale).toBe(limits.min);
     expect(limits.max).toBe(MAX_SCALE);
   });
 
   it("lets a tiny diagram's fit exceed MAX_SCALE when it must", () => {
     const tiny = { width: 2, height: 1 };
-    expect(scaleLimits(tiny, PANE, VIEWER_FRAME).max).toBe(
-      Math.max(MAX_SCALE, fitScale(tiny, PANE, VIEWER_FRAME)),
+    expect(scaleLimits({ content: tiny, viewport: PANE, frame: VIEWER_FRAME }).max).toBe(
+      Math.max(MAX_SCALE, fitScale({ content: tiny, viewport: PANE, frame: VIEWER_FRAME })),
     );
   });
 
   it("goes to 100% about the pane's centre", () => {
-    const fitted = fitView(CONTENT, PANE, VIEWER_FRAME);
-    const view = actualSizeView(fitted, CONTENT, PANE, VIEWER_FRAME);
+    const fitted = fitView(VIEWER);
+    const view = actualSizeView(fitted, VIEWER);
     expect(view.scale).toBe(1);
     const centre = { x: PANE.width / 2, y: PANE.height / 2 };
     const pointBefore = (centre.x - fitted.x) / fitted.scale;
@@ -176,22 +149,25 @@ describe("zoomAt", () => {
 
 describe("panning", () => {
   it("moves the diagram by the drag", () => {
-    const view = panBy({ scale: 1, x: 0, y: 0 }, 30, -20, CONTENT, PANE, VIEWER_FRAME);
+    const view = panBy({ scale: 1, x: 0, y: 0 }, 30, -20, VIEWER);
     expect(view).toEqual({ scale: 1, x: 30, y: -20 });
   });
 
   it("never loses the diagram off an edge", () => {
-    const far = panBy({ scale: 1, x: 0, y: 0 }, 1e6, 1e6, CONTENT, PANE, VIEWER_FRAME);
+    const far = panBy({ scale: 1, x: 0, y: 0 }, 1e6, 1e6, VIEWER);
     expect(far.x).toBe(PANE.width - KEEP_VISIBLE);
     expect(far.y).toBe(PANE.height - KEEP_VISIBLE);
-    const back = panBy({ scale: 1, x: 0, y: 0 }, -1e6, -1e6, CONTENT, PANE, VIEWER_FRAME);
+    const back = panBy({ scale: 1, x: 0, y: 0 }, -1e6, -1e6, VIEWER);
     expect(back.x + CONTENT.width).toBe(KEEP_VISIBLE);
     expect(back.y + CONTENT.height).toBe(KEEP_VISIBLE);
   });
 
   it("keeps a diagram drawn smaller than KEEP_VISIBLE wholly on screen", () => {
     const small = { width: 20, height: 10 };
-    const view = constrain({ scale: 1, x: -500, y: 5000 }, small, PANE, VIEWER_FRAME);
+    const view = constrain(
+      { scale: 1, x: -500, y: 5000 },
+      { content: small, viewport: PANE, frame: VIEWER_FRAME },
+    );
     expect(view.x).toBe(0);
     expect(view.y).toBe(PANE.height - small.height);
   });
@@ -239,9 +215,9 @@ describe("wheelPanDelta", () => {
   });
 
   it("leaves holding the diagram on screen to panBy", () => {
-    const view = fitView(CONTENT, PANE, VIEWER_FRAME);
+    const view = fitView(VIEWER);
     const { dx, dy } = wheelPanDelta(0, 1_000_000, 0);
-    const moved = panBy(view, dx, dy, CONTENT, PANE, VIEWER_FRAME);
+    const moved = panBy(view, dx, dy, VIEWER);
     expect(moved.y + CONTENT.height * moved.scale).toBeGreaterThanOrEqual(KEEP_VISIBLE);
   });
 });
@@ -256,75 +232,67 @@ describe("zoomLabel", () => {
 describe("zoomed in the column (INLINE_FRAME)", () => {
   const NATURAL: Size = { width: 1400, height: 400 };
   const BOX: Size = scaledToColumn(NATURAL, 700, 520);
+  const INLINE: Pane = { content: NATURAL, viewport: BOX, frame: INLINE_FRAME };
 
   it("fits by filling the box exactly, with no padding and never up", () => {
-    const view = fitView(NATURAL, BOX, INLINE_FRAME);
+    const view = fitView(INLINE);
     expect(view).toEqual({ scale: 0.5, x: 0, y: 0 });
     const small = { width: 200, height: 100 };
-    expect(fitScale(small, scaledToColumn(small, 700, 520), INLINE_FRAME)).toBe(1);
+    expect(
+      fitScale({ content: small, viewport: scaledToColumn(small, 700, 520), frame: INLINE_FRAME }),
+    ).toBe(1);
   });
 
   it("does not zoom out past the fit", () => {
-    const fitted = fitView(NATURAL, BOX, INLINE_FRAME);
-    expect(scaleLimits(NATURAL, BOX, INLINE_FRAME).min).toBe(fitted.scale);
-    expect(zoomAt(fitted, 0.01, { x: 10, y: 10 }, NATURAL, BOX, INLINE_FRAME)).toEqual(fitted);
+    const fitted = fitView(INLINE);
+    expect(scaleLimits(INLINE).min).toBe(fitted.scale);
+    expect(zoomAt(fitted, 0.01, { x: 10, y: 10 }, INLINE)).toEqual(fitted);
   });
 
   it("makes a drag at fit do nothing", () => {
-    const fitted = fitView(NATURAL, BOX, INLINE_FRAME);
-    expect(panBy(fitted, 120, -80, NATURAL, BOX, INLINE_FRAME)).toEqual(fitted);
-    expect(pastFit(fitted, NATURAL, BOX, INLINE_FRAME)).toBe(false);
+    const fitted = fitView(INLINE);
+    expect(panBy(fitted, 120, -80, INLINE)).toEqual(fitted);
+    expect(pastFit(fitted, INLINE)).toBe(false);
   });
 
   it("pans a zoomed drawing, but never opens a gap at the box's edge", () => {
-    const zoomed = zoomAt(
-      fitView(NATURAL, BOX, INLINE_FRAME),
-      2,
-      { x: 350, y: 100 },
-      NATURAL,
-      BOX,
-      INLINE_FRAME,
-    );
-    expect(pastFit(zoomed, NATURAL, BOX, INLINE_FRAME)).toBe(true);
-    const moved = panBy(zoomed, 30, 0, NATURAL, BOX, INLINE_FRAME);
+    const zoomed = zoomAt(fitView(INLINE), 2, { x: 350, y: 100 }, INLINE);
+    expect(pastFit(zoomed, INLINE)).toBe(true);
+    const moved = panBy(zoomed, 30, 0, INLINE);
     expect(moved.x).toBe(Math.min(zoomed.x + 30, 0));
-    const left = panBy(zoomed, 1e6, 1e6, NATURAL, BOX, INLINE_FRAME);
+    const left = panBy(zoomed, 1e6, 1e6, INLINE);
     expect(left.x).toBe(0);
     expect(left.y).toBe(0);
-    const right = panBy(zoomed, -1e6, -1e6, NATURAL, BOX, INLINE_FRAME);
+    const right = panBy(zoomed, -1e6, -1e6, INLINE);
     expect(right.x + NATURAL.width * right.scale).toBe(BOX.width);
     expect(right.y + NATURAL.height * right.scale).toBe(BOX.height);
   });
 
   it("centres the drawing on an axis it does not fill", () => {
     const pane = { width: 700, height: 201 };
-    const view = constrain({ scale: 0.5, x: 0, y: 40 }, NATURAL, pane, INLINE_FRAME);
+    const view = constrain(
+      { scale: 0.5, x: 0, y: 40 },
+      { content: NATURAL, viewport: pane, frame: INLINE_FRAME },
+    );
     expect(view.y).toBeCloseTo(0.5, 9);
   });
 
   it("remembers a view zoomed back to the fit as the fit itself", () => {
-    const fitted = fitView(NATURAL, BOX, INLINE_FRAME);
-    const zoomed = zoomAt(fitted, 2, { x: 0, y: 0 }, NATURAL, BOX, INLINE_FRAME);
-    expect(settleView(zoomed, NATURAL, BOX, INLINE_FRAME)).toBe(zoomed);
-    const back = zoomAt(zoomed, 0.01, { x: 0, y: 0 }, NATURAL, BOX, INLINE_FRAME);
-    expect(settleView(back, NATURAL, BOX, INLINE_FRAME)).toBe("fit");
-    const small = zoomAt(
-      fitView(CONTENT, PANE, VIEWER_FRAME),
-      0.1,
-      { x: 0, y: 0 },
-      CONTENT,
-      PANE,
-      VIEWER_FRAME,
-    );
-    expect(settleView(small, CONTENT, PANE, VIEWER_FRAME)).toBe(small);
+    const fitted = fitView(INLINE);
+    const zoomed = zoomAt(fitted, 2, { x: 0, y: 0 }, INLINE);
+    expect(settleView(zoomed, INLINE)).toBe(zoomed);
+    const back = zoomAt(zoomed, 0.01, { x: 0, y: 0 }, INLINE);
+    expect(settleView(back, INLINE)).toBe("fit");
+    const small = zoomAt(fitView(VIEWER), 0.1, { x: 0, y: 0 }, VIEWER);
+    expect(settleView(small, VIEWER)).toBe(small);
   });
 
   it("holds a chosen view to a pane that has grown past it", () => {
     const zoomed = { scale: 0.6, x: -50, y: -20 };
     const wider = scaledToColumn(NATURAL, 1400, 520);
-    const held = holdView(zoomed, NATURAL, wider, INLINE_FRAME);
-    expect(held.scale).toBe(fitScale(NATURAL, wider, INLINE_FRAME));
-    expect(pastFit(held, NATURAL, wider, INLINE_FRAME)).toBe(false);
+    const held = holdView(zoomed, { content: NATURAL, viewport: wider, frame: INLINE_FRAME });
+    expect(held.scale).toBe(fitScale({ content: NATURAL, viewport: wider, frame: INLINE_FRAME }));
+    expect(pastFit(held, { content: NATURAL, viewport: wider, frame: INLINE_FRAME })).toBe(false);
   });
 });
 

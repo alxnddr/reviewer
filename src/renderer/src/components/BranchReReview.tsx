@@ -53,13 +53,11 @@ export function BranchReReview(): ReactElement | null {
   const reviews = branchReviews(branch, repo, recents);
   const target = { kind: "branch", repo: branch.repo, branch: branch.name } as const;
   const run = runForTarget(runs, target);
-  const stage = branchStage(
-    branch,
-    reviews,
-    presses[key] ?? null,
-    run === null ? null : { startedAt: Date.parse(run.startedAt), ended: !runIsOut(run) },
-    now.getTime(),
-  );
+  const stage = branchStage(branch, reviews, {
+    press: presses[key] ?? null,
+    run: run === null ? null : { startedAt: Date.parse(run.startedAt), ended: !runIsOut(run) },
+    now: now.getTime(),
+  });
   if (stage.kind === "unreviewed" || stage.kind === "reviewed") {
     return null;
   }

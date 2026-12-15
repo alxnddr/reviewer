@@ -32,6 +32,16 @@ export type QueuePress = { head: CommitSha; at: number; action: QueuePressAction
 
 export type QueueRun = { startedAt: number; ended: boolean };
 
+export type PressMoment = { press: QueuePress | null; run: QueueRun | null; now: number };
+
+export type RowPresses<Key> = {
+  pressOf: (key: Key) => QueuePress | null;
+  runOf: (key: Key) => QueueRun | null;
+  now: number;
+};
+
+const NO_PRESSES: RowPresses<unknown> = { pressOf: () => null, runOf: () => null, now: 0 };
+
 export const AGENT_WORKING_MS = 60 * 60 * 1000;
 
 export type QueueRow = {
@@ -113,12 +123,7 @@ function pressedStage(row: Omit<QueueRow, "stage">, pressed: Pressed): QueueStag
     : null;
 }
 
-export function stageOf(
-  row: Omit<QueueRow, "stage">,
-  press: QueuePress | null,
-  run: QueueRun | null,
-  now: number,
-): QueueStage {
+export function stageOf(row: Omit<QueueRow, "stage">, moment: PressMoment): QueueStage {
   const { item, reviews, standing } = row;
   switch (standing.kind) {
     case "waiting":
@@ -132,7 +137,8 @@ export function stageOf(
     }
     case "review":
     case "reReview": {
-      const pressedStageNow = press === null ? null : pressedStage(row, { press, run, now });
+      const { press } = moment;
+      const pressedStageNow = press === null ? null : pressedStage(row, { ...moment, press });
       if (pressedStageNow !== null) {
         return pressedStageNow;
       }
@@ -158,9 +164,7 @@ function arrivedStage(review: RecentReview): QueueStage {
 export function queueRows(
   queue: GitHubQueue,
   recents: readonly RecentReview[],
-  pressOf: (pr: PullRequest) => QueuePress | null = () => null,
-  runOf: (pr: PullRequest) => QueueRun | null = () => null,
-  now: number = 0,
+  presses: RowPresses<PullRequest> = NO_PRESSES,
 ): QueueRow[] {
   return queue.items.flatMap((item) => {
     const reviews = queueReviews(item, recents);
@@ -170,7 +174,14 @@ export function queueRows(
     }
     const row = { item, reviews, standing };
     return [
-      { ...row, stage: stageOf(row, pressOf(item.pullRequest), runOf(item.pullRequest), now) },
+      {
+        ...row,
+        stage: stageOf(row, {
+          press: presses.pressOf(item.pullRequest),
+          run: presses.runOf(item.pullRequest),
+          now: presses.now,
+        }),
+      },
     ];
   });
 }

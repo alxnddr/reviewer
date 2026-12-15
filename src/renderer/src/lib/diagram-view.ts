@@ -33,10 +33,6 @@ export function svgSize(svg: string): Size | null {
 
 export const INLINE_MAX_HEIGHT = 520;
 
-export function inlineScale(natural: Size, column: number, maxHeight: number): number {
-  return Math.min(1, column / natural.width, maxHeight / natural.height);
-}
-
 // Sized by CSS alone so the box is its final height in the first layout, which the doc page's scroll restore needs.
 export function inlineBox(
   natural: Size,
@@ -52,6 +48,8 @@ export function inlineBox(
 }
 
 export type View = { scale: number; x: number; y: number };
+
+type Point = { x: number; y: number };
 
 export const ZOOM_STEP = 1.25;
 
@@ -81,7 +79,9 @@ export const VIEWER_FRAME: Frame = {
 
 export const INLINE_FRAME: Frame = { padding: 0, maxFit: 1, belowFit: false, bound: "fill" };
 
-export function fitScale(content: Size, viewport: Size, frame: Frame): number {
+export type Pane = { content: Size; viewport: Size; frame: Frame };
+
+export function fitScale({ content, viewport, frame }: Pane): number {
   const room = (extent: number): number => Math.max(extent - 2 * frame.padding, 1);
   return Math.min(
     room(viewport.width) / content.width,
@@ -90,12 +90,9 @@ export function fitScale(content: Size, viewport: Size, frame: Frame): number {
   );
 }
 
-export function scaleLimits(
-  content: Size,
-  viewport: Size,
-  frame: Frame,
-): { min: number; max: number } {
-  const fit = fitScale(content, viewport, frame);
+export function scaleLimits(pane: Pane): { min: number; max: number } {
+  const fit = fitScale(pane);
+  const { frame } = pane;
   return { min: frame.belowFit ? Math.min(fit, 1) / 2 : fit, max: Math.max(MAX_SCALE, fit) };
 }
 
@@ -107,11 +104,11 @@ function centered(content: Size, viewport: Size, scale: number): View {
   };
 }
 
-export function fitView(content: Size, viewport: Size, frame: Frame): View {
-  return centered(content, viewport, fitScale(content, viewport, frame));
+export function fitView(pane: Pane): View {
+  return centered(pane.content, pane.viewport, fitScale(pane));
 }
 
-export function constrain(view: View, content: Size, viewport: Size, frame: Frame): View {
+export function constrain(view: View, { content, viewport, frame }: Pane): View {
   const axis = (offset: number, drawn: number, pane: number): number => {
     if (frame.bound === "fill") {
       return drawn >= pane ? clamp(offset, pane - drawn, 0) : (pane - drawn) / 2;
@@ -126,33 +123,21 @@ export function constrain(view: View, content: Size, viewport: Size, frame: Fram
   };
 }
 
-export function holdView(view: View, content: Size, viewport: Size, frame: Frame): View {
-  const limits = scaleLimits(content, viewport, frame);
-  return constrain(
-    { ...view, scale: clamp(view.scale, limits.min, limits.max) },
-    content,
-    viewport,
-    frame,
-  );
+export function holdView(view: View, pane: Pane): View {
+  const limits = scaleLimits(pane);
+  return constrain({ ...view, scale: clamp(view.scale, limits.min, limits.max) }, pane);
 }
 
-export function pastFit(view: View, content: Size, viewport: Size, frame: Frame): boolean {
-  return view.scale > fitScale(content, viewport, frame) * (1 + 1e-9);
+export function pastFit(view: View, pane: Pane): boolean {
+  return view.scale > fitScale(pane) * (1 + 1e-9);
 }
 
-export function settleView(view: View, content: Size, viewport: Size, frame: Frame): View | "fit" {
-  return !frame.belowFit && !pastFit(view, content, viewport, frame) ? "fit" : view;
+export function settleView(view: View, pane: Pane): View | "fit" {
+  return !pane.frame.belowFit && !pastFit(view, pane) ? "fit" : view;
 }
 
-export function zoomAt(
-  view: View,
-  scale: number,
-  point: { x: number; y: number },
-  content: Size,
-  viewport: Size,
-  frame: Frame,
-): View {
-  const limits = scaleLimits(content, viewport, frame);
+export function zoomAt(view: View, scale: number, point: Point, pane: Pane): View {
+  const limits = scaleLimits(pane);
   const next = clamp(scale, limits.min, limits.max);
   const ratio = next / view.scale;
   return constrain(
@@ -161,29 +146,20 @@ export function zoomAt(
       x: point.x - (point.x - view.x) * ratio,
       y: point.y - (point.y - view.y) * ratio,
     },
-    content,
-    viewport,
-    frame,
+    pane,
   );
 }
 
-export function paneCenter(viewport: Size): { x: number; y: number } {
+export function paneCenter(viewport: Size): Point {
   return { x: viewport.width / 2, y: viewport.height / 2 };
 }
 
-export function actualSizeView(view: View, content: Size, viewport: Size, frame: Frame): View {
-  return zoomAt(view, 1, paneCenter(viewport), content, viewport, frame);
+export function actualSizeView(view: View, pane: Pane): View {
+  return zoomAt(view, 1, paneCenter(pane.viewport), pane);
 }
 
-export function panBy(
-  view: View,
-  dx: number,
-  dy: number,
-  content: Size,
-  viewport: Size,
-  frame: Frame,
-): View {
-  return constrain({ scale: view.scale, x: view.x + dx, y: view.y + dy }, content, viewport, frame);
+export function panBy(view: View, dx: number, dy: number, pane: Pane): View {
+  return constrain({ scale: view.scale, x: view.x + dx, y: view.y + dy }, pane);
 }
 
 const DELTA_PIXELS = [1, 16, 400] as const;
@@ -213,11 +189,7 @@ export function wheelIntent(
 
 export const CLICK_SLOP = 4;
 
-export function pressTravel(
-  farthest: number,
-  start: { x: number; y: number },
-  now: { x: number; y: number },
-): number {
+export function pressTravel(farthest: number, start: Point, now: Point): number {
   return Math.max(farthest, Math.hypot(now.x - start.x, now.y - start.y));
 }
 

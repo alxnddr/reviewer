@@ -12,8 +12,10 @@ import {
   unplaceableComments,
   type CommentSlot,
   type CommentUiState,
+  type DiffItemsInput,
   type DiffSlot,
 } from "./comment-annotations";
+import { NO_DISCARDS } from "../comment-discard";
 import { RENAMES_PATCH, TWO_HUNKS_PATCH } from "./fixtures";
 import { parsePatch } from "./patch";
 
@@ -38,6 +40,14 @@ const RENAMED = parsePatch(RENAMES_PATCH, "test");
 
 const NO_UI: CommentUiState = { editing: null, draft: null };
 
+const PLAIN: Omit<DiffItemsInput, "files" | "comments" | "frozen"> = {
+  ui: { editing: null, draft: null },
+  diffStyle: "unified",
+  collapsedPaths: new Set(),
+  discards: NO_DISCARDS,
+  movedBlocks: [],
+};
+
 function comment(overrides: Partial<Comment> = {}): Comment {
   return {
     file: "src/foo.ts",
@@ -51,7 +61,7 @@ function comment(overrides: Partial<Comment> = {}): Comment {
 }
 
 function annotationsOf(comments: Comment[], ui: CommentUiState = NO_UI) {
-  const [item] = buildDiffItems(FILES, comments, ui, false);
+  const [item] = buildDiffItems({ ...PLAIN, files: FILES, comments, ui, frozen: false });
   return { item, annotations: item?.annotations ?? [] };
 }
 
@@ -85,7 +95,7 @@ describe("buildDiffItems", () => {
 
   it("places every anchor on its authored line against a frozen embedded patch, never outdated", () => {
     const wouldDrift = comment({ startLine: 90, endLine: 90 });
-    const [item] = buildDiffItems(FILES, [wouldDrift], NO_UI, true);
+    const [item] = buildDiffItems({ ...PLAIN, files: FILES, comments: [wouldDrift], frozen: true });
     const annotations = item?.annotations ?? [];
     expect(annotations[0]?.lineNumber).toBe(90);
     const slot = annotations[0]?.metadata as Extract<CommentSlot, { kind: "comment" }>;
@@ -102,7 +112,12 @@ describe("buildDiffItems", () => {
   });
 
   it("emits no annotation for a comment whose file is absent from the diff", () => {
-    const items = buildDiffItems(FILES, [comment({ file: "src/gone.ts" })], NO_UI, false);
+    const items = buildDiffItems({
+      ...PLAIN,
+      files: FILES,
+      comments: [comment({ file: "src/gone.ts" })],
+      frozen: false,
+    });
     expect(items).toHaveLength(1);
     expect(items[0]?.annotations).toHaveLength(0);
   });
@@ -114,7 +129,7 @@ describe("buildDiffItems", () => {
       startLine: 2,
       endLine: 2,
     });
-    const items = buildDiffItems(RENAMED, [authored], NO_UI, false);
+    const items = buildDiffItems({ ...PLAIN, files: RENAMED, comments: [authored], frozen: false });
     const edited = annotationsOfFile(items, "src/edit.txt");
     expect(edited).toHaveLength(1);
     expect(edited[0]?.lineNumber).toBe(2);
@@ -125,7 +140,7 @@ describe("buildDiffItems", () => {
 
   it("hosts a comment authored before a pure rename at the renamed file's header", () => {
     const authored = comment({ file: "src/old-pure.txt", startLine: 2, endLine: 2 });
-    const items = buildDiffItems(RENAMED, [authored], NO_UI, false);
+    const items = buildDiffItems({ ...PLAIN, files: RENAMED, comments: [authored], frozen: false });
     const renamed = annotationsOfFile(items, "src/pure.txt");
     expect(renamed).toHaveLength(1);
     expect(renamed[0]?.lineNumber).toBe(0);
@@ -140,7 +155,7 @@ describe("buildDiffItems", () => {
       startLine: 90,
       endLine: 90,
     });
-    const items = buildDiffItems(RENAMED, [moved], NO_UI, false);
+    const items = buildDiffItems({ ...PLAIN, files: RENAMED, comments: [moved], frozen: false });
     const edited = annotationsOfFile(items, "src/edit.txt");
     expect(edited).toHaveLength(1);
     const slot = edited[0]?.metadata as Extract<CommentSlot, { kind: "comment" }>;
@@ -164,7 +179,12 @@ describe("buildDiffItems", () => {
       "",
     ].join("\n");
     const authored = comment({ file: "src/shared.txt", startLine: 1, endLine: 1 });
-    const items = buildDiffItems(parsePatch(collision, "test"), [authored], NO_UI, false);
+    const items = buildDiffItems({
+      ...PLAIN,
+      files: parsePatch(collision, "test"),
+      comments: [authored],
+      frozen: false,
+    });
     expect(annotationsOfFile(items, "src/moved.txt")).toHaveLength(0);
     expect(annotationsOfFile(items, "src/shared.txt")).toHaveLength(1);
   });
@@ -502,14 +522,19 @@ describe("reuseUnchangedItems", () => {
 
   it("hands back the previous list when a rebuild changed nothing", () => {
     const comments = [comment()];
-    const first = buildDiffItems(files, comments, NO_UI, false);
-    const again = buildDiffItems(files, [...comments], NO_UI, false);
+    const first = buildDiffItems({ ...PLAIN, files, comments, frozen: false });
+    const again = buildDiffItems({ ...PLAIN, files, comments: [...comments], frozen: false });
     expect(reuseUnchangedItems(first, again)).toBe(first);
   });
 
   it("replaces only the item whose comment was edited", () => {
-    const first = buildDiffItems(files, [comment()], NO_UI, false);
-    const edited = buildDiffItems(files, [comment({ body: "look again" })], NO_UI, false);
+    const first = buildDiffItems({ ...PLAIN, files, comments: [comment()], frozen: false });
+    const edited = buildDiffItems({
+      ...PLAIN,
+      files,
+      comments: [comment({ body: "look again" })],
+      frozen: false,
+    });
     const merged = reuseUnchangedItems(first, edited);
     expect(merged).not.toBe(first);
     for (const [index, item] of merged.entries()) {

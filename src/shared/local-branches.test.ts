@@ -60,13 +60,7 @@ type Pressed = { press?: QueuePress; run?: QueueRun; now?: number };
 
 function stageOf(reviews: readonly RecentReview[], pressed: Pressed = {}) {
   const { press = null, run = null, now = NOW } = pressed;
-  return branchRows(
-    scan(TIP),
-    reviews,
-    () => press,
-    () => run,
-    now,
-  )[0]?.stage;
+  return branchRows(scan(TIP), reviews, { pressOf: () => press, runOf: () => run, now })[0]?.stage;
 }
 
 const PRESS: QueuePress = { head: TIP, at: PRESSED_AT, action: { kind: "review" } };

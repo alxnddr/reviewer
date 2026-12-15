@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -25,6 +26,7 @@ import {
   ZOOM_STEP,
   zoomAt,
   type Frame,
+  type Pane,
   type Size,
   type View,
 } from "@/lib/diagram-view";
@@ -85,26 +87,22 @@ function usePaneSize(paneRef: RefObject<HTMLDivElement | null>): Size | null {
   return size;
 }
 
-function resolveView(current: View | "fit", natural: Size, pane: Size, frame: Frame): View {
-  return current === "fit"
-    ? fitView(natural, pane, frame)
-    : holdView(current, natural, pane, frame);
+function resolveView(current: View | "fit", pane: Pane): View {
+  return current === "fit" ? fitView(pane) : holdView(current, pane);
 }
 
 type WheelOptions = {
   paneRef: RefObject<HTMLDivElement | null>;
-  viewport: Size | null;
-  natural: Size;
-  frame: Frame;
+  geometry: Pane | null;
   surface: Surface;
   setChosen: Dispatch<SetStateAction<View | "fit">>;
 };
 
-function useWheelZoom({ paneRef, viewport, natural, frame, surface, setChosen }: WheelOptions) {
+function useWheelZoom({ paneRef, geometry, surface, setChosen }: WheelOptions) {
   // Native and non-passive (React's onWheel is passive) so a pinch can be kept from scrolling the page.
   useEffect(() => {
     const pane = paneRef.current;
-    if (pane === null || viewport === null) {
+    if (pane === null || geometry === null) {
       return;
     }
     const onWheel = (event: WheelEvent): void => {
@@ -113,27 +111,23 @@ function useWheelZoom({ paneRef, viewport, natural, frame, surface, setChosen }:
         return;
       }
       event.preventDefault();
-      const settle = (next: View): View | "fit" => settleView(next, natural, viewport, frame);
+      const settle = (next: View): View | "fit" => settleView(next, geometry);
       if (intent === "pan") {
         const { dx, dy } = wheelPanDelta(event.deltaX, event.deltaY, event.deltaMode);
-        setChosen((current) =>
-          settle(
-            panBy(resolveView(current, natural, viewport, frame), dx, dy, natural, viewport, frame),
-          ),
-        );
+        setChosen((current) => settle(panBy(resolveView(current, geometry), dx, dy, geometry)));
         return;
       }
       const rect = pane.getBoundingClientRect();
       const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       const factor = wheelZoomFactor(event.deltaY, event.deltaMode, event.ctrlKey);
       setChosen((current) => {
-        const view = resolveView(current, natural, viewport, frame);
-        return settle(zoomAt(view, view.scale * factor, point, natural, viewport, frame));
+        const view = resolveView(current, geometry);
+        return settle(zoomAt(view, view.scale * factor, point, geometry));
       });
     };
     pane.addEventListener("wheel", onWheel, { passive: false });
     return () => pane.removeEventListener("wheel", onWheel);
-  }, [paneRef, natural, viewport, frame, surface, setChosen]);
+  }, [paneRef, geometry, surface, setChosen]);
 }
 
 type PressPan = { dragging: boolean; travels: RefObject<number[]>; pointer: PointerHandlers };
@@ -187,26 +181,23 @@ function usePressPan(drags: boolean, pan: (dx: number, dy: number) => void): Pre
 export function useZoomPane(natural: Size, frame: Frame, surface: Surface): ZoomPane {
   const paneRef = useRef<HTMLDivElement>(null);
   const viewport = usePaneSize(paneRef);
+  const geometry = useMemo(
+    () => (viewport === null ? null : { content: natural, viewport, frame }),
+    [natural, viewport, frame],
+  );
   const [chosen, setChosen] = useState<View | "fit">("fit");
-  useWheelZoom({ paneRef, viewport, natural, frame, surface, setChosen });
+  useWheelZoom({ paneRef, geometry, surface, setChosen });
 
-  const view = viewport === null ? null : resolveView(chosen, natural, viewport, frame);
-  const zoomed = view !== null && viewport !== null && pastFit(view, natural, viewport, frame);
+  const view = geometry === null ? null : resolveView(chosen, geometry);
+  const zoomed = view !== null && geometry !== null && pastFit(view, geometry);
 
-  const step = (next: (current: View, pane: Size) => View): void => {
-    if (viewport !== null) {
-      setChosen((current) =>
-        settleView(
-          next(resolveView(current, natural, viewport, frame), viewport),
-          natural,
-          viewport,
-          frame,
-        ),
-      );
+  const step = (next: (current: View, pane: Pane) => View): void => {
+    if (geometry !== null) {
+      setChosen((current) => settleView(next(resolveView(current, geometry), geometry), geometry));
     }
   };
   const pan = (dx: number, dy: number): void => {
-    step((current, pane) => panBy(current, dx, dy, natural, pane, frame));
+    step((current, pane) => panBy(current, dx, dy, pane));
   };
   const press = usePressPan(surface === "full" || zoomed, pan);
 
@@ -218,13 +209,13 @@ export function useZoomPane(natural: Size, frame: Frame, surface: Surface): Zoom
     dragging: press.dragging,
     zoomBy: (factor) => {
       step((current, pane) =>
-        zoomAt(current, current.scale * factor, paneCenter(pane), natural, pane, frame),
+        zoomAt(current, current.scale * factor, paneCenter(pane.viewport), pane),
       );
     },
     pan,
     fit: () => setChosen("fit"),
     actualSize: () => {
-      step((current, pane) => actualSizeView(current, natural, pane, frame));
+      step((current, pane) => actualSizeView(current, pane));
     },
     travels: press.travels,
     pointer: press.pointer,

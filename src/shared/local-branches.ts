@@ -3,9 +3,9 @@ import type { LocalBranch, LocalBranchesResponse, LocalRepo } from "./local-bran
 import type { RecentReview } from "./review-ipc";
 import {
   AGENT_WORKING_MS,
-  type QueuePress,
+  type PressMoment,
   type QueuePressAction,
-  type QueueRun,
+  type RowPresses,
 } from "./review-queue";
 
 export type BranchStage =
@@ -40,10 +40,9 @@ export function branchReviews(
 export function branchStage(
   branch: LocalBranch,
   reviews: readonly RecentReview[],
-  press: QueuePress | null,
-  run: QueueRun | null,
-  now: number,
+  moment: PressMoment,
 ): BranchStage {
+  const { press, run, now } = moment;
   const atTip = (review: RecentReview): boolean => review.summary?.reviewedHead === branch.tip;
   if (press !== null && press.head === branch.tip) {
     const arrived = reviews.find(
@@ -83,9 +82,7 @@ function arrivedStage(review: RecentReview): BranchStage {
 export function branchRows(
   scan: LocalBranchesResponse,
   recents: readonly RecentReview[],
-  pressOf: (branch: LocalBranch) => QueuePress | null,
-  runOf: (branch: LocalBranch) => QueueRun | null,
-  now: number,
+  presses: RowPresses<LocalBranch>,
 ): BranchRow[] {
   return scan.branches.flatMap((branch) => {
     const repo = scan.repos.find((found) => found.path === branch.repo);
@@ -98,7 +95,11 @@ export function branchRows(
         branch,
         repo,
         reviews,
-        stage: branchStage(branch, reviews, pressOf(branch), runOf(branch), now),
+        stage: branchStage(branch, reviews, {
+          press: presses.pressOf(branch),
+          run: presses.runOf(branch),
+          now: presses.now,
+        }),
       },
     ];
   });

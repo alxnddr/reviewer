@@ -15,7 +15,8 @@ import { loadReview } from "../src/shared/node/review-store/read";
 import { PATCH_DIFF, REVIEW_JSON } from "../src/shared/review-files/names";
 import { filesOfArtifact } from "../src/shared/review-files/write";
 import { parsePatch } from "../src/shared/diff/patch";
-import { buildDiffItems, type CommentUiState } from "../src/shared/diff/comment-annotations";
+import { NO_DISCARDS } from "../src/shared/comment-discard";
+import { buildDiffItems, type DiffItemsInput } from "../src/shared/diff/comment-annotations";
 import type { FileUniverse } from "../src/tools/review-coverage";
 import { artifactDiff } from "./git";
 import type { CheckReport } from "./commands/check";
@@ -197,7 +198,13 @@ function stamp(): ReviewStamp {
   return { newId: () => `id-${(n += 1)}` };
 }
 
-const UI: CommentUiState = { editing: null, draft: null };
+const PLAIN: Omit<DiffItemsInput, "files" | "comments" | "frozen"> = {
+  ui: { editing: null, draft: null },
+  diffStyle: "unified",
+  collapsedPaths: new Set(),
+  discards: NO_DISCARDS,
+  movedBlocks: [],
+};
 
 type PlacedAnnotation = { lineNumber: number; outdated: boolean };
 
@@ -461,7 +468,7 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       if (!captured.ok) throw new Error(captured.message);
       const files = parsePatch(captured.patch, "m6-exit-gate");
 
-      const derived = buildDiffItems(files, review.comments, UI, false);
+      const derived = buildDiffItems({ ...PLAIN, files, comments: review.comments, frozen: false });
       expect(annotationFor(derived, "src/engine.ts")).toEqual({ lineNumber: 2, outdated: false });
       expect(annotationFor(derived, "src/util.ts")).toEqual({ lineNumber: 2, outdated: false });
 

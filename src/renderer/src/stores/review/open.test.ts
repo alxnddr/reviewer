@@ -9,7 +9,12 @@ import {
   type ReviewOrigin,
   type ReviewStamp,
 } from "../../../../shared/review";
-import { buildDiffItems, type CommentSlot } from "../../../../shared/diff/comment-annotations";
+import { NO_DISCARDS } from "../../../../shared/comment-discard";
+import {
+  buildDiffItems,
+  type CommentSlot,
+  type DiffItemsInput,
+} from "../../../../shared/diff/comment-annotations";
 import { MULTI_STATUS_PATCH } from "../../../../shared/diff/fixtures";
 import { parsePatch } from "../../../../shared/diff/patch";
 import { resolveLayerScroll, stepLayer } from "../../../../shared/layers";
@@ -35,6 +40,14 @@ import {
 } from "../__fixtures__/review-store";
 
 freshStorePerTest();
+
+const PLAIN: Omit<DiffItemsInput, "files" | "comments" | "frozen"> = {
+  ui: { editing: null, draft: null },
+  diffStyle: "unified",
+  collapsedPaths: new Set(),
+  discards: NO_DISCARDS,
+  movedBlocks: [],
+};
 
 describe("useReviewStore.openRepository", () => {
   it("loads log and branches, brushes the newest entry, and renders its diff", async () => {
@@ -508,7 +521,7 @@ describe("exit gate", () => {
     const frozen = current.reviewDiff?.kind === "frozenPatch";
     expect(frozen).toBe(false);
 
-    const items = buildDiffItems(files, current.comments, { editing: null, draft: null }, frozen);
+    const items = buildDiffItems({ ...PLAIN, files, comments: current.comments, frozen });
     const keep = commentAnnotationOn(items, "src/keep.ts");
     expect(keep?.lineNumber).toBe(0);
     expect(keep?.slot).toMatchObject({ kind: "comment", outdated: true });
@@ -547,7 +560,7 @@ describe("exit gate", () => {
     expect(frozen).toBe(true);
     expect(bridge.getDiff).not.toHaveBeenCalled();
 
-    const items = buildDiffItems(files, current.comments, { editing: null, draft: null }, frozen);
+    const items = buildDiffItems({ ...PLAIN, files, comments: current.comments, frozen });
     const keep = commentAnnotationOn(items, "src/keep.ts");
     const gone = commentAnnotationOn(items, "src/gone.ts");
     expect(keep).toMatchObject({ lineNumber: 5, slot: { outdated: false } });

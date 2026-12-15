@@ -141,7 +141,7 @@ describe("stageOf, one stage at a time", () => {
     run: QueueRun | null = null,
   ) => {
     const row = rowOf(queued, recents);
-    return row === null ? null : stageOf(row, press, run, NOW);
+    return row === null ? null : stageOf(row, { press, run, now: NOW });
   };
 
   it("is requested when a review is asked and nothing here reads a commit", () => {

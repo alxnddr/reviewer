@@ -100,7 +100,7 @@ function pastedRow(
   const reviews = queueReviews(item, inputs.recents);
   const standing = standingOf(item, reviews) ?? { kind: "review", again: false };
   const row = { item, reviews, standing };
-  return { ...row, stage: stageOf(row, inputs.press, inputs.run, inputs.now) };
+  return { ...row, stage: stageOf(row, inputs) };
 }
 
 export function pastedLine(stage: QueueStage, state: PullRequestState, now: number): StageLine {

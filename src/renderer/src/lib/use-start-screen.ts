@@ -56,13 +56,12 @@ export function useStartQueue(login: string | null, now: Date): StartQueue {
     }
     const items = splitArchived(answer.items);
     const rowsOf = (part: typeof answer.items): QueueRow[] =>
-      queueRows(
-        { ...answer, items: part },
-        reviews,
-        (pr) => newestPress(presses[pullRequestKey(pr)] ?? null, autoPressFor(autoStart, pr)),
-        (pr) => queueRun(runs, pr),
-        now.getTime(),
-      );
+      queueRows({ ...answer, items: part }, reviews, {
+        pressOf: (pr) =>
+          newestPress(presses[pullRequestKey(pr)] ?? null, autoPressFor(autoStart, pr)),
+        runOf: (pr) => queueRun(runs, pr),
+        now: now.getTime(),
+      });
     return [rowsOf(items.shown), rowsOf(items.archived)];
   }, [answer, reviews, presses, autoStart, runs, now]);
   return { queue, rows, archivedRows };
@@ -91,13 +90,11 @@ export function useStartBranches(sessionCount: number, now: Date): StartBranches
     const scan = branchScan.value;
     const split = splitArchived(scan.branches);
     const rowsOf = (part: LocalBranch[]): BranchRow[] =>
-      branchRows(
-        { ...scan, branches: part },
-        reviews,
-        (branch) => presses[localBranchKey(branch.repo, branch.name)] ?? null,
-        (branch) => branchRun(runs, branch),
-        now.getTime(),
-      );
+      branchRows({ ...scan, branches: part }, reviews, {
+        pressOf: (branch) => presses[localBranchKey(branch.repo, branch.name)] ?? null,
+        runOf: (branch) => branchRun(runs, branch),
+        now: now.getTime(),
+      });
     return [rowsOf(split.shown), rowsOf(split.archived)];
   }, [branchScan, reviews, presses, runs, now]);
   return { branches, archivedBranches };

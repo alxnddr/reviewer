@@ -16,7 +16,7 @@ import { indexOfComment, navigableEntries, orderedComments } from "@/lib/diff/co
 import {
   buildDiffItems,
   reuseUnchangedItems,
-  type CommentUiState,
+  type DiffItemsInput,
   type DiffSlot,
 } from "../../../shared/diff/comment-annotations";
 import type { MovedBlock } from "../../../shared/diff/moved";
@@ -57,35 +57,23 @@ type DiffViewProps = {
   onFollowMove: (path: string, span: ReferenceSpan) => void;
 };
 
-type DiffItemsInput = {
-  files: PatchFile[];
-  comments: Comment[];
-  slots: CommentUiState;
-  frozen: boolean;
-  diffStyle: DiffStyle;
-  collapsedPaths: ReadonlySet<string>;
-  discards: CommentDiscards;
-  movedBlocks: readonly MovedBlock[];
-};
-
 function useDiffItems(input: DiffItemsInput): readonly CodeViewDiffItem<DiffSlot>[] {
-  const { files, comments, slots, frozen, diffStyle, collapsedPaths, discards, movedBlocks } =
-    input;
-  const { editing, draft } = slots;
+  const { files, comments, ui, frozen, diffStyle, collapsedPaths, discards, movedBlocks } = input;
+  const { editing, draft } = ui;
   const lastItems = useRef<readonly CodeViewDiffItem<DiffSlot>[]>([]);
   return useMemo(() => {
     const next = reuseUnchangedItems(
       lastItems.current,
-      buildDiffItems(
+      buildDiffItems({
         files,
         comments,
-        { editing, draft },
+        ui: { editing, draft },
         frozen,
         diffStyle,
         collapsedPaths,
         discards,
         movedBlocks,
-      ),
+      }),
     );
     lastItems.current = next;
     return next;
@@ -142,7 +130,7 @@ export function DiffView({
   const items = useDiffItems({
     files,
     comments,
-    slots: { editing, draft },
+    ui: { editing, draft },
     frozen,
     diffStyle,
     collapsedPaths,

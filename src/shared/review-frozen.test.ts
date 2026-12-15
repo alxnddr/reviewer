@@ -8,7 +8,8 @@ import {
 } from "./review";
 import { TWO_FILE_PATCH } from "./diff/fixtures";
 import { parsePatch } from "./diff/patch";
-import { buildDiffItems, type CommentUiState } from "./diff/comment-annotations";
+import { NO_DISCARDS } from "./comment-discard";
+import { buildDiffItems, type DiffItemsInput } from "./diff/comment-annotations";
 
 const SOURCE = { repo: "/repo", base: "main", head: "feature" } as const;
 
@@ -46,7 +47,13 @@ function stamp(): ReviewStamp {
   return { newId: () => `id-${(n += 1)}` };
 }
 
-const UI: CommentUiState = { editing: null, draft: null };
+const PLAIN: Omit<DiffItemsInput, "files" | "comments" | "frozen"> = {
+  ui: { editing: null, draft: null },
+  diffStyle: "unified",
+  collapsedPaths: new Set(),
+  discards: NO_DISCARDS,
+  movedBlocks: [],
+};
 
 function annotationFor(
   items: ReturnType<typeof buildDiffItems>,
@@ -76,7 +83,12 @@ describe("an imported frozen artifact", () => {
     expect(pin.ok && pin.reviewDiff.kind).toBe("frozenPatch");
 
     const files = parsePatch(imported.review.patch ?? "", "exit-gate");
-    const frozen = buildDiffItems(files, imported.review.comments, UI, true);
+    const frozen = buildDiffItems({
+      ...PLAIN,
+      files,
+      comments: imported.review.comments,
+      frozen: true,
+    });
     expect(annotationFor(frozen, "src/foo.ts")).toEqual({ lineNumber: 11, outdated: false });
     expect(annotationFor(frozen, "src/bar.ts")).toEqual({ lineNumber: 2, outdated: false });
   });

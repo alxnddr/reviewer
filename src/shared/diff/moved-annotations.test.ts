@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { Comment } from "../review";
-import { buildDiffItems, type CommentUiState } from "./comment-annotations";
+import { NO_DISCARDS } from "../comment-discard";
+import { buildDiffItems, type DiffItemsInput } from "./comment-annotations";
 import { IN_FILE_MOVE_PATCH, MOVED_BLOCK_PATCH } from "./fixtures";
 import { detectMovedBlocks, type MovedBlock } from "./moved";
 import { movedAnnotationsByFile, movedSlotKey, type MovedSlot } from "./moved-annotations";
 import { ANALYSIS_CACHE_KEY, parsePatch } from "./patch";
 
-const NO_UI: CommentUiState = { editing: null, draft: null };
+const PLAIN: Omit<DiffItemsInput, "files" | "comments" | "frozen"> = {
+  ui: { editing: null, draft: null },
+  diffStyle: "unified",
+  collapsedPaths: new Set(),
+  discards: NO_DISCARDS,
+  movedBlocks: [],
+};
 
 const FILES = parsePatch(MOVED_BLOCK_PATCH, ANALYSIS_CACHE_KEY);
 const BLOCKS = detectMovedBlocks(FILES);
@@ -75,33 +82,27 @@ describe("buildDiffItems with moved blocks", () => {
   }
 
   it("puts a moved note above a comment that shares its line", () => {
-    const items = buildDiffItems(
-      FILES,
-      [comment()],
-      NO_UI,
-      false,
-      "unified",
-      undefined,
-      undefined,
-      BLOCKS,
-    );
+    const items = buildDiffItems({
+      ...PLAIN,
+      files: FILES,
+      comments: [comment()],
+      frozen: false,
+      movedBlocks: BLOCKS,
+    });
     const annotations = items.find((item) => item.id === "src/moved-to.ts")?.annotations ?? [];
     expect(annotations.map((annotation) => annotation.metadata.kind)).toEqual(["moved", "comment"]);
     expect(annotations.every((annotation) => annotation.lineNumber === 3)).toBe(true);
   });
 
   it("draws no note at all without blocks, and repaints the item when they arrive", () => {
-    const without = buildDiffItems(FILES, [], NO_UI, false);
-    const annotated = buildDiffItems(
-      FILES,
-      [],
-      NO_UI,
-      false,
-      "unified",
-      undefined,
-      undefined,
-      BLOCKS,
-    );
+    const without = buildDiffItems({ ...PLAIN, files: FILES, comments: [], frozen: false });
+    const annotated = buildDiffItems({
+      ...PLAIN,
+      files: FILES,
+      comments: [],
+      frozen: false,
+      movedBlocks: BLOCKS,
+    });
     const bare = without.find((item) => item.id === "src/moved-to.ts");
     const noted = annotated.find((item) => item.id === "src/moved-to.ts");
     expect(bare?.annotations).toEqual([]);
@@ -110,8 +111,14 @@ describe("buildDiffItems with moved blocks", () => {
   });
 
   it("leaves the moved lines ordinary additions and deletions", () => {
-    const items = buildDiffItems(FILES, [], NO_UI, false, "unified", undefined, undefined, BLOCKS);
-    const plain = buildDiffItems(FILES, [], NO_UI, false);
+    const items = buildDiffItems({
+      ...PLAIN,
+      files: FILES,
+      comments: [],
+      frozen: false,
+      movedBlocks: BLOCKS,
+    });
+    const plain = buildDiffItems({ ...PLAIN, files: FILES, comments: [], frozen: false });
     for (const [index, item] of items.entries()) {
       expect(item.fileDiff).toBe(plain[index]?.fileDiff);
     }

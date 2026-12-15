@@ -6,12 +6,7 @@ import type {
 } from "@pierre/diffs";
 import type { Comment, CommentProse, ReviewAnchor, ReviewSide } from "../review";
 import { fnv1a } from "../fingerprint";
-import {
-  discardOf,
-  NO_DISCARDS,
-  type CommentDiscard,
-  type CommentDiscards,
-} from "../comment-discard";
+import { discardOf, type CommentDiscard, type CommentDiscards } from "../comment-discard";
 import { filesByAnchorPath, type PatchFile } from "./patch";
 import { resolveAnchor } from "./anchor";
 import { hunkSpan } from "./walk";
@@ -89,16 +84,19 @@ export function groupByFile(
   return byFile;
 }
 
-export function buildDiffItems(
-  files: readonly PatchFile[],
-  comments: readonly Comment[],
-  ui: CommentUiState,
-  frozen: boolean,
-  diffStyle: "split" | "unified" = "unified",
-  collapsedPaths: ReadonlySet<string> = new Set(),
-  discards: CommentDiscards = NO_DISCARDS,
-  movedBlocks: readonly MovedBlock[] = [],
-): CodeViewDiffItem<DiffSlot>[] {
+export type DiffItemsInput = {
+  files: readonly PatchFile[];
+  comments: readonly Comment[];
+  ui: CommentUiState;
+  frozen: boolean;
+  diffStyle: "split" | "unified";
+  collapsedPaths: ReadonlySet<string>;
+  discards: CommentDiscards;
+  movedBlocks: readonly MovedBlock[];
+};
+
+export function buildDiffItems(input: DiffItemsInput): CodeViewDiffItem<DiffSlot>[] {
+  const { files, comments, ui, frozen, diffStyle, collapsedPaths, discards, movedBlocks } = input;
   const byFile = groupByFile(files, comments);
   const movedByFile = movedAnnotationsByFile(movedBlocks, new Set(files.map((file) => file.path)));
   return files.map((file) => {
