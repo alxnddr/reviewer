@@ -8,7 +8,7 @@ const MAX_SHARE = 0.05;
 const SHARE_FLOOR = 40;
 const SOURCE = /^(src|cli|scripts)\/.*\.(ts|tsx|mjs|mts)$|^[^/]+\.config\.(ts|mts)$/u;
 const DIRECTIVE =
-  /@ts-expect-error|oxlint-disable|eslint-disable|@vite-ignore|__PURE__|prettier-ignore|^\/\/\/\s*</u;
+  /@ts-expect-error|oxlint-disable|oxlint-enable|eslint-disable|eslint-enable|@vite-ignore|__PURE__|prettier-ignore|^\/\/\/\s*</u;
 
 function commentLines(path, text) {
   const kind = path.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
