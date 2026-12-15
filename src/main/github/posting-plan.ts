@@ -11,7 +11,7 @@ import {
 import { hasPostable, postableComment } from "../../shared/postable-comment";
 import type { Comment } from "../../shared/review";
 import type { DiffSide, PendingComment, PendingReview } from "./pending-read";
-import { fail, withUrl, type PostableReview, type Refused } from "./posting-record";
+import { fail, withUrl, type PostableReview, type Refused } from "./posting-context";
 
 export type Planned = {
   comment: Comment;

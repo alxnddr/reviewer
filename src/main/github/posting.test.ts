@@ -31,7 +31,7 @@ import {
 } from "./fixtures";
 import { createPoster } from "./posting";
 import { PACE_MS } from "./posting-post";
-import type { PostedEntries } from "./posting-record";
+import type { PostedEntries } from "./posting-context";
 import { createPullRequestReader } from "./rest";
 import { createProgressStore, type ProgressStore } from "../review/progress";
 

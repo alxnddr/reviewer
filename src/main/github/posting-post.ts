@@ -9,10 +9,15 @@ import { addPendingThread, startPendingReview } from "./graphql";
 import { findPendingReview, postedReviews, type PendingReview } from "./pending-read";
 import {
   connect,
+  fail,
   onlyPendingAt,
   openForWrite,
+  postedStateOf,
   recordWithCopies,
+  withUrl,
+  type PostableReview,
   type PosterContext,
+  type Refused,
 } from "./posting-context";
 import {
   chosenComments,
@@ -23,7 +28,6 @@ import {
   type Outcomes,
   type Planned,
 } from "./posting-plan";
-import { fail, postedStateOf, withUrl, type PostableReview, type Refused } from "./posting-record";
 
 // GitHub's secondary limit on creating content is about 80 a minute.
 export const PACE_MS = 1000;

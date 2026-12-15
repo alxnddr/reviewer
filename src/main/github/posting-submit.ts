@@ -11,13 +11,16 @@ import { findPendingReview, postedReviews, type PendingReview } from "./pending-
 import {
   connect,
   currentRecord,
+  fail,
   onlyPendingAt,
   openForWrite,
+  postedStateOf,
+  type PostableReview,
   type PosterContext,
+  type Refused,
 } from "./posting-context";
 import { uncertain } from "./posting-plan";
 import { postLocked } from "./posting-post";
-import { fail, postedStateOf, type PostableReview, type Refused } from "./posting-record";
 
 export type SubmitReady = { review: PostableReview; auth: GitHubAuth; post: GitHubPostResult };
 

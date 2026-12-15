@@ -10,10 +10,9 @@ import type {
 import { pullRequestLabel, type PullRequest } from "../../shared/pull-request";
 import { createKeyedQueue } from "../pull-request/queue";
 import { submitPendingReview } from "./graphql";
-import type { PostingDeps, PosterContext } from "./posting-context";
+import { reviewOf, type PosterContext, type PostingDeps, type Refused } from "./posting-context";
 import { NOTHING_POSTED, readPosted, removeLocked } from "./posting-pending";
 import { postLocked } from "./posting-post";
-import { reviewOf, type Refused } from "./posting-record";
 import {
   landedAnyway,
   notSubmitted,

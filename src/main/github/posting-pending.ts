@@ -8,8 +8,14 @@ import type {
 import type { PullRequest } from "../../shared/pull-request";
 import { deletePendingComment } from "./graphql";
 import { commentState, postedReviews, type PostedReview } from "./pending-read";
-import { openForWrite, recordWithCopies, type PosterContext } from "./posting-context";
-import { fail, postedStateOf, reviewOf } from "./posting-record";
+import {
+  fail,
+  openForWrite,
+  postedStateOf,
+  recordWithCopies,
+  reviewOf,
+  type PosterContext,
+} from "./posting-context";
 
 export const NOTHING_POSTED: GitHubPostedResponse = {
   ok: true,
