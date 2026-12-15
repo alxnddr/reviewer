@@ -807,9 +807,9 @@ function TriageFoot({ row, children }: { row: SummaryRow; children: ReactNode })
           </Button>
         )}
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
-          className="font-normal"
+          className="font-normal text-text-muted"
           aria-expanded={editingNote}
           onClick={() => setEditingNote((was) => !was)}
         >
