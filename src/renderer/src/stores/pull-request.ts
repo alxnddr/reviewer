@@ -19,7 +19,7 @@ import {
 import { promptHistory, type PromptHistory } from "../../../shared/prompt-history";
 import { orFallback } from "./ipc-guard";
 
-type CheckoutState =
+export type CheckoutState =
   | { kind: "none" }
   | { kind: "found"; checkout: PullRequestCheckout; suggested: BaseSuggestion | null }
   | { kind: "notFound" };
@@ -32,7 +32,7 @@ export type DialogPrompt = (
   historyValue: string,
 ) => string;
 
-type PreparedState = {
+export type PreparedState = {
   result: PreparedPullRequest;
   prompt: string;
   historyNotice: string | null;
