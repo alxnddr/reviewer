@@ -6,6 +6,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -161,6 +162,13 @@ export function ghOf(made: StandIn, overrides: Partial<GhDeps> = {}): Gh {
     home,
     user: "reader",
     cwd: made.dir,
+    // A real gh installed at a fixed path (/opt/homebrew/bin/gh) must never answer a test.
+    isExecutable: (path) =>
+      Promise.resolve(
+        (path.startsWith(home) || path.startsWith(tmpdir())) &&
+          existsSync(path) &&
+          statSync(path).isFile(),
+      ),
     ...overrides,
   });
 }
