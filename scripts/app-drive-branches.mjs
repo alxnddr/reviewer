@@ -1,7 +1,5 @@
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -26,10 +24,15 @@ import {
   signedInTable,
   until,
 } from "./app-drive-lib.mjs";
-import { closeTabFromMenu, queueSection } from "./app-drive-github.mjs";
-
-const RVW = join(ROOT, "dist", "rvw.js");
-const FIXTURE = join(ROOT, "src", "main", "agent-command", "fixture.ts");
+import {
+  closeSettings,
+  closeTabFromMenu,
+  installRig,
+  queueSection,
+  recordings,
+  rvw,
+  settingsFile,
+} from "./app-drive-fixtures.mjs";
 
 const ME = "me@example.invalid";
 const SOMEONE = "someone@example.invalid";
@@ -118,41 +121,6 @@ function projectsOf(fixtures, key) {
   return made;
 }
 
-async function installRig(fixtures, appHome, key) {
-  const { createCommandRig } = await import(FIXTURE);
-  const rig = createCommandRig();
-  for (const name of [".zshenv", ".zprofile", ".zshrc", ".bash_profile", ".profile"]) {
-    copyFileSync(join(rig.home, name), join(appHome, name));
-  }
-  const slow = join(rig.bin, SLOW);
-  writeFileSync(slow, `#!/bin/sh\n'${join(rig.bin, "review-recorder")}' "$@"\nsleep ${SLOW_S}\n`);
-  chmodSync(slow, 0o755);
-  fixtures.shared.set(`rig:${key}`, rig);
-  return rig;
-}
-
-function recordings(appHome) {
-  const dir = join(appHome, "recorded");
-  if (!existsSync(dir)) {
-    return [];
-  }
-  return readdirSync(dir)
-    .toSorted()
-    .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")));
-}
-
-function rvw(cwd, rvwHome, args, input = "") {
-  const home = join(rvwHome, "home");
-  mkdirSync(home, { recursive: true });
-  const result = spawnSync(process.execPath, [RVW, ...args], {
-    cwd,
-    input,
-    env: { ...FIXTURE_GIT_ENV, HOME: home, RVW_HOME: rvwHome },
-    encoding: "utf8",
-  });
-  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
-}
-
 function writeBranchReview(run, checkout, rvwHome, branch, title) {
   const steps = [
     rvw(checkout, rvwHome, ["init", "--base", "main", "--head", branch, "--json"]),
@@ -186,10 +154,6 @@ function recordFolderDialog(app, answers) {
 
 function folderDialogs(app) {
   return app.evaluate(() => [...globalThis.rig.openDialogs]);
-}
-
-function settingsFile(run) {
-  return JSON.parse(readFileSync(join(run.where.userData, "settings.json"), "utf8"));
 }
 
 function branchesSection(page) {
@@ -238,13 +202,6 @@ async function openBranchesSettings(run) {
   const section = run.page.getByRole("tabpanel").locator('section[aria-label="Projects folders"]');
   await section.waitFor();
   return section;
-}
-
-async function closeSettings(page) {
-  for (let press = 0; press < 3 && (await page.getByRole("dialog").count()) > 0; press += 1) {
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(300);
-  }
 }
 
 function branchesListed(page, names, timeoutMs = 30_000) {
@@ -427,7 +384,16 @@ export const BRANCH_SCENARIOS = {
     standIn: signedOut,
     setup: async (fixtures, appHome) => {
       projectsOf(fixtures, "command");
-      await installRig(fixtures, appHome, "command");
+      await installRig(fixtures, appHome, {
+        key: "command",
+        extra: {
+          name: SLOW,
+          script: (rig) => `#!/bin/sh
+'${join(rig.bin, "review-recorder")}' "$@"
+sleep ${SLOW_S}
+`,
+        },
+      });
     },
     teardown: (fixtures) => fixtures.shared.get("rig:command")?.dispose(),
     userData: (fixtures) => projectsOf(fixtures, "command").userData,

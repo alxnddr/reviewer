@@ -1,6 +1,4 @@
 import {
-  chmodSync,
-  copyFileSync,
   existsSync,
   lstatSync,
   readdirSync,
@@ -26,23 +24,24 @@ import {
   isGroupAlive,
   queueAnswer,
   queueNode,
-  ROOT,
   signedInTable,
   sourceConstant,
   until,
   watchCopies,
 } from "./app-drive-lib.mjs";
 import {
-  QUEUED_TITLE,
+  closeSettings,
   gitEnvOf,
+  installRig,
   pushTwoCommits,
+  QUEUED_TITLE,
   queueFlow,
   queueSection,
+  recordings,
   rowSaid,
+  settingsFile,
   worktreeHead,
-} from "./app-drive-github.mjs";
-
-const FIXTURE = join(ROOT, "src", "main", "agent-command", "fixture.ts");
+} from "./app-drive-fixtures.mjs";
 
 const COMMAND_LABEL = sourceConstant(
   "src/renderer/src/lib/agent-command-words.ts",
@@ -78,44 +77,15 @@ const HOSTILE_BASE = "main;$(touch${IFS}B1)`touch${IFS}B2`'\"|&<>";
 const MARKERS = new Set(["T1", "T2", "B1", "B2", "smuggled"]);
 
 const SLEEPS_S = 5;
-
-async function installRig(fixtures, appHome, key, login) {
-  let createCommandRig;
-  try {
-    ({ createCommandRig } = await import(FIXTURE));
-  } catch (error) {
-    throw new Error(
-      `node could not load ${FIXTURE} (it strips TypeScript's types from node 22.18): ${String(error)}`,
-      { cause: error },
-    );
-  }
-  const rig = createCommandRig({ login });
-  for (const name of [".zshenv", ".zprofile", ".zshrc", ".bash_profile", ".profile"]) {
-    copyFileSync(join(rig.home, name), join(appHome, name));
-  }
-  const sleeps = join(rig.bin, "review-sleeps");
-  writeFileSync(
-    sleeps,
+const SLEEPS = {
+  name: "review-sleeps",
+  script: () =>
     `#!/bin/sh\necho $$ > "$HOME/sleeps-started"\nsleep ${SLEEPS_S}\necho $$ > "$HOME/outlived"\n`,
-  );
-  chmodSync(sleeps, 0o755);
-  fixtures.shared.set(`rig:${key}`, rig);
-  return rig;
-}
+};
 
 function disposeRig(fixtures, key) {
   fixtures.shared.get(`rig:${key}`)?.dispose();
   fixtures.shared.delete(`rig:${key}`);
-}
-
-function recordings(appHome) {
-  const dir = join(appHome, "recorded");
-  if (!existsSync(dir)) {
-    return [];
-  }
-  return readdirSync(dir)
-    .toSorted()
-    .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")));
 }
 
 function markersUnder(roots) {
@@ -140,10 +110,6 @@ function markersUnder(roots) {
     walk(root);
   }
   return found;
-}
-
-function settingsFile(run) {
-  return JSON.parse(readFileSync(join(run.where.userData, "settings.json"), "utf8"));
 }
 
 function runDir(userData) {
@@ -175,18 +141,6 @@ function rowSays(page, words, timeoutMs) {
     }
     return (typeof words === "string" ? text.includes(words) : words.test(text)) ? text : null;
   }, timeoutMs);
-}
-
-async function closeSettings(page) {
-  for (let press = 0; press < 3 && (await page.getByRole("dialog").count()) > 0; press += 1) {
-    await page.evaluate(() => {
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
-    });
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(300);
-  }
 }
 
 async function saveThroughSettings(run, line, says) {
@@ -228,7 +182,7 @@ function commandScenario(key, { line, base, title, login, clipboard = true, run 
       if (base !== undefined) {
         git(flow.hub, "update-ref", `refs/heads/${base}`, flow.mainSha);
       }
-      await installRig(fixtures, appHome, key, login);
+      await installRig(fixtures, appHome, { key, login, extra: SLEEPS });
     },
     teardown: (fixtures) => disposeRig(fixtures, key),
     standIn: (fixtures) => commandTable({ head: queueFlow(fixtures, key).prHead, base, title }),
@@ -659,7 +613,7 @@ export const COMMAND_SCENARIOS = {
     setup: async (fixtures, appHome) => {
       const flow = queueFlow(fixtures, "command-stack");
       stackLayerTwo(flow);
-      await installRig(fixtures, appHome, "command-stack");
+      await installRig(fixtures, appHome, { key: "command-stack", extra: SLEEPS });
     },
     teardown: (fixtures) => disposeRig(fixtures, "command-stack"),
     standIn: (fixtures) => {

@@ -18,7 +18,10 @@ import { dirname, join, relative, resolve } from "node:path";
 import { BRANCH_SCENARIOS } from "./app-drive-branches.mjs";
 import { COMMAND_SCENARIOS } from "./app-drive-command.mjs";
 import { FORM_SCENARIOS } from "./app-drive-forms.mjs";
-import { GITHUB_SCENARIOS } from "./app-drive-github.mjs";
+import { POSTING_SCENARIOS } from "./app-drive-posting.mjs";
+import { PULL_REQUEST_SCENARIOS } from "./app-drive-pull-request.mjs";
+import { QUEUE_SCENARIOS } from "./app-drive-queue.mjs";
+import { RESTORE_SCENARIOS } from "./app-drive-restore.mjs";
 import { SUMMARY_SCENARIOS } from "./app-drive-summary.mjs";
 import { TAB_SCENARIOS } from "./app-drive-tabs.mjs";
 import { WATCH_SCENARIOS } from "./app-drive-watch.mjs";
@@ -657,7 +660,10 @@ const SCENARIOS = {
     },
   },
 
-  ...GITHUB_SCENARIOS,
+  ...POSTING_SCENARIOS,
+  ...RESTORE_SCENARIOS,
+  ...PULL_REQUEST_SCENARIOS,
+  ...QUEUE_SCENARIOS,
   ...COMMAND_SCENARIOS,
   ...WATCH_SCENARIOS,
   ...FORM_SCENARIOS,

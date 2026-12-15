@@ -1,10 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FIXTURE_GIT_ENV, PR, ROOT, auditGhCalls, git, makeRepo, until } from "./app-drive-lib.mjs";
-import { postingTable } from "./app-drive-github.mjs";
-
-const RVW = join(ROOT, "dist", "rvw.js");
+import { PR, git, makeRepo, until } from "./app-drive-lib.mjs";
+import { postingTable, RVW, rvwOk, threadsAsked } from "./app-drive-fixtures.mjs";
 
 const TITLE = "Retry the widget fetch";
 const VERDICT = "caution";
@@ -53,25 +50,10 @@ const COUNTS = ["1 blocking", "1 important", "1 minor", "1 not ranked"];
 const POST_LABEL = `Post to ${PR.owner}/${PR.repo}#${PR.number} as a pending draft`;
 const PENDING = "Pending on GitHub";
 
-function rvw(cwd, rvwHome, args, input = "") {
-  const home = join(rvwHome, "home");
-  mkdirSync(home, { recursive: true });
-  const result = spawnSync(process.execPath, [RVW, ...args], {
-    cwd,
-    input,
-    env: { ...FIXTURE_GIT_ENV, HOME: home, RVW_HOME: rvwHome },
-    encoding: "utf8",
-  });
-  if (result.status !== 0) {
-    throw new Error(`rvw ${args.join(" ")} exited ${result.status}: ${result.stderr}`);
-  }
-  return result.stdout;
-}
-
 function writeReview({ repo, rvwHome, name, findings, pr }) {
   const scratchFiles = join(rvwHome, `${name}-texts`);
   mkdirSync(scratchFiles, { recursive: true });
-  rvw(repo.path, rvwHome, [
+  rvwOk(repo.path, rvwHome, [
     "init",
     "--base",
     "main",
@@ -94,11 +76,18 @@ function writeReview({ repo, rvwHome, name, findings, pr }) {
         args.push(`--${sibling}`, file);
       }
     }
-    rvw(repo.path, rvwHome, args, finding.body);
+    rvwOk(repo.path, rvwHome, args, finding.body);
   }
-  rvw(repo.path, rvwHome, ["add", "layer", "The retry", "retry.ts", "--summary", "The helper."]);
-  rvw(repo.path, rvwHome, ["add", "layer", "The caller", "widget.ts", "--summary", "Its caller."]);
-  rvw(
+  rvwOk(repo.path, rvwHome, ["add", "layer", "The retry", "retry.ts", "--summary", "The helper."]);
+  rvwOk(repo.path, rvwHome, [
+    "add",
+    "layer",
+    "The caller",
+    "widget.ts",
+    "--summary",
+    "Its caller.",
+  ]);
+  rvwOk(
     repo.path,
     rvwHome,
     [
@@ -117,7 +106,7 @@ function writeReview({ repo, rvwHome, name, findings, pr }) {
   );
   const out = join(rvwHome, "reviews", `${name}.reviewer`);
   const written = JSON.parse(
-    rvw(repo.path, rvwHome, ["emit", "--no-open", "--json", "--out", out]),
+    rvwOk(repo.path, rvwHome, ["emit", "--no-open", "--json", "--out", out]),
   );
   if (written.out !== out) {
     throw new Error(`rvw emit wrote somewhere unexpected: ${JSON.stringify(written)}`);
@@ -267,12 +256,6 @@ function diffCard(page, claim) {
       onScreen: box.top >= 0 && box.bottom <= window.innerHeight,
     };
   }, claim);
-}
-
-function threadsAsked(standIn) {
-  return auditGhCalls(standIn.calls())
-    .filter((entry) => entry.kind === "graphql" && entry.document === "ADD_PENDING_THREAD")
-    .map((entry) => `${entry.variables.path}:${entry.variables.line}`);
 }
 
 export const SUMMARY_SCENARIOS = {

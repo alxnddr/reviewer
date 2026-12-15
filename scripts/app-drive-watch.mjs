@@ -12,11 +12,9 @@ import {
   DRAFT,
   PR,
   QUEUE_KEY,
-  ROOT,
   conversationAnswer,
   git,
   answerDialogs,
-  auditGhCalls,
   clickMenu,
   dialogsShown,
   emitReview,
@@ -26,7 +24,16 @@ import {
   START_PAGE_MARK,
   until,
 } from "./app-drive-lib.mjs";
-import { closeTabFromMenu, gitEnvOf, queueFlow, queueSection } from "./app-drive-github.mjs";
+import {
+  AGENT_COMMAND_FIXTURE,
+  closeSettings,
+  closeTabFromMenu,
+  gitEnvOf,
+  queueFlow,
+  queueSearches,
+  queueSection,
+  settingsFile,
+} from "./app-drive-fixtures.mjs";
 
 const API = { owner: "acme", repo: "api" };
 
@@ -217,16 +224,6 @@ function watchStatus(page) {
   return page.evaluate(() => window.reviewer.getQueueWatchStatus());
 }
 
-function settingsFile(run) {
-  return JSON.parse(readFileSync(join(run.where.userData, "settings.json"), "utf8"));
-}
-
-function queueSearches(standIn) {
-  return auditGhCalls(standIn.calls()).filter(
-    (entry) => entry.kind === "graphql" && entry.document === "REVIEW_QUEUE",
-  ).length;
-}
-
 async function wakeCheck(run, label, { expect = true } = {}) {
   const before = queueSearches(run.standIn);
   const lastBefore = (await watchStatus(run.page)).lastCheck;
@@ -357,13 +354,6 @@ function watchRowSays(page, words, timeoutMs = 15_000) {
 async function chooseInterval(run, trigger, label) {
   await trigger.click();
   await run.page.getByRole("menuitemradio", { name: label, exact: true }).click();
-}
-
-async function closeSettings(page) {
-  for (let press = 0; press < 3 && (await page.getByRole("dialog").count()) > 0; press += 1) {
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(300);
-  }
 }
 
 const BASELINE = [waitingNode(PRS.waiting), node(PRS.asked)];
@@ -1134,7 +1124,6 @@ export const WATCH_SCENARIOS = {
   }),
 };
 
-const FIXTURE = join(ROOT, "src", "main", "agent-command", "fixture.ts");
 const AUTO_PROGRAM = "review-holds";
 const AUTO_LINE = `${AUTO_PROGRAM} {pr} {kind} {base} {title}`;
 const AUTO_LABEL = "Review automatically";
@@ -1188,7 +1177,7 @@ const autoScenario = {
     for (const pr of [AUTO_PRS.second, AUTO_PRS.third]) {
       git(flow.hub, "update-ref", `refs/pull/${pr.number}/head`, flow.prHead);
     }
-    const { createCommandRig } = await import(FIXTURE);
+    const { createCommandRig } = await import(AGENT_COMMAND_FIXTURE);
     const rig = createCommandRig();
     for (const name of [".zshenv", ".zprofile", ".zshrc", ".bash_profile", ".profile"]) {
       copyFileSync(join(rig.home, name), join(appHome, name));

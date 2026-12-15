@@ -1,7 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { DRAFT, emitReview, ROOT, START_PAGE_MARK, until } from "./app-drive-lib.mjs";
+import { DRAFT, emitReview, START_PAGE_MARK, until } from "./app-drive-lib.mjs";
 
 const FORMS_DRAFT = {
   ...DRAFT,
@@ -158,69 +157,6 @@ export const FORM_SCENARIOS = {
         line,
       );
       await run.shot("edited");
-    },
-  },
-
-  "review-zip-time": {
-    setup: (fixtures) => {
-      const zip = join(fixtures.scratch, "big", "big.reviewer.zip");
-      mkdirSync(join(fixtures.scratch, "big"), { recursive: true });
-      const made = spawnSync(
-        "bun",
-        [
-          "-e",
-          `const { writeReviewZip } = await import(${JSON.stringify(join(ROOT, "src/shared/node/review-store/write.ts"))});
-           const { createHash } = await import("node:crypto");
-           const files = new Map();
-           for (let i = 0; i < 9998; i += 1) {
-             let out = ""; let h = String(i);
-             while (out.length < 3300) { h = createHash("sha256").update(h).digest("hex"); out += h + "\\n"; }
-             files.set("findings/" + String(i).padStart(4, "0") + "-f.md", new TextEncoder().encode(out.slice(0, 3300)));
-           }
-           const written = await writeReviewZip(process.argv[1], files);
-           if (!written.ok) { console.error(JSON.stringify(written)); process.exit(1); }`,
-          zip,
-        ],
-        { encoding: "utf8" },
-      );
-      if (made.status !== 0) {
-        throw new Error(`could not write the big zip: ${made.stderr}`);
-      }
-    },
-    rvwHome: formsRvwHome,
-    settings: () => ({}),
-    run: async (run) => {
-      const zip = join(run.fixtures.scratch, "big", "big.reviewer.zip");
-      await run.page.getByText(START_PAGE_MARK).first().waitFor();
-      const runs = [];
-      for (let i = 0; i < 3; i += 1) {
-        runs.push(
-          await run.page.evaluate(async (path) => {
-            const started = performance.now();
-            const opening = window.reviewer
-              .openReviewByPath({ path })
-              .then((answer) => ({ ms: performance.now() - started, answer }));
-            await new Promise((resolve) => {
-              setTimeout(resolve, 50);
-            });
-            const asked = performance.now();
-            await window.reviewer.getSettings();
-            const settingsMs = performance.now() - asked;
-            const { ms, answer } = await opening;
-            return {
-              zipOpenMs: Math.round(ms),
-              settingsMs: Math.round(settingsMs),
-              answer: answer.ok ? "opened" : answer.failure.code,
-            };
-          }, zip),
-        );
-      }
-      run.observe("zipTimes", runs);
-      run.check(
-        "main reads the 10,000-entry zip to its answer (the files are not a review)",
-        runs.every((entry) => entry.answer === "invalidContent"),
-        runs,
-      );
     },
   },
 };
