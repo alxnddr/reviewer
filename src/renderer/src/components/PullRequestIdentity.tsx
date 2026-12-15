@@ -120,43 +120,54 @@ export function PullRequestIdentity({
         )}
         {moved}
         {activity}
-        {pending.count > 0 && (
-          <div className="mt-2 flex flex-col gap-1 text-text-muted">
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="select-text">
-                {pendingDraftsSentence(pending.count, pending.checked)}
-              </span>
-              {pending.onSubmit === null ? (
-                <TooltipHint
-                  content="Your pending review waits on the pull request's Files tab for you to submit it there."
-                  side="bottom"
-                  align="start"
-                >
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="h-5 px-1.5 text-sm text-foreground"
-                    onClick={() => openFilesPageOnGitHub(pr)}
-                  >
-                    Finish on GitHub
-                    <ExternalLink aria-hidden="true" data-icon="inline-end" className="size-3.5" />
-                  </Button>
-                </TooltipHint>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="h-5 px-1.5 text-sm text-foreground"
-                  onClick={pending.onSubmit}
-                >
-                  Submit review…
-                </Button>
-              )}
-            </p>
-          </div>
-        )}
+        <PendingLine pr={pr} pending={pending} />
       </div>
     </section>
+  );
+}
+
+function PendingLine({
+  pr,
+  pending,
+}: {
+  pr: PullRequest;
+  pending: PendingDrafts;
+}): ReactElement | null {
+  if (pending.count <= 0) {
+    return null;
+  }
+  return (
+    <div className="mt-2 flex flex-col gap-1 text-text-muted">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="select-text">{pendingDraftsSentence(pending.count, pending.checked)}</span>
+        {pending.onSubmit === null ? (
+          <TooltipHint
+            content="Your pending review waits on the pull request's Files tab for you to submit it there."
+            side="bottom"
+            align="start"
+          >
+            <Button
+              variant="ghost"
+              size="xs"
+              className="h-5 px-1.5 text-sm text-foreground"
+              onClick={() => openFilesPageOnGitHub(pr)}
+            >
+              Finish on GitHub
+              <ExternalLink aria-hidden="true" data-icon="inline-end" className="size-3.5" />
+            </Button>
+          </TooltipHint>
+        ) : (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="h-5 px-1.5 text-sm text-foreground"
+            onClick={pending.onSubmit}
+          >
+            Submit review…
+          </Button>
+        )}
+      </p>
+    </div>
   );
 }
 
