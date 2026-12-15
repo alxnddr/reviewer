@@ -74,8 +74,10 @@ export function pullRequestBranches(info: GitHubPullRequestInfo): BranchSpelling
     return pair;
   }
   const head = headName(info);
-  const half = head === null ? (info.base === null ? null : `into ${info.base}`) : `from ${head}`;
-  return half === null ? null : { shown: half, full: half };
+  if (head !== null) {
+    return { shown: `from ${head}`, full: `from ${head}` };
+  }
+  return info.base === null ? null : { shown: `into ${info.base}`, full: `into ${info.base}` };
 }
 
 export function pullRequestFacts(info: GitHubPullRequestInfo, now: Date): readonly string[] {
@@ -100,8 +102,4 @@ export function pendingDraftsSentence(count: number, checked: boolean): string {
   return checked
     ? `${drafts} pending on GitHub, visible only to you.`
     : `${drafts} pending on GitHub, as last checked.`;
-}
-
-export function pendingDraftsBadge(count: number): string {
-  return `${count} pending`;
 }

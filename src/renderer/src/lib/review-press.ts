@@ -20,7 +20,7 @@ export type PressInput = {
   copies?: boolean;
 };
 
-export type PressResult =
+type PressResult =
   | { kind: "waits" }
   | { kind: "failed"; failure: RefetchFailure }
   | { kind: "prompt"; prompt: string; historyNotice: string | null; command: PressCommand };

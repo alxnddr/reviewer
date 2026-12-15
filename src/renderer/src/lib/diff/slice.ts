@@ -9,7 +9,7 @@ import type { ReferenceSpan } from "../../../../shared/markdown";
 import type { LineSpan, ReviewSide } from "../../../../shared/review";
 import type { DiffStyle } from "@/stores/ui-prefs";
 
-export type SlicePatch = {
+type SlicePatch = {
   text: string;
   rows: { unified: number; split: number };
   changed: { deletions: number; additions: number };
@@ -63,8 +63,44 @@ type Row =
 
 type Selection = { rows: Row[]; split: number; after: Record<ReviewSide, number> };
 
+type BlockRows = { rows: Row[]; split: number };
+
+type BlockContext = {
+  own: ReviewSide;
+  span: ReferenceSpan;
+  inRange: (line: WalkedLine) => boolean;
+  atStart: Record<ReviewSide, number>;
+};
+
+function contextRows(block: Block, { own, inRange }: BlockContext): BlockRows {
+  const rows: Row[] = [];
+  for (const [offset, deletion] of block.deletions.entries()) {
+    const addition = block.additions[offset];
+    const ownCopy = own === "additions" ? addition : deletion;
+    if (addition !== undefined && ownCopy !== undefined && inRange(ownCopy)) {
+      rows.push({ kind: "context", deletion, addition });
+    }
+  }
+  return { rows, split: rows.length };
+}
+
+function changeRows(block: Block, { own, span, inRange, atStart }: BlockContext): BlockRows {
+  const ownIn = block[own].filter(inRange);
+  const sitsInside =
+    block[own].length === 0 && atStart[own] - 1 >= span.startLine && atStart[own] <= span.endLine;
+  if (ownIn.length === 0 && !sitsInside) {
+    return { rows: [], split: 0 };
+  }
+  const otherRows = sitsInside ? block[other(own)] : facingRows(block, own, inRange);
+  const deletions = own === "deletions" ? ownIn : otherRows;
+  const additions = own === "additions" ? ownIn : otherRows;
+  return {
+    rows: [...deletions, ...additions].map((line): Row => ({ kind: "change", line })),
+    split: Math.max(deletions.length, additions.length),
+  };
+}
+
 function selectRows(hunk: Hunk, blocks: readonly Block[], span: ReferenceSpan): Selection {
-  const own = span.side;
   const inRange = (line: WalkedLine): boolean =>
     line.lineNumber >= span.startLine && line.lineNumber <= span.endLine;
   const rows: Row[] = [];
@@ -75,36 +111,14 @@ function selectRows(hunk: Hunk, blocks: readonly Block[], span: ReferenceSpan): 
   };
   let after: Record<ReviewSide, number> | null = null;
   for (const block of blocks) {
-    const before = rows.length;
-    const atStart = { ...cursor };
-    if (block.kind === "context") {
-      for (const [offset, deletion] of block.deletions.entries()) {
-        const addition = block.additions[offset];
-        const ownCopy = own === "additions" ? addition : deletion;
-        if (addition !== undefined && ownCopy !== undefined && inRange(ownCopy)) {
-          rows.push({ kind: "context", deletion, addition });
-          split += 1;
-        }
-      }
-    } else {
-      const ownIn = block[own].filter(inRange);
-      const sitsInside =
-        block[own].length === 0 &&
-        atStart[own] - 1 >= span.startLine &&
-        atStart[own] <= span.endLine;
-      if (ownIn.length > 0 || sitsInside) {
-        const otherRows = sitsInside ? block[other(own)] : facingRows(block, own, inRange);
-        const deletions = own === "deletions" ? ownIn : otherRows;
-        const additions = own === "additions" ? ownIn : otherRows;
-        for (const line of [...deletions, ...additions]) {
-          rows.push({ kind: "change", line });
-        }
-        split += Math.max(deletions.length, additions.length);
-      }
+    const context: BlockContext = { own: span.side, span, inRange, atStart: { ...cursor } };
+    const picked =
+      block.kind === "context" ? contextRows(block, context) : changeRows(block, context);
+    if (after === null && picked.rows.length > 0) {
+      after = { deletions: cursor.deletions - 1, additions: cursor.additions - 1 };
     }
-    if (after === null && rows.length > before) {
-      after = { deletions: atStart.deletions - 1, additions: atStart.additions - 1 };
-    }
+    rows.push(...picked.rows);
+    split += picked.split;
     cursor.deletions += block.deletions.length;
     cursor.additions += block.additions.length;
   }
@@ -115,11 +129,20 @@ function selectRows(hunk: Hunk, blocks: readonly Block[], span: ReferenceSpan): 
   };
 }
 
+// Say the missing final newline as git does, or the parse reads the next patch line into it.
 function patchLine(marker: string, text: string | undefined): string {
   const value = text ?? "";
   return value.endsWith("\n")
     ? `${marker}${value}`
     : `${marker}${value}\n\\ No newline at end of file\n`;
+}
+
+function patchHeader(oldPath: string, newPath: string): string {
+  return `diff --git a/${oldPath} b/${newPath}\n--- a/${oldPath}\n+++ b/${newPath}\n`;
+}
+
+function parsedFileDiff(text: string, cacheKey: string): FileDiffMetadata | null {
+  return parsePatch(text, cacheKey)[0]?.fileDiff ?? null;
 }
 
 function headerRange(numbers: readonly number[], emptyAfter: number): string {
@@ -132,6 +155,7 @@ function coveringHunk(file: FileDiffMetadata, span: ReferenceSpan): Hunk | undef
   return file.hunks.find((hunk) => hunksCoverRange([hunk], anchor));
 }
 
+// Slices are synthesised patch text run through parsePatch, never hand-edited FileDiffMetadata.
 export function slicePatch(file: PatchFile, span: ReferenceSpan): SlicePatch | null {
   const { fileDiff } = file;
   const hunk = coveringHunk(fileDiff, span);
@@ -164,14 +188,7 @@ export function slicePatch(file: PatchFile, span: ReferenceSpan): SlicePatch | n
   }
 
   const header = `@@ -${headerRange(deletionNumbers, after.deletions)} +${headerRange(additionNumbers, after.additions)} @@`;
-  const path = file.path;
-  const text = [
-    `diff --git a/${path} b/${path}\n`,
-    `--- a/${path}\n`,
-    `+++ b/${path}\n`,
-    `${header}\n`,
-    ...body,
-  ].join("");
+  const text = [patchHeader(file.path, file.path), `${header}\n`, ...body].join("");
   return { text, rows: { unified: rows.length, split }, changed };
 }
 
@@ -185,10 +202,8 @@ export function diffSlice(file: PatchFile, span: ReferenceSpan): DiffSlice | nul
   if (patch === null) {
     return null;
   }
-  const parsed = parsePatch(patch.text, sliceCacheKey(file, span))[0];
-  return parsed === undefined
-    ? null
-    : { fileDiff: parsed.fileDiff, rows: patch.rows, changed: patch.changed };
+  const fileDiff = parsedFileDiff(patch.text, sliceCacheKey(file, span));
+  return fileDiff === null ? null : { fileDiff, rows: patch.rows, changed: patch.changed };
 }
 
 export function sliceDiffStyle(
@@ -214,6 +229,7 @@ export function excerptPatch(path: string, text: string, span: ReferenceSpan): s
   return contextPatch(path, span.startLine, lines.slice(span.startLine - 1, end), unterminated);
 }
 
+// Context-only hunk: Pierre's File numbers from 1 and has no first-line option.
 function contextPatch(
   path: string,
   startLine: number,
@@ -222,9 +238,7 @@ function contextPatch(
 ): string {
   const count = lines.length;
   return [
-    `diff --git a/${path} b/${path}\n`,
-    `--- a/${path}\n`,
-    `+++ b/${path}\n`,
+    patchHeader(path, path),
     `@@ -${startLine},${count} +${startLine},${count} @@\n`,
     lines.map((line) => ` ${line}\n`).join(""),
     unterminated ? "\\ No newline at end of file\n" : "",
@@ -250,21 +264,17 @@ export function headExcerpt(
   if (patch === null) {
     return null;
   }
-  const parsed = parsePatch(patch, excerptCacheKey(source, path, text, span))[0];
-  return parsed === undefined
+  const fileDiff = parsedFileDiff(patch, excerptCacheKey(source, path, text, span));
+  return fileDiff === null
     ? null
-    : {
-        fileDiff: parsed.fileDiff,
-        rows: Math.min(span.endLine, fileLines(text).length) - span.startLine + 1,
-      };
+    : { fileDiff, rows: Math.min(span.endLine, fileLines(text).length) - span.startLine + 1 };
 }
 
 export type CompareSide = { path: string; startLine: number; lines: readonly string[] };
 
-export type ComparePatch = SlicePatch;
-
 export type CompareFigure = DiffSlice;
 
+// Caps Myers' worst case for two unrelated long ranges.
 const MAX_COMPARE_EDITS = 1000;
 
 type CompareRun =
@@ -292,7 +302,8 @@ function compareRuns(left: readonly string[], right: readonly string[]): Compare
   return runs;
 }
 
-export function comparePatch(left: CompareSide, right: CompareSide): ComparePatch | null {
+// Not parseDiffFromFile: it numbers both sides from 1.
+export function comparePatch(left: CompareSide, right: CompareSide): SlicePatch | null {
   if (left.lines.length === 0 && right.lines.length === 0) {
     return null;
   }
@@ -319,9 +330,7 @@ export function comparePatch(left: CompareSide, right: CompareSide): ComparePatc
   const side = ({ startLine, lines }: CompareSide): string =>
     lines.length === 0 ? `${Math.max(0, startLine - 1)},0` : `${startLine},${lines.length}`;
   const text = [
-    `diff --git a/${left.path} b/${right.path}\n`,
-    `--- a/${left.path}\n`,
-    `+++ b/${right.path}\n`,
+    patchHeader(left.path, right.path),
     `@@ -${side(left)} +${side(right)} @@\n`,
     ...body,
   ].join("");
@@ -340,10 +349,8 @@ export function compareFigure(left: CompareSide, right: CompareSide): CompareFig
   if (patch === null) {
     return null;
   }
-  const parsed = parsePatch(patch.text, compareCacheKey(left, right))[0];
-  return parsed === undefined
-    ? null
-    : { fileDiff: parsed.fileDiff, rows: patch.rows, changed: patch.changed };
+  const fileDiff = parsedFileDiff(patch.text, compareCacheKey(left, right));
+  return fileDiff === null ? null : { fileDiff, rows: patch.rows, changed: patch.changed };
 }
 
 export type CompareColumns = { left: HeadExcerpt; right: HeadExcerpt; rows: number };
@@ -352,8 +359,8 @@ function compareColumn(side: CompareSide, key: string): HeadExcerpt | null {
   if (side.lines.length === 0) {
     return null;
   }
-  const parsed = parsePatch(contextPatch(side.path, side.startLine, side.lines, false), key)[0];
-  return parsed === undefined ? null : { fileDiff: parsed.fileDiff, rows: side.lines.length };
+  const fileDiff = parsedFileDiff(contextPatch(side.path, side.startLine, side.lines, false), key);
+  return fileDiff === null ? null : { fileDiff, rows: side.lines.length };
 }
 
 export function compareColumns(left: CompareSide, right: CompareSide): CompareColumns | null {
@@ -369,6 +376,7 @@ export function compareColumns(left: CompareSide, right: CompareSide): CompareCo
       };
 }
 
+// Pierre throws ("No valid rowRange") when a selection names a row it does not draw.
 export function focusSelection(
   fileDiff: FileDiffMetadata,
   side: ReviewSide,

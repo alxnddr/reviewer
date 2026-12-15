@@ -21,7 +21,7 @@ import {
 import type { Loadable } from "../stores/pull-request-facts";
 import { stageLine, type StageLine } from "./review-queue";
 
-export type StartField =
+type StartField =
   | { kind: "empty" }
   | { kind: "query"; text: string }
   | { kind: "pullRequest"; pr: GitHubPullRequest };
@@ -38,7 +38,7 @@ export function readStartField(text: string): StartField {
 
 export type PullRequestState = GitHubPullRequestInfo["state"];
 
-export type PastedPullRequest =
+type PastedPullRequest =
   | { kind: "queued"; rows: readonly QueueRow[] }
   | { kind: "unconnected"; pr: GitHubPullRequest }
   | { kind: "reading"; pr: GitHubPullRequest }

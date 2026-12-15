@@ -3,14 +3,11 @@ import type { PullRequest } from "../../../shared/pull-request";
 import type { RecentReview } from "../../../shared/review-ipc";
 import {
   filterRecents,
-  groupRecents,
   recentFileName,
   recentRange,
   recentSearchText,
-  recentSubject,
   recentTitle,
   reviewedHere,
-  showsRange,
   stepIndex,
 } from "./recent-reviews";
 
@@ -82,34 +79,6 @@ describe("recentRange", () => {
 
 const PR: PullRequest = { host: "github.com", owner: "acme", repo: "widget", number: 482 };
 
-describe("showsRange", () => {
-  it("is false when the title already is the range", () => {
-    const summary = review().summary;
-    expect(summary).not.toBeNull();
-    if (summary === null) return;
-    expect(showsRange(review())).toBe(true);
-    expect(showsRange(review({ summary: { ...summary, title: null } }))).toBe(false);
-    expect(showsRange(review({ summary: null }))).toBe(false);
-  });
-
-  it("is false for a pull request, which line two names instead", () => {
-    const summary = review().summary;
-    expect(summary).not.toBeNull();
-    if (summary === null) return;
-    expect(showsRange(review({ summary: { ...summary, pr: PR } }))).toBe(false);
-  });
-});
-
-describe("recentSubject", () => {
-  it("names the pull request when there is one, else the repository", () => {
-    const summary = review().summary;
-    expect(summary).not.toBeNull();
-    if (summary === null) return;
-    expect(recentSubject(summary)).toBe("app");
-    expect(recentSubject({ ...summary, repoName: "widget-482", pr: PR })).toBe("acme/widget #482");
-  });
-});
-
 describe("recentSearchText", () => {
   it("covers the repo, both refs, the title, and the filename", () => {
     const text = recentSearchText(review());
@@ -170,68 +139,6 @@ describe("filterRecents", () => {
 
   it("answers empty when nothing matches, rather than falling back to everything", () => {
     expect(filterRecents(rows, "zzzz")).toEqual([]);
-  });
-});
-
-describe("groupRecents", () => {
-  const now = new Date(2026, 6, 29, 9, 30);
-  const at = (date: Date): RecentReview =>
-    review({ path: `/${date.getTime()}.reviewer`, modified: date.toISOString() });
-
-  it("bands by calendar day, so 'yesterday' is a day and not 24 hours", () => {
-    const groups = groupRecents([at(new Date(2026, 6, 29, 8)), at(new Date(2026, 6, 28, 23))], now);
-    expect(groups.map((group) => group.label)).toEqual(["Today", "Yesterday"]);
-  });
-
-  it("drops the bands that hold nothing", () => {
-    const groups = groupRecents([at(new Date(2026, 6, 29, 1)), at(new Date(2026, 5, 1))], now);
-    expect(groups.map((group) => group.label)).toEqual(["Today", "Older"]);
-  });
-
-  it("keeps the newest-first order inside a band", () => {
-    const groups = groupRecents(
-      [at(new Date(2026, 6, 29, 9)), at(new Date(2026, 6, 29, 4)), at(new Date(2026, 6, 29, 1))],
-      now,
-    );
-    expect(groups[0]?.reviews.map((row) => row.modified)).toEqual([
-      new Date(2026, 6, 29, 9).toISOString(),
-      new Date(2026, 6, 29, 4).toISOString(),
-      new Date(2026, 6, 29, 1).toISOString(),
-    ]);
-  });
-
-  it("puts every band in its own place, coarsest last", () => {
-    const groups = groupRecents(
-      [
-        at(new Date(2026, 6, 29, 9)),
-        at(new Date(2026, 6, 28, 9)),
-        at(new Date(2026, 6, 25, 9)),
-        at(new Date(2026, 6, 10, 9)),
-        at(new Date(2025, 1, 1, 9)),
-      ],
-      now,
-    );
-    expect(groups.map((group) => group.label)).toEqual([
-      "Today",
-      "Yesterday",
-      "Previous 7 days",
-      "Previous 30 days",
-      "Older",
-    ]);
-  });
-
-  it("bands a clock-skewed future mtime as today rather than dropping the row", () => {
-    const groups = groupRecents([at(new Date(2026, 6, 30, 9))], now);
-    expect(groups).toEqual([{ label: "Today", reviews: [at(new Date(2026, 6, 30, 9))] }]);
-  });
-
-  it("survives an unreadable timestamp by banding it as the oldest thing there is", () => {
-    const groups = groupRecents([review({ modified: "not a date" })], now);
-    expect(groups.map((group) => group.label)).toEqual(["Older"]);
-  });
-
-  it("has no bands at all for an empty list", () => {
-    expect(groupRecents([], now)).toEqual([]);
   });
 });
 

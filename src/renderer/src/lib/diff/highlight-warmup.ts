@@ -31,6 +31,7 @@ export const ALL_DIFF_THEMES: DiffsThemeNames[] = [
   ...new Set(THEMES.map((theme) => theme.shikiTheme)),
 ];
 
+// Pure-JS shiki engine: no wasm blob, no CSP surface.
 export const HIGHLIGHT_ENGINE: HighlighterTypes = "shiki-js";
 
 export const CORE_HIGHLIGHT_LANGUAGES: SupportedLanguages[] = [

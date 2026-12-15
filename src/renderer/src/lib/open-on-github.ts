@@ -11,9 +11,9 @@ import {
   type DiffLines,
 } from "./github-links";
 
-export type GitHubFileTarget = { path: string; lines: DiffLines | null };
+type GitHubFileTarget = { path: string; lines: DiffLines | null };
 
-export type GitHubTargetView = {
+type GitHubTargetView = {
   selectedFilePath: string | null;
   activeCommentId: string | null;
   comments: readonly Comment[];

@@ -38,11 +38,8 @@ export function pullRequestMoved({
   if (words === null) {
     return null;
   }
-  const offers = facts.state === "open" && !words.older;
   const fetched = worktree !== null && worktree.head === facts.head;
-  const base = facts.base === null ? null : PullRequestBase.safeParse(facts.base);
-  const reReview =
-    offers && worktree !== null && base?.success === true ? { base: base.data } : null;
+  const reReview = reReviewOffer(facts, worktree, words.older);
   return {
     sentence:
       words.pushed !== null && reReview === null && !fetched
@@ -52,6 +49,18 @@ export function pullRequestMoved({
     reReview,
     head: facts.head,
   };
+}
+
+function reReviewOffer(
+  facts: GitHubPullRequestInfo,
+  worktree: PullRequestWorktree | null,
+  older: boolean,
+): PullRequestMoved["reReview"] {
+  if (facts.state !== "open" || older || worktree === null || facts.base === null) {
+    return null;
+  }
+  const base = PullRequestBase.safeParse(facts.base);
+  return base.success ? { base: base.data } : null;
 }
 
 type MovedWords = { sentence: string; older: boolean; pushed: number | null };

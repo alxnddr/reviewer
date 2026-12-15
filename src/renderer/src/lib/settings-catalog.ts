@@ -50,18 +50,18 @@ type SelectKey = {
     : never;
 }[keyof Settings];
 
-export type SelectEntry<Key extends SelectKey> = Row<Key> & {
+type SelectEntry<Key extends SelectKey> = Row<Key> & {
   readonly kind: "select";
   readonly options: readonly SelectOption<Exclude<Settings[Key], undefined>>[];
 };
-export type NumberEntry = Row<KeysOf<number>> & {
+type NumberEntry = Row<KeysOf<number>> & {
   readonly kind: "number";
   readonly range: NumberRange;
   readonly unit: string;
 };
-export type FontEntry = Row<KeysOf<string>> & { readonly kind: "font" };
-export type BooleanEntry = Row<KeysOf<boolean>> & { readonly kind: "boolean" };
-export type TextEntry = Row<KeysOf<string>> & {
+type FontEntry = Row<KeysOf<string>> & { readonly kind: "font" };
+type BooleanEntry = Row<KeysOf<boolean>> & { readonly kind: "boolean" };
+type TextEntry = Row<KeysOf<string>> & {
   readonly kind: "text";
   readonly placeholders: readonly string[];
   readonly maxLength: number;
@@ -81,7 +81,7 @@ export type SettingKeyEntry =
   | BooleanEntry
   | TextEntry;
 
-export type AccountEntry = {
+type AccountEntry = {
   readonly kind: "account";
   readonly key: "account";
   readonly group: SettingGroupId;
@@ -90,7 +90,7 @@ export type AccountEntry = {
   readonly keywords?: string;
 };
 
-export type AgentCommandEntry = {
+type AgentCommandEntry = {
   readonly kind: "agentCommand";
   readonly key: "agentCommand";
   readonly group: SettingGroupId;
@@ -292,7 +292,7 @@ export function filterSettings(entries: readonly SettingEntry[], query: string):
   });
 }
 
-export type SettingSection = {
+type SettingSection = {
   readonly id: SettingGroupId;
   readonly title: string;
   readonly entries: readonly SettingEntry[];

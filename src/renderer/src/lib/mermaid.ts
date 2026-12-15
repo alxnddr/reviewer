@@ -1,11 +1,11 @@
 import type { Element } from "hast";
+// Type-only: mermaid's code is reached only through import() (MermaidDiagram.test.ts).
 import type { MermaidConfig } from "mermaid";
 import { errorMessage } from "../../../shared/errors";
-import { diagramLanguage } from "../../../shared/diagrams";
 import { MERMAID_CONFIG, refuseMermaid } from "../../../shared/mermaid";
 import { plainColor } from "../../../shared/palette";
 
-export type Fence = { language: string | null; text: string };
+type Fence = { language: string | null; text: string };
 
 const LANGUAGE_CLASS = "language-";
 
@@ -24,11 +24,6 @@ export function readFence(pre: Element | undefined): Fence | null {
   return { language, text };
 }
 
-export function mermaidSource(pre: Element | undefined): string | null {
-  const fence = readFence(pre);
-  return diagramLanguage(fence?.language) === "mermaid" ? (fence?.text ?? null) : null;
-}
-
 export const DIAGRAM_TOKENS = [
   "background",
   "foreground",
@@ -40,7 +35,7 @@ export const DIAGRAM_TOKENS = [
   "text-muted",
 ] as const;
 
-export type DiagramToken = (typeof DIAGRAM_TOKENS)[number];
+type DiagramToken = (typeof DIAGRAM_TOKENS)[number];
 
 export type DiagramPalette = {
   dark: boolean;
@@ -72,9 +67,11 @@ const VARIABLE_TOKENS = {
 export function diagramThemeVariables(palette: DiagramPalette): Record<string, string | boolean> {
   const variables: Record<string, string | boolean> = { darkMode: palette.dark };
   if (palette.dark) {
+    // mermaid's base theme casts a light drop-shadow under nodes even in dark mode.
     variables["dropShadow"] = "none";
   }
   for (const [variable, token] of Object.entries(VARIABLE_TOKENS)) {
+    // khroma (mermaid's colour library) throws on oklch(), so only plain #rrggbb values pass.
     const color = plainColor(palette.colors[token]);
     if (color !== null) {
       variables[variable] = color;
@@ -90,7 +87,7 @@ export function themedMermaidConfig(palette: DiagramPalette): MermaidConfig {
   return { ...MERMAID_CONFIG, theme: "base", themeVariables: diagramThemeVariables(palette) };
 }
 
-export type DiagramPlan = { kind: "draw" } | { kind: "refuse"; reason: string };
+type DiagramPlan = { kind: "draw" } | { kind: "refuse"; reason: string };
 
 export function planDiagram(source: string): DiagramPlan {
   const refused = refuseMermaid(source);
@@ -107,12 +104,12 @@ export function renderedOutcome(svg: string): DiagramOutcome {
     : { kind: "drawn", svg };
 }
 
-export type DrawnDiagrams = {
+type DrawnDiagrams = {
   recall: (theme: string, source: string) => DiagramOutcome | null;
   remember: (theme: string, source: string, outcome: DiagramOutcome) => void;
 };
 
-export const DRAWN_DIAGRAMS_LIMIT = 48;
+const DRAWN_DIAGRAMS_LIMIT = 48;
 
 export function createDrawnDiagrams(limit: number = DRAWN_DIAGRAMS_LIMIT): DrawnDiagrams {
   const drawn = new Map<string, DiagramOutcome>();

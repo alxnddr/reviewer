@@ -22,10 +22,7 @@ export function asksSeen(previous: SeenMoment | null, now: SeenMoment): boolean 
   return now.unseen !== "" && now.unseen !== previous.unseen;
 }
 
-export type StartStop =
-  | { kind: "here" }
-  | { kind: "startTab"; id: StartTabId }
-  | { kind: "newStartTab" };
+type StartStop = { kind: "here" } | { kind: "startTab"; id: StartTabId } | { kind: "newStartTab" };
 
 export function startStopFor(
   tabs: readonly TabStop[],

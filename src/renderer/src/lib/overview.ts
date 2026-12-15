@@ -1,10 +1,15 @@
-import type { Comment, ReviewLayer } from "../../../shared/review";
+import type { Comment, ReviewLayer, ReviewLayerRange, ReviewSide } from "../../../shared/review";
 import { countLabel } from "../../../shared/plural";
 import { changedLines, type ChangedLines } from "../../../tools/review-coverage";
 import { effectiveLayers } from "./coverage";
 import type { FileChangeStatus, PatchFile } from "../../../shared/diff/patch";
 import { snippetForAnchor, type DiffSnippet } from "../../../shared/diff/snippet";
-import { layerOutline, layerOwning, resolveLayerScroll } from "../../../shared/layers";
+import {
+  layerOutline,
+  layerOwning,
+  resolveLayerScroll,
+  type LayerOutlineEntry,
+} from "../../../shared/layers";
 import {
   layerTally,
   nextUnreadLayer,
@@ -52,7 +57,7 @@ export type OverviewModel = {
   resumeLayerId: string | null;
 };
 
-export type OverviewInput = {
+type OverviewInput = {
   layers: readonly ReviewLayer[];
   files: readonly PatchFile[];
   comments: readonly Comment[];
@@ -60,41 +65,20 @@ export type OverviewInput = {
   readFiles: ReadFiles;
 };
 
-function coveredIn(
-  changed: ChangedLines,
-  ranges: readonly {
-    side: "additions" | "deletions";
-    startLine: number;
-    endLine: number;
-  }[],
-): { additions: number; deletions: number } {
-  let additions = 0;
-  let deletions = 0;
-  for (const side of ["additions", "deletions"] as const) {
-    for (const line of changed[side]) {
-      const covered = ranges.some(
+type LineCounts = { additions: number; deletions: number };
+
+function coveredIn(changed: ChangedLines, ranges: readonly ReviewLayerRange[]): LineCounts {
+  const count = (side: ReviewSide): number =>
+    [...changed[side]].filter((line) =>
+      ranges.some(
         (range) => range.side === side && range.startLine <= line && line <= range.endLine,
-      );
-      if (!covered) {
-        continue;
-      }
-      if (side === "additions") {
-        additions += 1;
-      } else {
-        deletions += 1;
-      }
-    }
-  }
-  return { additions, deletions };
+      ),
+    ).length;
+  return { additions: count("additions"), deletions: count("deletions") };
 }
 
 function firstSnippet(
-  ranges: readonly {
-    file: string;
-    side: "additions" | "deletions";
-    startLine: number;
-    endLine: number;
-  }[],
+  ranges: readonly ReviewLayerRange[],
   byPath: ReadonlyMap<string, PatchFile>,
 ): { file: string; snippet: DiffSnippet } | null {
   for (const range of ranges) {
@@ -110,19 +94,72 @@ function firstSnippet(
   return null;
 }
 
-export function buildOverview({
-  layers,
-  files,
-  comments,
-  frozen,
-  readFiles,
-}: OverviewInput): OverviewModel {
-  const byPath = new Map(files.map((file) => [file.path, file]));
-  const read = readPaths(files, readFiles);
+type OverviewContext = OverviewInput & {
+  byPath: ReadonlyMap<string, PatchFile>;
+  read: ReadonlySet<string>;
+  changedByPath: ReadonlyMap<string, ChangedLines>;
+  ownerOf: ReadonlyMap<string, string>;
+  outline: ReadonlyMap<string, LayerOutlineEntry>;
+};
+
+type ChapterFiles = LineCounts & { entries: OverviewFileEntry[] };
+
+function chapterFiles(ranges: readonly ReviewLayerRange[], context: OverviewContext): ChapterFiles {
+  const rangesByPath = new Map<string, ReviewLayerRange[]>();
+  for (const range of ranges) {
+    rangesByPath.set(range.file, [...(rangesByPath.get(range.file) ?? []), range]);
+  }
+  const files: ChapterFiles = { entries: [], additions: 0, deletions: 0 };
+  for (const [path, forFile] of rangesByPath) {
+    const changed = context.changedByPath.get(path);
+    const counts =
+      changed === undefined ? { additions: 0, deletions: 0 } : coveredIn(changed, forFile);
+    files.additions += counts.additions;
+    files.deletions += counts.deletions;
+    files.entries.push({
+      path,
+      status: context.byPath.get(path)?.status ?? null,
+      ...counts,
+      read: context.read.has(path),
+      note: forFile.find((range) => range.note !== undefined)?.note ?? null,
+    });
+  }
+  return files;
+}
+
+function chapterOf(layer: ReviewLayer, context: OverviewContext): OverviewChapter {
+  const { comments, ownerOf, files, layers, readFiles, frozen } = context;
+  const entry = context.outline.get(layer.id);
+  const subtree = entry?.subtree ?? [layer];
+  const ranges = subtree.flatMap((current) => current.ranges);
+  const { entries, additions, deletions } = chapterFiles(ranges, context);
+  const within = new Set(subtree.map((current) => current.id));
+  const held = comments.filter((comment) => {
+    const owner = ownerOf.get(comment.id);
+    return owner !== undefined && within.has(owner);
+  });
+  return {
+    layer,
+    depth: entry?.depth ?? 0,
+    ordinal: entry?.ordinal ?? null,
+    hasChildren: (entry?.children.length ?? 0) > 0,
+    files: entries,
+    additions,
+    deletions,
+    comments: held.length,
+    blocking: held.filter((comment) => comment.severity === "blocking").length,
+    firstCommentId: held[0]?.id ?? null,
+    read: layerTally(files, layer, layers, readFiles),
+    outdated: resolveLayerScroll(layer, layers, files, frozen).kind === "outdated",
+    skim: layer.skim === true || (entry?.ancestors ?? []).some((a) => a.skim === true),
+    snippet: firstSnippet(ranges, context.byPath),
+  };
+}
+
+export function buildOverview(input: OverviewInput): OverviewModel {
+  const { layers, files, comments, readFiles } = input;
   const changedByPath = new Map(files.map((file) => [file.path, changedLines(file)]));
-
   const effective = layers.length === 0 ? [] : effectiveLayers(files, layers);
-
   const ownerOf = new Map<string, string>();
   for (const comment of comments) {
     const owner = layerOwning(effective, comment);
@@ -130,76 +167,20 @@ export function buildOverview({
       ownerOf.set(comment.id, owner.id);
     }
   }
-
-  const outline = new Map(layerOutline(layers).map((entry) => [entry.layer.id, entry]));
-  const chapters = effective.map((layer): OverviewChapter => {
-    const entry = outline.get(layer.id);
-    const subtree = entry?.subtree ?? [layer];
-    const ranges = subtree.flatMap((current) => current.ranges);
-    const paths = new Set(ranges.map((range) => range.file));
-    const rangesByPath = new Map<string, typeof ranges>();
-    for (const range of ranges) {
-      const forFile = rangesByPath.get(range.file);
-      if (forFile === undefined) {
-        rangesByPath.set(range.file, [range]);
-      } else {
-        forFile.push(range);
-      }
-    }
-    let additions = 0;
-    let deletions = 0;
-    const entries: OverviewFileEntry[] = [];
-    for (const path of paths) {
-      const changed = changedByPath.get(path);
-      const forFile = rangesByPath.get(path) ?? [];
-      const counts =
-        changed === undefined ? { additions: 0, deletions: 0 } : coveredIn(changed, forFile);
-      additions += counts.additions;
-      deletions += counts.deletions;
-      entries.push({
-        path,
-        status: byPath.get(path)?.status ?? null,
-        additions: counts.additions,
-        deletions: counts.deletions,
-        read: read.has(path),
-        note: forFile.find((range) => range.note !== undefined)?.note ?? null,
-      });
-    }
-    const within = new Set(subtree.map((current) => current.id));
-    const held = comments.filter((comment) => {
-      const owner = ownerOf.get(comment.id);
-      return owner !== undefined && within.has(owner);
-    });
-    return {
-      layer,
-      depth: entry?.depth ?? 0,
-      ordinal: entry?.ordinal ?? null,
-      hasChildren: (entry?.children.length ?? 0) > 0,
-      files: entries,
-      additions,
-      deletions,
-      comments: held.length,
-      blocking: held.filter((comment) => comment.severity === "blocking").length,
-      firstCommentId: held[0]?.id ?? null,
-      read: layerTally(files, layer, layers, readFiles),
-      outdated: resolveLayerScroll(layer, layers, files, frozen).kind === "outdated",
-      skim: layer.skim === true || (entry?.ancestors ?? []).some((a) => a.skim === true),
-      snippet: firstSnippet(ranges, byPath),
-    };
-  });
-
-  let additions = 0;
-  let deletions = 0;
-  for (const changed of changedByPath.values()) {
-    additions += changed.additions.size;
-    deletions += changed.deletions.size;
-  }
-
+  const context: OverviewContext = {
+    ...input,
+    byPath: new Map(files.map((file) => [file.path, file])),
+    read: readPaths(files, readFiles),
+    changedByPath,
+    ownerOf,
+    outline: new Map(layerOutline(layers).map((entry) => [entry.layer.id, entry])),
+  };
+  const changed = [...changedByPath.values()];
   return {
-    chapters,
+    chapters: effective.map((layer) => chapterOf(layer, context)),
     files: files.length,
-    additions,
-    deletions,
+    additions: changed.reduce((sum, lines) => sum + lines.additions.size, 0),
+    deletions: changed.reduce((sum, lines) => sum + lines.deletions.size, 0),
     comments: comments.length,
     read: tallyRead(files, readFiles),
     resumeLayerId: nextUnreadLayer(files, effective, readFiles),

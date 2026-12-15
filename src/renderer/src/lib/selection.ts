@@ -56,7 +56,7 @@ export function brushReducer(
   }
 }
 
-export type BrushBounds = { top: number; bottom: number };
+type BrushBounds = { top: number; bottom: number };
 
 export function brushBounds(range: BrushRange): BrushBounds {
   return {

@@ -3,35 +3,87 @@ import type { CodeViewScrollTarget } from "@pierre/diffs";
 import type { CodeViewHandle } from "@pierre/diffs/react";
 import type { DiffSlot } from "../../../../shared/diff/comment-annotations";
 import type { CommentNavEntry } from "./comment-navigation";
-import { assertNever } from "../../../../shared/assert";
 import { capturesScroll } from "../../../../shared/layers";
 import type { LivePosition } from "@/lib/history";
-import {
-  anchorAt,
-  createScrollCapture,
-  planScrollRestore,
-  type DiffAnchor,
-  type PendingScroll,
-} from "@/lib/scroll";
+import { createScrollCapture, planScrollRestore, type PendingScroll } from "@/lib/scroll";
+import { commentTarget, itemTarget, pendingAim, readAnchor, restoreAim } from "./scroll-targets";
 
+type Handle = RefObject<CodeViewHandle<DiffSlot> | null>;
+
+// CodeView first lays out from estimated heights and clamps targets to that layout; a served
+// target is re-aimed on each resize until measured, the reader scrolls, or this passes.
 const AIM_SETTLE_MS = 1500;
 
 type HeldAim = { release: () => void; restore: boolean };
 
+// The events CodeView itself treats as the reader taking the scroll.
 const READER_SCROLL_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
-function commentTarget(entry: CommentNavEntry): CodeViewScrollTarget {
-  if (entry.status === "placed" && entry.line !== null) {
-    return {
-      type: "line",
-      id: entry.path,
-      lineNumber: entry.line,
-      side: entry.comment.side,
-      align: "center",
-      behavior: "instant",
-    };
+function holdOn(
+  handle: CodeViewHandle<DiffSlot>,
+  target: CodeViewScrollTarget,
+  onRelease: (release: () => void) => void,
+): (() => void) | null {
+  const root = handle.getInstance()?.getContainerElement();
+  const content = root?.firstElementChild;
+  if (root === undefined || content == null) {
+    return null;
   }
-  return { type: "item", id: entry.path, align: "start", behavior: "instant" };
+  const observer = new ResizeObserver(() => handle.scrollTo(target));
+  const settle = { timer: 0 };
+  const release = (): void => {
+    observer.disconnect();
+    clearTimeout(settle.timer);
+    for (const type of READER_SCROLL_EVENTS) {
+      root.removeEventListener(type, release);
+    }
+    onRelease(release);
+  };
+  settle.timer = window.setTimeout(release, AIM_SETTLE_MS);
+  for (const type of READER_SCROLL_EVENTS) {
+    root.addEventListener(type, release, { passive: true });
+  }
+  observer.observe(content);
+  return release;
+}
+
+type HeldAimControls = {
+  holdingRestore: () => boolean;
+  scrollNow: (target: CodeViewScrollTarget) => void;
+  aimAt: (target: CodeViewScrollTarget, restore: boolean) => void;
+};
+
+function useHeldAim(handleRef: Handle): HeldAimControls {
+  const held = useRef<HeldAim | null>(null);
+  const scrollNow = useCallback(
+    (target: CodeViewScrollTarget): void => {
+      held.current?.release();
+      held.current = null;
+      handleRef.current?.scrollTo(target);
+    },
+    [handleRef],
+  );
+  const aimAt = useCallback(
+    (target: CodeViewScrollTarget, restore: boolean): void => {
+      scrollNow(target);
+      const handle = handleRef.current;
+      if (handle === null) {
+        return;
+      }
+      const release = holdOn(handle, target, (released) => {
+        if (held.current?.release === released) {
+          held.current = null;
+        }
+      });
+      if (release !== null) {
+        held.current = { release, restore };
+      }
+    },
+    [handleRef, scrollNow],
+  );
+  useEffect(() => () => held.current?.release(), []);
+  const holdingRestore = useCallback((): boolean => held.current?.restore === true, []);
+  return { holdingRestore, scrollNow, aimAt };
 }
 
 export type DiffScrollOptions = {
@@ -63,72 +115,16 @@ export function useDiffScroll(
     registerPlaceReader,
   }: DiffScrollOptions,
 ): DiffScroll {
-  const held = useRef<HeldAim | null>(null);
-  const scrollNow = useCallback(
-    (target: CodeViewScrollTarget): void => {
-      held.current?.release();
-      held.current = null;
-      handleRef.current?.scrollTo(target);
-    },
-    [handleRef],
-  );
-  const aimAt = useCallback(
-    (target: CodeViewScrollTarget, restore: boolean): void => {
-      scrollNow(target);
-      const handle = handleRef.current;
-      const root = handle?.getInstance()?.getContainerElement();
-      const content = root?.firstElementChild;
-      if (handle == null || root === undefined || content == null) {
-        return;
-      }
-      const observer = new ResizeObserver(() => handle.scrollTo(target));
-      const settle = { timer: 0 };
-      const release = (): void => {
-        observer.disconnect();
-        clearTimeout(settle.timer);
-        for (const type of READER_SCROLL_EVENTS) {
-          root.removeEventListener(type, release);
-        }
-        if (held.current?.release === release) {
-          held.current = null;
-        }
-      };
-      settle.timer = window.setTimeout(release, AIM_SETTLE_MS);
-      for (const type of READER_SCROLL_EVENTS) {
-        root.addEventListener(type, release, { passive: true });
-      }
-      observer.observe(content);
-      held.current = { release, restore };
-    },
-    [handleRef, scrollNow],
-  );
-  useEffect(() => () => held.current?.release(), []);
+  const { holdingRestore, scrollNow, aimAt } = useHeldAim(handleRef);
 
-  // oxlint-disable react-hooks/exhaustive-deps -- the empty deps are the design stated above: a mount-once activation snapshot, not a subscription to the props it reads
   useLayoutEffect(() => {
-    const restore = planScrollRestore(restoreScrollTop, selectedFilePath, pendingScroll);
-    switch (restore.kind) {
-      case "comment":
-      case "file":
-      case "line":
-      case "anchor":
-        return;
-      case "position":
-        aimAt({ type: "position", position: restore.position, behavior: "instant" }, true);
-        return;
-      case "item":
-        scrollNow({
-          type: "item",
-          id: restore.filePath,
-          align: "start",
-          behavior: "instant",
-        });
-        return;
-      case "none":
-        return;
-      default:
-        return assertNever(restore);
+    const aim = restoreAim(planScrollRestore(restoreScrollTop, selectedFilePath, pendingScroll));
+    if (aim?.hold === true) {
+      aimAt(aim.target, true);
+    } else if (aim !== null) {
+      scrollNow(aim.target);
     }
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- mount-once: a mount is an activation (the view is keyed per session)
   }, []);
 
   const lastJumpedPath = useRef(selectedFilePath);
@@ -142,59 +138,24 @@ export function useDiffScroll(
     [scrollNow],
   );
 
+  // Declared before the file-jump effect so it claims lastJumpedPath first (React runs effects in order).
   useLayoutEffect(() => {
     if (pendingScroll === null) {
       return;
     }
     onScrollServed(pendingScroll);
-    switch (pendingScroll.kind) {
-      case "comment": {
-        const entry = entries.find((candidate) => candidate.comment.id === pendingScroll.commentId);
-        if (entry === undefined) {
-          return;
-        }
-        lastJumpedPath.current = entry.path;
-        aimAt(commentTarget(entry), false);
-        return;
-      }
-      case "file": {
-        lastJumpedPath.current = pendingScroll.path;
-        aimAt(
-          {
-            type: "item",
-            id: pendingScroll.path,
-            align: "start",
-            behavior: "instant",
-          },
-          false,
-        );
-        return;
-      }
-      case "line": {
-        lastJumpedPath.current = pendingScroll.path;
-        aimAt(
-          {
-            type: "line",
-            id: pendingScroll.path,
-            lineNumber: pendingScroll.line,
-            side: pendingScroll.side,
-            align: "center",
-            behavior: "instant",
-          },
-          false,
-        );
-        return;
-      }
-      case "anchor": {
-        lastJumpedPath.current = selectedFileRef.current;
-        const handle = handleRef.current;
-        if (handle !== null) {
-          aimAt(anchorTarget(handle, pendingScroll, selectedFileRef.current), false);
-        }
-        return;
-      }
-      default:
-        return assertNever(pendingScroll);
+    const aim = pendingAim({
+      handle: handleRef.current,
+      pending: pendingScroll,
+      entries,
+      selectedPath: selectedFileRef.current,
+    });
+    if (aim === null) {
+      return;
+    }
+    lastJumpedPath.current = aim.path;
+    if (aim.target !== null) {
+      aimAt(aim.target, false);
     }
   }, [pendingScroll, entries, handleRef, aimAt, onScrollServed]);
 
@@ -204,12 +165,7 @@ export function useDiffScroll(
     }
     lastJumpedPath.current = selectedFilePath;
     if (selectedFilePath !== null) {
-      scrollNow({
-        type: "item",
-        id: selectedFilePath,
-        align: "start",
-        behavior: "instant",
-      });
+      scrollNow(itemTarget(selectedFilePath));
     }
   }, [scrollNow, selectedFilePath]);
 
@@ -221,6 +177,7 @@ export function useDiffScroll(
       return;
     }
     lastLayerId.current = activeLayerId;
+    // A request in this commit outranks the layer's reset to the top.
     if (pendingScroll !== null) {
       return;
     }
@@ -241,47 +198,13 @@ export function useDiffScroll(
 
   const onScroll = useCallback(
     (scrollTop: number): void => {
-      if (capturesScroll(activeLayerIdRef.current) && held.current?.restore !== true) {
+      // A held restore lands CodeView's sticky-header height above the target; capturing it would creep.
+      if (capturesScroll(activeLayerIdRef.current) && !holdingRestore()) {
         capture.notify(scrollTop);
       }
     },
-    [capture],
+    [capture, holdingRestore],
   );
 
   return { scrollToComment, onScroll };
-}
-
-function readAnchor(handle: CodeViewHandle<DiffSlot>): DiffAnchor | null {
-  const instance = handle.getInstance();
-  if (instance === undefined) {
-    return null;
-  }
-  const items: { id: string; top: number }[] = [];
-  for (const item of instance.getRenderedItems()) {
-    const top = instance.getTopForItem(item.id);
-    if (top !== undefined) {
-      items.push({ id: item.id, top });
-    }
-  }
-  return anchorAt(instance.getScrollTop(), items);
-}
-
-function anchorTarget(
-  handle: CodeViewHandle<DiffSlot>,
-  anchor: DiffAnchor,
-  focusedPath: string | null,
-): CodeViewScrollTarget {
-  if (handle.getItem(anchor.path) !== undefined) {
-    return {
-      type: "item",
-      id: anchor.path,
-      align: "start",
-      offset: -anchor.offset,
-      behavior: "instant",
-    };
-  }
-  if (focusedPath !== null && handle.getItem(focusedPath) !== undefined) {
-    return { type: "item", id: focusedPath, align: "start", behavior: "instant" };
-  }
-  return { type: "position", position: 0, behavior: "instant" };
 }

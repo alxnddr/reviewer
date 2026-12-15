@@ -28,7 +28,7 @@ import { postedStateOf, type PostingState } from "./github-posting";
 
 export type SeverityGroup = CommentSeverity | "unranked";
 
-export const SEVERITY_GROUPS: readonly SeverityGroup[] = [...CommentSeverity.options, "unranked"];
+const SEVERITY_GROUPS: readonly SeverityGroup[] = [...CommentSeverity.options, "unranked"];
 
 export type SummaryRow = {
   comment: Comment;
@@ -41,9 +41,9 @@ export type SummaryRow = {
   outdated: boolean;
 };
 
-export type SummaryGroup = { severity: SeverityGroup; rows: readonly SummaryRow[] };
+type SummaryGroup = { severity: SeverityGroup; rows: readonly SummaryRow[] };
 
-export type SeverityCount = { severity: SeverityGroup; count: number };
+type SeverityCount = { severity: SeverityGroup; count: number };
 
 export type SummaryModel = {
   ranked: boolean;
@@ -213,6 +213,7 @@ function standaloneBlocks(body: string, tree: Root): StandaloneBlock[] {
 
 type HeaderReading = { words: readonly PlainRun[]; wholeBlock: SourceSpan | null };
 
+// Cached per body text: the page rebuilds every row on each visit.
 const HEADER_READINGS = new Map<string, HeaderReading>();
 const HEADER_READINGS_CAP = 4096;
 
@@ -293,6 +294,7 @@ export function bodyAfterClaim(body: string): string | null {
   return parseMarkdown(rest).children.every((block) => block.type === "definition") ? null : rest;
 }
 
+// Only blank lines are trimmed after the cut, so a following indented code block keeps its indent.
 const LEADING_BLANK_LINES = /^(?:[ \t]*\r?\n)+/u;
 
 function runsText(runs: readonly PlainRun[]): string {

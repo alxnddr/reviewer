@@ -11,7 +11,7 @@ export type DiffLineRef = {
 
 export type SearchIndexLine = DiffLineRef & { text: string; lowerText: string };
 
-export type SearchQuery = { text: string; caseSensitive: boolean };
+type SearchQuery = { text: string; caseSensitive: boolean };
 
 function stripEol(line: string): string {
   return line.replace(/\r?\n$/u, "");

@@ -5,9 +5,9 @@ import { reviewedHere } from "./recent-reviews";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 import { withPressNotes } from "../../../shared/pull-request-prompt";
 import {
-  queueBands,
   queueActionFor,
   queueEntryBands,
+  type QueueEntry,
   queuePrompt,
   stackPress,
   stageLine,
@@ -17,17 +17,6 @@ describe("queueRows", () => {
   it("agrees with reviewedHere on which review is the newest", () => {
     const recents = [review("/r/2", B), review("/r/1", A)];
     expect(rowOf(item(), recents)?.reviews[0]?.review).toBe(reviewedHere(recents, PR));
-  });
-});
-
-describe("queueBands", () => {
-  it("bands rows by stage, keeps GitHub's order inside a band, and drops empty bands", () => {
-    const asked = item({ pullRequest: OTHER, requested: true });
-    const moved = item();
-    const rows = queueRows({ items: [asked, moved], total: 2 }, [review("/r/1", A)]);
-    expect(queueBands(rows).map((band) => [band.kind, band.rows.map((row) => row.item)])).toEqual([
-      ["toReview", [asked, moved]],
-    ]);
   });
 });
 
@@ -45,16 +34,13 @@ describe("stacks in the queue", () => {
   const other = item({ pullRequest: OTHER, requested: true });
   const recents = [review("/r/11", A, BASE, bottom.pullRequest)];
   const rows = queueRows({ items: [top, other, middle, bottom], total: 4 }, recents);
+  const entryNumbers = (entry: QueueEntry) =>
+    entry.kind === "row"
+      ? entry.row.item.pullRequest.number
+      : entry.stack.rows.map((row) => row.item.pullRequest.number);
 
   it("draws a stack once, bottom layer first, in the first band any layer is in", () => {
-    const drawn = queueEntryBands(rows).map((band) => [
-      band.kind,
-      band.entries.map((entry) =>
-        entry.kind === "row"
-          ? entry.row.item.pullRequest.number
-          : entry.stack.rows.map((row) => row.item.pullRequest.number),
-      ),
-    ]);
+    const drawn = queueEntryBands(rows).map((band) => [band.kind, band.entries.map(entryNumbers)]);
     expect(drawn).toEqual([
       ["toRead", [[11, 12, 13]]],
       ["toReview", [7]],

@@ -16,16 +16,7 @@ import {
 import { countLabel } from "../../../shared/plural";
 import { promptFor } from "../../../shared/pull-request-prompt";
 
-export type QueueBand = { kind: QueueBandKind; rows: readonly QueueRow[] };
-
 const BAND_ORDER: readonly QueueBandKind[] = ["toRead", "toReview", "waiting"];
-
-export function queueBands(rows: readonly QueueRow[]): QueueBand[] {
-  return BAND_ORDER.map((kind) => ({
-    kind,
-    rows: rows.filter((row) => queueBandOf(row.stage) === kind),
-  })).filter((band) => band.rows.length > 0);
-}
 
 export type QueueStackGroup = {
   key: string;
@@ -37,7 +28,7 @@ export type QueueStackGroup = {
 
 export type QueueEntry = { kind: "row"; row: QueueRow } | { kind: "stack"; stack: QueueStackGroup };
 
-export type QueueEntryBand = { kind: QueueBandKind; entries: readonly QueueEntry[] };
+type QueueEntryBand = { kind: QueueBandKind; entries: readonly QueueEntry[] };
 
 function stackKey(row: QueueRow): string | null {
   const stack = row.item.stack ?? null;
@@ -45,7 +36,7 @@ function stackKey(row: QueueRow): string | null {
   return stack === null ? null : `${pr.owner}/${pr.repo}#${stack.number}`.toLowerCase();
 }
 
-export function queueEntries(rows: readonly QueueRow[]): QueueEntry[] {
+function queueEntries(rows: readonly QueueRow[]): QueueEntry[] {
   const groups = new Map<string, QueueRow[]>();
   for (const row of rows) {
     const key = stackKey(row);
@@ -236,7 +227,7 @@ export function queueActionFor(
 
 export type QueueAction = QueuePressAction;
 
-export function queueAction(standing: QueueStanding): QueueAction | null {
+function queueAction(standing: QueueStanding): QueueAction | null {
   switch (standing.kind) {
     case "review":
       return { kind: "review" };

@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { GITHUB_SETTINGS_PLACE, settingsLinkParts } from "./github-failure-message";
 import {
   deliverySentence,
-  everyPhrase,
   lastCheckSentence,
   NOTIFY_ME_HINT,
   pausedSentence,
-  turnedOnSentence,
 } from "./queue-watch-words";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
@@ -85,31 +83,9 @@ describe("lastCheckSentence", () => {
 });
 
 describe("the start page's words", () => {
-  it("names each interval", () => {
-    expect([everyPhrase("5m"), everyPhrase("10m"), everyPhrase("30m")]).toEqual([
-      "every 5 minutes",
-      "every 10 minutes",
-      "every 30 minutes",
-    ]);
-  });
-
   it("says what Notify me will do before it is pressed", () => {
     expect(NOTIFY_ME_HINT).toBe(
       "Checks GitHub every 10 minutes while Reviewer is running, and tells you when a pull request needs your review.",
     );
-  });
-
-  it("says what Notify me did, the Dock's way on this build", () => {
-    expect(turnedOnSentence("10m", "dockUnsigned")).toBe(
-      "Reviewer now checks every 10 minutes. When a pull request needs your review, the Dock icon bounces and its row is marked New here.",
-    );
-    expect(turnedOnSentence("10m", "dockRefused")).toBe(turnedOnSentence("10m", "dockUnsigned"));
-  });
-
-  it("says what Notify me did, with a notification where macOS shows one", () => {
-    expect(turnedOnSentence("5m", "banner")).toBe(
-      "Reviewer now checks every 5 minutes and shows a notification when a pull request needs your review.",
-    );
-    expect(turnedOnSentence("5m", "askFirst")).toBe(turnedOnSentence("5m", "banner"));
   });
 });

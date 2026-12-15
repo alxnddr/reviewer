@@ -23,7 +23,7 @@ export type QueueWatchRowState =
   | { kind: "paused"; why: QueueWatchPaused }
   | { kind: "on"; delivery: QueueWatchDelivery; lastCheck: string | null };
 
-export type QueueWatchRowInput = {
+type QueueWatchRowInput = {
   every: QueueWatchEvery;
   status: QueueWatchStatus | null;
   github: GitHubStatus | null;

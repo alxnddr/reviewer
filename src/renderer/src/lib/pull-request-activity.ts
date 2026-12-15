@@ -9,6 +9,7 @@ import {
   type GitHubPullRequestStack,
   type GitHubRequestedReviewer,
   type GitHubReview,
+  type GitHubStackLayer,
   type GitHubReviewThread,
   type ThreadLines,
 } from "../../../shared/github-ipc";
@@ -70,6 +71,12 @@ export type StackLayerLink = {
 
 export type StackItem = StripItem & { layers: readonly StackLayerLink[] };
 
+const LAYER_STATE_WORDS: Record<GitHubStackLayer["state"], string | null> = {
+  open: null,
+  merged: "Merged",
+  closed: "Closed",
+};
+
 export function stackItem(
   stack: GitHubPullRequestStack | null | undefined,
   pr: PullRequest,
@@ -86,7 +93,7 @@ export function stackItem(
       number: layer.number,
       title: layer.title,
       current: layer.number === pr.number,
-      state: layer.state === "merged" ? "Merged" : layer.state === "closed" ? "Closed" : null,
+      state: LAYER_STATE_WORDS[layer.state],
     })),
   };
 }
@@ -137,6 +144,7 @@ export function checksItem(
 
 function passingSummary(counts: GitHubChecks["counts"]): string {
   if (counts.passing === 0) {
+    // GitHub rolls an all-skipped run up as passing.
     return counts.skipped > 0 ? `${countLabel(counts.skipped, "check")} skipped` : "Checks passing";
   }
   return counts.skipped > 0
@@ -144,22 +152,20 @@ function passingSummary(counts: GitHubChecks["counts"]): string {
     : `${countLabel(counts.passing, "check")} passing`;
 }
 
-function reviewerName(review: GitHubReview, me: string | null): string {
-  if (review.login === null) {
+function personName(login: string | null, bot: boolean, me: string | null): string {
+  if (login === null) {
     return "ghost";
   }
-  if (me !== null && review.login.toLowerCase() === me.toLowerCase()) {
+  if (me !== null && login.toLowerCase() === me.toLowerCase()) {
     return "you";
   }
-  return review.bot ? `${review.login} (bot)` : review.login;
+  return bot ? `${login} (bot)` : login;
 }
 
 function requestedName(reviewer: GitHubRequestedReviewer, me: string | null): string {
   switch (reviewer.kind) {
     case "user":
-      return me !== null && reviewer.name.toLowerCase() === me.toLowerCase()
-        ? "you"
-        : reviewer.name;
+      return personName(reviewer.name, false, me);
     case "bot":
       return `${reviewer.name} (bot)`;
     case "team":
@@ -176,7 +182,9 @@ export function reviewersItem(
     return null;
   }
   const by = (state: GitHubReview["state"]): string[] =>
-    (reviews ?? []).filter((review) => review.state === state).map((r) => reviewerName(r, me));
+    (reviews ?? [])
+      .filter((review) => review.state === state)
+      .map((r) => personName(r.login, r.bot, me));
   const asked = (requested ?? []).map((reviewer) => requestedName(reviewer, me));
   const waiting = asked.length === 0 ? [] : [`Waiting on ${nameList(asked)}.`];
   const verdicts = [
@@ -223,7 +231,7 @@ export function reviewerFaces(
   const reviewed = (reviews ?? []).map(
     (review, index): ReviewerFace => ({
       key: `r${index}:${review.login ?? ""}`,
-      name: reviewerName(review, me),
+      name: personName(review.login, review.bot, me),
       avatar: review.avatar ?? null,
       stand: review.state,
     }),
@@ -326,25 +334,16 @@ export function overlappingThreads(input: OverlapInput): OverlapThread[] {
           lines.start === lines.end
             ? `${thread.path}:${lines.start}`
             : `${thread.path}:${lines.start}-${lines.end}`,
-        author: threadAuthor(thread, input.me),
+        author: personName(thread.author, thread.bot, input.me),
         url: thread.url,
       },
     ];
   });
 }
 
-function threadAuthor(thread: GitHubReviewThread, me: string | null): string {
-  if (thread.author === null) {
-    return "ghost";
-  }
-  if (me !== null && thread.author.toLowerCase() === me.toLowerCase()) {
-    return "you";
-  }
-  return thread.bot ? `${thread.author} (bot)` : thread.author;
-}
-
 type TextSpan = { start: number; end: number };
 
+// PR templates are full of HTML comments, and the app renders no HTML.
 export function descriptionMarkdown(body: string): string {
   const cuts: TextSpan[] = [];
   const visit = (node: RootContent): void => {

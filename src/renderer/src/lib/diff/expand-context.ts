@@ -14,7 +14,7 @@ import type {
   RepoPath,
 } from "../../../../shared/git";
 
-export const EXPANSION_LINE_COUNT = 20;
+const EXPANSION_LINE_COUNT = 20;
 
 export type ExpansionSources = { oldSource: FileContentsSource; newSource: FileContentsSource };
 
@@ -94,7 +94,7 @@ export function createExpandLoader(
   };
 }
 
-export type ExpandLoaderInputs = {
+type ExpandLoaderInputs = {
   frozen: boolean;
   repoPath: RepoPath | null;
   selection: DiffSelection | null;
@@ -109,7 +109,7 @@ export function resolveExpandLoader(inputs: ExpandLoaderInputs): FileDiffContent
   return createExpandLoader(repoPath, expansionSources(selection), fetch);
 }
 
-export type ExpansionOptions = {
+type ExpansionOptions = {
   expandUnchanged: false;
   expansionLineCount: number;
   loadDiffFiles?: FileDiffContentsLoader;

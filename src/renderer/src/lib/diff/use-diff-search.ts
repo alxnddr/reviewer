@@ -14,7 +14,7 @@ import { modalOpen } from "@/lib/shortcut-guard";
 
 const EMPTY_INDEX: readonly SearchIndexLine[] = [];
 
-export type DiffSearchState = {
+type DiffSearchState = {
   open: boolean;
   query: string;
   caseSensitive: boolean;
@@ -29,32 +29,25 @@ export type DiffSearchState = {
   goToPrevious: () => void;
 };
 
-export function useDiffSearch(
-  handleRef: RefObject<CodeViewHandle<DiffSlot> | null>,
-  files: readonly PatchFile[],
-  collapsedPaths: ReadonlySet<string>,
-  onExpand: (path: string, collapsed: boolean) => void,
-): DiffSearchState {
-  const [open, setOpen] = useState(false);
-  const [query, setQueryText] = useState("");
-  const [caseSensitive, setCaseSensitive] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [focusNonce, setFocusNonce] = useState(0);
+type RevealMatch = {
+  handleRef: RefObject<CodeViewHandle<DiffSlot> | null>;
+  open: boolean;
+  matches: readonly DiffLineRef[];
+  activeIndex: number;
+  setActiveIndex: (index: number) => void;
+  collapsedPaths: ReadonlySet<string>;
+  onExpand: (path: string, collapsed: boolean) => void;
+};
 
-  const filesPartialSignature = partialSignature(files);
-  // oxlint-disable react-hooks/exhaustive-deps -- filesPartialSignature is a deliberate
-  const index = useMemo(
-    () => (open ? buildSearchIndex(files) : EMPTY_INDEX),
-    [open, files, filesPartialSignature],
-  );
-  const matches = useMemo(
-    () => findMatches(index, { text: query, caseSensitive }),
-    [index, query, caseSensitive],
-  );
-
-  const matchesRef = useRef<readonly DiffLineRef[]>(matches);
-  matchesRef.current = matches;
-
+function useRevealMatch({
+  handleRef,
+  open,
+  matches,
+  activeIndex,
+  setActiveIndex,
+  collapsedPaths,
+  onExpand,
+}: RevealMatch): void {
   useEffect(() => {
     const handle = handleRef.current;
     if (handle === null) {
@@ -89,7 +82,63 @@ export function useDiffSearch(
       align: "center",
       behavior: "instant",
     });
-  }, [handleRef, open, matches, activeIndex, collapsedPaths, onExpand]);
+  }, [handleRef, open, matches, activeIndex, setActiveIndex, collapsedPaths, onExpand]);
+}
+
+function useFindShortcut(openSearch: () => void): void {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === "f" &&
+        !modalOpen()
+      ) {
+        event.preventDefault();
+        openSearch();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openSearch]);
+}
+
+export function useDiffSearch(
+  handleRef: RefObject<CodeViewHandle<DiffSlot> | null>,
+  files: readonly PatchFile[],
+  collapsedPaths: ReadonlySet<string>,
+  onExpand: (path: string, collapsed: boolean) => void,
+): DiffSearchState {
+  const [open, setOpen] = useState(false);
+  const [query, setQueryText] = useState("");
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [focusNonce, setFocusNonce] = useState(0);
+
+  // Pierre hydrates fileDiff in place on context expansion, so files keeps its identity.
+  const filesPartialSignature = partialSignature(files);
+  const index = useMemo(
+    () => (open ? buildSearchIndex(files) : EMPTY_INDEX),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the signature is the rebuild key
+    [open, files, filesPartialSignature],
+  );
+  const matches = useMemo(
+    () => findMatches(index, { text: query, caseSensitive }),
+    [index, query, caseSensitive],
+  );
+
+  const matchesRef = useRef<readonly DiffLineRef[]>(matches);
+  matchesRef.current = matches;
+
+  useRevealMatch({
+    handleRef,
+    open,
+    matches,
+    activeIndex,
+    setActiveIndex,
+    collapsedPaths,
+    onExpand,
+  });
 
   const openSearch = useCallback(() => {
     setOpen(true);
@@ -120,21 +169,7 @@ export function useDiffSearch(
     }
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey &&
-        event.key.toLowerCase() === "f" &&
-        !modalOpen()
-      ) {
-        event.preventDefault();
-        openSearch();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openSearch]);
+  useFindShortcut(openSearch);
 
   return {
     open,

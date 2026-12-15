@@ -6,7 +6,7 @@ export type DragLike = {
   };
 };
 
-export type DragTypes = Pick<DragLike["dataTransfer"], "types">;
+type DragTypes = Pick<DragLike["dataTransfer"], "types">;
 
 export function isFileDrag(dataTransfer: DragTypes): boolean {
   return dataTransfer.types.includes("Files");

@@ -3,7 +3,6 @@ import type { PullRequest } from "../../../shared/pull-request";
 import { pullRequestInfo } from "../stores/__fixtures__/github";
 import {
   openPullRequestHint,
-  pendingDraftsBadge,
   pendingDraftsSentence,
   githubTitleShown,
   pullRequestBranches,
@@ -63,10 +62,6 @@ describe("pull request names", () => {
 
   it("does not vouch for drafts GitHub could not confirm just now", () => {
     expect(pendingDraftsSentence(3, false)).toBe("3 drafts pending on GitHub, as last checked.");
-  });
-
-  it("badges a recents row with the count alone", () => {
-    expect(pendingDraftsBadge(3)).toBe("3 pending");
   });
 });
 

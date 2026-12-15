@@ -1,5 +1,7 @@
 import type { CodeViewLayout } from "@pierre/diffs";
 
+// Pierre exposes no variable for the header counts' font or the surface background, and the
+// shell's user-select:none would inherit through the shadow boundary and freeze the code.
 export const DIFF_UNSAFE_CSS = `
   [data-diffs-header="default"] [data-additions-count],
   [data-diffs-header="default"] [data-deletions-count] {
@@ -8,12 +10,10 @@ export const DIFF_UNSAFE_CSS = `
   :host {
     --diffs-light-bg: var(--diff-surface);
     --diffs-dark-bg: var(--diff-surface);
-    /* Content, not chrome: the diff code and its inline comment threads read back as
-     * selectable text (the shell's body sets user-select:none, which otherwise
-     * inherits through the shadow boundary and freezes the whole surface). */
     user-select: text;
     -webkit-user-select: text;
   }
 `;
 
+// Pierre's top padding is a margin above the virtualized list, visible only at scroll 0.
 export const DIFF_LAYOUT: CodeViewLayout = { paddingTop: 0, paddingBottom: 8, gap: 8 };

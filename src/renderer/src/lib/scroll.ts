@@ -7,6 +7,7 @@ export type PendingScroll =
   | ({ kind: "line" } & LineTarget)
   | ({ kind: "anchor" } & DiffAnchor);
 
+// An offset into a named item, not a raw scrollTop: a remounted CodeView estimates the heights above it.
 export type DiffAnchor = { path: string; offset: number };
 
 export function anchorAt(
@@ -99,7 +100,7 @@ export function docMountReturn(
 
 export const SCROLL_CAPTURE_DEBOUNCE_MS = 150;
 
-export type ScrollCapture = {
+type ScrollCapture = {
   notify: (scrollTop: number) => void;
   flush: () => void;
 };

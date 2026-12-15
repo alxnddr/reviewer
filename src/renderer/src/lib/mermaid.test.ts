@@ -9,7 +9,6 @@ import {
   DIAGRAM_TOKENS,
   diagramThemeVariables,
   failedOutcome,
-  mermaidSource,
   planDiagram,
   readFence,
   createDrawnDiagrams,
@@ -57,20 +56,6 @@ describe("readFence", () => {
         children: [{ type: "text", value: "bare" }],
       }),
     ).toBeNull();
-  });
-});
-
-describe("mermaidSource", () => {
-  it("hands over a mermaid fence's text, whatever case the author typed", () => {
-    expect(mermaidSource(fence("mermaid", "graph TD\n  A-->B\n"))).toBe("graph TD\n  A-->B\n");
-    expect(mermaidSource(fence("Mermaid", "graph TD\n"))).toBe("graph TD\n");
-  });
-
-  it("leaves every other block a block", () => {
-    expect(mermaidSource(fence("ts", "graph TD\n"))).toBeNull();
-    expect(mermaidSource(fence(null, "graph TD\n"))).toBeNull();
-    expect(mermaidSource(fence("mermaid-js", "graph TD\n"))).toBeNull();
-    expect(mermaidSource(undefined)).toBeNull();
   });
 });
 

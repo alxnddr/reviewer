@@ -3,11 +3,11 @@ import type { QueueWatchEvery } from "../../../shared/settings";
 import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
 import type { QueueWatchDelivery } from "./queue-watch-row";
 
-export type WatchEvery = Exclude<QueueWatchEvery, "off">;
+type WatchEvery = Exclude<QueueWatchEvery, "off">;
 
 export const NOTIFY_ME_EVERY: WatchEvery = "10m";
 
-export function everyPhrase(every: WatchEvery): string {
+function everyPhrase(every: WatchEvery): string {
   switch (every) {
     case "5m":
       return "every 5 minutes";
@@ -65,20 +65,6 @@ export function lastCheckSentence(lastCheck: string | null, now: Date): string {
   return `Last checked ${count(Math.floor(ago / DAY_MS), "day")} ago.`;
 }
 
-export const NOTIFY_ME = "Notify me";
-
 export const NOTIFY_ME_HINT = `Checks GitHub ${everyPhrase(NOTIFY_ME_EVERY)} while Reviewer is running, and tells you when a pull request needs your review.`;
 
-export function turnedOnSentence(every: WatchEvery, delivery: QueueWatchDelivery): string {
-  switch (delivery) {
-    case "banner":
-    case "askFirst":
-      return `Reviewer now checks ${everyPhrase(every)} and shows a notification when a pull request needs your review.`;
-    case "dockUnsigned":
-    case "dockRefused":
-      return `Reviewer now checks ${everyPhrase(every)}. When a pull request needs your review, the Dock icon bounces and its row is marked New here.`;
-  }
-}
-
-export const NEW_MARK = "New";
 export const NEW_MARK_HINT = "Started needing your review since you last looked here.";

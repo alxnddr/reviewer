@@ -8,7 +8,7 @@ import type { LivePosition } from "@/lib/history";
 import type { PendingScroll } from "@/lib/scroll";
 import { useDiffScroll, type DiffScroll, type DiffScrollOptions } from "./use-diff-scroll";
 
-// oxlint-disable react-hooks/rules-of-hooks -- the hook is driven through the dispatcher below, not from a component
+// No DOM here: react is replaced by a minimal dispatcher, because which effect wins a commit is under test.
 
 const react = vi.hoisted(() => {
   type Deps = readonly unknown[] | undefined;

@@ -39,6 +39,8 @@ function span(startLine: number, endLine: number, side: ReferenceSpan["side"] = 
   return { side, startLine, endLine };
 }
 
+const SIDE_MARKERS = { additions: "+", deletions: "-" } as const;
+
 function drawn(file: PatchFile, at: ReferenceSpan): string[] {
   const slice = diffSlice(file, at);
   if (slice === null) {
@@ -48,7 +50,7 @@ function drawn(file: PatchFile, at: ReferenceSpan): string[] {
   walkFileLines(slice.fileDiff, (line) => {
     const texts =
       line.side === "additions" ? slice.fileDiff.additionLines : slice.fileDiff.deletionLines;
-    const marker = line.kind === "context" ? " " : line.side === "additions" ? "+" : "-";
+    const marker = line.kind === "context" ? " " : SIDE_MARKERS[line.side];
     if (line.kind !== "context" || line.side === "additions") {
       rows.push(`${marker}${line.lineNumber}:${(texts[line.index] ?? "").trimEnd()}`);
     }

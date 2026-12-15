@@ -9,7 +9,7 @@ import { useEffectiveDark } from "../apply-settings";
 import type { DiffStyle } from "@/stores/ui-prefs";
 import { useSettingsStore } from "@/stores/settings";
 
-export type SurfaceAppearance = Required<
+type SurfaceAppearance = Required<
   Pick<BaseCodeOptions, "themeType" | "theme" | "overflow" | "unsafeCSS">
 > & { lineHeight: number };
 

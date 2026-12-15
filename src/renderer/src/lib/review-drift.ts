@@ -9,7 +9,7 @@ export type ReviewDrift = {
   since: number | null;
 };
 
-export type ReviewDriftInput = {
+type ReviewDriftInput = {
   reviewedHead: CommitSha | null;
   reviewDiff: ReviewDiff | null;
   log: LogState | null;

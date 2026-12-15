@@ -1,7 +1,7 @@
 import { parsePullRequestArg, type PullRequest } from "../../../shared/pull-request";
 import type { PullRequestInputProblem } from "./pull-request-failure-message";
 
-export type PullRequestInput =
+type PullRequestInput =
   | { kind: "empty" }
   | { kind: "pullRequest"; pullRequest: PullRequest }
   | { kind: "problem"; problem: PullRequestInputProblem };

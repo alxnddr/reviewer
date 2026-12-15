@@ -9,7 +9,6 @@ export function useScrollIntoViewById(
   options: ScrollIntoViewByIdOptions,
   deps: DependencyList,
 ): void {
-  // oxlint-disable react-hooks/exhaustive-deps -- the caller's list is the whole point:
   useLayoutEffect(() => {
     if (id === null) {
       return;
@@ -23,5 +22,6 @@ export function useScrollIntoViewById(
       return;
     }
     element.scrollIntoView(scroll);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the caller's list is the point of the hook
   }, deps);
 }
