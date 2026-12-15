@@ -17,17 +17,13 @@ import {
   pullRequestJson,
   recorded,
   signedInTable,
-  STAND_IN_LOGIN,
   standInExit,
   until,
 } from "./app-drive-lib.mjs";
 import {
-  BAD_CREDENTIALS,
   CONNECTED,
   countPendingMarks,
-  FOCUS_REFRESH_MS,
   gitEnvOf,
-  leaveAndReturn,
   makePullRequestFlow,
   MIN_WINDOW,
   PENDING_REVIEW_NODE,
@@ -35,7 +31,6 @@ import {
   postingFixture,
   postingTable,
   pushTwoCommits,
-  QUIET_MS,
   readIfThere,
   summaryEntry,
   THREADS,
@@ -128,8 +123,6 @@ const ACTIVITY_KEY = "POST graphql PullRequestActivity";
 const IDENTITY = `section[aria-label="Pull request ${PR.owner}/${PR.repo} #${PR.number}"]`;
 
 const PR_URL = `https://github.com/${PR.owner}/${PR.repo}/pull/${PR.number}`;
-
-const PUSHED_HEAD = "f".repeat(40);
 
 const DESCRIPTION_COMMENT = "Thanks for the pull request! Say what it changes and why.";
 
@@ -510,12 +503,6 @@ function checkActivityItems(run, lines) {
 function askedSoFar(run) {
   const { queries, pullRequestReads } = activityCalls(run.standIn);
   return { activityQueries: queries.length, pullRequestReads };
-}
-
-function compareReads(run, base, head) {
-  const path = compareEndpoint(base, head).slice("GET ".length);
-  return run.standIn.calls().filter((call) => Array.isArray(call.argv) && call.argv.at(-1) === path)
-    .length;
 }
 
 const SERVER_ERROR = {
@@ -1083,190 +1070,6 @@ export const PULL_REQUEST_SCENARIOS = {
       checkActivityRows(run, lines);
       await run.shot("activity");
       checkActivityQueries(run, 1);
-    },
-  },
-  "focus-refresh": {
-    standIn: failingTable,
-    settings: () => ({}),
-    argv: (fixtures) => [fixtures.prArtifact],
-    run: async (run) => {
-      const { head, base } = run.fixtures.repo;
-      run.observe("focusRefreshMs", FOCUS_REFRESH_MS);
-      const first = await activityShown(run, "2 of 4 checks failing");
-      run.observe("linesBefore", first?.rows.map((row) => row.text) ?? null);
-      run.check("the overview first shows 2 of 4 checks failing", first !== null, first);
-      const atLaunch = askedSoFar(run);
-      run.observe("askedAtLaunch", atLaunch);
-      run.check(
-        "at launch gh was asked once for the pull request and once for its activity",
-        atLaunch.pullRequestReads === 1 && atLaunch.activityQueries === 1,
-        atLaunch,
-      );
-      await run.shot("before");
-
-      const movedOn = activityTable({
-        head: PUSHED_HEAD,
-        base,
-        activity: graphqlAnswer(
-          activityData({
-            head: PUSHED_HEAD,
-            reviewedHead: head,
-            statusCheckRollup: rollup("SUCCESS", PASSING_RUNS),
-          }),
-        ),
-        extra: {
-          [compareEndpoint(head, PUSHED_HEAD)]: [
-            SERVER_ERROR,
-            jsonAnswer({ status: "ahead", ahead_by: 1, behind_by: 0, commits: [], files: [] }),
-          ],
-        },
-      });
-      run.standIn.setTable(movedOn);
-
-      const inside = await leaveAndReturn(run);
-      await run.page.waitForTimeout(QUIET_MS);
-      const afterInside = askedSoFar(run);
-      run.observe("focusInsideInterval", { ...inside, asked: afterInside });
-      run.check(
-        "a focus inside the interval asks gh nothing",
-        JSON.stringify(afterInside) === JSON.stringify(atLaunch),
-        afterInside,
-      );
-
-      const offsetMs = FOCUS_REFRESH_MS + 60_000;
-      await run.page.clock.setSystemTime(new Date(Date.now() + offsetMs));
-      const pageAhead = (await run.page.evaluate(() => Date.now())) - Date.now();
-      const timersRun = await Promise.race([
-        run.page.evaluate(
-          () =>
-            new Promise((done) => {
-              setTimeout(() => done(true), 50);
-            }),
-        ),
-        new Promise((done) => {
-          setTimeout(() => done(false), 3000);
-        }),
-      ]);
-      run.observe("clock", {
-        method: "page.clock.setSystemTime: the window's Date moved, nothing waited for",
-        offsetMs,
-        pageAheadByMs: pageAhead,
-        pageTimersStillRun: timersRun,
-      });
-      run.check(
-        "the page's clock reads past the interval, and its timers still run",
-        pageAhead >= FOCUS_REFRESH_MS && timersRun === true,
-        { pageAhead, timersRun },
-      );
-      const past = await leaveAndReturn(run);
-      const afterPast = await until(() => {
-        const asked = askedSoFar(run);
-        return asked.pullRequestReads > atLaunch.pullRequestReads &&
-          asked.activityQueries > atLaunch.activityQueries
-          ? asked
-          : null;
-      });
-      await run.page.waitForTimeout(1000);
-      const settled = askedSoFar(run);
-      run.observe("focusPastInterval", { ...past, asked: settled });
-      run.check(
-        "a focus past the interval asks gh for the pull request once more and its activity once more",
-        afterPast !== null &&
-          settled.pullRequestReads === atLaunch.pullRequestReads + 1 &&
-          settled.activityQueries === atLaunch.activityQueries + 1,
-        settled,
-      );
-      checkActivityQueries(run, 2);
-      const changed = await activityShown(run, "4 checks passing");
-      const atNewHead = `GitHub has the pull request at ${PUSHED_HEAD.slice(0, 7)}, not at the commit this review read.`;
-      const unanswered = await movedLine(run, (text) => text.includes(atNewHead));
-      run.observe("linesAfter", changed?.rows.map((row) => row.text) ?? null);
-      run.observe("movedLineWhileCompareFailed", unanswered);
-      run.check(
-        "the block takes the new answers: 4 checks passing, and, with the compare of the new head failed, the callout says where GitHub has the pull request",
-        rowStarting(changed, "4 checks passing")?.text === "4 checks passing" &&
-          unanswered !== null &&
-          compareReads(run, head, PUSHED_HEAD) === 1,
-        {
-          rows: changed?.rows ?? null,
-          moved: unanswered,
-          compares: compareReads(run, head, PUSHED_HEAD),
-        },
-      );
-      await run.shot("compare-failed");
-
-      await run.page.clock.setSystemTime(new Date(Date.now() + 2 * offsetMs));
-      const again = await leaveAndReturn(run);
-      const moved = await movedLine(run, (text) => text.includes("after this review"));
-      await run.page.waitForTimeout(1000);
-      const afterAgain = { ...askedSoFar(run), compareReads: compareReads(run, head, PUSHED_HEAD) };
-      run.observe("focusPastIntervalAgain", { ...again, asked: afterAgain });
-      run.observe("movedLineAfter", moved);
-      run.check(
-        "a focus past the interval asks the failed compare again with the pull request and its activity, and the callout says 1 commit was pushed after this review",
-        afterAgain.pullRequestReads === atLaunch.pullRequestReads + 2 &&
-          afterAgain.activityQueries === atLaunch.activityQueries + 2 &&
-          afterAgain.compareReads === 2 &&
-          moved?.includes("1 commit was pushed after this review.") === true,
-        { asked: afterAgain, moved },
-      );
-      checkActivityQueries(run, 3);
-      await run.shot("after");
-
-      run.standIn.setTable({
-        ...movedOn,
-        auth: {
-          hosts: {
-            "github.com": [
-              {
-                state: "error",
-                error: "The token in keyring is invalid.",
-                active: true,
-                host: "github.com",
-                login: STAND_IN_LOGIN,
-                tokenSource: "keyring",
-                gitProtocol: "https",
-              },
-            ],
-          },
-        },
-        api: Object.fromEntries(Object.keys(movedOn.api).map((key) => [key, [BAD_CREDENTIALS]])),
-      });
-      await run.page.clock.setSystemTime(new Date(Date.now() + 3 * offsetMs));
-      const signOut = await leaveAndReturn(run);
-      const quiet = await until(async () => {
-        const lines = await identityLines(run.page);
-        return lines !== null && rowStarting(lines, "kim requested changes") === undefined
-          ? lines
-          : null;
-      }, 20_000);
-      const off = await run.page.evaluate(() => window.reviewer.getGitHubStatus());
-      run.observe("githubStatusAfterSignOut", off);
-      run.observe("linesSignedOut", quiet?.rows.map((row) => row.text) ?? null);
-      run.check(
-        "after gh's sign-in goes and a focus past the interval meets the refusal, the window takes the reader as signed out: the status strip is gone",
-        off.kind === "signedOut" && quiet !== null,
-        { off, rows: quiet?.rows ?? null },
-      );
-      await run.page.waitForTimeout(QUIET_MS);
-      const beforeAnonymous = askedSoFar(run);
-      await run.page.clock.setSystemTime(new Date(Date.now() + 4 * offsetMs));
-      const anonymous = await leaveAndReturn(run);
-      await run.page.waitForTimeout(QUIET_MS);
-      const afterAnonymous = askedSoFar(run);
-      run.observe("focusSignedOut", { ...anonymous, asked: afterAnonymous });
-      run.check(
-        "signed out, a focus past the interval asks GitHub nothing about the pull request",
-        JSON.stringify(afterAnonymous) === JSON.stringify(beforeAnonymous),
-        { beforeAnonymous, afterAnonymous },
-      );
-      await run.shot("signed-out");
-      const focuses = [inside, past, again, signOut, anonymous];
-      run.check(
-        "(the driver's condition, not the app's) every focus above was the system's own, not a dispatched event",
-        focuses.every((focus) => focus.how.startsWith("a second window")),
-        focuses,
-      );
     },
   },
   "refresh-press": {

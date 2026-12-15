@@ -463,15 +463,6 @@ export function compareDiffEndpoint(base, head) {
   return `GET /repos/${PR.owner}/${PR.repo}/compare/${base}...${head}`;
 }
 
-export function inboxEndpoint(reviewer) {
-  const url = new URL("/search/issues", "https://api.github.com");
-  url.searchParams.set("q", `is:pr is:open archived:false review-requested:${reviewer}`);
-  url.searchParams.set("sort", "updated");
-  url.searchParams.set("order", "desc");
-  url.searchParams.set("per_page", "50");
-  return `${url.pathname}${url.search}`;
-}
-
 export const QUEUE_KEY = "POST graphql ReviewQueue";
 
 export function queueNode({
@@ -761,7 +752,7 @@ export async function launch({ userData, rvwHome, settings, argv, env, log }) {
   if (settings !== undefined) {
     const file = join(userData, "settings.json");
     const kept = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-    writeFileSync(file, JSON.stringify({ ...kept, onboarded: true, ...settings }));
+    writeFileSync(file, JSON.stringify({ ...kept, ...settings }));
   }
   const app = await _electron.launch({
     executablePath: ELECTRON,

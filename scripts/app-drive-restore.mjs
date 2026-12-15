@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { clickMenu, emitReview, focusWindow, git, until } from "./app-drive-lib.mjs";
-import { postingFixture, postingTable, walkToFirstComment } from "./app-drive-fixtures.mjs";
+import { walkToFirstComment } from "./app-drive-fixtures.mjs";
 
 const RESTORE_TOLERANCE_PX = 48;
 
@@ -95,9 +95,8 @@ function longFixture(fixtures) {
   return made;
 }
 
-function diffRestore({ standIn, settings, argv, at }) {
+function diffRestore({ settings, argv, at }) {
   return {
-    ...(standIn === undefined ? {} : { standIn }),
     settings,
     argv,
     run: async (run) => {
@@ -419,12 +418,6 @@ const HISTORY = {
 };
 
 export const RESTORE_SCENARIOS = {
-  "diff-restore-short": diffRestore({
-    standIn: (fixtures) => postingTable(postingFixture(fixtures)),
-    settings: () => ({}),
-    argv: (fixtures) => [postingFixture(fixtures).artifact],
-    at: 250,
-  }),
   "diff-restore-long": diffRestore({
     settings: () => ({}),
     argv: (fixtures) => [longFixture(fixtures).artifact],

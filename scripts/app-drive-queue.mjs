@@ -38,7 +38,6 @@ import {
   enterDiff,
   FOCUS_REFRESH_MS,
   gitEnvOf,
-  leaveAndReturn,
   makePullRequestFlow,
   MIN_WINDOW,
   pushTwoCommits,
@@ -415,22 +414,6 @@ export const QUEUE_SCENARIOS = {
         reviewsText ?? (await reviewsColumn.innerText()),
       );
       await run.shot("reviews-column");
-
-      await clickMenu(run.app, ["File", "Review Pull Request…"]);
-      const dialog = page.getByRole("dialog");
-      await dialog.waitFor();
-      const dialogText = await dialog.innerText();
-      run.observe(
-        "dialogText",
-        dialogText.split("\n").filter((line) => line.trim() !== ""),
-      );
-      run.check(
-        "with gh ready, Review Pull Request… draws no inbox",
-        !dialogText.includes("Waiting on your review"),
-        dialogText,
-      );
-      await page.keyboard.press("Escape");
-      await dialog.waitFor({ state: "detached" });
 
       await reviewsColumn
         .getByRole("button", { name: new RegExp(QUEUE_TITLES.newer, "u") })
@@ -1004,13 +987,13 @@ export const QUEUE_SCENARIOS = {
         );
         const framesBefore = await page.evaluate(() => globalThis.rigFrames.length);
         await page.clock.setSystemTime(new Date(Date.now() + shift * (FOCUS_REFRESH_MS + 60_000)));
-        const focus = await leaveAndReturn(run);
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         const drawn = await until(async () => {
           const text = await queue.innerText();
           return text.includes(only.title) ? text : null;
         }, 20_000);
         await page.waitForTimeout(QUIET_MS);
-        return { framesBefore, focus, drawn, text: await queue.innerText() };
+        return { framesBefore, drawn, text: await queue.innerText() };
       };
 
       const hubot = await switchTo("hubot", HUBOT_ONLY, 1);

@@ -47,22 +47,6 @@ function readJson(path) {
   }
 }
 
-function resetFirstRunFlag(dir) {
-  const path = join(dir, "settings.json");
-  const settings = readJson(path);
-  if (settings === null) {
-    skipped.push("guide — no settings file yet, so it already opens on launch");
-    return;
-  }
-  if (settings.onboarded === undefined) {
-    skipped.push("guide — already unseen");
-    return;
-  }
-  delete settings.onboarded;
-  writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
-  done.push("guide — will open again on the next launch");
-}
-
 function resetSessions(dir) {
   const path = join(dir, "sessions.json");
   const sessions = readJson(path);
@@ -118,7 +102,6 @@ if (appIsRunning() && !FORCE) {
 }
 
 const dir = userDataDir();
-resetFirstRunFlag(dir);
 if (KEEP_TABS) {
   skipped.push("tabs — kept (--keep-tabs)");
 } else {

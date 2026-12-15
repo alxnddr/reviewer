@@ -399,52 +399,6 @@ export const FOCUS_REFRESH_MS = sourceConstant(
   .split("*")
   .reduce((product, factor) => product * Number(factor.trim()), 1);
 
-export async function leaveAndReturn(run) {
-  const cdp = await run.page.context().newCDPSession(run.page);
-  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
-  await cdp.detach();
-  const before = await run.page.evaluate(() => {
-    if (globalThis.rigFocusEvents === undefined) {
-      globalThis.rigFocusEvents = 0;
-      window.addEventListener("focus", () => {
-        globalThis.rigFocusEvents += 1;
-      });
-    }
-    return globalThis.rigFocusEvents;
-  });
-  const focusedFirst = await focusWindow(run);
-  await run.app.evaluate(({ BrowserWindow }) => {
-    globalThis.rig.reviewWindowId ??= BrowserWindow.getAllWindows()[0]?.id ?? null;
-    const elsewhere = new BrowserWindow({ width: 240, height: 120, show: false });
-    globalThis.rig.elsewhereId = elsewhere.id;
-    elsewhere.show();
-    elsewhere.focus();
-  });
-  const left = await until(() => run.page.evaluate(() => !document.hasFocus()), 3000);
-  await run.app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.fromId(globalThis.rig.elsewhereId)?.destroy();
-    const reviewWindow = BrowserWindow.fromId(globalThis.rig.reviewWindowId);
-    reviewWindow?.show();
-    reviewWindow?.focus();
-  });
-  const fired = await until(
-    async () => (await run.page.evaluate(() => globalThis.rigFocusEvents)) > before,
-    3000,
-  );
-  const steps = { focusedFirst: focusedFirst === true, lostFocus: left === true };
-  if (fired !== null) {
-    return {
-      how: "a second window focused, then closed and the review's window focused",
-      ...steps,
-    };
-  }
-  await run.page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  return {
-    how: "window.dispatchEvent(new Event('focus')): moving focus between windows delivered no focus event",
-    ...steps,
-  };
-}
-
 export const QUIET_MS = 2500;
 
 export const BAD_CREDENTIALS = {

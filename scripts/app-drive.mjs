@@ -44,7 +44,6 @@ import {
   emitReview,
   git,
   holdClipboard,
-  inboxEndpoint,
   queueAnswer,
   QUEUE_KEY,
   jsonAnswer,
@@ -72,54 +71,11 @@ const CONTROL_PR = { host: "github.com", owner: "acme", repo: "elsewhere", numbe
 // OpenSSH reads ~/.ssh/config from the passwd home, not $HOME.
 const SSH_CONFIG = join(userInfo().homedir, ".ssh", "config");
 const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9.-]*$/u;
-const INBOX_ROWS = [
-  {
-    owner: "acme",
-    repo: "widget",
-    number: 42,
-    title: "Retry the widget fetch with backoff",
-    author: "hubot",
-  },
-  {
-    owner: "octo-private",
-    repo: "billing-core",
-    number: 7,
-    title: "Rotate the invoice signing key (private repository)",
-    author: "monalisa",
-  },
-];
-
 const MOVED_HEAD = "e".repeat(40);
 
 const SHADOW_DIRS = [".local/bin", "bin"];
 const HOMEBREW_RVW = "/opt/homebrew/bin/rvw";
 const INSTALLED_RVW = "/usr/local/bin/rvw";
-
-function inboxBody() {
-  const updated = new Date(Date.now() - 3_600_000).toISOString().replace(/\.\d+Z$/u, "Z");
-  return JSON.stringify({
-    total_count: INBOX_ROWS.length,
-    incomplete_results: false,
-    items: INBOX_ROWS.map((row, index) => ({
-      url: `https://api.github.com/repos/${row.owner}/${row.repo}/issues/${row.number}`,
-      repository_url: `https://api.github.com/repos/${row.owner}/${row.repo}`,
-      html_url: `https://github.com/${row.owner}/${row.repo}/pull/${row.number}`,
-      id: 4_000_000_000 + index,
-      number: row.number,
-      title: row.title,
-      user: { login: row.author, id: 100 + index, type: "User" },
-      state: "open",
-      draft: false,
-      created_at: updated,
-      updated_at: updated,
-      pull_request: {
-        url: `https://api.github.com/repos/${row.owner}/${row.repo}/pulls/${row.number}`,
-        html_url: `https://github.com/${row.owner}/${row.repo}/pull/${row.number}`,
-        merged_at: null,
-      },
-    })),
-  });
-}
 
 function buildFixtures(scratch) {
   const rvwHome = join(scratch, "rvw-home");
@@ -427,18 +383,6 @@ const SCENARIOS = {
   "gh-ready": {
     standIn: () =>
       signedInTable({
-        [`GET ${inboxEndpoint("@me")}`]: [
-          {
-            status: 200,
-            headers: {
-              "content-type": "application/json; charset=utf-8",
-              "x-ratelimit-limit": "30",
-              "x-ratelimit-remaining": "29",
-              "x-ratelimit-resource": "search",
-            },
-            body: inboxBody(),
-          },
-        ],
         [QUEUE_KEY]: [queueAnswer([])],
       }),
     settings: () => ({}),
@@ -466,28 +410,6 @@ const SCENARIOS = {
       );
       await run.shot("settings-github");
       await run.page.keyboard.press("Escape");
-
-      run.observe(
-        "reviewPullRequestOpenedFromMenu",
-        await clickMenu(run.app, ["File", "Review Pull Request…"]),
-      );
-      const dialog = run.page.getByRole("dialog");
-      await dialog.waitFor();
-      const dialogText = await dialog.innerText();
-      run.observe(
-        "dialogText",
-        dialogText.split("\n").filter((line) => line !== ""),
-      );
-      run.check(
-        "Review Pull Request… draws no inbox",
-        !dialogText.includes("Waiting on your review"),
-        dialogText,
-      );
-      const inboxAsked = run.standIn
-        .calls()
-        .filter((call) => call.argv?.join(" ").includes("/search/issues") === true).length;
-      run.check("the inbox's search is never asked", inboxAsked === 0, inboxAsked);
-      await run.shot("review-pull-request");
     },
   },
 
