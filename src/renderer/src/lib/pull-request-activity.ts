@@ -1,23 +1,16 @@
-import type { RootContent } from "mdast";
 import type { CommitSha } from "../../../shared/git";
-import {
-  PULL_REQUEST_BODY_MAX,
-  type GitHubFailure,
-  type GitHubChecks,
-  type GitHubPullRequestActivity,
-  type GitHubPullRequestInfo,
-  type GitHubPullRequestStack,
-  type GitHubRequestedReviewer,
-  type GitHubReview,
-  type GitHubStackLayer,
-  type GitHubReviewThread,
-  type ThreadLines,
+import type {
+  GitHubFailure,
+  GitHubChecks,
+  GitHubPullRequestActivity,
+  GitHubPullRequestStack,
+  GitHubRequestedReviewer,
+  GitHubReview,
+  GitHubStackLayer,
+  GitHubReviewThread,
 } from "../../../shared/github-ipc";
-import { commentLocation } from "../../../shared/line-span";
-import { parseMarkdown } from "../../../shared/markdown";
 import type { PullRequest } from "../../../shared/pull-request";
 import { andList, countLabel } from "../../../shared/plural";
-import type { Comment, ReviewSide } from "../../../shared/review";
 import type { Loadable } from "../stores/pull-request-facts";
 
 const NAMES_SHOWN = 3;
@@ -150,7 +143,7 @@ function passingSummary(counts: GitHubChecks["counts"]): string {
     : `${countLabel(counts.passing, "check")} passing`;
 }
 
-function personName(login: string | null, bot: boolean, me: string | null): string {
+export function personName(login: string | null, bot: boolean, me: string | null): string {
   if (login === null) {
     return "ghost";
   }
@@ -271,142 +264,4 @@ export function openConversations(
   }
   const count = countLabel(open, "open conversation");
   return threads.length >= threadCount ? count : `At least ${count}`;
-}
-
-export type OverlapThread = { label: string; author: string; url: string | null };
-
-export type OverlapInput = {
-  threads: readonly GitHubReviewThread[];
-  comments: readonly Comment[];
-  head: CommitSha | null;
-  reviewedHead: CommitSha | null;
-  me: string | null;
-};
-
-function sideOf(thread: GitHubReviewThread): ReviewSide {
-  switch (thread.side) {
-    case "LEFT":
-      return "deletions";
-    case "RIGHT":
-      return "additions";
-  }
-}
-
-function linesAtReview(
-  thread: GitHubReviewThread,
-  head: CommitSha | null,
-  reviewedHead: CommitSha,
-): ThreadLines | null {
-  if (head === reviewedHead && thread.lines !== null) {
-    return thread.lines;
-  }
-  return thread.original?.commit === reviewedHead ? thread.original.lines : null;
-}
-
-export function overlappingThreads(input: OverlapInput): OverlapThread[] {
-  const { reviewedHead } = input;
-  if (reviewedHead === null) {
-    return [];
-  }
-  return input.threads.flatMap((thread) => {
-    if (thread.resolved || thread.outdated) {
-      return [];
-    }
-    const lines = linesAtReview(thread, input.head, reviewedHead);
-    const side = sideOf(thread);
-    const overlaps =
-      lines !== null &&
-      input.comments.some(
-        (comment) =>
-          comment.file === thread.path &&
-          comment.side === side &&
-          comment.startLine <= lines.end &&
-          lines.start <= comment.endLine,
-      );
-    if (!overlaps) {
-      return [];
-    }
-    return [
-      {
-        label: commentLocation({ file: thread.path, startLine: lines.start, endLine: lines.end }),
-        author: personName(thread.author, thread.bot, input.me),
-        url: thread.url,
-      },
-    ];
-  });
-}
-
-type TextSpan = { start: number; end: number };
-
-// PR templates are full of HTML comments, and the app renders no HTML.
-export function descriptionMarkdown(body: string): string {
-  const cuts: TextSpan[] = [];
-  const visit = (node: RootContent): void => {
-    if (node.type === "html") {
-      const value = node.value.trim();
-      const start = node.position?.start.offset;
-      const end = node.position?.end.offset;
-      if (
-        value.startsWith("<!--") &&
-        value.endsWith("-->") &&
-        start !== undefined &&
-        end !== undefined
-      ) {
-        cuts.push({ start, end });
-      }
-      return;
-    }
-    if ("children" in node) {
-      for (const child of node.children) {
-        visit(child);
-      }
-    }
-  };
-  for (const child of parseMarkdown(body).children) {
-    visit(child);
-  }
-  let text = body;
-  for (const cut of cuts.toSorted((a, b) => b.start - a.start)) {
-    text = text.slice(0, cut.start) + text.slice(cut.end);
-  }
-  return text.trim();
-}
-
-export type DescriptionView =
-  | { kind: "waiting" }
-  | { kind: "none" }
-  | { kind: "shown"; text: string; author: string | null; cutShort: boolean };
-
-export function descriptionView(
-  info: Loadable<GitHubPullRequestInfo> | null,
-  signedIn: boolean,
-): DescriptionView {
-  if (!signedIn) {
-    return { kind: "none" };
-  }
-  if (info === null) {
-    return { kind: "waiting" };
-  }
-  switch (info.phase) {
-    case "idle":
-    case "loading":
-      return { kind: "waiting" };
-    case "failed":
-      return { kind: "none" };
-    case "loaded": {
-      const text = descriptionMarkdown(info.value.body);
-      return text === ""
-        ? { kind: "none" }
-        : {
-            kind: "shown",
-            text,
-            author: info.value.author,
-            cutShort: info.value.body.length >= PULL_REQUEST_BODY_MAX,
-          };
-    }
-  }
-}
-
-export function descriptionLabel(author: string | null): string {
-  return author === null ? "Description" : `${author}'s description`;
 }

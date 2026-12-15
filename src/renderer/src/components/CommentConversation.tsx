@@ -6,7 +6,7 @@ import type { GitHubReviewThread } from "../../../shared/github-ipc";
 import { connectedLogin } from "../../../shared/github-posting";
 import { conversationNote } from "@/lib/github-post-sheet";
 import { postedStateOf } from "@/lib/github-posting";
-import { overlappingThreads } from "@/lib/pull-request-activity";
+import { overlappingThreads } from "@/lib/overlapping-threads";
 import { cn } from "@/lib/utils";
 import { useGitHubStore } from "@/stores/github";
 import { usePullRequestFactsStore } from "@/stores/pull-request-facts";

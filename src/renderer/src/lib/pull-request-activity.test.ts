@@ -10,16 +10,14 @@ import { pullRequestActivity, pullRequestInfo } from "../stores/__fixtures__/git
 import {
   activityView,
   checksItem,
-  descriptionLabel,
-  descriptionMarkdown,
-  descriptionView,
   nameList,
   openConversations,
-  overlappingThreads,
   reviewerFaces,
   reviewersItem,
   stackItem,
 } from "./pull-request-activity";
+import { overlappingThreads } from "./overlapping-threads";
+import { descriptionLabel, descriptionMarkdown, descriptionView } from "./pull-request-description";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 
 const HEAD = "a".repeat(40);

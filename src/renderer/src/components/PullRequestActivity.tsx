@@ -22,15 +22,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { TooltipHint } from "@/components/ui/tooltip";
 import { isDescriptionOpen, setDescriptionOpen } from "@/lib/description-fold";
 import { githubChecksPageUrl } from "@/lib/github-links";
+import { descriptionLabel, type DescriptionView } from "@/lib/pull-request-description";
 import {
   checksItem,
-  descriptionLabel,
   openConversations,
   reviewersItem,
   stackItem,
   type ActivityView,
   type ChecksItem,
-  type DescriptionView,
   reviewerFaces,
   type ReviewerFace,
   type StackItem,

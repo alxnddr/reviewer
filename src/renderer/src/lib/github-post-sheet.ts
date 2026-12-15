@@ -18,7 +18,7 @@ import {
   type CardNote,
   type PostingState,
 } from "./github-posting";
-import { overlappingThreads, type OverlapInput, type OverlapThread } from "./pull-request-activity";
+import { overlappingThreads, type OverlapInput, type OverlapThread } from "./overlapping-threads";
 
 export type PostSheetAction = "holdBack" | "post" | "include" | "removeDraft";
 
