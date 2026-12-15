@@ -44,6 +44,8 @@ export const STDIN_READ_BYTES = 64 * 1024;
 
 const STDIN_RETRY_MS = 10;
 
+// fd 0 is non-blocking in the bundle (node's ESM wrapper for node:process builds process.stdin),
+// so EAGAIN means "not yet": loop, never readFileSync(0).
 export function readStdinUnlessIdle(fd0: Fd0, now: () => number): StdinText {
   if (fd0.isTerminal()) {
     return { ok: false, reason: "tty" };
@@ -76,6 +78,7 @@ function readToEnd(fd0: Fd0, pieces: Uint8Array[]): StdinRead {
       return { ok: false, reason: "failed", message: count };
     }
     if (count === 0) {
+      // Joined before decoding so a character split across two reads decodes whole.
       return { ok: true, bytes: Buffer.concat(pieces).toString("utf8") };
     }
     pieces.push(buffer.subarray(0, count));
@@ -102,6 +105,7 @@ function processFd0(nodeProcess: NodeJS.Process): Fd0 {
     isTerminal: () => nodeProcess.stdin.isTTY === true,
     read: (buffer) => readSync(0, buffer),
     pause: () => {
+      // A synchronous sleep; spawning sleep(1) would be a spawn the credentials test refuses.
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, STDIN_RETRY_MS);
     },
   };

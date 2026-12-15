@@ -1,3 +1,5 @@
+// rvw has no way to reach GitHub and never reads a GitHub credential: allow-lists over its import
+// graph, spawns, git subcommands and shipped bundle, each rule proved to bite on planted samples.
 import {
   existsSync,
   mkdtempSync,
@@ -14,6 +16,7 @@ import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { CLI_GIT_SUBCOMMANDS, git, type CliGitSubcommand } from "./git";
 
+// Reads the whole import graph and bundle on the AST: CPU-bound, so its own budget.
 vi.setConfig({ testTimeout: 60_000 });
 
 const CLI_ROOT = realpathSync.native(__dirname);

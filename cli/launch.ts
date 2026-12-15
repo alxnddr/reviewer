@@ -2,9 +2,11 @@ import { spawnSync } from "node:child_process";
 import { errorMessage } from "../src/shared/errors";
 import { REVIEW_BEHIND_SWITCH, REVIEW_REPO_SWITCH } from "../src/shared/node/reviews-dir";
 
+// Must match appId in electron-builder.yml.
 export const APP_BUNDLE_ID = "dev.al.reviewer";
 export const APP_PRODUCT_NAME = "Reviewer";
 
+// Absolute so a PATH shim cannot intercept the launch.
 const MACOS_OPEN = "/usr/bin/open";
 
 export type LaunchResult = { readonly ok: true } | { readonly ok: false; readonly message: string };
@@ -17,6 +19,7 @@ export function openArgsFor(
 ): readonly string[] | null {
   if (platform === "darwin") {
     const repoArgs = repo === null ? [] : [`${REVIEW_REPO_SWITCH}=${repo}`];
+    // -g stops LaunchServices raising the app; the switch stops the app raising itself.
     const background = behind ? ["-g"] : [];
     const behindArgs = behind ? [REVIEW_BEHIND_SWITCH] : [];
     return [

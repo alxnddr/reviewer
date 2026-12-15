@@ -31,6 +31,8 @@ export type MermaidVerdicts =
   | { readonly ok: true; readonly verdicts: ReadonlyMap<string, DiagramCheck> }
   | DiagramDepsFailure;
 
+// mermaid.parse is async and the gate is sync: run the gate once to record mermaid sources,
+// parse them, then run it for real.
 export async function diagramDeps(
   gate: (deps: ValidationDeps) => unknown,
   hasMermaid: boolean,
@@ -109,6 +111,8 @@ let loading: Promise<MermaidParser> | null = null;
 function parseOnly(): Promise<MermaidParser> {
   loading ??= (async () => {
     const { default: purify } = await import("dompurify");
+    // DOMPurify has no window under node; a no-op addHook and an identity sanitize are safe because
+    // rvw only parses. Object.assign because its types say sanitize returns TrustedHTML.
     Object.assign(purify, { addHook: () => null, sanitize: (text: string) => text });
     const { default: mermaid } = await import("mermaid");
     mermaid.initialize({ ...MERMAID_CONFIG });

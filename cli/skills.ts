@@ -15,6 +15,7 @@ export type SkillsResult = { ok: true; skills: SkillSummary[] } | { ok: false; m
 const SKILL_FILE = "SKILL.md";
 const FRONTMATTER_FENCE = "---";
 
+// Resolved from this module: cli/index.ts and dist/rvw.js both sit one level below the install root.
 export function bundledSkillsRoot(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "..", "skills");
 }

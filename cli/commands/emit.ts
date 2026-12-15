@@ -442,6 +442,7 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       }
     }
 
+    // The review exists from here on; nothing below may change the exit code.
     let opened = false;
     if (out !== null && flags.open) {
       const launched = launchReviewer(this.platform, out, null, true);

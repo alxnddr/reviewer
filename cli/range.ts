@@ -24,6 +24,7 @@ export type RangeResult =
 // oxlint-disable-next-line no-control-regex -- rejecting control bytes is the point of this deny-list
 const REVISION_FORBIDDEN = /[\u0000-\u0020\u007F]/u;
 
+// HEAD and @ name a different commit on every read, so they are stored as the sha.
 const MOVING_REFS = new Set(["HEAD", "@"]);
 
 function usableRevision(input: string): boolean {
@@ -241,6 +242,7 @@ function branchUpstream(env: NodeJS.ProcessEnv, repo: string, head: string): str
     return null;
   }
   const merge = git(env, repo, { subcommand: "config", args: ["--get", `branch.${head}.merge`] });
+  // An upstream that is the branch's own pushed copy (push -u) is skipped: its fork point is the last push.
   if (merge.ok && merge.stdout.trim() === `refs/heads/${head}`) {
     return null;
   }

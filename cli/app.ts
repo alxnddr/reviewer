@@ -59,8 +59,10 @@ const routes = buildRouteMap<
 export function buildRvwApplication(routeMap: RouteMap<LocalContext>): Application<LocalContext> {
   return buildApplication(routeMap, {
     name: "rvw",
+    // Stricli reports a throwing command as positive 1, which would read as "problems"; a throw is cannot-run.
     determineExitCode: () => EXIT_CANNOT_RUN,
     scanner: { caseStyle: "allow-kebab-for-camel" },
+    // No getLatestVersion: it would reach the network on every run.
     versionInfo: { currentVersion: versionLine() },
   });
 }

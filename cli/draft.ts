@@ -194,7 +194,9 @@ export function replaceDraftFolder(root: string, files: ReviewFiles): DraftWrite
   }
   try {
     rmSync(aside, { recursive: true, force: true });
-  } catch {}
+  } catch {
+    // Left dot-named beside the new draft; the earlier one was emitted, so nothing is lost.
+  }
   return { ok: true };
 }
 

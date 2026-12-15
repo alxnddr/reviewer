@@ -174,6 +174,7 @@ export function defaultReviewPath(
   cwd: string,
   repo: string | undefined,
 ): { ok: true; path: string } | { ok: false; error: CliError } {
+  // Not "any folder holding review.json": a repository root that tracks one is not a review.
   if (repo === undefined && (reviewKindOf(cwd) === "folder" || isDraftFolder(cwd))) {
     return { ok: true, path: cwd };
   }

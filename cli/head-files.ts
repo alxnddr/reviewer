@@ -54,6 +54,7 @@ export function headFiles(
     if (blob === null) {
       return { kind: "absent" };
     }
+    // Size from ls-tree first, so a file past the cap is a tooLarge verdict and not a cat-file overflow.
     if (blob.bytes > limit) {
       return { kind: "tooLarge", bytes: blob.bytes, limit };
     }

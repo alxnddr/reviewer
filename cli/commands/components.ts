@@ -78,6 +78,7 @@ const NAMES_REQUIRED_SPELLING = "<name>...";
 
 export const componentsCommand: typeof built = {
   ...built,
+  // Stricli spells every array positional as required; this usage line says optional.
   formatUsageLine: (args) =>
     built.formatUsageLine(args).replace(NAMES_REQUIRED_SPELLING, `[${NAMES_REQUIRED_SPELLING}]`),
 };

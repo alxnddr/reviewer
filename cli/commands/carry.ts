@@ -296,6 +296,7 @@ async function intoDraft(
   const name = "name the draft rvw init wrote, .rvw/review in the checkout";
   let root: string;
   try {
+    // realpath first: macOS /tmp is a symlink and the folder reader refuses links.
     root = realpathSync(resolve(cwd, into));
   } catch {
     return {

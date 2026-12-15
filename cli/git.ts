@@ -28,8 +28,10 @@ export const CLI_GIT_SUBCOMMANDS = [
 ] as const;
 export type CliGitSubcommand = (typeof CLI_GIT_SUBCOMMANDS)[number];
 
+// config takes any key, credential.* included, so only a branch's merge ref is admitted.
 const UPSTREAM_MERGE_KEY = /^branch\.[^\s]+\.merge$/u;
 
+// A review path is a name: ":" or "*" in it must not be pathspec magic.
 export const LITERAL_PATHSPECS = ["--literal-pathspecs"] as const;
 
 export type CliGitInvocation =
@@ -37,6 +39,7 @@ export type CliGitInvocation =
   | GitInvocation<"ls-tree", typeof LITERAL_PATHSPECS>
   | { readonly subcommand: "config"; readonly args: readonly ["--get", `branch.${string}.merge`] };
 
+// Checked on the value as well as the type: a value typed any satisfies any type.
 function admitted(invocation: CliGitInvocation): boolean {
   const subcommands: readonly string[] = CLI_GIT_SUBCOMMANDS;
   if (!subcommands.includes(invocation.subcommand)) {

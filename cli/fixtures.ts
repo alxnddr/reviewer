@@ -77,6 +77,7 @@ export function testContext(
   return {
     process,
     cwd: tmpdir(),
+    // RVW_HOME dropped: it overrides home, so an inherited one would write into the developer's store.
     env: { ...FIXTURE_ENV, RVW_HOME: undefined },
     platform: "darwin",
     home: tmpdir(),
@@ -157,6 +158,7 @@ export function rvw(
   const result = spawnSync("node", [cli.bundle, ...args], {
     cwd: repo.path,
     encoding: "utf8",
+    // spawnSync's 1 MB default would truncate a multi-megabyte patch.
     maxBuffer: MAX_PATCH_BYTES,
     ...(stdin === undefined ? {} : { input: stdin }),
   });

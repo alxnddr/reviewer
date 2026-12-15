@@ -61,6 +61,7 @@ function completeFromOrigin(
   number: number,
 ): PullRequestResolution {
   const fullForm = `pass the pull request's URL or owner/repo#${number}`;
+  // remote get-url applies insteadOf; an ssh host alias is ssh's to resolve.
   const remote = git(env, repoPath, { subcommand: "remote", args: ["get-url", "origin"] });
   if (!remote.ok) {
     return badPullRequest(
