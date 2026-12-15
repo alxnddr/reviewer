@@ -122,221 +122,225 @@ function fakeGitHub(
   const pending = (): [string, typeof state.reviews extends Map<string, infer V> ? V : never][] =>
     [...state.reviews].filter(([, review]) => review.state === "PENDING");
 
+  const handlers: Record<string, (variables: Record<string, unknown>) => Response> = {
+    PendingReview: () => {
+      return jsonResponse(
+        JSON.stringify({
+          data: {
+            repository: {
+              pullRequest: {
+                id: "PR_node1",
+                reviews: {
+                  nodes: pending().map(([id, review]) => ({
+                    id,
+                    viewerDidAuthor: review.viewer,
+                    commit: { oid: review.commit },
+                    comments: {
+                      pageInfo: { hasNextPage: options.overflowing === true },
+                      nodes: review.comments.map((c) => ({
+                        id: c.id,
+                        path: c.path,
+                        line: c.line + (options.drift ?? 0),
+                        originalLine: c.line,
+                        startLine: c.startLine === null ? null : c.startLine + (options.drift ?? 0),
+                        originalStartLine: c.startLine,
+                        body: c.body,
+                      })),
+                    },
+                  })),
+                },
+                reviewThreads: {
+                  nodes: pending().flatMap(([, review]) =>
+                    review.comments.map((c) => ({
+                      diffSide: c.side,
+                      startDiffSide: c.startSide,
+                      comments: { nodes: [{ id: c.id }] },
+                    })),
+                  ),
+                },
+              },
+            },
+          },
+        }),
+      );
+    },
+    StartPendingReview: (variables) => {
+      state.counter += 1;
+      const id = `PRR_review${state.counter}`;
+      state.reviews.set(id, {
+        commit: String(variables["commitOID"]),
+        viewer: true,
+        state: "PENDING",
+        comments: [],
+      });
+      return jsonResponse(
+        JSON.stringify({ data: { addPullRequestReview: { pullRequestReview: { id } } } }),
+      );
+    },
+    AddPendingThread: (variables) => {
+      const how = threads.shift() ?? "ok";
+      if (how === "null") {
+        return jsonResponse(
+          JSON.stringify({ data: { addPullRequestReviewThread: { thread: null } } }),
+        );
+      }
+      if (how === "lost") {
+        throw new Error("socket hang up");
+      }
+      if (how === "unprocessable") {
+        return jsonResponse(
+          JSON.stringify({
+            data: { addPullRequestReviewThread: null },
+            errors: [{ type: "UNPROCESSABLE", path: ["addPullRequestReviewThread"] }],
+          }),
+        );
+      }
+      const review = state.reviews.get(String(variables["reviewId"]));
+      threadCount += 1;
+      if (review !== undefined && threadCount === options.submitBeforeThread) {
+        review.state = "COMMENTED";
+      }
+      state.counter += 1;
+      const commentId = `PRRC_comment${state.counter}`;
+      review?.comments.push({
+        id: commentId,
+        path: String(variables["path"]),
+        line: Number(variables["line"]),
+        startLine: variables["startLine"] === undefined ? null : Number(variables["startLine"]),
+        side: String(variables["side"]),
+        startSide: variables["startSide"] === undefined ? null : String(variables["startSide"]),
+        body: String(variables["body"]),
+      });
+      const commentState = review?.state === "PENDING" ? "PENDING" : "SUBMITTED";
+      if (how === "landedLost") {
+        throw new Error("socket hang up");
+      }
+      return jsonResponse(
+        JSON.stringify({
+          data: {
+            addPullRequestReviewThread: {
+              thread: {
+                id: `PRRT_thread${state.counter}`,
+                comments: {
+                  nodes: [{ id: commentId, state: commentState, url: commentUrlOf(commentId) }],
+                },
+              },
+            },
+          },
+        }),
+      );
+    },
+    PostedReviews: (variables) => {
+      const ids = variables["ids"] as string[];
+      if (state.forbidNodes) {
+        return jsonResponse(
+          JSON.stringify({
+            data: { nodes: ids.map(() => null) },
+            errors: ids.map((_, index) => ({
+              type: "FORBIDDEN",
+              path: ["nodes", index],
+              message: "Resource protected by organization SAML enforcement.",
+            })),
+          }),
+        );
+      }
+      return jsonResponse(
+        JSON.stringify({
+          data: {
+            nodes: ids.map((id) => {
+              const review = state.reviews.get(id);
+              return review === undefined
+                ? null
+                : {
+                    id,
+                    state: review.state,
+                    comments: {
+                      pageInfo: { hasNextPage: false },
+                      nodes: review.comments.map((c) => ({ id: c.id })),
+                    },
+                  };
+            }),
+          },
+          errors: ids.flatMap((id, index) =>
+            state.reviews.has(id)
+              ? []
+              : [{ type: "NOT_FOUND", path: ["nodes", index], message: "Could not resolve" }],
+          ),
+        }),
+      );
+    },
+    CommentState: (variables) => {
+      const id = String(variables["id"]);
+      if (state.forbidNodes) {
+        return jsonResponse(
+          JSON.stringify({
+            data: { node: null },
+            errors: [{ type: "FORBIDDEN", path: ["node"], message: "SAML enforcement" }],
+          }),
+        );
+      }
+      const owner = [...state.reviews.values()].find((review) =>
+        review.comments.some((c) => c.id === id),
+      );
+      return jsonResponse(
+        JSON.stringify({
+          data: {
+            node:
+              owner === undefined
+                ? null
+                : {
+                    id,
+                    state: owner.state === "PENDING" ? "PENDING" : "SUBMITTED",
+                    viewerDidAuthor: true,
+                  },
+          },
+        }),
+      );
+    },
+    SubmitReview: (variables) => {
+      const id = String(variables["reviewId"]);
+      const review = state.reviews.get(id);
+      const submittedAs: Record<string, string> = {
+        COMMENT: "COMMENTED",
+        APPROVE: "APPROVED",
+        REQUEST_CHANGES: "CHANGES_REQUESTED",
+      };
+      if (review === undefined || review.state !== "PENDING") {
+        return jsonResponse(
+          JSON.stringify({
+            data: { submitPullRequestReview: null },
+            errors: [{ type: "UNPROCESSABLE", path: ["submitPullRequestReview"] }],
+          }),
+        );
+      }
+      review.state = submittedAs[String(variables["submitAs"])] ?? "?";
+      return jsonResponse(
+        JSON.stringify({
+          data: { submitPullRequestReview: { pullRequestReview: { id, state: review.state } } },
+        }),
+      );
+    },
+    DeletePendingComment: (variables) => {
+      const id = String(variables["id"]);
+      for (const review of state.reviews.values()) {
+        review.comments = review.comments.filter((c) => c.id !== id);
+      }
+      return jsonResponse(
+        JSON.stringify({
+          data: { deletePullRequestReviewComment: { pullRequestReviewComment: { id } } },
+        }),
+      );
+    },
+  };
+
   const graphql = (query: string, variables: Record<string, unknown>): Response => {
     const name = /^\s*(?:query|mutation)\s+(\w+)/u.exec(query)?.[1] ?? "?";
     operations.push({ name, variables, query });
-    switch (name) {
-      case "PendingReview":
-        return jsonResponse(
-          JSON.stringify({
-            data: {
-              repository: {
-                pullRequest: {
-                  id: "PR_node1",
-                  reviews: {
-                    nodes: pending().map(([id, review]) => ({
-                      id,
-                      viewerDidAuthor: review.viewer,
-                      commit: { oid: review.commit },
-                      comments: {
-                        pageInfo: { hasNextPage: options.overflowing === true },
-                        nodes: review.comments.map((c) => ({
-                          id: c.id,
-                          path: c.path,
-                          line: c.line + (options.drift ?? 0),
-                          originalLine: c.line,
-                          startLine:
-                            c.startLine === null ? null : c.startLine + (options.drift ?? 0),
-                          originalStartLine: c.startLine,
-                          body: c.body,
-                        })),
-                      },
-                    })),
-                  },
-                  reviewThreads: {
-                    nodes: pending().flatMap(([, review]) =>
-                      review.comments.map((c) => ({
-                        diffSide: c.side,
-                        startDiffSide: c.startSide,
-                        comments: { nodes: [{ id: c.id }] },
-                      })),
-                    ),
-                  },
-                },
-              },
-            },
-          }),
-        );
-      case "StartPendingReview": {
-        state.counter += 1;
-        const id = `PRR_review${state.counter}`;
-        state.reviews.set(id, {
-          commit: String(variables["commitOID"]),
-          viewer: true,
-          state: "PENDING",
-          comments: [],
-        });
-        return jsonResponse(
-          JSON.stringify({ data: { addPullRequestReview: { pullRequestReview: { id } } } }),
-        );
-      }
-      case "AddPendingThread": {
-        const how = threads.shift() ?? "ok";
-        if (how === "null") {
-          return jsonResponse(
-            JSON.stringify({ data: { addPullRequestReviewThread: { thread: null } } }),
-          );
-        }
-        if (how === "lost") {
-          throw new Error("socket hang up");
-        }
-        if (how === "unprocessable") {
-          return jsonResponse(
-            JSON.stringify({
-              data: { addPullRequestReviewThread: null },
-              errors: [{ type: "UNPROCESSABLE", path: ["addPullRequestReviewThread"] }],
-            }),
-          );
-        }
-        const review = state.reviews.get(String(variables["reviewId"]));
-        threadCount += 1;
-        if (review !== undefined && threadCount === options.submitBeforeThread) {
-          review.state = "COMMENTED";
-        }
-        state.counter += 1;
-        const commentId = `PRRC_comment${state.counter}`;
-        review?.comments.push({
-          id: commentId,
-          path: String(variables["path"]),
-          line: Number(variables["line"]),
-          startLine: variables["startLine"] === undefined ? null : Number(variables["startLine"]),
-          side: String(variables["side"]),
-          startSide: variables["startSide"] === undefined ? null : String(variables["startSide"]),
-          body: String(variables["body"]),
-        });
-        const commentState = review?.state === "PENDING" ? "PENDING" : "SUBMITTED";
-        if (how === "landedLost") {
-          throw new Error("socket hang up");
-        }
-        return jsonResponse(
-          JSON.stringify({
-            data: {
-              addPullRequestReviewThread: {
-                thread: {
-                  id: `PRRT_thread${state.counter}`,
-                  comments: {
-                    nodes: [{ id: commentId, state: commentState, url: commentUrlOf(commentId) }],
-                  },
-                },
-              },
-            },
-          }),
-        );
-      }
-      case "PostedReviews": {
-        const ids = variables["ids"] as string[];
-        if (state.forbidNodes) {
-          return jsonResponse(
-            JSON.stringify({
-              data: { nodes: ids.map(() => null) },
-              errors: ids.map((_, index) => ({
-                type: "FORBIDDEN",
-                path: ["nodes", index],
-                message: "Resource protected by organization SAML enforcement.",
-              })),
-            }),
-          );
-        }
-        return jsonResponse(
-          JSON.stringify({
-            data: {
-              nodes: ids.map((id) => {
-                const review = state.reviews.get(id);
-                return review === undefined
-                  ? null
-                  : {
-                      id,
-                      state: review.state,
-                      comments: {
-                        pageInfo: { hasNextPage: false },
-                        nodes: review.comments.map((c) => ({ id: c.id })),
-                      },
-                    };
-              }),
-            },
-            errors: ids.flatMap((id, index) =>
-              state.reviews.has(id)
-                ? []
-                : [{ type: "NOT_FOUND", path: ["nodes", index], message: "Could not resolve" }],
-            ),
-          }),
-        );
-      }
-      case "CommentState": {
-        const id = String(variables["id"]);
-        if (state.forbidNodes) {
-          return jsonResponse(
-            JSON.stringify({
-              data: { node: null },
-              errors: [{ type: "FORBIDDEN", path: ["node"], message: "SAML enforcement" }],
-            }),
-          );
-        }
-        const owner = [...state.reviews.values()].find((review) =>
-          review.comments.some((c) => c.id === id),
-        );
-        return jsonResponse(
-          JSON.stringify({
-            data: {
-              node:
-                owner === undefined
-                  ? null
-                  : {
-                      id,
-                      state: owner.state === "PENDING" ? "PENDING" : "SUBMITTED",
-                      viewerDidAuthor: true,
-                    },
-            },
-          }),
-        );
-      }
-      case "SubmitReview": {
-        const id = String(variables["reviewId"]);
-        const review = state.reviews.get(id);
-        const submittedAs: Record<string, string> = {
-          COMMENT: "COMMENTED",
-          APPROVE: "APPROVED",
-          REQUEST_CHANGES: "CHANGES_REQUESTED",
-        };
-        if (review === undefined || review.state !== "PENDING") {
-          return jsonResponse(
-            JSON.stringify({
-              data: { submitPullRequestReview: null },
-              errors: [{ type: "UNPROCESSABLE", path: ["submitPullRequestReview"] }],
-            }),
-          );
-        }
-        review.state = submittedAs[String(variables["submitAs"])] ?? "?";
-        return jsonResponse(
-          JSON.stringify({
-            data: { submitPullRequestReview: { pullRequestReview: { id, state: review.state } } },
-          }),
-        );
-      }
-      case "DeletePendingComment": {
-        const id = String(variables["id"]);
-        for (const review of state.reviews.values()) {
-          review.comments = review.comments.filter((c) => c.id !== id);
-        }
-        return jsonResponse(
-          JSON.stringify({
-            data: { deletePullRequestReviewComment: { pullRequestReviewComment: { id } } },
-          }),
-        );
-      }
-      default:
-        throw new Error(`unexpected operation ${name}`);
+    const handler = handlers[name];
+    if (handler === undefined) {
+      throw new Error(`unexpected operation ${name}`);
     }
+    return handler(variables);
   };
 
   const fake = fakeTransport((url, init) => {
@@ -1110,15 +1114,6 @@ describe("submitting the review", () => {
     });
     expect(h.github.names()).not.toContain("SubmitReview");
   });
-
-  it("refuses to submit while the app is exposed", async () => {
-    const h = harness({ exposedBy: ["remote-debugging-port"] });
-    expect(await h.submit([ON], "approve")).toEqual({
-      ok: false,
-      failure: { code: "debuggingEnabled" },
-    });
-    expect(h.github.fake.calls).toEqual([]);
-  });
 });
 
 describe("what posting never does", () => {
@@ -1168,7 +1163,7 @@ describe("what posting never does", () => {
   });
 });
 
-describe("the review's findings, fixed", () => {
+describe("posting edge cases", () => {
   const RENAME_AND_DELETE = `diff --git a/old/name.ts b/new/name.ts
 similarity index 80%
 rename from old/name.ts
@@ -1228,7 +1223,7 @@ index 3333333..0000000
     });
   });
 
-  it("(C1) never drafts again a comment that went out with a review since submitted", async () => {
+  it("never drafts again a comment that went out with a review since submitted", async () => {
     const h = harness();
     await h.ask([ON]);
     const old = h.github.state.reviews.get("PRR_review1");
@@ -1246,7 +1241,7 @@ index 3333333..0000000
     expect(h.github.names().filter((name) => name === "AddPendingThread")).toHaveLength(1);
   });
 
-  it("(C1) posts again a comment whose review GitHub says is gone", async () => {
+  it("posts again a comment whose review GitHub says is gone", async () => {
     const h = harness();
     await h.ask([ON]);
     h.github.state.reviews.delete("PRR_review1");
@@ -1257,7 +1252,7 @@ index 3333333..0000000
     expect(h.records.get(ARTIFACT)?.comments[commentFingerprint(ON)]?.reviewId).toBe("PRR_review3");
   });
 
-  it("(C1) posts nothing for a recorded comment GitHub will not say anything about", async () => {
+  it("posts nothing for a recorded comment GitHub will not say anything about", async () => {
     const h = harness();
     await h.ask([ON]);
     h.github.state.reviews.delete("PRR_review1");
@@ -1270,7 +1265,7 @@ index 3333333..0000000
     expect(h.records.get(ARTIFACT)?.comments[commentFingerprint(ON)]?.state).toBe("pending");
   });
 
-  it("(C2) keeps the record, unverified, when GitHub answers FORBIDDEN beside a null", async () => {
+  it("keeps the record, unverified, when GitHub answers FORBIDDEN beside a null", async () => {
     const h = harness();
     await h.ask([ON]);
     h.github.state.forbidNodes = true;
@@ -1288,7 +1283,7 @@ index 3333333..0000000
     expect(h.github.names()).not.toContain("DeletePendingComment");
   });
 
-  it("(C3) finds a lost thread by the review's own line numbers after the head moved", async () => {
+  it("finds a lost thread by the review's own line numbers after the head moved", async () => {
     const h = harness({ github: fakeGitHub({ threads: ["landedLost"], drift: 5 }) });
     expect(await h.ask([ON])).toMatchObject({
       ok: true,
@@ -1298,7 +1293,7 @@ index 3333333..0000000
     expect(h.github.state.reviews.get("PRR_review1")?.comments).toHaveLength(1);
   });
 
-  it("(C3) does not take a comment on the other side of the diff for this one", async () => {
+  it("does not take a comment on the other side of the diff for this one", async () => {
     const github = fakeGitHub();
     const left = comment("44444444-4444-4444-8444-444444444444", {
       side: "deletions",
@@ -1338,7 +1333,7 @@ index 3333333..0000000
     });
   });
 
-  it("(C4) stops at a review submitted mid-batch, recording what went with it", async () => {
+  it("stops at a review submitted mid-batch, recording what went with it", async () => {
     const h = harness({
       comments: [ON, ALSO, THIRD],
       github: fakeGitHub({ submitBeforeThread: 2 }),
@@ -1357,7 +1352,7 @@ index 3333333..0000000
     expect(h.records.get(ARTIFACT)?.comments[commentFingerprint(ALSO)]?.state).toBe("submitted");
   });
 
-  it("(C4) stops the batch at UNPROCESSABLE, which a no-longer-pending review can answer", async () => {
+  it("stops the batch at UNPROCESSABLE, which a no-longer-pending review can answer", async () => {
     const h = harness({ github: fakeGitHub({ threads: ["unprocessable"] }) });
     expect(await h.ask([ON, ALSO])).toMatchObject({
       ok: true,
@@ -1371,7 +1366,7 @@ index 3333333..0000000
     });
   });
 
-  it("(C5) records a digest of the text that went", async () => {
+  it("records a digest of the text that went", async () => {
     const h = harness();
     await h.ask([ON]);
     expect(h.records.get(ARTIFACT)?.comments[commentFingerprint(ON)]?.postable).toBe(
@@ -1391,7 +1386,7 @@ index 3333333..0000000
     });
   });
 
-  it("(C8) says what stopped a batch, on the answer and on each comment it did not reach", async () => {
+  it("says what stopped a batch, on the answer and on each comment it did not reach", async () => {
     const h = harness({ github: fakeGitHub({ threads: ["lost"] }) });
     expect(await h.ask([ON, ALSO])).toMatchObject({
       ok: true,
@@ -1402,14 +1397,14 @@ index 3333333..0000000
     });
   });
 
-  it("(C11a) leaves a second between thread mutations", async () => {
+  it("leaves a second between thread mutations", async () => {
     const h = harness({ comments: [ON, ALSO, THIRD] });
     await h.ask([ON, ALSO, THIRD]);
     expect(h.pause.mock.calls).toEqual([[PACE_MS], [PACE_MS]]);
     expect(PACE_MS).toBe(1000);
   });
 
-  it("(C11c) refuses to add to a pending review holding more than it reads back", async () => {
+  it("refuses to add to a pending review holding more than it reads back", async () => {
     const github = fakeGitHub({ overflowing: true });
     github.state.reviews.set("PRR_mine", {
       commit: SHA_HEAD,
@@ -1422,7 +1417,7 @@ index 3333333..0000000
     expect(h.github.names()).toEqual(["PendingReview"]);
   });
 
-  it("(C11d) refuses to post over a record it cannot read, asking GitHub nothing", async () => {
+  it("refuses to post over a record it cannot read, asking GitHub nothing", async () => {
     const h = harness({ unreadable: true });
     expect(await h.ask([ON])).toEqual({ ok: false, failure: { code: "recordUnreadable" } });
     expect(await h.poster.remove({ sessionId: SESSION_ID, commentId: ON.id })).toEqual({
@@ -1432,9 +1427,13 @@ index 3333333..0000000
     expect(h.github.fake.calls).toEqual([]);
   });
 
-  it("(S2) refuses to post or remove while the app is exposed", async () => {
+  it("refuses to post, submit or remove while the app is exposed", async () => {
     const h = harness({ exposedBy: ["remote-debugging-port"] });
     expect(await h.ask([ON])).toEqual({ ok: false, failure: { code: "debuggingEnabled" } });
+    expect(await h.submit([ON], "approve")).toEqual({
+      ok: false,
+      failure: { code: "debuggingEnabled" },
+    });
     expect(await h.poster.remove({ sessionId: SESSION_ID, commentId: ON.id })).toEqual({
       ok: false,
       failure: { code: "debuggingEnabled" },
@@ -1442,7 +1441,7 @@ index 3333333..0000000
     expect(h.github.fake.calls).toEqual([]);
   });
 
-  it("(S6) refuses a body past GitHub's limit before any write", async () => {
+  it("refuses a body past GitHub's limit before any write", async () => {
     const long = comment("55555555-5555-4555-8555-555555555555", { postable: "x".repeat(65_537) });
     const h = harness({ comments: [long] });
     expect(await h.ask([long])).toMatchObject({

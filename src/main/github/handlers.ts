@@ -1,23 +1,27 @@
 import { BrowserWindow } from "electron";
 import { IpcChannel, IpcEvent } from "../../shared/ipc";
-import type { GitHubResult } from "../../shared/github-ipc";
 import type { ExposingSwitch, GitHubPostAnswer } from "../../shared/github-posting";
 import { resolveSettings, type Settings } from "../../shared/settings";
 import type { Session } from "../../shared/session";
 import { splitArchived } from "../../shared/archive";
-import type { GitHubQueue } from "../../shared/github-ipc";
+import type { GitHubQueue, GitHubResult } from "../../shared/github-ipc";
 import type { Archive } from "../archive";
 import { registerIpcHandler } from "../ipc-registry";
 import type { ProgressStore } from "../review/progress";
-import type { GitHubClient } from "./client";
-import type { GitHubAuth } from "./client";
-import { createGitHubConnection } from "./connection";
+import type { GitHubAuth, GitHubClient } from "./client";
+import { createGitHubConnection, type GitHubConnection } from "./connection";
 import { createDiffChecker } from "./diff-check";
 import type { Gh } from "./gh/gh";
 import { createPoster } from "./posting";
 import { createPullRequestReader, getComparison, wireInfo } from "./rest";
 import { answerActivity, createActivityReader } from "./activity";
-import { answerQueue, createQueueReader, type QueueReader, type QueueReads } from "./queue";
+import {
+  answerQueue,
+  createQueueReader,
+  type QueueReader,
+  type QueueReaders,
+  type QueueReads,
+} from "./queue";
 import { readConversation } from "./conversation";
 import type { ConversationRead } from "../../shared/history-conversation";
 import type { PullRequest } from "../../shared/pull-request";
@@ -52,6 +56,38 @@ export type GitHubReads = {
 
 function unarchived(queue: GitHubQueue): GitHubQueue {
   return { ...queue, items: splitArchived(queue.items).shown };
+}
+
+type QueueParts = { queue: QueueReaders; readMarked: QueueReader; archive: Archive };
+
+function queueReads(connection: GitHubConnection, parts: QueueParts): QueueReads {
+  const { queue, readMarked, archive } = parts;
+  return {
+    ask: async (fresh) => {
+      const asked = await connection.queueAsk();
+      switch (asked.kind) {
+        case "nobody":
+          return { kind: "nobody" };
+        case "me": {
+          const answer = await readMarked(
+            { auth: asked.auth, login: asked.login },
+            fresh ? { fresh } : {},
+          );
+          return {
+            kind: "asked",
+            login: asked.login,
+            answer: answer.ok ? { ok: true, value: unarchived(answer.value) } : answer,
+          };
+        }
+      }
+    },
+    peek: (login) => {
+      const seen = queue.peek({ auth: { kind: "gh", login }, login });
+      return seen === null
+        ? null
+        : { ...seen, queue: unarchived(archive.markQueue(login, seen.queue)) };
+    },
+  };
 }
 
 export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads {
@@ -143,32 +179,7 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads 
   );
   return {
     conversation: (pr) => readConversation(client, connection.authFor, pr, Date.now()),
-    queue: {
-      ask: async (fresh) => {
-        const asked = await connection.queueAsk();
-        switch (asked.kind) {
-          case "nobody":
-            return { kind: "nobody" };
-          case "me": {
-            const answer = await readMarked(
-              { auth: asked.auth, login: asked.login },
-              fresh ? { fresh } : {},
-            );
-            return {
-              kind: "asked",
-              login: asked.login,
-              answer: answer.ok ? { ok: true, value: unarchived(answer.value) } : answer,
-            };
-          }
-        }
-      },
-      peek: (login) => {
-        const seen = queue.peek({ auth: { kind: "gh", login }, login });
-        return seen === null
-          ? null
-          : { ...seen, queue: unarchived(archive.markQueue(login, seen.queue)) };
-      },
-    },
+    queue: queueReads(connection, { queue, readMarked, archive }),
     login: async () => {
       const asked = await connection.queueAsk();
       return asked.kind === "me" ? asked.login : null;
