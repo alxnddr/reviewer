@@ -123,6 +123,31 @@ describe("rvw init", () => {
     expect(JSON.parse(second.stdout)).toMatchObject({ ok: false, error: { code: "draftExists" } });
   });
 
+  it("replaces a draft it emitted and names the review it was emitted as", async () => {
+    const b = await writtenDraft();
+    const emit = await b.run(["emit", "--no-open", "--json"]);
+    expect(emit.code).toBe(0);
+    const { out } = JSON.parse(emit.stdout) as { out: string };
+
+    const again = await b.run(["init", "--base", b.repo.base]);
+    expect(again.code).toBe(0);
+    expect(again.stderr).toContain(`replaced the draft already emitted as ${out}`);
+    expect(readFileSync(join(b.draft, "review.md"), "utf8")).toBe("---\ntitle:\n---\n");
+    expect(existsSync(join(b.draft, "findings"))).toBe(false);
+    expect(existsSync(out)).toBe(true);
+  });
+
+  it("still refuses a draft edited after it was emitted", async () => {
+    const b = await writtenDraft();
+    expect((await b.run(["emit", "--no-open"])).code).toBe(0);
+    put(b.draft, "findings/010-four.md", FINDING.replace("no trailing", "no"));
+
+    const again = await b.run(["init", "--base", b.repo.base, "--json"]);
+    expect(again.code).toBe(2);
+    expect(JSON.parse(again.stdout)).toMatchObject({ error: { code: "draftExists" } });
+    expect(readFileSync(join(b.draft, "findings", "010-four.md"), "utf8")).not.toBe(FINDING);
+  });
+
   it("--repin moves only the pins to where the refs are now", async () => {
     const b = await writtenDraft();
     put(b.repo.path, "a.txt", "one\nTWO\nthree\nfour\nfive\n");

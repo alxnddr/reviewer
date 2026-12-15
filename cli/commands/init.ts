@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildCommand } from "@stricli/core";
 import { errorMessage } from "../../src/shared/errors";
@@ -15,7 +15,14 @@ import {
 import { encodeText, markdownFile } from "../../src/shared/review-files/text";
 import { changedLineUniverse, type FileUniverse } from "../../src/tools/review-coverage";
 import { EXIT_READY, type LocalContext } from "../context";
-import { checkPinsNow, draftReviewJsonText, excludeDrafts, writeDraftFolder } from "../draft";
+import {
+  checkPinsNow,
+  draftReviewJsonText,
+  excludeDrafts,
+  existingDraft,
+  replaceDraftFolder,
+  writeDraftFolder,
+} from "../draft";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -28,6 +35,7 @@ import { capturePatch, git } from "../git";
 import { readPullRequestArg, resolvePullRequest } from "../pull-request";
 import { resolveRange } from "../range";
 import { DRAFT_DIR } from "../review-source";
+import { shownField } from "../shown-text";
 import { UNSORTED_LABEL, UNSORTED_LAYER } from "../scaffold";
 
 // `rvw init` — start a review as a folder of files at `.rvw/review/` in the checkout, with the
@@ -45,7 +53,9 @@ import { UNSORTED_LABEL, UNSORTED_LAYER } from "../scaffold";
 // And `/.rvw/` in the repository's `info/exclude` (`cli/draft.ts` says why the draft lives in the
 // checkout at all).
 //
-// An existing draft is never written over: it is someone's work in progress.
+// An existing draft is never written over, as it is someone's work in progress, unless `rvw emit`
+// stamped it and its files are still the ones emitted (`existingDraft`): it is then safe in the
+// review it was emitted as, which init names so the agent can `rvw carry` it.
 
 type InitFlags = JsonFlags & {
   readonly repo?: string;
@@ -73,6 +83,8 @@ type InitReport = {
   readonly unsorted: number | null;
   /** Whether this run added `/.rvw/` to `info/exclude`. */
   readonly excluded: boolean;
+  /** The review the draft this one replaced was emitted as; null when there was none. */
+  readonly replaced: string | null;
 };
 
 /** The overview stub: a title to write and no body, refused by `rvw check` until both are there. */
@@ -97,8 +109,9 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
       "check and emit refuse a draft whose ref has moved off its pin (exit 2); --repin resolves the",
       "same refs again and rewrites only the pins, and --repin --head <ref> (or --base) moves the",
       "draft onto another ref first, keeping its files: for a head branch deleted after its merge,",
-      "--head <the pinned commit> keeps reviewing what was reviewed. An existing draft is otherwise",
-      "refused (exit 2).",
+      "--head <the pinned commit> keeps reviewing what was reviewed. An existing draft is replaced only",
+      "when rvw emit wrote a review from it and its files are unchanged since (the review's path is",
+      "printed, for rvw carry); otherwise it is refused (exit 2).",
     ].join("\n"),
     customUsage: [
       "",
@@ -160,7 +173,7 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
     },
     positional: { kind: "tuple", parameters: [] },
   },
-  func(this: LocalContext, flags: InitFlags): void {
+  async func(this: LocalContext, flags: InitFlags): Promise<void> {
     const layout = jsonLayout(flags);
     const repin = flags.repin === true;
     if (repin && (flags.pr !== undefined || flags.layers !== undefined)) {
@@ -207,11 +220,13 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
         repinned: true,
         unsorted: null,
         excluded: false,
+        replaced: null,
       });
       return;
     }
 
-    if (existsSync(root)) {
+    const existing = await existingDraft(root);
+    if (existing.kind === "unemitted") {
       writeCannotRun(this, layout, {
         code: "draftExists",
         message: `a draft is already at ${root} — rvw check it, rvw init --repin to pin it to where its refs are now, or remove it to start again`,
@@ -259,7 +274,8 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
       }
     }
 
-    const written = writeDraftFolder(root, files);
+    const written =
+      existing.kind === "emitted" ? replaceDraftFolder(root, files) : writeDraftFolder(root, files);
     if (!written.ok) {
       writeCannotRun(
         this,
@@ -290,6 +306,7 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
       repinned: false,
       unsorted,
       excluded: excluded.added,
+      replaced: existing.kind === "emitted" ? existing.out : null,
     });
   },
 });
@@ -324,6 +341,12 @@ function report(
     );
   } else if (out.unsorted !== null) {
     write(`${UNSORTED_LAYER}: ${out.unsorted} changed file(s) to sort into chapters`);
+  }
+  if (out.replaced !== null) {
+    const earlier = shownField(out.replaced);
+    context.process.stderr.write(
+      `replaced the draft already emitted as ${earlier} — rvw carry ${earlier} maps its findings onto this range\n`,
+    );
   }
   if (!out.repinned) {
     write(

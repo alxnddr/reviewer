@@ -58,6 +58,7 @@ export type DraftFolder = {
   readonly layers: FolderLayer[];
   readonly comments: ReviewComment[];
   readonly locations: FileLocations;
+  readonly files: ReviewFiles;
 };
 
 /** A sealed folder or zip, read into the artifact it spells. */
@@ -175,6 +176,7 @@ function fromFiles(
         layers: read.layers,
         comments: read.comments,
         locations: read.locations,
+        files,
       },
     };
   }

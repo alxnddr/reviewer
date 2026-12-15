@@ -8,9 +8,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import * as z from "zod";
 import { errnoCode, errorMessage } from "../src/shared/errors";
 import { readFolder } from "../src/shared/node/review-store/folder";
+import { digestOf } from "../src/shared/node/review-store/write";
 import { REVIEW_JSON, type ReviewFiles } from "../src/shared/review-files/names";
 import {
   isDraft,
@@ -198,6 +200,105 @@ export function writeDraftFolder(root: string, files: ReviewFiles): DraftWrite {
           ok: false,
           error: { code: "writeFailed", message: `cannot write ${root}: ${errorMessage(error)}` },
         };
+  }
+}
+
+/** Writes `files` as the draft at `root` in place of the one there, which is moved aside first and
+ * put back when the write fails, so a failure leaves the earlier draft where it was. */
+export function replaceDraftFolder(root: string, files: ReviewFiles): DraftWrite {
+  const aside = join(dirname(root), `.${basename(root)}-replaced-${randomUUID()}`);
+  try {
+    renameSync(root, aside);
+  } catch (error) {
+    return {
+      ok: false,
+      error: { code: "writeFailed", message: `cannot move ${root} aside: ${errorMessage(error)}` },
+    };
+  }
+  const written = writeDraftFolder(root, files);
+  if (!written.ok) {
+    try {
+      renameSync(aside, root);
+    } catch (error) {
+      return {
+        ok: false,
+        error: {
+          code: "writeFailed",
+          message: `cannot write ${root}, and the earlier draft stays at ${aside}: ${errorMessage(error)}`,
+        },
+      };
+    }
+    return written;
+  }
+  try {
+    rmSync(aside, { recursive: true, force: true });
+  } catch {
+    // Left behind, dot-named beside the new draft: the earlier one was emitted, so nothing is lost.
+  }
+  return { ok: true };
+}
+
+/** The dotfile `rvw emit` leaves in the draft it wrote a review from. Dot-named, so the name grammar
+ * passes over it (`classifyPath`) and the draft's digest leaves it out. */
+export const EMITTED_STAMP = ".emitted.json";
+
+/** The review written from the draft, and `digestOf` the draft's files as they were read for it,
+ * which leaves `review.json` out: the range it holds is the review's own, so a `--repin` after the
+ * emit loses nothing the review does not keep. */
+const EmittedStamp = z.strictObject({
+  digest: z.string(),
+  out: z.string().refine((path) => isAbsolute(path)),
+});
+
+/** Records in the draft at `root` that `files` were emitted as the review at `out`. */
+export function stampEmitted(
+  root: string,
+  files: ReviewFiles,
+  out: string,
+): { ok: true } | { ok: false; error: CliError } {
+  const path = join(root, EMITTED_STAMP);
+  const stamp: z.infer<typeof EmittedStamp> = { digest: digestOf(files), out };
+  try {
+    writeFileSync(path, `${JSON.stringify(stamp, null, 2)}\n`);
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: { code: "writeFailed", message: `cannot write ${path}: ${errorMessage(error)}` },
+    };
+  }
+}
+
+/** What is at a draft's place before `rvw init` writes one there. */
+export type ExistingDraft =
+  | { readonly kind: "none" }
+  /** A draft whose files are the ones emitted as the review at `out`, which is still there. */
+  | { readonly kind: "emitted"; readonly out: string }
+  /** Anything else: a draft never emitted, edited since, or whose review is gone. */
+  | { readonly kind: "unemitted" };
+
+export async function existingDraft(root: string): Promise<ExistingDraft> {
+  if (!existsSync(root)) {
+    return { kind: "none" };
+  }
+  const stamp = readStamp(root);
+  if (stamp === null) {
+    return { kind: "unemitted" };
+  }
+  const folder = await readFolder(root);
+  return folder.ok && digestOf(folder.files) === stamp.digest && existsSync(stamp.out)
+    ? { kind: "emitted", out: stamp.out }
+    : { kind: "unemitted" };
+}
+
+function readStamp(root: string): z.infer<typeof EmittedStamp> | null {
+  try {
+    const parsed = EmittedStamp.safeParse(
+      JSON.parse(readFileSync(join(root, EMITTED_STAMP), "utf8")),
+    );
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
   }
 }
 

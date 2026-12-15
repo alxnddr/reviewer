@@ -22,6 +22,7 @@ import {
   type CoverageReport,
 } from "../../src/tools/review-coverage";
 import type { ReviewArtifact, ReviewComment, ReviewOverview } from "../../src/shared/review";
+import type { ReviewFiles } from "../../src/shared/review-files/names";
 import { reviewFromFiles, type FolderLayer } from "../../src/shared/review-files/read";
 import { filesOfArtifact } from "../../src/shared/review-files/write";
 import { reviewKindOf, type ReviewKind } from "../../src/shared/review-kind";
@@ -36,7 +37,7 @@ import {
   emitCoverageSummary,
   type EmitCoverageSummary,
 } from "../coverage-report";
-import { checkPins } from "../draft";
+import { checkPins, stampEmitted } from "../draft";
 import { capturePatch } from "../git";
 import { launchReviewer } from "../launch";
 import {
@@ -221,6 +222,8 @@ type Prepared = {
   readonly pr: PullRequest | null;
   /** Where the folder's fields sit, for locating the gate's problems. */
   readonly map: FolderMap;
+  /** The draft's files as read, which the stamp left after a write records. */
+  readonly draftFiles: ReviewFiles;
 };
 
 type Preparation =
@@ -538,6 +541,13 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
         writeCannotRun(this, layout, written.error);
         return;
       }
+      // So the next `rvw init` can replace a draft that is safe in this review.
+      const stamped = stampEmitted(prepared.draft, prepared.draftFiles, out);
+      if (!stamped.ok) {
+        this.process.stderr.write(
+          `${stamped.error.message} — the review is written; rvw init will refuse this draft until it is removed\n`,
+        );
+      }
     }
 
     // Past this point the review exists (or, dry, never will), so nothing below may change the
@@ -753,6 +763,7 @@ async function prepareFolder(context: LocalContext, path: string): Promise<Prepa
         layers: review.layers,
         overviewBody: review.overview?.body ?? null,
       },
+      draftFiles: review.files,
     },
   };
 }
