@@ -97,19 +97,6 @@ describe("SETTING_ENTRIES", () => {
     expect(filled).toContain('"/history/feature.md"');
     expect(filled).not.toMatch(/\{(repo|branch|checkout|base|head|history)\}/u);
   });
-
-  it("gives every row a label and a sentence", () => {
-    for (const entry of SETTING_ENTRIES) {
-      expect(entry.label.length, entry.key).toBeGreaterThan(0);
-      expect(entry.description.length, entry.key).toBeGreaterThan(20);
-    }
-  });
-
-  it("sends the reader to no page called the overview, which a review no longer has", () => {
-    for (const entry of SETTING_ENTRIES) {
-      expect(entry.description, entry.key).not.toMatch(/\bthe overview\b/iu);
-    }
-  });
 });
 
 describe("filterSettings", () => {

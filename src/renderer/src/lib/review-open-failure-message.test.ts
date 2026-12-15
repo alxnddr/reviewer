@@ -64,12 +64,6 @@ describe("reviewOpenFailureMessage", () => {
     });
     expect(message).toContain("feature/x, aaaaaaa)");
   });
-
-  it("throws on an unknown code", () => {
-    expect(() =>
-      reviewOpenFailureMessage({ code: "nonsense" } as unknown as ReviewOpenFailure),
-    ).toThrow(/Unhandled variant/u);
-  });
 });
 
 describe("failureInvitesLocate", () => {

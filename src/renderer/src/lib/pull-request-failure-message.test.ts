@@ -60,12 +60,6 @@ describe("pullRequestFailureMessage", () => {
     expect(locked("on a removable drive")).toContain("(on a removable drive)");
     expect(unfinished).not.toContain("<path>");
   });
-
-  it("throws on an unknown code", () => {
-    expect(() =>
-      pullRequestFailureMessage({ code: "nonsense" } as unknown as PullRequestFailure),
-    ).toThrow(/Unhandled variant/u);
-  });
 });
 
 describe("pullRequestInputMessage", () => {

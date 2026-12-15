@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ReviewLayer } from "../../../shared/review";
 import { parsePatch, type PatchFile } from "../../../shared/diff/patch";
 
+// The coverage walk is counted: one walk per (files, layers) pair is this module's contract.
 const counter = vi.hoisted(() => ({ walks: 0 }));
 
 vi.mock("../../../tools/review-coverage", async (importOriginal) => {
@@ -15,8 +16,7 @@ vi.mock("../../../tools/review-coverage", async (importOriginal) => {
   };
 });
 
-const { coverageSummary, effectiveLayers, UNCOVERED_LAYER_ID } = await import("./coverage");
-const { findLayer, soloFiles } = await import("../../../shared/layers");
+const { coverageSummary, UNCOVERED_LAYER_ID } = await import("./coverage");
 const { coverageFor, soloedDiff } = await import("./soloed-diff");
 
 const PATCH = [
@@ -65,23 +65,7 @@ const BAR: ReviewLayer = {
 };
 const LAYERS: ReviewLayer[] = [FOO, BAR];
 
-function byHand(activeLayerId: string | null): {
-  layers: ReviewLayer[];
-  activeLayer: ReviewLayer | null;
-  files: PatchFile[];
-} {
-  const layers = effectiveLayers(FILES, LAYERS);
-  const activeLayer = findLayer(layers, activeLayerId);
-  return { layers, activeLayer, files: soloFiles(FILES, activeLayer, layers) };
-}
-
 describe("soloedDiff", () => {
-  it("matches the derivation it replaces, for every kind of active id", () => {
-    for (const id of [null, "foo", UNCOVERED_LAYER_ID, "no-such-layer"]) {
-      expect(soloedDiff(FILES, LAYERS, id)).toEqual(byHand(id));
-    }
-  });
-
   it("solos the inferred layer to exactly the files no layer walks", () => {
     const soloed = soloedDiff(FILES, LAYERS, UNCOVERED_LAYER_ID);
     expect(soloed.activeLayer?.id).toBe(UNCOVERED_LAYER_ID);

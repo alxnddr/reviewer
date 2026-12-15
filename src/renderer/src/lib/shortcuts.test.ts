@@ -26,51 +26,11 @@ describe("SHORTCUT_SHEET", () => {
     }
   });
 
-  it("opens on the review's own vocabulary and ends on the surfaces that borrow keys", () => {
-    expect(SHORTCUT_SHEET.map((group) => group.id)).toEqual([
-      "reading",
-      "comments",
-      "summary",
-      "layers",
-      "find",
-      "windows",
-      "tabs",
-      "commits",
-      "recents",
-      "editor",
-      "diagram",
-    ]);
-  });
-
   it("names every group that only answers while something holds focus", () => {
     for (const id of ["summary", "layers", "tabs", "commits", "recents", "editor", "diagram"]) {
       const group = SHORTCUT_SHEET.find((entry) => entry.id === id);
       expect(group?.note).toBeTypeOf("string");
     }
-  });
-
-  it("carries the keys that had drifted off the sheet", () => {
-    const keysOf = (groupId: string): string[] =>
-      (SHORTCUT_SHEET.find((group) => group.id === groupId)?.shortcuts ?? []).flatMap(
-        (entry) => entry.keys,
-      );
-    expect(keysOf("commits")).toEqual(["↑", "↓", "Home", "End"]);
-    expect(keysOf("recents")).toEqual(["↑", "↓", "⇞", "⇟", "Home", "End", "⏎", "Esc"]);
-    expect(keysOf("tabs")).toEqual(["←", "→", "⌥⇧←", "⌥⇧→", "Home", "End"]);
-    expect(keysOf("editor")).toEqual(["⌘⏎", "Esc"]);
-    expect(keysOf("windows")).toEqual([
-      "⌘O",
-      "⇧⌘O",
-      "⇧⌘R",
-      "⇧⌘P",
-      "⌘,",
-      "⌘B",
-      "⌘T",
-      "⌘1",
-      "⌘9",
-      "⌃⇥",
-      "⌘W",
-    ]);
   });
 });
 

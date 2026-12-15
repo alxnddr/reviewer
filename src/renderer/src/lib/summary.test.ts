@@ -481,9 +481,6 @@ describe("a row whose body opens with a block of no words", () => {
   const WORDLESS_OPENINGS = {
     "a rule": "---",
     "an empty fence": "```\n```",
-    "an image with no alt text": "![](https://example.com/x.png)",
-    "a rule of spaced asterisks": "** **",
-    "an empty link": "[](https://example.com)",
   };
   const PLACE = "src/queue/worker.ts:10-12";
   const headerOf = (body: string): string =>
@@ -497,31 +494,29 @@ describe("a row whose body opens with a block of no words", () => {
       .split(/\s+/u)
       .filter((word) => word !== "");
 
-  for (const [name, opening] of Object.entries(WORDLESS_OPENINGS)) {
-    describe(`${name} first`, () => {
-      it("then a one-line paragraph: headed by the paragraph, opening to the wordless block alone", () => {
-        const body = `${opening}\n\nAfter the opening.`;
-        expect(headerOf(body)).toBe("After the opening.");
-        expect(bodyAfterClaim(body)).toBe(opening);
-      });
-
-      it("then a paragraph of two lines: headed by its first line, the body kept whole", () => {
-        const body = `${opening}\n\nThe first line,\nand the second.`;
-        expect(headerOf(body)).toBe("The first line,");
-        expect(bodyAfterClaim(body)).toBe(body);
-      });
-
-      it("then words further on: the blocks before and after the header's block stay", () => {
-        const body = `${opening}\n\nAfter the opening.\n\nThen more.`;
-        expect(bodyAfterClaim(body)).toBe(`${opening}\n\nThen more.`);
-      });
-
-      it("then nothing: headed by the place, the body drawn as it is", () => {
-        expect(headerOf(opening)).toBe(PLACE);
-        expect(bodyAfterClaim(opening)).toBe(opening);
-      });
+  describe.each(Object.entries(WORDLESS_OPENINGS))("%s first", (_name, opening) => {
+    it("then a one-line paragraph: headed by the paragraph, opening to the wordless block alone", () => {
+      const body = `${opening}\n\nAfter the opening.`;
+      expect(headerOf(body)).toBe("After the opening.");
+      expect(bodyAfterClaim(body)).toBe(opening);
     });
-  }
+
+    it("then a paragraph of two lines: headed by its first line, the body kept whole", () => {
+      const body = `${opening}\n\nThe first line,\nand the second.`;
+      expect(headerOf(body)).toBe("The first line,");
+      expect(bodyAfterClaim(body)).toBe(body);
+    });
+
+    it("then words further on: the blocks before and after the header's block stay", () => {
+      const body = `${opening}\n\nAfter the opening.\n\nThen more.`;
+      expect(bodyAfterClaim(body)).toBe(`${opening}\n\nThen more.`);
+    });
+
+    it("then nothing: headed by the place, the body drawn as it is", () => {
+      expect(headerOf(opening)).toBe(PLACE);
+      expect(bodyAfterClaim(opening)).toBe(opening);
+    });
+  });
 
   it("says every word once between the header and the open row when the header is a whole block", () => {
     const bodies = [

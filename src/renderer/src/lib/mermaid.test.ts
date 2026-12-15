@@ -201,6 +201,7 @@ describe("themedMermaidConfig", () => {
     expect(themedMermaidConfig(LIGHT).themeVariables).toEqual(diagramThemeVariables(LIGHT));
   });
 
+  // mermaid.initialize resets the site config, so the themed config must carry the whole hardening.
   it("carries the whole hardening, and adds the two theme keys and nothing else", () => {
     const { theme: _theme, themeVariables: _variables, ...rest } = themedMermaidConfig(LIGHT);
     expect(rest).toEqual(MERMAID_CONFIG);

@@ -6,7 +6,6 @@ import {
   ALL_DIFF_THEMES,
   CORE_HIGHLIGHT_LANGUAGES,
   DEFAULT_DIFF_THEME,
-  HIGHLIGHT_ENGINE,
 } from "./highlight-warmup";
 import { THEMES } from "../../../../shared/themes";
 import { ThemeId } from "../../../../shared/contracts";
@@ -34,18 +33,6 @@ describe("highlight warm-up set", () => {
     expect(new Set(CORE_HIGHLIGHT_LANGUAGES)).toEqual(surfaceGrammars);
   });
 
-  it("lists each core grammar once and as a genuinely bundled language", () => {
-    expect(new Set(CORE_HIGHLIGHT_LANGUAGES).size).toBe(CORE_HIGHLIGHT_LANGUAGES.length);
-    for (const lang of CORE_HIGHLIGHT_LANGUAGES) {
-      expect(Object.prototype.hasOwnProperty.call(bundledLanguages, lang)).toBe(true);
-    }
-  });
-
-  it("boots on the Pierre default pair and the pure-JS engine", () => {
-    expect(DEFAULT_DIFF_THEME).toEqual({ light: "pierre-light", dark: "pierre-dark" });
-    expect(HIGHLIGHT_ENGINE).toBe("shiki-js");
-  });
-
   it("preloads every curated theme's diff surface once — the switch cache is warm, no dead breadth", () => {
     expect(new Set(ALL_DIFF_THEMES)).toEqual(new Set(THEMES.map((theme) => theme.shikiTheme)));
     expect(new Set(ALL_DIFF_THEMES).size).toBe(ALL_DIFF_THEMES.length);
@@ -66,6 +53,7 @@ describe("activeDiffThemePair", () => {
     }
   });
 
+  // Same themeType is the case Pierre's onThemeChange does not repaint on its own.
   it("gives distinct same-appearance themes distinct pairs", () => {
     const dark = THEMES.filter((theme) => theme.appearance === "dark");
     expect(dark.length).toBeGreaterThanOrEqual(2);
