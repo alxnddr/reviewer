@@ -1079,6 +1079,22 @@ describe("submitting the review", () => {
     });
   });
 
+  it("does not mark a draft the reader deleted on GitHub as submitted", async () => {
+    const h = harness();
+    await h.ask([ON, ALSO]);
+    const review = h.github.state.reviews.get("PRR_review1");
+    if (review !== undefined) {
+      review.comments = review.comments.slice(1);
+    }
+    expect(await h.submit([], "comment")).toMatchObject({
+      ok: true,
+      value: { notSubmitted: null },
+    });
+    expect(Object.values(h.records.get(ARTIFACT)?.comments ?? {}).map((e) => e.state)).toEqual([
+      "submitted",
+    ]);
+  });
+
   it("approves with nothing pending by starting the review it submits", async () => {
     const h = harness();
     const answer = await h.submit([], "approve");

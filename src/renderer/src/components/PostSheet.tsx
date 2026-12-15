@@ -200,8 +200,14 @@ export function usePostingView(): PostingView | null {
  * forgotten. The pull request block's Submit review… and the sheet's own footer use it. */
 export function useOpenSubmitPanel(): (sessionId: SessionId) => void {
   const open = usePostSheetStore((state) => state.open);
+  const dropDraft = usePostSheetStore((state) => state.dropDraft);
   const clearSubmission = useReviewStore((state) => state.clearSubmission);
   return (sessionId) => {
+    // A submit that went while the sheet was closed spent its summary and choice too: kept, they
+    // would offer the same review again, and a second press would publish a second one.
+    if (useReviewStore.getState().sessions[sessionId]?.posting.submission?.phase === "submitted") {
+      dropDraft(sessionId);
+    }
     clearSubmission(sessionId);
     open(sessionId, "submit");
   };

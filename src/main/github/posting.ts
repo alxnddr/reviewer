@@ -784,9 +784,16 @@ export function createPoster(deps: PostingDeps): Poster {
     }
 
     const record = await recordNow();
+    // Only what the pending review held went: a draft deleted on GitHub is no longer posted.
+    const went = new Set(first?.comments.map((comment) => comment.id) ?? []);
     for (const [fingerprint, entry] of Object.entries(record.comments)) {
-      if (entry.reviewId === reviewId && entry.state === "pending") {
+      if (entry.reviewId !== reviewId || entry.state !== "pending") {
+        continue;
+      }
+      if (went.has(entry.commentId)) {
         record.comments[fingerprint] = { ...entry, state: "submitted" };
+      } else if (first?.complete === true) {
+        delete record.comments[fingerprint];
       }
     }
     // A record that no longer reads is left as it is: written from nothing it would drop every
