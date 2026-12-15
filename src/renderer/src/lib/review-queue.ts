@@ -14,7 +14,7 @@ import {
   type QueueStanding,
 } from "../../../shared/review-queue";
 import { countLabel } from "../../../shared/plural";
-import { promptFor } from "./pull-request-prompt";
+import { promptFor } from "../../../shared/pull-request-prompt";
 
 // The start screen's queue, in the window's words and actions. The join itself (GitHub's queue
 // with the reviews here, each pull request's standing and band) is pure and shared,
@@ -290,8 +290,8 @@ export function queueAction(standing: QueueStanding): QueueAction | null {
 
 /** The prompt a row's action, or Review Pull Request… by the same action, copies once the pull
  * request is fetched into its worktree and its history written: the one template, for a review and
- * a re-review alike (`lib/pull-request-prompt.ts`); the history file names the commit a re-review
- * looks past. `history` is `{history}`'s value (`lib/prompt-history.ts`). */
+ * a re-review alike (`shared/pull-request-prompt.ts`); the history file names the commit a re-review
+ * looks past. `history` is `{history}`'s value (`shared/prompt-history.ts`). */
 export function queuePrompt(
   pr: PullRequest,
   prepared: PreparedPullRequest,

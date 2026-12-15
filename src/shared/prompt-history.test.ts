@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SETTINGS_DEFAULTS } from "../../../shared/settings";
+import { SETTINGS_DEFAULTS } from "./settings";
 import { HISTORY_NOT_WRITTEN, NO_HISTORY, promptHistory } from "./prompt-history";
 import { expandPrompt } from "./pull-request-prompt";
 

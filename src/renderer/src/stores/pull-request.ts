@@ -21,7 +21,7 @@ import {
   type PullRequestWorktree,
 } from "../../../shared/pull-request-ipc";
 // Relative, not `@/`, like every unit-tested store (`recent-reviews.ts` says why).
-import { promptHistory, type PromptHistory } from "../lib/prompt-history";
+import { promptHistory, type PromptHistory } from "../../../shared/prompt-history";
 
 // Review Pull Request…'s state: the dialog, the pull request it is about, the checkout found for
 // it, the worktree made for it, and the list of worktrees made before. Kept out of the review
@@ -86,7 +86,7 @@ export type DialogPrompt = (
 ) => string;
 
 /** The worktree made, the prompt built for it, and the sentence to show about the prompt's
- * history file, or null when there is nothing to say (`lib/prompt-history.ts`). */
+ * history file, or null when there is nothing to say (`shared/prompt-history.ts`). */
 export type PreparedState = {
   result: PreparedPullRequest;
   prompt: string;

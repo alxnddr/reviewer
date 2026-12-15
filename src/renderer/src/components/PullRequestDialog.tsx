@@ -556,7 +556,7 @@ function PrepareSection(): ReactElement | null {
             />
           )}
           {/* The prompt was still built and copied; this says it names no history file
-              (`lib/prompt-history.ts`). */}
+              (`shared/prompt-history.ts`). */}
           {prepared.historyNotice !== null && (
             <p id="pull-request-history-notice" className="text-xs text-text-muted">
               {prepared.historyNotice}

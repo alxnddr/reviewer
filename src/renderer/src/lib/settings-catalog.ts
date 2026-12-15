@@ -12,7 +12,7 @@ import {
 import { THEMES } from "../../../shared/themes";
 import { COMMAND_LABEL } from "./agent-command-words";
 import { BRANCH_PROMPT_PLACEHOLDERS } from "./branch-prompt";
-import { PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
+import { PROMPT_PLACEHOLDERS } from "../../../shared/pull-request-prompt";
 
 // What the settings dialog shows, as data: every setting's row — its group, label, the sentence
 // under it, and which control edits it. The dialog renders this and nothing else, so adding a

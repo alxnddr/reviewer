@@ -3,7 +3,7 @@ import { A, B, BASE, HEAD, OTHER, PR, item, review, rowOf } from "../../../share
 import { queueRows } from "../../../shared/review-queue";
 import { reviewedHere } from "./recent-reviews";
 import { githubPullRequestOf } from "../../../shared/pull-request";
-import { withPressNotes } from "./pull-request-prompt";
+import { withPressNotes } from "../../../shared/pull-request-prompt";
 import {
   queueBands,
   queueActionFor,

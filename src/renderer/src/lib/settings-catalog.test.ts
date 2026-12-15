@@ -8,7 +8,7 @@ import {
 import { EDITOR_CHOICES } from "../../../shared/editors";
 import { THEME_IDS } from "../../../shared/themes";
 import { BRANCH_PROMPT_PLACEHOLDERS, branchPromptFor } from "./branch-prompt";
-import { PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
+import { PROMPT_PLACEHOLDERS } from "../../../shared/pull-request-prompt";
 import {
   filterSettings,
   SETTING_ENTRIES,

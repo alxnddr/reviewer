@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 import type { GitHubPullRequestResponse } from "../../../shared/github-ipc";
 import type { PullRequestLocateResponse } from "../../../shared/pull-request-ipc";
-import { HISTORY_NOT_WRITTEN, NO_HISTORY } from "../lib/prompt-history";
+import { HISTORY_NOT_WRITTEN, NO_HISTORY } from "../../../shared/prompt-history";
 import { readPullRequestInput } from "../lib/pull-request-input";
-import { promptFor } from "../lib/pull-request-prompt";
+import { promptFor } from "../../../shared/pull-request-prompt";
 import { SHA_A, stubBridge } from "./__fixtures__/bridge";
 import { pullRequestInfo } from "./__fixtures__/github";
 import {

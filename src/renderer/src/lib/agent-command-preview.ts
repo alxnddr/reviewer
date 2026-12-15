@@ -8,7 +8,7 @@ import type { GitHubQueue } from "../../../shared/github-ipc";
 import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import { withoutUnshowable } from "../../../shared/unshowable";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
-import { expandPrompt } from "./pull-request-prompt";
+import { expandPrompt } from "../../../shared/pull-request-prompt";
 import { shortPath } from "./short-path";
 
 // The values the Settings row's live preview fills a draft with, and each argument as its box

@@ -44,7 +44,7 @@ const FontFamily = z.string().trim().min(1).max(200);
 
 /** The prompt Review Pull Request… copies for the reader's agent: free text with `{pr}`,
  * `{worktree}`, `{base}`, `{head}` and `{history}` placeholders (expanded by
- * `lib/pull-request-prompt.ts`).
+ * `shared/pull-request-prompt.ts`).
  * Trimmed so a template that is only whitespace reads as never chosen, rather than as a choice
  * to copy nothing; capped as a guard against a pasted file, not as a policy — a prompt is a
  * paragraph or two. */

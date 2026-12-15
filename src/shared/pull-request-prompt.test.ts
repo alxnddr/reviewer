@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { githubPullRequestOf } from "../../../shared/pull-request";
-import { SETTINGS_DEFAULTS } from "../../../shared/settings";
+import { githubPullRequestOf } from "./pull-request";
+import { SETTINGS_DEFAULTS } from "./settings";
 import {
   expandPrompt,
   promptFor,

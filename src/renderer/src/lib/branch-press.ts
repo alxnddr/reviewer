@@ -14,8 +14,8 @@ import { useReviewQueueStore } from "../stores/review-queue";
 import { useSettingsStore } from "../stores/settings";
 import { pressCommand, pressPlan } from "./agent-command-press";
 import { branchPromptFor } from "./branch-prompt";
-import { branchPromptHistory } from "./prompt-history";
-import { withPressNotes } from "./pull-request-prompt";
+import { branchPromptHistory } from "../../../shared/prompt-history";
+import { withPressNotes } from "../../../shared/pull-request-prompt";
 import { handsTheAgentWork } from "./review-press";
 
 // One press of Review or Re-review on one of the reader's own branches, the branch's

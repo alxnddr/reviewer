@@ -18,8 +18,8 @@ import {
 import { initialFolds } from "../lib/initial-folds";
 import { NO_DISCARDS, withDiscard } from "../../../shared/comment-discard";
 import { useCliStore } from "../stores/cli";
-import { HISTORY_NOT_WRITTEN } from "../lib/prompt-history";
-import { promptFor } from "../lib/pull-request-prompt";
+import { HISTORY_NOT_WRITTEN } from "../../../shared/prompt-history";
+import { promptFor } from "../../../shared/pull-request-prompt";
 import { refetchKey, usePullRequestStore } from "../stores/pull-request";
 import { useSettingsStore } from "../stores/settings";
 import { SETTINGS_DEFAULTS } from "../../../shared/settings";

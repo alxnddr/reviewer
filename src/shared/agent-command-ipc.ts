@@ -31,7 +31,7 @@ import { PullRequest, pullRequestKey } from "./pull-request";
 // shows on every other.
 //
 // **`{history}` is a path or empty, never a sentence.** In a prompt, a history file that could
-// not be written becomes a phrase saying so (`lib/prompt-history.ts`), because a prompt is read by
+// not be written becomes a phrase saying so (`shared/prompt-history.ts`), because a prompt is read by
 // an agent. A command is read by a script, and a sentence where a script expects a path is a bug,
 // so here it is the empty string, and main decides it by looking for the file, not by the window's
 // word.

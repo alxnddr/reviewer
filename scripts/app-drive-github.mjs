@@ -2295,11 +2295,11 @@ const PROMPT_READY = "The prompt is ready. Copy it for your agent.";
 
 /** `{history}` when the file could not be written, and the row's sentence then. */
 const NO_HISTORY = sourceConstant(
-  "src/renderer/src/lib/prompt-history.ts",
+  "src/shared/prompt-history.ts",
   /export const NO_HISTORY =\s+"([^"]+)";/u,
 );
 const HISTORY_NOT_WRITTEN = sourceConstant(
-  "src/renderer/src/lib/prompt-history.ts",
+  "src/shared/prompt-history.ts",
   /export const HISTORY_NOT_WRITTEN =\s+"([^"]+)";/u,
 );
 

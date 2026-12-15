@@ -1,4 +1,4 @@
-import type { PullRequestHistoryResponse } from "../../../shared/pull-request-ipc";
+import type { PullRequestHistoryResponse } from "./pull-request-ipc";
 
 // What a prompt's `{history}` becomes, from main's answer to writing the pull request's history
 // file (`pr:history`, `main/pull-request/history.ts`), and what the surface that copied the prompt

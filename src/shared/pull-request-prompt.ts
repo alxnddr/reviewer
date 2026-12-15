@@ -17,10 +17,10 @@
 // `{pr}` is the pull request's URL (what `rvw emit --pr` reads unambiguously, and an address the
 // agent can open), `{worktree}` the absolute path, `{base}` the base branch, `{head}` the full sha,
 // and `{history}` where the history file was written for this prompt, or the phrase that says
-// there is none when it could not be (`lib/prompt-history.ts` decides which). Every surface that
+// there is none when it could not be (`shared/prompt-history.ts` decides which). Every surface that
 // hands a reader a prompt builds it through `promptFor`.
 
-import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import { pullRequestUrl, type PullRequest } from "./pull-request";
 
 /** The placeholders a template may use, in the order the Settings row lists them. */
 export const PROMPT_PLACEHOLDERS = ["{pr}", "{worktree}", "{base}", "{head}", "{history}"] as const;
@@ -66,7 +66,7 @@ export function expandPrompt(template: string, values: PromptValues): string {
   return template.replaceAll(PLACEHOLDER, (match, name: string) => valueOf(values, name) ?? match);
 }
 
-/** The prompt for `pr` from the worktree's facts. `history` is the value `lib/prompt-history.ts`
+/** The prompt for `pr` from the worktree's facts. `history` is the value `shared/prompt-history.ts`
  * decided for `{history}`. */
 export function promptFor(
   template: string,

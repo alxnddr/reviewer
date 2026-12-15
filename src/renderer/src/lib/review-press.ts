@@ -6,7 +6,7 @@ import { useReviewStore } from "../stores/review";
 import { useReviewQueueStore } from "../stores/review-queue";
 import { useSettingsStore } from "../stores/settings";
 import { pressCommand, pressPlan, runRequest } from "./agent-command-press";
-import { withPressNotes } from "./pull-request-prompt";
+import { withPressNotes } from "../../../shared/pull-request-prompt";
 import { queuePrompt, type QueueAction } from "./review-queue";
 
 // One press of Review or Re-review, wherever it is pressed (a start tab row, the Summary's

@@ -73,7 +73,7 @@ export type QueueEntry = {
 
 /** What a row's Review or Re-review came to: fetched, with the pull request's history being
  * written for its prompt (`preparing`); the prompt, with the sentence to show about its history
- * file, if any (`lib/prompt-history.ts`), and what became of the reader's command on the press
+ * file, if any (`shared/prompt-history.ts`), and what became of the reader's command on the press
  * (`command`): none to run, so the prompt was copied (or, when the clipboard refused it, is ready
  * to copy); started, so nothing was copied; or refused, so the prompt was copied instead. Or why
  * the fetch did not run. */
