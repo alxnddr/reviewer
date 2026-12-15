@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 // Anchored on this file, not `process.cwd()` — and via `import.meta.url` rather than
 // `import.meta.dirname`, which is the same reason `vite.preview.config.mts` does: Vite's
@@ -17,6 +17,13 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts", "cli/**/*.test.ts"],
+    // The runner starts the reader's command through macOS's /usr/bin/env and walks PATH as
+    // macOS's execvp does; GNU env words its failures and finds programs otherwise, so this suite
+    // runs on a Mac only (CI's macOS job runs it).
+    exclude: [
+      ...configDefaults.exclude,
+      ...(process.platform === "darwin" ? [] : ["src/main/agent-command/runner.test.ts"]),
+    ],
     environment: "node",
     // The CLI suites spawn the distributed bundle; one build before any worker starts keeps
     // parallel files from writing and reading `dist/rvw.js` at the same time.
