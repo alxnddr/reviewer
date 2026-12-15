@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CommandRunRequest } from "../../shared/agent-command-ipc";
-import { EMPTY_AUTO_REVIEW, type AutoReviewRecord } from "../../shared/auto-review";
+import {
+  EMPTY_AUTO_REVIEW,
+  limitsOf,
+  type AutoReviewConsent,
+  type AutoReviewRecord,
+} from "../../shared/auto-review";
 import type { GitHubQueueItem } from "../../shared/github-ipc";
 import { githubPullRequestOf } from "../../shared/pull-request";
 import { HEAD, item } from "../../shared/queue-fixtures";
@@ -21,13 +26,22 @@ function asked(number: number): GitHubQueueItem {
   return item({ pullRequest: API(number), requested: true, changedLines: 40 });
 }
 
-function rig(press: () => Promise<AutoPressOutcome>) {
+const LINE = "claude -p {prompt}";
+const ON = { ...SETTINGS_DEFAULTS.autoReview, on: true };
+const CONFIRMED: AutoReviewConsent = { line: LINE, limits: limitsOf(ON) };
+
+function rig(
+  press: () => Promise<AutoPressOutcome>,
+  consent: AutoReviewConsent | null = CONFIRMED,
+) {
   let record: AutoReviewRecord = EMPTY_AUTO_REVIEW;
   const started = vi.fn();
   const changed = vi.fn();
   const reviewer = createAutoReviewer({
-    settings: () => ({ ...SETTINGS_DEFAULTS.autoReview, on: true }),
+    settings: () => ON,
     ready: () => true,
+    consent: () => consent,
+    line: () => LINE,
     runs: () => [],
     record: {
       read: () => record,
@@ -71,6 +85,23 @@ describe("createAutoReviewer", () => {
       lastSkip: { skip: { kind: "oneAtATime", pullRequest: API(2) }, more: 1 },
     });
     expect(record().count).toBe(1);
+  });
+
+  it("starts nothing while the reader has not confirmed this command and these limits", async () => {
+    const press = vi.fn(() => Promise.resolve<AutoPressOutcome>({ kind: "started", head: HEAD }));
+    const one = asked(1);
+    const told = [
+      { pullRequest: one.pullRequest, title: one.title, reason: { kind: "requested" } as const },
+    ];
+    for (const consent of [
+      null,
+      { ...CONFIRMED, line: "codex {prompt}" },
+      { ...CONFIRMED, limits: { ...CONFIRMED.limits, perDay: 1 } },
+    ]) {
+      rig(press, consent).reviewer.consider(told, { items: [one], total: 1 }, []);
+    }
+    await settle();
+    expect(press).not.toHaveBeenCalled();
   });
 
   it("records a start the command refused as the last skip, uncounted", async () => {

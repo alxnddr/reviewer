@@ -270,7 +270,7 @@ export function resolveSettings(
   };
 }
 
-function resolveAutoReview(stored: StoredAutoReview): AutoReviewSettings {
+export function resolveAutoReview(stored: StoredAutoReview): AutoReviewSettings {
   const defaults = SETTINGS_DEFAULTS.autoReview;
   return {
     on: stored.on ?? defaults.on,

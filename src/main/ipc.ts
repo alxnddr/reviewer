@@ -15,7 +15,12 @@ import {
   registerPullRequestHistoryHandler,
   registerPullRequestIpcHandlers,
 } from "./pull-request/handlers";
-import { registerQueueWatch } from "./queue-watch/handlers";
+import { createAutoReviewConsent } from "./queue-watch/consent";
+import {
+  readAutoReviewConsent,
+  registerQueueWatch,
+  writeAutoReviewConsent,
+} from "./queue-watch/handlers";
 import { listRecentReviews } from "./review/recent";
 import { registerReviewIpcHandlers, type ReviewOpenDeps } from "./review/handlers";
 import { registerReviewSaveHandlers } from "./review/save";
@@ -26,7 +31,7 @@ import {
   type QueueWatchEvery,
   type ResolvedSettings,
 } from "../shared/settings";
-import type { AgentCommandHandlers } from "./agent-command/handlers";
+import { confirmInDialog, type AgentCommandHandlers } from "./agent-command/handlers";
 import { locateCheckout } from "./pull-request/flow";
 
 export function registerIpcHandlers(
@@ -87,6 +92,14 @@ export function registerIpcHandlers(
   // `systemDark` decides only the theme, which is not read here.
   const resolved = (): ResolvedSettings =>
     resolveSettings(getUserSettings(), { systemDark: false });
+  const confirmedLine = (): string | null => agentCommand.status().command;
+  const autoReviewConsent = createAutoReviewConsent({
+    store: { read: readAutoReviewConsent, write: writeAutoReviewConsent },
+    line: confirmedLine,
+    exposed: () => github.exposedBy().length > 0,
+    confirm: confirmInDialog,
+  });
+  autoReviewConsent.followSettings(resolved().autoReview);
   // Main's background check of the review queue (`queue-watch/`): the queue through the reader
   // the GitHub rows use, joined with the reviews made here as the start screen joins them.
   const queueWatch = registerQueueWatch({
@@ -103,6 +116,8 @@ export function registerIpcHandlers(
         return status.command !== null && status.off === null;
       },
       runs: () => agentCommand.runs(),
+      line: confirmedLine,
+      consent: autoReviewConsent,
       press: {
         locate: (pr) => locateCheckout(pullRequestDeps, pr),
         prepare,
@@ -119,6 +134,7 @@ export function registerIpcHandlers(
 
   registerIpcHandler(IpcChannel.settingsSet, (settings) => {
     setUserSettings(settings);
+    autoReviewConsent.followSettings(resolved().autoReview);
     // The background check follows its setting at once: off stops it, on checks now.
     queueWatch.configure(queueWatchSetting());
   });

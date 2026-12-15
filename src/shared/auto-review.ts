@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { AGENT_COMMAND_MAX } from "./agent-command";
 import { BranchName, CommitSha } from "./git";
 import { TITLE_MAX, type GitHubQueue, type GitHubQueueItem } from "./github-ipc";
 import { PullRequest, pullRequestKey } from "./pull-request";
@@ -12,7 +13,12 @@ import {
   type QueuePressAction,
   type QueueStanding,
 } from "./review-queue";
-import type { AutoReviewSettings } from "./settings";
+import {
+  AUTO_REVIEW_PER_DAY,
+  AutoReviewFrom,
+  AutoReviewMaxLines,
+  type AutoReviewSettings,
+} from "./settings";
 
 // Review automatically: which of the pull requests main's background check just told the reader
 // about it starts the reader's command on, by itself (`main/queue-watch/auto-review.ts` carries it
@@ -34,6 +40,82 @@ import type { AutoReviewSettings } from "./settings";
 //     Agent working, which ends with the command's run: a command that starts an agent in the
 //     background and exits at once would otherwise free the next start a moment later. So out
 //     lasts until a review of that commit arrives, the run fails, or `AGENT_WORKING_MS` passes.
+
+/** The limits the reader confirmed in main's dialog: every knob of Review automatically but on. */
+export const AutoReviewLimits = z.object({
+  from: AutoReviewFrom,
+  maxLines: AutoReviewMaxLines,
+  perDay: z.int().min(AUTO_REVIEW_PER_DAY.min).max(AUTO_REVIEW_PER_DAY.max),
+  newCommits: z.boolean(),
+});
+export type AutoReviewLimits = z.infer<typeof AutoReviewLimits>;
+
+/** What main keeps once the reader confirmed Review automatically in its own dialog: the command
+ * line it was confirmed for and the limits. Main's key, never a `Settings` key, because the window
+ * can write those. */
+export const AutoReviewConsent = z.object({
+  line: z.string().min(1).max(AGENT_COMMAND_MAX),
+  limits: AutoReviewLimits,
+});
+export type AutoReviewConsent = z.infer<typeof AutoReviewConsent>;
+
+export function limitsOf(settings: AutoReviewSettings): AutoReviewLimits {
+  const { from, maxLines, perDay, newCommits } = settings;
+  return { from, maxLines, perDay, newCommits };
+}
+
+/** A login or team as "Only these people" matches it: GitHub's GraphQL names a bot `dependabot`,
+ * its pages `dependabot[bot]`. */
+function senderKey(name: string): string {
+  return name.toLowerCase().replace(/\[bot\]$/u, "");
+}
+
+/** Whether `current` lets Reviewer start a review `consented` would not: more senders, a larger
+ * cap, more a day, or new commits. */
+export function looser(current: AutoReviewLimits, consented: AutoReviewLimits): boolean {
+  return (
+    looserFrom(current.from, consented.from) ||
+    looserLines(current.maxLines, consented.maxLines) ||
+    current.perDay > consented.perDay ||
+    (current.newCommits && !consented.newCommits)
+  );
+}
+
+function looserFrom(current: AutoReviewFrom, consented: AutoReviewFrom): boolean {
+  switch (current.kind) {
+    case "anyone":
+      return consented.kind !== "anyone";
+    case "only": {
+      if (consented.kind === "anyone") {
+        return false;
+      }
+      const named = new Set(consented.senders.map(senderKey));
+      return current.senders.some((sender) => !named.has(senderKey(sender)));
+    }
+  }
+}
+
+function looserLines(current: AutoReviewMaxLines, consented: AutoReviewMaxLines): boolean {
+  if (consented === "off") {
+    return false;
+  }
+  return current === "off" || current > consented;
+}
+
+/** Whether main may review on its own now: the setting is on, and the reader confirmed the command
+ * it would run, `line`, with limits no looser than these. */
+export function autoReviewAllowed(
+  settings: AutoReviewSettings,
+  consent: AutoReviewConsent | null,
+  line: string | null,
+): boolean {
+  return (
+    settings.on &&
+    consent !== null &&
+    consent.line === line &&
+    !looser(limitsOf(settings), consent.limits)
+  );
+}
 
 export const AutoReviewAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("review") }),
@@ -188,10 +270,8 @@ function fromNamed(item: GitHubQueueItem, from: AutoReviewSettings["from"]): boo
     case "anyone":
       return true;
     case "only": {
-      // GitHub's GraphQL names a bot `dependabot`; its pages say `dependabot[bot]`.
-      const login = (name: string): string => name.toLowerCase().replace(/\[bot\]$/u, "");
-      const named = new Set(from.senders.map(login));
-      const author = item.author === null ? null : login(item.author);
+      const named = new Set(from.senders.map(senderKey));
+      const author = item.author === null ? null : senderKey(item.author);
       return (
         (author !== null && named.has(author)) ||
         (item.teams ?? []).some((team) => named.has(team.toLowerCase()))

@@ -28,6 +28,7 @@ import { locateBranchCheckout } from "./local-branches/prepare";
 import { createLocalBranchScanner } from "./local-branches/scan";
 import { installApplicationMenu, syncPullRequestMenuItem } from "./menu";
 import { pullRequestDeps } from "./pull-request/handlers";
+import { writeAutoReviewConsent } from "./queue-watch/handlers";
 import { createSshRunner } from "./pull-request/ssh";
 import { reviewOpenFromArgv } from "./review/guard";
 import { importReviewSessionFromArg, type ReviewOpenDeps } from "./review/handlers";
@@ -99,7 +100,17 @@ if (app.requestSingleInstanceLock()) {
   // first-word check is, below.
   const account = userInfo();
   const loginShell = account.shell ?? "";
-  const commandStore = { read: readAgentCommand, write: writeAgentCommand };
+  const commandStore = {
+    read: readAgentCommand,
+    // Review automatically was confirmed for one line: a new one, or none, takes that away.
+    write: (command: string | null) => {
+      const changed = command !== readAgentCommand();
+      writeAgentCommand(command);
+      if (changed) {
+        writeAutoReviewConsent(null);
+      }
+    },
+  };
   const commandRunner = createCommandRunner({
     account: { shell: loginShell, home: homedir(), user: account.username, tmpdir: tmpdir() },
     worktreesDir: join(app.getPath("userData"), "worktrees"),

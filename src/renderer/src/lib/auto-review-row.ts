@@ -1,5 +1,12 @@
 import type { AgentCommandStatus } from "../../../shared/agent-command-ipc";
-import type { AutoReviewSkip, AutoReviewSkipped, AutoStart } from "../../../shared/auto-review";
+import {
+  autoReviewAllowed,
+  limitsOf,
+  looser,
+  type AutoReviewSkip,
+  type AutoReviewSkipped,
+  type AutoStart,
+} from "../../../shared/auto-review";
 import type { AutoReviewStatus } from "../../../shared/queue-watch-ipc";
 import {
   AUTO_REVIEW_SENDERS_MAX,
@@ -13,8 +20,9 @@ import { shortAge } from "./relative-time";
 
 // Settings ▸ GitHub's "Review automatically": which state the row is in, and its words. Main is the
 // one that runs a review (`main/queue-watch/auto-review.ts`) and refuses one it cannot run; this
-// only says so beforehand, from the same two facts: the background check is on, and "When you
-// press Review" runs a command this run of the app runs.
+// only says so beforehand, from the same facts: the background check is on, "When you press
+// Review" runs a command this run of the app runs, and the reader confirmed that command and these
+// limits in main's own dialog.
 
 /** Why Review automatically cannot run now. */
 export type AutoReviewBlocked = "watchOff" | "noCommand" | "exposed";
@@ -23,6 +31,8 @@ export type AutoReviewRowState =
   | { kind: "off" }
   /** Cannot run; the toggle shows the stored choice, and the line says what to change. */
   | { kind: "blocked"; why: AutoReviewBlocked; on: boolean }
+  /** On, but main has no confirmation of this command with these limits, so it starts nothing. */
+  | { kind: "unconfirmed" }
   | { kind: "on"; status: AutoReviewStatus | null };
 
 export function autoReviewRowState(input: {
@@ -35,8 +45,24 @@ export function autoReviewRowState(input: {
   if (blocked !== null) {
     return { kind: "blocked", why: blocked, on: input.settings.on };
   }
-  return input.settings.on ? { kind: "on", status: input.status } : { kind: "off" };
+  if (!input.settings.on) {
+    return { kind: "off" };
+  }
+  const { status, command } = input;
+  return status !== null &&
+    !autoReviewAllowed(input.settings, status.consent, command?.command ?? null)
+    ? { kind: "unconfirmed" }
+    : { kind: "on", status };
 }
+
+/** Whether going from `current` to `next` needs main's dialog: turning it on, or any limit
+ * loosened. Main answers at once when what the reader confirmed already covers `next`. */
+export function asksMain(current: AutoReviewSettings, next: AutoReviewSettings): boolean {
+  return next.on && (!current.on || looser(limitsOf(next), limitsOf(current)));
+}
+
+export const UNCONFIRMED_SENTENCE =
+  "Reviewer won't review on its own until you confirm your command and these limits.";
 
 function blockedBy(
   watch: QueueWatchEvery,

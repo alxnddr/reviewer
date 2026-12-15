@@ -85,7 +85,12 @@ import {
   SessionOrderRequest,
   SessionSnapshot,
 } from "./session";
-import { AutoReviewStatus, QueueWatchStatus } from "./queue-watch-ipc";
+import {
+  AutoReviewConfirmRequest,
+  AutoReviewConfirmResponse,
+  AutoReviewStatus,
+  QueueWatchStatus,
+} from "./queue-watch-ipc";
 import { ArchiveSetRequest, ArchiveSetResponse } from "./archive";
 import { Settings } from "./settings";
 
@@ -189,6 +194,7 @@ export const IPC_SCHEMAS = {
   "queue-watch:status": { request: NoPayload, response: QueueWatchStatus },
   "queue-watch:seen": { request: NoPayload, response: QueueWatchStatus },
   "auto-review:status": { request: NoPayload, response: AutoReviewStatus },
+  "auto-review:confirm": { request: AutoReviewConfirmRequest, response: AutoReviewConfirmResponse },
   "archive:set": { request: ArchiveSetRequest, response: ArchiveSetResponse },
   // The reader's own branches. Folders are added only through main's dialog, so the choose
   // request is void; a remove names a folder main listed.

@@ -1,14 +1,18 @@
 import { useEffect, useState, type ReactElement } from "react";
-import type {
-  AutoReviewMaxLines,
-  AutoReviewSender,
-  AutoReviewSettings,
-  QueueWatchEvery,
-  StoredAutoReview,
+import { limitsOf } from "../../../../shared/auto-review";
+import {
+  resolveAutoReview,
+  type AutoReviewMaxLines,
+  type AutoReviewSender,
+  type AutoReviewSettings,
+  type QueueWatchEvery,
+  type StoredAutoReview,
 } from "../../../../shared/settings";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BooleanControl, SelectControl } from "@/components/settings/SettingControl";
 import {
+  asksMain,
   autoReviewPatch,
   autoReviewRowState,
   blockedSentence,
@@ -16,6 +20,7 @@ import {
   readSenders,
   skipSentence,
   todaySentence,
+  UNCONFIRMED_SENTENCE,
   type AutoReviewRowState,
 } from "@/lib/auto-review-row";
 import type { AutoReviewEntry, SelectOption } from "@/lib/settings-catalog";
@@ -26,7 +31,9 @@ import { useQueueWatchStore } from "@/stores/queue-watch";
 // Settings ▸ GitHub's "Review automatically": a toggle, the limits under it while it is on, and
 // what main did with them (`auto-review:status`): today's count, the last review it started, and
 // the last one it skipped and why. While the background check is off or there is no command to
-// run, the row says which, because main would start nothing (`lib/auto-review-row.ts`).
+// run, the row says which, because main would start nothing (`lib/auto-review-row.ts`). Turning it
+// on, or loosening a limit, goes through main's own dialog first (`main/queue-watch/consent.ts`),
+// and the setting is written only once main says the reader confirmed.
 
 type AutoReviewRowProps = {
   entry: AutoReviewEntry;
@@ -93,8 +100,15 @@ export function AutoReviewRow({
   }, []);
 
   const state = autoReviewRowState({ settings: value, watch, command, status });
-  const change = (knobs: Partial<StoredAutoReview>): void =>
-    onChange(autoReviewPatch(stored, knobs));
+  const confirm = useQueueWatchStore((store) => store.confirmAuto);
+  const change = async (knobs: Partial<StoredAutoReview>): Promise<void> => {
+    const next = autoReviewPatch(stored, knobs);
+    const nextValue = resolveAutoReview(next ?? {});
+    if (asksMain(value, nextValue) && !(await confirm(limitsOf(nextValue)))) {
+      return;
+    }
+    onChange(next);
+  };
   const blockedOff = state.kind === "blocked" && !state.on;
 
   return (
@@ -111,7 +125,7 @@ export function AutoReviewRow({
             value={value.on && !blockedOff}
             label={entry.label}
             disabled={blockedOff}
-            onChange={(on) => change({ on: on ? true : undefined })}
+            onChange={(on) => void change({ on: on ? true : undefined })}
           />
         </div>
       </div>
@@ -120,7 +134,20 @@ export function AutoReviewRow({
           {blockedSentence(state.why)}
         </p>
       )}
-      {value.on && !blockedOff && <Knobs value={value} change={change} />}
+      {state.kind === "unconfirmed" && (
+        <div role="status" className="mt-2 flex max-w-prose items-center gap-3">
+          <p className="text-sm leading-snug text-foreground">{UNCONFIRMED_SENTENCE}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={() => void confirm(limitsOf(value))}
+          >
+            Confirm…
+          </Button>
+        </div>
+      )}
+      {value.on && !blockedOff && <Knobs value={value} change={(knobs) => void change(knobs)} />}
       <StatusLines state={state} perDay={value.perDay} now={now} />
     </div>
   );

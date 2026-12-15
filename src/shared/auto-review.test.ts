@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  autoReviewAllowed,
   autoReviewFailed,
   autoReviewStarted,
   autoReviewStep,
   dayOf,
   EMPTY_AUTO_REVIEW,
+  limitsOf,
+  looser,
   type AutoReviewInput,
   type AutoReviewRecord,
 } from "./auto-review";
@@ -12,7 +15,7 @@ import type { GitHubQueueItem } from "./github-ipc";
 import { githubPullRequestOf, type PullRequest } from "./pull-request";
 import { A, HEAD, item, review } from "./queue-fixtures";
 import type { NeedsReviewReason, ToldPullRequest } from "./queue-watch";
-import { SETTINGS_DEFAULTS, type AutoReviewSettings } from "./settings";
+import { SETTINGS_DEFAULTS, type AutoReviewFrom, type AutoReviewSettings } from "./settings";
 
 // Review automatically's decision, one test per limit the reader sets, and the burst it exists for.
 
@@ -177,5 +180,43 @@ describe("autoReviewStep", () => {
         at: NOW.toISOString(),
       },
     });
+  });
+});
+
+describe("Review automatically's consent", () => {
+  const LINE = "claude -p {prompt}";
+  const LIMITS = limitsOf(ON);
+  const ONLY: AutoReviewFrom = { kind: "only", senders: ["sam", "dependabot[bot]"] };
+
+  it("reads more senders, a larger or no cap, more a day and new commits as looser", () => {
+    expect(looser(LIMITS, LIMITS)).toBe(false);
+    expect(looser({ ...LIMITS, from: ONLY }, LIMITS)).toBe(false);
+    expect(looser(LIMITS, { ...LIMITS, from: ONLY })).toBe(true);
+    expect(
+      looser({ ...LIMITS, from: { kind: "only", senders: ["SAM"] } }, { ...LIMITS, from: ONLY }),
+    ).toBe(false);
+    expect(
+      looser(
+        { ...LIMITS, from: { kind: "only", senders: ["sam", "ana"] } },
+        { ...LIMITS, from: ONLY },
+      ),
+    ).toBe(true);
+    expect(looser({ ...LIMITS, maxLines: 1500 }, LIMITS)).toBe(true);
+    expect(looser({ ...LIMITS, maxLines: "off" }, LIMITS)).toBe(true);
+    expect(looser({ ...LIMITS, maxLines: 400 }, { ...LIMITS, maxLines: "off" })).toBe(false);
+    expect(looser({ ...LIMITS, perDay: LIMITS.perDay + 1 }, LIMITS)).toBe(true);
+    expect(looser({ ...LIMITS, newCommits: true }, LIMITS)).toBe(true);
+    expect(looser({ ...LIMITS, perDay: 1, maxLines: 200 }, LIMITS)).toBe(false);
+  });
+
+  it("allows a review on its own only when on, for the confirmed line, within the limits", () => {
+    const consent = { line: LINE, limits: LIMITS };
+    expect(autoReviewAllowed(ON, consent, LINE)).toBe(true);
+    expect(autoReviewAllowed({ ...ON, perDay: 1 }, consent, LINE)).toBe(true);
+    expect(autoReviewAllowed({ ...ON, on: false }, consent, LINE)).toBe(false);
+    expect(autoReviewAllowed(ON, null, LINE)).toBe(false);
+    expect(autoReviewAllowed(ON, consent, "codex {prompt}")).toBe(false);
+    expect(autoReviewAllowed(ON, consent, null)).toBe(false);
+    expect(autoReviewAllowed({ ...ON, perDay: LIMITS.perDay + 1 }, consent, LINE)).toBe(false);
   });
 });

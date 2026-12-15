@@ -5,11 +5,13 @@ import type {
   CommandRunResponse,
 } from "../../shared/agent-command-ipc";
 import {
+  autoReviewAllowed,
   autoReviewFailed,
   autoReviewStarted,
   autoReviewStep,
   startedToday,
   type AutoReviewCandidate,
+  type AutoReviewConsent,
   type AutoReviewRecord,
   type AutoReviewSkip,
   type AutoRun,
@@ -115,6 +117,9 @@ export type AutoReviewDeps = {
   settings: () => AutoReviewSettings;
   /** Whether a start may run now: a command saved that this run of the app runs. */
   ready: () => boolean;
+  /** What the reader confirmed in main's dialog (`consent.ts`), and the line main would run. */
+  consent: () => AutoReviewConsent | null;
+  line: () => string | null;
   record: { read: () => AutoReviewRecord; write: (record: AutoReviewRecord) => void };
   /** The latest run of the reader's command for each target this launch. */
   runs: () => readonly CommandRun[];
@@ -187,7 +192,11 @@ export function createAutoReviewer(deps: AutoReviewDeps): AutoReviewer {
   return {
     consider: (told, queue, recents) => {
       const settings = deps.settings();
-      if (!settings.on || told.length === 0 || !deps.ready()) {
+      if (
+        told.length === 0 ||
+        !deps.ready() ||
+        !autoReviewAllowed(settings, deps.consent(), deps.line())
+      ) {
         return;
       }
       const runs = deps.runs();
@@ -214,6 +223,7 @@ export function createAutoReviewer(deps: AutoReviewDeps): AutoReviewer {
         today: startedToday(record, deps.now()),
         last: record.last,
         lastSkip: record.lastSkip,
+        consent: deps.consent(),
       };
     },
   };

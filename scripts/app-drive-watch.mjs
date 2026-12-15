@@ -15,8 +15,10 @@ import {
   ROOT,
   conversationAnswer,
   git,
+  answerDialogs,
   auditGhCalls,
   clickMenu,
+  dialogsShown,
   emitReview,
   queueAnswer,
   queueNode,
@@ -63,7 +65,10 @@ import { closeTabFromMenu, gitEnvOf, queueFlow, queueSection } from "./app-drive
 //   queue-watch-paused   gh signed in nowhere: the row says the check is paused and links to
 //                        Settings ▸ GitHub, the queue is never asked, nothing is told.
 //   auto-review          Review automatically on, at most one a day, with a recorder as the
-//                        reader's command (`agent-command/fixture.ts`'s machine). Two requests
+//                        reader's command (`agent-command/fixture.ts`'s machine). Launched on with
+//                        nothing confirmed, a request runs nothing and the row asks to confirm, at
+//                        800×500; turning it on shows main's dialog, whose Cancel leaves it off and
+//                        whose confirm turns it on; raising the cap asks again. Two requests
 //                        arrive in one check: the command runs once, for the first, with its
 //                        values; the second is skipped, one at a time, and a later check starts
 //                        nothing; the notification says Reviewing … automatically; the row reads
@@ -1284,6 +1289,7 @@ const AUTO_PROGRAM = "review-holds";
 const AUTO_LINE = `${AUTO_PROGRAM} {pr} {kind} {base} {title}`;
 const AUTO_LABEL = "Review automatically";
 const AUTO_PRS = {
+  early: { number: 45, title: "Bump the parser" },
   first: { number: PR.number, title: "Retry uploads with backoff" },
   second: { number: 43, title: "Stream large responses" },
   third: { number: 44, title: "Log the request id" },
@@ -1367,6 +1373,91 @@ const autoScenario = {
       return status.lastCheck === null ? null : status;
     }, 30_000);
     run.check("launched on, the first check runs and is the baseline", baseline !== null, baseline);
+
+    // On in settings.json, but never confirmed in main's dialog: a request runs nothing.
+    run.standIn.setTable(autoTable(flow, [AUTO_PRS.early]));
+    const unconfirmed = await wakeCheck(run, "unconfirmed request");
+    await run.page.waitForTimeout(3000);
+    const before = await autoStatus(run.page);
+    run.check(
+      "with nothing confirmed, a new request runs nothing and main holds no consent",
+      wakeRan(unconfirmed) &&
+        autoRecordings(run.appHome).length === 0 &&
+        before.consent === null &&
+        before.today === 0,
+      { status: before, recordings: autoRecordings(run.appHome).length },
+    );
+    await run.app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setSize(800, 500);
+    });
+    await clickMenu(run.app, ["Reviewer", "Settings…"]);
+    await run.page.getByRole("tab", { name: "GitHub" }).click();
+    await run.page.getByLabel(AUTO_LABEL, { exact: true }).scrollIntoViewIfNeeded();
+    const asking = await autoRowSays(run, "until you confirm");
+    run.observe("rowUnconfirmed", asking);
+    run.check(
+      "the row says Reviewer won't review on its own until confirmed, with Confirm…",
+      asking !== null &&
+        (await run.page.getByRole("button", { name: "Confirm…", exact: true }).count()) === 1,
+      asking,
+    );
+    await run.page.getByRole("button", { name: "Confirm…", exact: true }).scrollIntoViewIfNeeded();
+    await run.shot("settings-needs-confirm");
+
+    // Off needs no dialog; on asks main, and Cancel leaves it off.
+    const toggle = run.page.getByLabel(AUTO_LABEL, { exact: true });
+    await toggle.click();
+    await until(() => (settingsFile(run).autoReview?.on === undefined ? true : null));
+    run.check("turning it off shows no dialog", (await dialogsShown(run.app)).length === 0, null);
+    await toggle.click();
+    const cancelled = await until(async () => {
+      const shown = await dialogsShown(run.app);
+      return shown.length === 1 ? shown : null;
+    });
+    await run.page.waitForTimeout(1000);
+    run.observe("dialogOn", cancelled?.[0] ?? null);
+    run.check(
+      "turning it on shows main's dialog with the command and the limits; Cancel leaves it off",
+      cancelled?.[0]?.message ===
+        "Run this command on its own for new review requests from anyone, up to 800 changed lines, at most 1 a day?" &&
+        cancelled[0].detail.startsWith(`${AUTO_LINE}\n\n`) &&
+        cancelled[0].onWindow &&
+        settingsFile(run).autoReview?.on === undefined &&
+        (await autoStatus(run.page)).consent === null,
+      { dialog: cancelled?.[0] ?? null, file: settingsFile(run).autoReview ?? null },
+    );
+    await answerDialogs(run.app, 0);
+    await toggle.click();
+    const confirmedFile = await until(() =>
+      settingsFile(run).autoReview?.on === true ? settingsFile(run).autoReview : null,
+    );
+    const consented = await autoStatus(run.page);
+    run.check(
+      "confirmed, it is on and main keeps the line and the limits it was confirmed for",
+      confirmedFile !== null &&
+        (await dialogsShown(run.app)).length === 2 &&
+        consented.consent?.line === AUTO_LINE &&
+        consented.consent.limits.perDay === 1,
+      { file: confirmedFile, consent: consented.consent },
+    );
+    // A higher cap is a looser limit: main asks again, and Cancel keeps the cap.
+    await chooseInterval(
+      run,
+      run.page.getByRole("button", { name: "Reviews started automatically a day" }),
+      "2 a day",
+    );
+    const raised = await until(async () => {
+      const shown = await dialogsShown(run.app);
+      return shown.length === 3 ? shown[2] : null;
+    });
+    await run.page.waitForTimeout(1000);
+    run.check(
+      "raising the cap asks main again, and Cancel keeps one a day",
+      raised?.message.includes("at most 2 a day") === true &&
+        settingsFile(run).autoReview?.perDay === 1,
+      { dialog: raised, file: settingsFile(run).autoReview ?? null },
+    );
+    await closeSettings(run.page);
 
     // Two requests in one check: one review starts, the other waits for the reader.
     run.standIn.setTable(autoTable(flow, [AUTO_PRS.first, AUTO_PRS.second]));
@@ -1468,7 +1559,13 @@ const autoScenario = {
       { row: offRow, file: offFile },
     );
     await run.shot("settings-off");
+    // Off forgot the consent, so on asks again; confirmed, for the relaunch below.
+    await answerDialogs(run.app, 0);
     await run.page.getByLabel(AUTO_LABEL, { exact: true }).click();
+    const again = await until(async () =>
+      settingsFile(run).autoReview?.on === true ? (await dialogsShown(run.app)).length : null,
+    );
+    run.check("turned on again after off, main asks again", again === 4, again);
     await closeSettings(run.page);
 
     // Stop the run, relaunch: the day's cap holds.

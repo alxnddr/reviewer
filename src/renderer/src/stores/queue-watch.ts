@@ -1,5 +1,6 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
+import type { AutoReviewLimits } from "../../../shared/auto-review";
 import type { AutoReviewStatus, QueueWatchStatus } from "../../../shared/queue-watch-ipc";
 
 // Main's background check of the review queue as the window knows it (`main/queue-watch/`): how
@@ -53,6 +54,9 @@ type QueueWatchState = {
   revealPending: boolean;
   /** Asks main how the check stands. */
   load: () => Promise<void>;
+  /** Asks main to let Review automatically run within `limits`, in its own dialog; true once main
+   * keeps the reader's confirmation. */
+  confirmAuto: (limits: AutoReviewLimits) => Promise<boolean>;
   /** Says the reader is looking at the start page's queue; marks what was unseen. */
   seen: () => Promise<void>;
   /** Takes `pr`'s mark away: the reader pressed its Review. */
@@ -141,6 +145,28 @@ export function createQueueWatchStore(): QueueWatchStore {
       revealPending: false,
       load,
       seen,
+      confirmAuto: async (limits) => {
+        const bridge = window.reviewer;
+        if (!bridge) {
+          return false;
+        }
+        try {
+          const answer = await bridge.confirmAutoReview({ limits });
+          if (!answer.ok) {
+            return false;
+          }
+          const auto = get().auto;
+          if (auto === null) {
+            void load();
+          } else {
+            set({ auto: { ...auto, consent: answer.consent } });
+          }
+          return true;
+        } catch (error) {
+          console.error("Asking main to confirm Review automatically failed:", error);
+          return false;
+        }
+      },
       unmark: (pr) => {
         const key = pullRequestKey(pr);
         const { marked } = get();

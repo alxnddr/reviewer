@@ -7,6 +7,7 @@ import { bringForward } from "../drive-background";
 import { registerIpcHandler } from "../ipc-registry";
 import { requestMenuCommand } from "../menu";
 import {
+  AutoReviewConsent,
   EMPTY_AUTO_REVIEW,
   readAutoReviewRecord,
   type AutoReviewRecord,
@@ -18,6 +19,7 @@ import {
   type AutoPressDeps,
   type AutoReviewDeps,
 } from "./auto-review";
+import type { AutoReviewConsentHandlers } from "./consent";
 import { createTeller, type TellSurface } from "./tell";
 import { createQueueWatch, type QueueWatch } from "./watch";
 
@@ -111,7 +113,10 @@ export type QueueWatchBinding = {
   recents: () => Promise<readonly RecentReview[] | null>;
   exposedBy: () => readonly ExposingSwitch[];
   /** What Review automatically reads and runs through, besides its record. */
-  autoReview: Pick<AutoReviewDeps, "settings" | "ready" | "runs"> & { press: AutoPressDeps };
+  autoReview: Pick<AutoReviewDeps, "settings" | "ready" | "runs" | "line"> & {
+    press: AutoPressDeps;
+    consent: AutoReviewConsentHandlers;
+  };
 };
 
 /** The one key Review automatically owns in the shared app store: the day's count, the last start
@@ -135,6 +140,30 @@ function writeAutoReview(record: AutoReviewRecord): void {
   }
 }
 
+/** Main's own key for what the reader confirmed in its dialog (`consent.ts`): never a `Settings`
+ * key, which the window writes. */
+const AUTO_REVIEW_CONSENT_KEY = "autoReviewConsent";
+
+export function readAutoReviewConsent(): AutoReviewConsent | null {
+  try {
+    const read = AutoReviewConsent.safeParse(appStore().get(AUTO_REVIEW_CONSENT_KEY));
+    return read.success ? read.data : null;
+  } catch (error) {
+    console.error("Review automatically's consent is unreadable, as none:", error);
+    return null;
+  }
+}
+
+/** Throws when it cannot write, so a consent the reader gave is never reported kept when it is
+ * not; forgetting one that cannot be written leaves nothing to run on. */
+export function writeAutoReviewConsent(consent: AutoReviewConsent | null): void {
+  if (consent === null) {
+    appStore().delete(AUTO_REVIEW_CONSENT_KEY);
+  } else {
+    appStore().set(AUTO_REVIEW_CONSENT_KEY, consent);
+  }
+}
+
 /** Makes the check, binds it to Electron and its rows, and answers it for `settings:set` to
  * configure. After `ready`, which `powerMonitor` and `Notification` need. */
 export function registerQueueWatch(binding: QueueWatchBinding): QueueWatch {
@@ -145,6 +174,8 @@ export function registerQueueWatch(binding: QueueWatchBinding): QueueWatch {
     settings: binding.autoReview.settings,
     ready: () => !exposed() && binding.autoReview.ready(),
     runs: binding.autoReview.runs,
+    consent: binding.autoReview.consent.current,
+    line: binding.autoReview.line,
     record: { read: readAutoReview, write: writeAutoReview },
     press: (candidate) => pressAutomatically(binding.autoReview.press, candidate),
     teller,
@@ -171,5 +202,8 @@ export function registerQueueWatch(binding: QueueWatchBinding): QueueWatch {
   registerIpcHandler(IpcChannel.queueWatchStatus, () => watch.status());
   registerIpcHandler(IpcChannel.queueWatchSeen, () => watch.seen());
   registerIpcHandler(IpcChannel.autoReviewStatus, () => reviewer.status());
+  registerIpcHandler(IpcChannel.autoReviewConfirm, ({ limits }) =>
+    binding.autoReview.consent.confirm(limits),
+  );
   return watch;
 }

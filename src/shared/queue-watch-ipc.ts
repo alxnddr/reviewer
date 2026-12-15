@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { AutoReviewSkipped, AutoStart } from "./auto-review";
+import { AutoReviewConsent, AutoReviewLimits, AutoReviewSkipped, AutoStart } from "./auto-review";
 import { QUEUE_ITEMS_MAX } from "./github-ipc";
 import { PullRequest } from "./pull-request";
 import type { Delivery } from "./queue-watch";
@@ -56,5 +56,23 @@ export const AutoReviewStatus = z.object({
   today: z.int().nonnegative(),
   last: AutoStart.nullable(),
   lastSkip: AutoReviewSkipped.nullable(),
+  /** What the reader confirmed in main's dialog, or null: main reviews on its own only within it. */
+  consent: AutoReviewConsent.nullable(),
 });
 export type AutoReviewStatus = z.infer<typeof AutoReviewStatus>;
+
+/** Asks main to let Review automatically run within `limits` (`auto-review:confirm`): main shows
+ * its own dialog unless what the reader confirmed already covers them. */
+export const AutoReviewConfirmRequest = z.object({ limits: AutoReviewLimits });
+export type AutoReviewConfirmRequest = z.infer<typeof AutoReviewConfirmRequest>;
+
+/** `cancelled`: the reader pressed Cancel in main's dialog. `exposed`: a run another program could
+ * drive. `noCommand`: no command this run of the app runs. */
+export const AutoReviewConfirmRefusal = z.enum(["cancelled", "exposed", "noCommand"]);
+export type AutoReviewConfirmRefusal = z.infer<typeof AutoReviewConfirmRefusal>;
+
+export const AutoReviewConfirmResponse = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), consent: AutoReviewConsent }),
+  z.object({ ok: z.literal(false), code: AutoReviewConfirmRefusal }),
+]);
+export type AutoReviewConfirmResponse = z.infer<typeof AutoReviewConfirmResponse>;
