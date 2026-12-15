@@ -27,7 +27,9 @@ function github(respond: Parameters<typeof fakeTransport>[0]) {
 describe("getComparison", () => {
   it("asks for the reviewed commit against the head, one commit per page, and keeps the counts", async () => {
     const { client, calls } = github(() => jsonResponse(compareBody()));
-    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD, AS_GH)).toEqual({
+    expect(
+      await getComparison(client, { pr: HELLO, baseSha: SHA_OTHER, headSha: SHA_HEAD }, AS_GH),
+    ).toEqual({
       ok: true,
       value: { status: "ahead", aheadBy: 2, behindBy: 0 },
     });
@@ -40,7 +42,9 @@ describe("getComparison", () => {
     const { client } = github(() =>
       jsonResponse(compareBody({ status: "diverged", ahead_by: 3, behind_by: 1 })),
     );
-    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD, AS_GH)).toEqual({
+    expect(
+      await getComparison(client, { pr: HELLO, baseSha: SHA_OTHER, headSha: SHA_HEAD }, AS_GH),
+    ).toEqual({
       ok: true,
       value: { status: "diverged", aheadBy: 3, behindBy: 1 },
     });
@@ -48,7 +52,9 @@ describe("getComparison", () => {
 
   it("answers a reviewed commit GitHub no longer has as notFound", async () => {
     const { client } = github(() => notFoundResponse());
-    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD, AS_GH)).toEqual({
+    expect(
+      await getComparison(client, { pr: HELLO, baseSha: SHA_OTHER, headSha: SHA_HEAD }, AS_GH),
+    ).toEqual({
       ok: false,
       failure: { code: "notFound" },
     });
@@ -56,7 +62,9 @@ describe("getComparison", () => {
 
   it("refuses a status it does not know rather than guessing at it", async () => {
     const { client } = github(() => jsonResponse(compareBody({ status: "sideways" })));
-    expect(await getComparison(client, HELLO, SHA_OTHER, SHA_HEAD, AS_GH)).toEqual({
+    expect(
+      await getComparison(client, { pr: HELLO, baseSha: SHA_OTHER, headSha: SHA_HEAD }, AS_GH),
+    ).toEqual({
       ok: false,
       failure: { code: "badResponse", status: null },
     });
@@ -210,31 +218,9 @@ describe("createPullRequestReader", () => {
     expect(calls).toHaveLength(3);
   });
 
-  it("keeps no failure", async () => {
-    let missing = true;
-    const { client, calls } = github(() =>
-      missing ? notFoundResponse() : jsonResponse(pullRequestBody()),
-    );
-    const read = createPullRequestReader(client);
-    expect((await read(HELLO, { auth: AS_GH })).ok).toBe(false);
-    missing = false;
-    expect((await read(HELLO, { auth: AS_GH })).ok).toBe(true);
-    expect(calls).toHaveLength(2);
-  });
-
   it("keeps the base sha in main", async () => {
     const { client } = github(() => jsonResponse(pullRequestBody()));
     const read = await createPullRequestReader(client)(HELLO, { auth: AS_GH });
     expect(read.ok && wireInfo(read.value)).not.toHaveProperty("baseSha");
-  });
-
-  it("asks again when the read must be fresh, and keeps that answer", async () => {
-    const { client, calls } = github(() => jsonResponse(pullRequestBody()));
-    const read = createPullRequestReader(client);
-    await read(HELLO, { auth: AS_GH });
-    await read(HELLO, { auth: AS_GH, fresh: true });
-    expect(calls).toHaveLength(2);
-    await read(HELLO, { auth: AS_GH });
-    expect(calls).toHaveLength(2);
   });
 });

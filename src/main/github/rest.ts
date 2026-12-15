@@ -2,7 +2,6 @@ import * as z from "zod";
 import { BranchName, CommitSha } from "../../shared/git";
 import {
   AvatarUrl,
-  DISPLAY_NAME_MAX,
   PULL_REQUEST_BODY_MAX,
   TITLE_MAX,
   type GitHubComparison,
@@ -10,7 +9,9 @@ import {
   type GitHubResult,
 } from "../../shared/github-ipc";
 import { pullRequestLabel, type PullRequest } from "../../shared/pull-request";
-import { apiPath, authScope, getJson, type GitHubAuth, type GitHubClient } from "./client";
+import { apiPath, getJson, type GitHubAuth, type GitHubClient } from "./client";
+import { createAnswerMemo, memoKey, type MemoOptions } from "./memo";
+import { displayName, isoTime } from "./wire";
 
 const PULL_REQUEST_MAX_BYTES = 2 * 1024 * 1024;
 const DIFF_MAX_BYTES = 16 * 1024 * 1024;
@@ -49,15 +50,18 @@ function labelOwner(label: string | null | undefined): string | null {
   return label === null || label === undefined || at <= 0 ? null : label.slice(0, at);
 }
 
-function shown(text: string | null | undefined): string | null {
-  return text === null || text === undefined || text === "" || text.length > DISPLAY_NAME_MAX
-    ? null
-    : text;
-}
-
-function isoOrNull(text: string | null | undefined): string | null {
-  const parsed = z.iso.datetime({ offset: true }).safeParse(text);
-  return parsed.success ? parsed.data : null;
+// A fork is a head under another owner; without both labels it cannot be told.
+function forkOwner(
+  headLabel: string | null | undefined,
+  baseLabel: string | null | undefined,
+): string | null {
+  const headOwner = labelOwner(headLabel);
+  const baseOwner = labelOwner(baseLabel);
+  return headOwner !== null &&
+    baseOwner !== null &&
+    headOwner.toLowerCase() !== baseOwner.toLowerCase()
+    ? displayName(headOwner)
+    : null;
 }
 
 export type PullRequestSnapshot = GitHubPullRequestInfo & { baseSha: CommitSha };
@@ -84,10 +88,8 @@ export async function getPullRequestInfo(
   }
   const { title, state, merged, draft, base, head } = raw.value;
   const branch = BranchName.safeParse(base.ref);
-  const mergedAt = isoOrNull(raw.value.merged_at);
+  const mergedAt = isoTime(raw.value.merged_at);
   const avatar = AvatarUrl.safeParse(raw.value.user?.avatar_url);
-  const headOwner = labelOwner(head.label);
-  const baseOwner = labelOwner(base.label);
   return {
     ok: true,
     value: {
@@ -98,17 +100,11 @@ export async function getPullRequestInfo(
       base: branch.success ? branch.data : null,
       baseIsDefault: branch.success && base.repo?.default_branch === branch.data,
       head: head.sha,
-      author: shown(raw.value.user?.login),
+      author: displayName(raw.value.user?.login),
       ...(avatar.success ? { authorAvatar: avatar.data } : {}),
-      headRef: shown(head.ref),
-      // A fork is a head under another owner; without both labels it cannot be told.
-      headOwner:
-        headOwner !== null &&
-        baseOwner !== null &&
-        headOwner.toLowerCase() !== baseOwner.toLowerCase()
-          ? shown(headOwner)
-          : null,
-      closedAt: isoOrNull(raw.value.closed_at),
+      headRef: displayName(head.ref),
+      headOwner: forkOwner(head.label, base.label),
+      closedAt: isoTime(raw.value.closed_at),
       mergedAt,
       additions: raw.value.additions,
       deletions: raw.value.deletions,
@@ -119,8 +115,6 @@ export async function getPullRequestInfo(
   };
 }
 
-const PULL_REQUEST_MEMO_MS = 60_000;
-
 export type PullRequestReadOptions = { fresh?: boolean; auth: GitHubAuth };
 
 export type PullRequestReader = (
@@ -130,35 +124,13 @@ export type PullRequestReader = (
 
 export function createPullRequestReader(
   client: GitHubClient,
-  options: { now?: () => number; memoMs?: number } = {},
+  options: MemoOptions = {},
 ): PullRequestReader {
-  const now = options.now ?? Date.now;
-  const memoMs = options.memoMs ?? PULL_REQUEST_MEMO_MS;
-  const answers = new Map<
-    string,
-    { at: number; answer: Promise<GitHubResult<PullRequestSnapshot>> }
-  >();
-  return (pr, read) => {
-    const { auth } = read;
-    const key = `${authScope(auth)}|${pullRequestLabel(pr).toLowerCase()}`;
-    const kept = answers.get(key);
-    if (read.fresh !== true && kept !== undefined && now() - kept.at < memoMs) {
-      return kept.answer;
-    }
-    const answer = getPullRequestInfo(client, pr, auth).then((result) => {
-      if (!result.ok && answers.get(key)?.answer === answer) {
-        answers.delete(key);
-      }
-      return result;
-    });
-    answers.set(key, { at: now(), answer });
-    for (const [other, entry] of answers) {
-      if (now() - entry.at >= memoMs) {
-        answers.delete(other);
-      }
-    }
-    return answer;
-  };
+  const memo = createAnswerMemo<PullRequestSnapshot>(options);
+  return (pr, { auth, fresh }) =>
+    memo(memoKey(auth, pullRequestLabel(pr)), fresh === true, () =>
+      getPullRequestInfo(client, pr, auth),
+    );
 }
 
 const COMPARE_MAX_BYTES = 4 * 1024 * 1024;
@@ -169,17 +141,17 @@ const RawComparison = z.object({
   behind_by: z.int().nonnegative(),
 });
 
+export type CompareRange = { pr: PullRequest; baseSha: CommitSha; headSha: CommitSha };
+
 export async function getComparison(
   client: GitHubClient,
-  pr: PullRequest,
-  baseSha: CommitSha,
-  headSha: CommitSha,
+  range: CompareRange,
   auth: GitHubAuth,
 ): Promise<GitHubResult<GitHubComparison>> {
   const raw = await getJson(
     client,
     {
-      path: comparePath(pr, baseSha, headSha),
+      path: comparePath(range),
       query: { per_page: "1" },
       auth,
       resource: "core",
@@ -201,13 +173,11 @@ export async function getComparison(
 
 export function getComparisonDiff(
   client: GitHubClient,
-  pr: PullRequest,
-  baseSha: CommitSha,
-  headSha: CommitSha,
+  range: CompareRange,
   auth: GitHubAuth,
 ): Promise<GitHubResult<string>> {
   return client.send({
-    path: comparePath(pr, baseSha, headSha),
+    path: comparePath(range),
     media: "diff",
     auth,
     resource: "core",
@@ -215,7 +185,7 @@ export function getComparisonDiff(
   });
 }
 
-function comparePath(pr: PullRequest, baseSha: CommitSha, headSha: CommitSha): string {
+function comparePath({ pr, baseSha, headSha }: CompareRange): string {
   switch (pr.host) {
     case "github.com":
       return apiPath("repos", pr.owner, pr.repo, "compare", `${baseSha}...${headSha}`);

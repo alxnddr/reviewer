@@ -103,7 +103,9 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads 
   );
   registerIpcHandler(IpcChannel.githubCompare, ({ pullRequest, base, head }) =>
     settled(IpcChannel.githubCompare, () =>
-      asReader((auth) => getComparison(client, pullRequest, base, head, auth)),
+      asReader((auth) =>
+        getComparison(client, { pr: pullRequest, baseSha: base, headSha: head }, auth),
+      ),
     ),
   );
   registerIpcHandler(IpcChannel.githubCheckDiff, (request) =>

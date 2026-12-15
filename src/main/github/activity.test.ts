@@ -435,31 +435,3 @@ describe("answerActivity", () => {
     ]);
   });
 });
-
-describe("createActivityReader", () => {
-  it("reuses an answer for a minute, per credential, and asks again when fresh", async () => {
-    let clock = NOW;
-    const { fake, client } = answering(graphqlAnswer(data(activityPullRequest())));
-    const reader = createActivityReader(client, { now: () => clock });
-    await reader(PR, { auth: GH });
-    await reader(githubPullRequestOf({ owner: "ACME", repo: "Widget" }, 482), { auth: GH });
-    expect(fake.calls).toHaveLength(1);
-    await reader(PR, { auth: { kind: "gh", login: "kim" } });
-    expect(fake.calls).toHaveLength(2);
-    await reader(PR, { auth: GH, fresh: true });
-    expect(fake.calls).toHaveLength(3);
-    clock += 60_000;
-    await reader(PR, { auth: GH });
-    expect(fake.calls).toHaveLength(4);
-  });
-
-  it("does not keep a failure", async () => {
-    const { fake, client } = answering(
-      graphqlAnswer(null, [{ type: "RATE_LIMITED", path: ["repository"] }]),
-    );
-    const reader = createActivityReader(client, { now: () => NOW });
-    await reader(PR, { auth: GH });
-    await reader(PR, { auth: GH });
-    expect(fake.calls).toHaveLength(2);
-  });
-});

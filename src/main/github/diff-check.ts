@@ -54,9 +54,7 @@ export function createDiffChecker(
     }
     const pending: Promise<GitHubResult<RemoteDiffIndex>> = getComparisonDiff(
       client,
-      pr,
-      baseSha,
-      head,
+      { pr, baseSha, headSha: head },
       auth,
     ).then((diff) => {
       if (!diff.ok) {

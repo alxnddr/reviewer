@@ -6,20 +6,18 @@ import type {
   ConversationComment,
   ConversationRead,
   ConversationReview,
-  ConversationReviewState,
   ConversationThread,
   CutText,
   PullRequestConversation,
 } from "../../shared/history-conversation";
 import type { PullRequest } from "../../shared/pull-request";
 import type { GitHubAuth, GitHubClient } from "./client";
-import { commentUrl, failureForErrors, runGraphql } from "./graphql";
+import { commentUrl, failureForErrors, runGraphql } from "./graphql-run";
 import { GRAPHQL } from "./graphql-documents";
+import { commitOf, isoTime, PullRequestReviewState, RawActor, submittedState } from "./wire";
 
 export const COMMENT_TEXT_MAX = 4000;
 const REVIEW_TEXT_MAX = 4000;
-
-const RawActor = z.object({ kind: z.string().max(64), login: z.string() }).nullable();
 
 const RawConnection = z.object({
   totalCount: z.int().nonnegative(),
@@ -41,14 +39,6 @@ const RawConversation = z.object({
     })
     .nullable(),
 });
-
-const ReviewStateName = z.enum([
-  "APPROVED",
-  "CHANGES_REQUESTED",
-  "COMMENTED",
-  "DISMISSED",
-  "PENDING",
-]);
 
 const RawReview = z.object({
   state: z.string(),
@@ -85,38 +75,13 @@ export function cutText(text: string, max: number): CutText {
   return { text: text.slice(0, end), cut: true };
 }
 
-function authorOf(raw: z.infer<typeof RawActor>, reader: boolean): ConversationAuthor {
+function authorOf(raw: RawActor, reader: boolean): ConversationAuthor {
   return {
     // A deleted account is a null author.
     login: raw === null || raw.login === "" ? null : raw.login.slice(0, DISPLAY_NAME_MAX),
     bot: raw?.kind === "Bot",
     reader,
   };
-}
-
-function timeOf(raw: string | null): string | null {
-  const at = z.iso.datetime({ offset: true }).safeParse(raw);
-  return at.success ? at.data : null;
-}
-
-function commitOf(raw: { oid: string } | null | undefined): CommitSha | null {
-  const commit = CommitSha.safeParse(raw?.oid);
-  return commit.success ? commit.data : null;
-}
-
-function wireState(state: z.infer<typeof ReviewStateName>): ConversationReviewState | null {
-  switch (state) {
-    case "APPROVED":
-      return "approved";
-    case "CHANGES_REQUESTED":
-      return "changesRequested";
-    case "COMMENTED":
-      return "commented";
-    case "DISMISSED":
-      return "dismissed";
-    case "PENDING":
-      return null;
-  }
 }
 
 type ReviewRead = { kind: "review"; review: ConversationReview } | { kind: "pending" | "unread" };
@@ -127,11 +92,11 @@ function reviewOf(raw: unknown): ReviewRead {
     return { kind: "unread" };
   }
   const value = parsed.data;
-  const named = ReviewStateName.safeParse(value.state);
+  const named = PullRequestReviewState.safeParse(value.state);
   if (!named.success) {
     return { kind: "unread" };
   }
-  const state = wireState(named.data);
+  const state = submittedState(named.data);
   if (state === null) {
     return { kind: "pending" };
   }
@@ -140,7 +105,7 @@ function reviewOf(raw: unknown): ReviewRead {
     review: {
       author: authorOf(value.author, value.viewerDidAuthor),
       state,
-      at: timeOf(value.submittedAt),
+      at: isoTime(value.submittedAt),
       commit: commitOf(value.commit),
       body: cutText(value.body, REVIEW_TEXT_MAX),
     },
@@ -155,7 +120,7 @@ function commentOf(raw: unknown): ConversationComment | null {
   const value = parsed.data;
   return {
     author: authorOf(value.author, value.viewerDidAuthor),
-    at: timeOf(value.createdAt),
+    at: isoTime(value.createdAt),
     url: commentUrl(value.url),
     commit: commitOf(value.originalCommit),
     body: cutText(value.body, COMMENT_TEXT_MAX),
@@ -221,8 +186,10 @@ export async function getPullRequestConversation(
   const answer = await runGraphql(
     client,
     auth,
-    GRAPHQL.PULL_REQUEST_CONVERSATION,
-    { owner: pr.owner, repo: pr.repo, number: pr.number },
+    {
+      document: GRAPHQL.PULL_REQUEST_CONVERSATION,
+      variables: { owner: pr.owner, repo: pr.repo, number: pr.number },
+    },
     RawConversation,
   );
   if (!answer.ok) {

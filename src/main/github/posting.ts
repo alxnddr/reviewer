@@ -28,16 +28,18 @@ import type { GitHubAuth, GitHubClient } from "./client";
 import type { DiffChecker } from "./diff-check";
 import {
   addPendingThread,
-  commentState,
   deletePendingComment,
-  findPendingReview,
-  postedReviews,
   startPendingReview,
   submitPendingReview,
+} from "./graphql";
+import {
+  commentState,
+  findPendingReview,
+  postedReviews,
   type DiffSide,
   type PendingComment,
   type PendingReview,
-} from "./graphql";
+} from "./pending-read";
 import type { PullRequestReader } from "./rest";
 
 // GitHub's secondary limit on creating content is about 80 a minute.
@@ -427,8 +429,7 @@ export function createPoster(deps: PostingDeps): Poster {
       const started = await startPendingReview(
         deps.client,
         auth,
-        lookup.value.pullRequestId,
-        reviewedHead,
+        { pullRequestId: lookup.value.pullRequestId, reviewedHead },
         now(),
       );
       if (started.ok) {
@@ -615,8 +616,7 @@ export function createPoster(deps: PostingDeps): Poster {
       const started = await startPendingReview(
         deps.client,
         auth,
-        lookup.value.pullRequestId,
-        reviewedHead,
+        { pullRequestId: lookup.value.pullRequestId, reviewedHead },
         now(),
       );
       if (!started.ok) {

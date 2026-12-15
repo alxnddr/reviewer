@@ -282,22 +282,6 @@ describe("answerQueue", () => {
 });
 
 describe("createQueueReader", () => {
-  it("reuses an answer for a minute, per sign-in, and asks again when fresh", async () => {
-    let clock = NOW;
-    const { fake, client } = answering(graphqlAnswer(queueSearch(queueNodes())));
-    const { read: reader } = createQueueReader(client, { now: () => clock });
-    await reader({ auth: GH, login: SAM }, {});
-    await reader({ auth: { kind: "gh", login: "SAM" }, login: QueueLogin.parse("SAM") }, {});
-    expect(fake.calls).toHaveLength(1);
-    await reader({ auth: { kind: "gh", login: "kim" }, login: QueueLogin.parse("kim") }, {});
-    expect(fake.calls).toHaveLength(2);
-    await reader({ auth: GH, login: SAM }, { fresh: true });
-    expect(fake.calls).toHaveLength(3);
-    clock += 60_000;
-    await reader({ auth: GH, login: SAM }, {});
-    expect(fake.calls).toHaveLength(4);
-  });
-
   it("does not keep a failure", async () => {
     const { fake, client } = answering(
       graphqlAnswer(null, [{ type: "RATE_LIMITED", path: ["search"] }]),

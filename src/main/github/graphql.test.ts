@@ -2,14 +2,9 @@ import { describe, expect, it } from "vitest";
 import { githubPullRequestOf } from "../../shared/pull-request";
 import { createGitHubClient } from "./client";
 import { AS_GH, fakeTransport, jsonResponse } from "./fixtures";
-import {
-  addPendingThread,
-  commentState,
-  failureForErrors,
-  findPendingReview,
-  postedReviews,
-  threadVariables,
-} from "./graphql";
+import { addPendingThread, threadVariables } from "./graphql";
+import { commentState, findPendingReview, postedReviews } from "./pending-read";
+import { failureForErrors } from "./graphql-run";
 
 const NOW = Date.UTC(2026, 9, 3);
 const PR = githubPullRequestOf({ owner: "octocat", repo: "Hello-World" }, 1);

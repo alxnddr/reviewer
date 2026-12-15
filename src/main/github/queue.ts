@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { ReviewRequestId } from "../../shared/archive";
-import { BranchName, CommitSha } from "../../shared/git";
+import { BranchName } from "../../shared/git";
 import {
   AvatarUrl,
   DISPLAY_NAME_MAX,
@@ -15,13 +15,20 @@ import {
   type GitHubQueueResponse,
   type GitHubResult,
 } from "../../shared/github-ipc";
-import { GitHubOwner, parsePullRequestArg } from "../../shared/pull-request";
+import { GitHubOwner, parsePullRequestArg, type PullRequest } from "../../shared/pull-request";
 import type { QueueAnswer } from "../../shared/queue-watch";
-import { authScope, type GitHubAuth, type GitHubClient } from "./client";
-import { failureForErrors, runGraphql } from "./graphql";
+import type { GitHubAuth, GitHubClient } from "./client";
+import { failureForErrors, runGraphql } from "./graphql-run";
 import { GRAPHQL } from "./graphql-documents";
-
-const QUEUE_MEMO_MS = 60_000;
+import { createAnswerMemo, memoKey, type MemoOptions } from "./memo";
+import {
+  commitOf,
+  displayName,
+  isoTime,
+  PullRequestReviewState,
+  RawStackEntry,
+  submittedState,
+} from "./wire";
 
 export const QueueLogin = GitHubOwner.brand<"QueueLogin">();
 export type QueueLogin = z.infer<typeof QueueLogin>;
@@ -38,14 +45,6 @@ const RawQueue = z.object({
     nodes: z.array(z.unknown()).nullable(),
   }),
 });
-
-const PullRequestReviewState = z.enum([
-  "APPROVED",
-  "CHANGES_REQUESTED",
-  "COMMENTED",
-  "DISMISSED",
-  "PENDING",
-]);
 
 const RawQueueNode = z.object({
   kind: z.literal("PullRequest"),
@@ -74,33 +73,15 @@ const RawQueueNode = z.object({
 });
 type RawQueueNode = z.infer<typeof RawQueueNode>;
 
-function mineState(state: z.infer<typeof PullRequestReviewState>): GitHubQueueMine["state"] | null {
-  switch (state) {
-    case "APPROVED":
-      return "approved";
-    case "CHANGES_REQUESTED":
-      return "changesRequested";
-    case "COMMENTED":
-      return "commented";
-    case "DISMISSED":
-      return "dismissed";
-    case "PENDING":
-      return null;
-  }
-}
-
 function mineOf(review: RawQueueNode["viewerLatestReview"]): GitHubQueueMine | null {
-  const state = review === null ? null : mineState(review.state);
+  const state = review === null ? null : submittedState(review.state);
   if (review === null || state === null) {
     return null;
   }
-  const at = z.iso.datetime({ offset: true }).safeParse(review.submittedAt);
-  const commit = CommitSha.safeParse(review.commit?.oid);
-  return { state, at: at.success ? at.data : null, commit: commit.success ? commit.data : null };
+  return { state, at: isoTime(review.submittedAt), commit: commitOf(review.commit) };
 }
 
 const RawStack = z.object({ number: z.int(), size: z.int(), baseRefName: z.string() });
-const RawStackEntry = z.object({ position: z.int() });
 
 function stackOf(stack: unknown, entry: unknown): GitHubQueueStack | null {
   const rawStack = RawStack.safeParse(stack);
@@ -147,34 +128,42 @@ function teamsOf(raw: unknown): string[] | null {
   });
 }
 
-function displayName(login: string | undefined): string | null {
-  return login === undefined || login === "" || login.length > DISPLAY_NAME_MAX ? null : login;
-}
-
-function queueItem(raw: unknown): GitHubQueueItem | null {
-  const node = RawQueueNode.safeParse(raw);
-  if (!node.success) {
-    return null;
-  }
-  const value = node.data;
+function pullRequestOf(value: RawQueueNode): PullRequest | null {
   const read = parsePullRequestArg(value.url);
   if (!read.ok || read.arg.kind !== "pullRequest") {
     return null;
   }
   const pullRequest = read.arg.pullRequest;
-  if (
-    pullRequest.number !== value.number ||
-    `${pullRequest.owner}/${pullRequest.repo}`.toLowerCase() !==
+  return pullRequest.number === value.number &&
+    `${pullRequest.owner}/${pullRequest.repo}`.toLowerCase() ===
       value.repository.nameWithOwner.toLowerCase()
-  ) {
-    return null;
-  }
+    ? pullRequest
+    : null;
+}
+
+function extrasOf(value: RawQueueNode): Partial<GitHubQueueItem> {
   const stack = stackOf(value.stack, value.stackEntry);
   const avatar = AvatarUrl.safeParse(value.author?.avatarUrl);
-  const base = BranchName.safeParse(value.baseRefName);
   const request = ReviewRequestId.safeParse(value.viewerLatestReviewRequest?.id);
   const changedLines = changedLinesOf(value.additions, value.deletions);
   const teams = teamsOf(value.reviewRequests);
+  return {
+    ...(stack === null ? {} : { stack }),
+    ...(avatar.success ? { avatar: avatar.data } : {}),
+    ...(request.success ? { request: request.data } : {}),
+    ...(changedLines === null ? {} : { changedLines }),
+    ...(teams === null ? {} : { teams }),
+  };
+}
+
+function queueItem(raw: unknown): GitHubQueueItem | null {
+  const node = RawQueueNode.safeParse(raw);
+  const pullRequest = node.success ? pullRequestOf(node.data) : null;
+  if (!node.success || pullRequest === null) {
+    return null;
+  }
+  const value = node.data;
+  const base = BranchName.safeParse(value.baseRefName);
   const row = GitHubQueueItem.safeParse({
     pullRequest,
     title: value.title.slice(0, TITLE_MAX),
@@ -185,11 +174,7 @@ function queueItem(raw: unknown): GitHubQueueItem | null {
     head: value.headRefOid,
     requested: value.viewerLatestReviewRequest !== null,
     mine: mineOf(value.viewerLatestReview),
-    ...(stack === null ? {} : { stack }),
-    ...(avatar.success ? { avatar: avatar.data } : {}),
-    ...(request.success ? { request: request.data } : {}),
-    ...(changedLines === null ? {} : { changedLines }),
-    ...(teams === null ? {} : { teams }),
+    ...extrasOf(value),
   });
   return row.success ? row.data : null;
 }
@@ -203,8 +188,10 @@ export async function getReviewQueue(
   const answer = await runGraphql(
     client,
     auth,
-    GRAPHQL.REVIEW_QUEUE,
-    { q: reviewQueueQuery(login), first: QUEUE_ITEMS_MAX },
+    {
+      document: GRAPHQL.REVIEW_QUEUE,
+      variables: { q: reviewQueueQuery(login), first: QUEUE_ITEMS_MAX },
+    },
     RawQueue,
   );
   if (!answer.ok) {
@@ -262,42 +249,29 @@ export type QueueReads = {
   peek: (login: QueueLogin) => QueueAnswer | null;
 };
 
-export function createQueueReader(
-  client: GitHubClient,
-  options: { now?: () => number; memoMs?: number } = {},
-): QueueReaders {
+export function createQueueReader(client: GitHubClient, options: MemoOptions = {}): QueueReaders {
   const now = options.now ?? Date.now;
-  const memoMs = options.memoMs ?? QUEUE_MEMO_MS;
-  const answers = new Map<string, { at: number; answer: Promise<GitHubResult<GitHubQueue>> }>();
+  const memo = createAnswerMemo<GitHubQueue>(options);
   const newest = new Map<string, QueueAnswer>();
   const keyOf = (ask: { auth: GitHubAuth; login: QueueLogin }): string =>
-    `${authScope(ask.auth)}|${ask.login.toLowerCase()}`;
+    memoKey(ask.auth, ask.login);
+  const keepNewest = (key: string, result: GitHubResult<GitHubQueue>): void => {
+    if (!result.ok) {
+      return;
+    }
+    const at = now();
+    // Two asks out at once may answer out of order; the later arrival is the newer answer.
+    if ((newest.get(key)?.at ?? -Infinity) <= at) {
+      newest.set(key, { queue: result.value, at });
+    }
+  };
   const read: QueueReader = (ask, how) => {
     const key = keyOf(ask);
-    const kept = answers.get(key);
-    if (how.fresh !== true && kept !== undefined && now() - kept.at < memoMs) {
-      return kept.answer;
-    }
-    const answer = getReviewQueue(client, ask.auth, ask.login, now()).then((result) => {
-      if (!result.ok && answers.get(key)?.answer === answer) {
-        answers.delete(key);
-      }
-      if (result.ok) {
-        const at = now();
-        // Two asks out at once may answer out of order; the later arrival is the newer answer.
-        if ((newest.get(key)?.at ?? -Infinity) <= at) {
-          newest.set(key, { queue: result.value, at });
-        }
-      }
+    return memo(key, how.fresh === true, async () => {
+      const result = await getReviewQueue(client, ask.auth, ask.login, now());
+      keepNewest(key, result);
       return result;
     });
-    answers.set(key, { at: now(), answer });
-    for (const [other, entry] of answers) {
-      if (now() - entry.at >= memoMs) {
-        answers.delete(other);
-      }
-    }
-    return answer;
   };
   return { read, peek: (ask) => newest.get(keyOf(ask)) ?? null };
 }
