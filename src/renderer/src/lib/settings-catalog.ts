@@ -32,7 +32,7 @@ type KeysOf<T> = {
     : never;
 }[keyof Settings];
 
-type Row<Key extends keyof Settings> = {
+type Row<Key extends string> = {
   readonly key: Key;
   readonly group: SettingGroupId;
   readonly label: string;
@@ -81,34 +81,15 @@ export type SettingKeyEntry =
   | BooleanEntry
   | TextEntry;
 
-type AccountEntry = {
-  readonly kind: "account";
-  readonly key: "account";
-  readonly group: SettingGroupId;
-  readonly label: string;
-  readonly description: string;
-  readonly keywords?: string;
-};
+type ActionEntry<Kind extends string> = Row<Kind> & { readonly kind: Kind };
 
-type AgentCommandEntry = {
-  readonly kind: "agentCommand";
-  readonly key: "agentCommand";
-  readonly group: SettingGroupId;
-  readonly label: string;
-  readonly description: string;
-  readonly keywords?: string;
-};
+export type ProjectFoldersEntry = ActionEntry<"projectFolders">;
 
-export type ProjectFoldersEntry = {
-  readonly kind: "projectFolders";
-  readonly key: "projectFolders";
-  readonly group: SettingGroupId;
-  readonly label: string;
-  readonly description: string;
-  readonly keywords?: string;
-};
-
-export type SettingEntry = SettingKeyEntry | AccountEntry | AgentCommandEntry | ProjectFoldersEntry;
+export type SettingEntry =
+  | SettingKeyEntry
+  | ActionEntry<"account">
+  | ActionEntry<"agentCommand">
+  | ProjectFoldersEntry;
 
 const THEME_OPTIONS: readonly SelectOption<ThemeId>[] = THEMES.map((theme) => ({
   value: theme.id,

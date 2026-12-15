@@ -1,4 +1,4 @@
-import { createDebouncer } from "../../../shared/debounce";
+import { createDebouncer, type Debouncer } from "../../../shared/debounce";
 import type { ReviewSide } from "../../../shared/review";
 
 export type PendingScroll =
@@ -100,18 +100,6 @@ export function docMountReturn(
 
 export const SCROLL_CAPTURE_DEBOUNCE_MS = 150;
 
-type ScrollCapture = {
-  notify: (scrollTop: number) => void;
-  flush: () => void;
-};
-
-export function createScrollCapture(
-  commit: (scrollTop: number) => void,
-  delayMs: number = SCROLL_CAPTURE_DEBOUNCE_MS,
-): ScrollCapture {
-  const debouncer = createDebouncer<number>({ delayMs, onFire: commit });
-  return {
-    notify: (scrollTop) => debouncer.notify(scrollTop),
-    flush: () => debouncer.flush(),
-  };
+export function createScrollCapture(commit: (scrollTop: number) => void): Debouncer<number> {
+  return createDebouncer({ delayMs: SCROLL_CAPTURE_DEBOUNCE_MS, onFire: commit });
 }
