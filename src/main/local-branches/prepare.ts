@@ -7,7 +7,7 @@ import type {
   LocalPrepareResponse,
   LocalRepo,
 } from "../../shared/local-branches-ipc";
-import type { EarlierReviews } from "../../shared/pull-request-history";
+import type { EarlierReviews } from "../../shared/history-text";
 import {
   addDetachedWorktree,
   commitsAhead,

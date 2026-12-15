@@ -10,7 +10,7 @@ import type {
   ConversationThread,
   CutText,
   PullRequestConversation,
-} from "../../shared/pull-request-history";
+} from "../../shared/history-conversation";
 import type { PullRequest } from "../../shared/pull-request";
 import type { GitHubAuth, GitHubClient } from "./client";
 import { commentUrl, failureForErrors, runGraphql } from "./graphql";

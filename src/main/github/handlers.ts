@@ -19,7 +19,7 @@ import { createPullRequestReader, getComparison, wireInfo } from "./rest";
 import { answerActivity, createActivityReader } from "./activity";
 import { answerQueue, createQueueReader, type QueueReader, type QueueReads } from "./queue";
 import { readConversation } from "./conversation";
-import type { ConversationRead } from "../../shared/pull-request-history";
+import type { ConversationRead } from "../../shared/history-conversation";
 import type { PullRequest } from "../../shared/pull-request";
 
 async function settled<Answer extends GitHubResult<unknown> | GitHubPostAnswer<unknown>>(

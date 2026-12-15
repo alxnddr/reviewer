@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { commentFingerprint } from "../../shared/fingerprint";
 import { githubPullRequestOf } from "../../shared/pull-request";
-import type { ConversationRead } from "../../shared/pull-request-history";
+import type { ConversationRead } from "../../shared/history-conversation";
 import { ReviewArtifact, type ReviewArtifactDraft, type ReviewComment } from "../../shared/review";
 import { filesOfArtifact } from "../../shared/review-files/write";
 import { sealedFiles } from "../../shared/node/review-store/write";

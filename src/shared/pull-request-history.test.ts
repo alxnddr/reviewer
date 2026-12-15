@@ -2,14 +2,9 @@ import type { Heading, RootContent } from "mdast";
 import { describe, expect, it } from "vitest";
 import { parseMarkdown } from "./markdown";
 import { githubPullRequestOf } from "./pull-request";
-import {
-  composeHistory,
-  fenced,
-  type ConversationThread,
-  type EarlierReview,
-  type HistoryInput,
-  type PullRequestConversation,
-} from "./pull-request-history";
+import type { ConversationThread, PullRequestConversation } from "./history-conversation";
+import { fenced, type EarlierReview } from "./history-text";
+import { composeHistory, type HistoryInput } from "./pull-request-history";
 import type { ReviewArtifact, ReviewComment } from "./review";
 
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 42);

@@ -21,11 +21,11 @@ import {
   branchCommandLabel,
   commandLabel,
   programOf,
-  readCommand,
   shellFamily,
   type CommandValueName,
   type CommandVariable,
 } from "../../shared/agent-command";
+import { readCommand } from "../../shared/agent-command-read";
 import {
   commandTargetKey,
   ENV_REASON_MAX,

@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, type MessageBoxOptions } from "electron";
 import { basename } from "node:path";
-import { readCommand, shellFamily } from "../../shared/agent-command";
+import { shellFamily } from "../../shared/agent-command";
+import { readCommand } from "../../shared/agent-command-read";
 import type {
   AgentCommandStatus,
   CommandCheck,

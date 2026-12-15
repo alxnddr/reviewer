@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PullRequestConversation } from "../../shared/pull-request-history";
+import type { PullRequestConversation } from "../../shared/history-conversation";
 import { githubPullRequestOf } from "../../shared/pull-request";
 import { createGitHubClient, type GitHubAuth } from "./client";
 import { createGitHubConnection } from "./connection";

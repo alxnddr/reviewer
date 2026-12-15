@@ -3,13 +3,9 @@ import { mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { pullRequestLabel, samePullRequest, type PullRequest } from "../../shared/pull-request";
 import type { PullRequestHistoryResponse } from "../../shared/pull-request-ipc";
-import {
-  composeHistory,
-  type ConversationRead,
-  type EarlierReview,
-  type EarlierReviews,
-  type PostingRecordRead,
-} from "../../shared/pull-request-history";
+import type { ConversationRead } from "../../shared/history-conversation";
+import type { EarlierReview, EarlierReviews, PostingRecordRead } from "../../shared/history-text";
+import { composeHistory } from "../../shared/pull-request-history";
 import { loadReview } from "../../shared/node/review-store/read";
 import type { RecentReview, RecentReviewsResponse } from "../../shared/review-ipc";
 import type { Session } from "../../shared/session";

@@ -11,7 +11,7 @@ import {
   whereWords,
   type EarlierReview,
   type EarlierReviews,
-} from "./pull-request-history";
+} from "./history-text";
 import type { ReviewComment } from "./review";
 import type { DiscardRecord } from "./review-progress";
 

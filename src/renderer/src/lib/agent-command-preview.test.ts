@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readCommand } from "../../../shared/agent-command";
+import { readCommand } from "../../../shared/agent-command-read";
 import type { GitHubQueue } from "../../../shared/github-ipc";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 import {

@@ -5,13 +5,12 @@ import {
   COMMAND_VALUES,
   commandLabel,
   programOf,
-  readCommand,
-  refusedAt,
   shellFamily,
   variableOf,
   type CommandRefusal,
   type CommandValueName,
 } from "./agent-command";
+import { readCommand, refusedAt } from "./agent-command-read";
 import { PullRequest } from "./pull-request";
 
 const HOME = "/Users/reader";

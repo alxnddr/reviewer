@@ -1,4 +1,5 @@
-import { readCommand, type CommandValueName } from "../../../shared/agent-command";
+import type { CommandValueName } from "../../../shared/agent-command";
+import { readCommand } from "../../../shared/agent-command-read";
 import type {
   AgentCommandStatus,
   CommandCheck,

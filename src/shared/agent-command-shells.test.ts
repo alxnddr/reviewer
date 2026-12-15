@@ -11,7 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { argvOf, COMMAND_VALUES, readCommand, type CommandValueName } from "./agent-command";
+import { argvOf, COMMAND_VALUES, type CommandValueName } from "./agent-command";
+import { readCommand } from "./agent-command-read";
 
 vi.setConfig({ testTimeout: 120_000 });
 

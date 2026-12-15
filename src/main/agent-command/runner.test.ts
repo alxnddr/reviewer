@@ -13,7 +13,8 @@ import {
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { COMMAND_VALUES, readCommand, variableOf } from "../../shared/agent-command";
+import { COMMAND_VALUES, variableOf } from "../../shared/agent-command";
+import { readCommand } from "../../shared/agent-command-read";
 import {
   ENV_REASON_MAX,
   type CommandCheck,
