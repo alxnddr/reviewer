@@ -67,6 +67,8 @@ if (app.requestSingleInstanceLock()) {
     runner: gitRunner,
     folders: projectFolders.list,
     now: () => new Date(),
+    // Read only once a scan runs, after `branchDeps` below exists.
+    worktreesRoot: () => branchDeps.worktreesRoot(),
   });
   const sessionStore = createSessionStore({ onChange: syncPullRequestMenuItem });
   // Beside the sessions store, in userData, for the same reason it is: this is the app's own

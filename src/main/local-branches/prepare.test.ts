@@ -64,8 +64,13 @@ beforeAll(async () => {
   commitOn("elsewhere", "elsewhere.txt");
   git(app, ["worktree", "add", "--quiet", linked, "elsewhere"]);
   const runner = createGitRunner();
-  scan = await scanLocalBranches(runner, [join(root, "projects")], new Date());
   mkdirSync(join(root, "worktrees"));
+  scan = await scanLocalBranches(
+    runner,
+    [join(root, "projects")],
+    new Date(),
+    join(root, "worktrees"),
+  );
   mkdirSync(join(root, "history"));
   deps = {
     runner,

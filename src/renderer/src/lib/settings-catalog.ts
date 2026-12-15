@@ -11,6 +11,7 @@ import {
 } from "../../../shared/settings";
 import { THEMES } from "../../../shared/themes";
 import { COMMAND_LABEL } from "./agent-command-words";
+import { BRANCH_PROMPT_PLACEHOLDERS } from "./branch-prompt";
 import { PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
 
 // What the settings dialog shows, as data: every setting's row — its group, label, the sentence
@@ -31,6 +32,7 @@ export const SETTING_GROUPS = [
   { id: "editor", title: "Editor" },
   { id: "comments", title: "Comments" },
   { id: "github", title: "GitHub" },
+  { id: "branches", title: "Branches" },
 ] as const;
 export type SettingGroupId = (typeof SETTING_GROUPS)[number]["id"];
 
@@ -134,7 +136,19 @@ export type AgentCommandEntry = {
   readonly keywords?: string;
 };
 
-export type SettingEntry = SettingKeyEntry | AccountEntry | AgentCommandEntry;
+/** The projects folders the start screen lists the reader's branches from. Not a `Settings` key:
+ * main keeps them and adds one only from its own dialog (`shared/local-branches-ipc.ts` says why),
+ * so the row lists main's answer (`components/settings/ProjectFoldersRow.tsx`). */
+export type ProjectFoldersEntry = {
+  readonly kind: "projectFolders";
+  readonly key: "projectFolders";
+  readonly group: SettingGroupId;
+  readonly label: string;
+  readonly description: string;
+  readonly keywords?: string;
+};
+
+export type SettingEntry = SettingKeyEntry | AccountEntry | AgentCommandEntry | ProjectFoldersEntry;
 
 const THEME_OPTIONS: readonly SelectOption<ThemeId>[] = THEMES.map((theme) => ({
   value: theme.id,
@@ -269,6 +283,26 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     label: "Tell me when a review is requested",
     description: "Reviewer checks GitHub every 10 minutes while it runs, the window closed or not.",
     keywords: "notify notification background dock badge check new review requests",
+  },
+  // Your own branches: where they are found, then what Review hands the agent for one.
+  {
+    kind: "projectFolders",
+    key: "projectFolders",
+    group: "branches",
+    label: "Projects folders",
+    description:
+      "The start screen lists your recent branches from the repositories in these folders.",
+    keywords: "projects repositories repos folder local checkout",
+  },
+  {
+    kind: "text",
+    key: "branchPrompt",
+    group: "branches",
+    label: "Prompt",
+    description:
+      "What Review hands your agent for a branch of yours: {repo}, {branch}, {checkout}, {base} and {head} name it, and {history} the file of its earlier reviews.",
+    placeholders: BRANCH_PROMPT_PLACEHOLDERS,
+    maxLength: PROMPT_TEMPLATE_MAX,
   },
 ];
 

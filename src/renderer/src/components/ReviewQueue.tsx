@@ -9,6 +9,7 @@ import {
   SquareTerminal,
   TriangleAlert,
 } from "lucide-react";
+import { pullRequestTarget } from "../../../shared/agent-command-ipc";
 import type { GitHubQueue, GitHubQueueFailure } from "../../../shared/github-ipc";
 import { pullRequestLabel, pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { QueueRow } from "../../../shared/review-queue";
@@ -876,7 +877,7 @@ function RowOutcomeView({
   return (
     <>
       <CommandRunLine
-        pr={pr}
+        target={pullRequestTarget(pr)}
         press={outcome?.command ?? null}
         onClipboard={outcome?.onClipboard ?? false}
         prompt={outcome?.prompt ?? null}

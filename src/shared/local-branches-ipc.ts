@@ -36,7 +36,8 @@ export type LocalRepo = z.infer<typeof LocalRepo>;
 
 /** A branch the reader is working on: not the default branch, committed to lately, ahead of the
  * default branch, its tip written by the repository's `user.email` when one is set. `checkedOutAt`
- * is the working tree that has it checked out, or null. */
+ * is the working tree that has it checked out, or null. `appWorktree` is where main's own worktree
+ * of the branch goes, made or not: a review written there is a review of this branch. */
 export const LocalBranch = z.object({
   repo: RepoPath,
   name: BranchName,
@@ -44,6 +45,7 @@ export const LocalBranch = z.object({
   committedAt: z.iso.datetime({ offset: true }),
   ahead: z.int().positive(),
   checkedOutAt: z.string().nullable(),
+  appWorktree: z.string(),
 });
 export type LocalBranch = z.infer<typeof LocalBranch>;
 

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createGitRunner } from "../git/runner";
 import { configureAppStore } from "../store";
 import { storeProjectFolders } from "./folders";
+import { branchLocation } from "./locations";
 import { scanLocalBranches } from "./scan";
 
 // The projects scan against real repositories: one found three folders down, one hidden under
@@ -83,7 +84,13 @@ afterAll(() => {
 describe("scanLocalBranches", () => {
   it("lists the reader's recent branches ahead of main, and where one is checked out", async () => {
     const missing = join(root, "gone");
-    const scan = await scanLocalBranches(createGitRunner(), [projects, missing], new Date());
+    const worktrees = join(root, "worktrees");
+    const scan = await scanLocalBranches(
+      createGitRunner(),
+      [projects, missing],
+      new Date(),
+      worktrees,
+    );
     const tipOf = (name: string): string => git(app, ["rev-parse", `refs/heads/${name}`]);
     const dateOf = (name: string): string => git(app, ["log", "-1", "--format=%cI", name]);
     expect(scan.repos).toEqual([
@@ -97,6 +104,7 @@ describe("scanLocalBranches", () => {
         committedAt: dateOf("in-worktree"),
         ahead: 1,
         checkedOutAt: linked,
+        appWorktree: branchLocation(worktrees, app, "in-worktree"),
       },
       {
         repo: app,
@@ -105,6 +113,7 @@ describe("scanLocalBranches", () => {
         committedAt: dateOf("feature"),
         ahead: 1,
         checkedOutAt: null,
+        appWorktree: branchLocation(worktrees, app, "feature"),
       },
     ]);
     expect(scan.unreadable).toEqual([missing]);

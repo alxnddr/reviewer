@@ -9,6 +9,7 @@ import {
   type WatchEntry,
 } from "@/lib/settings-catalog";
 import { GitHubAccount } from "@/components/settings/GitHubAccount";
+import { ProjectFoldersRow } from "@/components/settings/ProjectFoldersRow";
 import { QueueWatchRow } from "@/components/settings/QueueWatchRow";
 import { ReviewPressRow } from "@/components/settings/ReviewPressRow";
 import {
@@ -110,6 +111,10 @@ export function SettingRow({
   // Not a setting either: main keeps the line Review runs (`ReviewPressRow`).
   if (entry.kind === "agentCommand") {
     return <ReviewPressRow label={entry.label} description={entry.description} />;
+  }
+  // Nor this: main keeps the projects folders (`ProjectFoldersRow`).
+  if (entry.kind === "projectFolders") {
+    return <ProjectFoldersRow entry={entry} />;
   }
   const modified = stored[entry.key] !== undefined;
   // A setting whose row also says how main's check stands (`QueueWatchRow`).

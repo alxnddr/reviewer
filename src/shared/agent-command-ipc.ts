@@ -207,6 +207,11 @@ export const CommandTarget = z.discriminatedUnion("kind", [
 ]);
 export type CommandTarget = z.infer<typeof CommandTarget>;
 
+/** The target of a pull request's runs. */
+export function pullRequestTarget(pullRequest: PullRequest): CommandTarget {
+  return { kind: "pullRequest", pullRequest };
+}
+
 /** The key runs are kept by: one run per pull request, one per branch. */
 export function commandTargetKey(target: CommandTarget): string {
   switch (target.kind) {

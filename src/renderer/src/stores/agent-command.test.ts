@@ -260,7 +260,7 @@ describe("runs", () => {
       listAgentCommandRuns: vi.fn().mockResolvedValue([{ ...RUN, state: { kind: "stopping" } }]),
     });
     const store = createAgentCommandStore();
-    await store.getState().stop(PR);
+    await store.getState().stop({ kind: "pullRequest", pullRequest: PR });
     expect(bridge.stopAgentCommand).toHaveBeenCalledWith({
       target: { kind: "pullRequest", pullRequest: PR },
     });

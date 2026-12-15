@@ -52,3 +52,18 @@ export function promptHistory(answer: PullRequestHistoryResponse): PromptHistory
       return { value: NO_HISTORY, notice: HISTORY_NOT_WRITTEN };
   }
 }
+
+/** `{history}` in a branch's prompt when main could not write the branch's history. */
+export const NO_BRANCH_HISTORY =
+  "no file to read: Reviewer could not write the branch's history this time";
+
+/** The sentence a branch's row shows when its history could not be written. */
+export const BRANCH_HISTORY_NOT_WRITTEN =
+  "Reviewer could not write the branch's history, so the prompt names none.";
+
+/** A branch's history as `local:prepare` answered it: its path, or null when not written. */
+export function branchPromptHistory(path: string | null): PromptHistory {
+  return path === null
+    ? { value: NO_BRANCH_HISTORY, notice: BRANCH_HISTORY_NOT_WRITTEN }
+    : { value: path, notice: null };
+}

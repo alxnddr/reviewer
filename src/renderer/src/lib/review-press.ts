@@ -1,4 +1,4 @@
-import type { PullRequest } from "../../../shared/pull-request";
+import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import type { PullRequestBase } from "../../../shared/pull-request-ipc";
 import { useAgentCommandStore, type PressCommand } from "../stores/agent-command";
 import { promptHistoryFor, usePullRequestStore, type RefetchFailure } from "../stores/pull-request";
@@ -78,14 +78,16 @@ export async function pressReview(
     commands.run,
   );
   if (handsTheAgentWork(command) && (command.kind !== "none" || input.copies !== false)) {
-    useReviewQueueStore.getState().recordPress(pr, { head: prepared.head, at, action });
+    useReviewQueueStore
+      .getState()
+      .recordPress(pullRequestKey(pr), { head: prepared.head, at, action });
   }
   return { kind: "prompt", prompt, historyNotice: history.notice, command };
 }
 
 /** Whether a press set an agent to work: the reader's command started, or there was none and the
  * prompt is theirs to paste. A refused run started nothing, so the row keeps offering the press. */
-function handsTheAgentWork(command: PressCommand): boolean {
+export function handsTheAgentWork(command: PressCommand): boolean {
   switch (command.kind) {
     case "none":
     case "started":

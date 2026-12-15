@@ -103,6 +103,10 @@ export const Settings = z.object({
    * (`main/agent-command/`). One template for both: what a re-review differs by is in the
    * history file it names. */
   pullRequestPrompt: choice(PromptTemplate),
+  /** What Review puts on the clipboard, or hands the reader's command, for one of the reader's own
+   * branches: `{repo}`, `{branch}`, `{checkout}`, `{base}`, `{head}` and `{history}`
+   * (`lib/branch-prompt.ts`). */
+  branchPrompt: choice(PromptTemplate),
   /** Whether main asks GitHub for the review queue in the background, and how often, to tell the
    * reader when a pull request starts needing their review (`main/queue-watch/`). A setting and
    * not main's own key like the command, because it names no program: the window can at most
@@ -179,6 +183,11 @@ export const SETTINGS_DEFAULTS: Omit<ResolvedSettings, "theme"> = {
   // `{worktree}`, for the same space.
   pullRequestPrompt:
     '/code-review PR {pr} in {worktree} against {base} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {base}. Before you start, read "{history}" for the earlier reviews of this pull request, the commit the last one read, and the conversation so far. If there was an earlier review, look hardest at what changed since that commit, and say for each earlier finding whether it was addressed.',
+  // The reader's own branch: nobody else reads these findings, so no `postable`; `--head
+  // {branch}` because main's own worktree of a branch is detached, where rvw init's default head
+  // would be a commit and the review no longer of the branch.
+  branchPrompt:
+    'Review the commits on my branch {branch} of {repo} against {base}, in "{checkout}", and present the findings using the rvw CLI: run rvw init --base {base} --head {branch} there and follow the skill rvw skills points at. It is my own branch and the findings are for me to fix, so write no postable. Before you start, read "{history}" for the earlier reviews of this branch and what I marked on them, and carry what still applies with rvw carry.',
   // Off until the reader turns it on: it is the one ask made while nobody looks, every check costs
   // `gh` runs, and on a signed build the first notification asks macOS's permission, which is
   // better asked while the reader is looking at the setting than while they are away.
@@ -205,6 +214,7 @@ export function resolveSettings(
     postableIncludesEvidence:
       settings.postableIncludesEvidence ?? SETTINGS_DEFAULTS.postableIncludesEvidence,
     pullRequestPrompt: settings.pullRequestPrompt ?? SETTINGS_DEFAULTS.pullRequestPrompt,
+    branchPrompt: settings.branchPrompt ?? SETTINGS_DEFAULTS.branchPrompt,
     queueWatch: settings.queueWatch ?? SETTINGS_DEFAULTS.queueWatch,
   };
 }

@@ -1,12 +1,17 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Check, Copy } from "lucide-react";
-import type { PullRequest } from "../../../shared/pull-request";
+import type { CommandTarget } from "../../../shared/agent-command-ipc";
 import { SettingsPlaceLink } from "@/components/GitHubSettingsLink";
 import { commandName, PULL_REQUEST_SETTINGS_PLACE } from "@/lib/agent-command-words";
 import { runLine, type RunLine } from "@/lib/command-run-line";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { cn } from "@/lib/utils";
-import { runFor, runIsOut, useAgentCommandStore, type PressCommand } from "@/stores/agent-command";
+import {
+  runForTarget,
+  runIsOut,
+  useAgentCommandStore,
+  type PressCommand,
+} from "@/stores/agent-command";
 
 // The one line under a press of Review once the reader has a command: on the start screen queue's
 // row, in Review Pull Request…'s result, and under the overview's moved callout. It reads the pull
@@ -27,7 +32,7 @@ import { runFor, runIsOut, useAgentCommandStore, type PressCommand } from "@/sto
 // timeout behind the count: the program is the reader's, and Stop is theirs to press.
 
 type CommandRunLineProps = {
-  pr: PullRequest;
+  target: CommandTarget;
   /** What this surface's last press came to, or null for none here. */
   press: PressCommand | null;
   /** Whether that press put the prompt on the clipboard. */
@@ -55,13 +60,13 @@ function useSecondTick(active: boolean): number {
 }
 
 export function CommandRunLine({
-  pr,
+  target,
   press,
   onClipboard,
   prompt,
   className,
 }: CommandRunLineProps): ReactElement | null {
-  const run = useAgentCommandStore((state) => runFor(state.runs, pr));
+  const run = useAgentCommandStore((state) => runForTarget(state.runs, target));
   const status = useAgentCommandStore((state) => state.status);
   const stop = useAgentCommandStore((state) => state.stop);
   const now = useSecondTick(runIsOut(run));
@@ -80,7 +85,7 @@ export function CommandRunLine({
       <p className="flex flex-wrap items-center gap-x-2">
         <RunSentence words={words} />
         {words.stop && (
-          <button type="button" className={LINK_CLASS} onClick={() => void stop(pr)}>
+          <button type="button" className={LINK_CLASS} onClick={() => void stop(target)}>
             Stop
           </button>
         )}

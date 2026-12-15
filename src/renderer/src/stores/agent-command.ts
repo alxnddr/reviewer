@@ -5,6 +5,7 @@ import {
   type CommandRun,
   type CommandRunRefusal,
   type CommandRunRequest,
+  type CommandTarget,
   type ProposeRefusal,
 } from "../../../shared/agent-command-ipc";
 import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
@@ -94,8 +95,8 @@ type AgentCommandState = {
   check: () => Promise<void>;
   /** Runs the saved line for one press. */
   run: (request: CommandRunRequest) => Promise<RunAnswer>;
-  /** Stops the run of `pr` (SIGTERM, then SIGKILL after the grace). */
-  stop: (pr: PullRequest) => Promise<void>;
+  /** Stops the run for `target` (SIGTERM, then SIGKILL after the grace). */
+  stop: (target: CommandTarget) => Promise<void>;
   /** Asks main for every run again, as `command:runs-changed` asks. */
   loadRuns: () => Promise<void>;
 };
@@ -110,6 +111,14 @@ export function runFor(
   pr: PullRequest,
 ): CommandRun | null {
   return runs[pullRequestKey(pr)] ?? null;
+}
+
+/** The run for `target` in `runs`, or null. */
+export function runForTarget(
+  runs: Readonly<Record<string, CommandRun>>,
+  target: CommandTarget,
+): CommandRun | null {
+  return runs[commandTargetKey(target)] ?? null;
 }
 
 /** Whether `run` has not ended: a press for its pull request would be refused (`running`). */
@@ -276,13 +285,13 @@ export function createAgentCommandStore(): AgentCommandStore {
         return answer;
       },
 
-      stop: async (pr) => {
+      stop: async (target) => {
         const bridge = window.reviewer;
         if (!bridge) {
           return;
         }
         try {
-          await bridge.stopAgentCommand({ target: { kind: "pullRequest", pullRequest: pr } });
+          await bridge.stopAgentCommand({ target });
         } catch (error) {
           console.error("Stopping the reader's command failed:", error);
         }

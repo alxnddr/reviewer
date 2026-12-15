@@ -4,7 +4,6 @@ import type {
   GitHubQueueFailure,
   GitHubQueueResponse,
 } from "../../../shared/github-ipc";
-import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import type { QueuePress } from "../../../shared/review-queue";
 import type { PressCommand } from "./agent-command";
 import type { Loadable } from "./pull-request-facts";
@@ -90,10 +89,11 @@ export type RowOutcome =
 type ReviewQueueState = {
   /** The last queue asked for, and whose it is; null before the first ask. */
   entry: QueueEntry | null;
-  /** The last press of Review or Re-review per pull request this launch, by `pullRequestKey`,
-   * from a row or the Summary: what makes a row read "Your agent is reviewing". */
+  /** The last press of Review or Re-review this launch, by `pullRequestKey` for a pull request
+   * (from a row or the Summary) and `localBranchKey` for one of the reader's branches: what makes a
+   * row read "Your agent is reviewing". */
   presses: Readonly<Record<string, QueuePress>>;
-  recordPress: (pr: PullRequest, press: QueuePress) => void;
+  recordPress: (key: string, press: QueuePress) => void;
   /** Keep what `login`'s row for `key` came to, or forget it (null): a new press starts clean.
    * Nothing is written once the entry is someone else's. */
   setOutcome: (login: string, key: string, outcome: RowOutcome | null) => void;
@@ -185,8 +185,8 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
     return {
       entry: null,
       presses: {},
-      recordPress: (pr, press) =>
-        set((state) => ({ presses: { ...state.presses, [pullRequestKey(pr)]: press } })),
+      recordPress: (key, press) =>
+        set((state) => ({ presses: { ...state.presses, [key]: press } })),
       setOutcome: (login, key, outcome) =>
         set((state) => {
           const entry = entryOf(state.entry, login);

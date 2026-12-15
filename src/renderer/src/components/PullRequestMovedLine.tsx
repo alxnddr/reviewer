@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { Check, LoaderCircle, SquareTerminal, TriangleAlert } from "lucide-react";
+import { pullRequestTarget } from "../../../shared/agent-command-ipc";
 import type { CommitSha } from "../../../shared/git";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestBase } from "../../../shared/pull-request-ipc";
@@ -156,7 +157,7 @@ export function PullRequestMovedLine({
       )}
       {moved.reReview !== null && (
         <CommandRunLine
-          pr={pr}
+          target={pullRequestTarget(pr)}
           press={press?.command ?? null}
           onClipboard={press?.onClipboard ?? false}
           prompt={press?.prompt ?? null}

@@ -16,6 +16,7 @@ import {
 } from "../git/ops";
 import type { GitRunner } from "../git/runner";
 import { realPath } from "../pull-request/worktrees";
+import { branchLocation } from "./locations";
 
 // The reader's own branches, found under the projects folders main keeps. Electron-free, its git
 // and clock handed in, so it runs under plain node against temp repositories (`scan.test.ts`).
@@ -125,6 +126,7 @@ export async function readRepository(
   runner: GitRunner,
   path: string,
   now: Date,
+  worktreesRoot: string,
 ): Promise<GitResult<RepoRead | null>> {
   const worktrees = await listWorktrees(runner, path);
   if (!worktrees.ok) {
@@ -185,6 +187,7 @@ export async function readRepository(
         committedAt: tip.committedAt,
         ahead: ahead.value,
         checkedOutAt: worktrees.value.find((entry) => entry.branch === tip.name)?.path ?? null,
+        appWorktree: branchLocation(worktreesRoot, repoPath, tip.name),
       });
     }
   }
@@ -213,10 +216,11 @@ export async function scanLocalBranches(
   runner: GitRunner,
   folders: readonly string[],
   now: Date,
+  worktreesRoot: string,
 ): Promise<LocalBranchesResponse> {
   const found = await findRepositories(folders);
   const reads = await mapLimited(found.candidates, GIT_CONCURRENCY, async (path) => {
-    const read = await readRepository(runner, path, now);
+    const read = await readRepository(runner, path, now, worktreesRoot);
     if (!read.ok) {
       console.error(`The projects scan could not read ${path}:`, read.failure);
       return null;
@@ -245,6 +249,8 @@ export type LocalBranchScannerDeps = {
   runner: GitRunner;
   folders: () => readonly string[];
   now: () => Date;
+  /** The worktrees directory, made and resolved (`LocalBranchDeps.worktreesRoot`). */
+  worktreesRoot: () => Promise<string>;
 };
 
 export type LocalBranchScanner = {
@@ -263,7 +269,9 @@ export function createLocalBranchScanner(deps: LocalBranchScannerDeps): LocalBra
     if (!force && memo !== null && now.getTime() - memo.at < SCAN_MEMO_MS) {
       return memo.answer;
     }
-    const answer = scanLocalBranches(deps.runner, deps.folders(), now);
+    const answer = deps
+      .worktreesRoot()
+      .then((root) => scanLocalBranches(deps.runner, deps.folders(), now, root));
     memo = { at: now.getTime(), answer };
     return answer;
   };

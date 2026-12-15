@@ -16,6 +16,7 @@ import {
   GitPullRequest,
   LoaderCircle,
 } from "lucide-react";
+import { pullRequestTarget } from "../../../shared/agent-command-ipc";
 import type { GitHubFailure, GitHubPullRequestInfo } from "../../../shared/github-ipc";
 import { connectedLogin } from "../../../shared/github-posting";
 import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
@@ -547,7 +548,7 @@ function PrepareSection(): ReactElement | null {
               this pull request's run started from the queue. */}
           {command?.kind !== "none" && (
             <CommandRunLine
-              pr={target}
+              target={pullRequestTarget(target)}
               press={command}
               onClipboard={onClipboard}
               // The result's own Copy prompt is beside it already.

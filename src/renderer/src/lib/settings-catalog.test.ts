@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { PROMPT_TEMPLATE_MAX, SETTING_KEYS, Settings } from "../../../shared/settings";
+import {
+  PROMPT_TEMPLATE_MAX,
+  SETTING_KEYS,
+  SETTINGS_DEFAULTS,
+  Settings,
+} from "../../../shared/settings";
 import { EDITOR_CHOICES } from "../../../shared/editors";
 import { THEME_IDS } from "../../../shared/themes";
+import { BRANCH_PROMPT_PLACEHOLDERS, branchPromptFor } from "./branch-prompt";
 import { PROMPT_PLACEHOLDERS } from "./pull-request-prompt";
 import {
   filterSettings,
@@ -16,10 +22,13 @@ import {
 // are the groups it declares.
 
 describe("SETTING_ENTRIES", () => {
-  it("has exactly one row per key in the schema, plus the account and the command", () => {
+  it("has exactly one row per key in the schema, plus the account, the command and the projects folders", () => {
     const rows = SETTING_ENTRIES.map((entry) => entry.key);
     const keys = SETTING_ENTRIES.filter(
-      (entry) => entry.kind !== "account" && entry.kind !== "agentCommand",
+      (entry) =>
+        entry.kind !== "account" &&
+        entry.kind !== "agentCommand" &&
+        entry.kind !== "projectFolders",
     ).map((entry) => entry.key);
     expect(keys.toSorted()).toEqual(SETTING_KEYS.toSorted());
     expect(new Set(rows).size).toBe(rows.length);
@@ -76,6 +85,23 @@ describe("SETTING_ENTRIES", () => {
         expect(prompt.description).toContain(placeholder);
       }
     }
+  });
+
+  it("offers the branch prompt with exactly the placeholders it expands, its default filling them all", () => {
+    const prompt = SETTING_ENTRIES.find((entry) => entry.key === "branchPrompt");
+    expect(prompt?.kind === "text" ? prompt.placeholders : null).toEqual([
+      ...BRANCH_PROMPT_PLACEHOLDERS,
+    ]);
+    const filled = branchPromptFor(
+      SETTINGS_DEFAULTS.branchPrompt,
+      { name: "app" },
+      "feature/x",
+      { checkout: "/code/app", base: "main", head: "f".repeat(40) },
+      "/history/feature.md",
+    );
+    expect(filled).toContain("rvw init --base main --head feature/x there");
+    expect(filled).toContain('"/history/feature.md"');
+    expect(filled).not.toMatch(/\{(repo|branch|checkout|base|head|history)\}/u);
   });
 
   it("gives every row a label and a sentence", () => {
