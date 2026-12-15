@@ -32,7 +32,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { CommentMarkGlyph } from "@/components/CommentMark";
-import { ConversationLine, postableNow } from "@/components/CommentPostable";
+import { ConversationLine } from "@/components/CommentConversation";
+import { postableNow } from "@/components/CommentPostableText";
 import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { Markdown } from "@/components/Markdown";
 import { commentLocation } from "@/lib/comment-location";

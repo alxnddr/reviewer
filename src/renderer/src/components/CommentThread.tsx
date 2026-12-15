@@ -13,6 +13,7 @@ import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
 import { OpenCommentOnGitHubButton } from "@/components/OpenOnGitHub";
 import { commentLocation } from "@/lib/comment-location";
 import { cn } from "@/lib/utils";
+import { CARD_ACTION } from "@/components/CardAction";
 
 type CommentThreadProps = {
   comment: Comment;
@@ -76,10 +77,7 @@ export function CommentThread({
         {comment.evidence !== undefined && <CommentEvidence evidence={comment.evidence} />}
       </div>
       <div className="absolute right-2 bottom-full mb-1 flex items-center gap-0.5 rounded-lg bg-popover p-0.5 opacity-0 shadow-md ring-1 ring-foreground/10 transition-opacity duration-(--duration-fast) group-hover/comment:opacity-100 focus-within:opacity-100">
-        <OpenCommentOnGitHubButton
-          comment={comment}
-          className="text-text-muted hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10"
-        />
+        <OpenCommentOnGitHubButton comment={comment} className={CARD_ACTION} />
         <DiscardToggle discarded={discard !== null} onToggle={onToggleDiscard} />
         <CopyCommentPromptButton commentId={comment.id} />
         <TooltipHint content="Edit finding" side="top" align="center">
@@ -87,7 +85,7 @@ export function CommentThread({
             variant="ghost"
             size="icon-xs"
             aria-label="Edit finding"
-            className="text-text-muted hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10"
+            className={CARD_ACTION}
             onClick={() => onEdit("body")}
           >
             <Pencil />

@@ -14,6 +14,7 @@ import {
 import { countLabel } from "../../../shared/plural";
 import { tallyDiscards, NO_DISCARDS } from "../../../shared/comment-discard";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { CARD_ACTION } from "@/components/CardAction";
 
 function CopyGlyph({ copied }: { copied: boolean }): ReactElement {
   return copied ? <Check /> : <Copy />;
@@ -41,7 +42,7 @@ export const CopyCommentPromptButton = memo(function CopyCommentPromptButton({
         variant="ghost"
         size="icon-xs"
         aria-label={copied ? "Comment copied as a prompt" : "Copy comment as a prompt"}
-        className="text-text-muted hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10"
+        className={CARD_ACTION}
         onClick={() => void copyCommentPrompt(commentId)}
       >
         <CopyGlyph copied={copied} />

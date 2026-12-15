@@ -4,6 +4,7 @@ import type { CommentDiscard } from "../../../shared/comment-discard";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { CARD_ACTION } from "@/components/CardAction";
 
 function DiscardGlyph({ className }: { className?: string }): ReactElement {
   return <CircleSlash aria-hidden="true" className={cn("size-3 shrink-0", className)} />;
@@ -70,7 +71,7 @@ export function DiscardToggle({
         aria-label={label}
         aria-pressed={discarded}
         onClick={onToggle}
-        className="text-text-muted hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10"
+        className={CARD_ACTION}
       >
         {discarded ? <Undo2 className="size-3.5" /> : <DiscardGlyph className="size-3.5" />}
       </Button>
