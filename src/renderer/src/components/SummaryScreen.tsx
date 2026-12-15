@@ -824,6 +824,7 @@ function TriageFoot({ row, children }: { row: SummaryRow; children: ReactNode })
         <NoteEditor
           textareaRef={noteRef}
           initialText={discard?.note ?? ""}
+          saveLabel={discard === null ? "Discard with note" : "Save"}
           onSave={discardWith}
           onCancel={() => setEditingNote(false)}
         />
@@ -837,11 +838,13 @@ function TriageFoot({ row, children }: { row: SummaryRow; children: ReactNode })
 function NoteEditor({
   textareaRef,
   initialText,
+  saveLabel,
   onSave,
   onCancel,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   initialText: string;
+  saveLabel: string;
   onSave: (note: string) => void;
   onCancel: () => void;
 }): ReactElement {
@@ -876,7 +879,7 @@ function NoteEditor({
           Cancel
         </Button>
         <Button size="sm" onClick={save}>
-          Save
+          {saveLabel}
         </Button>
       </div>
     </div>

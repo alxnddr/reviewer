@@ -623,7 +623,7 @@ export const SUMMARY_SCENARIOS = {
       await page
         .getByRole("textbox", { name: "Note for the agent" })
         .fill("The pause is upstream.");
-      await important.item.getByRole("button", { name: "Save", exact: true }).click();
+      await important.item.getByRole("button", { name: "Discard with note", exact: true }).click();
       triage.afterNote = await until(async () => {
         const seen = {
           group: await groupOf(page, IMPORTANT),
@@ -635,7 +635,7 @@ export const SUMMARY_SCENARIOS = {
       }, 3000);
       triage.counts = (await summaryHead(page))?.counts;
       run.check(
-        "Save on a kept row's note discards it, the next kept row taking focus and openness",
+        "Discard with note on a kept row discards it, the next kept row taking focus and openness",
         triage.importantOpen === true &&
           triage.afterNote?.focused === UNRANKED &&
           triage.afterNote.importantOpen === "false" &&
