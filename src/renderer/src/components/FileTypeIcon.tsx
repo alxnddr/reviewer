@@ -29,6 +29,7 @@ type FileTypeIconProps = {
 };
 
 export function FileTypeIcon({ path, className }: FileTypeIconProps): ReactElement | null {
+  // Inject on first render, not in an effect: an icon arriving a frame late reflows the sentence.
   const [ready, setReady] = useState(ensureSprite);
   useEffect(() => {
     if (!ready) {
@@ -43,6 +44,7 @@ export function FileTypeIcon({ path, className }: FileTypeIconProps): ReactEleme
   return (
     <svg
       aria-hidden="true"
+      // index.css colours data-file-icon; Pierre's own stylesheet is :host-scoped and unreachable.
       data-file-icon={icon.token ?? "default"}
       viewBox={icon.viewBox ?? "0 0 16 16"}
       className={cn("size-4 shrink-0", className)}

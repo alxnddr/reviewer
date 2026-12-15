@@ -19,6 +19,7 @@ export function HistoryButtons(): ReactElement {
           size="icon"
           aria-label="Back"
           disabled={!canGoBack}
+          // An arrow, not onClick={goBack}: the action's first parameter is not the click event.
           onClick={() => goBack()}
         >
           <ChevronLeft />

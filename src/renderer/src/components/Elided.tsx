@@ -9,6 +9,8 @@ type ElidedProps = {
   className?: string;
 };
 
+// rtl moves the ellipsis to the front; the dir="ltr" span isolates the text from the rtl paragraph.
+// The empty inline-block is the line's first item, so Chromium drops it, not a letter, for the ellipsis.
 export function Elided({ text, from, className }: ElidedProps): ReactElement {
   return (
     <span

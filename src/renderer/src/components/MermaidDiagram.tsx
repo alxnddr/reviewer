@@ -14,12 +14,16 @@ import {
 } from "@/lib/mermaid";
 import { useSettingsStore } from "@/stores/settings";
 
+// The renderer's only raw-markup insertion: mermaid's own SVG, DOMPurify-sanitized under securityLevel "strict";
+// MERMAID_CONFIG.secure stops a %%{init}%% directive loosening it. Re-check both on any major mermaid upgrade.
 let loading: Promise<Mermaid> | null = null;
 
 function loadMermaid(): Promise<Mermaid> {
+  // Only import("mermaid"): a static import puts the largest dependency in the entry chunk.
   loading ??= import("mermaid").then(
     ({ default: mermaid }) => mermaid,
     (error: unknown) => {
+      // A failed chunk load clears the slot so a later diagram retries.
       loading = null;
       throw error;
     },
@@ -27,6 +31,7 @@ function loadMermaid(): Promise<Mermaid> {
   return loading;
 }
 
+// initialize resets mermaid's config, so run it once per theme, read off <html> at draw time.
 let themedFor: string | null = null;
 
 function themeMermaid(mermaid: Mermaid): void {
@@ -44,6 +49,7 @@ function themeMermaid(mermaid: Mermaid): void {
   themedFor = theme;
 }
 
+// A counter, not useId: mermaid puts the id in a #selector, where ":r1:" is a SyntaxError.
 let renders = 0;
 
 const drawnDiagrams = createDrawnDiagrams();

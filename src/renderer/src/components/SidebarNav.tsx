@@ -19,6 +19,7 @@ export function SidebarNav(): ReactElement {
         if (event.key !== "Escape" || !pickerOpen || !treeReady) {
           return;
         }
+        // Not from a field: a combobox handles its own Escape.
         const target = event.target;
         if (
           target instanceof HTMLElement &&

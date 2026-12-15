@@ -14,6 +14,7 @@ export const RAIL_ACTIVE_ITEM =
 
 export const RAIL_GLYPH = "size-3.5 shrink-0";
 
+// Same values as h-7/h-11 in railRowVariants; the virtualizer needs numbers.
 export const RAIL_ROW_TALL_PX = 44;
 
 const RAIL_INSET_PX = 4;

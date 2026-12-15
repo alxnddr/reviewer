@@ -3,6 +3,7 @@ import { Elided } from "@/components/Elided";
 import { splitPath } from "@/lib/split-path";
 import { cn } from "@/lib/utils";
 
+// Geist's ellipsis is 0.572em wide; 0.65em fits it alone.
 const KEEPS_ELLIPSIS = "min-w-[0.65em]";
 const NAME_LEAVES = "max-w-[calc(100%_-_0.65em)]";
 
@@ -23,6 +24,7 @@ export function ElidedPath({ path, marker }: ElidedPathProps): ReactElement {
           <span className="shrink-0 font-mono text-text-faint">{marker}</span>
         </span>
       </span>
+      {/* The visible parts are aria-hidden; this transparent run carries copy, selection and a11y. First in the cell because Chromium hit-tests past the end to the first child. */}
       <span className="order-first col-start-1 row-start-1 min-w-0 overflow-hidden whitespace-nowrap text-transparent forced-color-adjust-none">
         {dir !== "" && (
           <>

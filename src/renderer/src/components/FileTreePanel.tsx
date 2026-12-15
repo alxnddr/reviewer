@@ -143,6 +143,7 @@ function ChangedFileTree({
   );
   const selectFile = useReviewStore((state) => state.selectFile);
 
+  // Pierre captures options at construction; the decoration reads live values through refs.
   const countsRef = useRef(commentCounts);
   countsRef.current = commentCounts;
 
@@ -164,6 +165,7 @@ function ChangedFileTree({
     initialSelectedPaths: selectedFilePath === null ? [] : [selectedFilePath],
     onSelectionChange: (selected) => {
       const path = selected[0];
+      // Pierre reports programmatic selections too; drop the echo of the store's own value.
       if (path !== undefined && path !== selectedRef.current) {
         selectFile(path);
       }
@@ -190,6 +192,7 @@ function ChangedFileTree({
       return;
     }
     lastPainted.current = read;
+    // Pierre has no per-row invalidation; setComposition with the same composition repaints.
     model.setComposition(model.getComposition());
   }, [model, read]);
 
@@ -203,6 +206,7 @@ function ChangedFileTree({
     if (!alreadySelected) {
       for (const path of selected) {
         if (path !== selectedFilePath) {
+          // item.select() adds to the selection; deselect stale rows first.
           model.getItem(path)?.deselect();
         }
       }

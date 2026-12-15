@@ -53,6 +53,7 @@ export function GuideScreen(): ReactElement | null {
       {loaded && <ChangeStats className="mt-2" counts={model} />}
       {drift !== null && <DriftLine drift={drift} />}
 
+      {/* The body's diagrams may use the pane's width (data-diagram-room in index.css). */}
       <div data-diagram-room className="mt-5">
         <Markdown
           text={overview.body}

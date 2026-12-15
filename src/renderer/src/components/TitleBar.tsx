@@ -14,6 +14,7 @@ type TitleBarProps = {
 export function TitleBar({ hasSidebar }: TitleBarProps): ReactElement {
   const hasTabs = useReviewStore((state) => state.tabs.length > 0);
 
+  // pl-24 clears the macOS traffic lights (hiddenInset in src/main/window.ts).
   return (
     <header className="app-region-drag flex h-[38px] shrink-0 items-center gap-3 border-b border-border bg-sidebar pr-3 pl-24">
       <HistoryButtons />

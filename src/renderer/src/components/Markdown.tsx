@@ -71,6 +71,7 @@ function FileChip({ label, path, span, onSelect }: FileChipProps): ReactElement 
       variant="chrome"
       size="xs"
       onClick={onSelect}
+      // inline-block, not inline-flex: a flex box takes its baseline from the icon and lifts the chip off the text.
       className="mx-0.5 inline-block h-auto rounded-[5px] bg-field px-1.5 align-baseline text-sm leading-5 text-foreground hover:bg-border"
     >
       <FileTypeIcon path={path} className="mr-1 inline size-3.5 align-[-0.2em]" />
@@ -229,6 +230,7 @@ function proseComponents(
   };
 }
 
+// react-markdown's default transform blanks "index.ts:12"; references pass through, external URLs keep its sanitizer.
 function referenceAwareUrlTransform(url: string): string {
   return readLinkTarget(url).kind === "external" ? defaultUrlTransform(url) : url;
 }
@@ -321,8 +323,10 @@ export function Markdown({
   const onSelect = links?.onSelect;
   const diagrams = tier === "document";
 
+  // A document-tier text that does not parse falls back to the comment tier rather than throw inside react-markdown.
   const tagged = useMemo(() => diagrams && parseDocument(text).ok, [diagrams, text]);
 
+  // Keyed on paths, not on the links object callers build inline: a new plugin list re-parses the prose.
   const plugins = useMemo<PluggableList>(
     () => [
       ...(tagged ? [...DOCUMENT_PLUGINS, remarkTagMarks] : MARKDOWN_PLUGINS),
@@ -369,6 +373,7 @@ export function Markdown({
     };
   }, [figures, head, paths, onSelect, chapters, findings]);
 
+  // Comment cards hang inside the diff's white-space: pre; prose resets it.
   return (
     <div ref={ref} className={cn("whitespace-normal", className)}>
       {diagrams ? (
