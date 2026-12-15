@@ -12,7 +12,7 @@ that it is a mistake.
 
 The owner's rule since 2026-12-13, and it overrides anything below that asks for more. New code gets a comment only for a non-obvious why, in a line or two. No module-header essays, no design-record prose, and no README or CLAUDE.md update as part of a feature: this file changes only when a rule does. A comment or a doc is never briefed, reviewed or verified, and never costs a fix round; a wrong one is deleted or corrected inline.
 
-The long headers already in the code stay where they are. A few record traps that cost real time (`tsconfig.shared.json`'s node-free boundary, `src/renderer/src/index.css`'s glass block, `src/shared/diff/walk.ts`'s two geometry models). Move a header with its code in a refactor, delete it when what it describes is gone, and don't spend time rewriting it. `.oxlintrc.json` turns off `eslint/max-lines`, `max-lines-per-function` and `no-inline-comments` so they stay legal. Markdown is excluded from `oxfmt` (`.prettierignore`, which oxfmt reads by default along with `.gitignore`) because the formatter is non-idempotent on it.
+Since 2026-12-14 the code carries no module headers, no JSDoc that restates a signature, and no history or pointers: a comment is at most two lines, only for a non-obvious why or a constraint forced by a tool we cannot change, and `scripts/check-comments.mjs` holds every file to that. Markdown is excluded from `oxfmt` (`.prettierignore`, which oxfmt reads by default along with `.gitignore`) because the formatter is non-idempotent on it.
 
 ## How work is done here
 
