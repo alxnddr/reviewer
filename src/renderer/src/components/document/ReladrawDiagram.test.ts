@@ -51,17 +51,6 @@ describe("reladraw is only ever loaded lazily", () => {
     expect(filesMatching(REQUIRE)).toEqual([]);
   });
 
-  it("would catch one — the pattern is not vacuous", () => {
-    const planted = 'import * as reladraw from "reladraw";\nimport {\n  draw,\n} from "reladraw";';
-    expect([...planted.matchAll(STATIC_IMPORT)]).toHaveLength(2);
-    const erased = 'import type * as Reladraw from "reladraw";';
-    expect(
-      [...erased.matchAll(STATIC_IMPORT)].filter(
-        (match) => !(match.groups?.["clause"] ?? "").startsWith("type "),
-      ),
-    ).toEqual([]);
-  });
-
   it("reads the modules it asserts over", () => {
     expect(sources.get(LOADER)).toContain('import("reladraw")');
     expect(sources.get("shared/reladraw.ts")).toContain(

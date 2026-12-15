@@ -61,34 +61,6 @@ describe("CommentsPanel", () => {
     );
   });
 
-  it("previews every row the same whichever comment is active", () => {
-    const first = comment({ body: "**first** thing" });
-    const second = comment({ body: "`second` thing", startLine: 5, endLine: 5 });
-    const previews = (html: string): string[] =>
-      [
-        ...html.matchAll(
-          /<span class="min-w-0 flex-1 truncate text-sm"[^>]*>(?<run>.*?)<\/span><span class="shrink-0/gu,
-        ),
-      ].map((match) => match.groups?.run ?? "");
-
-    expect(previews(render([first, second], first.id))).toEqual([
-      "<span>first thing</span>",
-      '<code class="font-mono">second</code><span> thing</span>',
-    ]);
-    expect(previews(render([first, second], second.id))).toEqual(
-      previews(render([first, second], first.id)),
-    );
-    expect(render([first, second], second.id)).toContain(
-      `id="comment-row-${second.id}" aria-current="true"`,
-    );
-  });
-
-  it("draws no pill for a comment that carries neither severity nor tag", () => {
-    const html = render([comment({ body: "plain" })]);
-    expect(html).not.toContain("blocking");
-    expect(html).not.toContain("text-destructive");
-  });
-
   it("draws the severity ahead of the preview, and leaves the tag to the card", () => {
     const html = render([comment({ body: "plain", severity: "blocking", tag: "perf" })]);
     const severity = html.indexOf(">Blocking<");

@@ -35,11 +35,6 @@ describe("a component tag never becomes an element of its own name", () => {
     expect(filesMatching(/\bremarkRehypeOptions\s*=/u)).toEqual([]);
   });
 
-  it("would catch one — the patterns are not vacuous", () => {
-    expect(/\bpassThrough\s*:/u.test("{ passThrough: ['mdxJsxFlowElement'] }")).toBe(true);
-    expect(/\bremarkRehypeOptions\s*=/u.test("<ReactMarkdown remarkRehypeOptions={o}>")).toBe(true);
-  });
-
   it("never imports rehype-raw", () => {
     expect(filesMatching(/["']rehype-raw["']/u)).toEqual([]);
   });

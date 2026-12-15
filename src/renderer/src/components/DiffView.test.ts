@@ -32,10 +32,7 @@ describe("DiffView render props", () => {
     const mirrors = [...sources]
       .filter(([, source]) => source.includes("onSelectedLinesChange"))
       .map(([name]) => name);
-    expect(mirrors).toEqual([]);
-  });
-
-  it("reads the slot sources it asserts over", () => {
     expect([...sources.keys()]).toContain("diff/DiffGutterAdd.tsx");
+    expect(mirrors).toEqual([]);
   });
 });

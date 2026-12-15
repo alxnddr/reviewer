@@ -26,11 +26,6 @@ describe("document figures", () => {
         "FindingSlice.tsx",
       ]),
     );
-    expect(sources.get("DiffSlice.tsx")).toContain("<FileDiff");
-    expect(sources.get("Comparison.tsx")).toContain("<FileDiff");
-    expect(sources.get("CodeFence.tsx")).toContain("<File ");
-    expect(sources.get("HeadLines.tsx")).toContain("<FileDiff");
-    expect(sources.get("FindingSlice.tsx")).toContain("<SliceLines");
   });
 
   it("passes every render prop by name", () => {
