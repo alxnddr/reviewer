@@ -2779,12 +2779,20 @@ describe("never submit: the fourth review's evasions are caught", () => {
       "../git/process-runner.js",
       "../git/process-runner.ts",
       "../git/process-runner",
-      "../git/Process-Runner.js",
       "../../main/git/../git/process-runner.js",
     ]) {
       expect(restrictedImportsIn(plantQ(specifier), at("plant-q")), specifier).toEqual([
         "src/main/git/process-runner.ts: createProcessRunner",
       ]);
+    }
+    // Another case is the engine on a Mac's volume and no file on a case-sensitive one (CI's).
+    const folded = "../git/Process-Runner.js";
+    if (existsSync(join(GITHUB_DIR, "../git/Process-Runner.ts"))) {
+      expect(restrictedImportsIn(plantQ(folded), at("plant-q")), folded).toEqual([
+        "src/main/git/process-runner.ts: createProcessRunner",
+      ]);
+    } else {
+      expect(importShapesIn(plantQ(folded), at("plant-q")), folded).toEqual(["unresolvedImport"]);
     }
     // A spelling that names no file is refused as that, whatever a bundler might make of it.
     for (const specifier of ["../git/process-runner/", "../git/process-runner.mjs", "../git"]) {
