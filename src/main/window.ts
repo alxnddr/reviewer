@@ -24,12 +24,9 @@ export function whenPageLoaded(window: BrowserWindow): Promise<void> {
     const onLoaded = (): void => {
       settle();
     };
+    // did-fail-load also fires for sub-resources; only the main frame's failure counts.
     const onFailed = (
-      _event: unknown,
-      _code: number,
-      _description: string,
-      _url: string,
-      isMainFrame: boolean,
+      ...[, , , , isMainFrame]: [unknown, number, string, string, boolean]
     ): void => {
       if (isMainFrame) {
         settle();

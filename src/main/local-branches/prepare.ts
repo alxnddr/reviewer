@@ -7,7 +7,8 @@ import type {
 } from "../../shared/local-branches-ipc";
 import type { EarlierReviews } from "../../shared/history-text";
 import { listWorktrees } from "../git/worktrees";
-import { commitsAhead, resolveCommit, verifyAncestry } from "../git/ops";
+import { commitsAhead } from "../git/branch-tips";
+import { resolveCommit, verifyAncestry } from "../git/ops";
 import type { GitRunner } from "../git/runner";
 import { earlierReview, writeInside, type HistoryDeps } from "../pull-request/history";
 import { realPath } from "../paths";

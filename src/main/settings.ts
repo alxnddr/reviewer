@@ -52,6 +52,7 @@ export function readUserSettings(): Settings {
 
 export function writeUserSettings(next: Settings): void {
   const { agentCommand } = readSettings();
+  // agentCommand is carried, never taken from next: settings:set must not be able to write the command.
   writeSettings({ ...Settings.parse(next), agentCommand });
 }
 

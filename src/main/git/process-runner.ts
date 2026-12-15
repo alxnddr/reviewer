@@ -30,6 +30,99 @@ function isDirectory(path: string): boolean {
   }
 }
 
+type Child = ChildProcessByStdio<null, Readable, Readable>;
+
+type Spawned = {
+  child: Child;
+  request: GitRunOptions;
+  maxOutputBytes: number;
+  killGraceMs: number;
+  forget: () => void;
+};
+
+function exitResult(
+  exitCode: number | null,
+  okExitCodes: readonly number[],
+  out: Output,
+): GitRunResult {
+  if (exitCode !== null && okExitCodes.includes(exitCode)) {
+    return { ok: true, stdout: Buffer.concat(out.stdout).toString("utf8") };
+  }
+  return {
+    ok: false,
+    failure: { code: "exited", exitCode, stderr: Buffer.concat(out.stderr).toString("utf8") },
+  };
+}
+
+type Output = { stdout: Buffer[]; stderr: Buffer[]; stdoutBytes: number; stderrBytes: number };
+
+function watchChild(spawned: Spawned, resolve: (result: GitRunResult) => void): void {
+  const { child, request, maxOutputBytes, killGraceMs } = spawned;
+  const kill = (signal: NodeJS.Signals): void =>
+    killChild(child, signal, request.detached === true);
+  const out: Output = { stdout: [], stderr: [], stdoutBytes: 0, stderrBytes: 0 };
+  let killFailure: GitRunFailure | null = null;
+  let settled = false;
+  let cancelGrace: (() => void) | undefined;
+
+  const settle = (result: GitRunResult): void => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    cancelGrace?.();
+    request.signal?.removeEventListener("abort", onAbort);
+    spawned.forget();
+    resolve(result);
+  };
+
+  const stop = (cause: GitRunFailure): void => {
+    if (killFailure !== null) return;
+    killFailure = cause;
+    cancelGrace = terminateThenKill(kill, killGraceMs);
+  };
+
+  const timer = setTimeout(
+    () => stop({ code: "timeout" }),
+    request.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  );
+  const onAbort = (): void => stop({ code: "cancelled" });
+  request.signal?.addEventListener("abort", onAbort, { once: true });
+
+  child.stdout.on("data", (chunk: Buffer) => {
+    out.stdoutBytes += chunk.length;
+    if (out.stdoutBytes <= maxOutputBytes) {
+      out.stdout.push(chunk);
+    } else if (killFailure === null) {
+      killFailure = { code: "outputOverflow", limitBytes: maxOutputBytes };
+      kill("SIGKILL");
+    }
+  });
+
+  child.stderr.on("data", (chunk: Buffer) => {
+    if (out.stderrBytes >= MAX_STDERR_BYTES) return;
+    out.stderrBytes += chunk.length;
+    out.stderr.push(chunk);
+  });
+
+  child.on("error", (error: NodeJS.ErrnoException) => {
+    settle({
+      ok: false,
+      failure:
+        errnoCode(error) === "ENOENT"
+          ? { code: "gitMissing" }
+          : { code: "exited", exitCode: null, stderr: String(error) },
+    });
+  });
+
+  child.on("close", (exitCode) => {
+    settle(
+      killFailure === null
+        ? exitResult(exitCode, request.okExitCodes ?? [0], out)
+        : { ok: false, failure: killFailure },
+    );
+  });
+}
+
 export function createProcessRunner(
   launch: Launch,
   defaults: GitRunnerDefaults = {},
@@ -39,21 +132,15 @@ export function createProcessRunner(
   const children = new Map<ChildProcess, boolean>();
 
   function run(request: GitRunOptions, args: readonly string[]): Promise<GitRunResult> {
-    const maxOutputBytes = request.maxOutputBytes ?? defaultMaxOutputBytes;
-    const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const okExitCodes = request.okExitCodes ?? [0];
-
     if (!isDirectory(request.cwd)) {
       return Promise.resolve({ ok: false, failure: { code: "cwdMissing", cwd: request.cwd } });
     }
     if (request.signal?.aborted === true) {
       return Promise.resolve({ ok: false, failure: { code: "cancelled" } });
     }
-
     const env = hardenedGitEnv(process.env);
-
     return new Promise((resolve) => {
-      let child: ChildProcessByStdio<null, Readable, Readable>;
+      let child: Child;
       try {
         child = launch(args, { cwd: request.cwd, env, detached: request.detached === true });
       } catch (error) {
@@ -62,85 +149,16 @@ export function createProcessRunner(
         return;
       }
       children.set(child, request.detached === true);
-      const kill = (signal: NodeJS.Signals): void =>
-        killChild(child, signal, request.detached === true);
-
-      const stdoutChunks: Buffer[] = [];
-      const stderrChunks: Buffer[] = [];
-      let stdoutBytes = 0;
-      let stderrBytes = 0;
-      let killFailure: GitRunFailure | null = null;
-      let settled = false;
-
-      let cancelGrace: (() => void) | undefined;
-
-      const settle = (result: GitRunResult): void => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        cancelGrace?.();
-        request.signal?.removeEventListener("abort", onAbort);
-        children.delete(child);
-        resolve(result);
-      };
-
-      const stop = (cause: GitRunFailure): void => {
-        if (killFailure !== null) return;
-        killFailure = cause;
-        cancelGrace = terminateThenKill(kill, killGraceMs);
-      };
-
-      const timer = setTimeout(() => stop({ code: "timeout" }), timeoutMs);
-
-      const onAbort = (): void => stop({ code: "cancelled" });
-      request.signal?.addEventListener("abort", onAbort, { once: true });
-
-      child.stdout.on("data", (chunk: Buffer) => {
-        stdoutBytes += chunk.length;
-        if (stdoutBytes > maxOutputBytes) {
-          if (killFailure === null) {
-            killFailure = { code: "outputOverflow", limitBytes: maxOutputBytes };
-            kill("SIGKILL");
-          }
-          return;
-        }
-        stdoutChunks.push(chunk);
-      });
-
-      child.stderr.on("data", (chunk: Buffer) => {
-        if (stderrBytes >= MAX_STDERR_BYTES) return;
-        stderrBytes += chunk.length;
-        stderrChunks.push(chunk);
-      });
-
-      child.on("error", (error: NodeJS.ErrnoException) => {
-        settle({
-          ok: false,
-          failure:
-            errnoCode(error) === "ENOENT"
-              ? { code: "gitMissing" }
-              : { code: "exited", exitCode: null, stderr: String(error) },
-        });
-      });
-
-      child.on("close", (exitCode) => {
-        if (killFailure !== null) {
-          settle({ ok: false, failure: killFailure });
-          return;
-        }
-        if (exitCode !== null && okExitCodes.includes(exitCode)) {
-          settle({ ok: true, stdout: Buffer.concat(stdoutChunks).toString("utf8") });
-          return;
-        }
-        settle({
-          ok: false,
-          failure: {
-            code: "exited",
-            exitCode,
-            stderr: Buffer.concat(stderrChunks).toString("utf8"),
-          },
-        });
-      });
+      watchChild(
+        {
+          child,
+          request,
+          maxOutputBytes: request.maxOutputBytes ?? defaultMaxOutputBytes,
+          killGraceMs,
+          forget: () => children.delete(child),
+        },
+        resolve,
+      );
     });
   }
 

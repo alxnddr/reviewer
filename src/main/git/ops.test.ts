@@ -4,15 +4,9 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { GitResult } from "../../shared/git";
-import {
-  getCommitLog,
-  getDiff,
-  getFileContents,
-  listBranches,
-  listRemotes,
-  validateRepo,
-} from "./ops";
+import { getCommitLog, getDiff, listBranches, listRemotes, validateRepo } from "./ops";
 import { mapRemoteFailure, remoteFailureDetail } from "./failure";
+import { getFileContents } from "./file-contents";
 import { createGitRunner } from "./runner";
 
 const FIXTURE_ENV = {

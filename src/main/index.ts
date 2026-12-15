@@ -1,3 +1,4 @@
+// Must stay the first statement: it deletes the network globals before any other main module loads.
 import "./network-globals";
 import { app, BrowserWindow } from "electron";
 import { homedir, tmpdir, userInfo } from "node:os";
@@ -40,6 +41,7 @@ import { applyPersistedTheme } from "./theme";
 import { readAgentCommand, writeAgentCommand } from "./settings";
 import { createMainWindow, whenPageLoaded } from "./window";
 
+// Before the lock: unpackaged, Electron would name userData after package.json's lowercase name.
 app.setName("Reviewer");
 
 installCrashHandlers(crashLogPath());
@@ -191,11 +193,12 @@ if (app.requestSingleInstanceLock()) {
       exposedBy,
       confirm: confirmInDialog,
     });
-    registerIpcHandlers(
+    const archive = storeArchive();
+    registerIpcHandlers({
       reviewDeps,
       sessionsRepinned,
-      pullRequestDeps(reviewDeps, ssh.run),
-      {
+      pullRequestDeps: pullRequestDeps(reviewDeps, ssh.run),
+      github: {
         client: createGitHubClient({
           transport: gh.transport,
           userAgent: `Reviewer/${app.getVersion()}`,
@@ -203,11 +206,12 @@ if (app.requestSingleInstanceLock()) {
         gh,
         exposedBy,
       },
-      join(app.getPath("userData"), "history"),
+      historyDir: join(app.getPath("userData"), "history"),
       agentCommand,
-    );
+      archive,
+    });
     registerAgentCommandIpcHandlers(agentCommand);
-    registerLocalBranchesIpcHandlers(projectFolders, branchScanner, branchDeps, storeArchive());
+    registerLocalBranchesIpcHandlers(projectFolders, branchScanner, branchDeps, archive);
 
     const firstInstance = reviewOpenFromArgv(process.argv, process.cwd());
     if (firstInstance !== null) {

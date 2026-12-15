@@ -48,14 +48,54 @@ function withPullRequest(
   };
 }
 
-function createArchive(deps: ArchiveDeps): Archive {
-  const entryOf = (
-    record: ArchiveRecord,
-    login: string,
-    item: GitHubQueueItem,
-  ): ArchivedPullRequest | undefined =>
-    record.pullRequests[login.toLowerCase()]?.[pullRequestKey(item.pullRequest)];
+function entryOf(
+  record: ArchiveRecord,
+  login: string,
+  item: GitHubQueueItem,
+): ArchivedPullRequest | undefined {
+  return record.pullRequests[login.toLowerCase()]?.[pullRequestKey(item.pullRequest)];
+}
 
+function written(landed: boolean): ArchiveSetResponse {
+  return landed ? { ok: true } : { ok: false, failure: "writeFailed" };
+}
+
+async function setArchived(
+  deps: ArchiveDeps,
+  request: ArchiveSetRequest,
+  login: () => Promise<string | null>,
+): Promise<ArchiveSetResponse> {
+  const archivedAt = deps.now().toISOString();
+  switch (request.kind) {
+    case "pullRequest": {
+      const whose = await login();
+      if (whose === null) {
+        return { ok: false, failure: "notSignedIn" };
+      }
+      const entry = request.archived ? { archivedAt, request: request.request } : null;
+      const key = pullRequestKey(request.pullRequest);
+      return written(deps.write(withPullRequest(deps.read(), whose.toLowerCase(), key, entry)));
+    }
+    case "review": {
+      const identity = await deps.identify(request.path);
+      const record = deps.read();
+      const { [identity]: _old, ...rest } = record.reviews;
+      const reviews = request.archived ? { ...rest, [identity]: { archivedAt } } : rest;
+      return written(deps.write({ ...record, reviews }));
+    }
+    case "branch": {
+      const record = deps.read();
+      const key = localBranchKey(request.repo, request.branch);
+      const { [key]: _old, ...rest } = record.branches;
+      const branches = request.archived
+        ? { ...rest, [key]: { archivedAt, head: request.head } }
+        : rest;
+      return written(deps.write({ ...record, branches }));
+    }
+  }
+}
+
+function createArchive(deps: ArchiveDeps): Archive {
   return {
     markQueue: (login, queue) => {
       let record = deps.read();
@@ -112,45 +152,7 @@ function createArchive(deps: ArchiveDeps): Archive {
       }
       return { ...scan, branches };
     },
-    set: async (request, login) => {
-      const archivedAt = deps.now().toISOString();
-      switch (request.kind) {
-        case "pullRequest": {
-          const whose = await login();
-          if (whose === null) {
-            return { ok: false, failure: "notSignedIn" };
-          }
-          const entry = request.archived ? { archivedAt, request: request.request } : null;
-          const next = withPullRequest(
-            deps.read(),
-            whose.toLowerCase(),
-            pullRequestKey(request.pullRequest),
-            entry,
-          );
-          return deps.write(next) ? { ok: true } : { ok: false, failure: "writeFailed" };
-        }
-        case "review": {
-          const identity = await deps.identify(request.path);
-          const record = deps.read();
-          const { [identity]: _old, ...rest } = record.reviews;
-          const reviews = request.archived ? { ...rest, [identity]: { archivedAt } } : rest;
-          return deps.write({ ...record, reviews })
-            ? { ok: true }
-            : { ok: false, failure: "writeFailed" };
-        }
-        case "branch": {
-          const record = deps.read();
-          const key = localBranchKey(request.repo, request.branch);
-          const { [key]: _old, ...rest } = record.branches;
-          const branches = request.archived
-            ? { ...rest, [key]: { archivedAt, head: request.head } }
-            : rest;
-          return deps.write({ ...record, branches })
-            ? { ok: true }
-            : { ok: false, failure: "writeFailed" };
-        }
-      }
-    },
+    set: (request, login) => setArchived(deps, request, login),
   };
 }
 

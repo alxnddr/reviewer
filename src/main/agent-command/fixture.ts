@@ -82,6 +82,7 @@ if (program === "review-fails") {
 `;
 }
 
+// The RIG_* literals are regex-read by scripts/app-drive-command.mjs; keep each a plain string.
 export const RIG_ALIAS = "review-alias";
 
 export const RIG_FUNCTION = "review_function";

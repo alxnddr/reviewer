@@ -1,30 +1,5 @@
 import { IpcChannel } from "../shared/ipc";
-import { withStoredPin } from "../shared/session";
-import { storeArchive } from "./archive";
-import { cliStatus, installCli } from "./cli-install";
-import { registerGitIpcHandlers } from "./git/handlers";
-import type { GitHubClient } from "./github/client";
-import type { Gh } from "./github/gh/gh";
 import type { ExposingSwitch } from "../shared/github-posting";
-import { registerGitHubIpcHandlers } from "./github/handlers";
-import { registerIpcHandler } from "./ipc-registry";
-import { openInEditor } from "./open-in-editor";
-
-import {
-  historyDeps,
-  registerPullRequestHistoryHandler,
-  registerPullRequestIpcHandlers,
-} from "./pull-request/handlers";
-import { createAutoReviewConsent } from "./queue-watch/consent";
-import {
-  readAutoReviewConsent,
-  registerQueueWatch,
-  writeAutoReviewConsent,
-} from "./queue-watch/handlers";
-import { listRecentReviews } from "./review/recent";
-import { registerReviewIpcHandlers, type ReviewOpenDeps } from "./review/handlers";
-import { readUserSettings } from "./settings";
-import { setUserSettings } from "./user-settings";
 import {
   resolveSettings,
   SETTINGS_DEFAULTS,
@@ -32,26 +7,98 @@ import {
   type ResolvedSettings,
 } from "../shared/settings";
 import { confirmInDialog, type AgentCommandHandlers } from "./agent-command/handlers";
+import type { Archive } from "./archive";
+import { cliStatus, installCli } from "./cli-install";
+import { registerGitIpcHandlers } from "./git/handlers";
+import type { GitHubClient } from "./github/client";
+import type { Gh } from "./github/gh/gh";
+import { registerGitHubIpcHandlers, type GitHubReads } from "./github/handlers";
+import { registerIpcHandler } from "./ipc-registry";
+import { openInEditor } from "./open-in-editor";
 import { locateCheckout, type PullRequestDeps } from "./pull-request/checkout";
+import {
+  historyDeps,
+  registerPullRequestHistoryHandler,
+  registerPullRequestIpcHandlers,
+} from "./pull-request/handlers";
+import type { HistoryWriter } from "./pull-request/history";
+import { createAutoReviewConsent, type AutoReviewConsentHandlers } from "./queue-watch/consent";
+import {
+  readAutoReviewConsent,
+  registerQueueWatch,
+  writeAutoReviewConsent,
+} from "./queue-watch/handlers";
+import type { QueueWatch } from "./queue-watch/watch";
+import { registerReviewIpcHandlers, type ReviewOpenDeps } from "./review/handlers";
+import { listRecentReviews } from "./review/recent";
+import { registerSessionIpcHandlers } from "./session-handlers";
+import { readUserSettings } from "./settings";
+import { setUserSettings } from "./user-settings";
 
-export function registerIpcHandlers(
-  reviewDeps: ReviewOpenDeps,
-  sessionsRepinned: Promise<void>,
-  pullRequestDeps: PullRequestDeps,
-  github: {
-    client: GitHubClient;
-    gh: Gh;
-    exposedBy: () => readonly ExposingSwitch[];
-  },
-  historyDir: string,
-  agentCommand: AgentCommandHandlers,
-): void {
-  const { runner: gitRunner, store: sessionStore, progress: progressStore } = reviewDeps;
+export type GitHubDeps = {
+  client: GitHubClient;
+  gh: Gh;
+  exposedBy: () => readonly ExposingSwitch[];
+};
+
+export type IpcDeps = {
+  reviewDeps: ReviewOpenDeps;
+  sessionsRepinned: Promise<void>;
+  pullRequestDeps: PullRequestDeps;
+  github: GitHubDeps;
+  historyDir: string;
+  agentCommand: AgentCommandHandlers;
+  archive: Archive;
+};
+
+type QueueWatchWiring = {
+  githubReads: GitHubReads;
+  consent: AutoReviewConsentHandlers;
+  prepare: ReturnType<typeof registerPullRequestIpcHandlers>;
+  writeHistory: HistoryWriter;
+};
+
+function resolved(): ResolvedSettings {
+  return resolveSettings(readUserSettings(), { systemDark: false });
+}
+
+function startQueueWatch(deps: IpcDeps, wiring: QueueWatchWiring): QueueWatch {
+  const { agentCommand } = deps;
+  const queueWatch = registerQueueWatch({
+    queue: wiring.githubReads.queue,
+    recents: async () => {
+      const listed = await listRecentReviews(deps.reviewDeps);
+      return listed.unreadable ? null : listed.reviews;
+    },
+    exposedBy: deps.github.exposedBy,
+    autoReview: {
+      settings: () => resolved().autoReview,
+      ready: () => {
+        const status = agentCommand.status();
+        return status.command !== null && status.off === null;
+      },
+      runs: () => agentCommand.runs(),
+      line: () => agentCommand.status().command,
+      consent: wiring.consent,
+      press: {
+        locate: (pr) => locateCheckout(deps.pullRequestDeps, pr),
+        prepare: wiring.prepare,
+        history: wiring.writeHistory,
+        template: () => resolved().pullRequestPrompt,
+        run: (request) => agentCommand.run(request),
+      },
+    },
+  });
+  queueWatch.start(resolved().queueWatch);
+  return queueWatch;
+}
+
+export function registerIpcHandlers(deps: IpcDeps): void {
+  const { reviewDeps, github, archive, agentCommand } = deps;
+  const { store: sessionStore, progress: progressStore } = reviewDeps;
 
   registerIpcHandler(IpcChannel.cliStatus, () => cliStatus());
-
   registerIpcHandler(IpcChannel.cliInstall, () => installCli());
-
   registerIpcHandler(IpcChannel.editorOpen, (request) =>
     openInEditor(
       {
@@ -62,10 +109,9 @@ export function registerIpcHandlers(
     ),
   );
 
-  const archive = storeArchive();
-  registerGitIpcHandlers(gitRunner);
+  registerGitIpcHandlers(reviewDeps.runner);
   registerReviewIpcHandlers(reviewDeps, archive);
-  const prepare = registerPullRequestIpcHandlers(pullRequestDeps);
+  const prepare = registerPullRequestIpcHandlers(deps.pullRequestDeps);
   const githubReads = registerGitHubIpcHandlers({
     client: github.client,
     gh: github.gh,
@@ -77,87 +123,24 @@ export function registerIpcHandlers(
   });
   registerIpcHandler(IpcChannel.archiveSet, (request) => archive.set(request, githubReads.login));
   const writeHistory = registerPullRequestHistoryHandler(
-    historyDeps(reviewDeps, historyDir, githubReads),
+    historyDeps(reviewDeps, deps.historyDir, githubReads),
   );
-  const resolved = (): ResolvedSettings =>
-    resolveSettings(readUserSettings(), { systemDark: false });
-  const confirmedLine = (): string | null => agentCommand.status().command;
-  const autoReviewConsent = createAutoReviewConsent({
+  const consent = createAutoReviewConsent({
     store: { read: readAutoReviewConsent, write: writeAutoReviewConsent },
-    line: confirmedLine,
+    line: () => agentCommand.status().command,
     exposed: () => github.exposedBy().length > 0,
     confirm: confirmInDialog,
   });
-  autoReviewConsent.followSettings(resolved().autoReview);
-  const queueWatch = registerQueueWatch({
-    queue: githubReads.queue,
-    recents: async () => {
-      const listed = await listRecentReviews(reviewDeps);
-      return listed.unreadable ? null : listed.reviews;
-    },
-    exposedBy: github.exposedBy,
-    autoReview: {
-      settings: () => resolved().autoReview,
-      ready: () => {
-        const status = agentCommand.status();
-        return status.command !== null && status.off === null;
-      },
-      runs: () => agentCommand.runs(),
-      line: confirmedLine,
-      consent: autoReviewConsent,
-      press: {
-        locate: (pr) => locateCheckout(pullRequestDeps, pr),
-        prepare,
-        history: writeHistory,
-        template: () => resolved().pullRequestPrompt,
-        run: (request) => agentCommand.run(request),
-      },
-    },
-  });
+  consent.followSettings(resolved().autoReview);
+  const queueWatch = startQueueWatch(deps, { githubReads, consent, prepare, writeHistory });
   const queueWatchSetting = (): QueueWatchEvery => resolved().queueWatch;
-  queueWatch.start(queueWatchSetting());
 
   registerIpcHandler(IpcChannel.settingsGet, () => readUserSettings());
-
   registerIpcHandler(IpcChannel.settingsSet, (settings) => {
     setUserSettings(settings);
-    autoReviewConsent.followSettings(resolved().autoReview);
+    consent.followSettings(resolved().autoReview);
     queueWatch.configure(queueWatchSetting());
   });
 
-  registerIpcHandler(IpcChannel.sessionsList, async () => {
-    await sessionsRepinned;
-    return sessionStore.list();
-  });
-
-  registerIpcHandler(IpcChannel.sessionsCreate, (request) => sessionStore.create(request.source));
-
-  registerIpcHandler(IpcChannel.sessionsUpdate, (incoming) => {
-    const session = withStoredPin(
-      incoming,
-      sessionStore.list().sessions.find((stored) => stored.id === incoming.id),
-    );
-    sessionStore.update(session);
-    if (session.reviewPath !== null) {
-      void progressStore.write(session.reviewPath, {
-        readFiles: session.readFiles,
-        collapsedFiles: session.collapsedFiles,
-        foldsSeeded: session.foldsSeeded,
-        readTotal: session.readTotal,
-        resolvedComments: session.resolvedComments,
-      });
-    }
-  });
-
-  registerIpcHandler(IpcChannel.sessionsDelete, (request) => {
-    sessionStore.delete(request.id);
-  });
-
-  registerIpcHandler(IpcChannel.sessionsSetActive, (request) => {
-    sessionStore.setActive(request.id);
-  });
-
-  registerIpcHandler(IpcChannel.sessionsReorder, (request) => {
-    sessionStore.reorder(request.ids);
-  });
+  registerSessionIpcHandlers(sessionStore, progressStore, deps.sessionsRepinned);
 }

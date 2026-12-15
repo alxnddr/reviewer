@@ -12,6 +12,7 @@ import {
   type ReadProgress,
   type ReviewProgressSummary,
 } from "../../shared/review-progress";
+import { createKeyedQueue } from "../pull-request/queue";
 import { reviewIdentity } from "./guard";
 
 export function progressFileName(artifactPath: string): string {
@@ -46,140 +47,195 @@ export type ProgressStore = {
   prune: (liveArtifacts: readonly string[]) => Promise<void>;
 };
 
+type FileState =
+  | { kind: "missing" }
+  | { kind: "unreadable" }
+  | { kind: "record"; record: ReviewProgressFile; rawGithub: unknown; githubReadable: boolean };
+
+type StoredRecord = Omit<ReviewProgressFile, "github"> & { github?: unknown };
+
+type RecordName = { name: string; identity: string };
+
+export function marksOf(progress: ReadProgress): ReadProgress {
+  const { readFiles, collapsedFiles, foldsSeeded, readTotal, resolvedComments } = progress;
+  return { readFiles, collapsedFiles, foldsSeeded, readTotal, resolvedComments };
+}
+
+async function writeRecord(dir: string, name: string, record: StoredRecord): Promise<boolean> {
+  const file = join(dir, name);
+  const temp = `${file}.tmp`;
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(temp, `${JSON.stringify(record, null, 2)}\n`, "utf8");
+    await rename(temp, file);
+    return true;
+  } catch (error) {
+    console.error("Review progress could not be persisted:", error);
+    await rm(temp, { force: true }).catch(() => {});
+    return false;
+  }
+}
+
+async function readFileState(dir: string, name: string): Promise<FileState> {
+  let bytes: string;
+  try {
+    bytes = await readFile(join(dir, name), "utf8");
+  } catch (error) {
+    return errnoCode(error) === "ENOENT" ? { kind: "missing" } : { kind: "unreadable" };
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(bytes);
+  } catch {
+    return { kind: "unreadable" };
+  }
+  const parsed = ReviewProgressFile.safeParse(json);
+  if (!parsed.success) {
+    return { kind: "unreadable" };
+  }
+  const rawGithub = (json as { github?: unknown }).github;
+  return {
+    kind: "record",
+    record: parsed.data,
+    rawGithub,
+    githubReadable: rawGithub === undefined || GitHubPostRecord.safeParse(rawGithub).success,
+  };
+}
+
+async function readFileRecord(dir: string, name: string): Promise<ReviewProgressFile | null> {
+  const state = await readFileState(dir, name);
+  return state.kind === "record" ? state.record : null;
+}
+
+function holdsPosted(state: { record: ReviewProgressFile; githubReadable: boolean }): boolean {
+  return !state.githubReadable || Object.keys(state.record.github?.comments ?? {}).length > 0;
+}
+
+async function artifactIsGone(artifactPath: string): Promise<boolean> {
+  try {
+    await access(artifactPath);
+    return false;
+  } catch (error) {
+    if (errnoCode(error) !== "ENOENT") {
+      return false;
+    }
+  }
+  try {
+    // ENOENT proves nothing on an ejected volume: gone only when the parent lists without the name.
+    return !(await readdir(dirname(artifactPath))).includes(basename(artifactPath));
+  } catch {
+    return false;
+  }
+}
+
+async function recordNames(dir: string): Promise<string[] | null> {
+  try {
+    return (await readdir(dir)).filter((name) => name.endsWith(".json"));
+  } catch {
+    return null;
+  }
+}
+
+function addPosted(
+  found: PostedEntries,
+  record: ReviewProgressFile | null,
+  pr: PullRequest,
+  reviewedHead: CommitSha,
+): void {
+  const github = record?.github;
+  if (
+    github === undefined ||
+    !samePullRequest(github.pullRequest, pr) ||
+    github.reviewedHead !== reviewedHead
+  ) {
+    return;
+  }
+  for (const [fingerprint, entry] of Object.entries(github.comments)) {
+    if (found[fingerprint]?.state !== "submitted") {
+      found[fingerprint] = entry;
+    }
+  }
+}
+
+async function postedIn(
+  dir: string,
+  others: readonly string[],
+  pr: PullRequest,
+  reviewedHead: CommitSha,
+): Promise<PostedEntries> {
+  const found: PostedEntries = {};
+  // Batched with no bound: unbatched hits EMFILE, and a bound once let a comment be posted twice.
+  for (let start = 0; start < others.length; start += SCAN_BATCH) {
+    const records = await Promise.all(
+      others.slice(start, start + SCAN_BATCH).map((name) => readFileRecord(dir, name)),
+    );
+    for (const record of records) {
+      addPosted(found, record, pr, reviewedHead);
+    }
+  }
+  return found;
+}
+
+async function sweptRecord(dir: string, name: string): Promise<boolean> {
+  const state = await readFileState(dir, name);
+  if (state.kind !== "record" || holdsPosted(state) || !(await artifactIsGone(state.record.path))) {
+    return false;
+  }
+  try {
+    await rm(join(dir, name));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function postedRead(state: FileState): Awaited<ReturnType<ProgressStore["readPosted"]>> {
+  switch (state.kind) {
+    case "missing":
+      return { ok: true, record: null };
+    case "unreadable":
+      return { ok: false };
+    case "record":
+      return state.githubReadable
+        ? { ok: true, record: state.record.github ?? null }
+        : { ok: false };
+  }
+}
+
+function freshRecord(identity: string, marks: ReadProgress, github: unknown): StoredRecord {
+  return {
+    version: 1,
+    path: identity,
+    updated: new Date().toISOString(),
+    ...marks,
+    ...(github === undefined ? {} : { github }),
+  };
+}
+
 export function createProgressStore(
   dir: string,
   identify: (artifactPath: string) => Promise<string> = reviewIdentity,
 ): ProgressStore {
   const lastWritten = new Map<string, string>();
-  const queues = new Map<string, Promise<unknown>>();
-
-  function serially<T>(name: string, task: () => Promise<T>): Promise<T> {
-    const previous = queues.get(name) ?? Promise.resolve();
-    const run = previous.then(task, task);
-    const tail = run.catch(() => {});
-    queues.set(name, tail);
-    void tail.then(() => {
-      if (queues.get(name) === tail) {
-        queues.delete(name);
-      }
-    });
-    return run;
-  }
-
-  async function writeRecord(
-    name: string,
-    record: Omit<ReviewProgressFile, "github"> & { github?: unknown },
-  ): Promise<boolean> {
-    const file = join(dir, name);
-    const temp = `${file}.tmp`;
-    try {
-      await mkdir(dir, { recursive: true });
-      await writeFile(temp, `${JSON.stringify(record, null, 2)}\n`, "utf8");
-      await rename(temp, file);
-      return true;
-    } catch (error) {
-      console.error("Review progress could not be persisted:", error);
-      await rm(temp, { force: true }).catch(() => {});
-      return false;
-    }
-  }
-
-  async function readFileState(
-    name: string,
-  ): Promise<
-    | { kind: "missing" }
-    | { kind: "unreadable" }
-    | { kind: "record"; record: ReviewProgressFile; rawGithub: unknown; githubReadable: boolean }
-  > {
-    let bytes: string;
-    try {
-      bytes = await readFile(join(dir, name), "utf8");
-    } catch (error) {
-      return errnoCode(error) === "ENOENT" ? { kind: "missing" } : { kind: "unreadable" };
-    }
-    let json: unknown;
-    try {
-      json = JSON.parse(bytes);
-    } catch {
-      return { kind: "unreadable" };
-    }
-    const parsed = ReviewProgressFile.safeParse(json);
-    if (!parsed.success) {
-      return { kind: "unreadable" };
-    }
-    const rawGithub = (json as { github?: unknown }).github;
-    return {
-      kind: "record",
-      record: parsed.data,
-      rawGithub,
-      githubReadable: rawGithub === undefined || GitHubPostRecord.safeParse(rawGithub).success,
-    };
-  }
-
-  function holdsPosted(state: { record: ReviewProgressFile; githubReadable: boolean }): boolean {
-    return !state.githubReadable || Object.keys(state.record.github?.comments ?? {}).length > 0;
-  }
-
-  async function readFileRecord(name: string): Promise<ReviewProgressFile | null> {
-    let bytes: string;
-    try {
-      bytes = await readFile(join(dir, name), "utf8");
-    } catch {
-      return null;
-    }
-    let json: unknown;
-    try {
-      json = JSON.parse(bytes);
-    } catch {
-      return null;
-    }
-    const parsed = ReviewProgressFile.safeParse(json);
-    return parsed.success ? parsed.data : null;
-  }
-
-  async function artifactIsGone(artifactPath: string): Promise<boolean> {
-    try {
-      await access(artifactPath);
-      return false;
-    } catch (error) {
-      if (errnoCode(error) !== "ENOENT") {
-        return false;
-      }
-    }
-    try {
-      return !(await readdir(dirname(artifactPath))).includes(basename(artifactPath));
-    } catch {
-      return false;
-    }
-  }
-
-  async function recordOf(artifactPath: string): Promise<{ name: string; identity: string }> {
-    const identity = await identify(artifactPath);
-    return { name: progressFileName(identity), identity };
-  }
-
+  const serially = createKeyedQueue();
   let naming: Promise<unknown> = Promise.resolve();
 
-  function named<T>(
-    artifactPath: string,
-    task: (record: { name: string; identity: string }) => Promise<T>,
-  ): Promise<T> {
+  const recordOf = async (artifactPath: string): Promise<RecordName> => {
+    const identity = await identify(artifactPath);
+    return { name: progressFileName(identity), identity };
+  };
+
+  const named = <T>(artifactPath: string, task: (record: RecordName) => Promise<T>): Promise<T> => {
     const record = naming.then(() => recordOf(artifactPath));
     naming = record.catch(() => {});
     return record.then(task);
-  }
-
-  async function readRecord(artifactPath: string): Promise<ReadProgress> {
-    const record = await readFileRecord((await recordOf(artifactPath)).name);
-    if (record === null) {
-      return NO_PROGRESS;
-    }
-    const { readFiles, collapsedFiles, foldsSeeded, readTotal, resolvedComments } = record;
-    return { readFiles, collapsedFiles, foldsSeeded, readTotal, resolvedComments };
-  }
+  };
 
   return {
-    read: readRecord,
+    read: async (artifactPath) => {
+      const record = await readFileRecord(dir, (await recordOf(artifactPath)).name);
+      return record === null ? NO_PROGRESS : marksOf(record);
+    },
 
     write: (artifactPath, progress) =>
       named(artifactPath, async ({ name, identity }) => {
@@ -187,40 +243,22 @@ export function createProgressStore(
         if (lastWritten.get(name) === fingerprint) {
           return;
         }
-        await serially(name, async () => {
-          const existing = await readFileState(name);
+        await serially([name], async () => {
+          const existing = await readFileState(dir, name);
           const github = existing.kind === "record" ? existing.rawGithub : undefined;
-          const landed = await writeRecord(name, {
-            version: 1,
-            path: identity,
-            updated: new Date().toISOString(),
-            ...progress,
-            ...(github === undefined ? {} : { github }),
-          });
-          if (landed) {
+          if (await writeRecord(dir, name, freshRecord(identity, progress, github))) {
             lastWritten.set(name, fingerprint);
           }
         });
       }),
 
-    readPosted: async (artifactPath) => {
-      const state = await readFileState((await recordOf(artifactPath)).name);
-      switch (state.kind) {
-        case "missing":
-          return { ok: true, record: null };
-        case "unreadable":
-          return { ok: false };
-        case "record":
-          return state.githubReadable
-            ? { ok: true, record: state.record.github ?? null }
-            : { ok: false };
-      }
-    },
+    readPosted: async (artifactPath) =>
+      postedRead(await readFileState(dir, (await recordOf(artifactPath)).name)),
 
     writePosted: (artifactPath, posted) =>
       named(artifactPath, ({ name, identity }) =>
-        serially(name, async () => {
-          const existing = await readFileState(name);
+        serially([name], async () => {
+          const existing = await readFileState(dir, name);
           if (
             existing.kind === "unreadable" ||
             (existing.kind === "record" && !existing.githubReadable)
@@ -228,30 +266,15 @@ export function createProgressStore(
             console.error("A review's progress record could not be read, so it was not replaced.");
             return false;
           }
-          const marks: ReadProgress =
-            existing.kind === "missing"
-              ? NO_PROGRESS
-              : {
-                  readFiles: existing.record.readFiles,
-                  collapsedFiles: existing.record.collapsedFiles,
-                  foldsSeeded: existing.record.foldsSeeded,
-                  readTotal: existing.record.readTotal,
-                  resolvedComments: existing.record.resolvedComments,
-                };
-          return writeRecord(name, {
-            version: 1,
-            path: identity,
-            updated: new Date().toISOString(),
-            ...marks,
-            ...(posted === null ? {} : { github: posted }),
-          });
+          const marks = existing.kind === "missing" ? NO_PROGRESS : marksOf(existing.record);
+          return writeRecord(dir, name, freshRecord(identity, marks, posted ?? undefined));
         }),
       ),
 
     summaries: async (artifactPaths) => {
       const entries = await Promise.all(
         artifactPaths.map(async (path): Promise<[string, ProgressListing]> => {
-          const record = await readFileRecord((await recordOf(path)).name);
+          const record = await readFileRecord(dir, (await recordOf(path)).name);
           return [
             path,
             {
@@ -266,63 +289,29 @@ export function createProgressStore(
 
     postedElsewhere: async (artifactPath, pr, reviewedHead) => {
       const own = (await recordOf(artifactPath)).name;
-      let names: string[];
-      try {
-        names = await readdir(dir);
-      } catch {
-        return {};
-      }
-      const others = names.filter((name) => name.endsWith(".json") && name !== own);
-      const found: PostedEntries = {};
-      for (let start = 0; start < others.length; start += SCAN_BATCH) {
-        const records = await Promise.all(
-          others.slice(start, start + SCAN_BATCH).map((name) => readFileRecord(name)),
-        );
-        for (const record of records) {
-          const github = record?.github;
-          if (
-            github === undefined ||
-            !samePullRequest(github.pullRequest, pr) ||
-            github.reviewedHead !== reviewedHead
-          ) {
-            continue;
-          }
-          for (const [fingerprint, entry] of Object.entries(github.comments)) {
-            if (found[fingerprint]?.state !== "submitted") {
-              found[fingerprint] = entry;
-            }
-          }
-        }
-      }
-      return found;
+      const names = await recordNames(dir);
+      return names === null
+        ? {}
+        : postedIn(
+            dir,
+            names.filter((name) => name !== own),
+            pr,
+            reviewedHead,
+          );
     },
 
     prune: async (liveArtifacts) => {
       const liveNames = new Set(
         await Promise.all(liveArtifacts.map(async (path) => (await recordOf(path)).name)),
       );
-      let names: string[];
-      try {
-        names = await readdir(dir);
-      } catch {
-        return;
-      }
+      const names = await recordNames(dir);
       await Promise.all(
-        names
-          .filter((name) => name.endsWith(".json") && !liveNames.has(name))
+        (names ?? [])
+          .filter((name) => !liveNames.has(name))
           .map(async (name) => {
-            const state = await readFileState(name);
-            if (
-              state.kind !== "record" ||
-              holdsPosted(state) ||
-              !(await artifactIsGone(state.record.path))
-            ) {
-              return;
-            }
-            try {
-              await rm(join(dir, name));
+            if (await sweptRecord(dir, name)) {
               lastWritten.delete(name);
-            } catch {}
+            }
           }),
       );
     },

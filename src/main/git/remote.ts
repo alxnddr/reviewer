@@ -33,6 +33,7 @@ export function fetchRefspecs(runner: GitRunner, request: FetchRequest): Promise
       "--no-tags",
       "--no-write-fetch-head",
       "--no-recurse-submodules",
+      // Stops a mirror-style configured refspec moving the reader's branches.
       "--refmap=",
       request.remote,
       ...request.refspecs,

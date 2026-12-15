@@ -2,7 +2,8 @@ import { pickPath } from "../dialogs";
 import type { OpenRepoResponse } from "../../shared/git";
 import { IpcChannel } from "../../shared/ipc";
 import { registerIpcHandler } from "../ipc-registry";
-import { getCommitLog, getDiff, getFileContents, listBranches, validateRepo } from "./ops";
+import { getFileContents } from "./file-contents";
+import { getCommitLog, getDiff, listBranches, validateRepo } from "./ops";
 import type { GitRunner } from "./runner";
 
 async function openRepoViaDialog(runner: GitRunner): Promise<OpenRepoResponse> {

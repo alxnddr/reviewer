@@ -174,6 +174,7 @@ function salvageEnvelope(raw: unknown): SessionStoreFile {
 function loadStore(disk: Store<SessionStoreFile>): SessionStoreFile {
   try {
     const raw: unknown = disk.store;
+    // A newer build's file is set aside, not clobbered.
     const newer = NewerEnvelope.safeParse(raw);
     if (!newer.success) {
       return salvageEnvelope(raw);
@@ -185,6 +186,19 @@ function loadStore(disk: Store<SessionStoreFile>): SessionStoreFile {
     console.error("Session store unreadable, starting empty:", error);
     return EMPTY_STORE;
   }
+}
+
+function reorderedSessions(sessions: readonly Session[], ids: readonly string[]): Session[] {
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const reordered: Session[] = [];
+  for (const id of ids) {
+    const session = byId.get(id);
+    if (session !== undefined) {
+      reordered.push(session);
+      byId.delete(id);
+    }
+  }
+  return [...reordered, ...sessions.filter((session) => byId.has(session.id))];
 }
 
 export function createSessionStore(options: SessionStoreOptions = {}): SessionStore {
@@ -283,21 +297,7 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
     },
 
     reorder: (ids) => {
-      const byId = new Map(state.sessions.map((session) => [session.id, session]));
-      const reordered: Session[] = [];
-      for (const id of ids) {
-        const session = byId.get(id);
-        if (session !== undefined) {
-          reordered.push(session);
-          byId.delete(id);
-        }
-      }
-      for (const session of state.sessions) {
-        if (byId.has(session.id)) {
-          reordered.push(session);
-        }
-      }
-      state = { ...state, sessions: reordered };
+      state = { ...state, sessions: reorderedSessions(state.sessions, ids) };
       schedulePersist();
     },
 

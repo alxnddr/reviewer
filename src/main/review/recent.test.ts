@@ -122,9 +122,10 @@ async function writeSealed(
   dir: string,
   name: string,
   text: string,
-  secondsAgo: number,
-  folderSecondsAgo = secondsAgo,
+  ages: number | { secondsAgo: number; folderSecondsAgo: number },
 ): Promise<string> {
+  const { secondsAgo, folderSecondsAgo } =
+    typeof ages === "number" ? { secondsAgo: ages, folderSecondsAgo: ages } : ages;
   const sealed = sealedFiles(filesOfArtifact(ReviewArtifact.parse(JSON.parse(text))));
   if (!sealed.ok) {
     throw new Error("the fixture did not seal");
@@ -449,7 +450,10 @@ describe("listRecentReviews", () => {
   it("dates a folder by its newest entry, not by the folder's own mtime", async () => {
     const { env, home, dir } = makeHome();
     write(dir, "middle.reviewer.zip", zipOf(artifact()), 300);
-    await writeSealed(dir, "edited.reviewer", artifact(), 10, 600);
+    await writeSealed(dir, "edited.reviewer", artifact(), {
+      secondsAgo: 10,
+      folderSecondsAgo: 600,
+    });
 
     const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews.map((review) => review.path)).toEqual([

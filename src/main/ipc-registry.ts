@@ -14,6 +14,7 @@ type ChannelSchemas = {
 const SCHEMAS: ChannelSchemas = IPC_SCHEMAS;
 
 function trustedSenderPrefixes(): readonly string[] {
+  // Unpackaged only: packaged, an env var could name a page allowed to invoke every channel.
   const devUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
   const bundle = pathToFileURL(join(__dirname, "../renderer/")).href;
   return devUrl === undefined ? [bundle] : [devUrl, bundle];

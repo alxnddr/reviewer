@@ -63,176 +63,216 @@ type Phase =
 
 type Known = { login: QueueLogin; seen: SeenQueue };
 
-export function createQueueWatch(deps: WatchDeps): QueueWatch {
-  let phase: Phase = { kind: "off" };
-  let known: Known | null = null;
-  let noGh = false;
-  let checks = 0;
-  let lastEnded = 0;
-  const holding = new Set<SleepCause>();
+type WatchState = {
+  phase: Phase;
+  known: Known | null;
+  noGh: boolean;
+  checks: number;
+  lastEnded: number;
+  holding: Set<SleepCause>;
+};
 
-  const paused = (): QueueWatchPaused | null => {
-    if (phase.kind === "off") {
-      return null;
-    }
-    if (deps.exposed()) {
-      return "exposed";
-    }
-    return noGh ? "noGh" : null;
-  };
+type Watcher = { deps: WatchDeps; state: WatchState };
 
-  const status = (): QueueWatchStatus => ({
+type Asked = Awaited<ReturnType<QueueReads["ask"]>>;
+
+function paused({ deps, state }: Watcher): QueueWatchPaused | null {
+  if (state.phase.kind === "off") {
+    return null;
+  }
+  if (deps.exposed()) {
+    return "exposed";
+  }
+  return state.noGh ? "noGh" : null;
+}
+
+function statusOf(watcher: Watcher): QueueWatchStatus {
+  const { phase, known } = watcher.state;
+  return {
     every: phase.kind === "off" ? "off" : phase.every,
-    paused: paused(),
-    delivery: deps.teller.delivery(),
+    paused: paused(watcher),
+    delivery: watcher.deps.teller.delivery(),
     developerSigned: DEVELOPER_SIGNED,
     lastCheck: known === null ? null : new Date(known.seen.at).toISOString(),
     unseen: known === null ? [] : [...known.seen.unseen.values()].map((told) => told.pullRequest),
-  });
-
-  const shown = (): string => {
-    const now = status();
-    return JSON.stringify([now.paused, now.unseen, now.lastCheck === null]);
   };
+}
 
-  const arm = (every: WatchInterval, ms: number, fresh: boolean): void => {
-    if (phase.kind === "waiting") {
-      phase.cancel();
+function shown(watcher: Watcher): string {
+  const now = statusOf(watcher);
+  return JSON.stringify([now.paused, now.unseen, now.lastCheck === null]);
+}
+
+function held({ deps, state }: Watcher): boolean {
+  return state.holding.size > 0 || deps.exposed();
+}
+
+function arm(watcher: Watcher, every: WatchInterval, ms: number, fresh: boolean): void {
+  const { deps, state } = watcher;
+  if (state.phase.kind === "waiting") {
+    state.phase.cancel();
+  }
+  if (held(watcher)) {
+    state.phase = { kind: "idle", every };
+    return;
+  }
+  const cancel = deps.schedule(() => {
+    if (state.phase.kind === "waiting") {
+      void check(watcher, state.phase.every, state.phase.fresh);
     }
-    if (holding.size > 0 || deps.exposed()) {
-      phase = { kind: "idle", every };
+  }, ms);
+  state.phase = { kind: "waiting", every, due: deps.now() + ms, fresh, cancel };
+}
+
+function current({ state }: Watcher, run: number): boolean {
+  return state.phase.kind === "checking" && state.phase.run === run;
+}
+
+async function takeAnswer(watcher: Watcher, run: number, asked: Asked): Promise<boolean> {
+  const { deps, state } = watcher;
+  if (asked.kind === "nobody") {
+    state.noGh = true;
+    return false;
+  }
+  if (!asked.answer.ok) {
+    return false;
+  }
+  state.noGh = false;
+  const recents = await deps.recents();
+  if (recents === null || !current(watcher, run)) {
+    return false;
+  }
+  const queue = asked.answer.value;
+  const step = watchStep(state.known?.seen ?? null, asked.login, queue, recents, deps.now());
+  state.known = { login: asked.login, seen: step.next };
+  deps.teller.tell(step.told, step.next.unseen.size);
+  deps.consider(step.told, queue, recents);
+  return step.told.length > 0;
+}
+
+async function check(watcher: Watcher, every: WatchInterval, fresh: boolean): Promise<void> {
+  const { deps, state } = watcher;
+  state.checks += 1;
+  const run = state.checks;
+  state.phase = { kind: "checking", every, run };
+  const before = shown(watcher);
+  let toldAny = false;
+  try {
+    const asked = await deps.queue.ask(fresh);
+    if (!current(watcher, run)) {
       return;
     }
-    const cancel = deps.schedule(() => {
-      if (phase.kind === "waiting") {
-        void check(phase.every, phase.fresh);
-      }
-    }, ms);
-    phase = { kind: "waiting", every, due: deps.now() + ms, fresh, cancel };
-  };
+    toldAny = await takeAnswer(watcher, run, asked);
+  } catch (error) {
+    console.error("The background check of the review queue failed:", error);
+  }
+  if (!current(watcher, run) || state.phase.kind !== "checking") {
+    return;
+  }
+  state.lastEnded = deps.now();
+  arm(watcher, state.phase.every, intervalMs(state.phase.every), false);
+  if (toldAny || shown(watcher) !== before) {
+    deps.changed();
+  }
+}
 
-  const current = (run: number): boolean => phase.kind === "checking" && phase.run === run;
+function turnOn(watcher: Watcher, every: WatchInterval, byReader: boolean): void {
+  if (byReader && !watcher.deps.exposed()) {
+    watcher.deps.teller.announce();
+  }
+  if (held(watcher)) {
+    watcher.state.phase = { kind: "idle", every };
+    return;
+  }
+  void check(watcher, every, false);
+}
 
-  const check = async (every: WatchInterval, fresh: boolean): Promise<void> => {
-    checks += 1;
-    const run = checks;
-    phase = { kind: "checking", every, run };
-    const before = shown();
-    let toldAny = false;
-    try {
-      const asked = await deps.queue.ask(fresh);
-      if (!current(run)) {
-        return;
+function turnOff({ deps, state }: Watcher): void {
+  if (state.phase.kind === "off") {
+    return;
+  }
+  if (state.phase.kind === "waiting") {
+    state.phase.cancel();
+  }
+  state.phase = { kind: "off" };
+  state.known = null;
+  state.noGh = false;
+  deps.teller.clear();
+  deps.changed();
+}
+
+function configure(watcher: Watcher, next: QueueWatchEvery, byReader: boolean): void {
+  const { deps, state } = watcher;
+  if (next === "off") {
+    turnOff(watcher);
+    return;
+  }
+  const { phase } = state;
+  switch (phase.kind) {
+    case "off":
+      turnOn(watcher, next, byReader);
+      if (byReader) {
+        deps.changed();
       }
-      if (asked.kind === "nobody") {
-        noGh = true;
-      } else if (asked.answer.ok) {
-        noGh = false;
-        const recents = await deps.recents();
-        if (recents !== null && current(run)) {
-          const step = watchStep(
-            known?.seen ?? null,
-            asked.login,
-            asked.answer.value,
-            recents,
-            deps.now(),
-          );
-          known = { login: asked.login, seen: step.next };
-          toldAny = step.told.length > 0;
-          deps.teller.tell(step.told, step.next.unseen.size);
-          deps.consider(step.told, asked.answer.value, recents);
-        }
-      }
-    } catch (error) {
-      console.error("The background check of the review queue failed:", error);
-    }
-    if (!current(run) || phase.kind !== "checking") {
       return;
-    }
-    lastEnded = deps.now();
-    arm(phase.every, intervalMs(phase.every), false);
-    if (toldAny || shown() !== before) {
-      deps.changed();
-    }
-  };
-
-  const turnOn = (every: WatchInterval, byReader: boolean): void => {
-    if (byReader && !deps.exposed()) {
-      deps.teller.announce();
-    }
-    if (holding.size > 0 || deps.exposed()) {
-      phase = { kind: "idle", every };
+    case "idle":
+    case "checking":
+      state.phase = { ...phase, every: next };
       return;
-    }
-    void check(every, false);
-  };
-
-  const configure = (next: QueueWatchEvery, byReader: boolean): void => {
-    if (next === "off") {
-      if (phase.kind === "off") {
-        return;
+    case "waiting":
+      if (phase.fresh) {
+        state.phase = { ...phase, every: next };
+      } else if (phase.every !== next) {
+        arm(watcher, next, Math.max(0, state.lastEnded + intervalMs(next) - deps.now()), false);
       }
-      if (phase.kind === "waiting") {
-        phase.cancel();
-      }
-      phase = { kind: "off" };
-      known = null;
-      noGh = false;
-      deps.teller.clear();
-      deps.changed();
-      return;
-    }
-    switch (phase.kind) {
-      case "off":
-        turnOn(next, byReader);
-        if (byReader) {
-          deps.changed();
-        }
-        return;
-      case "idle":
-      case "checking":
-        phase = { ...phase, every: next };
-        return;
-      case "waiting":
-        if (phase.fresh) {
-          phase = { ...phase, every: next };
-        } else if (phase.every !== next) {
-          arm(next, Math.max(0, lastEnded + intervalMs(next) - deps.now()), false);
-        }
-        break;
-    }
-  };
+      break;
+  }
+}
 
+async function markSeen(watcher: Watcher): Promise<QueueWatchStatus> {
+  const { deps, state } = watcher;
+  deps.teller.clear();
+  const before = state.known;
+  if (before !== null) {
+    const recents = await deps.recents();
+    const { known } = state;
+    if (known !== null && known.login === before.login) {
+      const answer = recents === null ? null : deps.queue.peek(before.login);
+      state.known = { ...known, seen: seenByReader(known.seen, answer, recents ?? []) };
+    }
+  }
+  return statusOf(watcher);
+}
+
+export function createQueueWatch(deps: WatchDeps): QueueWatch {
+  const state: WatchState = {
+    phase: { kind: "off" },
+    known: null,
+    noGh: false,
+    checks: 0,
+    lastEnded: 0,
+    holding: new Set(),
+  };
+  const watcher: Watcher = { deps, state };
   return {
-    start: (every) => configure(every, false),
-    configure: (every) => configure(every, true),
+    start: (every) => configure(watcher, every, false),
+    configure: (every) => configure(watcher, every, true),
     asleep: (cause) => {
-      holding.add(cause);
-      if (phase.kind === "waiting") {
-        phase.cancel();
-        phase = { kind: "idle", every: phase.every };
+      state.holding.add(cause);
+      if (state.phase.kind === "waiting") {
+        state.phase.cancel();
+        state.phase = { kind: "idle", every: state.phase.every };
       }
     },
     awake: (cause) => {
-      if (!holding.delete(cause) || holding.size > 0) {
+      if (!state.holding.delete(cause) || state.holding.size > 0) {
         return;
       }
-      if (phase.kind === "idle" || phase.kind === "waiting") {
-        arm(phase.every, WAKE_DELAY_MS, true);
+      if (state.phase.kind === "idle" || state.phase.kind === "waiting") {
+        arm(watcher, state.phase.every, WAKE_DELAY_MS, true);
       }
     },
-    seen: async () => {
-      deps.teller.clear();
-      const before = known;
-      if (before !== null) {
-        const recents = await deps.recents();
-        if (known !== null && known.login === before.login) {
-          const answer = recents === null ? null : deps.queue.peek(before.login);
-          known = { ...known, seen: seenByReader(known.seen, answer, recents ?? []) };
-        }
-      }
-      return status();
-    },
-    status,
+    seen: () => markSeen(watcher),
+    status: () => statusOf(watcher),
   };
 }

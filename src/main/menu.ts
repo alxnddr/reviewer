@@ -36,6 +36,7 @@ const SETTINGS_ITEM: MenuItemConstructorOptions = {
   click: () => requestMenuCommand(IpcEvent.menuOpenSettings),
 };
 
+// Spelled out: role "appMenu" has no Settings… slot.
 function appMenu(): MenuItemConstructorOptions {
   return {
     label: app.name,
@@ -68,149 +69,138 @@ export function syncPullRequestMenuItem(snapshot: SessionSnapshot): void {
   }
 }
 
+type Accelerated = { label: string; accelerator?: string };
+
+function windowItem(item: Accelerated, event: IpcEventName): MenuItemConstructorOptions {
+  return { ...item, click: () => requestMenuCommand(event) };
+}
+
+function tabItem(item: Accelerated, event: IpcEventName): MenuItemConstructorOptions {
+  return { ...item, click: () => requestTabCommand(event) };
+}
+
+function cliItems(): MenuItemConstructorOptions[] {
+  if (process.platform !== "darwin") {
+    return [{ type: "separator" }, SETTINGS_ITEM];
+  }
+  return [
+    { type: "separator" },
+    { label: "Install 'rvw' Command in PATH…", click: () => void installCliCommand() },
+    { label: "Uninstall 'rvw' Command", click: () => void uninstallCliCommand() },
+  ];
+}
+
+function fileMenu(): MenuItemConstructorOptions {
+  return {
+    label: "File",
+    submenu: [
+      windowItem({ label: "New Tab", accelerator: "CmdOrCtrl+T" }, IpcEvent.menuNewTab),
+      { type: "separator" },
+      windowItem({ label: "Open Repository…", accelerator: "CmdOrCtrl+O" }, IpcEvent.menuOpenRepo),
+      windowItem(
+        { label: "Open Review…", accelerator: "CmdOrCtrl+Shift+O" },
+        IpcEvent.menuOpenReview,
+      ),
+      windowItem(
+        { label: "Recent Reviews", accelerator: "CmdOrCtrl+Shift+R" },
+        IpcEvent.menuOpenRecentReviews,
+      ),
+      windowItem(
+        { label: "Review Pull Request…", accelerator: "CmdOrCtrl+Shift+P" },
+        IpcEvent.menuReviewPullRequest,
+      ),
+      { type: "separator" },
+      tabItem({ label: "Open Repository in Editor" }, IpcEvent.menuOpenRepoInEditor),
+      {
+        ...tabItem({ label: "Open Pull Request on GitHub" }, IpcEvent.menuOpenPullRequestOnGitHub),
+        id: OPEN_PULL_REQUEST_ITEM_ID,
+        enabled: false,
+      },
+      tabItem(
+        { label: "Copy Comment as Prompt", accelerator: "Shift+CmdOrCtrl+C" },
+        IpcEvent.menuCopyCommentPrompt,
+      ),
+      tabItem(
+        { label: "Copy All Comments as Prompt", accelerator: "Alt+Shift+CmdOrCtrl+C" },
+        IpcEvent.menuCopyAllCommentsPrompt,
+      ),
+      ...cliItems(),
+      { type: "separator" },
+      tabItem({ label: "Close Tab", accelerator: "CmdOrCtrl+W" }, IpcEvent.menuCloseTab),
+      {
+        label: "Close Window",
+        accelerator: "Shift+CmdOrCtrl+W",
+        click: () => BrowserWindow.getFocusedWindow()?.close(),
+      },
+    ],
+  };
+}
+
+function viewMenu(): MenuItemConstructorOptions {
+  return {
+    label: "View",
+    submenu: [
+      tabItem({ label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B" }, IpcEvent.menuToggleSidebar),
+      {
+        ...tabItem(
+          { label: "Refresh from GitHub", accelerator: "CmdOrCtrl+R" },
+          IpcEvent.menuRefreshPullRequest,
+        ),
+        id: REFRESH_PULL_REQUEST_ITEM_ID,
+        enabled: false,
+      },
+      { type: "separator" },
+      // Spelled out: the stock View menu binds Force Reload to Shift+Cmd+R, which is Recent Reviews.
+      { role: "reload", accelerator: "Alt+CmdOrCtrl+R" },
+      { role: "toggleDevTools" },
+      { type: "separator" },
+      { role: "resetZoom" },
+      { role: "zoomIn" },
+      { role: "zoomOut" },
+      { type: "separator" },
+      { role: "togglefullscreen" },
+    ],
+  };
+}
+
+function goMenu(): MenuItemConstructorOptions {
+  return {
+    label: "Go",
+    submenu: [
+      tabItem({ label: "Back", accelerator: "CmdOrCtrl+[" }, IpcEvent.menuGoBack),
+      tabItem({ label: "Forward", accelerator: "CmdOrCtrl+]" }, IpcEvent.menuGoForward),
+    ],
+  };
+}
+
+function windowMenu(): MenuItemConstructorOptions {
+  return {
+    label: "Window",
+    submenu: [
+      { role: "minimize" },
+      { role: "zoom" },
+      { type: "separator" },
+      tabItem({ label: "Show Next Tab", accelerator: "Control+Tab" }, IpcEvent.menuNextTab),
+      tabItem(
+        { label: "Show Previous Tab", accelerator: "Control+Shift+Tab" },
+        IpcEvent.menuPreviousTab,
+      ),
+      ...tabOrdinalItems(),
+      ...(process.platform === "darwin"
+        ? [{ type: "separator" } as const, { role: "front" } as const]
+        : []),
+    ],
+  };
+}
+
 export function installApplicationMenu(): void {
   const template: MenuItemConstructorOptions[] = [
     ...(process.platform === "darwin" ? [appMenu()] : []),
-    {
-      label: "File",
-      submenu: [
-        {
-          label: "New Tab",
-          accelerator: "CmdOrCtrl+T",
-          click: () => requestMenuCommand(IpcEvent.menuNewTab),
-        },
-        { type: "separator" },
-        {
-          label: "Open Repository…",
-          accelerator: "CmdOrCtrl+O",
-          click: () => requestMenuCommand(IpcEvent.menuOpenRepo),
-        },
-        {
-          label: "Open Review…",
-          accelerator: "CmdOrCtrl+Shift+O",
-          click: () => requestMenuCommand(IpcEvent.menuOpenReview),
-        },
-        {
-          label: "Recent Reviews",
-          accelerator: "CmdOrCtrl+Shift+R",
-          click: () => requestMenuCommand(IpcEvent.menuOpenRecentReviews),
-        },
-        {
-          label: "Review Pull Request…",
-          accelerator: "CmdOrCtrl+Shift+P",
-          click: () => requestMenuCommand(IpcEvent.menuReviewPullRequest),
-        },
-        { type: "separator" },
-        {
-          label: "Open Repository in Editor",
-          click: () => requestTabCommand(IpcEvent.menuOpenRepoInEditor),
-        },
-        {
-          id: OPEN_PULL_REQUEST_ITEM_ID,
-          label: "Open Pull Request on GitHub",
-          enabled: false,
-          click: () => requestTabCommand(IpcEvent.menuOpenPullRequestOnGitHub),
-        },
-        {
-          label: "Copy Comment as Prompt",
-          accelerator: "Shift+CmdOrCtrl+C",
-          click: () => requestTabCommand(IpcEvent.menuCopyCommentPrompt),
-        },
-        {
-          label: "Copy All Comments as Prompt",
-          accelerator: "Alt+Shift+CmdOrCtrl+C",
-          click: () => requestTabCommand(IpcEvent.menuCopyAllCommentsPrompt),
-        },
-        ...(process.platform === "darwin"
-          ? [
-              { type: "separator" } as const,
-              {
-                label: "Install 'rvw' Command in PATH…",
-                click: () => void installCliCommand(),
-              },
-              {
-                label: "Uninstall 'rvw' Command",
-                click: () => void uninstallCliCommand(),
-              },
-            ]
-          : [{ type: "separator" } as const, SETTINGS_ITEM]),
-        { type: "separator" },
-        {
-          label: "Close Tab",
-          accelerator: "CmdOrCtrl+W",
-          click: () => requestTabCommand(IpcEvent.menuCloseTab),
-        },
-        {
-          label: "Close Window",
-          accelerator: "Shift+CmdOrCtrl+W",
-          click: () => BrowserWindow.getFocusedWindow()?.close(),
-        },
-      ],
-    },
+    fileMenu(),
     { role: "editMenu" },
-    {
-      label: "View",
-      submenu: [
-        {
-          label: "Toggle Sidebar",
-          accelerator: "CmdOrCtrl+B",
-          click: () => requestTabCommand(IpcEvent.menuToggleSidebar),
-        },
-        {
-          id: REFRESH_PULL_REQUEST_ITEM_ID,
-          label: "Refresh from GitHub",
-          accelerator: "CmdOrCtrl+R",
-          enabled: false,
-          click: () => requestTabCommand(IpcEvent.menuRefreshPullRequest),
-        },
-        { type: "separator" },
-        { role: "reload", accelerator: "Alt+CmdOrCtrl+R" },
-        { role: "toggleDevTools" },
-        { type: "separator" },
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
-        { type: "separator" },
-        { role: "togglefullscreen" },
-      ],
-    },
-    {
-      label: "Go",
-      submenu: [
-        {
-          label: "Back",
-          accelerator: "CmdOrCtrl+[",
-          click: () => requestTabCommand(IpcEvent.menuGoBack),
-        },
-        {
-          label: "Forward",
-          accelerator: "CmdOrCtrl+]",
-          click: () => requestTabCommand(IpcEvent.menuGoForward),
-        },
-      ],
-    },
-    {
-      label: "Window",
-      submenu: [
-        { role: "minimize" },
-        { role: "zoom" },
-        { type: "separator" },
-        {
-          label: "Show Next Tab",
-          accelerator: "Control+Tab",
-          click: () => requestTabCommand(IpcEvent.menuNextTab),
-        },
-        {
-          label: "Show Previous Tab",
-          accelerator: "Control+Shift+Tab",
-          click: () => requestTabCommand(IpcEvent.menuPreviousTab),
-        },
-        ...tabOrdinalItems(),
-        ...(process.platform === "darwin"
-          ? [{ type: "separator" } as const, { role: "front" } as const]
-          : []),
-      ],
-    },
+    viewMenu(),
+    goMenu(),
+    windowMenu(),
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

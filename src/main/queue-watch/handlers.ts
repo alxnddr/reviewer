@@ -52,10 +52,12 @@ function electronTellSurface(): TellSurface {
         on.clicked();
       });
       notification.on("close", () => release(notification));
+      // Keep the object: Electron removes a collected notification from Notification Center.
       kept = notification;
       notification.show();
     },
     removeShown: () => {
+      // This read of kept is load-bearing: Rollup drops a variable that is only written.
       kept?.close();
       kept = null;
       if (process.platform === "darwin") {

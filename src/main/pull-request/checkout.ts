@@ -17,7 +17,7 @@ import type {
   RemoteName,
 } from "../../shared/pull-request-ipc";
 import type { SshHosts } from "../../shared/node/ssh-host";
-import { defaultBranch, listRemotes, remoteDefaultBranch } from "../git/ops";
+import { listBranches, listRemotes, remoteDefaultBranch } from "../git/ops";
 import { clonePartial } from "../git/remote";
 import type { GitRunner } from "../git/runner";
 import { pathExists } from "../paths";
@@ -101,8 +101,10 @@ async function suggestBase(
   if (remoteHead.ok && remoteHead.value !== null) {
     return { name: remoteHead.value, from: "remoteHead" };
   }
-  const local = await defaultBranch(runner, checkout.repo.path);
-  return local.ok && local.value !== null ? { name: local.value, from: "localDefault" } : null;
+  const local = await listBranches(runner, checkout.repo.path);
+  return local.ok && local.value.defaultBranch !== null
+    ? { name: local.value.defaultBranch, from: "localDefault" }
+    : null;
 }
 
 async function found(

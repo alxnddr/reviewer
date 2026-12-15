@@ -6,15 +6,8 @@ import type {
   LocalBranchesResponse,
   LocalRepo,
 } from "../../shared/local-branches-ipc";
-import {
-  commitsAhead,
-  listBranchTips,
-  originHead,
-  pickDefaultBranch,
-  resolveCommit,
-  userEmail,
-  type BranchTip,
-} from "../git/ops";
+import { commitsAhead, listBranchTips, type BranchTip } from "../git/branch-tips";
+import { originHead, pickDefaultBranch, resolveCommit, userEmail } from "../git/ops";
 import { listWorktrees, type WorktreeEntry } from "../git/worktrees";
 import type { GitRunner } from "../git/runner";
 import { realPath } from "../paths";

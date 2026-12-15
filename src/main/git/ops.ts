@@ -1,7 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename } from "node:path";
 import { assertNever } from "../../shared/assert";
-import { errnoCode } from "../../shared/errors";
 import {
   BranchName,
   Commit,
@@ -10,9 +8,6 @@ import {
   type CommitLog,
   CommitSha,
   type DiffSelection,
-  type FileAtRef,
-  type FileContentsRequest,
-  type FileContentsSource,
   type GitResult,
   type LogEntry,
   type LogRange,
@@ -206,58 +201,6 @@ export async function getDiff(
   }
 }
 
-function isPathAbsentAtRef(stderr: string): boolean {
-  return /does not exist in|exists on disk, but not in/iu.test(stderr);
-}
-
-function revForShowSource(
-  source: Extract<FileContentsSource, { kind: "ref" | "parentOf" | "head" }>,
-): string {
-  switch (source.kind) {
-    case "ref":
-      return source.ref;
-    case "parentOf":
-      return `${source.commit}^`;
-    case "head":
-      return "HEAD";
-    default:
-      return assertNever(source);
-  }
-}
-
-export async function getFileContents(
-  runner: GitRunner,
-  request: FileContentsRequest,
-): Promise<GitResult<FileAtRef>> {
-  const { repoPath, source, path } = request;
-  if (source.kind === "worktree") {
-    return readWorktreeFile(repoPath, path);
-  }
-  const result = await runner.run({
-    cwd: repoPath,
-    subcommand: "show",
-    args: [`${revForShowSource(source)}:${path}`],
-  });
-  if (result.ok) return { ok: true, value: { kind: "present", text: result.stdout } };
-  if (result.failure.code === "exited" && isPathAbsentAtRef(result.failure.stderr)) {
-    return { ok: true, value: { kind: "absent" } };
-  }
-  return failure(mapRunFailure(result.failure, repoPath));
-}
-
-async function readWorktreeFile(repoPath: RepoPath, path: string): Promise<GitResult<FileAtRef>> {
-  try {
-    const text = await readFile(join(repoPath, path), "utf8");
-    return { ok: true, value: { kind: "present", text } };
-  } catch (error) {
-    const code = errnoCode(error);
-    if (code === "ENOENT" || code === "EISDIR") {
-      return { ok: true, value: { kind: "absent" } };
-    }
-    return failure({ code: "unexpected" });
-  }
-}
-
 export async function verifyAncestry(
   runner: GitRunner,
   repoPath: RepoPath,
@@ -410,62 +353,6 @@ export async function userEmail(
   return { ok: true, value: email.length > 0 ? email : null };
 }
 
-export type BranchTip = {
-  name: BranchName;
-  tip: CommitSha;
-  committedAt: string;
-  authorEmail: string;
-};
-
-const TIP_SEPARATOR = "\u0000";
-
-export async function listBranchTips(
-  runner: GitRunner,
-  repoPath: string,
-): Promise<GitResult<BranchTip[]>> {
-  const result = await runGit(runner, {
-    cwd: repoPath,
-    subcommand: "for-each-ref",
-    args: [
-      "--sort=-committerdate",
-      "--format=%(refname)%00%(objectname)%00%(committerdate:iso-strict)%00%(authoremail)",
-      "refs/heads",
-    ],
-  });
-  if (!result.ok) return result;
-  const tips: BranchTip[] = [];
-  for (const line of result.value.split("\n")) {
-    const [ref, sha, committedAt, email] = line.split(TIP_SEPARATOR);
-    const name = BranchName.safeParse(ref?.replace(/^refs\/heads\//u, ""));
-    const tip = CommitSha.safeParse(sha);
-    if (name.success && tip.success && committedAt !== undefined && email !== undefined) {
-      tips.push({
-        name: name.data,
-        tip: tip.data,
-        committedAt,
-        authorEmail: email.replace(/^<(.*)>$/u, "$1"),
-      });
-    }
-  }
-  return { ok: true, value: tips };
-}
-
-export async function commitsAhead(
-  runner: GitRunner,
-  repoPath: string,
-  base: string,
-  head: string,
-): Promise<GitResult<number>> {
-  const result = await runGit(runner, {
-    cwd: repoPath,
-    subcommand: "rev-list",
-    args: ["--count", `${base}..${head}`],
-  });
-  if (!result.ok) return result;
-  const count = Number(result.value.trim());
-  return Number.isSafeInteger(count) ? { ok: true, value: count } : failure({ code: "unexpected" });
-}
-
 export async function remoteDefaultBranch(
   runner: GitRunner,
   repoPath: string,
@@ -485,14 +372,6 @@ export async function remoteDefaultBranch(
   }
   const parsed = BranchName.safeParse(target.slice(prefix.length));
   return { ok: true, value: parsed.success ? parsed.data : null };
-}
-
-export async function defaultBranch(
-  runner: GitRunner,
-  repoPath: string,
-): Promise<GitResult<BranchName | null>> {
-  const branches = await listBranches(runner, repoPath);
-  return branches.ok ? { ok: true, value: branches.value.defaultBranch } : branches;
 }
 
 export async function resolveCommit(

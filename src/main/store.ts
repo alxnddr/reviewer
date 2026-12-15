@@ -18,6 +18,7 @@ export function configureAppStore(options: AppStoreOptions = {}): void {
 export function appStore(): AppStore {
   store ??= new Store<Record<string, unknown>>({
     name: "settings",
+    // Corrupt JSON reads as {} instead of throwing.
     clearInvalidConfig: true,
     ...(configured.directory === undefined ? {} : { cwd: configured.directory }),
   });
