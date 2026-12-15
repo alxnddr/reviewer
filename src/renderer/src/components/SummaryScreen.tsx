@@ -51,7 +51,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { ShortcutHint } from "@/components/ui/kbd";
-import { BranchReReview } from "@/components/BranchRows";
+import { BranchReReview } from "@/components/BranchReReview";
 import { ChangeStats, DriftLine } from "@/components/ChangeFacts";
 import { CommentBody } from "@/components/CommentBody";
 import { CommentEvidence } from "@/components/CommentEvidence";
