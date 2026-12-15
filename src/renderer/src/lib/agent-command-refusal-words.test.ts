@@ -2,12 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   argvOf,
   COMMAND_VALUES,
-  readCommand,
-  refusedAt,
   SPECIAL_CONSTRUCTS,
   type CommandValueName,
   type SpecialConstruct,
 } from "../../../shared/agent-command";
+import { readCommand, refusedAt } from "../../../shared/agent-command-read";
 import {
   lineRefusalSentence,
   offSentence,

@@ -2,14 +2,13 @@ import {
   AGENT_COMMAND_MAX,
   argvOf,
   COMMAND_VALUES,
-  readCommand,
-  refusedAt,
   type CommandNote,
   type CommandRefusal,
   type CommandValueName,
   type EqualsPlace,
   type SpecialConstruct,
 } from "../../../shared/agent-command";
+import { readCommand, refusedAt } from "../../../shared/agent-command-read";
 import type {
   AgentCommandStatus,
   LineRefusal,

@@ -6,7 +6,7 @@ import type { PatchFile } from "./diff/patch";
 
 export const MAX_LAYER_DEPTH = 5;
 
-type LayerOutlineEntry = {
+export type LayerOutlineEntry = {
   layer: ReviewLayer;
   depth: number;
   ordinal: string;
@@ -243,7 +243,7 @@ export function soloFiles(
   return files.filter((file) => wanted.has(file.path));
 }
 
-type EmptySoloReason = "drifted" | "empty";
+export type EmptySoloReason = "drifted" | "empty";
 
 export function emptySoloReason(
   layer: ReviewLayer,

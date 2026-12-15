@@ -42,7 +42,7 @@ export function isExternalUrl(url: string): boolean {
 
 export type ReferenceSpan = { side: ReviewSide; startLine: number; endLine: number };
 
-type FileReference = {
+export type FileReference = {
   label: string;
   url: string;
   path: string;
