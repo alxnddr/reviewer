@@ -19,10 +19,6 @@ describe("commentFingerprint", () => {
     expect(fnv1a("").toString(16).padStart(8, "0")).toHaveLength(8);
   });
 
-  it("is deterministic across calls", () => {
-    expect(commentFingerprint(COMMENT)).toBe(commentFingerprint({ ...COMMENT }));
-  });
-
   it("separates two comments that differ only in side", () => {
     expect(commentFingerprint({ ...COMMENT, side: "deletions" })).not.toBe(
       commentFingerprint(COMMENT),

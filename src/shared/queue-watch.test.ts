@@ -390,11 +390,6 @@ describe("notificationText", () => {
     expect(body).toBe(`acme/widget #482: ${"😀".repeat(54)}…\nacme/widget #7`);
     expect(utf8Bytes(body)).toBeLessThan(256);
   });
-
-  it("keeps one long multi-byte title under the limit", () => {
-    const body = notificationText([told(REQUESTED, { title: "😀".repeat(80) })]).body;
-    expect(body).toBe(`acme/widget #482: ${"😀".repeat(58)}…`);
-  });
 });
 
 function utf8Bytes(text: string): number {

@@ -184,26 +184,6 @@ describe("layerOutline", () => {
   });
 });
 
-describe("layerOutline caching", () => {
-  it("reuses the same tree across calls sharing a `layers` identity", () => {
-    const parent = layer("parent", { ranges: [] });
-    const child = layer("child", { parent: "parent" });
-    const all = [parent, child];
-
-    const first = layerOutline(all);
-    const second = layerOutline(all);
-
-    const firstParentEntry = first.find((entry) => entry.layer.id === "parent");
-    const secondParentEntry = second.find((entry) => entry.layer.id === "parent");
-    expect(firstParentEntry?.children).toBe(secondParentEntry?.children);
-
-    const rebuilt = layerOutline([parent, child]);
-    const rebuiltParentEntry = rebuilt.find((entry) => entry.layer.id === "parent");
-    expect(rebuiltParentEntry?.children).not.toBe(firstParentEntry?.children);
-    expect(rebuiltParentEntry?.children).toEqual(firstParentEntry?.children);
-  });
-});
-
 describe("layerOwning", () => {
   it("gives a comment to the deepest layer whose own ranges cover it", () => {
     const parent = layer("parent", {

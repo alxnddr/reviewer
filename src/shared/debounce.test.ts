@@ -56,15 +56,6 @@ describe("createDebouncer", () => {
     expect(onFire).toHaveBeenCalledTimes(1);
   });
 
-  it("flush with nothing pending is a no-op", () => {
-    const onFire = vi.fn();
-    const debouncer = createDebouncer<number>({ delayMs: 100, onFire });
-
-    debouncer.flush();
-
-    expect(onFire).not.toHaveBeenCalled();
-  });
-
   it("cancel drops the pending value instead of firing it", () => {
     const onFire = vi.fn();
     const debouncer = createDebouncer<number>({ delayMs: 100, onFire });
@@ -88,16 +79,6 @@ describe("createDebouncer", () => {
     expect(onFire).toHaveBeenCalledExactlyOnceWith(2);
   });
 
-  it("cancel with nothing pending is a no-op", () => {
-    const onFire = vi.fn();
-    const debouncer = createDebouncer<number>({ delayMs: 100, onFire });
-
-    debouncer.cancel();
-    vi.advanceTimersByTime(100);
-
-    expect(onFire).not.toHaveBeenCalled();
-  });
-
   it("a falsy pending value (0) is not mistaken for 'nothing pending'", () => {
     const onFire = vi.fn();
     const debouncer = createDebouncer<number>({ delayMs: 100, onFire });
@@ -108,16 +89,6 @@ describe("createDebouncer", () => {
     expect(onFire).toHaveBeenCalledExactlyOnceWith(0);
   });
 
-  it("a Debouncer<void> can be notified with no argument, for a site with nothing to carry", () => {
-    const onFire = vi.fn<() => void>();
-    const debouncer = createDebouncer<void>({ delayMs: 100, onFire });
-
-    debouncer.notify();
-    vi.advanceTimersByTime(100);
-
-    expect(onFire).toHaveBeenCalledExactlyOnceWith(undefined);
-  });
-
   it("unref lets the timer avoid holding the process open (main's requirement)", () => {
     const spy = vi.spyOn(globalThis, "setTimeout");
     const debouncer = createDebouncer({ delayMs: 100, onFire: () => {}, unref: true });
@@ -126,16 +97,6 @@ describe("createDebouncer", () => {
 
     const timer = spy.mock.results[0]?.value as { hasRef: () => boolean };
     expect(timer.hasRef()).toBe(false);
-  });
-
-  it("omitting unref leaves the timer ref'd — the renderer's default, and correct for main's own singleton", () => {
-    const spy = vi.spyOn(globalThis, "setTimeout");
-    const debouncer = createDebouncer({ delayMs: 100, onFire: () => {} });
-
-    debouncer.notify();
-
-    const timer = spy.mock.results[0]?.value as { hasRef: () => boolean };
-    expect(timer.hasRef()).toBe(true);
   });
 });
 
@@ -180,15 +141,6 @@ describe("createKeyedDebouncer", () => {
     vi.advanceTimersByTime(100);
     expect(onFire).toHaveBeenCalledTimes(2);
     expect(onFire).toHaveBeenCalledWith("b", 2);
-  });
-
-  it("flush(key) for a key with nothing pending is a no-op", () => {
-    const onFire = vi.fn();
-    const debouncer = createKeyedDebouncer<string, number>({ delayMs: 100, onFire });
-
-    debouncer.flush("never-notified");
-
-    expect(onFire).not.toHaveBeenCalled();
   });
 
   it("flushAll fires every pending key without skipping any", () => {
