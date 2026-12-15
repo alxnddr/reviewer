@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
   Bell,
   Check,
@@ -10,7 +10,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import type { GitHubQueue, GitHubQueueFailure } from "../../../shared/github-ipc";
-import { pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
+import { pullRequestLabel, pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { QueueRow } from "../../../shared/review-queue";
 import { Avatar } from "@/components/Avatar";
 import { CheckoutSheet } from "@/components/CheckoutSheet";
@@ -25,8 +25,9 @@ import { copiesPrompt, pressPlan, type PressPlan } from "@/lib/agent-command-pre
 import { queueCommandLine, queueRunHint, stillRunningHint } from "@/lib/agent-command-words";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { FocusChevron, StackHeader, type StackChoice } from "@/components/ReviewFocus";
-import { queueFailureMessage } from "@/lib/github-failure-message";
+import { githubFailureMessage, queueFailureMessage } from "@/lib/github-failure-message";
 import { openFilesPageOnGitHub } from "@/lib/open-on-github";
+import { pastedLine, type PastedEntry, type PullRequestState } from "@/lib/pasted-pull-request";
 import { refetchFailureWords } from "@/lib/pull-request-failure-message";
 import { fetchWaitsFor } from "@/lib/pull-request-moved";
 import { openPullRequestHint } from "@/lib/pull-request-names";
@@ -48,7 +49,7 @@ import {
 import type { AccountView } from "@/lib/github-connection";
 import { cn } from "@/lib/utils";
 import { runFor, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
-import type { Loadable } from "@/stores/pull-request-facts";
+import { usePullRequestFactsStore, type Loadable } from "@/stores/pull-request-facts";
 import { refetchKey, usePullRequestStore, validBase } from "@/stores/pull-request";
 import { useQueueWatchStore } from "@/stores/queue-watch";
 import { useReviewStore } from "@/stores/review";
@@ -71,6 +72,8 @@ type PullRequestsColumnProps = {
   queue: Loadable<GitHubQueue, GitHubQueueFailure> | null;
   /** The queue's rows, or a search's matches among them. */
   rows: readonly QueueRow[];
+  /** A pasted address the queue does not list, drawn in place of the rows. */
+  pasted: PastedEntry | null;
   searching: boolean;
   now: Date;
   compact: boolean;
@@ -80,6 +83,7 @@ export function PullRequestsColumn({
   view,
   queue,
   rows,
+  pasted,
   searching,
   now,
   compact,
@@ -95,12 +99,14 @@ export function PullRequestsColumn({
           login={view.login}
           queue={queue}
           rows={rows}
+          pasted={pasted}
           searching={searching}
           now={now}
         />
       ) : (
         <>
           <ColumnHeading id="review-queue-heading">Pull requests</ColumnHeading>
+          {pasted?.kind === "unconnected" && <UnconnectedRow pr={pasted.pr} />}
           <ConnectGitHub view={view} compact={compact} />
         </>
       )}
@@ -112,15 +118,18 @@ function ConnectedQueue({
   login,
   queue,
   rows,
+  pasted,
   searching,
   now,
 }: {
   login: string;
   queue: Loadable<GitHubQueue, GitHubQueueFailure> | null;
   rows: readonly QueueRow[];
+  pasted: PastedEntry | null;
   searching: boolean;
   now: Date;
 }): ReactElement {
+  const refreshFacts = usePullRequestFactsStore((state) => state.refresh);
   const outcomes = useReviewQueueStore((state) => outcomesFor(state.entry, login));
   const [press, pressStack, sheet] = useRowPress(login);
   const commandLine = queueCommandLine(useAgentCommandStore((state) => state.status));
@@ -145,6 +154,25 @@ function ConnectedQueue({
         onPress={(action, focus) => {
           unmark(row.item.pullRequest);
           press(row, action, { focus: focus ?? "" });
+        }}
+      />
+    );
+  };
+  const drawPasted = (row: QueueRow, state: PullRequestState): ReactElement => {
+    const pr = row.item.pullRequest;
+    const key = refetchKey(pr);
+    return (
+      <QueueRowView
+        key={key}
+        row={row}
+        now={now}
+        outcome={outcomes[key] ?? null}
+        marked={false}
+        inStack={false}
+        pastedState={state}
+        onPress={(action, focus) => {
+          // The press is recorded at the head it fetched, so the row asks GitHub's head again.
+          void press(row, action, { focus: focus ?? "" }).then(() => refreshFacts(pr, null));
         }}
       />
     );
@@ -204,10 +232,15 @@ function ConnectedQueue({
           {commandLine.sentence} <SettingsPlaceLink section="github" place="Change" />
         </p>
       )}
-      <QueueBody queue={queue} rows={rows} searching={searching} />
-      {searching ? (
-        <div className="flex flex-col">{rows.map((row) => drawRow(row))}</div>
+      {pasted === null ? (
+        <QueueBody queue={queue} rows={rows} searching={searching} />
       ) : (
+        <PastedView pasted={pasted} drawRow={drawPasted} />
+      )}
+      {pasted === null && searching && (
+        <div className="flex flex-col">{rows.map((row) => drawRow(row))}</div>
+      )}
+      {pasted === null && !searching && (
         <>
           {queue?.phase === "loaded" && rows.length > 0 && waitingOnly && <NothingNeedsYou />}
           {bands.map((band, index) => {
@@ -507,6 +540,68 @@ function openInDialog(pr: PullRequest): void {
   void dialog.locate(pr);
 }
 
+/** A pasted address the queue does not list: GitHub's answer as a row, or the address while it is
+ * asked, why it did not answer, or the way to Review Pull Request… while gh is not connected. */
+function PastedView({
+  pasted,
+  drawRow,
+}: {
+  pasted: PastedEntry;
+  drawRow: (row: QueueRow, state: PullRequestState) => ReactElement;
+}): ReactElement {
+  switch (pasted.kind) {
+    case "row":
+      return drawRow(pasted.row, pasted.state);
+    case "reading":
+      return (
+        <AddressRow pr={pasted.pr}>
+          <span className="inline-flex items-center gap-1.5">
+            <LoaderCircle aria-hidden="true" className="size-3 animate-spin" />
+            Asking GitHub…
+          </span>
+        </AddressRow>
+      );
+    case "failed":
+      return (
+        <AddressRow pr={pasted.pr}>
+          <WithSettingsLink text={githubFailureMessage(pasted.failure)} />
+        </AddressRow>
+      );
+    case "unconnected":
+      return <UnconnectedRow pr={pasted.pr} />;
+  }
+}
+
+function UnconnectedRow({ pr }: { pr: PullRequest }): ReactElement {
+  return (
+    <AddressRow pr={pr}>
+      <Button size="sm" variant="outline" data-row-primary onClick={() => openInDialog(pr)}>
+        Review Pull Request…
+      </Button>
+    </AddressRow>
+  );
+}
+
+/** A pasted pull request known only by its address: the address, the link to it, and one line. */
+function AddressRow({ pr, children }: { pr: PullRequest; children: ReactNode }): ReactElement {
+  const hint = openPullRequestHint(pr);
+  return (
+    <div className="-mx-2.5 flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1 rounded-lg px-2.5 py-2 text-xs text-text-muted">
+      <TooltipHint content={hint} side="top" align="start">
+        <a
+          data-start-row
+          href={pullRequestUrl(pr)}
+          aria-label={hint}
+          className="min-w-0 truncate rounded-sm text-sm text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {pullRequestLabel(pr)}
+        </a>
+      </TooltipHint>
+      {children}
+    </div>
+  );
+}
+
 type QueueRowViewProps = {
   row: QueueRow;
   now: Date;
@@ -515,6 +610,8 @@ type QueueRowViewProps = {
   marked: boolean;
   /** Drawn inside its stack's group, which says what the stack is: the row shows its layer. */
   inStack: boolean;
+  /** For a pasted pull request the queue does not list, its state on GitHub; null for a queue row. */
+  pastedState?: PullRequestState | null;
   onPress: (action: QueueAction, focus?: string) => void;
 };
 
@@ -526,13 +623,17 @@ function QueueRowView({
   outcome,
   marked,
   inStack,
+  pastedState = null,
   onPress,
 }: QueueRowViewProps): ReactElement {
   const { item, stage } = row;
   const stack = item.stack ?? null;
   const pr = item.pullRequest;
   const about = refetchKey(pr);
-  const line = stageLine(stage, now.getTime());
+  const line =
+    pastedState === null
+      ? stageLine(stage, now.getTime())
+      : pastedLine(stage, pastedState, now.getTime());
   const button = stageButton(stage);
   const hint = openPullRequestHint(pr);
 
@@ -561,7 +662,9 @@ function QueueRowView({
             <span className="font-medium text-muted-foreground">New</span>
           </TooltipHint>
         )}
-        <span title={absoluteTime(item.updatedAt)}>{shortAge(item.updatedAt, now)}</span>
+        {pastedState === null && (
+          <span title={absoluteTime(item.updatedAt)}>{shortAge(item.updatedAt, now)}</span>
+        )}
       </span>
       <span className="col-start-1 flex min-w-0 items-center gap-x-3 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
         <TooltipHint content={hint} side="top" align="start">
@@ -634,6 +737,7 @@ function RowButton({
         <Button
           size="sm"
           variant={button.primary ? "default" : "outline"}
+          data-row-primary
           onClick={() => void openReviewByPath(button.path)}
         >
           {button.label}
@@ -644,6 +748,7 @@ function RowButton({
         <Button
           size="sm"
           variant="outline"
+          data-row-primary
           onClick={() => openFilesPageOnGitHub(row.item.pullRequest)}
         >
           {button.label}
@@ -694,6 +799,7 @@ function PressButton({
         )}
         disabled={busy}
         aria-disabled={holds !== null}
+        data-row-primary
         onClick={() => {
           if (holds === null) {
             onPress(button.action);

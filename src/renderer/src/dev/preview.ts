@@ -2817,6 +2817,31 @@ export function applyPreviewState(): void {
       // same, with a query typed by the shot (`preview-shots.mjs`'s `@selector|text`).
       seedQueueScene(loadedQueue());
       break;
+    case "start-queue-paste": {
+      // The queue's scene with GitHub's answer about a pull request it does not list, which the
+      // shot pastes into the search (`@input|https://github.com/elsewhere/tool/pull/31`).
+      seedQueueScene(loadedQueue());
+      const pasted: PullRequest = {
+        host: "github.com",
+        owner: "elsewhere",
+        repo: "tool",
+        number: 31,
+      };
+      usePullRequestFactsStore.setState({
+        facts: {
+          [factsKey(pasted)]: {
+            pr: pasted,
+            info: {
+              phase: "loaded",
+              value: previewInfo({ title: "Speed up the tokenizer on long lines", author: "kim" }),
+              fetchedAt: Date.now(),
+            },
+            activity: { phase: "idle" },
+          },
+        },
+      });
+      break;
+    }
     case "start-queue-loading":
       // The first ask on its way: the heading and one quiet line, the list under it.
       seedQueueScene({ phase: "loading" });

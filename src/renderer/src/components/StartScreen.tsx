@@ -7,18 +7,22 @@ import {
   type ReactElement,
 } from "react";
 import { Search } from "lucide-react";
+import type { CommandRun } from "../../../shared/agent-command-ipc";
 import type { GitFailure } from "../../../shared/git";
-import { pullRequestKey } from "../../../shared/pull-request";
-import { queueRows, type QueueRow, type QueueRun } from "../../../shared/review-queue";
+import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
+import { queueRows, reviewsOf, type QueueRow, type QueueRun } from "../../../shared/review-queue";
 import { GitFailureText } from "@/components/GitFailureText";
 import { ReviewsColumn } from "@/components/ReviewHistory";
 import { PullRequestsColumn } from "@/components/ReviewQueue";
 import { filterRecents } from "@/lib/recent-reviews";
 import { accountView } from "@/lib/github-connection";
+import { FOCUS_REFRESH_MS } from "@/lib/focus-refresh";
+import { pastedPullRequest, readStartField } from "@/lib/pasted-pull-request";
 import { useCoarseNow } from "@/lib/use-coarse-now";
 import { useQueueSeen } from "@/lib/use-queue-seen";
 import { runFor, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
 import { useGitHubStore } from "@/stores/github";
+import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
 import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
@@ -78,19 +82,54 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
             answer,
             reviews,
             (pr) => presses[pullRequestKey(pr)] ?? null,
-            (pr): QueueRun | null => {
-              const run = runFor(runs, pr);
-              return run === null
-                ? null
-                : { startedAt: Date.parse(run.startedAt), ended: !runIsOut(run) };
-            },
+            (pr) => queueRun(runs, pr),
             now.getTime(),
           ),
     [answer, reviews, presses, runs, now],
   );
   const searching = query.trim() !== "";
-  const reviewMatches = useMemo(() => filterRecents(reviews, query), [reviews, query]);
+  const field = useMemo(() => readStartField(query), [query]);
+  const pastedPr = field.kind === "pullRequest" ? field.pr : null;
+  const loadFacts = usePullRequestFactsStore((state) => state.load);
+  const refreshFacts = usePullRequestFactsStore((state) => state.refresh);
+  const pastedInfo = usePullRequestFactsStore((state) =>
+    pastedPr === null ? null : (state.facts[factsKey(pastedPr)]?.info ?? null),
+  );
+  // GitHub is asked about a pasted pull request once, and again when its answer is as old as the
+  // focus refresh allows, since the head it holds decides the row's stage.
+  useEffect(() => {
+    if (login === null || pastedPr === null) {
+      return;
+    }
+    const info = usePullRequestFactsStore.getState().facts[factsKey(pastedPr)]?.info;
+    if (info?.phase === "loaded" && Date.now() - info.fetchedAt >= FOCUS_REFRESH_MS) {
+      void refreshFacts(pastedPr, null);
+    } else {
+      void loadFacts(pastedPr);
+    }
+  }, [login, pastedPr, loadFacts, refreshFacts]);
+  const pasted = useMemo(
+    () =>
+      pastedPr === null
+        ? null
+        : pastedPullRequest(pastedPr, {
+            connected: login !== null,
+            rows,
+            info: pastedInfo,
+            recents: reviews,
+            press: presses[pullRequestKey(pastedPr)] ?? null,
+            run: queueRun(runs, pastedPr),
+            now: now.getTime(),
+          }),
+    [pastedPr, login, rows, pastedInfo, reviews, presses, runs, now],
+  );
+  const reviewMatches = useMemo(
+    () => (pastedPr === null ? filterRecents(reviews, query) : reviewsOf(reviews, pastedPr)),
+    [reviews, query, pastedPr],
+  );
   const rowMatches = useMemo(() => filterRows(rows, query), [rows, query]);
+  const matchedRows = searching ? rowMatches : rows;
+  const shownRows = pasted?.kind === "queued" ? pasted.rows : matchedRows;
   useQueueSeen(queue, login !== null && !searching);
 
   // Nothing until the store has answered: a relaunch that restores a session resolves within a
@@ -105,6 +144,13 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
         event.preventDefault();
         pageRef.current?.querySelector<HTMLElement>("[data-start-row]")?.focus();
         break;
+      case "Enter":
+        // A pasted address draws one pull request; Enter takes its row's one action.
+        if (pastedPr !== null) {
+          event.preventDefault();
+          pageRef.current?.querySelector<HTMLElement>("[data-row-primary]")?.click();
+        }
+        break;
       case "Escape":
         if (query !== "") {
           event.preventDefault();
@@ -117,6 +163,8 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   };
 
   const hasSearch = reviews.length > 0 || view.kind === "connected";
+  const fieldLabel =
+    view.kind === "connected" ? "Search, or paste a pull request link" : "Search reviews";
 
   return (
     <div ref={pageRef} className="flex h-full flex-col bg-background">
@@ -128,12 +176,8 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
               type="text"
               autoComplete="off"
               spellCheck={false}
-              aria-label={
-                view.kind === "connected" ? "Search pull requests and reviews" : "Search reviews"
-              }
-              placeholder={
-                view.kind === "connected" ? "Search pull requests and reviews" : "Search reviews"
-              }
+              aria-label={fieldLabel}
+              placeholder={fieldLabel}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={onFieldKeyDown}
@@ -152,7 +196,8 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
           <PullRequestsColumn
             view={view}
             queue={queue}
-            rows={searching ? rowMatches : rows}
+            rows={shownRows}
+            pasted={pasted?.kind === "queued" ? null : pasted}
             searching={searching}
             now={now}
             compact={compact}
@@ -168,6 +213,11 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
       </div>
     </div>
   );
+}
+
+function queueRun(runs: Readonly<Record<string, CommandRun>>, pr: PullRequest): QueueRun | null {
+  const run = runFor(runs, pr);
+  return run === null ? null : { startedAt: Date.parse(run.startedAt), ended: !runIsOut(run) };
 }
 
 /** The rows a query matches: every word somewhere in the title, the repository, the number or
