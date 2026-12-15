@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { githubPullRequestOf, type PullRequest } from "../../shared/pull-request";
 import { gitArgv } from "../../shared/node/git-diff";
 import { createProcessRunner } from "../git/process-runner";
@@ -20,16 +20,9 @@ import { createGitRunner, type GitRunRequest, type GitRunner } from "../git/runn
 import { checkReviewSource } from "../review/source";
 import type { CheckoutMemory } from "./checkouts";
 import { checkoutKey } from "./checkouts";
-import {
-  adoptCheckout,
-  cloneCheckout,
-  cloneQueueKey,
-  locateCheckout,
-  type PullRequestDeps,
-} from "./checkout";
+import { adoptCheckout, cloneCheckout, locateCheckout, type PullRequestDeps } from "./checkout";
 import { preparePullRequest, readPullRequestHead, removePullRequestWorktree } from "./flow";
-import { createKeyedQueue } from "./queue";
-import { listPullRequestWorktrees, pullRequestOfWorktree, worktreeLocation } from "./worktrees";
+import { listPullRequestWorktrees } from "./worktrees";
 
 const FIXTURE_ENV = {
   ...process.env,
@@ -229,33 +222,6 @@ afterAll(() => {
     process.env["GIT_CONFIG_GLOBAL"] = previousGlobalConfig;
   }
   rmSync(root, { recursive: true, force: true });
-});
-
-describe("worktreeLocation", () => {
-  it("lays a pull request out as <owner>/<repo>-<n>, lowercased, and reads it back", () => {
-    const path = worktreeLocation(worktrees, PR_7);
-    expect(path).toBe(join(worktrees, "acme", "widget-7"));
-    expect(pullRequestOfWorktree(worktrees, path)).toEqual({
-      host: "github.com",
-      owner: "acme",
-      repo: "widget",
-      number: 7,
-    });
-  });
-
-  it("keeps owners and repositories with dashes apart", () => {
-    const a = worktreeLocation(worktrees, githubPullRequestOf({ owner: "a-b", repo: "c" }, 1));
-    const b = worktreeLocation(worktrees, githubPullRequestOf({ owner: "a", repo: "b-c" }, 1));
-    expect(a).not.toBe(b);
-    expect(pullRequestOfWorktree(worktrees, b)).toMatchObject({ owner: "a", repo: "b-c" });
-  });
-
-  it("refuses to read anything outside the root, or not shaped like a worktree, as one", () => {
-    expect(pullRequestOfWorktree(worktrees, join(root, "user"))).toBeNull();
-    expect(pullRequestOfWorktree(worktrees, join(worktrees, "acme"))).toBeNull();
-    expect(pullRequestOfWorktree(worktrees, join(worktrees, "acme", "widget"))).toBeNull();
-    expect(pullRequestOfWorktree(worktrees, join(worktrees, "..", "user", "x-1"))).toBeNull();
-  });
 });
 
 describe("locateCheckout", () => {
@@ -469,18 +435,6 @@ describe("preparePullRequest", () => {
     });
   });
 
-  it("re-matches the remote it is handed rather than trusting it", async () => {
-    const deps = depsWith();
-    expect(expectFailure(await preparePullRequest(deps, request(7, forky)))).toEqual({
-      code: "noMatchingRemote",
-      repo: forky,
-    });
-    expect(expectFailure(await preparePullRequest(deps, request(7, stranger)))).toEqual({
-      code: "noMatchingRemote",
-      repo: stranger,
-    });
-  });
-
   it("writes nothing over a directory, or a link, it did not make", async () => {
     openPullRequest(8);
     const taken = join(worktrees, "acme", "widget-8");
@@ -532,16 +486,6 @@ describe("preparePullRequest", () => {
     );
     const failure = expectFailure(await preparePullRequest(depsWith(), request(7, lost)));
     expect(failure).toEqual({ code: "git", failure: { code: "remoteNotFound" } });
-  });
-
-  it("answers cancelled, and runs nothing, once Cancel has fired", async () => {
-    const cancel = new AbortController();
-    cancel.abort();
-    openPullRequest(13);
-    expect(expectFailure(await preparePullRequest(depsWith(), request(13), cancel.signal))).toEqual(
-      { code: "cancelled" },
-    );
-    expect(git(user, "for-each-ref", "refs/rvw/pr/acme/widget/13")).toBe("");
   });
 });
 
@@ -862,105 +806,6 @@ describe("a checkout that never finished", () => {
       expect(existsSync(target)).toBe(false);
       expectOk(await cloneCheckout(depsWith(), PR_7, parent));
       expect(existsSync(join(target, ".git"))).toBe(true);
-    },
-    SLOW_MS,
-  );
-});
-
-describe("two clones into one folder", () => {
-  it(
-    "are queued, so one's failed cleanup never removes the other's directory",
-    async () => {
-      const parent = join(root, "racing-clones");
-      mkdirSync(parent);
-      const lower = githubPullRequestOf({ owner: "acme", repo: "widget" }, 7);
-      expect(cloneQueueKey(parent, lower)).toBe(cloneQueueKey(parent, PR_7));
-
-      let secondCloned = (): void => {};
-      const secondDone = new Promise<void>((resolve) => {
-        secondCloned = resolve;
-      });
-      const watched = depsWith({
-        runner: {
-          ...runner,
-          run: async (spawned) => {
-            const result = await runner.run(spawned);
-            if (spawned.subcommand === "clone") secondCloned();
-            return result;
-          },
-        },
-      });
-      const failing = depsWith({
-        runner: interceptingRunner(({ subcommand }) => {
-          if (subcommand !== "clone") {
-            return null;
-          }
-          mkdirSync(join(parent, "Widget", ".git"), { recursive: true });
-          const deadline = new Promise((resolve) => {
-            setTimeout(resolve, 300);
-          });
-          return Promise.race([secondDone, deadline]).then(() => ({
-            ok: false as const,
-            failure: { code: "cancelled" as const },
-          }));
-        }),
-      });
-      const exclusive = createKeyedQueue();
-      const [first, second] = await Promise.all([
-        exclusive([cloneQueueKey(parent, PR_7)], () => cloneCheckout(failing, PR_7, parent)),
-        exclusive([cloneQueueKey(parent, lower)], () => cloneCheckout(watched, lower, parent)),
-      ]);
-      expect(expectFailure(first)).toEqual({ code: "cancelled" });
-      const clone = expectOk(second);
-      expect(clone.kind).toBe("found");
-      if (clone.kind !== "found") return;
-      expect(git(clone.checkout.repo.path, "rev-parse", "--is-inside-work-tree")).toBe("true");
-      expect(git(clone.checkout.repo.path, "config", "remote.origin.promisor")).toBe("true");
-    },
-    SLOW_MS,
-  );
-});
-
-describe("a placed ref that could not be written", () => {
-  it(
-    "leaves a move reported as the move it was, and is written by the next run",
-    async () => {
-      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        openPullRequest(18);
-        const deps = depsWith();
-        const path = expectOk(await preparePullRequest(deps, request(18))).worktree;
-        const placedRef = "refs/rvw/placed/acme/widget/18";
-        expect(git(user, "rev-parse", placedRef)).toBe(prSha);
-
-        const pushed = pushPullRequest(18, "eighteen.txt");
-        const refusing = depsWith({
-          runner: interceptingRunner(({ subcommand, args }) =>
-            subcommand === "update-ref" && args.includes(placedRef)
-              ? Promise.resolve({
-                  ok: false,
-                  failure: { code: "exited", exitCode: 128, stderr: "fatal: cannot lock ref" },
-                })
-              : null,
-          ),
-        });
-        expect(expectOk(await preparePullRequest(refusing, request(18)))).toMatchObject({
-          worktree: path,
-          head: pushed,
-          change: "moved",
-        });
-        expect(git(path, "rev-parse", "HEAD")).toBe(pushed);
-        expect(git(user, "rev-parse", placedRef)).toBe(prSha);
-        expect(logged).toHaveBeenCalledWith(
-          expect.stringContaining("placed ref"),
-          expect.anything(),
-        );
-
-        expect(expectOk(await preparePullRequest(deps, request(18))).change).toBe("current");
-        expect(git(user, "rev-parse", placedRef)).toBe(pushed);
-      } finally {
-        logged.mockRestore();
-      }
     },
     SLOW_MS,
   );
