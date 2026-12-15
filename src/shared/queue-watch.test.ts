@@ -36,12 +36,12 @@ function told(
 }
 
 function baseline(...items: GitHubQueueItem[]): SeenQueue {
-  return watchStep(null, LOGIN, queueOf(...items), [], T1).next;
+  return watchStep(null, LOGIN, { queue: queueOf(...items), at: T1 }, []).next;
 }
 
 describe("watchStep, the design's table", () => {
   it("tells nothing on the first check after launch, and records the band as the baseline", () => {
-    const step = watchStep(null, LOGIN, queueOf(ASKED), [], T1);
+    const step = watchStep(null, LOGIN, { queue: queueOf(ASKED), at: T1 }, []);
     expect(step.told).toEqual([]);
     expect(step.next).toEqual({
       login: LOGIN,
@@ -53,7 +53,7 @@ describe("watchStep, the design's table", () => {
   });
 
   it("tells a first request that arrives after the baseline", () => {
-    const step = watchStep(baseline(), LOGIN, queueOf(ASKED), [], T2);
+    const step = watchStep(baseline(), LOGIN, { queue: queueOf(ASKED), at: T2 }, []);
     expect(step.told).toEqual([told(REQUESTED)]);
     expect(step.next.unseen).toEqual(new Map([[pullRequestKey(PR), told(REQUESTED)]]));
   });
@@ -63,9 +63,8 @@ describe("watchStep, the design's table", () => {
     const step = watchStep(
       baseline(item({ mine })),
       LOGIN,
-      queueOf(item({ mine, requested: true })),
+      { queue: queueOf(item({ mine, requested: true })), at: T2 },
       [],
-      T2,
     );
     expect(step.told).toEqual([told({ kind: "requestedAgain", head: HEAD })]);
   });
@@ -75,9 +74,8 @@ describe("watchStep, the design's table", () => {
     const step = watchStep(
       baseline(item({ mine, head: A })),
       LOGIN,
-      queueOf(item({ mine, head: HEAD })),
+      { queue: queueOf(item({ mine, head: HEAD })), at: T2 },
       [],
-      T2,
     );
     expect(step.told).toEqual([told({ kind: "newCommits", head: HEAD })]);
   });
@@ -87,9 +85,8 @@ describe("watchStep, the design's table", () => {
     const step = watchStep(
       baseline(item({ mine, head: B })),
       LOGIN,
-      queueOf(item({ mine, head: HEAD })),
+      { queue: queueOf(item({ mine, head: HEAD })), at: T2 },
       [],
-      T2,
     );
     expect(step.told).toEqual([]);
     expect(step.next.needsReview).toEqual(
@@ -98,39 +95,39 @@ describe("watchStep, the design's table", () => {
   });
 
   it("tells nothing for a pull request that fell off the first page and came back for the same reason", () => {
-    const off = watchStep(baseline(ASKED), LOGIN, queueOf(), [], T2).next;
-    const back = watchStep(off, LOGIN, queueOf(ASKED), [], T3);
+    const off = watchStep(baseline(ASKED), LOGIN, { queue: queueOf(), at: T2 }, []).next;
+    const back = watchStep(off, LOGIN, { queue: queueOf(ASKED), at: T3 }, []);
     expect(back.told).toEqual([]);
   });
 
   it("tells a pull request that left the band for a review here at the head and came back at a new head", () => {
     const reviewed = [review("/r/1", HEAD)];
-    const inProgress = watchStep(baseline(ASKED), LOGIN, queueOf(ASKED), reviewed, T2).next;
+    const inProgress = watchStep(
+      baseline(ASKED),
+      LOGIN,
+      { queue: queueOf(ASKED), at: T2 },
+      reviewed,
+    ).next;
     const moved = watchStep(
       inProgress,
       LOGIN,
-      queueOf(item({ requested: true, head: B })),
+      { queue: queueOf(item({ requested: true, head: B })), at: T3 },
       reviewed,
-      T3,
     );
     expect(moved.told).toEqual([told({ kind: "newCommits", head: B })]);
   });
 
   it("tells nothing when a review here is deleted and the pull request returns with the same reason", () => {
-    const inProgress = watchStep(
-      baseline(ASKED),
-      LOGIN,
-      queueOf(ASKED),
-      [review("/r/1", HEAD)],
-      T2,
-    ).next;
-    const deleted = watchStep(inProgress, LOGIN, queueOf(ASKED), [], T3);
+    const inProgress = watchStep(baseline(ASKED), LOGIN, { queue: queueOf(ASKED), at: T2 }, [
+      review("/r/1", HEAD),
+    ]).next;
+    const deleted = watchStep(inProgress, LOGIN, { queue: queueOf(ASKED), at: T3 }, []);
     expect(deleted.told).toEqual([]);
   });
 
   it("compares the next success with the last successful check when a check fails in between", () => {
     const last = baseline();
-    const step = watchStep(last, LOGIN, queueOf(ASKED), [], T3);
+    const step = watchStep(last, LOGIN, { queue: queueOf(ASKED), at: T3 }, []);
     expect(step.told).toEqual([told(REQUESTED)]);
   });
 
@@ -139,22 +136,20 @@ describe("watchStep, the design's table", () => {
     const step = watchStep(
       beforeSignOut,
       LOGIN,
-      queueOf(item({ pullRequest: OTHER, requested: true }), ASKED),
+      { queue: queueOf(item({ pullRequest: OTHER, requested: true }), ASKED), at: T4 },
       [],
-      T4,
     );
     expect(step.told).toEqual([told(REQUESTED)]);
   });
 
   it("makes a baseline for another login and drops the old login's state", () => {
-    const first = watchStep(baseline(), LOGIN, queueOf(ASKED), [], T2).next;
+    const first = watchStep(baseline(), LOGIN, { queue: queueOf(ASKED), at: T2 }, []).next;
     expect(first.unseen.size).toBe(1);
     const other = watchStep(
       first,
       "lee",
-      queueOf(item({ pullRequest: OTHER, requested: true })),
+      { queue: queueOf(item({ pullRequest: OTHER, requested: true })), at: T3 },
       [],
-      T3,
     );
     expect(other.told).toEqual([]);
     expect(other.next).toEqual({
@@ -172,21 +167,31 @@ describe("watchStep, the cases the table leaves out", () => {
     const mine = { state: "commented", at: "2026-12-07T10:00:00Z", commit: HEAD } as const;
     const again = item({ mine, requested: true });
     const answered = item({ mine: { ...mine, at: "2026-12-08T10:00:00Z" } });
-    const first = watchStep(baseline(item({ mine })), LOGIN, queueOf(again), [], T2);
+    const first = watchStep(baseline(item({ mine })), LOGIN, { queue: queueOf(again), at: T2 }, []);
     expect(first.told).toEqual([told({ kind: "requestedAgain", head: HEAD })]);
-    const waiting = watchStep(first.next, LOGIN, queueOf(answered), [], T3).next;
-    const second = watchStep(waiting, LOGIN, queueOf({ ...answered, requested: true }), [], T4);
+    const waiting = watchStep(first.next, LOGIN, { queue: queueOf(answered), at: T3 }, []).next;
+    const second = watchStep(
+      waiting,
+      LOGIN,
+      { queue: queueOf({ ...answered, requested: true }), at: T4 },
+      [],
+    );
     expect(second.told).toEqual([told({ kind: "requestedAgain", head: HEAD })]);
   });
 
   it("tells a request withdrawn and asked again, seen in between as not the reader's", () => {
-    const withdrawn = watchStep(baseline(ASKED), LOGIN, queueOf(item()), [], T2).next;
-    const again = watchStep(withdrawn, LOGIN, queueOf(ASKED), [], T3);
+    const withdrawn = watchStep(
+      baseline(ASKED),
+      LOGIN,
+      { queue: queueOf(item()), at: T2 },
+      [],
+    ).next;
+    const again = watchStep(withdrawn, LOGIN, { queue: queueOf(ASKED), at: T3 }, []);
     expect(again.told).toEqual([told(REQUESTED)]);
   });
 
   it("never tells or keeps a pull request whose standing puts it in no band", () => {
-    const step = watchStep(baseline(), LOGIN, queueOf(item()), [], T2);
+    const step = watchStep(baseline(), LOGIN, { queue: queueOf(item()), at: T2 }, []);
     expect(step.told).toEqual([]);
     expect(step.next.needsReview).toEqual(new Map());
     expect(step.next.remembered).toEqual(new Map());
@@ -196,12 +201,11 @@ describe("watchStep, the cases the table leaves out", () => {
     const draft = watchStep(
       baseline(),
       LOGIN,
-      queueOf(item({ requested: true, draft: true })),
+      { queue: queueOf(item({ requested: true, draft: true })), at: T2 },
       [],
-      T2,
     );
     expect(draft.told).toEqual([told(REQUESTED)]);
-    const ready = watchStep(draft.next, LOGIN, queueOf(ASKED), [], T3);
+    const ready = watchStep(draft.next, LOGIN, { queue: queueOf(ASKED), at: T3 }, []);
     expect(ready.told).toEqual([]);
   });
 
@@ -210,12 +214,11 @@ describe("watchStep, the cases the table leaves out", () => {
     const first = watchStep(
       baseline(item({ mine })),
       LOGIN,
-      queueOf(item({ mine, requested: true })),
+      { queue: queueOf(item({ mine, requested: true })), at: T2 },
       [],
-      T2,
     );
     const pushed = item({ mine, requested: true, head: B, title: "Use websockets, take two" });
-    const step = watchStep(first.next, LOGIN, queueOf(pushed), [], T3);
+    const step = watchStep(first.next, LOGIN, { queue: queueOf(pushed), at: T3 }, []);
     expect(step.told).toEqual([]);
     expect(step.next.unseen).toEqual(
       new Map([
@@ -228,14 +231,16 @@ describe("watchStep, the cases the table leaves out", () => {
   });
 
   it("drops from unseen a pull request that left the band", () => {
-    const first = watchStep(baseline(), LOGIN, queueOf(ASKED), [], T2).next;
-    const reviewed = watchStep(first, LOGIN, queueOf(ASKED), [review("/r/1", HEAD)], T3);
+    const first = watchStep(baseline(), LOGIN, { queue: queueOf(ASKED), at: T2 }, []).next;
+    const reviewed = watchStep(first, LOGIN, { queue: queueOf(ASKED), at: T3 }, [
+      review("/r/1", HEAD),
+    ]);
     expect(reviewed.next.unseen).toEqual(new Map());
   });
 
   it("matches a pull request whatever the case GitHub spells its owner in", () => {
     const shouted = item({ requested: true, pullRequest: { ...PR, owner: "ACME" } });
-    const step = watchStep(baseline(ASKED), LOGIN, queueOf(shouted), [], T2);
+    const step = watchStep(baseline(ASKED), LOGIN, { queue: queueOf(shouted), at: T2 }, []);
     expect(step.told).toEqual([]);
   });
 });
@@ -254,7 +259,7 @@ describe("watchStep, the remembered reasons", () => {
   }
 
   it("keeps the newest 500, dropping the oldest", () => {
-    const step = watchStep(full(), LOGIN, queueOf(ASKED), [], T2);
+    const step = watchStep(full(), LOGIN, { queue: queueOf(ASKED), at: T2 }, []);
     expect(step.next.remembered.size).toBe(REMEMBERED_MAX);
     expect(step.next.remembered.has(pullRequestKey(PR))).toBe(true);
     expect(step.next.remembered.has(key(1000))).toBe(false);
@@ -266,7 +271,7 @@ describe("watchStep, the remembered reasons", () => {
       requested: true,
       pullRequest: githubPullRequestOf({ owner: "acme", repo: "widget" }, 1000),
     });
-    const step = watchStep(full(), LOGIN, queueOf(oldest, ASKED), [], T2);
+    const step = watchStep(full(), LOGIN, { queue: queueOf(oldest, ASKED), at: T2 }, []);
     expect(step.told).toEqual([told(REQUESTED)]);
     expect(step.next.remembered.has(key(1000))).toBe(true);
     expect(step.next.remembered.has(key(1001))).toBe(false);
@@ -275,7 +280,7 @@ describe("watchStep, the remembered reasons", () => {
 
 describe("seenByReader", () => {
   it("clears unseen and keeps the baseline when no newer answer is held", () => {
-    const first = watchStep(baseline(), LOGIN, queueOf(ASKED), [], T2).next;
+    const first = watchStep(baseline(), LOGIN, { queue: queueOf(ASKED), at: T2 }, []).next;
     expect(seenByReader(first, null, [])).toEqual({ ...first, unseen: new Map() });
     expect(seenByReader(first, { queue: queueOf(), at: T2 }, [])).toEqual({
       ...first,
@@ -292,7 +297,7 @@ describe("seenByReader", () => {
       remembered: new Map([[pullRequestKey(PR), REQUESTED]]),
       unseen: new Map(),
     });
-    expect(watchStep(seen, LOGIN, queueOf(ASKED), [], T3).told).toEqual([]);
+    expect(watchStep(seen, LOGIN, { queue: queueOf(ASKED), at: T3 }, []).told).toEqual([]);
   });
 });
 

@@ -108,9 +108,8 @@ function rememberedAfter(
 
 function advance(
   previous: SeenQueue,
-  queue: GitHubQueue,
+  { queue, at }: QueueAnswer,
   recents: readonly RecentReview[],
-  at: number,
 ): WatchStep {
   const observed = observe(queue, recents);
   const band = observed.flatMap((seen) => (seen.kind === "band" ? [seen] : []));
@@ -149,21 +148,20 @@ function advance(
 export function watchStep(
   previous: SeenQueue | null,
   login: string,
-  queue: GitHubQueue,
+  answer: QueueAnswer,
   recents: readonly RecentReview[],
-  now: number,
 ): WatchStep {
   if (previous === null || previous.login !== login) {
     const empty: SeenQueue = {
       login,
-      at: now,
+      at: answer.at,
       needsReview: new Map(),
       remembered: new Map(),
       unseen: new Map(),
     };
-    return { next: { ...advance(empty, queue, recents, now).next, unseen: new Map() }, told: [] };
+    return { next: { ...advance(empty, answer, recents).next, unseen: new Map() }, told: [] };
   }
-  return advance(previous, queue, recents, now);
+  return advance(previous, answer, recents);
 }
 
 export function seenByReader(
@@ -174,7 +172,7 @@ export function seenByReader(
   const next =
     answer === null || answer.at <= previous.at
       ? previous
-      : advance(previous, answer.queue, recents, answer.at).next;
+      : advance(previous, answer, recents).next;
   return { ...next, unseen: new Map() };
 }
 

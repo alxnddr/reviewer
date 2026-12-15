@@ -143,7 +143,12 @@ async function takeAnswer(watcher: Watcher, run: number, asked: Asked): Promise<
     return false;
   }
   const queue = asked.answer.value;
-  const step = watchStep(state.known?.seen ?? null, asked.login, queue, recents, deps.now());
+  const step = watchStep(
+    state.known?.seen ?? null,
+    asked.login,
+    { queue, at: deps.now() },
+    recents,
+  );
   state.known = { login: asked.login, seen: step.next };
   deps.teller.tell(step.told, step.next.unseen.size);
   deps.consider(step.told, queue, recents);
