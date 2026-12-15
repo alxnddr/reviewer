@@ -8,7 +8,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import type { CommandTarget } from "../../../shared/agent-command-ipc";
-import type { BranchRow } from "../../../shared/local-branches";
+import { branchReviews, branchStage, type BranchRow } from "../../../shared/local-branches";
 import { localBranchKey } from "../../../shared/local-branches-ipc";
 import type { QueuePressAction } from "../../../shared/review-queue";
 import { CommandRunLine } from "@/components/CommandRunLine";
@@ -23,12 +23,15 @@ import { queueCommandLine, stillRunningHint } from "@/lib/agent-command-words";
 import { pressBranch } from "@/lib/branch-press";
 import { branchButton, branchPressHint, branchStageLine } from "@/lib/branch-rows";
 import { useCopyFeedback } from "@/lib/copy-feedback";
+import { useCoarseNow } from "@/lib/use-coarse-now";
 import { localPrepareFailureWords } from "@/lib/local-prepare-failure-message";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { runForTarget, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
 import { useLocalBranchesStore, type BranchOutcome } from "@/stores/local-branches";
-import { useReviewStore } from "@/stores/review";
+import { useRecentReviewsStore } from "@/stores/recent-reviews";
+import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { useReviewQueueStore } from "@/stores/review-queue";
 
 // The start tab's "Your branches": the reader's own branches from their projects folders, under
 // the reviews in the right column, each with one button by its stage (`lib/branch-rows.ts`). The
@@ -395,5 +398,64 @@ function PromptCopiedLine({
       </button>
       {notice !== null && <span className="basis-full">{notice}</span>}
     </p>
+  );
+}
+
+/** Under the Summary's drift line, for a review of one of the reader's branches that has moved
+ * since: the branch row's own button (Re-review, or Read once a review of the new tip is here),
+ * and what its press came to. Nothing when the branch is not one the projects scan lists. */
+export function BranchReReview(): ReactElement | null {
+  const now = useCoarseNow();
+  const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
+  const name = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.head ?? null);
+  const scan = useLocalBranchesStore((state) => state.scan);
+  const outcomes = useLocalBranchesStore((state) => state.outcomes);
+  const recents = useRecentReviewsStore((state) => state.reviews);
+  const presses = useReviewQueueStore((state) => state.presses);
+  const runs = useAgentCommandStore((state) => state.runs);
+  const press = useBranchPress();
+  useEffect(() => {
+    void useLocalBranchesStore.getState().load();
+  }, []);
+  if (scan.phase !== "loaded" || repoPath === null || name === null) {
+    return null;
+  }
+  const branch = scan.value.branches.find(
+    (candidate) =>
+      candidate.name === name &&
+      (candidate.appWorktree === repoPath ||
+        scan.value.repos.some(
+          (repo) => repo.path === candidate.repo && repo.worktrees.includes(repoPath),
+        )),
+  );
+  const repo = scan.value.repos.find((candidate) => candidate.path === branch?.repo);
+  if (branch === undefined || repo === undefined) {
+    return null;
+  }
+  const key = localBranchKey(branch.repo, branch.name);
+  const reviews = branchReviews(branch, repo, recents);
+  const target = { kind: "branch", repo: branch.repo, branch: branch.name } as const;
+  const run = runForTarget(runs, target);
+  const stage = branchStage(
+    branch,
+    reviews,
+    presses[key] ?? null,
+    run === null ? null : { startedAt: Date.parse(run.startedAt), ended: !runIsOut(run) },
+    now.getTime(),
+  );
+  if (stage.kind === "unreviewed" || stage.kind === "reviewed") {
+    return null;
+  }
+  const row: BranchRow = { branch, repo, reviews, stage };
+  const outcome = outcomes[key] ?? null;
+  return (
+    <div className="mt-2">
+      <BranchButtonView
+        row={row}
+        outcome={outcome}
+        onPress={(action, focus) => void press(row, action, focus)}
+      />
+      <BranchOutcomeView outcome={outcome} target={target} />
+    </div>
   );
 }

@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { ShortcutHint } from "@/components/ui/kbd";
+import { BranchReReview } from "@/components/BranchRows";
 import { ChangeStats, DriftLine } from "@/components/ChangeFacts";
 import { CommentBody } from "@/components/CommentBody";
 import { CommentEvidence } from "@/components/CommentEvidence";
@@ -278,6 +279,7 @@ export function SummaryScreen(): ReactElement | null {
         </Button>
       </ChangeStats>
       {drift !== null && <DriftLine drift={drift} />}
+      {drift !== null && pr === null && <BranchReReview />}
       {/* A file another build of rvw wrote opened without what this build cannot read, and this
           says so on the page the review opens on (`lib/left-out.ts`). The field names are code
           because they are the file's own words. */}
