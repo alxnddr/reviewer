@@ -18,7 +18,7 @@ import {
 import { pullRequestName } from "./pull-request-names";
 import { shortAge } from "./relative-time";
 
-export type AutoReviewBlocked = "watchOff" | "noCommand" | "exposed";
+type AutoReviewBlocked = "watchOff" | "noCommand" | "exposed";
 
 export type AutoReviewRowState =
   | { kind: "off" }

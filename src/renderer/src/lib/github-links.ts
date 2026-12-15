@@ -33,6 +33,7 @@ export function githubFilesPageUrl(pr: PullRequest): string {
 
 export type DiffLines = { side: ReviewSide; startLine: number; endLine: number };
 
+// Files-view anchor: #diff-<sha256(path)>R<line> / L<line>; confirmed only on GitHub's classic Files page.
 export function githubFilesUrl(pr: PullRequest, pathDigest: string, lines: DiffLines): string {
   switch (pr.host) {
     case "github.com":
@@ -69,7 +70,7 @@ function githubReferenceOnGitHub(pr: GitHubPullRequest, reference: GitHubReferen
   }
 }
 
-export type ReviewedFilesInput = {
+type ReviewedFilesInput = {
   reviewDiff: ReviewDiff | null;
   reviewSubrange: CommitSelection | null;
   reviewedHead: CommitSha | null;
@@ -131,7 +132,7 @@ export function githubHeadOf(state: GitHubCheckState | null): CommitSha | null {
   return state?.status === "checked" && state.staleBecause === null ? state.check.head : null;
 }
 
-export type GitHubCheckNote =
+type GitHubCheckNote =
   | { kind: "unchecked"; failure: GitHubFailure }
   | { kind: "stale"; failure: GitHubFailure };
 
@@ -152,17 +153,16 @@ export const OUTSIDE_GITHUB_DIFF_NOTE = "Not in GitHub's diff";
 export const OUTSIDE_GITHUB_DIFF_HINT =
   "GitHub's diff of this pull request doesn't include these lines, so the link may not land on them and GitHub may not take a line comment there. Expanding the file on GitHub can reach them, or post it as a comment on the file.";
 
-export type PrHeadDrift =
-  | { kind: "same" }
-  | { kind: "moved"; known: "github" | "prRef" | "branch" };
+type PrHeadDrift = { kind: "same" } | { kind: "moved"; known: "github" | "prRef" | "branch" };
 
-export type PrHeadDriftInput = {
+type PrHeadDriftInput = {
   reviewedHead: CommitSha | null;
   githubHead: CommitSha | null;
   prHead: CommitSha | null;
   branchDrift: ReviewDrift | null;
 };
 
+// Any known PR head that differs is a move; the order only picks which one the tooltip names.
 export function prHeadDrift({
   reviewedHead,
   githubHead,

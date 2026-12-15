@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export const COPY_FEEDBACK_MS = 1500;
+const COPY_FEEDBACK_MS = 1500;
 
 export function useCopyFeedback(): { copied: boolean; confirm: () => void } {
   const [ticket, setTicket] = useState(0);

@@ -2,10 +2,13 @@ import { SETTINGS_DEFAULTS } from "../../../shared/settings";
 
 type LocalFont = { readonly family: string };
 
+// queryLocalFonts is not in lib.dom yet.
 type FontQueryingWindow = Window & {
   queryLocalFonts?: () => Promise<readonly LocalFont[]>;
 };
 
+// queryLocalFonts has no monospace flag, so each family is measured on a canvas. The space run
+// catches a symbol font, which draws every letter as the same missing-glyph box.
 const RUNS = [
   "iiiiiiiiiiiiiiiiiiii",
   "WWWWWWWWWWWWWWWWWWWW",

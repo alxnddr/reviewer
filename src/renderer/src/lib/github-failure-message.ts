@@ -21,7 +21,7 @@ const NOT_SIGNED_IN = `gh is not signed in. Connect it in ${GITHUB_SETTINGS_PLAC
 const GH_SSO_SENTENCE =
   "If an organization owns the repository, it may require gh's sign-in to be authorized for its single sign-on.";
 
-export function resetTime(resetAt: number): string {
+function resetTime(resetAt: number): string {
   return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(
     new Date(resetAt),
   );

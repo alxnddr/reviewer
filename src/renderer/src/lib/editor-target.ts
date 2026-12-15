@@ -54,7 +54,7 @@ export function fileForPath(files: readonly PatchFile[], path: string): PatchFil
   return filesByAnchorPath(files).get(path) ?? null;
 }
 
-export type EditorAvailability = "ready" | "frozen" | "noEditor" | "deleted";
+type EditorAvailability = "ready" | "frozen" | "noEditor" | "deleted";
 
 export function repoEditorAvailability(input: {
   editor: EditorChoice;
@@ -78,7 +78,7 @@ export function editorAvailability(input: {
   return input.file?.status === "deleted" ? "deleted" : "ready";
 }
 
-export type EditorTarget = { path: string; line?: number };
+type EditorTarget = { path: string; line?: number };
 
 export function editorTargetFor(
   file: PatchFile,
@@ -89,7 +89,7 @@ export function editorTargetFor(
   return line === null ? { path: file.path } : { path: file.path, line };
 }
 
-export type EditorTargetView = {
+type EditorTargetView = {
   files: readonly PatchFile[] | null;
   selectedFilePath: string | null;
   activeCommentId: string | null;

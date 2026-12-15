@@ -38,7 +38,7 @@ export function copiesPrompt(command: PressCommand): boolean {
   }
 }
 
-export type RunFacts = {
+type RunFacts = {
   pr: PullRequest;
   action: QueueAction;
   base: PullRequestBase;

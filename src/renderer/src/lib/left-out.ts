@@ -2,7 +2,7 @@ import type { ReviewDigest } from "../../../shared/review";
 import type { ReviewLeftOut } from "../../../shared/review-left-out";
 import { countLabel } from "../../../shared/plural";
 
-export type LeftOutList = { fields: string[]; files: string[]; counts: string[] };
+type LeftOutList = { fields: string[]; files: string[]; counts: string[] };
 
 export const LEFT_OUT_LEAD = "Written by another version of rvw. Not shown here:";
 

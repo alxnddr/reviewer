@@ -1,3 +1,5 @@
+// @pierre/trees paints its focus ring inside a shadow root; its colour is gated on this attribute,
+// since inherited custom properties cross the boundary.
 export function initInputModality(): void {
   const set = (modality: "pointer" | "keyboard"): void => {
     document.documentElement.dataset["inputModality"] = modality;

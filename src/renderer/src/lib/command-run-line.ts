@@ -10,7 +10,7 @@ import {
 
 export const STILL_RUNNING_MS = 10_000;
 
-export type RunLineCopy = "copy" | "copyAgain" | "copyPrompt" | null;
+type RunLineCopy = "copy" | "copyAgain" | "copyPrompt" | null;
 
 export type RunLine = {
   sentence: string;
@@ -20,7 +20,7 @@ export type RunLine = {
   tail: string | null;
 };
 
-export type RunLineInput = {
+type RunLineInput = {
   run: CommandRun | null;
   press: PressCommand | null;
   onClipboard: boolean;

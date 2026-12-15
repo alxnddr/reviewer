@@ -1,31 +1,32 @@
 export type Size = { width: number; height: number };
 
+function positiveSize(width: number | undefined, height: number | undefined): Size | null {
+  return width !== undefined &&
+    height !== undefined &&
+    Number.isFinite(width) &&
+    Number.isFinite(height) &&
+    width > 0 &&
+    height > 0
+    ? { width, height }
+    : null;
+}
+
 export function svgSize(svg: string): Size | null {
   const root = /<svg\b[^>]*>/u.exec(svg)?.[0] ?? "";
-  const read = (name: string): number | null => {
+  const read = (name: string): number | undefined => {
     const value = new RegExp(`\\s${name}="(\\d+(?:\\.\\d+)?)(?:px)?"`, "u").exec(root)?.[1];
-    return value === undefined ? null : Number(value);
+    return value === undefined ? undefined : Number(value);
   };
-  const width = read("width");
-  const height = read("height");
-  if (width !== null && height !== null && width > 0 && height > 0) {
-    return { width, height };
+  const attributes = positiveSize(read("width"), read("height"));
+  if (attributes !== null) {
+    return attributes;
   }
   const box = /\sviewBox="([^"]*)"/u
     .exec(root)?.[1]
     ?.trim()
     .split(/[\s,]+/u)
     .map(Number);
-  const [, , boxWidth, boxHeight] = box ?? [];
-  return box?.length === 4 &&
-    boxWidth !== undefined &&
-    boxHeight !== undefined &&
-    Number.isFinite(boxWidth) &&
-    Number.isFinite(boxHeight) &&
-    boxWidth > 0 &&
-    boxHeight > 0
-    ? { width: boxWidth, height: boxHeight }
-    : null;
+  return box?.length === 4 ? positiveSize(box[2], box[3]) : null;
 }
 
 export const INLINE_MAX_HEIGHT = 520;
@@ -34,11 +35,7 @@ export function inlineScale(natural: Size, column: number, maxHeight: number): n
   return Math.min(1, column / natural.width, maxHeight / natural.height);
 }
 
-export function inlineSize(natural: Size, column: number, maxHeight: number): Size {
-  const scale = inlineScale(natural, column, maxHeight);
-  return { width: natural.width * scale, height: natural.height * scale };
-}
-
+// Sized by CSS alone so the box is its final height in the first layout, which the doc page's scroll restore needs.
 export function inlineBox(
   natural: Size,
   maxHeight: number,
@@ -82,7 +79,7 @@ export const VIEWER_FRAME: Frame = {
 
 export const INLINE_FRAME: Frame = { padding: 0, maxFit: 1, belowFit: false, bound: "fill" };
 
-export function fitScale(content: Size, viewport: Size, frame: Frame = VIEWER_FRAME): number {
+export function fitScale(content: Size, viewport: Size, frame: Frame): number {
   const room = (extent: number): number => Math.max(extent - 2 * frame.padding, 1);
   return Math.min(
     room(viewport.width) / content.width,
@@ -94,7 +91,7 @@ export function fitScale(content: Size, viewport: Size, frame: Frame = VIEWER_FR
 export function scaleLimits(
   content: Size,
   viewport: Size,
-  frame: Frame = VIEWER_FRAME,
+  frame: Frame,
 ): { min: number; max: number } {
   const fit = fitScale(content, viewport, frame);
   return { min: frame.belowFit ? Math.min(fit, 1) / 2 : fit, max: Math.max(MAX_SCALE, fit) };
@@ -112,16 +109,11 @@ function centered(content: Size, viewport: Size, scale: number): View {
   };
 }
 
-export function fitView(content: Size, viewport: Size, frame: Frame = VIEWER_FRAME): View {
+export function fitView(content: Size, viewport: Size, frame: Frame): View {
   return centered(content, viewport, fitScale(content, viewport, frame));
 }
 
-export function constrain(
-  view: View,
-  content: Size,
-  viewport: Size,
-  frame: Frame = VIEWER_FRAME,
-): View {
+export function constrain(view: View, content: Size, viewport: Size, frame: Frame): View {
   const axis = (offset: number, drawn: number, pane: number): number => {
     if (frame.bound === "fill") {
       return drawn >= pane ? clamp(offset, pane - drawn, 0) : (pane - drawn) / 2;
@@ -136,12 +128,7 @@ export function constrain(
   };
 }
 
-export function holdView(
-  view: View,
-  content: Size,
-  viewport: Size,
-  frame: Frame = VIEWER_FRAME,
-): View {
+export function holdView(view: View, content: Size, viewport: Size, frame: Frame): View {
   const limits = scaleLimits(content, viewport, frame);
   return constrain(
     { ...view, scale: clamp(view.scale, limits.min, limits.max) },
@@ -151,21 +138,11 @@ export function holdView(
   );
 }
 
-export function pastFit(
-  view: View,
-  content: Size,
-  viewport: Size,
-  frame: Frame = VIEWER_FRAME,
-): boolean {
+export function pastFit(view: View, content: Size, viewport: Size, frame: Frame): boolean {
   return view.scale > fitScale(content, viewport, frame) * (1 + 1e-9);
 }
 
-export function settleView(
-  view: View,
-  content: Size,
-  viewport: Size,
-  frame: Frame = VIEWER_FRAME,
-): View | "fit" {
+export function settleView(view: View, content: Size, viewport: Size, frame: Frame): View | "fit" {
   return !frame.belowFit && !pastFit(view, content, viewport, frame) ? "fit" : view;
 }
 
@@ -175,7 +152,7 @@ export function zoomAt(
   point: { x: number; y: number },
   content: Size,
   viewport: Size,
-  frame: Frame = VIEWER_FRAME,
+  frame: Frame,
 ): View {
   const limits = scaleLimits(content, viewport, frame);
   const next = clamp(scale, limits.min, limits.max);
@@ -196,12 +173,7 @@ export function paneCenter(viewport: Size): { x: number; y: number } {
   return { x: viewport.width / 2, y: viewport.height / 2 };
 }
 
-export function actualSizeView(
-  view: View,
-  content: Size,
-  viewport: Size,
-  frame: Frame = VIEWER_FRAME,
-): View {
+export function actualSizeView(view: View, content: Size, viewport: Size, frame: Frame): View {
   return zoomAt(view, 1, paneCenter(viewport), content, viewport, frame);
 }
 
@@ -211,13 +183,14 @@ export function panBy(
   dy: number,
   content: Size,
   viewport: Size,
-  frame: Frame = VIEWER_FRAME,
+  frame: Frame,
 ): View {
   return constrain({ scale: view.scale, x: view.x + dx, y: view.y + dy }, content, viewport, frame);
 }
 
 const DELTA_PIXELS = [1, 16, 400] as const;
 
+// A trackpad pinch arrives as a ctrlKey wheel with deltas of a few px; a mouse-wheel notch is ~100.
 const PINCH_GAIN = 0.01;
 const WHEEL_GAIN = 0.002;
 
@@ -250,6 +223,7 @@ export function pressTravel(
   return Math.max(farthest, Math.hypot(now.x - start.x, now.y - start.y));
 }
 
+// The browser's dblclick keeps the system double-click speed; this only vetoes presses that were drags.
 export function doubleClickOpens(travels: readonly number[]): boolean {
   return travels.length >= 2 && travels.slice(-2).every((travel) => travel <= CLICK_SLOP);
 }
@@ -264,6 +238,7 @@ export function wheelPanDelta(
   deltaMode: number,
 ): { dx: number; dy: number } {
   const unit = DELTA_PIXELS[deltaMode as 0 | 1 | 2] ?? 1;
+  // `0 -` so a zero delta stays 0, not -0.
   return { dx: 0 - deltaX * unit, dy: 0 - deltaY * unit };
 }
 

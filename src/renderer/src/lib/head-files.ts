@@ -30,13 +30,13 @@ export type HeadText =
 
 export type HeadFetch = (request: FileContentsRequest) => Promise<FileContentsResponse>;
 
-export type HeadTexts = {
+type HeadTexts = {
   get: (source: HeadSource, path: string) => HeadText;
   request: (source: HeadSource, path: string, fetch: HeadFetch | null) => () => void;
   subscribe: (listener: () => void) => () => void;
 };
 
-export const HEAD_TEXTS_LIMIT = 64;
+const HEAD_TEXTS_LIMIT = 64;
 
 const LOADING: HeadText = { kind: "loading" };
 const FAILED: HeadText = { kind: "failed" };

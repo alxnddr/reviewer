@@ -18,14 +18,14 @@ import { branchPromptHistory } from "../../../shared/prompt-history";
 import { withPressNotes } from "../../../shared/pull-request-prompt";
 import { handsTheAgentWork } from "./review-press";
 
-export type BranchPressInput = {
+type BranchPressInput = {
   branch: LocalBranch;
   repo: LocalRepo;
   action: QueuePressAction;
   focus: string;
 };
 
-export type BranchPressResult =
+type BranchPressResult =
   | { kind: "failed"; failure: LocalPrepareFailure | { code: "unexpected" } }
   | { kind: "prompt"; prompt: string; historyNotice: string | null; command: PressCommand };
 

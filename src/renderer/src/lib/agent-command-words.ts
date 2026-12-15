@@ -34,7 +34,7 @@ export function commandName(status: AgentCommandStatus): CommandName {
   return { program: reading?.kind === "accepted" ? reading.program : null };
 }
 
-export type RunTrouble = "notFound" | "unsafePath";
+type RunTrouble = "notFound" | "unsafePath";
 export type RunTarget = { name: CommandName; trouble: RunTrouble | null };
 
 export function runTarget(status: AgentCommandStatus): RunTarget {
@@ -442,7 +442,7 @@ function unsupportedShellSentence(shell: LoginShell): string {
   return `Reviewer runs commands in zsh, bash, fish or a POSIX shell such as sh or ksh, and your login shell is ${shell.name}. Review copies the prompt.`;
 }
 
-export type CheckTone = "found" | "missing" | "plain";
+type CheckTone = "found" | "missing" | "plain";
 
 export type CheckLine = { sentence: string; tone: CheckTone; checkAgain: boolean };
 
@@ -592,7 +592,7 @@ export function offSentence(
   }
 }
 
-export type QueueCommandLine = { sentence: string; warning: boolean };
+type QueueCommandLine = { sentence: string; warning: boolean };
 
 export function queueCommandLine(status: AgentCommandStatus | null): QueueCommandLine | null {
   if (status === null) {

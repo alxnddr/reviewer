@@ -22,22 +22,7 @@ export type DiffPlanSlice = {
 
 export function planDiff(slice: DiffPlanSlice): DiffPlan {
   if (slice.reviewOrigin !== null) {
-    if (slice.reviewSubrange !== null) {
-      return { kind: "selection", selection: slice.reviewSubrange };
-    }
-    if (slice.reviewDiff === null) {
-      return { kind: "nothing" };
-    }
-    return slice.reviewDiff.kind === "frozenPatch"
-      ? { kind: "frozenPatch", patch: slice.reviewDiff.patch }
-      : {
-          kind: "selection",
-          selection: {
-            kind: "reviewRefs",
-            base: slice.reviewDiff.base,
-            head: slice.reviewDiff.head,
-          },
-        };
+    return reviewPlan(slice);
   }
   if (slice.log === null || slice.log.phase === "loading") {
     return { kind: "nothing" };
@@ -45,24 +30,30 @@ export function planDiff(slice: DiffPlanSlice): DiffPlan {
   if (slice.log.phase === "failed") {
     return { kind: "blocked", failure: slice.log.failure };
   }
-  const entries = slice.log.entries;
-  const comparing = slice.base !== null && slice.head !== null;
+  const { entries } = slice.log;
+  const { base, head, brush } = slice;
   if (
-    comparing &&
-    slice.base !== null &&
-    slice.head !== null &&
-    (entries.length === 0 || (slice.brush !== null && isFullBrush(entries, slice.brush)))
+    base !== null &&
+    head !== null &&
+    (entries.length === 0 || (brush !== null && isFullBrush(entries, brush)))
   ) {
-    return {
-      kind: "selection",
-      selection: { kind: "branches", base: slice.base, head: slice.head },
-    };
+    return { kind: "selection", selection: { kind: "branches", base, head } };
   }
-  if (slice.brush === null) {
+  const selection = brush === null ? null : selectionFromBrush(entries, brush);
+  return selection === null ? { kind: "nothing" } : { kind: "selection", selection };
+}
+
+function reviewPlan(slice: DiffPlanSlice): DiffPlan {
+  const diff = slice.reviewDiff;
+  if (slice.reviewSubrange !== null) {
+    return { kind: "selection", selection: slice.reviewSubrange };
+  }
+  if (diff === null) {
     return { kind: "nothing" };
   }
-  const selection = selectionFromBrush(entries, slice.brush);
-  return selection === null ? { kind: "nothing" } : { kind: "selection", selection };
+  return diff.kind === "frozenPatch"
+    ? { kind: "frozenPatch", patch: diff.patch }
+    : { kind: "selection", selection: { kind: "reviewRefs", base: diff.base, head: diff.head } };
 }
 
 export function sameSelection(a: DiffSelection | null, b: DiffSelection | null): boolean {

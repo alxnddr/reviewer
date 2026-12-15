@@ -41,7 +41,7 @@ function minutesSince(at: number, now: number): string {
   return minutes < 1 ? "just now" : `${minutes} min`;
 }
 
-export type BranchButton =
+type BranchButton =
   | { kind: "press"; action: QueuePressAction; label: string; quiet: boolean }
   | { kind: "open"; path: string; label: string; primary: boolean };
 

@@ -45,12 +45,12 @@ export const NO_POSTING: PostingState = {
 
 export type SubmitChoice = { submitAs: ReviewSubmission; summary: string };
 
-export type Submission =
+type Submission =
   | { phase: "sending"; submitAs: ReviewSubmission }
   | { phase: "failed"; submitAs: ReviewSubmission; failure: GitHubPostFailure }
   | { phase: "submitted"; submitAs: ReviewSubmission; comments: number };
 
-export type PostStop = { failure: GitHubPostFailure; ids: readonly string[] };
+type PostStop = { failure: GitHubPostFailure; ids: readonly string[] };
 
 export type StopTally = { onGitHub: number; notPosted: number; neverTried: number };
 
@@ -265,7 +265,7 @@ export function postBatchLabel(batch: number, ready: number): string {
   return batch === 1 ? "Post 1 as a draft" : `Post ${batch} as drafts`;
 }
 
-export type ConversationNote = { text: string; url: string | null };
+type ConversationNote = { text: string; url: string | null };
 
 export function conversationNote(threads: readonly OverlapThread[]): ConversationNote | null {
   const [first] = threads;
@@ -378,7 +378,7 @@ export function afterSubmit(
   return { ...posted, submission: { phase: "submitted", submitAs, comments: wentNow } };
 }
 
-export type SubmitPanelInput = {
+type SubmitPanelInput = {
   choice: SubmitChoice;
   posting: number;
   pending: number;
@@ -504,7 +504,7 @@ export function pendingCount(posting: PostingState): number {
   ).length;
 }
 
-export type CardNote = Extract<GitHubPostOutcome, { kind: "failed" | "skipped" }>;
+type CardNote = Extract<GitHubPostOutcome, { kind: "failed" | "skipped" }>;
 
 export function cardNote(posting: PostingState, commentId: string): CardNote | null {
   const outcome = posting.outcomes[commentId];

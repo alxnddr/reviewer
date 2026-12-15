@@ -11,7 +11,7 @@ import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import { expandPrompt } from "../../../shared/pull-request-prompt";
 import { shortPath } from "./short-path";
 
-export type PreviewSource =
+type PreviewSource =
   | {
       kind: "queue";
       pr: PullRequest;
@@ -107,7 +107,7 @@ const PATH_SHOWN = 32;
 const TEXT_SHOWN = 36;
 const COMMIT_SHOWN = 7;
 
-export type ShownValue = { shown: string; whole: string; empty: boolean };
+type ShownValue = { shown: string; whole: string; empty: boolean };
 
 export function shownValue(name: CommandValueName, value: string): ShownValue {
   if (value === "") {

@@ -49,6 +49,7 @@ export function outsideDiffPaths(figures: FigureFiles): ReadonlySet<string> | nu
     : null;
 }
 
+// An ungated range can be as long as a safe integer; cap what a figure reserves.
 export const MAX_RESERVED_ROWS = 500;
 
 function reservedRows(span: ReferenceSpan): number {
@@ -80,6 +81,7 @@ export function planSlice(figures: FigureFiles, path: string, span: ReferenceSpa
     case "unavailable":
       return { kind: "unavailable" };
     case "loaded": {
+      // A narrowed diff's hunks are numbered against the subrange, not the range the gate placed against.
       if (!figures.whole) {
         return { kind: "unavailable" };
       }
@@ -90,7 +92,7 @@ export function planSlice(figures: FigureFiles, path: string, span: ReferenceSpa
   }
 }
 
-export type ExcerptPlan =
+type ExcerptPlan =
   | { kind: "loading"; rows: number }
   | { kind: "drawn"; excerpt: HeadExcerpt; total: number | null }
   | { kind: "absent" }
@@ -143,7 +145,7 @@ export function planExcerpt(
   }
 }
 
-export type CompareSource =
+type CompareSource =
   | { kind: "diff"; lines: string[] }
   | { kind: "head" }
   | { kind: "missing" }
@@ -174,7 +176,7 @@ export function compareSource(
   }
 }
 
-export type CompareSideText =
+type CompareSideText =
   | { kind: "lines"; side: CompareSide }
   | { kind: "loading"; rows: number }
   | { kind: "missing" }
@@ -224,7 +226,7 @@ export function compareSideText(
   }
 }
 
-export type ComparePlan =
+type ComparePlan =
   | { kind: "loading"; rows: number }
   | { kind: "drawn"; figure: CompareFigure }
   | { kind: "columns"; columns: CompareColumns }
@@ -291,6 +293,7 @@ export function fenceLanguage(info: string | null): SupportedLanguages | null {
   if (byExtension !== undefined && byExtension !== "text") {
     return byExtension;
   }
+  // The set's members are the map's own values.
   return LANGUAGES.has(name) ? (name as SupportedLanguages) : null;
 }
 
@@ -306,6 +309,7 @@ export function fenceCacheKey(language: SupportedLanguages, text: string): strin
   return `fence:${language}:${text.length}:${fnv1a(text).toString(36)}`;
 }
 
+// Pierre's --diffs-gap-fallback (8px) above and below the code.
 export const FIGURE_PADDING_PX = 16;
 
 export function reservedHeight(rows: number, lineHeight: number, padding: number): number {

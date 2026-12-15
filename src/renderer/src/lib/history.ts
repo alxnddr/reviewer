@@ -1,5 +1,6 @@
 import type { DiffAnchor, DocPage, DocTops } from "./scroll";
 
+// Discriminated by kind, not surface: navigation.test.ts flags a `surface:` literal written outside the store.
 export type Place =
   | {
       kind: "summary";
@@ -106,10 +107,7 @@ export function travel(
   direction: HistoryDirection,
 ): { history: History; to: Place } | null {
   const from = direction === "back" ? history.back : history.forward;
-  let index = from.length - 1;
-  while (index >= 0 && samePlace(from[index] as Place, here)) {
-    index -= 1;
-  }
+  const index = from.findLastIndex((place) => !samePlace(place, here));
   const to = from[index];
   if (to === undefined) {
     return null;

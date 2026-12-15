@@ -13,7 +13,7 @@ import type {
 } from "../../../shared/agent-command-ipc";
 import type { CommandBusy } from "../stores/agent-command";
 
-export type SavedCheck = CommandCheck | { kind: "checking" };
+type SavedCheck = CommandCheck | { kind: "checking" };
 
 export type EditingNotice =
   | { kind: "refused"; refusal: ProposeRefusal | { code: "unexpected" } }
@@ -103,7 +103,7 @@ function editingNotice(
   return draftFromBefore ? { kind: "notSavedYet" } : null;
 }
 
-export type Insertion = { text: string; caret: number };
+type Insertion = { text: string; caret: number };
 
 export function insertPlaceholder(
   text: string,
