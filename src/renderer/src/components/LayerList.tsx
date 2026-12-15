@@ -1,122 +1,29 @@
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactElement } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, Layers as LayersIcon } from "lucide-react";
+import { Layers as LayersIcon } from "lucide-react";
 import type { ReviewLayer } from "../../../shared/review";
-import { clamp } from "../../../shared/clamp";
 import type { PatchFile } from "../../../shared/diff/patch";
 import type { FitToContentRefs } from "@/lib/fit-panel";
-import { layerOutline, resolveLayerScroll } from "../../../shared/layers";
+import { layerOutline, type LayerOutlineEntry } from "../../../shared/layers";
 import { coverageFor } from "@/lib/soloed-diff";
-import { layerTally, NO_READ_FILES, type ReadTally } from "@/lib/read-progress";
+import { NO_READ_FILES } from "@/lib/read-progress";
 import { useScrollIntoViewById } from "@/lib/use-scroll-into-view";
-import { RAIL_ACTIVE_ITEM, RAIL_GLYPH, RAIL_LIST, RailRow, RailSection } from "@/components/rail";
+import { RAIL_GLYPH, RAIL_LIST, RailSection } from "@/components/rail";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { TooltipHint } from "@/components/ui/tooltip";
-import { ReadRing, readLabel } from "@/components/ReadRing";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
+import { rowDomId, TreeRow } from "@/components/LayerTreeRow";
+import {
+  buildLayerRows,
+  layerTallies,
+  outdatedLayerIds,
+  steppedRow,
+  type LayerRow,
+} from "@/lib/layer-rows";
 import { isDocument } from "@/stores/review/slice";
 
-const INDENT_PX = 12;
-const TWISTY_PX = 16;
-
-const NO_TALLY: ReadTally = { read: 0, total: 0 };
-
 const EMPTY_LAYERS: ReviewLayer[] = [];
+
 const EMPTY_FILES: PatchFile[] = [];
-
-function rowDomId(id: string): string {
-  return `layer-row-${id}`;
-}
-
-type Row = {
-  id: string;
-  kind: "layer" | "uncovered";
-  depth: number;
-  ordinal: string | null;
-  label: string;
-  summary: string | null;
-  expandable: boolean;
-  hidden: boolean;
-  outdated: boolean;
-  related: boolean;
-  read: ReadTally;
-};
-
-type LayerRowProps = {
-  row: Row;
-  selected: boolean;
-  current: boolean;
-  expanded: boolean;
-  onToggle: () => void;
-};
-
-function TreeRow({ row, selected, current, expanded, onToggle }: LayerRowProps): ReactElement {
-  const glyph =
-    row.kind === "uncovered" ? <AlertTriangle aria-hidden="true" className={RAIL_GLYPH} /> : null;
-
-  return (
-    <RailRow
-      role="treeitem"
-      id={rowDomId(row.id)}
-      data-row-id={row.id}
-      aria-selected={selected}
-      aria-level={row.depth + 1}
-      {...(row.expandable ? { "aria-expanded": expanded } : {})}
-      indent={row.depth * INDENT_PX}
-      selected={selected}
-      quiet={!row.related}
-      className={cn("pr-2", current && RAIL_ACTIVE_ITEM)}
-    >
-      {row.expandable ? (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggle();
-          }}
-          style={{ width: TWISTY_PX }}
-          className="flex h-full shrink-0 items-center justify-center text-text-muted hover:text-foreground"
-        >
-          {expanded ? (
-            <ChevronDown className={RAIL_GLYPH} />
-          ) : (
-            <ChevronRight className={RAIL_GLYPH} />
-          )}
-        </button>
-      ) : (
-        <span style={{ width: TWISTY_PX }} className="shrink-0" />
-      )}
-      {glyph}
-      {row.ordinal !== null && <span className="shrink-0 tabular-nums">{row.ordinal}</span>}
-      <TooltipHint
-        side="right"
-        align="center"
-        content={
-          row.summary === null ? (
-            row.label
-          ) : (
-            <div className="flex flex-col gap-0.5">
-              <span>{row.label}</span>
-              <span className="text-background/70">{row.summary}</span>
-            </div>
-          )
-        }
-      >
-        <span className="min-w-0 flex-1 truncate text-sm">{row.label}</span>
-      </TooltipHint>
-      {row.outdated && <span className="shrink-0 text-xs text-text-muted">Outdated</span>}
-      {row.read.read > 0 && (
-        <TooltipHint side="right" align="center" content={readLabel(row.read)}>
-          <span className="flex shrink-0 items-center">
-            <ReadRing tally={row.read} />
-          </span>
-        </TooltipHint>
-      )}
-    </RailRow>
-  );
-}
 
 type LayerListProps = {
   expanded: boolean;
@@ -131,168 +38,233 @@ export function LayerList({
 }: LayerListProps): ReactElement | null {
   const layers = useReviewStore((state) => selectActiveSlice(state)?.layers ?? EMPTY_LAYERS);
   const activeLayerId = useReviewStore((state) => selectActiveSlice(state)?.activeLayerId ?? null);
-  const onPage = useReviewStore((state) => isDocument(selectActiveSlice(state)?.surface ?? "diff"));
-  const files = useReviewStore((state) => {
-    const diff = selectActiveSlice(state)?.diff;
-    return diff !== undefined && diff.phase === "loaded" ? diff.files : EMPTY_FILES;
-  });
-  const frozen = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
-  );
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
-  const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
-
+  const files = useLoadedFiles();
   const summary = useMemo(() => coverageFor(files, layers), [files, layers]);
-  const uncovered = layers.length === 0 ? null : summary.uncoveredLayer;
-
   const outline = useMemo(() => layerOutline(layers), [layers]);
-
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-
-  const outdatedIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const layer of layers) {
-      if (resolveLayerScroll(layer, layers, files, frozen).kind === "outdated") {
-        ids.add(layer.id);
-      }
-    }
-    return ids;
-  }, [layers, files, frozen]);
-
-  const tallies = useMemo(() => {
-    const byId = new Map<string, ReadTally>();
-    for (const layer of layers) {
-      byId.set(layer.id, layerTally(files, layer, layers, readFiles));
-    }
-    if (uncovered !== null) {
-      byId.set(uncovered.id, layerTally(files, uncovered, layers, readFiles));
-    }
-    return byId;
-  }, [layers, files, readFiles, uncovered]);
-
-  const rows = useMemo((): Row[] => {
-    const active = outline.find((entry) => entry.layer.id === activeLayerId);
-    const related = new Set([
-      ...(active?.subtree ?? []).map((layer) => layer.id),
-      ...(active?.ancestors ?? []).map((layer) => layer.id),
-    ]);
-    const hiddenIds = new Set<string>();
-    const layerRows = outline.map((entry): Row => {
-      const hidden = entry.ancestors.some((ancestor) => hiddenIds.has(ancestor.id));
-      if (hidden || collapsed.has(entry.layer.id)) {
-        hiddenIds.add(entry.layer.id);
-      }
-      return {
-        id: entry.layer.id,
-        kind: "layer",
-        depth: entry.depth,
-        ordinal: entry.ordinal,
-        label: entry.layer.label,
-        summary: entry.layer.summary ?? null,
-        expandable: entry.children.length > 0,
-        hidden,
-        outdated: outdatedIds.has(entry.layer.id),
-        related: related.has(entry.layer.id),
-        read: tallies.get(entry.layer.id) ?? NO_TALLY,
-      };
-    });
-    return [
-      ...layerRows,
-      ...(uncovered === null
-        ? []
-        : [
-            {
-              id: uncovered.id,
-              kind: "uncovered" as const,
-              depth: 0,
-              ordinal: null,
-              label: "Not covered",
-              summary: uncovered.summary ?? null,
-              expandable: false,
-              hidden: false,
-              outdated: false,
-              related: false,
-              read: tallies.get(uncovered.id) ?? NO_TALLY,
-            },
-          ]),
-    ];
-  }, [outline, collapsed, outdatedIds, uncovered, activeLayerId, tallies]);
-
+  const rows = useLayerRows({
+    layers,
+    files,
+    outline,
+    collapsed,
+    activeLayerId,
+    uncovered: layers.length === 0 ? null : summary.uncoveredLayer,
+  });
   const [cursorId, setCursorId] = useState<string | null>(null);
-  const selectedId = activeLayerId;
-  const currentId = selectedId ?? cursorId;
+  const currentId = activeLayerId ?? cursorId;
 
   useEffect(() => {
-    if (activeLayerId === null) {
-      return;
-    }
-    const entry = outline.find((candidate) => candidate.layer.id === activeLayerId);
-    if (entry === undefined || entry.ancestors.length === 0) {
-      return;
-    }
-    setCollapsed((current) => {
-      if (!entry.ancestors.some((ancestor) => current.has(ancestor.id))) {
-        return current;
-      }
-      const next = new Set(current);
-      for (const ancestor of entry.ancestors) {
-        next.delete(ancestor.id);
-      }
-      return next;
-    });
+    setCollapsed((current) => expandedTo(current, outline, activeLayerId));
   }, [activeLayerId, outline]);
 
-  useScrollIntoViewById(selectedId === null ? null : rowDomId(selectedId), { block: "nearest" }, [
-    selectedId,
-    rows,
-  ]);
+  useScrollIntoViewById(
+    activeLayerId === null ? null : rowDomId(activeLayerId),
+    { block: "nearest" },
+    [activeLayerId, rows],
+  );
 
   if (layers.length === 0) {
     return null;
   }
 
   const visible = rows.filter((row) => !row.hidden);
+  const toggle = (id: string): void => setCollapsed((current) => toggled(current, id));
+  const onKeyDown = treeKeyHandler({
+    rows,
+    visible,
+    outline,
+    currentId,
+    collapsed,
+    toggle,
+    select: (id) => setActiveLayer(id),
+    clear: activeLayerId === null ? null : () => setActiveLayer(null),
+  });
 
-  const select = (id: string): void => setActiveLayer(id);
+  return (
+    <div
+      className={cn(
+        "flex flex-col",
+        expanded ? "h-full min-h-0" : "shrink-0 border-b border-border",
+      )}
+    >
+      <LayersHeader
+        expanded={expanded}
+        summary={summary}
+        canClear={activeLayerId !== null}
+        onToggleExpanded={onToggleExpanded}
+      />
+      {expanded && (
+        <div
+          ref={fit?.viewportRef}
+          role="tree"
+          aria-label="Layers"
+          aria-activedescendant={currentId === null ? undefined : rowDomId(currentId)}
+          tabIndex={0}
+          onFocus={() => {
+            if (activeLayerId === null && cursorId === null) {
+              setCursorId(visible[0]?.id ?? null);
+            }
+          }}
+          onBlur={() => setCursorId(null)}
+          onKeyDown={onKeyDown}
+          // Rows have no click handler: the tree delegates, so solo and clear-on-second-click have one owner.
+          onClick={(event) => {
+            const row = rowAtEvent(rows, event.target);
+            if (row === null) {
+              return;
+            }
+            setActiveLayer(row.id === activeLayerId ? null : row.id);
+          }}
+          className={cn("min-h-0 flex-1 overflow-y-auto pb-1", RAIL_LIST)}
+        >
+          <div ref={fit?.contentRef}>
+            {visible.map((row) => (
+              <TreeRow
+                key={row.id}
+                row={row}
+                selected={row.id === activeLayerId}
+                current={row.id === currentId}
+                expanded={!collapsed.has(row.id)}
+                onToggle={() => toggle(row.id)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
-  const toggle = (id: string): void =>
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) {
-        next.add(id);
-      }
-      return next;
-    });
+type LayerRowsArgs = {
+  layers: ReviewLayer[];
+  files: PatchFile[];
+  outline: LayerOutlineEntry[];
+  collapsed: ReadonlySet<string>;
+  activeLayerId: string | null;
+  uncovered: ReviewLayer | null;
+};
 
-  const rowAtEvent = (target: EventTarget | null): Row | null => {
-    if (!(target instanceof HTMLElement)) {
-      return null;
-    }
-    const element = target.closest("[data-row-id]");
-    if (!(element instanceof HTMLElement)) {
-      return null;
-    }
-    return rows.find((row) => row.id === element.dataset["rowId"]) ?? null;
-  };
+type TreeKeys = {
+  rows: readonly LayerRow[];
+  visible: readonly LayerRow[];
+  outline: readonly LayerOutlineEntry[];
+  currentId: string | null;
+  collapsed: ReadonlySet<string>;
+  toggle: (id: string) => void;
+  select: (id: string) => void;
+  clear: (() => void) | null;
+};
 
+type LayersHeaderProps = {
+  expanded: boolean;
+  summary: ReturnType<typeof coverageFor>;
+  canClear: boolean;
+  onToggleExpanded: () => void;
+};
+
+function useLoadedFiles(): PatchFile[] {
+  return useReviewStore((state) => {
+    const diff = selectActiveSlice(state)?.diff;
+    return diff !== undefined && diff.phase === "loaded" ? diff.files : EMPTY_FILES;
+  });
+}
+
+function useLayerRows({
+  layers,
+  files,
+  outline,
+  collapsed,
+  activeLayerId,
+  uncovered,
+}: LayerRowsArgs): LayerRow[] {
+  const frozen = useReviewStore(
+    (state) => selectActiveSlice(state)?.reviewDiff?.kind === "frozenPatch",
+  );
+  const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
+  const outdatedIds = useMemo(
+    () => outdatedLayerIds(layers, files, frozen),
+    [layers, files, frozen],
+  );
+  const tallies = useMemo(
+    () => layerTallies({ files, layers, uncovered, readFiles }),
+    [layers, files, readFiles, uncovered],
+  );
+  return useMemo(
+    () => buildLayerRows({ outline, collapsed, outdatedIds, uncovered, activeLayerId, tallies }),
+    [outline, collapsed, outdatedIds, uncovered, activeLayerId, tallies],
+  );
+}
+
+function expandedTo(
+  current: ReadonlySet<string>,
+  outline: readonly LayerOutlineEntry[],
+  activeLayerId: string | null,
+): ReadonlySet<string> {
+  const entry = outline.find((candidate) => candidate.layer.id === activeLayerId);
+  if (entry === undefined || !entry.ancestors.some((ancestor) => current.has(ancestor.id))) {
+    return current;
+  }
+  const next = new Set(current);
+  for (const ancestor of entry.ancestors) {
+    next.delete(ancestor.id);
+  }
+  return next;
+}
+
+function toggled(current: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  const next = new Set(current);
+  if (!next.delete(id)) {
+    next.add(id);
+  }
+  return next;
+}
+
+function rowAtEvent(rows: readonly LayerRow[], target: EventTarget | null): LayerRow | null {
+  if (!(target instanceof HTMLElement)) {
+    return null;
+  }
+  const element = target.closest("[data-row-id]");
+  if (!(element instanceof HTMLElement)) {
+    return null;
+  }
+  return rows.find((row) => row.id === element.dataset["rowId"]) ?? null;
+}
+
+function treeKeyHandler(keys: TreeKeys): (event: KeyboardEvent<HTMLDivElement>) => void {
+  const { rows, visible, outline, currentId, collapsed, toggle, select, clear } = keys;
   const step = (direction: 1 | -1): void => {
-    if (visible.length === 0) {
-      return;
-    }
-    const index = visible.findIndex((row) => row.id === currentId);
-    const next =
-      index === -1
-        ? direction === 1
-          ? 0
-          : visible.length - 1
-        : clamp(index + direction, 0, visible.length - 1);
-    const target = visible[next];
+    const target = steppedRow(visible, currentId, direction);
     if (target !== undefined) {
       select(target.id);
     }
   };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+  const selectRow = (row: LayerRow | undefined): void => {
+    if (row !== undefined) {
+      select(row.id);
+    }
+  };
+  const right = (current: LayerRow): void => {
+    if (!current.expandable) {
+      return;
+    }
+    if (collapsed.has(current.id)) {
+      toggle(current.id);
+    } else {
+      step(1);
+    }
+  };
+  const left = (current: LayerRow): void => {
+    if (current.expandable && !collapsed.has(current.id)) {
+      toggle(current.id);
+      return;
+    }
+    const parent = outline.find((entry) => entry.layer.id === current.id)?.parent;
+    if (parent !== undefined && parent !== null) {
+      select(parent.id);
+    }
+  };
+  return (event) => {
     const current = rows.find((row) => row.id === currentId) ?? null;
     switch (event.key) {
       case "ArrowDown":
@@ -303,138 +275,77 @@ export function LayerList({
         event.preventDefault();
         step(-1);
         break;
-      case "ArrowRight": {
+      case "ArrowRight":
         event.preventDefault();
-        if (current === null || !current.expandable) {
-          break;
-        }
-        if (collapsed.has(current.id)) {
-          toggle(current.id);
-        } else {
-          step(1);
+        if (current !== null) {
+          right(current);
         }
         break;
-      }
-      case "ArrowLeft": {
+      case "ArrowLeft":
         event.preventDefault();
-        if (current === null) {
-          break;
-        }
-        if (current.expandable && !collapsed.has(current.id)) {
-          toggle(current.id);
-          break;
-        }
-        const parent = outline.find((entry) => entry.layer.id === current.id)?.parent;
-        if (parent !== undefined && parent !== null) {
-          select(parent.id);
+        if (current !== null) {
+          left(current);
         }
         break;
-      }
-      case "Home": {
+      case "Home":
         event.preventDefault();
-        const first = visible[0];
-        if (first !== undefined) {
-          select(first.id);
-        }
+        selectRow(visible[0]);
         break;
-      }
-      case "End": {
+      case "End":
         event.preventDefault();
-        const last = visible.at(-1);
-        if (last !== undefined) {
-          select(last.id);
-        }
+        selectRow(visible.at(-1));
         break;
-      }
       case "Escape":
-        if (activeLayerId !== null) {
+        if (clear !== null) {
           event.preventDefault();
-          setActiveLayer(null);
+          clear();
         }
         break;
       default:
         break;
     }
   };
+}
 
+function LayersHeader({
+  expanded,
+  summary,
+  canClear,
+  onToggleExpanded,
+}: LayersHeaderProps): ReactElement {
+  const onPage = useReviewStore((state) => isDocument(selectActiveSlice(state)?.surface ?? "diff"));
+  const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
+  const clearable = canClear || onPage;
   return (
-    <div
-      className={cn(
-        "flex flex-col",
-        expanded ? "h-full min-h-0" : "shrink-0 border-b border-border",
-      )}
-    >
-      <RailSection
-        expanded={expanded}
-        onSelect={onToggleExpanded}
-        bordered={false}
-        icon={<LayersIcon aria-hidden="true" className={RAIL_GLYPH} />}
-        tooltipDisabled={summary.coverableLines === 0}
-        tooltip={
-          <div className="flex flex-col gap-0.5">
-            <span className="tabular-nums">{summary.linePct}% covered by layers</span>
-            <span className="tabular-nums text-background/70">
-              {summary.coveredLines}/{summary.coverableLines} changed lines, {summary.coveredFiles}{" "}
-              of {summary.coverableFiles} files
-            </span>
-          </div>
-        }
-        action={
-          expanded && (activeLayerId !== null || onPage) ? (
-            <Button
-              variant="chrome"
-              size="sm"
-              className="shrink-0 text-sm text-text-muted"
-              onClick={() => setActiveLayer(null)}
-            >
-              View all
-            </Button>
-          ) : undefined
-        }
-      >
-        Layers
-      </RailSection>
-      {expanded && (
-        <div
-          ref={fit?.viewportRef}
-          role="tree"
-          aria-label="Layers"
-          aria-activedescendant={currentId === null ? undefined : rowDomId(currentId)}
-          tabIndex={0}
-          onFocus={() => {
-            if (selectedId === null && cursorId === null) {
-              setCursorId(visible[0]?.id ?? null);
-            }
-          }}
-          onBlur={() => setCursorId(null)}
-          onKeyDown={onKeyDown}
-          onClick={(event) => {
-            const row = rowAtEvent(event.target);
-            if (row === null) {
-              return;
-            }
-            if (row.id === activeLayerId) {
-              setActiveLayer(null);
-              return;
-            }
-            select(row.id);
-          }}
-          className={cn("min-h-0 flex-1 overflow-y-auto pb-1", RAIL_LIST)}
-        >
-          <div ref={fit?.contentRef}>
-            {visible.map((row) => (
-              <TreeRow
-                key={row.id}
-                row={row}
-                selected={row.id === selectedId}
-                current={row.id === currentId}
-                expanded={!collapsed.has(row.id)}
-                onToggle={() => toggle(row.id)}
-              />
-            ))}
-          </div>
+    <RailSection
+      expanded={expanded}
+      onSelect={onToggleExpanded}
+      bordered={false}
+      icon={<LayersIcon aria-hidden="true" className={RAIL_GLYPH} />}
+      tooltipDisabled={summary.coverableLines === 0}
+      tooltip={
+        <div className="flex flex-col gap-0.5">
+          <span className="tabular-nums">{summary.linePct}% covered by layers</span>
+          <span className="tabular-nums text-background/70">
+            {summary.coveredLines}/{summary.coverableLines} changed lines, {summary.coveredFiles} of{" "}
+            {summary.coverableFiles} files
+          </span>
         </div>
-      )}
-    </div>
+      }
+      action={
+        expanded && clearable ? (
+          <Button
+            variant="chrome"
+            size="sm"
+            className="shrink-0 text-sm text-text-muted"
+            onClick={() => setActiveLayer(null)}
+          >
+            View all
+          </Button>
+        ) : undefined
+      }
+    >
+      Layers
+    </RailSection>
   );
 }
