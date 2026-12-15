@@ -12,7 +12,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { PostingStatus, postingStatusShown, usePostingView } from "@/components/PostSheet";
+import { PostingStatus } from "@/components/PostingStatus";
+import { postingStatusShown, usePostingView } from "@/lib/use-posting-view";
 import { RailFoot } from "@/components/rail";
 import { usePostSheetStore } from "@/stores/post-sheet";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
@@ -73,11 +74,7 @@ export function HeadMovedDialog(): ReactElement {
   const dismissHeadMoved = useReviewStore((state) => state.dismissHeadMoved);
   const count = question?.ids.length ?? 0;
   const submitting = question?.submit != null;
-  const what = submitting
-    ? count === 0
-      ? "Submitting your review"
-      : `Submitting your review with ${countLabel(count, "comment")}`
-    : `Posting ${countLabel(count, "comment")}`;
+  const words = headMovedWords(submitting, count);
 
   return (
     <Dialog
@@ -94,26 +91,42 @@ export function HeadMovedDialog(): ReactElement {
             {pr === null ? "The pull request" : pullRequestLabel(pr)} has moved on
           </DialogTitle>
           <DialogDescription>
-            {what} to it. GitHub&apos;s head is now{" "}
+            {words.what} to it. GitHub&apos;s head is now{" "}
             <code className="font-mono">{question?.head.slice(0, 7) ?? ""}</code>, past the commit
             this review read
             {reviewedHead === null ? "" : " "}
             {reviewedHead !== null && <code className="font-mono">{reviewedHead.slice(0, 7)}</code>}
-            .{" "}
-            {submitting && count === 0
-              ? "Your review is of the reviewed commit."
-              : `${count === 1 ? "The comment is" : "The comments are"} pinned to the reviewed commit, so GitHub will show ${count === 1 ? "it" : "them"} as outdated. The lines may have changed since.`}
+            . {words.consequence}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => dismissHeadMoved()}>
             {submitting ? "Don't submit" : "Don't post"}
           </Button>
-          <Button onClick={() => void confirmHeadMoved()}>
-            {submitting ? "Submit anyway" : count === 1 ? "Post anyway" : `Post ${count} anyway`}
-          </Button>
+          <Button onClick={() => void confirmHeadMoved()}>{words.confirm}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
+}
+
+type HeadMovedWords = { what: string; consequence: string; confirm: string };
+
+function headMovedWords(submitting: boolean, count: number): HeadMovedWords {
+  const pinned = `${count === 1 ? "The comment is" : "The comments are"} pinned to the reviewed commit, so GitHub will show ${count === 1 ? "it" : "them"} as outdated. The lines may have changed since.`;
+  if (submitting) {
+    return {
+      what:
+        count === 0
+          ? "Submitting your review"
+          : `Submitting your review with ${countLabel(count, "comment")}`,
+      consequence: count === 0 ? "Your review is of the reviewed commit." : pinned,
+      confirm: "Submit anyway",
+    };
+  }
+  return {
+    what: `Posting ${countLabel(count, "comment")}`,
+    consequence: pinned,
+    confirm: count === 1 ? "Post anyway" : `Post ${count} anyway`,
+  };
 }

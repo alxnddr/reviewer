@@ -62,12 +62,8 @@ import { FindingSlice } from "@/components/document/FindingSlice";
 import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
 import { InlineProse, Markdown, type ProseLinks } from "@/components/Markdown";
 import { OpenCommentOnGitHubButton } from "@/components/OpenOnGitHub";
-import {
-  PostReadyButton,
-  readyToPostOffered,
-  useOpenSubmitPanel,
-  usePostingView,
-} from "@/components/PostSheet";
+import { PostReadyButton } from "@/components/PostingStatus";
+import { readyToPostOffered, useOpenSubmitPanel, usePostingView } from "@/lib/use-posting-view";
 import { PullRequestActivity } from "@/components/PullRequestActivity";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
 import { MovedRowHeld, PullRequestMovedLine } from "@/components/PullRequestMovedLine";
