@@ -1,10 +1,10 @@
 import * as z from "zod";
 import type { CommitSha } from "../../shared/git";
 import type { GitHubFailure, GitHubResult } from "../../shared/github-ipc";
-import { GitHubCommentUrl, GitHubNodeId } from "../../shared/github-posting";
+import { GitHubCommentUrl, GitHubNodeId, type ReviewSubmission } from "../../shared/github-posting";
 import type { PullRequest } from "../../shared/pull-request";
 import type { GitHubAuth, GitHubClient } from "./client";
-import { GRAPHQL, type GraphqlDocument } from "./graphql-documents";
+import { GRAPHQL, SUBMIT_AS, type GraphqlDocument } from "./graphql-documents";
 
 // Layer C's GraphQL, as typed operations: each one a document from `graphql-documents.ts`, its
 // variables, and a zod schema for the `data` it answers — through the client's one POST
@@ -516,6 +516,51 @@ export async function deletePendingComment(
     return { ok: true, value: undefined };
   }
   return { ok: false, failure: failureForErrors(errors, now) };
+}
+
+/** The submit's one field, read without its name, which `never-submit.test.ts` holds to
+ * `graphql-documents.ts` alone. */
+const RawSubmitted = z
+  .record(
+    z.string(),
+    z
+      .object({
+        pullRequestReview: z.object({ id: GitHubNodeId, state: z.string().max(64) }).nullable(),
+      })
+      .nullable(),
+  )
+  .refine((data) => Object.keys(data).length === 1);
+
+/** Submit the reader's pending review. Only `posting.ts`'s `submit` calls it, on the reader's
+ * press of Submit. A blank summary is left out, so the review goes with its comments alone. */
+export async function submitPendingReview(
+  client: GitHubClient,
+  auth: GitHubAuth,
+  input: { reviewId: string; submitAs: ReviewSubmission; summary: string },
+  now: number,
+): Promise<GitHubResult<void>> {
+  const answer = await runGraphql(
+    client,
+    auth,
+    GRAPHQL.SUBMIT_REVIEW,
+    {
+      reviewId: input.reviewId,
+      submitAs: SUBMIT_AS[input.submitAs],
+      ...(input.summary.trim() === "" ? {} : { body: input.summary }),
+    },
+    RawSubmitted,
+  );
+  if (!answer.ok) {
+    return answer;
+  }
+  const { data, errors } = answer.value;
+  const review = data === null ? null : (Object.values(data)[0]?.pullRequestReview ?? null);
+  if (review === null) {
+    return { ok: false, failure: failureForErrors(errors, now) };
+  }
+  return review.state === "PENDING"
+    ? { ok: false, failure: { code: "badResponse", status: null } }
+    : { ok: true, value: undefined };
 }
 
 const RawPostedReviews = z.object({

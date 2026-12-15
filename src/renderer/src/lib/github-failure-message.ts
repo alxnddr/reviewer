@@ -170,6 +170,12 @@ export function githubPostFailureMessage(failure: GitHubPostFailure, reader: Git
     // after "The batch stopped before this comment".
     case "submittedMeanwhile":
       return "Your pending review was submitted on GitHub while Reviewer was adding to it. The comment being added went out with it, and Reviewer stopped there.";
+    case "ownPullRequest":
+      return "GitHub does not let you approve or request changes on your own pull request. Submit it as a comment.";
+    case "nothingToSubmit":
+      return "There is nothing to submit yet. Write a summary, post a comment, or approve.";
+    case "notAllPosted":
+      return "Not every comment was posted, so your review was not submitted. The ones that went are drafts on GitHub.";
     case "timeout":
       return "GitHub did not answer in time. The comment may still have been posted; posting again will not post it twice.";
     case "network":

@@ -2284,7 +2284,7 @@ export function applyPreviewState(): void {
               : { [second.id]: { kind: "failed", failure: { code: "network" } } },
           headMoved:
             state === "comments-pr-head-moved" && second !== undefined
-              ? { head: "9".repeat(40), ids: [second.id] }
+              ? { head: "9".repeat(40), ids: [second.id], submit: null }
               : null,
         },
       });

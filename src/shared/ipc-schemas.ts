@@ -41,6 +41,8 @@ import {
   GitHubPostedRequest,
   GitHubPostedResponse,
   GitHubPostRequest,
+  GitHubSubmitRequest,
+  GitHubSubmitResponse,
   GitHubPostResponse,
   GitHubStatus,
 } from "./github-posting";
@@ -161,6 +163,7 @@ export const IPC_SCHEMAS = {
   // out is the last check that none does. The status detects gh again while it is not connected.
   "github:status": { request: NoPayload, response: GitHubStatus },
   "github:post-comments": { request: GitHubPostRequest, response: GitHubPostResponse },
+  "github:submit-review": { request: GitHubSubmitRequest, response: GitHubSubmitResponse },
   "github:posted": { request: GitHubPostedRequest, response: GitHubPostedResponse },
   "github:delete-pending-comment": {
     request: GitHubDeletePendingRequest,

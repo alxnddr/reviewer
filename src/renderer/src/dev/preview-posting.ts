@@ -349,6 +349,7 @@ export function postingScene(name: string): PostingScene | undefined {
           headMoved: {
             head: "9".repeat(40),
             ids: [first, second, third, fifth].flatMap((c) => (c === undefined ? [] : [c.id])),
+            submit: null,
           },
         },
       });

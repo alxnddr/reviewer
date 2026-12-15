@@ -61,7 +61,12 @@ import { FindingSlice } from "@/components/document/FindingSlice";
 import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
 import { InlineProse, Markdown, type ProseLinks } from "@/components/Markdown";
 import { OpenCommentOnGitHubButton } from "@/components/OpenOnGitHub";
-import { PostReadyButton, readyToPostOffered, usePostingView } from "@/components/PostSheet";
+import {
+  PostReadyButton,
+  readyToPostOffered,
+  useOpenSubmitPanel,
+  usePostingView,
+} from "@/components/PostSheet";
 import { PullRequestActivity } from "@/components/PullRequestActivity";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
 import { MovedRowHeld, PullRequestMovedLine } from "@/components/PullRequestMovedLine";
@@ -200,6 +205,9 @@ export function SummaryScreen(): ReactElement | null {
   // The Ready group, for the Findings heading's door: the same view the rail's foot and the sheet
   // read, so the three cannot count differently.
   const postingView = usePostingView();
+  const openSubmit = useOpenSubmitPanel();
+  const submitFromBlock =
+    postingView?.canPostHere === true ? () => openSubmit(postingView.sessionId) : null;
   const openPage = useReviewStore((state) => state.openPage);
 
   // The findings in diff order over the whole loaded diff — the rail's own order — before the
@@ -239,7 +247,7 @@ export function SummaryScreen(): ReactElement | null {
             pr={pr}
             agentTitle={overview.title}
             facts={identityFacts(prFacts?.info ?? null, readerFor(githubStatus), pr)}
-            pending={{ count: pendingDrafts, checked: pendingChecked }}
+            pending={{ count: pendingDrafts, checked: pendingChecked, onSubmit: submitFromBlock }}
             refresh={
               // Shown with nobody to ask as only to keep a failed press's line on screen.
               canAskActivity || readerRefresh !== null

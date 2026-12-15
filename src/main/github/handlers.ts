@@ -147,6 +147,9 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads 
   registerIpcHandler(IpcChannel.githubPostComments, (request) =>
     settled(IpcChannel.githubPostComments, () => poster.post(request)),
   );
+  registerIpcHandler(IpcChannel.githubSubmitReview, (request) =>
+    settled(IpcChannel.githubSubmitReview, () => poster.submit(request)),
+  );
   registerIpcHandler(IpcChannel.githubPosted, ({ sessionId }) =>
     settled(IpcChannel.githubPosted, () => poster.posted(sessionId)),
   );

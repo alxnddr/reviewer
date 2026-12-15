@@ -118,12 +118,44 @@ describe("postComments", () => {
       });
     stubBridge({ postGitHubComments: post });
     await store.getState().postComments([A.id, B.id], AS_GH);
-    expect(posting().headMoved).toEqual({ head: MOVED, ids: [A.id, B.id] });
+    expect(posting().headMoved).toEqual({ head: MOVED, ids: [A.id, B.id], submit: null });
     await store.getState().confirmHeadMoved();
     expect(post).toHaveBeenLastCalledWith(
       expect.objectContaining({ acceptHead: MOVED, comments: expect.any(Array) }),
     );
     expect(posting().headMoved).toBeNull();
+  });
+
+  it("submits again, not posts, when a submit's moved head is answered yes", async () => {
+    const post = vi.fn();
+    const submit = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, failure: { code: "headMoved", head: MOVED } })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          post: { outcomes: {}, state: { comments: {}, unverified: null }, stoppedBy: null },
+          notSubmitted: null,
+        },
+      });
+    stubBridge({ postGitHubComments: post, submitGitHubReview: submit });
+    const choice = { submitAs: "requestChanges" as const, summary: "Split it, please." };
+    await store.getState().submitReview([A.id], choice, AS_GH);
+    expect(posting().headMoved?.submit).toEqual(choice);
+    await store.getState().confirmHeadMoved();
+    expect(post).not.toHaveBeenCalled();
+    expect(submit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        acceptHead: MOVED,
+        submitAs: "requestChanges",
+        summary: "Split it, please.",
+      }),
+    );
+    expect(posting().submission).toEqual({
+      phase: "submitted",
+      submitAs: "requestChanges",
+      comments: 0,
+    });
   });
 
   it("answered no, posts nothing", async () => {

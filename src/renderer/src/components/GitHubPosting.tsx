@@ -24,10 +24,9 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 //
 // **One button, not two.** The foot used to carry Post all (N), which sent the batch unseen, and
 // Open on GitHub once a draft was pending. Both moved into the sheet: its Post N sends what the
-// reader has just read, row by row, and Finish on GitHub sits in its footer beside the pending
-// count. The overview's pending line has its own way to the Files tab, so the rail no longer
-// repeats it, and a foot of two chrome buttons became one that says where it goes and how many
-// are waiting.
+// reader has just read, row by row, and Submit review… sits in its footer beside the pending
+// count. The overview's pending line opens the same panel, so the rail no longer repeats it, and a
+// foot of two chrome buttons became one that says where it goes and how many are waiting.
 //
 // **Why the foot of the Comments section.** `rail.tsx` already has the vocabulary: a `RailFoot` is
 // "the line under a list: how far through it you are, how to select more of it", and an action
@@ -115,6 +114,12 @@ export function HeadMovedDialog(): ReactElement {
   const confirmHeadMoved = useReviewStore((state) => state.confirmHeadMoved);
   const dismissHeadMoved = useReviewStore((state) => state.dismissHeadMoved);
   const count = question?.ids.length ?? 0;
+  const submitting = question?.submit != null;
+  const what = submitting
+    ? count === 0
+      ? "Submitting your review"
+      : `Submitting your review with ${countLabel(count, "comment")}`
+    : `Posting ${countLabel(count, "comment")}`;
 
   return (
     <Dialog
@@ -131,22 +136,23 @@ export function HeadMovedDialog(): ReactElement {
             {pr === null ? "The pull request" : pullRequestLabel(pr)} has moved on
           </DialogTitle>
           <DialogDescription>
-            Posting {countLabel(count, "comment")} to it. GitHub&apos;s head is now{" "}
+            {what} to it. GitHub&apos;s head is now{" "}
             <code className="font-mono">{question?.head.slice(0, 7) ?? ""}</code>, past the commit
             this review read
             {reviewedHead === null ? "" : " "}
             {reviewedHead !== null && <code className="font-mono">{reviewedHead.slice(0, 7)}</code>}
-            . {count === 1 ? "The comment is" : "The comments are"} pinned to the reviewed commit,
-            so GitHub will show {count === 1 ? "it" : "them"} as outdated. The lines may have
-            changed since.
+            .{" "}
+            {submitting && count === 0
+              ? "Your review is of the reviewed commit."
+              : `${count === 1 ? "The comment is" : "The comments are"} pinned to the reviewed commit, so GitHub will show ${count === 1 ? "it" : "them"} as outdated. The lines may have changed since.`}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => dismissHeadMoved()}>
-            Don&apos;t post
+            {submitting ? "Don't submit" : "Don't post"}
           </Button>
           <Button onClick={() => void confirmHeadMoved()}>
-            {count === 1 ? "Post anyway" : `Post ${count} anyway`}
+            {submitting ? "Submit anyway" : count === 1 ? "Post anyway" : `Post ${count} anyway`}
           </Button>
         </DialogFooter>
       </DialogContent>

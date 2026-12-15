@@ -142,6 +142,7 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     // gh not found, nothing posted: the state of a launch on a machine without gh.
     getGitHubStatus: vi.fn().mockResolvedValue({ kind: "notInstalled" }),
     postGitHubComments: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
+    submitGitHubReview: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
     getGitHubPosted: vi.fn().mockResolvedValue({
       ok: true,
       value: { comments: {}, unverified: null },

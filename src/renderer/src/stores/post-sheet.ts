@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { ReviewSubmission } from "../../../shared/github-posting";
 import type { SessionId } from "../../../shared/session";
 
 // Whether the Post to GitHub sheet (`components/PostSheet.tsx`) is up, and for which review. One
@@ -11,19 +12,54 @@ import type { SessionId } from "../../../shared/session";
 // menu accelerators, which fire under a modal) must not turn its rows into another review's; the
 // sheet is drawn only while that session is the one on screen.
 
+/** What the sheet shows: the comments to post, or the panel that submits the review. */
+export type SheetPanel = "comments" | "submit";
+
+/** The submit panel's choices for one review, kept while the window is open so that closing the
+ * sheet by accident does not lose a summary. */
+export type SubmitDraft = { sessionId: SessionId; submitAs: ReviewSubmission; summary: string };
+
 type PostSheetState = {
   /** The review the sheet is open for, or null while it is closed. */
   openFor: SessionId | null;
-  open: (sessionId: SessionId) => void;
+  panel: SheetPanel;
+  draft: SubmitDraft | null;
+  open: (sessionId: SessionId, panel?: SheetPanel) => void;
   close: () => void;
+  show: (panel: SheetPanel) => void;
+  /** Change the open review's draft. */
+  editDraft: (change: Partial<Pick<SubmitDraft, "submitAs" | "summary">>) => void;
+  /** Forget a review's draft, once it has been submitted. */
+  dropDraft: (sessionId: SessionId) => void;
 };
 
-export const usePostSheetStore = create<PostSheetState>()((set) => ({
+/** The draft for `sessionId`: the one kept, or a comment with no summary. */
+export function draftFor(draft: SubmitDraft | null, sessionId: SessionId): SubmitDraft {
+  return draft?.sessionId === sessionId ? draft : { sessionId, submitAs: "comment", summary: "" };
+}
+
+export const usePostSheetStore = create<PostSheetState>()((set, get) => ({
   openFor: null,
-  open: (sessionId) => {
-    set({ openFor: sessionId });
+  panel: "comments",
+  draft: null,
+  open: (sessionId, panel = "comments") => {
+    set({ openFor: sessionId, panel });
   },
   close: () => {
     set({ openFor: null });
+  },
+  show: (panel) => {
+    set({ panel });
+  },
+  editDraft: (change) => {
+    const { openFor, draft } = get();
+    if (openFor !== null) {
+      set({ draft: { ...draftFor(draft, openFor), ...change } });
+    }
+  },
+  dropDraft: (sessionId) => {
+    if (get().draft?.sessionId === sessionId) {
+      set({ draft: null });
+    }
   },
 }));

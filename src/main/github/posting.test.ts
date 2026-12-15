@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commentFingerprint } from "../../shared/fingerprint";
 import type { CommitSha } from "../../shared/git";
-import { postableDigest, type GitHubPostRecord } from "../../shared/github-posting";
+import {
+  postableDigest,
+  type GitHubPostRecord,
+  type ReviewSubmission,
+} from "../../shared/github-posting";
 import { postableComment } from "../../shared/postable-comment";
 import { githubPullRequestOf, samePullRequest, type PullRequest } from "../../shared/pull-request";
 import type { Comment } from "../../shared/review";
@@ -34,7 +38,7 @@ import { createProgressStore, type ProgressStore } from "../review/progress";
 // commit it was started at. No network; every request is recorded, so each test says what was
 // asked of GitHub as well as what came back. Three properties are held across all of them:
 //
-//   - nothing ever asks GitHub to submit (no `event` in any request, no other mutation);
+//   - nothing but `submit` ever asks GitHub to submit (no `event` in any other request);
 //   - a planted token is sent as the Authorization header and appears nowhere else — not in a
 //     response, an outcome, a record, a request body or a console line;
 //   - a comment is never posted twice.
@@ -118,6 +122,8 @@ function fakeGitHub(
     forbidNodes?: boolean;
     /** The pending review holds more comments than one page. */
     overflowing?: boolean;
+    /** Who opened the pull request. */
+    author?: string;
   } = {},
 ) {
   let threadCount = 0;
@@ -313,6 +319,29 @@ function fakeGitHub(
           }),
         );
       }
+      case "SubmitReview": {
+        const id = String(variables["reviewId"]);
+        const review = state.reviews.get(id);
+        const submittedAs: Record<string, string> = {
+          COMMENT: "COMMENTED",
+          APPROVE: "APPROVED",
+          REQUEST_CHANGES: "CHANGES_REQUESTED",
+        };
+        if (review === undefined || review.state !== "PENDING") {
+          return jsonResponse(
+            JSON.stringify({
+              data: { submitPullRequestReview: null },
+              errors: [{ type: "UNPROCESSABLE", path: ["submitPullRequestReview"] }],
+            }),
+          );
+        }
+        review.state = submittedAs[String(variables["submitAs"])] ?? "?";
+        return jsonResponse(
+          JSON.stringify({
+            data: { submitPullRequestReview: { pullRequestReview: { id, state: review.state } } },
+          }),
+        );
+      }
       case "DeletePendingComment": {
         const id = String(variables["id"]);
         for (const review of state.reviews.values()) {
@@ -341,7 +370,11 @@ function fakeGitHub(
       return diffResponse(options.diff ?? HELLO_WORLD_DIFF);
     }
     return jsonResponse(
-      pullRequestBody({ head: { sha: state.head }, base: { ref: "master", sha: BASE_SHA } }),
+      pullRequestBody({
+        head: { sha: state.head },
+        base: { ref: "master", sha: BASE_SHA },
+        user: { login: options.author ?? "unoju" },
+      }),
     );
   });
   return { state, operations, fake, names: () => operations.map((op) => op.name) };
@@ -416,6 +449,14 @@ function harness(
     openCopyAt: (reviewPath: string) => {
       current = session(current.comments, reviewPath);
     },
+    submit: (comments: Comment[], submitAs: ReviewSubmission, summary = "", acceptHead?: string) =>
+      poster.submit({
+        sessionId: SESSION_ID,
+        comments: comments.map((c) => ({ id: c.id, postable: postableDigest(c.postable ?? "") })),
+        submitAs,
+        summary,
+        ...(acceptHead === undefined ? {} : { acceptHead }),
+      }),
     ask: (comments: Comment[], acceptHead?: string) =>
       poster.post({
         sessionId: SESSION_ID,
@@ -994,6 +1035,119 @@ describe("removing a pending draft", () => {
   });
 });
 
+describe("submitting the review", () => {
+  it("posts the ready comments into a new pending review, then submits it as asked", async () => {
+    const h = harness();
+    const answer = await h.submit([ON, ALSO], "approve", "Looks good.");
+    expect(answer).toMatchObject({ ok: true, value: { notSubmitted: null } });
+    expect(h.github.names()).toEqual([
+      "PendingReview",
+      "StartPendingReview",
+      "AddPendingThread",
+      "AddPendingThread",
+      "PendingReview",
+      "SubmitReview",
+    ]);
+    const submitted = h.github.operations.at(-1);
+    expect(submitted?.variables).toEqual({
+      reviewId: "PRR_review1",
+      submitAs: "APPROVE",
+      body: "Looks good.",
+    });
+    expect([...h.github.state.reviews.values()].map((review) => review.state)).toEqual([
+      "APPROVED",
+    ]);
+    // Both cards now read as submitted, in the answer and in the record.
+    if (answer.ok) {
+      expect(answer.value.post.state.comments[ON.id]?.state).toBe("submitted");
+      expect(answer.value.post.state.comments[ALSO.id]?.state).toBe("submitted");
+    }
+    expect(
+      Object.values(h.records.get(ARTIFACT)?.comments ?? {}).map((entry) => entry.state),
+    ).toEqual(["submitted", "submitted"]);
+  });
+
+  it("submits the drafts already pending, with no summary left out of the request", async () => {
+    const h = harness();
+    await h.ask([ON]);
+    const answer = await h.submit([], "comment");
+    expect(answer).toMatchObject({ ok: true, value: { notSubmitted: null } });
+    expect(h.github.names().slice(-2)).toEqual(["PendingReview", "SubmitReview"]);
+    expect(h.github.operations.at(-1)?.variables).toEqual({
+      reviewId: "PRR_review1",
+      submitAs: "COMMENT",
+    });
+  });
+
+  it("approves with nothing pending by starting the review it submits", async () => {
+    const h = harness();
+    const answer = await h.submit([], "approve");
+    expect(answer).toMatchObject({ ok: true, value: { notSubmitted: null } });
+    expect(h.github.names()).toEqual(["PendingReview", "StartPendingReview", "SubmitReview"]);
+  });
+
+  it("refuses an approval or a request for changes on the reader's own pull request, posting nothing", async () => {
+    const h = harness({ github: fakeGitHub({ author: "SAM" }) });
+    for (const submitAs of ["approve", "requestChanges"] as const) {
+      expect(await h.submit([ON], submitAs, "Mine.")).toEqual({
+        ok: false,
+        failure: { code: "ownPullRequest" },
+      });
+    }
+    expect(h.github.operations).toEqual([]);
+    // A comment on one's own pull request is allowed.
+    expect(await h.submit([ON], "comment")).toMatchObject({
+      ok: true,
+      value: { notSubmitted: null },
+    });
+  });
+
+  it("refuses a comment with no summary and nothing in the review", async () => {
+    const h = harness();
+    const answer = await h.submit([], "comment", "   ");
+    expect(answer).toMatchObject({
+      ok: true,
+      value: { notSubmitted: { code: "nothingToSubmit" } },
+    });
+    expect(h.github.names()).toEqual(["PendingReview"]);
+  });
+
+  it("asks before submitting over a moved head, and submits over the head the reader accepted", async () => {
+    const h = harness({ github: fakeGitHub({ head: SHA_OTHER }) });
+    expect(await h.submit([ON], "approve")).toEqual({
+      ok: false,
+      failure: { code: "headMoved", head: SHA_OTHER },
+    });
+    expect(h.github.operations).toEqual([]);
+    expect(await h.submit([ON], "approve", "", SHA_OTHER)).toMatchObject({
+      ok: true,
+      value: { notSubmitted: null },
+    });
+  });
+
+  it("does not submit when a comment of it was not posted, and says what posting came to", async () => {
+    const h = harness();
+    const answer = await h.submit([ON, OFF], "approve");
+    expect(answer).toMatchObject({
+      ok: true,
+      value: {
+        post: { outcomes: { [OFF.id]: { kind: "failed", failure: { code: "lineNotInDiff" } } } },
+        notSubmitted: { code: "notAllPosted" },
+      },
+    });
+    expect(h.github.names()).not.toContain("SubmitReview");
+  });
+
+  it("refuses to submit while the app is exposed", async () => {
+    const h = harness({ exposedBy: ["remote-debugging-port"] });
+    expect(await h.submit([ON], "approve")).toEqual({
+      ok: false,
+      failure: { code: "debuggingEnabled" },
+    });
+    expect(h.github.fake.calls).toEqual([]);
+  });
+});
+
 describe("what posting never does", () => {
   /** Every flow above, once more, on one GitHub — for the properties that hold across all. */
   async function everyFlow(): Promise<{ h: Harness; answers: unknown[] }> {
@@ -1481,6 +1635,165 @@ describe("posting through the reader's gh", () => {
         for (const call of made.calls()) {
           expect(call.argv.join(" ")).not.toMatch(/token|event|submit/iu);
           expect(call.stdin ?? "").not.toMatch(/"event"|submitPullRequestReview/u);
+          expect(Object.keys(call.env).filter((name) => /TOKEN/u.test(name))).toEqual([]);
+        }
+      } finally {
+        made.remove();
+      }
+    },
+  );
+  it(
+    "submits through gh as asked, refusing an approval of the reader's own pull request first",
+    { timeout: 120_000 },
+    async () => {
+      const prBody = (author: string): string =>
+        pullRequestBody({
+          head: { sha: SHA_HEAD },
+          base: { ref: "master", sha: BASE_SHA },
+          user: { login: author },
+        });
+      const pendingAnswer = (reviews: unknown[]): { body: string } => ({
+        body: JSON.stringify({
+          data: {
+            repository: {
+              pullRequest: {
+                id: "PR_node1",
+                reviews: { nodes: reviews },
+                reviewThreads: { nodes: [] },
+              },
+            },
+          },
+        }),
+      });
+      const made = createStandIn({
+        version: "2.106.1",
+        auth: signedInAs("octocat"),
+        api: {
+          // The first read finds the reader's own pull request; every later one someone else's.
+          "GET /repos/octocat/Hello-World/pulls/1": [
+            { body: prBody("octocat") },
+            { body: prBody("unoju") },
+          ],
+          [`GET /repos/octocat/Hello-World/compare/${BASE_SHA}...${SHA_HEAD}`]: [
+            { headers: { "content-type": DIFF_TYPE }, body: HELLO_WORLD_DIFF },
+          ],
+          "POST graphql PendingReview": [
+            pendingAnswer([]),
+            pendingAnswer([
+              {
+                id: "PRR_review1",
+                viewerDidAuthor: true,
+                commit: { oid: SHA_HEAD },
+                comments: {
+                  pageInfo: { hasNextPage: false },
+                  nodes: [
+                    {
+                      id: "PRRC_comment1",
+                      path: "README",
+                      line: 4,
+                      originalLine: 4,
+                      startLine: 2,
+                      originalStartLine: 2,
+                      body: "x",
+                    },
+                  ],
+                },
+              },
+            ]),
+          ],
+          "POST graphql StartPendingReview": [
+            {
+              body: JSON.stringify({
+                data: { addPullRequestReview: { pullRequestReview: { id: "PRR_review1" } } },
+              }),
+            },
+          ],
+          "POST graphql AddPendingThread": [
+            {
+              body: JSON.stringify({
+                data: {
+                  addPullRequestReviewThread: {
+                    thread: {
+                      id: "PRRT_thread1",
+                      comments: { nodes: [{ id: "PRRC_comment1", state: "PENDING" }] },
+                    },
+                  },
+                },
+              }),
+            },
+          ],
+          "POST graphql SubmitReview": [
+            {
+              body: JSON.stringify({
+                data: {
+                  submitPullRequestReview: {
+                    pullRequestReview: { id: "PRR_review1", state: "APPROVED" },
+                  },
+                },
+              }),
+            },
+          ],
+        },
+      });
+      try {
+        const gh = ghOf(made);
+        const client = createGitHubClient({ transport: gh.transport, userAgent: "Reviewer/test" });
+        const connection = createGitHubConnection({ gh, exposedBy: () => [], changed: () => {} });
+        const reader = createPullRequestReader(client, { memoMs: 0 });
+        const records = new Map<string, GitHubPostRecord>();
+        const poster = createPoster({
+          client,
+          authFor: connection.authFor,
+          readPullRequest: reader,
+          indexAt: createDiffChecker(client, reader).indexAt,
+          findSession: () => session([ON]),
+          records: {
+            read: (path) => Promise.resolve({ ok: true, record: records.get(path) ?? null }),
+            write: (path, record) => {
+              records.set(path, structuredClone(record));
+              return Promise.resolve(true);
+            },
+            elsewhere: () => Promise.resolve({}),
+          },
+          includeEvidence: () => false,
+          exposedBy: () => [],
+          pause: () => Promise.resolve(),
+          now: () => Date.UTC(2026, 9, 3),
+        });
+        const request = {
+          sessionId: SESSION_ID,
+          comments: [{ id: ON.id, postable: postableDigest(ON.postable ?? "") }],
+          submitAs: "approve" as const,
+          summary: "Ship it.",
+        };
+
+        expect(await poster.submit(request)).toEqual({
+          ok: false,
+          failure: { code: "ownPullRequest" },
+        });
+        expect(await poster.submit(request)).toMatchObject({
+          ok: true,
+          value: { notSubmitted: null, post: { outcomes: { [ON.id]: { kind: "posted" } } } },
+        });
+
+        const graphqlCalls = made
+          .calls()
+          .filter((call) => call.argv[0] === "api" && call.stdin !== null)
+          .map((call) => JSON.parse(call.stdin ?? "null") as { query: string; variables: unknown });
+        const mutations = graphqlCalls.filter((call) => /^\s*mutation/u.test(call.query));
+        // The two writes that make the review, in order: the comment into it, then the submit.
+        expect(mutations.map((call) => /^\s*\w+\s+(\w+)/u.exec(call.query)?.[1])).toEqual([
+          "StartPendingReview",
+          "AddPendingThread",
+          "SubmitReview",
+        ]);
+        expect(mutations.at(-1)?.variables).toEqual({
+          reviewId: "PRR_review1",
+          submitAs: "APPROVE",
+          body: "Ship it.",
+        });
+        for (const call of made.calls()) {
+          expect(call.argv.join(" ")).not.toMatch(/token/iu);
           expect(Object.keys(call.env).filter((name) => /TOKEN/u.test(name))).toEqual([]);
         }
       } finally {

@@ -2,11 +2,12 @@
 //
 // They live alone in this file so that what the app can ask GitHub to *do* is one short list a
 // person — or a test — can read whole. `never-submit.test.ts` reads this file and holds it to
-// exactly three mutations: start a pending review, add a thread to it, delete a pending comment.
-// None of them can publish anything. A review becomes visible to anyone but the reader only when
-// the reader presses Submit on GitHub; the mutation that would do it from here is not in this
-// file, and the test fails the build if it ever is. `graphql.ts` accepts only these constants as
-// a document (`GraphqlDocument`), so a query written inline anywhere else is a type error.
+// exactly four mutations: start a pending review, add a thread to it, delete a pending comment,
+// and submit the pending review. Only the last publishes anything, and only `posting.ts`'s
+// `submit` sends it, on the reader's press of Submit in the Post to GitHub sheet. The test holds
+// the submit's text, and GitHub's three spellings of how it is submitted (`SUBMIT_AS`), to this
+// file. `graphql.ts` accepts only these constants as a document (`GraphqlDocument`), so a query
+// written inline anywhere else is a type error.
 //
 // The test also pins each document by name and by a SHA-256 of its text, so adding one or
 // changing a byte means editing the pin there, after reading the document as GitHub will. Each
@@ -93,6 +94,14 @@ const COMMENT_STATE = `query CommentState($id: ID!) {
 const DELETE_PENDING_COMMENT = `mutation DeletePendingComment($id: ID!) {
   deletePullRequestReviewComment(input: { id: $id }) {
     pullRequestReviewComment { id }
+  }
+}`;
+
+/** Submit the reader's pending review, with the comments in it and an optional summary. A body
+ * left out is absent, as a thread's `startLine` is. */
+const SUBMIT_REVIEW = `mutation SubmitReview($reviewId: ID!, $submitAs: PullRequestReviewEvent!, $body: String) {
+  submitPullRequestReview(input: { pullRequestReviewId: $reviewId, event: $submitAs, body: $body }) {
+    pullRequestReview { id state }
   }
 }`;
 
@@ -316,6 +325,7 @@ export const GRAPHQL = {
   ADD_PENDING_THREAD,
   COMMENT_STATE,
   DELETE_PENDING_COMMENT,
+  SUBMIT_REVIEW,
   POSTED_REVIEWS,
   PULL_REQUEST_ACTIVITY,
   REVIEW_QUEUE,
@@ -324,6 +334,14 @@ export const GRAPHQL = {
 
 /** A document the app may send: one of the constants above, and no other string. */
 export type GraphqlDocument = (typeof GRAPHQL)[keyof typeof GRAPHQL];
+
+/** GitHub's value for each way the reader can submit (`shared/github-posting.ts`'s
+ * `ReviewSubmission`), and the only place they are spelled. */
+export const SUBMIT_AS = {
+  comment: "COMMENT",
+  approve: "APPROVE",
+  requestChanges: "REQUEST_CHANGES",
+} as const;
 
 const DOCUMENTS: ReadonlySet<string> = new Set(Object.values(GRAPHQL));
 

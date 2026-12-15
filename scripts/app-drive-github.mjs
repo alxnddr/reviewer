@@ -71,6 +71,14 @@ import {
 //                        again on the same userData and the marks are still there, links and all:
 //                        the record persisted. One comment's file is left out of GitHub's diff,
 //                        and the sheet lists it under Can't post.
+//   submit-through-gh    post-through-gh's review at the app's minimum window, 800×500: the sheet
+//                        opened from the Summary offers Post 3 as drafts and Submit review…;
+//                        Submit review… opens the submit panel on Comment, with what goes said;
+//                        Approve chosen, a summary written and Submit review pressed, the
+//                        stand-in records the comments' threads and then exactly one submit,
+//                        of the pending review they went into, as an approval with that
+//                        summary; the panel says the review went, the cards read Submitted, and
+//                        the pull request block draws no pending line.
 //   diff-restore-short   post-through-gh's review, whose diff is a little taller than the window:
 //                        the diff scrolled 250px down with the wheel comes back there after a
 //                        switch to another tab and back, again at the same place after a second
@@ -595,8 +603,8 @@ const SHEET_GROUPS = ["Ready", "Held back", "On GitHub", "Can't post"];
  * not draw (it draws no empty one) is an empty list. Null while no sheet is open. */
 function sheetGroups(page) {
   return page.evaluate((groups) => {
-    const dialog = [...document.querySelectorAll('[role="dialog"]')].find((element) =>
-      element.textContent?.includes("Reviewer never submits."),
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].find(
+      (element) => element.querySelector('[aria-label="Comments for the author"]') !== null,
     );
     if (dialog === undefined) {
       return null;
@@ -641,7 +649,7 @@ function sheetRow(page, location) {
 }
 
 /** The pull request block's pending line, one text per row ("2 drafts pending on GitHub, …
- * Finish on GitHub"), or an empty list with none. A "ready to post" row is read too, so one that
+ * Submit review…"), or an empty list with none. A "ready to post" row is read too, so one that
  * came back to the block, which since the Summary holds the ready count on its Findings heading
  * draws none, would fail the reads that expect it gone. */
 function pendingRows(page) {
@@ -2631,6 +2639,24 @@ export async function closeTabFromMenu(run, observeAs) {
   }, MENU_CLOSE_TAB);
 }
 
+/** Whether each control is drawn wholly inside the window. */
+async function bothInWindow(page, locators) {
+  const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  for (const locator of locators) {
+    const box = await locator.boundingBox();
+    if (
+      box === null ||
+      box.x < 0 ||
+      box.y < 0 ||
+      box.x + box.width > size.width ||
+      box.y + box.height > size.height
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export const GITHUB_SCENARIOS = {
   "post-through-gh": {
     standIn: (fixtures) => postingTable(postingFixture(fixtures)),
@@ -2878,10 +2904,10 @@ export const GITHUB_SCENARIOS = {
       const footer = await page.getByRole("dialog").innerText();
       run.observe("sheetReopened", reopened ?? (await sheetGroups(page)));
       run.check(
-        "opened again, the sheet shows the two under On GitHub, says two drafts are pending, and offers Finish on GitHub",
+        "opened again, the sheet shows the two under On GitHub, says two drafts are pending, and offers Submit review…",
         reopened !== null &&
           footer.includes("2 drafts pending") &&
-          footer.includes("Finish on GitHub"),
+          footer.includes("Submit review…"),
         { groups: reopened ?? (await sheetGroups(page)), footer },
       );
       await run.shot("sheet-reopened");
@@ -2901,13 +2927,13 @@ export const GITHUB_SCENARIOS = {
       await run.shot("sheet-included");
 
       // The same moment from the Summary: the two drafts pending on the pull request block's
-      // line with Finish on GitHub, the one ready on the Findings heading's Post 1 to GitHub…,
+      // line with Submit review…, the one ready on the Findings heading's Post 1 to GitHub…,
       // back into the same sheet.
       await page.keyboard.press("Escape");
       await until(async () => ((await sheetGroups(page)) === null ? true : null));
       await page.keyboard.press("o");
       const both = await pendingRowsRead(page, [
-        "2 drafts pending on GitHub, visible only to you. Finish on GitHub",
+        "2 drafts pending on GitHub, visible only to you. Submit review…",
       ]);
       const oneReady = await summaryEntryReads(page, "Post 1 to GitHub…");
       run.observe("summaryPendingAndReady", {
@@ -2915,7 +2941,7 @@ export const GITHUB_SCENARIOS = {
         entry: await summaryEntryText(page),
       });
       run.check(
-        "with two pending and one ready, the pull request block's pending line is the drafts with Finish on GitHub, and the Findings heading offers Post 1 to GitHub…",
+        "with two pending and one ready, the pull request block's pending line is the drafts with Submit review…, and the Findings heading offers Post 1 to GitHub…",
         both !== null && oneReady !== null,
         { rows: both ?? (await pendingRows(page)), entry: await summaryEntryText(page) },
       );
@@ -2948,7 +2974,7 @@ export const GITHUB_SCENARIOS = {
       // Nothing left ready: the pull request block says only the drafts, and the Summary offers
       // no way into the sheet.
       const draftsAlone = await pendingRowsRead(page, [
-        "3 drafts pending on GitHub, visible only to you. Finish on GitHub",
+        "3 drafts pending on GitHub, visible only to you. Submit review…",
       ]);
       const summaryEntryLeft = await summaryEntry(page).count();
       run.observe("summaryWithNothingReady", draftsAlone ?? (await pendingRows(page)));
@@ -3025,6 +3051,125 @@ export const GITHUB_SCENARIOS = {
     },
   },
 
+  "submit-through-gh": {
+    standIn: (fixtures) => {
+      const table = postingTable(postingFixture(fixtures));
+      return {
+        ...table,
+        api: {
+          ...table.api,
+          "POST graphql SubmitReview": [
+            graphqlAnswer({
+              submitPullRequestReview: {
+                pullRequestReview: { id: PENDING_REVIEW_NODE, state: "APPROVED" },
+              },
+            }),
+          ],
+        },
+      };
+    },
+    settings: () => ({}),
+    argv: (fixtures) => [postingFixture(fixtures).artifact],
+    run: async (run) => {
+      const page = run.page;
+      await run.app.evaluate(({ BrowserWindow }, size) => {
+        BrowserWindow.getAllWindows()[0]?.setSize(size.width, size.height);
+      }, MIN_WINDOW);
+      await page.locator('section[aria-label^="Pull request "]').first().waitFor();
+      await summaryEntryReads(page, "Post 3 to GitHub…");
+      await summaryEntry(page).click();
+      await sheetShows(page, {
+        Ready: ["retry.ts:1-2", "retry.ts:6", "widget.ts:4"],
+        "Can't post": [`${LEFT_OUT}:3`],
+      });
+      const dialog = page.getByRole("dialog");
+      const asDrafts = dialog.getByRole("button", { name: "Post 3 as drafts" });
+      const submitDoor = dialog.getByRole("button", { name: "Submit review…" });
+      const footer = {
+        drafts: await asDrafts.count(),
+        submit: await submitDoor.count(),
+        bothInWindow: await bothInWindow(page, [asDrafts, submitDoor]),
+      };
+      run.observe("sheetFooter", footer);
+      run.check(
+        "at 800×500 the sheet's footer offers Post 3 as drafts and Submit review…, both in the window",
+        footer.drafts === 1 && footer.submit === 1 && footer.bothInWindow,
+        footer,
+      );
+      await run.shot("sheet-footer-800x500");
+
+      await submitDoor.click();
+      const comment = dialog.getByRole("radio", { name: /^Comment/u });
+      await until(async () => ((await comment.count()) === 1 ? true : null));
+      const panel = {
+        commentChosen: await comment.isChecked(),
+        text: (await dialog.innerText()).replaceAll(/\s+/gu, " "),
+        submitInWindow: await bothInWindow(page, [
+          dialog.getByRole("button", { name: "Submit review", exact: true }),
+        ]),
+      };
+      run.observe("submitPanel", panel);
+      run.check(
+        "Submit review… opens the panel on Comment, says the three go with it, and Submit is in the window",
+        panel.commentChosen &&
+          panel.text.includes("Posts 3 comments and submits them with your review.") &&
+          panel.submitInWindow,
+        panel,
+      );
+      await run.shot("submit-panel-800x500");
+
+      await dialog.getByRole("radio", { name: /^Approve/u }).check();
+      await dialog.getByRole("textbox").fill("Ship it once the retry has a cap.");
+      await run.shot("submit-panel-approve");
+      await dialog.getByRole("button", { name: "Submit review", exact: true }).click();
+      const done = await until(async () => {
+        const text = (await dialog.innerText()).replaceAll(/\s+/gu, " ");
+        return text.includes("You approved the pull request") ? text : null;
+      }, 30_000);
+      run.observe("submitted", done);
+      run.check(
+        "the panel says the approval went, with the three comments",
+        done?.includes("You approved the pull request, with 3 comments.") === true,
+        done,
+      );
+      await run.shot("submitted");
+
+      const writes = auditGhCalls(run.standIn.calls()).filter(
+        (entry) => entry.kind === "graphql" && entry.mutation,
+      );
+      const order = writes.map((entry) => entry.document);
+      const submit = writes.at(-1);
+      run.observe("mutations", { order, submit: submit?.variables ?? null });
+      run.check(
+        "the stand-in recorded the start, three threads and then one submit of that review, as an approval with the summary",
+        JSON.stringify(order) ===
+          JSON.stringify([
+            "START_PENDING_REVIEW",
+            "ADD_PENDING_THREAD",
+            "ADD_PENDING_THREAD",
+            "ADD_PENDING_THREAD",
+            "SUBMIT_REVIEW",
+          ]) &&
+          JSON.stringify(submit?.variables) ===
+            JSON.stringify({
+              reviewId: PENDING_REVIEW_NODE,
+              submitAs: "APPROVE",
+              body: "Ship it once the retry has a cap.",
+            }),
+        { order, submit: submit?.variables ?? null },
+      );
+
+      await dialog.getByRole("button", { name: "Done", exact: true }).click();
+      await until(async () => ((await page.getByRole("dialog").count()) === 0 ? true : null));
+      const rows = await pendingRows(page);
+      run.observe("pendingAfterSubmit", rows);
+      run.check(
+        "after the submit, the pull request block draws no pending line",
+        rows.length === 0,
+        rows,
+      );
+    },
+  },
   "diff-restore-short": diffRestore({
     standIn: (fixtures) => postingTable(postingFixture(fixtures)),
     settings: () => ({}),

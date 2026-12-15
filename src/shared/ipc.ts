@@ -70,10 +70,11 @@ export const IpcChannel = {
   githubCompare: "github:compare",
   githubCheckDiff: "github:check-diff",
   // Layer C: how main reaches GitHub, and posting pending comments (`shared/github-posting.ts`).
-  // Posting names comments by id — main builds every body from the session it holds — and never
-  // submits.
+  // Posting names comments by id — main builds every body from the session it holds; submitting
+  // the review is its own channel, sent only from the Post to GitHub sheet's Submit.
   githubStatus: "github:status",
   githubPostComments: "github:post-comments",
+  githubSubmitReview: "github:submit-review",
   githubPosted: "github:posted",
   githubDeletePendingComment: "github:delete-pending-comment",
   // What is happening on a pull request: checks, reviewers, threads, the issues it closes. Asked
@@ -332,6 +333,10 @@ export type ReviewerBridge = {
   postGitHubComments: (
     request: IpcRequest<"github:post-comments">,
   ) => Promise<IpcResponse<"github:post-comments">>;
+  /** Posts the Ready comments, then submits the reader's pending review as they chose. */
+  submitGitHubReview: (
+    request: IpcRequest<"github:submit-review">,
+  ) => Promise<IpcResponse<"github:submit-review">>;
   /** Where a review's comments stand on GitHub, re-checked when there is something to check. */
   getGitHubPosted: (request: IpcRequest<"github:posted">) => Promise<IpcResponse<"github:posted">>;
   /** Removes one pending draft from the reader's pending review. */

@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -6,12 +7,13 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
-import { ExternalLink, Send } from "lucide-react";
+import { CircleCheck, ExternalLink, Send } from "lucide-react";
 import { NO_DISCARDS } from "../../../shared/comment-discard";
 import {
   connectedLogin,
   type GitHubPostFailure,
   type GitHubStatus,
+  type ReviewSubmission,
 } from "../../../shared/github-posting";
 import { countLabel } from "../../../shared/plural";
 import { postableComment } from "../../../shared/postable-comment";
@@ -27,6 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { CommentMarkGlyph } from "@/components/CommentMark";
 import { ConversationLine, postableNow } from "@/components/CommentPostable";
@@ -51,6 +54,9 @@ import {
   postSheet,
   rowsIn,
   stoppedLine,
+  submitPanel,
+  submittedSentence,
+  type SubmitPanel as SubmitPanelModel,
   unverifiedReason,
   type ConversationsOnGitHub,
   type PostingState,
@@ -59,10 +65,14 @@ import {
   type PostSheetGroup,
   type PostSheetRow,
 } from "@/lib/github-posting";
-import { openFilesPageOnGitHub, openPostedCommentOnGitHub } from "@/lib/open-on-github";
+import {
+  openFilesPageOnGitHub,
+  openPostedCommentOnGitHub,
+  openPullRequestOnGitHub,
+} from "@/lib/open-on-github";
 import { cn } from "@/lib/utils";
 import { useGitHubStore } from "@/stores/github";
-import { usePostSheetStore } from "@/stores/post-sheet";
+import { draftFor, usePostSheetStore } from "@/stores/post-sheet";
 import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
@@ -79,10 +89,11 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 // argument). Hold back writes a discard through `setCommentDiscard`, the store action the card's
 // Discard writes through; Include restores it. No checkbox, nothing kept here.
 //
-// **Never a submit.** Every post is a pending draft, and the only way to the review on GitHub is
-// Finish on GitHub, a link (ghost, with the external-link glyph) to the pull request's Files tab,
-// where GitHub's own Submit is. No approve, request-changes or review-body control is drawn,
-// whatever the connection could do (`main/github/never-submit.test.ts` holds main to it).
+// **Post as drafts, or submit.** The footer posts the Ready group as pending drafts, or opens the
+// submit panel in place of the list: comment, approve or request changes, an optional summary, a
+// line saying what goes, and Submit, which posts the same group and then submits the reader's
+// pending review. That Submit is the only control in the app that submits (the pull request
+// block's Submit review… opens this panel); no shortcut reaches it.
 //
 // **The same doors as the card and the rail.** Post, Post N and Remove draft call the store's
 // `postComments` and `removePendingComment`, so a pull request that moved past the reviewed commit
@@ -120,6 +131,8 @@ export type PostingView = {
   canPostHere: boolean;
   /** Who main would post as now. */
   reader: GitHubReader;
+  /** Whether GitHub says the reader opened this pull request, which they can only comment on. */
+  ownPullRequest: boolean;
 };
 
 /** The posting view of the review on screen, read from the stores and never asked of GitHub:
@@ -141,6 +154,11 @@ export function usePostingView(): PostingView | null {
   const activity = usePullRequestFactsStore((state) =>
     pr === null ? null : (state.facts[factsKey(pr)]?.activity ?? null),
   );
+  const author = usePullRequestFactsStore((state) => {
+    const info = pr === null ? null : (state.facts[factsKey(pr)]?.info ?? null);
+    return info?.phase === "loaded" ? info.value.author : null;
+  });
+  const me = connectedLogin(status);
   const canPostHere = canPost(status, pr) && recorded;
 
   const conversations = useMemo((): ConversationsOnGitHub | null => {
@@ -174,6 +192,18 @@ export function usePostingView(): PostingView | null {
     status,
     canPostHere,
     reader: readerFor(status),
+    ownPullRequest: author !== null && me !== null && author.toLowerCase() === me.toLowerCase(),
+  };
+}
+
+/** Opens the sheet on its submit panel for the review on screen, with the last submit's outcome
+ * forgotten. The pull request block's Submit review… and the sheet's own footer use it. */
+export function useOpenSubmitPanel(): (sessionId: SessionId) => void {
+  const open = usePostSheetStore((state) => state.open);
+  const clearSubmission = useReviewStore((state) => state.clearSubmission);
+  return (sessionId) => {
+    clearSubmission(sessionId);
+    open(sessionId, "submit");
   };
 }
 
@@ -331,17 +361,21 @@ type SheetBodyProps = {
 };
 
 function SheetBody({ view, onClose, listRef }: SheetBodyProps): ReactElement {
-  const { pr, posting, sheet, canPostHere } = view;
-  const postComments = useReviewStore((state) => state.postComments);
+  const { pr } = view;
+  const panel = usePostSheetStore((state) => state.panel);
+  const submission = view.posting.submission;
   const status = postingStatusShown(view);
-  const sendable = canPostHere && sheet.batch.length > 0;
+  const submitting = panel === "submit" && view.canPostHere;
   return (
     <>
       <DialogHeader className="px-5 pt-4 pb-3">
-        <DialogTitle>Post to {pullRequestLabel(pr)}</DialogTitle>
+        <DialogTitle>
+          {sheetTitle(submitting, submission?.phase === "submitted")} {pullRequestLabel(pr)}
+        </DialogTitle>
         <DialogDescription className="text-text-muted">
-          Each comment becomes a pending draft. Only you see drafts until you submit your review on
-          GitHub. Reviewer never submits.
+          {submitting
+            ? "Everyone on the pull request sees your review and its comments once it is submitted."
+            : "Post comments as pending drafts only you see, or submit them as your review."}
         </DialogDescription>
         {status && (
           <p className="flex flex-col gap-1 text-xs leading-snug text-text-muted">
@@ -349,6 +383,39 @@ function SheetBody({ view, onClose, listRef }: SheetBodyProps): ReactElement {
           </p>
         )}
       </DialogHeader>
+      {submitting ? (
+        submission?.phase === "submitted" ? (
+          <SubmittedPanel
+            sessionId={view.sessionId}
+            pr={pr}
+            sentence={submittedSentence(submission.submitAs, submission.comments)}
+            onClose={onClose}
+          />
+        ) : (
+          <SubmitPanelBody view={view} />
+        )
+      ) : (
+        <CommentsPanel view={view} onClose={onClose} listRef={listRef} />
+      )}
+    </>
+  );
+}
+
+function sheetTitle(submitting: boolean, submitted: boolean): string {
+  if (!submitting) {
+    return "Post to";
+  }
+  return submitted ? "Review submitted on" : "Submit your review on";
+}
+
+/** The comments, by group, and the footer that posts them as drafts or opens the submit panel. */
+function CommentsPanel({ view, onClose, listRef }: SheetBodyProps): ReactElement {
+  const { pr, posting, sheet, canPostHere } = view;
+  const postComments = useReviewStore((state) => state.postComments);
+  const openSubmit = useOpenSubmitPanel();
+  const sendable = canPostHere && sheet.batch.length > 0;
+  return (
+    <>
       <div
         ref={listRef}
         tabIndex={-1}
@@ -361,48 +428,229 @@ function SheetBody({ view, onClose, listRef }: SheetBodyProps): ReactElement {
       </div>
       {/* No footer at all when it would hold nothing: an empty grey band reads as a control
           that failed to draw. */}
-      {(sheet.pending > 0 || sendable) && (
+      {(sheet.pending > 0 || canPostHere) && (
         <DialogFooter className="mx-0 mb-0 items-center border-border px-5 py-3 sm:justify-between">
           <span className="flex items-center gap-2 text-xs text-text-muted">
             {sheet.pending > 0 && (
-              <>
-                <span className="mr-1">{countLabel(sheet.pending, "draft")} pending</span>
-                <TooltipHint
-                  content={`Open the Files tab of ${pullRequestLabel(pr)}, where you submit your review`}
-                  side="top"
-                  align="start"
+              <span className="mr-1">{countLabel(sheet.pending, "draft")} pending</span>
+            )}
+            {/* Without a way to submit from here, GitHub's own Submit is the way. */}
+            {sheet.pending > 0 && !canPostHere && (
+              <TooltipHint
+                content={`Open the Files tab of ${pullRequestLabel(pr)}, where you submit your review`}
+                side="top"
+                align="start"
+              >
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="-ml-1 text-foreground"
+                  onClick={() => openFilesPageOnGitHub(pr)}
                 >
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="-ml-1 text-foreground"
-                    onClick={() => openFilesPageOnGitHub(pr)}
-                  >
-                    Finish on GitHub
-                    <ExternalLink />
-                  </Button>
-                </TooltipHint>
-              </>
+                  Finish on GitHub
+                  <ExternalLink />
+                </Button>
+              </TooltipHint>
             )}
           </span>
-          {sendable && (
-            <Button
-              size="sm"
-              disabled={posting.busy}
-              onClick={() =>
-                void postComments(
-                  sheet.batch.map((comment) => comment.id),
-                  view.reader,
-                  { sessionId: view.sessionId },
-                )
-              }
-            >
-              <Send />
-              {posting.busy ? "Posting…" : postBatchLabel(sheet.batch.length, sheet.readyCount)}
-            </Button>
+          {canPostHere && (
+            <span className="flex items-center gap-2">
+              {sendable && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={posting.busy}
+                  onClick={() =>
+                    void postComments(
+                      sheet.batch.map((comment) => comment.id),
+                      view.reader,
+                      { sessionId: view.sessionId },
+                    )
+                  }
+                >
+                  <Send />
+                  {posting.busy ? "Posting…" : postBatchLabel(sheet.batch.length, sheet.readyCount)}
+                </Button>
+              )}
+              <Button size="sm" disabled={posting.busy} onClick={() => openSubmit(view.sessionId)}>
+                Submit review…
+              </Button>
+            </span>
           )}
         </DialogFooter>
       )}
+    </>
+  );
+}
+
+const SUBMIT_CHOICES: readonly { submitAs: ReviewSubmission; label: string; hint: string }[] = [
+  { submitAs: "comment", label: "Comment", hint: "Feedback, without a verdict." },
+  { submitAs: "approve", label: "Approve", hint: "Ready to merge as it is." },
+  { submitAs: "requestChanges", label: "Request changes", hint: "Needs changes before merging." },
+];
+
+/** The submit panel: how the review goes, an optional summary, what goes with it, and Submit —
+ * the one press in the app that submits a review. */
+function SubmitPanelBody({ view }: { view: PostingView }): ReactElement {
+  const { sheet, posting, sessionId } = view;
+  // The kept draft, read whole: a selector that built the default would be a new object on every
+  // call, which React reads as a store that never settles.
+  const draft = draftFor(
+    usePostSheetStore((state) => state.draft),
+    sessionId,
+  );
+  const editDraft = usePostSheetStore((state) => state.editDraft);
+  const show = usePostSheetStore((state) => state.show);
+  const submitReview = useReviewStore((state) => state.submitReview);
+  const chosen = useRef<HTMLInputElement | null>(null);
+  const choice = { submitAs: draft.submitAs, summary: draft.summary };
+  const model = submitPanel({
+    choice,
+    posting: sheet.batch.length,
+    pending: sheet.pending,
+    ownPullRequest: view.ownPullRequest,
+  });
+  const sending = posting.submission?.phase === "sending";
+  const failure = posting.submission?.phase === "failed" ? posting.submission.failure : null;
+  const note = submitNote(failure, model.blocked, posting.askedAs ?? view.reader);
+  // The panel opens on the choice already made, so arrow keys move between the three.
+  useEffect(() => {
+    chosen.current?.focus();
+  }, []);
+  return (
+    <>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto border-t border-border px-5 py-4">
+        <fieldset className="grid grid-cols-3 gap-2" disabled={sending}>
+          <legend className="sr-only">Submit as</legend>
+          {SUBMIT_CHOICES.map((option) => {
+            const refused = view.ownPullRequest && option.submitAs !== "comment";
+            const checked = option.submitAs === draft.submitAs;
+            return (
+              <label
+                key={option.submitAs}
+                className={cn(
+                  "flex cursor-pointer items-start gap-2 rounded-md border border-border px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+                  checked && "border-ring bg-muted/60",
+                  refused && "cursor-not-allowed opacity-50",
+                )}
+              >
+                <input
+                  ref={checked ? chosen : undefined}
+                  type="radio"
+                  name="submit-as"
+                  value={option.submitAs}
+                  checked={checked}
+                  disabled={refused}
+                  className="mt-1 accent-foreground outline-none"
+                  onChange={() => editDraft({ submitAs: option.submitAs })}
+                />
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-sm text-foreground">{option.label}</span>
+                  <span className="text-xs leading-snug text-text-muted">{option.hint}</span>
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+        {view.ownPullRequest && (
+          <p className="-mt-1 text-xs text-text-muted">
+            It is your pull request, so GitHub takes your review only as a comment.
+          </p>
+        )}
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs text-text-muted">Summary (optional)</span>
+          <Textarea
+            value={draft.summary}
+            rows={3}
+            disabled={sending}
+            placeholder="What you think of the change as a whole"
+            className="max-h-40 min-h-18 resize-none overflow-y-auto"
+            onChange={(event) => editDraft({ summary: event.target.value })}
+          />
+        </label>
+        <p className="text-xs text-text-muted">{model.whatGoes}</p>
+        {note !== null && (
+          <p
+            className={cn(
+              "text-xs leading-snug",
+              note.warning ? "text-warning" : "text-text-muted",
+            )}
+          >
+            <WithSettingsLink text={note.text} />
+          </p>
+        )}
+      </div>
+      <DialogFooter className="mx-0 mb-0 items-center border-border px-5 py-3 sm:justify-between">
+        <Button variant="ghost" size="sm" disabled={sending} onClick={() => show("comments")}>
+          Back
+        </Button>
+        <Button
+          size="sm"
+          disabled={posting.busy || model.blocked !== null}
+          onClick={() =>
+            void submitReview(
+              sheet.batch.map((comment) => comment.id),
+              choice,
+              view.reader,
+              { sessionId },
+            )
+          }
+        >
+          {sending ? "Submitting…" : "Submit review"}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+/** The panel's one line under what goes: why the last submit did not go, else why this choice
+ * cannot go yet (the own pull request's refusal is said beside the choices). */
+function submitNote(
+  failure: GitHubPostFailure | null,
+  blocked: SubmitPanelModel["blocked"],
+  reader: GitHubReader,
+): { text: string; warning: boolean } | null {
+  if (failure !== null) {
+    return { text: githubPostFailureMessage(failure, reader), warning: true };
+  }
+  return blocked === "nothingToSubmit"
+    ? { text: "Write a summary, or approve, to submit with no comments.", warning: false }
+    : null;
+}
+
+/** What the panel says once the review went: as what, how many comments, and the way to it. */
+function SubmittedPanel({
+  sessionId,
+  pr,
+  sentence,
+  onClose,
+}: {
+  sessionId: SessionId;
+  pr: PullRequest;
+  sentence: string;
+  onClose: () => void;
+}): ReactElement {
+  const dropDraft = usePostSheetStore((state) => state.dropDraft);
+  // The submitted review's summary is spent, however the submit got here (a moved head's
+  // "Submit anyway" included): the next one starts empty.
+  useEffect(() => {
+    dropDraft(sessionId);
+  }, [dropDraft, sessionId]);
+  return (
+    <>
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 border-t border-border px-5 py-10 text-center">
+        <CircleCheck aria-hidden="true" className="size-6 text-diff-add-fg" />
+        <p className="text-sm text-foreground">{sentence}</p>
+      </div>
+      <DialogFooter className="mx-0 mb-0 items-center border-border px-5 py-3">
+        <Button variant="outline" size="sm" onClick={() => openPullRequestOnGitHub(pr)}>
+          View on GitHub
+          <ExternalLink />
+        </Button>
+        <Button size="sm" onClick={onClose}>
+          Done
+        </Button>
+      </DialogFooter>
     </>
   );
 }

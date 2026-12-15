@@ -16,9 +16,11 @@ import { GitHubOwner, PullRequest } from "./pull-request";
 // reader saw that same text (an edit still on its way through the write-back would otherwise post
 // the words before it).
 //
-// **Never submit.** Nothing in this file, and nothing that reads it, can ask GitHub to submit,
-// approve or request changes: a pending review becomes a review only when the reader presses
-// Submit on GitHub. `main/github/never-submit.test.ts` holds that against the source.
+// **Submit only on the reader's press.** `github:submit-review` posts the Ready comments into the
+// reader's pending review and then submits it as a comment, an approval or a request for changes
+// (`ReviewSubmission`); the window sends it only from the Post to GitHub sheet's Submit.
+// `main/github/never-submit.test.ts` holds GitHub's own spellings of those three to the one
+// pinned document that submits.
 
 // --- the switches that expose a run -------------------------------------------------------------
 //
@@ -199,7 +201,11 @@ export function connectedLogin(status: GitHubStatus | null): string | null {
  *   (a hundred), so it could not tell what is already there. Submit or trim it on GitHub first.
  * - `bodyTooLong`: the text, evidence included, is past GitHub's 65,536-character limit.
  * - `submittedMeanwhile`: the pending review was submitted on GitHub while Reviewer was adding to
- *   it; the comment GitHub took went out with it, and the batch stopped. */
+ *   it; the comment GitHub took went out with it, and the batch stopped.
+ * - `ownPullRequest`: an approval or a request for changes on the reader's own pull request,
+ *   which GitHub refuses. Nothing was posted or submitted.
+ * - `nothingToSubmit`: a comment or a request for changes with no summary and no comment in it.
+ * - `notAllPosted`: a comment of the submit was not posted, so the review was not submitted. */
 export const GitHubPostFailure = z.discriminatedUnion("code", [
   ...GitHubFailure.options,
   z.object({ code: z.literal("headMoved"), head: CommitSha }),
@@ -216,6 +222,9 @@ export const GitHubPostFailure = z.discriminatedUnion("code", [
   z.object({ code: z.literal("pendingReviewFull") }),
   z.object({ code: z.literal("bodyTooLong") }),
   z.object({ code: z.literal("submittedMeanwhile") }),
+  z.object({ code: z.literal("ownPullRequest") }),
+  z.object({ code: z.literal("nothingToSubmit") }),
+  z.object({ code: z.literal("notAllPosted") }),
 ]);
 export type GitHubPostFailure = z.infer<typeof GitHubPostFailure>;
 
@@ -238,12 +247,12 @@ export const POST_BATCH_MAX = 100;
  * characters, so the check can only err towards refusing. */
 export const POSTED_BODY_MAX = 65_536;
 
+/** One comment a post or a submit names: its id and the digest of the text the reader saw. */
+const PostRequestComment = z.object({ id: z.uuid(), postable: PostableDigest });
+
 export const GitHubPostRequest = z.object({
   sessionId: z.uuid(),
-  comments: z
-    .array(z.object({ id: z.uuid(), postable: PostableDigest }))
-    .min(1)
-    .max(POST_BATCH_MAX),
+  comments: z.array(PostRequestComment).min(1).max(POST_BATCH_MAX),
   /** The pull request head the reader agreed to post over, after a `headMoved` answer. Only
    * that head: if it moved again in between, main asks again. */
   acceptHead: CommitSha.optional(),
@@ -345,6 +354,46 @@ export type GitHubDeletePendingRequest = z.infer<typeof GitHubDeletePendingReque
 
 export const GitHubDeletePendingResponse = GitHubPostResultOf(GitHubPostedState);
 export type GitHubDeletePendingResponse = GitHubPostAnswer<GitHubPostedState>;
+
+// --- submitting the review ----------------------------------------------------------------
+
+/** How the reader submits their review: as comments only, an approval, or a request for changes.
+ * GitHub's own values for these are spelled only in `main/github/graphql-documents.ts`. */
+export const ReviewSubmission = z.enum(["comment", "approve", "requestChanges"]);
+export type ReviewSubmission = z.infer<typeof ReviewSubmission>;
+
+/** Whether a submission must carry something, a summary or a comment, to be one GitHub takes. */
+export function submissionNeedsContent(submitAs: ReviewSubmission): boolean {
+  switch (submitAs) {
+    case "comment":
+    case "requestChanges":
+      return true;
+    case "approve":
+      return false;
+  }
+}
+
+/** Post these comments into the reader's pending review, then submit it. `comments` may be empty:
+ * the review then goes with the drafts already pending, or with the summary alone. */
+export const GitHubSubmitRequest = z.object({
+  sessionId: z.uuid(),
+  comments: z.array(PostRequestComment).max(POST_BATCH_MAX),
+  submitAs: ReviewSubmission,
+  summary: z.string().max(POSTED_BODY_MAX),
+  acceptHead: CommitSha.optional(),
+});
+export type GitHubSubmitRequest = z.infer<typeof GitHubSubmitRequest>;
+
+/** A submit's answer once posting ran: what posting came to, and why the review was not
+ * submitted, or null when it was. */
+export const GitHubSubmitResult = z.object({
+  post: GitHubPostResult,
+  notSubmitted: GitHubPostFailure.nullable(),
+});
+export type GitHubSubmitResult = z.infer<typeof GitHubSubmitResult>;
+
+export const GitHubSubmitResponse = GitHubPostResultOf(GitHubSubmitResult);
+export type GitHubSubmitResponse = GitHubPostAnswer<GitHubSubmitResult>;
 
 // --- the record (C3 step 4) --------------------------------------------------------------
 

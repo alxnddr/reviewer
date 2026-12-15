@@ -14,6 +14,10 @@ import {
   type GitHubPostRecord,
   type GitHubPostRequest,
   type GitHubPostResponse,
+  type GitHubPostResult,
+  type GitHubSubmitRequest,
+  type GitHubSubmitResponse,
+  submissionNeedsContent,
 } from "../../shared/github-posting";
 import { hasPostable, postableComment } from "../../shared/postable-comment";
 import { pullRequestLabel, samePullRequest, type PullRequest } from "../../shared/pull-request";
@@ -29,6 +33,7 @@ import {
   findPendingReview,
   postedReviews,
   startPendingReview,
+  submitPendingReview,
   type DiffSide,
   type PendingComment,
   type PendingReview,
@@ -36,9 +41,10 @@ import {
 import type { PullRequestReader } from "./rest";
 
 // Layer C (`next-features.md`, C3): a review's comments posted to its pull request as *pending*
-// review comments — drafts only the reader sees, until the reader submits the review on GitHub.
-// Never submitted from here: the documents this sends are `graphql-documents.ts`, and
-// `never-submit.test.ts` holds that file to the three mutations that cannot publish anything.
+// review comments — drafts only the reader sees — and, on the reader's press of Submit in the Post
+// to GitHub sheet, that pending review submitted (`submit`, below the post). The documents this
+// sends are `graphql-documents.ts`, which `never-submit.test.ts` holds to four mutations, of which
+// only the submit publishes.
 //
 // **What is posted is main's, not the message's.** A request names a session and comment ids,
 // plus a digest of the postable text the reader was shown. The body is built here, from the
@@ -174,6 +180,7 @@ export type PostingDeps = {
 
 export type Poster = {
   post: (request: GitHubPostRequest) => Promise<GitHubPostResponse>;
+  submit: (request: GitHubSubmitRequest) => Promise<GitHubSubmitResponse>;
   posted: (sessionId: string) => Promise<GitHubPostedResponse>;
   remove: (request: GitHubDeletePendingRequest) => Promise<GitHubDeletePendingResponse>;
 };
@@ -649,6 +656,149 @@ export function createPoster(deps: PostingDeps): Poster {
     return finish(stoppedBy);
   };
 
+  // Submitting: the Ready comments posted as above, then the reader's pending review at the
+  // reviewed commit — the one the post just added to, or one they already had — submitted with the
+  // reader's choice and summary. Refused before anything is posted: an exposed run, a moved head
+  // (the reader is asked, as for a post), and an approval or a request for changes on the reader's
+  // own pull request, which GitHub refuses. Once a comment has been posted, every refusal rides on
+  // the answer with what posting came to, so the cards show what went.
+  const submit = (request: GitHubSubmitRequest): Promise<GitHubSubmitResponse> => {
+    const found = reviewOf(deps.findSession(request.sessionId));
+    if (!found.ok) {
+      return Promise.resolve(found);
+    }
+    return queue([keyOf(found.review.pr)], () => submitLocked(request));
+  };
+
+  const submitLocked = async (request: GitHubSubmitRequest): Promise<GitHubSubmitResponse> => {
+    const found = reviewOf(deps.findSession(request.sessionId));
+    if (!found.ok) {
+      return found;
+    }
+    const review = found.review;
+    const { session, pr, reviewedHead, artifactPath } = review;
+    if (deps.exposedBy().length > 0) {
+      return fail({ code: "debuggingEnabled" });
+    }
+    if ((await deps.records.read(artifactPath)).ok === false) {
+      return fail({ code: "recordUnreadable" });
+    }
+    const auth = await deps.authFor();
+    if (auth === null) {
+      return fail({ code: "noToken" });
+    }
+    const info = await deps.readPullRequest(pr, { fresh: true, auth });
+    if (!info.ok) {
+      return fail(info.failure);
+    }
+    if (info.value.head !== reviewedHead && request.acceptHead !== info.value.head) {
+      return fail({ code: "headMoved", head: info.value.head });
+    }
+    const author = info.value.author?.toLowerCase() ?? null;
+    if (request.submitAs !== "comment" && author === auth.login.toLowerCase()) {
+      return fail({ code: "ownPullRequest" });
+    }
+
+    const recordNow = async (): Promise<GitHubPostRecord> => {
+      const stored = await deps.records.read(artifactPath);
+      return withCopies(
+        recordFor(stored.ok ? stored.record : null, pr, reviewedHead),
+        await deps.records.elsewhere(artifactPath, pr, reviewedHead),
+      );
+    };
+    let postResult: GitHubPostResult = {
+      outcomes: {},
+      state: postedStateOf(session.comments, await recordNow(), null),
+      stoppedBy: null,
+    };
+    if (request.comments.length > 0) {
+      const posted = await postLocked({
+        sessionId: request.sessionId,
+        comments: request.comments,
+        ...(request.acceptHead === undefined ? {} : { acceptHead: request.acceptHead }),
+      });
+      if (!posted.ok) {
+        return posted;
+      }
+      postResult = posted.value;
+      const unposted = request.comments.some(({ id }) => {
+        const outcome = postResult.outcomes[id];
+        return outcome?.kind !== "posted" && outcome?.kind !== "alreadyPending";
+      });
+      if (postResult.stoppedBy !== null || unposted) {
+        return {
+          ok: true,
+          value: {
+            post: postResult,
+            notSubmitted: postResult.stoppedBy ?? { code: "notAllPosted" },
+          },
+        };
+      }
+    }
+    const notSubmitted = (failure: GitHubPostFailure): GitHubSubmitResponse => ({
+      ok: true,
+      value: { post: postResult, notSubmitted: failure },
+    });
+
+    const lookup = await findPendingReview(deps.client, auth, pr, now());
+    if (!lookup.ok) {
+      return notSubmitted(lookup.failure);
+    }
+    const [first, ...others] = lookup.value.mine;
+    if (others.length > 0 || (first !== undefined && first.commit !== reviewedHead)) {
+      return notSubmitted({ code: "pendingReviewConflict" });
+    }
+    const hasComments = first !== undefined && first.comments.length > 0;
+    if (submissionNeedsContent(request.submitAs) && !hasComments && request.summary.trim() === "") {
+      return notSubmitted({ code: "nothingToSubmit" });
+    }
+    let reviewId = first?.id ?? null;
+    if (reviewId === null) {
+      const started = await startPendingReview(
+        deps.client,
+        auth,
+        lookup.value.pullRequestId,
+        reviewedHead,
+        now(),
+      );
+      if (!started.ok) {
+        return notSubmitted(started.failure);
+      }
+      reviewId = started.value;
+    }
+
+    const submitted = await submitPendingReview(
+      deps.client,
+      auth,
+      { reviewId, submitAs: request.submitAs, summary: request.summary },
+      now(),
+    );
+    if (!submitted.ok) {
+      // Submitted, with the answer lost? GitHub says what became of the review.
+      const after = uncertain(submitted.failure)
+        ? await postedReviews(deps.client, auth, [reviewId], now())
+        : null;
+      if (after?.ok !== true || after.value.get(reviewId)?.kind !== "submitted") {
+        return notSubmitted(submitted.failure);
+      }
+    }
+
+    const record = await recordNow();
+    for (const [fingerprint, entry] of Object.entries(record.comments)) {
+      if (entry.reviewId === reviewId && entry.state === "pending") {
+        record.comments[fingerprint] = { ...entry, state: "submitted" };
+      }
+    }
+    await deps.records.write(artifactPath, record);
+    return {
+      ok: true,
+      value: {
+        post: { ...postResult, state: postedStateOf(session.comments, record, null) },
+        notSubmitted: null,
+      },
+    };
+  };
+
   const posted = (sessionId: string): Promise<GitHubPostedResponse> => {
     const found = reviewOf(deps.findSession(sessionId));
     if (!found.ok) {
@@ -783,5 +933,5 @@ export function createPoster(deps: PostingDeps): Poster {
     });
   };
 
-  return { post, posted, remove };
+  return { post, submit, posted, remove };
 }

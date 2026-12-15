@@ -8,8 +8,12 @@ import {
   type GitHubPostOutcome,
   type GitHubPostResponse,
   type GitHubStatus,
+  type GitHubSubmitResponse,
   type PostedCommentState,
+  type ReviewSubmission,
+  submissionNeedsContent,
 } from "../../../shared/github-posting";
+import { countLabel } from "../../../shared/plural";
 import { isDiscarded, type CommentDiscards } from "../../../shared/comment-discard";
 import { hasPostable } from "../../../shared/postable-comment";
 import type { PullRequest } from "../../../shared/pull-request";
@@ -27,11 +31,11 @@ import { overlappingThreads, type OverlapInput, type OverlapThread } from "./pul
 // GitHub gets.
 //
 // **Two ways to post, both a click in the window:** Post on one comment (its card, or its row in
-// the Post to GitHub sheet), or the sheet's primary button for the rest. The sheet
+// the Post to GitHub sheet), or the sheet's Post N as drafts for the rest. The sheet
 // (`components/PostSheet.tsx`) draws `postSheet`'s rows, and the rest is its Ready group
-// (`postAllBatch`): every comment that can go, less the ones the reader discarded. Every post is a pending draft the reader submits on GitHub; nothing here can
-// submit (`main/github/never-submit.test.ts`), and the sheet offers no submit, approve or
-// review-body control. A comment that cannot go is not offered at all: one with no text for the
+// (`postAllBatch`): every comment that can go, less the ones the reader discarded. Every post is a
+// pending draft; the review is submitted only from the sheet's submit panel (`submitPanel`), which
+// posts the same Ready group first. A comment that cannot go is not offered at all: one with no text for the
 // author, one already pending or submitted, and one GitHub's own diff leaves out (B4's answer
 // when GitHub gave one, or GitHub's refusal of its lines when it was posted).
 //
@@ -54,8 +58,10 @@ export type PostingState = {
   /** A post or a removal is on its way — the controls stand down until it answers. */
   busy: boolean;
   /** Waiting on the reader: the pull request moved past the reviewed commit, and posting pins
-   * these comments to the reviewed one anyway. */
-  headMoved: { head: CommitSha; ids: readonly string[] } | null;
+   * these comments to the reviewed one anyway — and then submits, when it was a submit. */
+  headMoved: { head: CommitSha; ids: readonly string[]; submit: SubmitChoice | null } | null;
+  /** The last submit of the review from the sheet's panel, until the panel is opened again. */
+  submission: Submission | null;
   /** The last post that stopped, and how far it got, until the next post or removal. */
   stopped: PostStop | null;
   /** Who the last post or removal was asked as, by the status the window held when it asked —
@@ -71,9 +77,19 @@ export const NO_POSTING: PostingState = {
   outcomes: {},
   busy: false,
   headMoved: null,
+  submission: null,
   stopped: null,
   askedAs: null,
 };
+
+/** How the reader chose to submit: as what, and the summary that goes with it. */
+export type SubmitChoice = { submitAs: ReviewSubmission; summary: string };
+
+/** A submit on its way, refused, or done — with how many comments went with the review. */
+export type Submission =
+  | { phase: "sending"; submitAs: ReviewSubmission }
+  | { phase: "failed"; submitAs: ReviewSubmission; failure: GitHubPostFailure }
+  | { phase: "submitted"; submitAs: ReviewSubmission; comments: number };
 
 /** A post that stopped: what stopped it, and the comments it was asked to post (one for a card's
  * or a row's Post). How far it got is not kept here: the line on the rail's foot and over the
@@ -427,7 +443,11 @@ export function afterPost(
   const settled = { ...posting, busy: false };
   if (!response.ok) {
     if (response.failure.code === "headMoved") {
-      return { ...settled, headMoved: { head: response.failure.head, ids }, stopped: null };
+      return {
+        ...settled,
+        headMoved: { head: response.failure.head, ids, submit: null },
+        stopped: null,
+      };
     }
     const outcomes = { ...posting.outcomes };
     for (const id of ids) {
@@ -448,6 +468,112 @@ export function afterPost(
     stopped: stoppedBy === null ? null : { failure: stoppedBy, ids },
     headMoved: null,
   };
+}
+
+/** The posting state after a submit's answer: what posting came to, as `afterPost` reads it, and
+ * the submission done or refused. A moved head is the same question a post asks, remembering the
+ * choice so that "Submit anyway" submits. A post that stopped partway says so over the sheet
+ * (`stopped`), so the panel says only that the review did not go. */
+export function afterSubmit(
+  posting: PostingState,
+  ids: readonly string[],
+  choice: SubmitChoice,
+  response: GitHubSubmitResponse,
+): PostingState {
+  const { submitAs } = choice;
+  if (!response.ok) {
+    if (response.failure.code === "headMoved") {
+      return {
+        ...posting,
+        busy: false,
+        submission: null,
+        stopped: null,
+        headMoved: { head: response.failure.head, ids, submit: choice },
+      };
+    }
+    return {
+      ...posting,
+      busy: false,
+      submission: { phase: "failed", submitAs, failure: response.failure },
+    };
+  }
+  const { post, notSubmitted } = response.value;
+  const posted = afterPost(posting, ids, { ok: true, value: post });
+  if (notSubmitted !== null) {
+    const failure: GitHubPostFailure =
+      post.stoppedBy === null ? notSubmitted : { code: "notAllPosted" };
+    return { ...posted, submission: { phase: "failed", submitAs, failure } };
+  }
+  const wentNow = Object.entries(post.state.comments).filter(
+    ([id, comment]) => comment.state === "submitted" && postedStateOf(posting, id) !== "submitted",
+  ).length;
+  return { ...posted, submission: { phase: "submitted", submitAs, comments: wentNow } };
+}
+
+// --- the submit panel ------------------------------------------------------------------------
+
+/** What the submit panel says and allows, from the reader's choice and what would go with it. */
+export type SubmitPanelInput = {
+  choice: SubmitChoice;
+  /** Comments the submit posts first: the sheet's batch. */
+  posting: number;
+  /** Drafts already pending on GitHub, which go with the review. */
+  pending: number;
+  /** Whether the pull request is the reader's own, which GitHub lets them only comment on. */
+  ownPullRequest: boolean;
+};
+
+export type SubmitPanel = {
+  /** What goes, in one line. */
+  whatGoes: string;
+  /** Why Submit is not offered for this choice, or null when it is. */
+  blocked: Extract<GitHubPostFailure["code"], "ownPullRequest" | "nothingToSubmit"> | null;
+};
+
+export function submitPanel(input: SubmitPanelInput): SubmitPanel {
+  const { choice, posting, pending, ownPullRequest } = input;
+  const blocked =
+    ownPullRequest && choice.submitAs !== "comment"
+      ? "ownPullRequest"
+      : submissionNeedsContent(choice.submitAs) &&
+          posting + pending === 0 &&
+          choice.summary.trim() === ""
+        ? "nothingToSubmit"
+        : null;
+  return { whatGoes: whatGoes(posting, pending), blocked };
+}
+
+function whatGoes(posting: number, pending: number): string {
+  const already = pending === 1 ? "the one already pending" : `the ${pending} already pending`;
+  if (posting > 0 && pending > 0) {
+    return `Posts ${countLabel(posting, "comment")}, then submits ${posting === 1 ? "it" : "them"} with ${already} on GitHub.`;
+  }
+  if (posting > 0) {
+    return `Posts ${countLabel(posting, "comment")} and submits ${posting === 1 ? "it" : "them"} with your review.`;
+  }
+  if (pending > 0) {
+    return pending === 1
+      ? "Submits the comment pending on GitHub."
+      : `Submits the ${pending} comments pending on GitHub.`;
+  }
+  return "No comments go with it.";
+}
+
+/** The panel's sentence for a submitted review: as what, and how many comments went. */
+export function submittedSentence(submitAs: ReviewSubmission, comments: number): string {
+  const what = submittedAs(submitAs);
+  return comments === 0 ? `${what}.` : `${what}, with ${countLabel(comments, "comment")}.`;
+}
+
+function submittedAs(submitAs: ReviewSubmission): string {
+  switch (submitAs) {
+    case "comment":
+      return "Your review was submitted as a comment";
+    case "approve":
+      return "You approved the pull request";
+    case "requestChanges":
+      return "You requested changes";
+  }
 }
 
 /** Whether `failure` is about the credential the post was asked as: one whose sentence
@@ -487,6 +613,9 @@ export function credentialFailure(failure: GitHubPostFailure): boolean {
     case "pendingReviewFull":
     case "bodyTooLong":
     case "submittedMeanwhile":
+    case "ownPullRequest":
+    case "nothingToSubmit":
+    case "notAllPosted":
       return false;
   }
 }
@@ -523,7 +652,7 @@ export function withoutCredentialFailures(posting: PostingState): PostingState {
   };
 }
 
-/** How many comments are pending on GitHub — what the sheet's Finish on GitHub is there for. */
+/** How many comments are pending on GitHub, which a submit takes with it. */
 export function pendingCount(posting: PostingState): number {
   return Object.values(posting.posted?.comments ?? {}).filter(
     (posted) => posted.state === "pending",

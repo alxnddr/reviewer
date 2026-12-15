@@ -730,6 +730,7 @@ const MUTATION_DOCUMENTS = new Set([
   "START_PENDING_REVIEW",
   "ADD_PENDING_THREAD",
   "DELETE_PENDING_COMMENT",
+  "SUBMIT_REVIEW",
 ]);
 
 /** Whether `value` holds an `event` key anywhere — the field a submit takes. */
@@ -785,7 +786,10 @@ export function auditGhCalls(calls) {
         if (name === undefined || keys.join(",") !== "query,variables") {
           return { kind: "refused", why: "a body that is not one of the documents", argv };
         }
-        if (/submitPullRequestReview|\bevent\s*:/u.test(body.query) || hasEventKey(body)) {
+        // The one submit is the pinned document; a submit in any other body, or an `event` key
+        // in the variables, is not one the app can send.
+        const submits = /submitPullRequestReview|\bevent\s*:/u.test(body.query);
+        if ((submits && name !== "SUBMIT_REVIEW") || hasEventKey(body.variables)) {
           return { kind: "refused", why: "a submit, or an event key", argv };
         }
         return {
@@ -836,7 +840,7 @@ export function checkGhCalls(check, audit) {
   }
   const refusedPosts = refused.filter((entry) => entry.argv[4] === "POST");
   check(
-    "every GraphQL body went on stdin with --input -, is a graphql-documents.ts constant, and holds no submit or event key",
+    "every GraphQL body went on stdin with --input -, is a graphql-documents.ts constant, and submits only as SUBMIT_REVIEW",
     refusedPosts.length === 0,
     { documents: graphql.map((entry) => entry.document), refused: refusedPosts },
   );

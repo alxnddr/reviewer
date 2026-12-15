@@ -9,10 +9,12 @@ import { hasPostable } from "../../../../shared/postable-comment";
 import type { GitHubReader } from "../../lib/github-connection";
 import {
   afterPost,
+  afterSubmit,
   canPost,
   postRequestComments,
   withoutCredentialFailures,
   type PostingState,
+  type SubmitChoice,
 } from "../../lib/github-posting";
 import { checkGitHubDiff } from "./effects";
 import { setSlice, withSlice, type Getter, type Setter } from "./slice";
@@ -39,8 +41,19 @@ export type PostingSlice = {
     askedAs: GitHubReader,
     options?: { acceptHead?: string; sessionId?: SessionId },
   ) => Promise<void>;
+  /** Post these comments, then submit the reader's pending review as they chose — the submit
+   * panel's Submit, and nothing else. */
+  submitReview: (
+    commentIds: readonly string[],
+    choice: SubmitChoice,
+    askedAs: GitHubReader,
+    options?: { acceptHead?: string; sessionId?: SessionId },
+  ) => Promise<void>;
+  /** Forget the last submit's outcome, as the submit panel opens again. */
+  clearSubmission: (sessionId: SessionId) => void;
   /** "Post anyway": the question `headMoved` raised, answered yes — the same comments, posted
-   * over the head the reader was shown, asked as the post that raised it was. */
+   * over the head the reader was shown, asked as the post that raised it was, and submitted
+   * when it was a submit. */
   confirmHeadMoved: (sessionId?: SessionId) => Promise<void>;
   /** The same question answered no: nothing is posted. */
   dismissHeadMoved: (sessionId?: SessionId) => void;
@@ -124,6 +137,53 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
     setPosting(set, get, sessionId, (current) => afterPost(current, ids, response));
   },
 
+  submitReview: async (commentIds, choice, askedAs, options = {}) => {
+    const bridge = window.reviewer;
+    const target = withSlice(get, options.sessionId, (slice, id) => ({ slice, id }));
+    if (!bridge || target === undefined || target.slice.posting.busy) {
+      return;
+    }
+    const { id: sessionId } = target;
+    get().flushSessionWriteBack(sessionId);
+    const slice = get().sessions[sessionId];
+    if (slice === undefined) {
+      return;
+    }
+    const comments = commentIds.flatMap((commentId) => {
+      const comment = slice.comments.find((candidate) => candidate.id === commentId);
+      return comment !== undefined && hasPostable(comment) ? [comment] : [];
+    });
+    const ids = comments.map((comment) => comment.id);
+    setPosting(set, get, sessionId, (current) => ({
+      ...current,
+      busy: true,
+      stopped: null,
+      askedAs,
+      submission: { phase: "sending", submitAs: choice.submitAs },
+    }));
+    let response: Awaited<ReturnType<typeof bridge.submitGitHubReview>>;
+    try {
+      response = await bridge.submitGitHubReview({
+        sessionId,
+        comments: postRequestComments(comments),
+        submitAs: choice.submitAs,
+        summary: choice.summary,
+        ...(options.acceptHead === undefined ? {} : { acceptHead: options.acceptHead }),
+      });
+    } catch (error) {
+      console.error("Submitting the review failed:", error);
+      response = { ok: false, failure: { code: "unexpected" } };
+    }
+    setPosting(set, get, sessionId, (current) => afterSubmit(current, ids, choice, response));
+  },
+
+  clearSubmission: (sessionId) => {
+    const slice = get().sessions[sessionId];
+    if (slice !== undefined && slice.posting.submission !== null && !slice.posting.busy) {
+      setPosting(set, get, sessionId, (current) => ({ ...current, submission: null }));
+    }
+  },
+
   confirmHeadMoved: async (sessionId) => {
     const target = withSlice(get, sessionId, (slice, id) => ({
       question: slice.posting.headMoved,
@@ -135,7 +195,10 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
     }
     const { question, askedAs, id } = target;
     setPosting(set, get, id, (current) => ({ ...current, headMoved: null }));
-    await get().postComments(question.ids, askedAs, { acceptHead: question.head, sessionId: id });
+    const options = { acceptHead: question.head, sessionId: id };
+    await (question.submit === null
+      ? get().postComments(question.ids, askedAs, options)
+      : get().submitReview(question.ids, question.submit, askedAs, options));
   },
 
   dismissHeadMoved: (sessionId) => {

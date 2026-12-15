@@ -59,11 +59,11 @@ import { cn } from "@/lib/utils";
 // 4. The status strip and the description fold (`PullRequestActivity`): checks, reviewers and
 //    open conversations for a reader who is signed in, then the author's description, folded. A
 //    slot too, drawn from what nothing above needs.
-// 5. The pending line, last: the drafts the reader left pending on GitHub, with `Finish on GitHub`
-//    (a link to the Files tab, where GitHub's own Submit is), drawn only while there are some.
-//    Drafts are invisible to the author until they are submitted there, and forgetting to is the
-//    likeliest way posting fails someone. Never a submit control: the app does not submit
-//    (`main/github/never-submit.test.ts`). The count ready to post and its Post to GitHub… used
+// 5. The pending line, last: the drafts the reader left pending on GitHub, drawn only while there
+//    are some, with `Submit review…`, which opens the Post to GitHub sheet's submit panel, or
+//    `Finish on GitHub` (a link to the Files tab) while the window cannot post. Drafts are
+//    invisible to the author until they are submitted, and forgetting to is the likeliest way
+//    posting fails someone. The count ready to post and its Post to GitHub… used
 //    to follow it here; on the Summary the Findings heading carries that door, beside the
 //    findings it posts, and one page with two doors to one sheet is one too many.
 //
@@ -87,6 +87,8 @@ export type PendingDrafts = {
   count: number;
   /** False when GitHub could not confirm the record just now — the count is its last word. */
   checked: boolean;
+  /** Opens the submit panel, or null while the window cannot post here. */
+  onSubmit: (() => void) | null;
 };
 
 type PullRequestIdentityProps = {
@@ -187,21 +189,32 @@ export function PullRequestIdentity({
               <span className="select-text">
                 {pendingDraftsSentence(pending.count, pending.checked)}
               </span>
-              <TooltipHint
-                content="Your pending review waits on the pull request's Files tab for you to submit it there."
-                side="bottom"
-                align="start"
-              >
+              {pending.onSubmit === null ? (
+                <TooltipHint
+                  content="Your pending review waits on the pull request's Files tab for you to submit it there."
+                  side="bottom"
+                  align="start"
+                >
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="h-5 px-1.5 text-sm text-foreground"
+                    onClick={() => openFilesPageOnGitHub(pr)}
+                  >
+                    Finish on GitHub
+                    <ExternalLink aria-hidden="true" data-icon="inline-end" className="size-3.5" />
+                  </Button>
+                </TooltipHint>
+              ) : (
                 <Button
                   variant="ghost"
                   size="xs"
                   className="h-5 px-1.5 text-sm text-foreground"
-                  onClick={() => openFilesPageOnGitHub(pr)}
+                  onClick={pending.onSubmit}
                 >
-                  Finish on GitHub
-                  <ExternalLink aria-hidden="true" data-icon="inline-end" className="size-3.5" />
+                  Submit review…
                 </Button>
-              </TooltipHint>
+              )}
             </p>
           </div>
         )}

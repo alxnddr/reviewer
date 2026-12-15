@@ -5,6 +5,7 @@ import {
   type GitHubPostOutcome,
   type GitHubStatus,
   type PostedCommentState,
+  type ReviewSubmission,
 } from "../../../shared/github-posting";
 import { NO_DISCARDS, withDiscard } from "../../../shared/comment-discard";
 import { POST_BATCH_MAX } from "../../../shared/github-posting";
@@ -14,6 +15,7 @@ import type { GitHubReader } from "./github-connection";
 import type { GitHubCheckState } from "./github-links";
 import {
   afterPost,
+  afterSubmit,
   byHandOffered,
   cardNote,
   cardNoteText,
@@ -33,6 +35,8 @@ import {
   canPost,
   stoppedLine,
   stopTally,
+  submitPanel,
+  submittedSentence,
   unverifiedReason,
   withoutCredentialFailures,
   type PostingState,
@@ -404,7 +408,7 @@ describe("afterPost", () => {
       ok: false,
       failure: { code: "headMoved", head: "b".repeat(40) },
     });
-    expect(next.headMoved).toEqual({ head: "b".repeat(40), ids: [A.id] });
+    expect(next.headMoved).toEqual({ head: "b".repeat(40), ids: [A.id], submit: null });
     expect(next.outcomes).toEqual({});
   });
 });
@@ -437,6 +441,9 @@ const EVERY_FAILURE: { [Code in GitHubPostFailure["code"]]: GitHubPostFailure & 
   pendingReviewFull: { code: "pendingReviewFull" },
   bodyTooLong: { code: "bodyTooLong" },
   submittedMeanwhile: { code: "submittedMeanwhile" },
+  ownPullRequest: { code: "ownPullRequest" },
+  nothingToSubmit: { code: "nothingToSubmit" },
+  notAllPosted: { code: "notAllPosted" },
 };
 
 describe("failures about the credential", () => {
@@ -836,6 +843,9 @@ const ENDS: {
   alreadySubmitted: "perComment",
   notPending: "perComment",
   bodyTooLong: "perComment",
+  ownPullRequest: "refusal",
+  nothingToSubmit: "refusal",
+  notAllPosted: "refusal",
 };
 
 describe("the stopped post's line against the sheet, every way a post of one to three can end", () => {
@@ -1100,5 +1110,95 @@ describe("the stopped post's line against the sheet, every way a post of one to 
       });
       expect(stoppedLine(posting, READERS[0] ?? GH)).toBeNull();
     }
+  });
+});
+
+describe("submitting the review from the sheet", () => {
+  const sending: PostingState = {
+    ...NO_POSTING,
+    busy: true,
+    submission: { phase: "sending", submitAs: "approve" },
+  };
+  const choice = { submitAs: "approve" as const, summary: "" };
+
+  it("says what goes with the review, and refuses a comment with nothing in it", () => {
+    const panel = (
+      posting: number,
+      pending: number,
+      submitAs: ReviewSubmission = "approve",
+      summary = "",
+    ) => submitPanel({ choice: { submitAs, summary }, posting, pending, ownPullRequest: false });
+    expect(panel(3, 2).whatGoes).toBe(
+      "Posts 3 comments, then submits them with the 2 already pending on GitHub.",
+    );
+    expect(panel(1, 0).whatGoes).toBe("Posts 1 comment and submits it with your review.");
+    expect(panel(0, 1).whatGoes).toBe("Submits the comment pending on GitHub.");
+    expect(panel(0, 0, "approve").blocked).toBeNull();
+    expect(panel(0, 0, "comment").blocked).toBe("nothingToSubmit");
+    expect(panel(0, 0, "requestChanges", "Please split this.").blocked).toBeNull();
+  });
+
+  it("refuses approving or requesting changes on the reader's own pull request", () => {
+    const own = (submitAs: "comment" | "approve" | "requestChanges") =>
+      submitPanel({
+        choice: { submitAs, summary: "" },
+        posting: 1,
+        pending: 0,
+        ownPullRequest: true,
+      }).blocked;
+    expect([own("comment"), own("approve"), own("requestChanges")]).toEqual([
+      null,
+      "ownPullRequest",
+      "ownPullRequest",
+    ]);
+  });
+
+  it("marks the review submitted and counts the comments that went with it", () => {
+    const next = afterSubmit(sending, [A.id], choice, {
+      ok: true,
+      value: {
+        post: {
+          outcomes: { [A.id]: { kind: "posted" } },
+          state: {
+            comments: { [A.id]: { state: "submitted", postable: null, url: null } },
+            unverified: null,
+          },
+          stoppedBy: null,
+        },
+        notSubmitted: null,
+      },
+    });
+    expect(next.busy).toBe(false);
+    expect(next.submission).toEqual({ phase: "submitted", submitAs: "approve", comments: 1 });
+    expect(submittedSentence("approve", 1)).toBe("You approved the pull request, with 1 comment.");
+  });
+
+  it("holds a moved head as the question, remembering it was a submit", () => {
+    const next = afterSubmit(sending, [A.id], choice, {
+      ok: false,
+      failure: { code: "headMoved", head: "b".repeat(40) },
+    });
+    expect(next.headMoved).toEqual({ head: "b".repeat(40), ids: [A.id], submit: choice });
+    expect(next.submission).toBeNull();
+  });
+
+  it("says a post that stopped partway kept the review from going", () => {
+    const next = afterSubmit(sending, [A.id], choice, {
+      ok: true,
+      value: {
+        post: {
+          outcomes: { [A.id]: { kind: "failed", failure: { code: "network" } } },
+          state: { comments: {}, unverified: null },
+          stoppedBy: { code: "network" },
+        },
+        notSubmitted: { code: "network" },
+      },
+    });
+    expect(next.stopped?.failure).toEqual({ code: "network" });
+    expect(next.submission).toEqual({
+      phase: "failed",
+      submitAs: "approve",
+      failure: { code: "notAllPosted" },
+    });
   });
 });

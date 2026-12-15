@@ -68,6 +68,7 @@ const bridge: ReviewerBridge = {
   checkGitHubDiff: (request) => invoke(IpcChannel.githubCheckDiff, request),
   getGitHubStatus: () => invoke(IpcChannel.githubStatus, undefined),
   postGitHubComments: (request) => invoke(IpcChannel.githubPostComments, request),
+  submitGitHubReview: (request) => invoke(IpcChannel.githubSubmitReview, request),
   getGitHubPosted: (request) => invoke(IpcChannel.githubPosted, request),
   deleteGitHubPendingComment: (request) => invoke(IpcChannel.githubDeletePendingComment, request),
   getGitHubPullRequestActivity: (request) => invoke(IpcChannel.githubPullRequestActivity, request),

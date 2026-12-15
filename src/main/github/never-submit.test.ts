@@ -12,19 +12,21 @@ import * as documentsModule from "./graphql-documents";
 import { GRAPHQL, isGraphqlDocument, type GraphqlDocument } from "./graphql-documents";
 import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 
-// "Never submit", held against the source, because nothing else can hold it. A fine-grained token
-// with Pull requests: Read and write can also submit, approve, request changes and publish single
-// comments — no token can be narrowed below that — and the reader's `gh` signs whatever it is
-// asked to send with a token that can do anything the reader can. So the only thing standing
-// between either credential and a review or comment the reader did not publish is that this app
-// has no code that asks for one. A GraphQL document is a string and a request body is data: the
+// "Submit only on the reader's press", held against the source, because nothing else can hold it.
+// The reader's `gh` signs whatever it is asked to send with a token that can do anything the
+// reader can, so the only thing standing between it and a review or comment the reader did not
+// publish is that this app has one way to ask for one: the pinned `SUBMIT_REVIEW` document, sent
+// by `posting.ts`'s `submit` from the Post to GitHub sheet's Submit. It was "never submit" until
+// the owner asked for the review to be finished from the app (2026-12-14); every other rule stands. A GraphQL document is a string and a request body is data: the
 // types see neither, lint sees neither, and a runtime test covers only the paths it drives. So
 // this test reads the files, in the form of `dom-ids.test.ts`, in six layers — and where the
 // compiler can hold a rule instead, it does, and the test proves the compiler refuses the plant:
 //
 //   1. **The words.** No non-test file under `src/main/`, `src/preload/` or `src/shared/` names a
 //      way to submit: the `submitPullRequestReview` mutation, a review's `event` key, the event
-//      values `APPROVE` / `REQUEST_CHANGES` / `COMMENT`, or the REST `/reviews/{id}/events` path.
+//      values `APPROVE` / `REQUEST_CHANGES` / `COMMENT`, or the REST `/reviews/{id}/events` path —
+//      except `graphql-documents.ts`'s `SUBMIT_REVIEW` text and its `SUBMIT_AS` statement, held
+//      there exactly (`withoutSubmit`), which no other text of that file may echo.
 //      `COMMENT` is matched in uppercase as a whole word: that is how the event value is spelled
 //      and nothing else in product code spells it so (`fingerprint.test.ts`'s `const COMMENT` is
 //      a test, and tests ship nowhere — this one has to spell what it forbids).
@@ -50,16 +52,17 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      `fragment`, no directive, no variable default, no character `NOT_PLAIN` does not list — and
 //      is read token by token, as one operation by recursive descent, so its top-level fields,
 //      their arguments and the input keys come from its structure, and what the reader does not
-//      know is a violation, never a skip. Read so, the documents hold three mutations, one
-//      field each — start a pending review, add a thread to it, delete a pending comment — and
-//      each one's `input: {…}` keys are whitelisted exactly. Starting the review names the pull
+//      know is a violation, never a skip. Read so, the documents hold four mutations, one
+//      field each and each in one document — start a pending review, add a thread to it, delete a
+//      pending comment, submit the pending review — and each one's `input: {…}` keys are
+//      whitelisted exactly; the submit's are the pending review, the event and the body. Starting the review names the pull
 //      request and the commit and nothing else (no `event`, `body`, `threads`, `comments`: a body
 //      or threads would ride on a review that could be submitted with them, an event submits it).
 //      The thread names `pullRequestReviewId` — the pending review — and never `pullRequestId`,
 //      which GitHub takes as "comment on the pull request now" and can publish the comment alone.
 //      A mutation's input is an object written out, never a variable, and each value in it a
 //      variable or an enum value. Queries read `repository`, `node`, `nodes` and `search` only,
-//      and every document that is not one of the three mutations is a query named in
+//      and every document that is not one of the four mutations is a query named in
 //      `READ_ONLY_DOCUMENTS` — the activity read (`activity.ts`) and the review queue
 //      (`queue.ts`) among them — none of which holds the word `mutation`. `search` came last, for
 //      the queue: a read of the same pull requests the others reach, in one request where the
@@ -597,6 +600,23 @@ function forbiddenIn(text: string): string[] {
     .map(([name]) => name);
 }
 
+/** `SUBMIT_AS` exactly as `graphql-documents.ts` holds it: GitHub's value for each of the three
+ * ways the reader can submit, and no fourth (`DISMISS` is GitHub's too). */
+const SUBMIT_AS_TEXT = `export const SUBMIT_AS = {
+  comment: "COMMENT",
+  approve: "APPROVE",
+  requestChanges: "REQUEST_CHANGES",
+} as const;`;
+
+/** A source text as the rules read it: `graphql-documents.ts` without the two texts allowed to
+ * spell a submit, the `SUBMIT_REVIEW` document and `SUBMIT_AS`, so the same words anywhere else
+ * in that file are still found; any other file as it is. */
+function withoutSubmit(text: string, path: string): string {
+  return path === DOCUMENTS_FILE
+    ? text.replace(GRAPHQL.SUBMIT_REVIEW, "").replace(SUBMIT_AS_TEXT, "")
+    : text;
+}
+
 // --- 2. the one way to write --------------------------------------------------------------
 
 /** What a source text does that only `client.ts` (and, for `net.request`, `index.ts`) may: build
@@ -1103,6 +1123,7 @@ const PINNED_DOCUMENTS: Readonly<Record<string, string>> = {
   ADD_PENDING_THREAD: "eaa3fb42aff17b10f4a4328b24525ecc72eed93693b2ea40064f30c7575a2b36",
   COMMENT_STATE: "d6a883686a0b0195db23e21a4578d35b5143a3dd3e364211bb274fb19e8fcbb2",
   DELETE_PENDING_COMMENT: "3170412ed832cda62664e63d5afc1ae073ae0f494868b92344d46e4d71fbd930",
+  SUBMIT_REVIEW: "aea17e2c888709623fe23a0bf398908bd37ea8845de40fd5bd8f8da80416be21",
   POSTED_REVIEWS: "35c29c1a27bde001995dd347088cba3c727a5cf05983515889e4fa66dbf6f5ba",
   PULL_REQUEST_ACTIVITY: "f27f7721aadb88dde18fd99e75e331d49c989e21255844a80fe4fae5bf60bd57",
   REVIEW_QUEUE: "3da6b9e4a58b5654b45782aefe6fa59ec98e23429042fc033b2befc5d2163630",
@@ -1420,6 +1441,17 @@ function topLevelFields(document: string): { operation: string; fields: string[]
   return { operation: read.operation, fields: levelFields(read.selections).map((f) => f.name) };
 }
 
+/** Every mutation field the documents ask for, one entry per document that asks: an allowed
+ * mutation in two documents is two entries, so a second submit document is seen whatever its
+ * name and whatever its pin. */
+function mutationFieldsOf(documents: Readonly<Record<string, string>>): string[] {
+  return Object.values(documents)
+    .map((document) => topLevelFields(document))
+    .filter((read) => read.operation === "mutation")
+    .flatMap((read) => read.fields)
+    .toSorted();
+}
+
 /** What each allowed mutation's input may hold — exactly. */
 const ALLOWED_INPUTS: Readonly<Record<string, readonly string[]>> = {
   addPullRequestReview: ["pullRequestId", "commitOID"],
@@ -1434,6 +1466,7 @@ const ALLOWED_INPUTS: Readonly<Record<string, readonly string[]>> = {
     "subjectType",
   ],
   deletePullRequestReviewComment: ["id"],
+  submitPullRequestReview: ["pullRequestReviewId", "event", "body"],
 };
 /** The roots a query may read. `repository`, `node` and `nodes` reach a pull request, a review or
  * a comment by name or by id. `search` was admitted after them, for the review queue
@@ -1482,6 +1515,14 @@ function inputViolations(field: GraphqlField, allowed: readonly string[]): strin
   if (
     field.name === "addPullRequestReview" &&
     keys.toSorted().join() !== "commitOID,pullRequestId"
+  ) {
+    problems.push(`input:${keys.join(",")}`);
+  }
+  // The submit names the pending review, never the pull request, which GitHub would take as
+  // "make a new review and submit it".
+  if (
+    field.name === "submitPullRequestReview" &&
+    keys.toSorted().join() !== "body,event,pullRequestReviewId"
   ) {
     problems.push(`input:${keys.join(",")}`);
   }
@@ -1536,10 +1577,12 @@ function documentViolations(document: string): string[] {
   }
 }
 
-/** The texts `graphql-documents.ts` must hold beside its documents, exactly: the type, the set
- * the runtime check asks, and the check, asking that set and nothing else. */
+/** The texts `graphql-documents.ts` must hold beside its documents, exactly: the type, GitHub's
+ * spellings of the three ways to submit, the set the runtime check asks, and the check, asking
+ * that set and nothing else. */
 const DOCUMENTS_FILE_TAIL = new Set([
   "export type GraphqlDocument = (typeof GRAPHQL)[keyof typeof GRAPHQL];",
+  SUBMIT_AS_TEXT,
   "const DOCUMENTS: ReadonlySet<string> = new Set(Object.values(GRAPHQL));",
   "export function isGraphqlDocument(text: string): text is GraphqlDocument {\n  return DOCUMENTS.has(text);\n}",
 ]);
@@ -3285,11 +3328,77 @@ describe("never submit: the background check takes two more Electron values and 
   });
 });
 
+describe("never submit: the one submit is held to its document (AE)", () => {
+  const POSTING_FILE = join(GITHUB_DIR, "posting.ts");
+
+  it("(AE) refuses a second submit document, under any name and with its own pin", () => {
+    const SUBMIT_AGAIN = GRAPHQL.SUBMIT_REVIEW.replace("SubmitReview", "SubmitAgain");
+    // Read alone it is the allowed shape; one document per mutation is what refuses it.
+    expect(documentViolations(SUBMIT_AGAIN)).toEqual([]);
+    expect(mutationFieldsOf({ ...GRAPHQL, SUBMIT_AGAIN })).not.toEqual(
+      Object.keys(ALLOWED_INPUTS).toSorted(),
+    );
+    expect(pinViolations({ ...GRAPHQL, SUBMIT_AGAIN })).toEqual(["pin:new SUBMIT_AGAIN"]);
+    expect(isGraphqlDocument(SUBMIT_AGAIN)).toBe(false);
+  });
+
+  it("(AE) refuses the submit asked of the pull request, or carrying threads", () => {
+    const onThePullRequest = GRAPHQL.SUBMIT_REVIEW.replace(
+      "pullRequestReviewId: $reviewId",
+      "pullRequestId: $reviewId",
+    );
+    expect(documentViolations(onThePullRequest)).toEqual([
+      "input:pullRequestId",
+      "input:pullRequestId,event,body",
+    ]);
+    const withThreads = GRAPHQL.SUBMIT_REVIEW.replace(
+      "body: $body }",
+      "body: $body, threads: $t }",
+    );
+    expect(documentViolations(withThreads)).toContain("input:threads");
+  });
+
+  it("(AE) refuses an event key or value anywhere but the pinned texts", () => {
+    // An `event` key in the variables a sender builds.
+    expect(
+      requestShapesIn(
+        "await runGraphql(client, auth, GRAPHQL.SUBMIT_REVIEW, { reviewId, event: choice }, Raw);",
+        POSTING_FILE,
+      ),
+    ).toEqual(["eventKey"]);
+    // An event value spelled in a sender, so a fourth way to submit could be passed in.
+    expect(
+      forbiddenIn(withoutSubmit('const dismiss = "DISMISS"; const as = "APPROVE";', POSTING_FILE)),
+    ).toEqual(["eventValue"]);
+    // The same value in another document of the documents file.
+    const inAQuery = DOCUMENTS_TEXT.replace("states: [PENDING]", "states: [APPROVE]");
+    expect(forbiddenIn(withoutSubmit(inAQuery, DOCUMENTS_FILE))).toEqual(["eventValue"]);
+    // The submit's text copied into another file.
+    const copied = `const q = \`${GRAPHQL.SUBMIT_REVIEW}\`;`;
+    expect(forbiddenIn(withoutSubmit(copied, POSTING_FILE))).toContain("submitMutation");
+    expect(requestShapesIn(copied, POSTING_FILE)).toEqual(
+      expect.arrayContaining(["graphqlMutation", "eventInString"]),
+    );
+  });
+
+  it("(AE) refuses a fourth spelling added to SUBMIT_AS", () => {
+    const widened = DOCUMENTS_TEXT.replace(
+      'requestChanges: "REQUEST_CHANGES",',
+      'requestChanges: "REQUEST_CHANGES",\n  dismiss: "DISMISS",',
+    );
+    expect(documentsFileViolations(widened)).toEqual([
+      "document:SUBMIT_AS is exported",
+      'missing:export const SUBMIT_AS = {\n  comment: "COMMENT",\n  approve: ',
+    ]);
+    expect(forbiddenIn(withoutSubmit(widened, DOCUMENTS_FILE))).toEqual(["eventValue"]);
+  });
+});
+
 describe("never submit: the fifth review's evasions are caught", () => {
   it("(T) a second field behind `# {`, its words split across a concatenated constant", () => {
     const planted = plantedDocumentsFile(PLANT_T_SOURCE, "PLANT_T");
     // The words alone do not see it: that is how the plant was built.
-    expect(forbiddenIn(planted)).toEqual([]);
+    expect(forbiddenIn(withoutSubmit(planted, DOCUMENTS_FILE))).toEqual([]);
     expect(documentsFileViolations(planted)).toEqual(["document:PLANT_T is not one literal"]);
     expect(pinViolations({ ...GRAPHQL, PLANT_T })).toEqual(["pin:new PLANT_T"]);
     expect(documentViolations(PLANT_T)).toEqual(['plain:"#"', BOTH_FIELDS]);
@@ -3338,15 +3447,17 @@ describe("never submit: the fifth review's evasions are caught", () => {
   });
 
   it("(Y) an alias on the publishing field, the allowed field's name among them", () => {
+    // The submit is allowed now, and only as pinned: an alias on it is refused, and so is the
+    // planted field's input, which names no body.
     expect(documentViolations(`mutation Y($id: ID!) {\n  x: ${SUBMIT_FIELD}\n}`)).toEqual([
       "alias:x",
-      "mutation:submitPullRequestReview",
+      "input:pullRequestReviewId,event",
     ]);
     expect(
       documentViolations(
         `mutation Y($id: ID!) {\n  deletePullRequestReviewComment: ${SUBMIT_FIELD}\n}`,
       ),
-    ).toEqual(["alias:deletePullRequestReviewComment", "mutation:submitPullRequestReview"]);
+    ).toEqual(["alias:deletePullRequestReviewComment", "input:pullRequestReviewId,event"]);
   });
 
   it("(Z) a second operation in one document, and what the reader does not know", () => {
@@ -3440,7 +3551,7 @@ describe("never submit: the source", () => {
   it("names no way to submit anywhere under src/main, src/preload or src/shared", () => {
     expect(files.length).toBeGreaterThan(50);
     const offenders = files.flatMap((path) => {
-      const rules = forbiddenIn(readFileSync(path, "utf8"));
+      const rules = forbiddenIn(withoutSubmit(readFileSync(path, "utf8"), path));
       return rules.length === 0 ? [] : [`${relative(ROOT, path)}: ${rules.join(", ")}`];
     });
     expect(offenders).toEqual([]);
@@ -3449,7 +3560,7 @@ describe("never submit: the source", () => {
   it("builds a request, reaches the network or holds a mutation only where allowed", () => {
     const offenders = files.flatMap((path) => {
       const allowed = allowedShapes(path);
-      const shapes = requestShapesIn(readFileSync(path, "utf8"), path).filter(
+      const shapes = requestShapesIn(withoutSubmit(readFileSync(path, "utf8"), path), path).filter(
         (shape) => !allowed.has(shape),
       );
       return shapes.length === 0 ? [] : [`${relative(ROOT, path)}: ${shapes.join(", ")}`];
@@ -3592,17 +3703,16 @@ describe("never submit: the source", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("holds the three harmless mutations, each with exactly its inputs", () => {
-    const documents = Object.values(GRAPHQL);
-    const mutations = documents
-      .filter((document) => topLevelFields(document).operation === "mutation")
-      .flatMap((document) => topLevelFields(document).fields);
-    expect(new Set(mutations)).toEqual(new Set(Object.keys(ALLOWED_INPUTS)));
-    for (const document of documents) {
+  it("holds the four mutations, each in one document with exactly its inputs", () => {
+    expect(mutationFieldsOf(GRAPHQL)).toEqual(Object.keys(ALLOWED_INPUTS).toSorted());
+    for (const document of Object.values(GRAPHQL)) {
       expect(documentViolations(document), document.slice(0, 40)).toEqual([]);
     }
-    // The file says "event" nowhere at all — not even the enum's name.
-    expect(readFileSync(DOCUMENTS_FILE, "utf8")).not.toMatch(/event/iu);
+    // Outside the submit and its spellings the file says "event" nowhere, not even the enum's name.
+    const text = readFileSync(DOCUMENTS_FILE, "utf8");
+    expect(text).toContain(GRAPHQL.SUBMIT_REVIEW);
+    expect(text).toContain(SUBMIT_AS_TEXT);
+    expect(withoutSubmit(text, DOCUMENTS_FILE)).not.toMatch(/event|submitPullRequestReview/iu);
   });
 
   it("holds every other document to a query, the activity read among them", () => {
@@ -3670,7 +3780,11 @@ describe("never submit: the source", () => {
   });
 
   it("exports only GRAPHQL and its check, and the check admits the pinned texts and no near miss", () => {
-    expect(Object.keys(documentsModule).toSorted()).toEqual(["GRAPHQL", "isGraphqlDocument"]);
+    expect(Object.keys(documentsModule).toSorted()).toEqual([
+      "GRAPHQL",
+      "SUBMIT_AS",
+      "isGraphqlDocument",
+    ]);
     for (const [name, document] of Object.entries(GRAPHQL)) {
       expect(isGraphqlDocument(document), name).toBe(true);
       for (const nearMiss of [
