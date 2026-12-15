@@ -166,6 +166,7 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     listProjectFolders: vi.fn().mockResolvedValue([]),
     chooseProjectFolders: vi.fn().mockResolvedValue({ ok: false, code: "cancelled" }),
     removeProjectFolder: vi.fn().mockResolvedValue([]),
+    prepareLocalBranch: vi.fn().mockResolvedValue({ ok: false, failure: { code: "notScanned" } }),
     listLocalBranches: vi.fn().mockResolvedValue({
       repos: [],
       branches: [],

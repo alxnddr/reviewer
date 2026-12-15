@@ -1,13 +1,21 @@
 import { BrowserWindow, dialog, type OpenDialogOptions } from "electron";
+import { mkdir, realpath } from "node:fs/promises";
 import { IpcChannel } from "../../shared/ipc";
 import type { ProjectFoldersChooseResponse } from "../../shared/local-branches-ipc";
 import { registerIpcHandler } from "../ipc-registry";
+import { createKeyedQueue } from "../pull-request/queue";
 import { realPath } from "../pull-request/worktrees";
+import type { ReviewOpenDeps } from "../review/handlers";
+import { listRecentReviews } from "../review/recent";
 import type { ProjectFolderMemory } from "./folders";
+import { branchLocation } from "./locations";
+import { prepareLocalBranch, type LocalBranchDeps } from "./prepare";
 import type { LocalBranchScanner } from "./scan";
 
-// The projects folders' and the branch scan's IPC rows. The folders are added only through
-// main's own dialog here: the window names a folder only to remove one main listed.
+// The projects folders', the branch scan's and the branch press's IPC rows. The folders are added
+// only through main's own dialog here: the window names a folder only to remove one main listed.
+// Two prepares of one repository run one after the other, as Review Pull Request…'s do, so two
+// presses never race over a worktree or git's locks.
 
 const CHOOSE_OPTIONS: OpenDialogOptions = {
   title: "Choose Projects Folders",
@@ -28,10 +36,43 @@ async function chooseFolders(): Promise<string[] | null> {
   return resolved.filter((path) => path !== null);
 }
 
+/** `dir`, made on first use and resolved; a failed creation is asked again next time. */
+function madeAndResolved(dir: string): () => Promise<string> {
+  let made: Promise<string> | null = null;
+  return () => {
+    made ??= mkdir(dir, { recursive: true }).then(() => realpath(dir));
+    made.catch(() => {
+      made = null;
+    });
+    return made;
+  };
+}
+
+export function localBranchDeps(
+  reviewDeps: ReviewOpenDeps,
+  scanner: LocalBranchScanner,
+  historyDir: string,
+): LocalBranchDeps {
+  return {
+    runner: reviewDeps.runner,
+    scanner,
+    worktreesRoot: madeAndResolved(reviewDeps.worktreesDir),
+    history: {
+      historyRoot: madeAndResolved(historyDir),
+      listReviews: () => listRecentReviews(reviewDeps),
+      progress: reviewDeps.progress,
+      openReviews: () => reviewDeps.store.list().sessions,
+      now: () => new Date(),
+    },
+  };
+}
+
 export function registerLocalBranchesIpcHandlers(
   folders: ProjectFolderMemory,
   scanner: LocalBranchScanner,
+  deps: LocalBranchDeps,
 ): void {
+  const exclusive = createKeyedQueue();
   registerIpcHandler(IpcChannel.projectFolders, () => folders.list());
   registerIpcHandler(
     IpcChannel.projectFoldersChoose,
@@ -49,4 +90,10 @@ export function registerLocalBranchesIpcHandlers(
     return folders.remove(path);
   });
   registerIpcHandler(IpcChannel.localBranches, ({ force }) => scanner.scan(force));
+  registerIpcHandler(IpcChannel.localPrepare, async ({ repo, branch }) => {
+    const worktree = branchLocation(await deps.worktreesRoot(), repo, branch);
+    return exclusive([`repo:${repo}`, `worktree:${worktree}`], () =>
+      prepareLocalBranch(deps, repo, branch),
+    );
+  });
 }

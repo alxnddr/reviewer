@@ -85,6 +85,7 @@ const bridge: ReviewerBridge = {
   chooseProjectFolders: () => invoke(IpcChannel.projectFoldersChoose, undefined),
   removeProjectFolder: (request) => invoke(IpcChannel.projectFolderRemove, request),
   listLocalBranches: (request) => invoke(IpcChannel.localBranches, request),
+  prepareLocalBranch: (request) => invoke(IpcChannel.localPrepare, request),
   listSessions: () => invoke(IpcChannel.sessionsList, undefined),
   createSession: (request) => invoke(IpcChannel.sessionsCreate, request),
   updateSession: (session) => invoke(IpcChannel.sessionsUpdate, session),

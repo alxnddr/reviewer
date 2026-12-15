@@ -33,10 +33,11 @@ import type {
 } from "../../../shared/github-ipc";
 import { useReviewQueueStore, type QueueEntry } from "../stores/review-queue";
 import { useAgentCommandStore } from "../stores/agent-command";
-import type {
-  AgentCommandStatus,
-  CommandRun,
-  CommandRunState,
+import {
+  commandTargetKey,
+  type AgentCommandStatus,
+  type CommandRun,
+  type CommandRunState,
 } from "../../../shared/agent-command-ipc";
 import { useRecentReviewsStore } from "../stores/recent-reviews";
 import { useGitHubStore } from "../stores/github";
@@ -1859,7 +1860,7 @@ function seedCommandSettings(
 /** A run of the reader's command for acme/api #91, as main reports it. */
 function commandRun(state: CommandRunState, startedSecondsAgo = 2): CommandRun {
   return {
-    pullRequest: QUEUE_PRS.moved,
+    target: { kind: "pullRequest", pullRequest: QUEUE_PRS.moved },
     program: "review-in-herdr",
     shell: "/bin/zsh",
     startedAt: new Date(Date.now() - startedSecondsAgo * 1000).toISOString(),
@@ -1873,7 +1874,7 @@ function seedQueueRun(run: CommandRun | null, status: AgentCommandStatus = COMMA
   seedQueueScene(loadedQueue());
   useAgentCommandStore.setState({
     status,
-    runs: run === null ? {} : { [refetchKey(run.pullRequest)]: run },
+    runs: run === null ? {} : { [commandTargetKey(run.target)]: run },
   });
   if (run !== null) {
     useReviewQueueStore.getState().setOutcome(QUEUE_LOGIN, refetchKey(QUEUE_PRS.moved), {
@@ -3179,7 +3180,7 @@ export function applyPreviewState(): void {
         runs: {
           [refetchKey(PREVIEW_PR)]: {
             ...commandRun({ kind: "running" }),
-            pullRequest: PREVIEW_PR,
+            target: { kind: "pullRequest", pullRequest: PREVIEW_PR },
           },
         },
       });

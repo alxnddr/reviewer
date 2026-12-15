@@ -15,7 +15,7 @@ const STARTED_PRESS: PressCommand = { kind: "started" };
 
 function run(state: CommandRunState): CommandRun {
   return {
-    pullRequest: PR,
+    target: { kind: "pullRequest", pullRequest: PR },
     program: "review-in-herdr",
     shell: "/bin/zsh",
     startedAt: STARTED,

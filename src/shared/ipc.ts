@@ -103,6 +103,7 @@ export const IpcChannel = {
   projectFoldersChoose: "local:choose-folders",
   projectFolderRemove: "local:remove-folder",
   localBranches: "local:branches",
+  localPrepare: "local:prepare",
   sessionsList: "sessions:list",
   sessionsCreate: "sessions:create",
   sessionsUpdate: "sessions:update",
@@ -375,6 +376,11 @@ export type ReviewerBridge = {
   listLocalBranches: (
     request: IpcRequest<"local:branches">,
   ) => Promise<IpcResponse<"local:branches">>;
+  /** Makes a scanned branch ready to review: where it is checked out, else main's own worktree of
+   * it at its tip, and its history file written. */
+  prepareLocalBranch: (
+    request: IpcRequest<"local:prepare">,
+  ) => Promise<IpcResponse<"local:prepare">>;
   listSessions: () => Promise<IpcResponse<"sessions:list">>;
   createSession: (
     request: IpcRequest<"sessions:create">,

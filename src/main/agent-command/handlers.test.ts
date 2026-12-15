@@ -49,7 +49,7 @@ const LINE = `review-in-herdr {worktree} {prompt_file} "PR: {title}" 'a b'`;
 const PR: PullRequest = { host: "github.com", owner: "acme", repo: "api", number: 91 };
 const RUN_REQUEST: CommandRunRequest = {
   kind: "review",
-  pullRequest: PR,
+  target: { kind: "pullRequest", pullRequest: PR },
   base: "main",
   head: "a".repeat(40),
   title: "Retry uploads",
@@ -139,7 +139,7 @@ describe("propose", () => {
     expect(shown[0]).toEqual(confirmationDialog(LINE));
     expect(confirmationDialog(LINE)).toEqual({
       message: "Run this command when you press Review?",
-      detail: `${LINE}\n\nReviewer starts the program through your login shell, inside the pull request's worktree. The pull request's title, branches and other details reach it as arguments and as REVIEWER_ environment variables, and your shell reads neither as a command.\n\nReviewer asks in this separate window so that only you can choose a command it runs.`,
+      detail: `${LINE}\n\nReviewer starts the program through your login shell, in the working tree being reviewed: a pull request's worktree, or the checkout of your own branch. The title, branches and other details of what you review reach it as arguments and as REVIEWER_ environment variables, and your shell reads neither as a command.\n\nReviewer asks in this separate window so that only you can choose a command it runs.`,
       buttons: ["Use This Command", "Cancel"],
     });
   });
@@ -326,7 +326,7 @@ describe("remove, check and run", () => {
     const handlers = createAgentCommandHandlers(deps);
     expect(await handlers.run(RUN_REQUEST)).toEqual({ ok: false, code: "noWorktree" });
     expect(runner.run).toHaveBeenCalledWith(RUN_REQUEST);
-    expect(handlers.stop(PR)).toEqual({ ok: false, code: "notRunning" });
+    expect(handlers.stop(RUN_REQUEST.target)).toEqual({ ok: false, code: "notRunning" });
     expect(handlers.runs()).toEqual([]);
   });
 });

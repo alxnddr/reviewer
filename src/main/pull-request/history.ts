@@ -72,10 +72,10 @@ export function historyLocation(root: string, pr: PullRequest): string {
   return `${worktreeLocation(root, pr)}.md`;
 }
 
-/** Whether `directory` (resolved) is exactly one level inside `root` (resolved): the owner's
- * directory, and not a link to anywhere else. */
-function isOwnerDirectory(root: string, directory: string): boolean {
-  return isInside(root, directory) && relative(root, directory).split(sep).length === 1;
+/** Whether `directory` (resolved) is exactly `levels` levels inside `root` (resolved), and so
+ * not a link to anywhere else. */
+function isLevelsInside(root: string, directory: string, levels: number): boolean {
+  return isInside(root, directory) && relative(root, directory).split(sep).length === levels;
 }
 
 /** Whether `review` is one of `pr`'s: the agent's `pr`, else its worktree's — the summary carries
@@ -88,8 +88,8 @@ function isOf(pr: PullRequest, review: RecentReview): boolean {
 /** One earlier review — a `.reviewer` folder or a `.reviewer.zip` — read
  * whole, or null when it is no longer one (gone, over a cap, not a review): it is left out, like
  * an unreadable row in the list. */
-async function earlierReview(
-  deps: HistoryDeps,
+export async function earlierReview(
+  deps: Pick<HistoryDeps, "progress" | "openReviews">,
   review: RecentReview,
 ): Promise<EarlierReview | null> {
   // The open path's read, under the same caps, so an earlier review another build of rvw wrote is
@@ -144,11 +144,17 @@ async function earlierReviews(deps: HistoryDeps, pr: PullRequest): Promise<Earli
   return { kind: "read", reviews: reviews.flatMap((review) => review ?? []) };
 }
 
-/** Write `text` at `path` under `root`, proven inside it first: temp file, then rename. */
-async function writeInside(root: string, path: string, text: string): Promise<void> {
+/** Write `text` at `path` under `root`, its directory proven `levels` inside it first: temp file,
+ * then rename. */
+export async function writeInside(
+  root: string,
+  path: string,
+  text: string,
+  levels = 1,
+): Promise<void> {
   const directory = dirname(path);
   await mkdir(directory, { recursive: true });
-  if (!isOwnerDirectory(root, await realpath(directory))) {
+  if (!isLevelsInside(root, await realpath(directory), levels)) {
     throw new Error(`Refusing a history path outside ${root}: ${path}`);
   }
   const temp = join(directory, `.${randomUUID()}.tmp`);

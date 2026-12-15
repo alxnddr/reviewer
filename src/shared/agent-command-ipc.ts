@@ -6,9 +6,10 @@ import {
   type CommandRefusal,
   type ShellFamily,
 } from "./agent-command";
-import { BranchName, CommitSha } from "./git";
+import { BranchName, CommitSha, RepoPath } from "./git";
 import { DISPLAY_NAME_MAX, TITLE_MAX } from "./github-ipc";
-import { PullRequest } from "./pull-request";
+import { localBranchKey } from "./local-branches-ipc";
+import { PullRequest, pullRequestKey } from "./pull-request";
 
 // The wire contract for the reader's command (`main/agent-command/`): the program and arguments
 // Review runs through the reader's login shell, inside the pull request's worktree. Main keeps the
@@ -196,12 +197,32 @@ const NO_NUL = (text: string): boolean => !text.includes("\0");
 /** The most of a focus the reader may type for one press. */
 export const FOCUS_MAX = 2000;
 
-/** What every run carries: the pull request, the values the window knows, and the prompt it
- * built from the reader's template. No path, no program. The title and the author are someone
- * else's text and are scrubbed in main (`withoutUnshowable`) before they become values; a prompt
- * holding NUL cannot be an environment variable at all, and is refused here. */
+/** What a run is for: a pull request, whose worktree main computes, or one of the reader's own
+ * branches, a repository the projects scan found and a branch of it, whose working tree main
+ * finds (`main/local-branches/prepare.ts`). The repository is a name for main to look up, never a
+ * folder main starts in on the window's word. */
+export const CommandTarget = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("pullRequest"), pullRequest: PullRequest }),
+  z.object({ kind: z.literal("branch"), repo: RepoPath, branch: BranchName }),
+]);
+export type CommandTarget = z.infer<typeof CommandTarget>;
+
+/** The key runs are kept by: one run per pull request, one per branch. */
+export function commandTargetKey(target: CommandTarget): string {
+  switch (target.kind) {
+    case "pullRequest":
+      return pullRequestKey(target.pullRequest);
+    case "branch":
+      return localBranchKey(target.repo, target.branch);
+  }
+}
+
+/** What every run carries: what it is for, the values the window knows, and the prompt it built
+ * from the reader's template. No path, no program. The title and the author are someone else's
+ * text and are scrubbed in main (`withoutUnshowable`) before they become values; a prompt holding
+ * NUL cannot be an environment variable at all, and is refused here. */
 const RunBase = z.object({
-  pullRequest: PullRequest,
+  target: CommandTarget,
   base: BranchName,
   head: CommitSha,
   title: z.string().max(TITLE_MAX),
@@ -221,8 +242,9 @@ export type CommandRunRequest = z.infer<typeof CommandRunRequest>;
 /** Why a press ran nothing, each one the window falls back to copying the prompt on.
  * `noCommand`: none saved (or removed meanwhile). `exposed`, `shellUnsupported`: as `CommandOff`.
  * `unsafePath`: the login shell's last check found a PATH folder that is not a full path
- * (`CommandCheck`). `running`: this pull request's last run has not ended. `noWorktree`: the
- * worktree main computes for the pull request is not a directory. `promptNotWritten`: the prompt
+ * (`CommandCheck`). `running`: this target's last run has not ended. `noWorktree`: the
+ * worktree main computes for the pull request is not a directory, or the branch is not one of a
+ * scanned repository's with a working tree to run in. `promptNotWritten`: the prompt
  * file could not be written, so the command was not started without it. */
 export const CommandRunRefusal = z.enum([
   "noCommand",
@@ -280,11 +302,11 @@ export const CommandRunState = z.discriminatedUnion("kind", [
 ]);
 export type CommandRunState = z.infer<typeof CommandRunState>;
 
-/** One run: the latest for its pull request this launch. `program` is the line's program as
+/** One run: the latest for its target this launch. `program` is the line's program as
  * `readCommand` reads it, for the sentences; `shell` the login shell's path, for "couldn't
  * start". */
 export const CommandRun = z.object({
-  pullRequest: PullRequest,
+  target: CommandTarget,
   program: z.string(),
   shell: z.string(),
   startedAt: Instant,
@@ -301,7 +323,7 @@ export type CommandRunResponse = z.infer<typeof CommandRunResponse>;
 export const CommandRunsResponse = z.array(CommandRun);
 export type CommandRunsResponse = z.infer<typeof CommandRunsResponse>;
 
-export const CommandStopRequest = z.object({ pullRequest: PullRequest });
+export const CommandStopRequest = z.object({ target: CommandTarget });
 export type CommandStopRequest = z.infer<typeof CommandStopRequest>;
 
 export const CommandStopResponse = z.discriminatedUnion("ok", [

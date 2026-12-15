@@ -371,7 +371,7 @@ async function readWorktreeFile(repoPath: RepoPath, path: string): Promise<GitRe
 /** The brush invariant `first` = oldest, endpoint = newest (git.ts) can't be
  * expressed in the type — assert it before diffing, or a reversed/disjoint pair
  * would silently produce a reversed diff instead of a typed failure. */
-async function verifyAncestry(
+export async function verifyAncestry(
   runner: GitRunner,
   repoPath: RepoPath,
   ancestor: string,

@@ -25,7 +25,7 @@ const SAVED: AgentCommandStatus = {
 };
 const PR = githubPullRequestOf({ owner: "acme", repo: "api" }, 91);
 const RUN: CommandRun = {
-  pullRequest: PR,
+  target: { kind: "pullRequest", pullRequest: PR },
   program: "review-in-herdr",
   shell: "/bin/zsh",
   startedAt: "2026-12-10T10:00:00.000Z",
@@ -200,7 +200,7 @@ describe("runs", () => {
     const store = createAgentCommandStore();
     const answer = await store.getState().run({
       kind: "review",
-      pullRequest: PR,
+      target: { kind: "pullRequest", pullRequest: PR },
       base: "main",
       head: "a".repeat(40),
       title: "Retry uploads",
@@ -221,7 +221,7 @@ describe("runs", () => {
     expect(
       await store.getState().run({
         kind: "review",
-        pullRequest: PR,
+        target: { kind: "pullRequest", pullRequest: PR },
         base: "main",
         head: "a".repeat(40),
         title: "",
@@ -261,7 +261,9 @@ describe("runs", () => {
     });
     const store = createAgentCommandStore();
     await store.getState().stop(PR);
-    expect(bridge.stopAgentCommand).toHaveBeenCalledWith({ pullRequest: PR });
+    expect(bridge.stopAgentCommand).toHaveBeenCalledWith({
+      target: { kind: "pullRequest", pullRequest: PR },
+    });
     expect(runFor(store.getState().runs, PR)?.state).toEqual({ kind: "stopping" });
   });
 });

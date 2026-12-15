@@ -656,3 +656,18 @@ export function commandLabel(pr: PullRequest): string {
   const label = labelWithin("", slug, pr.number);
   return /^[a-z]/u.test(label) ? label : labelWithin("pr-", slug, pr.number);
 }
+
+/** `{label}` for one of the reader's branches: the repository's name and the branch's, each
+ * slugged as `commandLabel` slugs, joined by `-` and cut to 32 characters, `branch-` in front when
+ * that would not start with a letter. Not `repo:branch`, because `:` is no part of a herdr agent
+ * name and is tmux's own separator between a session and a window. */
+export function branchCommandLabel(repoName: string, branch: string): string {
+  const slug = (text: string): string =>
+    text
+      .toLowerCase()
+      .replaceAll(NOT_LABEL, "-")
+      .replaceAll(/^-+|-+$/gu, "");
+  const joined = [slug(repoName), slug(branch)].filter((part) => part !== "").join("-");
+  const label = /^[a-z]/u.test(joined) ? joined : `branch-${joined}`;
+  return label.slice(0, LABEL_MAX).replace(/-+$/u, "");
+}

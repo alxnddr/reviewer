@@ -1,10 +1,11 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
-import type {
-  AgentCommandStatus,
-  CommandRun,
-  CommandRunRefusal,
-  CommandRunRequest,
-  ProposeRefusal,
+import {
+  commandTargetKey,
+  type AgentCommandStatus,
+  type CommandRun,
+  type CommandRunRefusal,
+  type CommandRunRequest,
+  type ProposeRefusal,
 } from "../../../shared/agent-command-ipc";
 import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 
@@ -117,7 +118,7 @@ export function runIsOut(run: CommandRun | null): boolean {
 }
 
 function keyed(runs: readonly CommandRun[]): Readonly<Record<string, CommandRun>> {
-  return Object.fromEntries(runs.map((run) => [pullRequestKey(run.pullRequest), run]));
+  return Object.fromEntries(runs.map((run) => [commandTargetKey(run.target), run]));
 }
 
 export function createAgentCommandStore(): AgentCommandStore {
@@ -270,7 +271,7 @@ export function createAgentCommandStore(): AgentCommandStore {
           const { run } = answer;
           // Kept at once, and the runs ask that may be out is outdated by it.
           latestRuns += 1;
-          set({ runs: { ...get().runs, [pullRequestKey(run.pullRequest)]: run } });
+          set({ runs: { ...get().runs, [commandTargetKey(run.target)]: run } });
         }
         return answer;
       },
@@ -281,7 +282,7 @@ export function createAgentCommandStore(): AgentCommandStore {
           return;
         }
         try {
-          await bridge.stopAgentCommand({ pullRequest: pr });
+          await bridge.stopAgentCommand({ target: { kind: "pullRequest", pullRequest: pr } });
         } catch (error) {
           console.error("Stopping the reader's command failed:", error);
         }

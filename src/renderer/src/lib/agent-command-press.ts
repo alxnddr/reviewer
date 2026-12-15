@@ -90,7 +90,7 @@ export type RunFacts = {
  * none. */
 export function runRequest(facts: RunFacts): CommandRunRequest {
   const base = {
-    pullRequest: facts.pr,
+    target: { kind: "pullRequest", pullRequest: facts.pr } as const,
     base: facts.base,
     head: facts.head,
     title: facts.title.slice(0, TITLE_MAX),

@@ -265,7 +265,7 @@ function reviewBlocks(
   ];
 }
 
-function textFromWords(from: EarlierReview["textFrom"]): string {
+export function textFromWords(from: EarlierReview["textFrom"]): string {
   switch (from) {
     case "artifact":
       return "as the agent wrote it in the review file.";
@@ -275,7 +275,7 @@ function textFromWords(from: EarlierReview["textFrom"]): string {
 }
 
 /** The range a review read, as full commit ids where it has them. */
-function commitsWords(artifact: ReviewArtifact): string {
+export function commitsWords(artifact: ReviewArtifact): string {
   const base = codeSpan(oneLine(artifact.base));
   return artifact.reviewedHead === undefined
     ? `from ${base} to ${codeSpan(oneLine(artifact.head))}. This review records no commit for its head (an older Reviewer wrote it), so which commit that was is not known.`
@@ -292,7 +292,7 @@ function coversWords(artifact: ReviewArtifact, before: readonly EarlierReview[])
 }
 
 /** A verdict in the words the schema gives it (`shared/review.ts`'s `ReviewOverview`). */
-function verdictWords(verdict: ReviewVerdict): string {
+export function verdictWords(verdict: ReviewVerdict): string {
   switch (verdict) {
     case "ready":
       return "ready: should land as it stands.";
@@ -356,7 +356,7 @@ function findingBlocks(
 }
 
 /** A finding's file and lines, with the side of the diff when it is the old one. */
-function whereWords(comment: ReviewComment): string {
+export function whereWords(comment: ReviewComment): string {
   const lines =
     comment.startLine === comment.endLine
       ? `line ${comment.startLine}`
@@ -595,7 +595,7 @@ function showable(text: string): string {
 
 /** A one-line value (a path, a title, a login, a ref): showable, its line breaks made spaces, so it
  * can never start a line of the file. */
-function oneLine(text: string): string {
+export function oneLine(text: string): string {
   return showable(text).replaceAll("\n", " ").trim();
 }
 

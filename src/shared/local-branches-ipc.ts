@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { BranchName, CommitSha, RepoPath } from "./git";
+import { BranchName, CommitSha, GitFailure, RepoPath } from "./git";
 
 // The reader's own branches, as main finds them under the projects folders it keeps
 // (`main/local-branches/`). The folders are chosen only in main's own dialog, so no row here
@@ -56,6 +56,47 @@ export const LocalBranchesResponse = z.object({
   scannedAt: z.iso.datetime({ offset: true }),
 });
 export type LocalBranchesResponse = z.infer<typeof LocalBranchesResponse>;
+
+/** A branch to review: a repository the last scan found, and a branch of it. */
+export const LocalPrepareRequest = z.object({ repo: RepoPath, branch: BranchName });
+export type LocalPrepareRequest = z.infer<typeof LocalPrepareRequest>;
+
+/** Why a branch could not be made ready. `notScanned`: the repository is not one the scan found
+ * under the projects folders. `noSuchBranch`: it has no such branch now. `noDefaultBranch`: it has
+ * no branch to review against. The worktree codes are about main's own worktree of the branch,
+ * made when the branch is checked out nowhere, as Review Pull Request…'s are about its own. */
+export const LocalPrepareFailure = z.discriminatedUnion("code", [
+  z.object({ code: z.literal("notScanned") }),
+  z.object({ code: z.literal("noSuchBranch") }),
+  z.object({ code: z.literal("noDefaultBranch") }),
+  z.object({ code: z.literal("worktreeLocked"), path: z.string(), reason: z.string() }),
+  z.object({ code: z.literal("worktreeOnBranch"), path: z.string(), branch: z.string() }),
+  z.object({
+    code: z.literal("worktreeDirty"),
+    path: z.string(),
+    reason: z.enum(["uncommitted", "commits"]),
+  }),
+  z.object({ code: z.literal("worktreePathTaken"), path: z.string() }),
+  z.object({ code: z.literal("git"), failure: GitFailure }),
+]);
+export type LocalPrepareFailure = z.infer<typeof LocalPrepareFailure>;
+
+/** A branch ready to review: the working tree it is checked out in (the reader's, or main's own
+ * when it was checked out nowhere), its tip, the base to review against, and the history file
+ * written for it, or null when it could not be written. */
+export const PreparedLocalBranch = z.object({
+  checkout: RepoPath,
+  head: CommitSha,
+  base: BranchName,
+  history: z.string().nullable(),
+});
+export type PreparedLocalBranch = z.infer<typeof PreparedLocalBranch>;
+
+export const LocalPrepareResponse = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), value: PreparedLocalBranch }),
+  z.object({ ok: z.literal(false), failure: LocalPrepareFailure }),
+]);
+export type LocalPrepareResponse = z.infer<typeof LocalPrepareResponse>;
 
 /** The one key a branch is known by across main and the window. */
 export function localBranchKey(repo: string, branch: string): string {

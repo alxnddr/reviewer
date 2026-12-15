@@ -10,11 +10,11 @@ import type {
   CommandRunRequest,
   CommandRunResponse,
   CommandStopResponse,
+  CommandTarget,
   LineRefusal,
 } from "../../shared/agent-command-ipc";
 import type { ExposingSwitch } from "../../shared/github-posting";
 import { IpcChannel } from "../../shared/ipc";
-import type { PullRequest } from "../../shared/pull-request";
 import { withoutUnshowable } from "../../shared/unshowable";
 import { registerIpcHandler } from "../ipc-registry";
 import type { CommandRunner } from "./runner";
@@ -70,7 +70,7 @@ export function confirmationDialog(text: string): ConfirmationDialog {
     message: "Run this command when you press Review?",
     detail: [
       text,
-      "Reviewer starts the program through your login shell, inside the pull request's worktree. The pull request's title, branches and other details reach it as arguments and as REVIEWER_ environment variables, and your shell reads neither as a command.",
+      "Reviewer starts the program through your login shell, in the working tree being reviewed: a pull request's worktree, or the checkout of your own branch. The title, branches and other details of what you review reach it as arguments and as REVIEWER_ environment variables, and your shell reads neither as a command.",
       "Reviewer asks in this separate window so that only you can choose a command it runs.",
     ].join("\n\n"),
     buttons: ["Use This Command", "Cancel"],
@@ -178,7 +178,7 @@ export type AgentCommandHandlers = {
   check: () => Promise<AgentCommandStatus>;
   run: (request: CommandRunRequest) => Promise<CommandRunResponse>;
   runs: () => CommandRun[];
-  stop: (pr: PullRequest) => CommandStopResponse;
+  stop: (target: CommandTarget) => CommandStopResponse;
 };
 
 const NOT_CHECKED: CommandCheck = { kind: "notChecked" };
@@ -270,7 +270,7 @@ export function createAgentCommandHandlers(deps: AgentCommandDeps): AgentCommand
         : deps.runner.run(request);
     },
     runs: () => deps.runner.runs(),
-    stop: (pr) => deps.runner.stop(pr),
+    stop: (target) => deps.runner.stop(target),
   };
 }
 
@@ -282,5 +282,5 @@ export function registerAgentCommandIpcHandlers(handlers: AgentCommandHandlers):
   registerIpcHandler(IpcChannel.commandCheck, () => handlers.check());
   registerIpcHandler(IpcChannel.commandRun, (request) => handlers.run(request));
   registerIpcHandler(IpcChannel.commandRuns, () => handlers.runs());
-  registerIpcHandler(IpcChannel.commandStop, ({ pullRequest }) => handlers.stop(pullRequest));
+  registerIpcHandler(IpcChannel.commandStop, ({ target }) => handlers.stop(target));
 }

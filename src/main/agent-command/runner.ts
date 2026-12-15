@@ -15,9 +15,10 @@ import {
   type FileHandle,
 } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import {
   argvOf,
+  branchCommandLabel,
   commandLabel,
   programOf,
   readCommand,
@@ -26,6 +27,7 @@ import {
   type CommandVariable,
 } from "../../shared/agent-command";
 import {
+  commandTargetKey,
   ENV_REASON_MAX,
   ShellMeaning,
   type CommandCheck,
@@ -34,17 +36,15 @@ import {
   type CommandRunResponse,
   type CommandRunState,
   type CommandStopResponse,
+  type CommandTarget,
   type EnvExit,
   type UnsafePathEntry,
 } from "../../shared/agent-command-ipc";
-import {
-  pullRequestKey,
-  pullRequestUrl,
-  type PullRequest,
-  type PullRequestKey,
-} from "../../shared/pull-request";
+import type { BranchName } from "../../shared/git";
+import { pullRequestUrl, type PullRequest } from "../../shared/pull-request";
 import { withoutUnshowable } from "../../shared/unshowable";
 import { KILL_GRACE_MS, killChild, terminateThenKill } from "../process-group";
+import { branchHistoryLocation, branchLocation } from "../local-branches/locations";
 import { historyLocation } from "../pull-request/history";
 import { isInside, realPath, worktreeLocation } from "../pull-request/worktrees";
 import { lookUp, searchesPath, type ExecAnswer } from "./program-lookup";
@@ -146,6 +146,9 @@ export type CommandRunnerDeps = {
   historyDir: string;
   /** Where the runs' directories go: `<userData>/runs`. */
   runsDir: string;
+  /** The working tree one of the reader's branches is reviewed in, or null when the repository
+   * is not one the projects scan found or the branch has none (`local-branches/prepare.ts`). */
+  branchCheckout: (repo: string, branch: BranchName) => Promise<string | null>;
   /** The saved command, read at the moment of a run or a check, or null for none. */
   command: () => string | null;
   now: () => Date;
@@ -157,8 +160,8 @@ export type CommandRunnerDeps = {
 
 export type CommandRunner = {
   run: (request: CommandRunRequest) => Promise<CommandRunResponse>;
-  stop: (pr: PullRequest) => CommandStopResponse;
-  /** The latest run of each pull request this launch. */
+  stop: (target: CommandTarget) => CommandStopResponse;
+  /** The latest run of each target this launch. */
   runs: () => CommandRun[];
   /** Whether the login shell finds the saved command's program. */
   check: () => Promise<CommandCheck>;
@@ -349,15 +352,29 @@ function isLevelsInside(root: string, directory: string, levels: number): boolea
   return isInside(root, directory) && relative(root, directory).split(sep).length === levels;
 }
 
+/** A target's directory under `root`, and how many levels below it that is. */
+function targetLocation(root: string, target: CommandTarget): { path: string; levels: number } {
+  switch (target.kind) {
+    case "pullRequest":
+      return { path: worktreeLocation(root, target.pullRequest), levels: 2 };
+    case "branch":
+      return { path: branchLocation(root, target.repo, target.branch), levels: 3 };
+  }
+}
+
 /** Makes the run's directory and writes its prompt; see the header for the rules. Throws when any
  * of it cannot be done. */
-async function prepareRun(runsDir: string, pr: PullRequest, prompt: string): Promise<RunFiles> {
+async function prepareRun(
+  runsDir: string,
+  target: CommandTarget,
+  prompt: string,
+): Promise<RunFiles> {
   await mkdir(runsDir, { recursive: true, mode: 0o700 });
   const root = await realpath(runsDir);
-  const directory = worktreeLocation(root, pr);
+  const { path: directory, levels } = targetLocation(root, target);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   if (
-    !isLevelsInside(root, await realpath(dirname(directory)), 1) ||
+    !isLevelsInside(root, await realpath(dirname(directory)), levels - 1) ||
     (await realpath(directory)) !== directory
   ) {
     throw new Error(`Refusing a run directory outside ${root}: ${directory}`);
@@ -413,17 +430,53 @@ async function worktreeOf(worktreesDir: string, pr: PullRequest): Promise<string
   }
 }
 
-/** The history file `pr:history` last wrote for `pr`, or "" when there is none to hand over. */
-async function historyOf(historyDir: string, pr: PullRequest): Promise<string> {
+/** A branch's working tree as the run may start in it: a directory, not a link. */
+async function branchCheckoutOf(
+  deps: CommandRunnerDeps,
+  repo: string,
+  branch: BranchName,
+): Promise<string | null> {
+  const path = await deps.branchCheckout(repo, branch);
+  if (path === null || (await realPath(path)) !== path) {
+    return null;
+  }
+  try {
+    return (await lstat(path)).isDirectory() ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The history file main last wrote for the target (`pr:history`, `local:prepare`), or "" when
+ * there is none to hand over. */
+async function historyOf(historyDir: string, target: CommandTarget): Promise<string> {
   const root = await realPath(historyDir);
   if (root === null) {
     return "";
   }
-  const path = historyLocation(root, pr);
+  const path =
+    target.kind === "pullRequest"
+      ? historyLocation(root, target.pullRequest)
+      : branchHistoryLocation(root, target.repo, target.branch);
   try {
     return (await lstat(path)).isFile() ? path : "";
   } catch {
     return "";
+  }
+}
+
+/** The two values that say what the run is for. A branch has no address: `{pr}` is empty. */
+function targetValues(
+  target: CommandTarget,
+): Pick<Record<CommandValueName, string>, "label" | "pr"> {
+  switch (target.kind) {
+    case "pullRequest":
+      return {
+        label: commandLabel(target.pullRequest),
+        pr: pullRequestUrl(target.pullRequest),
+      };
+    case "branch":
+      return { label: branchCommandLabel(basename(target.repo), target.branch), pr: "" };
   }
 }
 
@@ -437,8 +490,7 @@ function commandValues(
     prompt_file: places.promptFile,
     prompt: request.prompt,
     title: withoutUnshowable(request.title),
-    label: commandLabel(request.pullRequest),
-    pr: pullRequestUrl(request.pullRequest),
+    ...targetValues(request.target),
     base: request.base,
     head: request.head,
     since: request.kind === "reReview" ? request.since : "",
@@ -614,10 +666,10 @@ function started(child: ChildProcess): Promise<boolean> {
 }
 
 export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
-  const latest = new Map<PullRequestKey, Watched>();
-  /** Pull requests whose run is being prepared: reserved before the first await, so two presses
-   * cannot both find the slot free. */
-  const preparing = new Set<PullRequestKey>();
+  const latest = new Map<string, Watched>();
+  /** Targets whose run is being prepared: reserved before the first await, so two presses cannot
+   * both find the slot free. */
+  const preparing = new Set<string>();
   const checks = new Set<() => void>();
   const family = shellFamily(deps.account.shell);
   const grace = deps.killGraceMs ?? KILL_GRACE_MS;
@@ -663,15 +715,18 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     if (reading.kind !== "accepted") {
       return { ok: false, code: "noCommand" };
     }
-    const pr = request.pullRequest;
-    const worktree = await worktreeOf(deps.worktreesDir, pr);
+    const target = request.target;
+    const worktree =
+      target.kind === "pullRequest"
+        ? await worktreeOf(deps.worktreesDir, target.pullRequest)
+        : await branchCheckoutOf(deps, target.repo, target.branch);
     if (worktree === null) {
       return { ok: false, code: "noWorktree" };
     }
     let files: RunFiles;
     let outputs: OpenedOutputs;
     try {
-      files = await prepareRun(deps.runsDir, pr, request.prompt);
+      files = await prepareRun(deps.runsDir, target, request.prompt);
       outputs = await openOutputs(files);
     } catch (error) {
       console.error("The prompt file for the reader's command could not be written:", error);
@@ -680,12 +735,12 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     const values = commandValues(request, {
       worktree,
       promptFile: files.promptFile,
-      history: await historyOf(deps.historyDir, pr),
+      history: await historyOf(deps.historyDir, target),
     });
     const argv = argvOf(reading.line, values, deps.account.home);
     const watched: Watched = {
       run: {
-        pullRequest: pr,
+        target,
         program: reading.program,
         shell: deps.account.shell,
         startedAt: at(),
@@ -721,7 +776,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       child.unref();
       watch(watched, exit, files, worktree, argv[0]);
     }
-    latest.set(pullRequestKey(pr), watched);
+    latest.set(commandTargetKey(target), watched);
     deps.changed();
     return { ok: true, run: watched.run };
   };
@@ -813,7 +868,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       if (command === null) {
         return { ok: false, code: "noCommand" };
       }
-      const key = pullRequestKey(request.pullRequest);
+      const key = commandTargetKey(request.target);
       if (preparing.has(key) || isOut(latest.get(key))) {
         return { ok: false, code: "running" };
       }
@@ -824,8 +879,8 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
         preparing.delete(key);
       }
     },
-    stop: (pr) => {
-      const watched = latest.get(pullRequestKey(pr));
+    stop: (target) => {
+      const watched = latest.get(commandTargetKey(target));
       if (watched?.run.state.kind === "stopping") {
         return { ok: true };
       }

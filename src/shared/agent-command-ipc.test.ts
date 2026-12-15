@@ -34,7 +34,7 @@ const STATUS: AgentCommandStatus = {
 };
 
 const RUN: CommandRun = {
-  pullRequest: PR,
+  target: { kind: "pullRequest", pullRequest: PR },
   program: "review-in-herdr",
   shell: "/bin/zsh",
   startedAt: AT,
@@ -171,7 +171,7 @@ describe("propose", () => {
 
 describe("run", () => {
   const request = {
-    pullRequest: PR,
+    target: { kind: "pullRequest", pullRequest: PR },
     base: "main",
     head: SHA,
     title: "Retry uploads with backoff",

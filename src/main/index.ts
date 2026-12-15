@@ -22,7 +22,8 @@ import { exposingSwitches } from "./github/exposure";
 import { createReaderGh } from "./github/gh/gh";
 import { registerIpcHandlers } from "./ipc";
 import { storeProjectFolders } from "./local-branches/folders";
-import { registerLocalBranchesIpcHandlers } from "./local-branches/handlers";
+import { localBranchDeps, registerLocalBranchesIpcHandlers } from "./local-branches/handlers";
+import { locateBranchCheckout } from "./local-branches/prepare";
 import { createLocalBranchScanner } from "./local-branches/scan";
 import { installApplicationMenu, syncPullRequestMenuItem } from "./menu";
 import { pullRequestDeps } from "./pull-request/handlers";
@@ -103,6 +104,7 @@ if (app.requestSingleInstanceLock()) {
     // Beside the worktrees and the histories, for their reason: `~/.rvw` is the CLI's, and a file
     // in the worktree is the reader's work to the flow.
     runsDir: join(app.getPath("userData"), "runs"),
+    branchCheckout: (repo, branch) => locateBranchCheckout(branchDeps, repo, branch),
     command: runnableCommand(commandStore),
     now: () => new Date(),
     // To every window, and with nothing but the channel: each asks again over `command:runs`.
@@ -123,6 +125,11 @@ if (app.requestSingleInstanceLock()) {
     worktreesDir: join(app.getPath("userData"), "worktrees"),
     recentReads: createRecentReads(),
   };
+  const branchDeps = localBranchDeps(
+    reviewDeps,
+    branchScanner,
+    join(app.getPath("userData"), "history"),
+  );
 
   // Restored reviews are re-decided against what this machine has now — frozen last night, live
   // this morning if the worktree was pulled in between (see `review/source.ts`). Started here,
@@ -257,7 +264,7 @@ if (app.requestSingleInstanceLock()) {
         confirm: confirmInDialog,
       }),
     );
-    registerLocalBranchesIpcHandlers(projectFolders, branchScanner);
+    registerLocalBranchesIpcHandlers(projectFolders, branchScanner, branchDeps);
 
     // A first-instance launch-by-file (`reviewer x.reviewer` cold start)
     // arrives on argv; queue it behind any `open-file` paths that landed early.

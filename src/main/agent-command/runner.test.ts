@@ -20,8 +20,10 @@ import {
   type CommandRun,
   type CommandRunRequest,
   type CommandRunState,
+  type CommandTarget,
 } from "../../shared/agent-command-ipc";
 import type { PullRequest } from "../../shared/pull-request";
+import { branchLocation } from "../local-branches/locations";
 import { historyLocation } from "../pull-request/history";
 import { worktreeLocation } from "../pull-request/worktrees";
 import {
@@ -46,6 +48,7 @@ import {
   tailOf,
   unsafePathEntries,
   type CommandRunner,
+  type CommandRunnerDeps,
 } from "./runner";
 import { PROGRAM_STARTS_LINE, UNSAFE_PATH_LINE } from "./shell";
 
@@ -77,10 +80,24 @@ const SHELLS = ["/bin/zsh", "/bin/bash"] as const;
 
 type ReviewRequest = Extract<CommandRunRequest, { kind: "review" }>;
 
+/** No branch is one the scan found, unless a test says otherwise. */
+const NO_BRANCH = (): Promise<string | null> => Promise.resolve(null);
+
+function prTarget(pr: PullRequest): CommandTarget {
+  return { kind: "pullRequest", pullRequest: pr };
+}
+
+function prOf(run: CommandRun): PullRequest {
+  if (run.target.kind !== "pullRequest") {
+    throw new Error("not a pull request's run");
+  }
+  return run.target.pullRequest;
+}
+
 function request(pr: PullRequest): ReviewRequest {
   return {
     kind: "review",
-    pullRequest: pr,
+    target: prTarget(pr),
     base: BASE,
     head: HEAD,
     title: TITLE,
@@ -321,7 +338,12 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
   // the grace's 300 ms, zsh and bash answered `noAnswer` beside a second full run. Only the test
   // of a shell that never answers shortens it.
   const makeRunner = (
-    overrides: { shell?: string; runsDir?: string; checkTimeoutMs?: number } = {},
+    overrides: {
+      shell?: string;
+      runsDir?: string;
+      checkTimeoutMs?: number;
+      branchCheckout?: CommandRunnerDeps["branchCheckout"];
+    } = {},
   ): CommandRunner => {
     const counted = changes;
     return createCommandRunner({
@@ -329,6 +351,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       worktreesDir: dirs().worktrees,
       historyDir: dirs().history,
       runsDir: overrides.runsDir ?? dirs().runs,
+      branchCheckout: overrides.branchCheckout ?? NO_BRANCH,
       command: () => command,
       now: () => AT,
       changed: () => {
@@ -346,7 +369,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
   };
 
   const runOf = (pr: PullRequest): CommandRun | undefined =>
-    runner.runs().find((run) => run.pullRequest.repo === pr.repo);
+    runner.runs().find((run) => prOf(run).repo === pr.repo);
 
   const ended = async (pr: PullRequest): Promise<CommandRun> => {
     await vi.waitFor(
@@ -417,7 +440,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     expect(answer).toEqual({
       ok: true,
       run: {
-        pullRequest: PR,
+        target: prTarget(PR),
         program: "review-recorder",
         shell,
         startedAt: AT.toISOString(),
@@ -551,7 +574,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     const recording = await recordingOf("review-stubborn");
     // A second press for the same pull request is refused while the first runs.
     expect(await runner.run(request(PR))).toEqual({ ok: false, code: "running" });
-    expect(runner.stop(PR)).toEqual({ ok: true });
+    expect(runner.stop(prTarget(PR))).toEqual({ ok: true });
     expect(runOf(PR)?.state).toEqual({ kind: "stopping" });
     const run = await ended(PR);
     expect(run.state).toEqual({
@@ -561,7 +584,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
       at: AT.toISOString(),
     });
     expect(alive(recording.pid)).toBe(false);
-    expect(runner.stop(PR)).toEqual({ ok: false, code: "notRunning" });
+    expect(runner.stop(prTarget(PR))).toEqual({ ok: false, code: "notRunning" });
   });
 
   it("runs two pull requests at once", async () => {
@@ -570,14 +593,14 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     command = "review-stubborn {worktree} {prompt_file}";
     expect((await runner.run(request(PR))).ok).toBe(true);
     expect((await runner.run(request(OTHER))).ok).toBe(true);
-    expect(runner.runs().map((run) => [run.pullRequest.repo, run.state.kind])).toEqual([
+    expect(runner.runs().map((run) => [prOf(run).repo, run.state.kind])).toEqual([
       ["api", "running"],
       ["web", "running"],
     ]);
     await vi.waitFor(() => expect(rig.recordings()).toHaveLength(2), { timeout: 30_000 });
     started.push(...rig.recordings().map((recording) => recording.pid));
-    runner.stop(PR);
-    runner.stop(OTHER);
+    runner.stop(prTarget(PR));
+    runner.stop(prTarget(OTHER));
     await ended(PR);
     await ended(OTHER);
   });
@@ -593,6 +616,38 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     await vi.waitFor(() => expect(rig.lingered(recording.pid)).toBe(true), {
       timeout: LINGER_MS + 10_000,
       interval: 50,
+    });
+  });
+
+  it("runs a branch's command in the checkout main found for it, and nothing for a repository the scan did not find", async () => {
+    const repo = join(rig.scratch, "code", "app");
+    const checkout = join(rig.scratch, "code", "app-wt");
+    mkdirSync(checkout, { recursive: true });
+    const branchRunner = makeRunner({
+      branchCheckout: (asked, branch) =>
+        Promise.resolve(asked === repo && branch === "feature/retry" ? checkout : null),
+    });
+    command = "review-recorder {worktree} {label} {pr}";
+    const target: CommandTarget = { kind: "branch", repo, branch: "feature/retry" };
+    const answer = await branchRunner.run({ ...request(PR), target, author: null });
+    expect(answer.ok).toBe(true);
+    const recording = await recordingOf("review-recorder");
+    expect(recording.cwd).toBe(checkout);
+    expect(recording.argv).toEqual([checkout, "app-feature-retry", ""]);
+    expect(recording.env["REVIEWER_WORKTREE"]).toBe(checkout);
+    expect(recording.env["REVIEWER_PR"]).toBe("");
+    await vi.waitFor(() => expect(branchRunner.runs()[0]?.state.kind).toBe("exited"), {
+      timeout: 30_000,
+      interval: 50,
+    });
+    expect(existsSync(join(branchLocation(dirs().runs, repo, "feature/retry"), "prompt.md"))).toBe(
+      true,
+    );
+
+    const outside: CommandTarget = { kind: "branch", repo: rig.scratch, branch: "feature/retry" };
+    expect(await branchRunner.run({ ...request(PR), target: outside })).toEqual({
+      ok: false,
+      code: "noWorktree",
     });
   });
 
@@ -642,7 +697,7 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     expect(answer).toEqual({
       ok: true,
       run: {
-        pullRequest: PR,
+        target: prTarget(PR),
         program: "review-recorder",
         shell: missing,
         startedAt: AT.toISOString(),
@@ -810,6 +865,7 @@ describe.each(EVERY_SHELL)("hostile values under $shell $zshrc", ({ shell, zshrc
         worktreesDir: worktrees,
         historyDir: join(rig.scratch, "userData", "history"),
         runsDir: join(rig.scratch, "userData", "runs"),
+        branchCheckout: NO_BRANCH,
         command: () => command,
         now: () => AT,
         changed: () => {},
@@ -910,6 +966,7 @@ function manyRuns(
     worktreesDir: worktrees,
     historyDir: join(rig.scratch, "userData", "history"),
     runsDir: join(rig.scratch, "userData", "runs"),
+    branchCheckout: NO_BRANCH,
     command: () => command,
     now: () => AT,
     changed: () => {},
@@ -962,7 +1019,7 @@ describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
             () => {
               const states = batch.map(
                 (word, index) =>
-                  `${word}: ${runner.runs().find((run) => run.pullRequest.number === index + 1)?.state.kind ?? "none"}`,
+                  `${word}: ${runner.runs().find((run) => prOf(run).number === index + 1)?.state.kind ?? "none"}`,
               );
               // A run that did not start never ends; say so now, with every state.
               expect(states.filter((state) => state.endsWith(": didNotStart"))).toEqual([]);
@@ -975,7 +1032,7 @@ describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
             { timeout: PROGRAM_SLOT_MS / 2, interval: 50 },
           );
           for (const [index, word] of batch.entries()) {
-            const run = runner.runs().find((each) => each.pullRequest.number === index + 1);
+            const run = runner.runs().find((each) => prOf(each).number === index + 1);
             outcomes.push({ word, state: run?.state });
           }
         }
@@ -1043,7 +1100,7 @@ describe.each(PROGRAM_SHELLS)("the failed run's tail under %s", (shell) => {
         { timeout: 30_000, interval: 50 },
       );
       const tails = SHELL_LINES.map((_, index) => {
-        const state = runner.runs().find((run) => run.pullRequest.number === index + 1)?.state;
+        const state = runner.runs().find((run) => prOf(run).number === index + 1)?.state;
         return state?.kind === "exited" ? state.tail : null;
       });
       // Exactly the program's one line: dash's own job-control line, written before the run
@@ -1079,6 +1136,7 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
         worktreesDir: worktrees,
         historyDir: join(rig.scratch, "userData", "history"),
         runsDir: join(rig.scratch, "userData", "runs"),
+        branchCheckout: NO_BRANCH,
         command: () => "review-recorder {worktree}",
         now: () => AT,
         changed: () => {},
@@ -1122,6 +1180,7 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
         worktreesDir: worktrees,
         historyDir: join(rig.scratch, "userData", "history"),
         runsDir: join(rig.scratch, "userData", "runs"),
+        branchCheckout: NO_BRANCH,
         command: () => "review-recorder {worktree}",
         now: () => AT,
         changed: () => {},
@@ -1168,6 +1227,7 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
         worktreesDir: worktrees,
         historyDir: join(rig.scratch, "userData", "history"),
         runsDir: join(rig.scratch, "userData", "runs"),
+        branchCheckout: NO_BRANCH,
         command: () => "review-recorder {worktree}",
         now: () => AT,
         changed: () => {},
@@ -1196,6 +1256,7 @@ describe.each(PROGRAM_SHELLS)("the first-word check of an odd name under %s", (s
       worktreesDir: join(rig.scratch, "userData", "worktrees"),
       historyDir: join(rig.scratch, "userData", "history"),
       runsDir: join(rig.scratch, "userData", "runs"),
+      branchCheckout: NO_BRANCH,
       command: () => line,
       now: () => AT,
       changed: () => {},
@@ -1249,6 +1310,7 @@ describe.each(PROGRAM_SHELLS)("the first-word check of a PATH over 64 KiB, under
         worktreesDir: join(rig.scratch, "userData", "worktrees"),
         historyDir: join(rig.scratch, "userData", "history"),
         runsDir: join(rig.scratch, "userData", "runs"),
+        branchCheckout: NO_BRANCH,
         command: () => "review-recorder {title}",
         now: () => AT,
         changed: () => {},
@@ -1473,6 +1535,7 @@ describe.each(PROGRAM_SHELLS)("what the check names is what env starts, under %s
         worktreesDir: worktrees,
         historyDir: join(rig.scratch, "userData", "history"),
         runsDir: join(rig.scratch, "userData", "runs"),
+        branchCheckout: NO_BRANCH,
         command: () => line,
         now: () => AT,
         changed: () => {},
@@ -1605,6 +1668,7 @@ describe.each(UNEXPORT)("a PATH not exported, under %s", (shell, unexport) => {
         worktreesDir: worktrees,
         historyDir: join(rig.scratch, "userData", "history"),
         runsDir: join(rig.scratch, "userData", "runs"),
+        branchCheckout: NO_BRANCH,
         command: () => "review-recorder {title}",
         now: () => AT,
         changed: () => {},

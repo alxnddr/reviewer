@@ -83,7 +83,7 @@ describe("pressCommand", () => {
     const run = vi.fn<(request: CommandRunRequest) => Promise<RunAnswer>>().mockResolvedValue({
       ok: true,
       run: {
-        pullRequest: PR,
+        target: { kind: "pullRequest", pullRequest: PR },
         program: "review-in-herdr",
         shell: "/bin/zsh",
         startedAt: "2026-12-10T10:00:00.000Z",
@@ -110,7 +110,7 @@ describe("runRequest", () => {
   it("carries values only: a first review", () => {
     expect(REQUEST).toEqual({
       kind: "review",
-      pullRequest: PR,
+      target: { kind: "pullRequest", pullRequest: PR },
       base: "main",
       head: HEAD,
       title: "Retry uploads",
@@ -135,7 +135,7 @@ describe("runRequest", () => {
     ).toEqual({
       kind: "reReview",
       since: SINCE,
-      pullRequest: PR,
+      target: { kind: "pullRequest", pullRequest: PR },
       base: "main",
       head: HEAD,
       title: "x".repeat(1024),

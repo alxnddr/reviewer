@@ -48,6 +48,8 @@ import type { IpcChannelName } from "./ipc";
 import {
   LocalBranchesRequest,
   LocalBranchesResponse,
+  LocalPrepareRequest,
+  LocalPrepareResponse,
   ProjectFolderRemoveRequest,
   ProjectFolders,
   ProjectFoldersChooseResponse,
@@ -188,6 +190,7 @@ export const IPC_SCHEMAS = {
   "local:choose-folders": { request: NoPayload, response: ProjectFoldersChooseResponse },
   "local:remove-folder": { request: ProjectFolderRemoveRequest, response: ProjectFolders },
   "local:branches": { request: LocalBranchesRequest, response: LocalBranchesResponse },
+  "local:prepare": { request: LocalPrepareRequest, response: LocalPrepareResponse },
   // Session channels answer plainly, not in the GitResult envelope: no git runs
   // here and the store's salvage-on-load semantics mean reads always succeed.
   "sessions:list": { request: NoPayload, response: SessionSnapshot },
