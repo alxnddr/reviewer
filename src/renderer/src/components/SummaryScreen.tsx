@@ -850,7 +850,7 @@ function NoteEditor({
     const textarea = textareaRef.current;
     textarea?.focus();
     textarea?.setSelectionRange(textarea.value.length, textarea.value.length);
-  }, []);
+  }, [textareaRef]);
   return (
     <div className="flex flex-col gap-2">
       <Textarea
