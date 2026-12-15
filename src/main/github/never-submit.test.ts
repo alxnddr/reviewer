@@ -150,7 +150,8 @@ import { GIT_SUBCOMMANDS, type GitSubcommand } from "../git/runner";
 //      or read by a second spawn, another program, a `shell` option, or imported by a file other
 //      than its runner — and (AD), the
 //      Electron values beside the two the background check admitted, `systemPreferences`,
-//      `session` and `powerSaveBlocker`, still refused. N, O, Q and AC
+//      `session` and `powerSaveBlocker`, still refused — and (AF), the submit sent by anything but
+//      the press's own path, each link named in `SUBMIT_CHAIN`. N, O, Q and AC
 //      are refused by the compiler, so their samples are type-checked here and must fail to
 //      compile.
 //
@@ -3391,6 +3392,217 @@ describe("never submit: the one submit is held to its document (AE)", () => {
       'missing:export const SUBMIT_AS = {\n  comment: "COMMENT",\n  approve: ',
     ]);
     expect(forbiddenIn(withoutSubmit(widened, DOCUMENTS_FILE))).toEqual(["eventValue"]);
+  });
+});
+
+// --- the one submit, held to who sends it (AF) ---------------------------------------------
+
+/** Each link from the reader's press to the submit document, and the only places that may name
+ * it: file → enclosing function (`""` the module's top level, an IPC handler by its channel). The
+ * document alone held nothing about its sender: a copy of `submitPendingReview`'s call in any main
+ * module would publish a review with no press. `submit` is too common a word in the renderer, so
+ * its link is read under main and preload only, where nothing else spells it. */
+const SUBMIT_CHAIN: readonly { name: string; under: string; places: Record<string, string[]> }[] = [
+  {
+    name: "SUBMIT_REVIEW",
+    under: "src",
+    places: {
+      "src/main/github/graphql-documents.ts": [""],
+      "src/main/github/graphql.ts": ["submitPendingReview"],
+    },
+  },
+  {
+    name: "SUBMIT_AS",
+    under: "src",
+    places: {
+      "src/main/github/graphql-documents.ts": [""],
+      "src/main/github/graphql.ts": ["", "submitPendingReview"],
+    },
+  },
+  {
+    name: "submitPendingReview",
+    under: "src",
+    places: {
+      "src/main/github/graphql.ts": [""],
+      "src/main/github/posting.ts": ["", "submitLocked"],
+    },
+  },
+  {
+    name: "submitLocked",
+    under: "src",
+    places: { "src/main/github/posting.ts": ["createPoster", "submit"] },
+  },
+  {
+    name: "submit",
+    under: "src/main",
+    places: {
+      "src/main/github/posting.ts": ["", "createPoster"],
+      "src/main/github/handlers.ts": ["registerIpcHandler(IpcChannel.githubSubmitReview)"],
+    },
+  },
+  { name: "submit", under: "src/preload", places: {} },
+  {
+    name: "submitGitHubReview",
+    under: "src",
+    places: {
+      "src/shared/ipc.ts": [""],
+      "src/preload/index.ts": [""],
+      "src/renderer/src/stores/review/posting.ts": ["submitReview"],
+      "src/renderer/src/stores/__fixtures__/bridge.ts": ["makeBridge"],
+    },
+  },
+  {
+    name: "submitReview",
+    under: "src",
+    places: {
+      "src/renderer/src/stores/review/posting.ts": ["", "createPostingSlice", "confirmHeadMoved"],
+      "src/renderer/src/components/PostSheet.tsx": ["SubmitPanelBody"],
+    },
+  },
+];
+
+/** The function a node sits in, as `SUBMIT_CHAIN` names it: the nearest one with a name of its
+ * own, its variable's or its property's, or an IPC handler's channel; `""` at the top level. */
+function placeOf(node: ts.Node): string {
+  let at: ts.Node | undefined = node.parent;
+  if (at !== undefined && ts.isFunctionLike(at) && at.name === node) {
+    at = at.parent;
+  }
+  for (; at !== undefined; at = at.parent) {
+    if (!ts.isFunctionLike(at)) {
+      continue;
+    }
+    if (at.name !== undefined && ts.isIdentifier(at.name)) {
+      return at.name.text;
+    }
+    const { parent } = at;
+    if (
+      (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent)) &&
+      ts.isIdentifier(parent.name)
+    ) {
+      return parent.name.text;
+    }
+    if (
+      ts.isCallExpression(parent) &&
+      ts.isIdentifier(parent.expression) &&
+      parent.expression.text === "registerIpcHandler" &&
+      parent.arguments[0] !== undefined
+    ) {
+      return `registerIpcHandler(${parent.arguments[0].getText()})`;
+    }
+  }
+  return "";
+}
+
+/** Each chain name `file` spells — as a name, a private name or a string, so an import, a
+ * destructuring and `x["submit"]` all count — with the place it is spelled. */
+function submitChainIn(text: string, file: string): { name: string; place: string }[] {
+  const at = relative(ROOT, file);
+  const names = new Set(
+    SUBMIT_CHAIN.filter(({ under }) => at.startsWith(`${under}/`)).map(({ name }) => name),
+  );
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const found: { name: string; place: string }[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      (ts.isIdentifier(node) ||
+        ts.isPrivateIdentifier(node) ||
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node)) &&
+      names.has(node.text)
+    ) {
+      found.push({ name: node.text, place: placeOf(node) });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/** The chain names `file` spells where `SUBMIT_CHAIN` does not allow them. */
+function submitChainViolations(text: string, file: string): string[] {
+  const at = relative(ROOT, file);
+  return submitChainIn(text, file)
+    .filter(
+      ({ name, place }) =>
+        !SUBMIT_CHAIN.some(
+          (link) =>
+            link.name === name &&
+            at.startsWith(`${link.under}/`) &&
+            (link.places[at] ?? []).includes(place),
+        ),
+    )
+    .map(({ name, place }) => `${name} in ${place === "" ? "the module" : place}`);
+}
+
+describe("never submit: the one submit is held to who sends it (AF)", () => {
+  const sample = (path: string): string => join(ROOT, path);
+
+  it("(AF) refuses the submit sent from anywhere but the press's own path", () => {
+    // Review automatically, or any other main module, calling the submit.
+    expect(
+      submitChainViolations(
+        'import { submitPendingReview } from "../github/graphql";\nexport const go = () => submitPendingReview(c, a, i, 0);',
+        sample("src/main/queue-watch/auto-review.ts"),
+      ),
+    ).toEqual(["submitPendingReview in the module", "submitPendingReview in go"]);
+    // The document by a string key, from a second sender beside the real one.
+    expect(
+      submitChainViolations(
+        'export function again(): void { void runGraphql(c, a, GRAPHQL["SUBMIT_REVIEW"], v, R); }',
+        sample("src/main/github/graphql.ts"),
+      ),
+    ).toEqual(["SUBMIT_REVIEW in again"]);
+    // The poster's submit, reached by a destructuring, or from another channel's handler.
+    expect(
+      submitChainViolations(
+        "export function watch(poster: Poster): unknown { const { submit } = poster; return [submit]; }",
+        sample("src/main/queue-watch/handlers.ts"),
+      ),
+    ).toEqual(["submit in watch", "submit in watch"]);
+    expect(
+      submitChainViolations(
+        "registerIpcHandler(IpcChannel.githubPostComments, (request) => poster.submit(request));",
+        sample("src/main/github/handlers.ts"),
+      ),
+    ).toEqual(["submit in registerIpcHandler(IpcChannel.githubPostComments)"]);
+    // In the window: the bridge's submit from another action or a component.
+    expect(
+      submitChainViolations(
+        "export const slice = (set, get) => ({ postComments: async () => { await bridge.submitGitHubReview(r); } });",
+        sample("src/renderer/src/stores/review/posting.ts"),
+      ),
+    ).toEqual(["submitGitHubReview in postComments"]);
+    expect(
+      submitChainViolations(
+        "export function Row(): null { void window.reviewer?.submitGitHubReview(r); return null; }",
+        sample("src/renderer/src/components/ReviewQueue.tsx"),
+      ),
+    ).toEqual(["submitGitHubReview in Row"]);
+    // The store's action pressed by something that is not the submit panel.
+    expect(
+      submitChainViolations(
+        "export function useAuto(): void { useReviewStore.getState().submitReview(ids, c, a); }",
+        sample("src/renderer/src/App.tsx"),
+      ),
+    ).toEqual(["submitReview in useAuto"]);
+  });
+
+  it("finds every link where the table says, and nowhere else, anywhere under src/", () => {
+    const seen = new Set<string>();
+    const offenders = sourceFiles(SRC).flatMap((path) => {
+      const text = readFileSync(path, "utf8");
+      for (const { name, place } of submitChainIn(text, path)) {
+        seen.add(`${relative(ROOT, path)} ${name} ${place}`);
+      }
+      return submitChainViolations(text, path).map((over) => `${relative(ROOT, path)}: ${over}`);
+    });
+    expect(offenders).toEqual([]);
+    // …and each allowed place is a real link, so the table cannot rot into allowing a stale one.
+    const allowed = SUBMIT_CHAIN.flatMap(({ name, places }) =>
+      Object.entries(places).flatMap(([file, at]) => at.map((place) => `${file} ${name} ${place}`)),
+    );
+    expect([...seen].toSorted()).toEqual([...new Set(allowed)].toSorted());
   });
 });
 
