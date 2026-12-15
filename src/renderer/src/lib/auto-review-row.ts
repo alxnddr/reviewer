@@ -172,7 +172,10 @@ export function readSenders(text: string): { senders: AutoReviewSender[]; left: 
   const senders: AutoReviewSender[] = [];
   const left: string[] = [];
   for (const word of text.split(/[\s,]+/u).filter((each) => each !== "")) {
-    const name = word.replace(/^@/u, "");
+    // A team's slug is lowercase on GitHub, whatever its display name.
+    const typed = word.replace(/^@/u, "");
+    const slash = typed.indexOf("/");
+    const name = slash === -1 ? typed : typed.slice(0, slash) + typed.slice(slash).toLowerCase();
     const read = AutoReviewSender.safeParse(name);
     if (!read.success) {
       left.push(word);

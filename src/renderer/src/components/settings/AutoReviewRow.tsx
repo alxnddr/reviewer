@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { limitsOf } from "../../../../shared/auto-review";
 import {
   resolveAutoReview,
@@ -219,9 +219,10 @@ function Knob({ label, children }: { label: string; children: ReactElement }): R
   );
 }
 
-/** The names, typed as text: committed on ⏎, never on blur, because a loosening opens main's
- * dialog, which takes the focus; Esc, or a change main was not allowed to make, puts the saved
- * names back. */
+/** The names, typed as text: saved on ⏎, when focus moves elsewhere in the window, and when the
+ * row goes away with names unsaved (another tab, Settings closed), so typed names are never lost.
+ * Not when the window itself loses focus: main's dialog for a loosening takes it, and so does a
+ * look at another app. Esc, or a change main was not allowed to make, puts the saved names back. */
 function SendersField({
   senders,
   onChange,
@@ -232,19 +233,28 @@ function SendersField({
   const saved = senders.join(", ");
   const [draft, setDraft] = useState(saved);
   const [left, setLeft] = useState<readonly string[]>([]);
+  const pending = useRef(false);
   useEffect(() => {
     setDraft(saved);
   }, [saved]);
-  const commit = (): void => {
-    const read = readSenders(draft);
+  const commit = (text: string): void => {
+    const read = readSenders(text);
     setLeft(read.left);
     setDraft(read.senders.join(", "));
+    if (pending.current || read.senders.join(", ") === saved) {
+      return;
+    }
+    pending.current = true;
     void onChange(read.senders).then((written) => {
+      pending.current = false;
       if (!written) {
         setDraft(saved);
       }
     });
   };
+  const unsaved = useRef<(() => void) | null>(null);
+  unsaved.current = draft === saved ? null : () => commit(draft);
+  useEffect(() => () => unsaved.current?.(), []);
   return (
     <div className="flex flex-col gap-1">
       <Input
@@ -252,10 +262,15 @@ function SendersField({
         aria-label="People and teams"
         placeholder="Logins or org/team, separated by commas"
         onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          if (document.hasFocus()) {
+            commit(draft);
+          }
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
-            commit();
+            commit(draft);
           } else if (event.key === "Escape") {
             event.stopPropagation();
             setDraft(saved);

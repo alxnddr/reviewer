@@ -23,9 +23,9 @@ describe("Review automatically's row", () => {
   });
 
   it("reads the people and teams typed, and leaves out what is neither", () => {
-    expect(readSenders("@rin, acme/platform  Rin ; x/Y")).toEqual({
+    expect(readSenders("@rin, acme/Platform  Rin ; x/a/b")).toEqual({
       senders: ["rin", "acme/platform"],
-      left: [";", "x/Y"],
+      left: [";", "x/a/b"],
     });
   });
 
