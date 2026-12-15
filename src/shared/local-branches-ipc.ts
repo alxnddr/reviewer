@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { ArchivedAt } from "./archive";
 import { BranchName, CommitSha, GitFailure, RepoPath } from "./git";
 
 // The reader's own branches, as main finds them under the projects folders it keeps
@@ -49,6 +50,9 @@ export const LocalBranch = z.object({
   ahead: z.int().positive(),
   checkedOutAt: z.string().nullable(),
   appWorktree: z.string(),
+  /** When the reader archived it (`shared/archive.ts`), set by main on `local:branches`' rows;
+   * absent when it is not archived. */
+  archivedAt: ArchivedAt.optional(),
 });
 export type LocalBranch = z.infer<typeof LocalBranch>;
 

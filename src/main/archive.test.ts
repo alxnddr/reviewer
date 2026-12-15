@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { splitArchived } from "../shared/archive";
+import type { LocalBranchesResponse } from "../shared/local-branches-ipc";
 import { item, OTHER, PR } from "../shared/queue-fixtures";
 import { storeArchive } from "./archive";
 import { configureAppStore } from "./store";
@@ -87,6 +89,45 @@ describe("the archive", () => {
       reviews: [row(join(linked, "a.reviewer")), row(join(linked, "b.reviewer"))],
     });
     expect(marked.reviews.map((review) => review.archivedAt !== undefined)).toEqual([true, false]);
+  });
+
+  it("hides an archived branch until new commits land on it, then lets it go for good", async () => {
+    const repo = "/code/app";
+    const tip = "a".repeat(40);
+    const moved = "b".repeat(40);
+    const scan = (feature: string): LocalBranchesResponse => ({
+      repos: [{ path: repo, name: "app", defaultBranch: "main", base: "main", worktrees: [repo] }],
+      branches: ["feature", "other"].map((name) => ({
+        repo,
+        name,
+        tip: name === "feature" ? feature : tip,
+        committedAt: AT,
+        ahead: 1,
+        checkedOutAt: null,
+        appWorktree: `/worktrees/${name}`,
+      })),
+      unreadable: [],
+      scannedAt: AT,
+    });
+    await relaunch().set(
+      { kind: "branch", repo, branch: "feature", head: tip, archived: true },
+      signedIn,
+    );
+
+    const names = (response: LocalBranchesResponse) => {
+      const { shown, archived } = splitArchived(response.branches);
+      return { shown: shown.map((b) => b.name), archived: archived.map((b) => b.name) };
+    };
+    expect(names(relaunch().markBranches(scan(tip)))).toEqual({
+      shown: ["other"],
+      archived: ["feature"],
+    });
+    expect(names(relaunch().markBranches(scan(moved)))).toEqual({
+      shown: ["feature", "other"],
+      archived: [],
+    });
+    // Out of the archive, not only unmarked: the old tip back (a reset) does not hide it again.
+    expect(names(relaunch().markBranches(scan(tip))).archived).toEqual([]);
   });
 
   it("refuses a pull request with no gh signed in to say whose archive it is", async () => {

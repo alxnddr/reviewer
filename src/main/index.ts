@@ -20,6 +20,7 @@ import { createGitRunner } from "./git/runner";
 import { createGitHubClient } from "./github/client";
 import { exposingSwitches } from "./github/exposure";
 import { createReaderGh } from "./github/gh/gh";
+import { storeArchive } from "./archive";
 import { registerIpcHandlers } from "./ipc";
 import { storeProjectFolders } from "./local-branches/folders";
 import { localBranchDeps, registerLocalBranchesIpcHandlers } from "./local-branches/handlers";
@@ -266,7 +267,7 @@ if (app.requestSingleInstanceLock()) {
         confirm: confirmInDialog,
       }),
     );
-    registerLocalBranchesIpcHandlers(projectFolders, branchScanner, branchDeps);
+    registerLocalBranchesIpcHandlers(projectFolders, branchScanner, branchDeps, storeArchive());
 
     // A first-instance launch-by-file (`reviewer x.reviewer` cold start)
     // arrives on argv; queue it behind any `open-file` paths that landed early.

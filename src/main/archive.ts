@@ -1,5 +1,6 @@
 import {
   askedAgainSince,
+  movedSince,
   readArchiveRecord,
   type ArchivedPullRequest,
   type ArchiveRecord,
@@ -7,6 +8,7 @@ import {
   type ArchiveSetResponse,
 } from "../shared/archive";
 import type { GitHubQueue, GitHubQueueItem } from "../shared/github-ipc";
+import { localBranchKey, type LocalBranchesResponse } from "../shared/local-branches-ipc";
 import { pullRequestKey } from "../shared/pull-request";
 import type { RecentReviewsResponse } from "../shared/review-ipc";
 import { reviewIdentity } from "./review/guard";
@@ -29,6 +31,9 @@ export type Archive = {
   pullRequestArchived: (login: string, item: GitHubQueueItem) => boolean;
   /** The listing with each archived review marked, by its real path. */
   markRecents: (listing: RecentReviewsResponse) => Promise<RecentReviewsResponse>;
+  /** The scan with each archived branch marked; one whose tip moved since leaves the archive for
+   * good. */
+  markBranches: (scan: LocalBranchesResponse) => LocalBranchesResponse;
   /** Archive or unarchive one row; a pull request goes in the archive of `login()`. */
   set: (
     request: ArchiveSetRequest,
@@ -124,9 +129,30 @@ export function createArchive(deps: ArchiveDeps): Archive {
       );
       return { ...listing, reviews: marked };
     },
+    markBranches: (scan) => {
+      const record = deps.read();
+      const moved = new Set<string>();
+      const branches = scan.branches.map((branch) => {
+        const key = localBranchKey(branch.repo, branch.name);
+        const entry = record.branches[key];
+        if (entry === undefined) {
+          return branch;
+        }
+        if (movedSince(entry, branch)) {
+          moved.add(key);
+          return branch;
+        }
+        return { ...branch, archivedAt: entry.archivedAt };
+      });
+      if (moved.size > 0) {
+        const kept = Object.entries(record.branches).filter(([key]) => !moved.has(key));
+        deps.write({ ...record, branches: Object.fromEntries(kept) });
+      }
+      return { ...scan, branches };
+    },
     set: async (request, login) => {
       const archivedAt = deps.now().toISOString();
-      const record = deps.read();
+      // Read after each await, so a row archived meanwhile is not written over.
       switch (request.kind) {
         case "pullRequest": {
           const whose = await login();
@@ -135,7 +161,7 @@ export function createArchive(deps: ArchiveDeps): Archive {
           }
           const entry = request.archived ? { archivedAt, request: request.request } : null;
           const next = withPullRequest(
-            record,
+            deps.read(),
             whose.toLowerCase(),
             pullRequestKey(request.pullRequest),
             entry,
@@ -144,9 +170,21 @@ export function createArchive(deps: ArchiveDeps): Archive {
         }
         case "review": {
           const identity = await deps.identify(request.path);
+          const record = deps.read();
           const { [identity]: _old, ...rest } = record.reviews;
           const reviews = request.archived ? { ...rest, [identity]: { archivedAt } } : rest;
           return deps.write({ ...record, reviews })
+            ? { ok: true }
+            : { ok: false, failure: "writeFailed" };
+        }
+        case "branch": {
+          const record = deps.read();
+          const key = localBranchKey(request.repo, request.branch);
+          const { [key]: _old, ...rest } = record.branches;
+          const branches = request.archived
+            ? { ...rest, [key]: { archivedAt, head: request.head } }
+            : rest;
+          return deps.write({ ...record, branches })
             ? { ok: true }
             : { ok: false, failure: "writeFailed" };
         }

@@ -1,6 +1,8 @@
 import * as z from "zod";
+import { BranchName, CommitSha, RepoPath } from "./git";
 import { GitHubPullRequest } from "./pull-request";
 import type { GitHubQueueItem } from "./github-ipc";
+import type { LocalBranch } from "./local-branches-ipc";
 
 // What the reader put away: pull requests of their review queue they will not review, and reviews
 // they are done with. Archiving hides a row and nothing more: no review file, worktree or GitHub
@@ -13,6 +15,9 @@ import type { GitHubQueueItem } from "./github-ipc";
 // (`viewerLatestReviewRequest`'s node id), and a new request is a new node: GitHub drops the request
 // once the reader reviews, and a re-request makes another. So the record keeps the id of the request
 // open when the reader archived (or none), and a different one open now is a fresh request.
+//
+// One of the reader's own branches comes back the same way when its head moves: the record keeps
+// the tip it had when archived, and new commits on it are a reason to look again.
 
 /** When something was archived. */
 export const ArchivedAt = z.iso.datetime({ offset: true });
@@ -31,12 +36,18 @@ export type ArchivedPullRequest = z.infer<typeof ArchivedPullRequest>;
 export const ArchivedReview = z.object({ archivedAt: ArchivedAt });
 export type ArchivedReview = z.infer<typeof ArchivedReview>;
 
+/** One archived branch: when, and its tip then. */
+export const ArchivedBranch = z.object({ archivedAt: ArchivedAt, head: CommitSha });
+export type ArchivedBranch = z.infer<typeof ArchivedBranch>;
+
 /** Pull requests by login (lowercased, so one account's archive is never another's) and then by
  * `pullRequestKey`; reviews by their real path (`review/guard.ts`'s `reviewIdentity`), so a review
- * listed through a linked `RVW_HOME` and by its own path is one entry. */
+ * listed through a linked `RVW_HOME` and by its own path is one entry; branches by
+ * `localBranchKey`. */
 export type ArchiveRecord = {
   pullRequests: Readonly<Record<string, Readonly<Record<string, ArchivedPullRequest>>>>;
   reviews: Readonly<Record<string, ArchivedReview>>;
+  branches: Readonly<Record<string, ArchivedBranch>>;
 };
 
 const Loose = z.record(z.string(), z.unknown());
@@ -69,6 +80,7 @@ export function readArchiveRecord(raw: unknown): ArchiveRecord {
       ]),
     ),
     reviews: salvaged(value["reviews"], ArchivedReview),
+    branches: salvaged(value["branches"], ArchivedBranch),
   };
 }
 
@@ -77,6 +89,11 @@ export function readArchiveRecord(raw: unknown): ArchiveRecord {
  * request stays archived. */
 export function askedAgainSince(entry: ArchivedPullRequest, item: GitHubQueueItem): boolean {
   return item.request !== undefined && item.request !== entry.request;
+}
+
+/** Whether `branch` has moved since `entry` was archived: its tip is not the one archived. */
+export function movedSince(entry: ArchivedBranch, branch: LocalBranch): boolean {
+  return branch.tip !== entry.head;
 }
 
 /** Rows split by whether main marked them archived, each in its list's order. */
@@ -91,7 +108,8 @@ export function splitArchived<Row extends { archivedAt?: string | undefined }>(
 
 /** Archive or unarchive one row. A pull request carries the request for the reader's review open on
  * it now, so main can tell a later request from this one; main decides whose archive it is (the
- * login `gh` is signed in as). A review is named by the path the listing gave. */
+ * login `gh` is signed in as). A review is named by the path the listing gave. A branch carries its
+ * tip as the row showed it, so main can tell new commits from it. */
 export const ArchiveSetRequest = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("pullRequest"),
@@ -100,6 +118,13 @@ export const ArchiveSetRequest = z.discriminatedUnion("kind", [
     archived: z.boolean(),
   }),
   z.object({ kind: z.literal("review"), path: z.string().min(1), archived: z.boolean() }),
+  z.object({
+    kind: z.literal("branch"),
+    repo: RepoPath,
+    branch: BranchName,
+    head: CommitSha,
+    archived: z.boolean(),
+  }),
 ]);
 export type ArchiveSetRequest = z.infer<typeof ArchiveSetRequest>;
 

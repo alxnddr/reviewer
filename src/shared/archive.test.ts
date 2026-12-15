@@ -43,12 +43,27 @@ describe("readArchiveRecord", () => {
         lee: {},
       },
       reviews: { "/r/a.reviewer": { archivedAt: AT } },
+      branches: {},
     });
   });
 
+  it("reads a record written before branches could be archived, and salvages a damaged branch", () => {
+    const tip = "a".repeat(40);
+    expect(readArchiveRecord({ pullRequests: {}, reviews: {} }).branches).toEqual({});
+    expect(
+      readArchiveRecord({
+        branches: {
+          "branch:/code/app#feature": { archivedAt: AT, head: tip },
+          "branch:/code/app#other": { archivedAt: AT, head: "main" },
+        },
+      }).branches,
+    ).toEqual({ "branch:/code/app#feature": { archivedAt: AT, head: tip } });
+  });
+
   it("reads anything that is not a record as nothing archived", () => {
-    expect(readArchiveRecord(undefined)).toEqual({ pullRequests: {}, reviews: {} });
-    expect(readArchiveRecord([1, 2])).toEqual({ pullRequests: {}, reviews: {} });
+    const none = { pullRequests: {}, reviews: {}, branches: {} };
+    expect(readArchiveRecord(undefined)).toEqual(none);
+    expect(readArchiveRecord([1, 2])).toEqual(none);
   });
 });
 

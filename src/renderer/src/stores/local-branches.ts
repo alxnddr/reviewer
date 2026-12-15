@@ -1,8 +1,10 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
-import type {
-  LocalBranchesResponse,
-  LocalPrepareFailure,
-  ProjectFolders,
+import {
+  localBranchKey,
+  type LocalBranch,
+  type LocalBranchesResponse,
+  type LocalPrepareFailure,
+  type ProjectFolders,
 } from "../../../shared/local-branches-ipc";
 import type { PressCommand } from "./agent-command";
 import type { Loadable } from "./pull-request-facts";
@@ -55,6 +57,9 @@ type LocalBranchesState = {
   removeFolder: (path: string) => Promise<void>;
   /** Keep what the row for `key` came to, or forget it (null). */
   setOutcome: (key: string, outcome: BranchOutcome | null) => void;
+  /** Archive `branch`, or bring it back: the row moves at once, and back again if main does not
+   * keep it. */
+  setArchived: (branch: LocalBranch, archived: boolean) => Promise<void>;
 };
 
 export type LocalBranchesStore = UseBoundStore<StoreApi<LocalBranchesState>>;
@@ -146,6 +151,40 @@ export function createLocalBranchesStore(now: () => number = Date.now): LocalBra
           const { [key]: _dropped, ...rest } = state.outcomes;
           return { outcomes: outcome === null ? rest : { ...rest, [key]: outcome } };
         }),
+      setArchived: async (branch, archived) => {
+        const bridge = window.reviewer;
+        if (!bridge) {
+          return;
+        }
+        const key = localBranchKey(branch.repo, branch.name);
+        const mark = (archivedAt: string | undefined): void =>
+          set((state) => {
+            if (state.scan.phase !== "loaded") {
+              return state;
+            }
+            const branches = state.scan.value.branches.map((row) => {
+              if (localBranchKey(row.repo, row.name) !== key) {
+                return row;
+              }
+              const { archivedAt: _was, ...rest } = row;
+              return archivedAt === undefined ? rest : { ...rest, archivedAt };
+            });
+            return { scan: { ...state.scan, value: { ...state.scan.value, branches } } };
+          });
+        mark(archived ? new Date(now()).toISOString() : undefined);
+        const kept = await bridge
+          .setArchived({
+            kind: "branch",
+            repo: branch.repo,
+            branch: branch.name,
+            head: branch.tip,
+            archived,
+          })
+          .catch(() => ({ ok: false }) as const);
+        if (!kept.ok) {
+          mark(branch.archivedAt);
+        }
+      },
     };
   });
 }

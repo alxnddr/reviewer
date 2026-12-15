@@ -9,7 +9,7 @@ import {
 import { Search } from "lucide-react";
 import type { CommandRun } from "../../../shared/agent-command-ipc";
 import { splitArchived } from "../../../shared/archive";
-import { branchRows } from "../../../shared/local-branches";
+import { branchRows, type BranchRow } from "../../../shared/local-branches";
 import { localBranchKey, type LocalBranch } from "../../../shared/local-branches-ipc";
 import type { GitFailure } from "../../../shared/git";
 import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
@@ -113,19 +113,22 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   }, [answer, reviews, presses, runs, now]);
   const listed = useMemo(() => splitArchived(reviews), [reviews]);
   const pickerOpen = useRecentReviewsStore((state) => state.open);
-  const branches = useMemo(
-    () =>
-      branchScan.phase === "loaded"
-        ? branchRows(
-            branchScan.value,
-            reviews,
-            (branch) => presses[localBranchKey(branch.repo, branch.name)] ?? null,
-            (branch) => branchRun(runs, branch),
-            now.getTime(),
-          )
-        : [],
-    [branchScan, reviews, presses, runs, now],
-  );
+  const [branches, archivedBranches] = useMemo(() => {
+    if (branchScan.phase !== "loaded") {
+      return [[], []];
+    }
+    const scan = branchScan.value;
+    const split = splitArchived(scan.branches);
+    const rowsOf = (part: LocalBranch[]): BranchRow[] =>
+      branchRows(
+        { ...scan, branches: part },
+        reviews,
+        (branch) => presses[localBranchKey(branch.repo, branch.name)] ?? null,
+        (branch) => branchRun(runs, branch),
+        now.getTime(),
+      );
+    return [rowsOf(split.shown), rowsOf(split.archived)];
+  }, [branchScan, reviews, presses, runs, now]);
   const searching = query.trim() !== "";
   const field = useMemo(() => readStartField(query), [query]);
   const pastedPr = field.kind === "pullRequest" ? field.pr : null;
@@ -259,6 +262,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
             branches={
               <BranchesSection
                 rows={shownBranches}
+                archived={searching ? [] : archivedBranches}
                 searching={searching}
                 now={now}
                 commandHint={view.kind !== "connected"}

@@ -54,6 +54,10 @@ import { closeTabFromMenu, queueSection } from "./app-drive-github.mjs";
 //                     draft and names that review.
 //   branches-copy     No command: Review on the branch checked out nowhere copies the prompt (the
 //                     clipboard holds it), the row says so and reads as the agent working.
+//   branches-archive  At 800×500: a branch archived from its row's hover action and undone, then
+//                     archived for good, the section's Archived entry opened, a relaunch that
+//                     keeps it, Unarchive, and a new commit on the archived branch bringing it
+//                     back on its own and out of the archive.
 //   branches-paste    gh signed in, the queue holding another pull request: acme/widget#42's link
 //                     pasted into the start search draws a row for it, with Review, from GitHub's
 //                     answer about it, and not the queue's row.
@@ -743,6 +747,136 @@ export const BRANCH_SCENARIOS = {
         said,
       );
       await run.shot("copied");
+    },
+  },
+
+  "branches-archive": {
+    standIn: signedOut,
+    setup: (fixtures) => {
+      projectsOf(fixtures, "archive");
+    },
+    userData: (fixtures) => projectsOf(fixtures, "archive").userData,
+    rvwHome: (fixtures) => projectsOf(fixtures, "archive").rvwHome,
+    settings: (_standIn, fixtures) => ({
+      projectFolders: [projectsOf(fixtures, "archive").projects],
+    }),
+    run: async (run) => {
+      const made = projectsOf(run.fixtures, "archive");
+      await run.app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()[0]?.setSize(800, 500);
+      });
+      const undo = (page) => page.locator('[role="status"]').filter({ hasText: "Archived “" });
+      const archivedEntry = (page) =>
+        branchesSection(page).getByRole("button", { name: /^Archived/u });
+      /** Whether HERE is in the section's own list, not the Archived one. */
+      const listed = async (page) =>
+        (await branchRow(page, HERE)
+          .filter({ has: page.getByRole("button", { name: "Archive", exact: true }) })
+          .count()) === 1;
+      const stored = () => settingsFile(run).archive?.branches ?? {};
+
+      await run.page.getByText(START_PAGE_MARK).first().waitFor();
+      run.observe("yourBranches", await branchesListed(run.page, [HERE, AWAY]));
+      run.check(
+        "with nothing archived, Your branches has no Archived entry",
+        (await archivedEntry(run.page).count()) === 0,
+        await branchesSection(run.page).innerText(),
+      );
+
+      await branchRow(run.page, HERE).hover();
+      const action = branchRow(run.page, HERE).getByRole("button", {
+        name: "Archive",
+        exact: true,
+      });
+      const shown = await until(async () =>
+        (await action.evaluate((button) => getComputedStyle(button).opacity)) === "1" ? true : null,
+      );
+      run.check("hovering a branch row shows its Archive action", shown === true, shown);
+      await run.shotAsIs("hover");
+      await action.click();
+      const gone = await until(async () => ((await listed(run.page)) ? null : true));
+      const undoText = await until(async () =>
+        (await undo(run.page).count()) === 1 ? undo(run.page).innerText() : null,
+      );
+      run.observe("undo", undoText);
+      run.check(
+        "Archive takes the branch out of Your branches at once and offers Undo",
+        gone === true && undoText?.includes(HERE) === true && undoText.includes("Undo"),
+        { gone, undoText },
+      );
+      await run.shot("undo");
+      await undo(run.page).getByRole("button", { name: "Undo" }).click();
+      const back = await until(async () => ((await listed(run.page)) ? true : null));
+      run.check(
+        "Undo puts the branch back, and main keeps nothing archived",
+        back === true && Object.keys(stored()).length === 0,
+        stored(),
+      );
+
+      await branchRow(run.page, HERE).hover();
+      await branchRow(run.page, HERE).getByRole("button", { name: "Archive", exact: true }).click();
+      await until(async () => ((await listed(run.page)) ? null : true));
+      await until(async () => ((await undo(run.page).count()) === 0 ? true : null), 10_000);
+      const count = await archivedEntry(run.page)
+        .innerText()
+        .catch(() => null);
+      const entry = Object.values(stored())[0];
+      run.observe("archivedEntry", { count, stored: stored() });
+      run.check(
+        "the section's foot reads Archived 1, and main keeps the branch with its tip",
+        count?.replaceAll(/\s+/gu, "") === "Archived1" && entry?.head === made.hereTip,
+        { count, stored: stored() },
+      );
+      await archivedEntry(run.page).scrollIntoViewIfNeeded();
+      await run.shot("entry");
+      await archivedEntry(run.page).click();
+      const unarchive = branchesSection(run.page).getByRole("button", { name: "Unarchive" });
+      await unarchive.waitFor();
+      run.check(
+        "the Archived entry opens the branch with Unarchive",
+        (await unarchive.count()) === 1 &&
+          (await branchesSection(run.page).innerText()).includes(HERE),
+        await branchesSection(run.page).innerText(),
+      );
+      await unarchive.scrollIntoViewIfNeeded();
+      await run.shot("open");
+
+      await run.relaunch();
+      await branchesListed(run.page, [AWAY]);
+      await archivedEntry(run.page).waitFor();
+      run.check(
+        "after a relaunch the branch is still archived",
+        !(await listed(run.page)),
+        await branchesSection(run.page).innerText(),
+      );
+      await archivedEntry(run.page).click();
+      await branchesSection(run.page).getByRole("button", { name: "Unarchive" }).click();
+      const restored = await until(async () => ((await listed(run.page)) ? true : null));
+      run.check(
+        "Unarchive brings the branch back, and the Archived entry goes",
+        restored === true &&
+          (await archivedEntry(run.page).count()) === 0 &&
+          Object.keys(stored()).length === 0,
+        { section: await branchesSection(run.page).innerText(), stored: stored() },
+      );
+      await run.shot("unarchived");
+
+      // Archived again, then a commit on it: the rescan of a relaunch brings it back for good.
+      await branchRow(run.page, HERE).hover();
+      await branchRow(run.page, HERE).getByRole("button", { name: "Archive", exact: true }).click();
+      await until(async () => ((await listed(run.page)) ? null : true));
+      const movedTip = commitFile(made.repo, "retry.ts", "export const tries = 5;\n");
+      await run.relaunch();
+      const returned = await until(async () => ((await listed(run.page)) ? true : null));
+      run.observe("afterNewCommit", { movedTip, stored: stored() });
+      run.check(
+        "a new commit on an archived branch brings it back, out of the archive",
+        returned === true &&
+          (await archivedEntry(run.page).count()) === 0 &&
+          Object.keys(stored()).length === 0,
+        { section: await branchesSection(run.page).innerText(), stored: stored() },
+      );
+      await run.shot("new-commit");
     },
   },
 

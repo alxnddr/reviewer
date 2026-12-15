@@ -11,6 +11,7 @@ import type { CommandTarget } from "../../../shared/agent-command-ipc";
 import { branchReviews, branchStage, type BranchRow } from "../../../shared/local-branches";
 import { localBranchKey } from "../../../shared/local-branches-ipc";
 import type { QueuePressAction } from "../../../shared/review-queue";
+import { ARCHIVABLE, ArchiveButton, ArchivedEntry, UnarchiveButton } from "@/components/Archive";
 import { CommandRunLine } from "@/components/CommandRunLine";
 import { SettingsPlaceLink } from "@/components/GitHubSettingsLink";
 import { ReadRing } from "@/components/ReadRing";
@@ -28,6 +29,7 @@ import { localPrepareFailureWords } from "@/lib/local-prepare-failure-message";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { runForTarget, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
+import { useArchiveUndoStore } from "@/stores/archive-undo";
 import { useLocalBranchesStore, type BranchOutcome } from "@/stores/local-branches";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
@@ -42,8 +44,10 @@ import { useReviewQueueStore } from "@/stores/review-queue";
 const BRANCHES_SHOWN = 5;
 
 type BranchesSectionProps = {
-  /** The rows, or a search's matches among them. */
+  /** The rows not archived, or a search's matches among them. */
   rows: readonly BranchRow[];
+  /** The branches the reader archived, listed under the Archived entry at the section's foot. */
+  archived: readonly BranchRow[];
   searching: boolean;
   now: Date;
   /** Whether to say what Review runs here: the pull requests' column says it while gh is
@@ -53,6 +57,7 @@ type BranchesSectionProps = {
 
 export function BranchesSection({
   rows,
+  archived,
   searching,
   now,
   commandHint,
@@ -62,6 +67,12 @@ export function BranchesSection({
   const choose = useLocalBranchesStore((state) => state.chooseFolders);
   const outcomes = useLocalBranchesStore((state) => state.outcomes);
   const press = useBranchPress();
+  const setArchived = useLocalBranchesStore((state) => state.setArchived);
+  const offerUndo = useArchiveUndoStore((state) => state.offerUndo);
+  const archive = (row: BranchRow): void => {
+    void setArchived(row.branch, true);
+    offerUndo(row.branch.name, () => void setArchived(row.branch, false));
+  };
   const commandLine = queueCommandLine(useAgentCommandStore((state) => state.status));
   const [unfolded, setUnfolded] = useState(false);
 
@@ -106,7 +117,9 @@ export function BranchesSection({
             <p className={line}>
               {searching
                 ? "No branch matches."
-                : "No recent branches of yours in your projects folders."}
+                : archived.length > 0
+                  ? "Every branch is archived."
+                  : "No recent branches of yours in your projects folders."}
             </p>
           )}
           {scan.phase === "failed" && (
@@ -123,6 +136,7 @@ export function BranchesSection({
                   now={now}
                   outcome={outcomes[key] ?? null}
                   onPress={(action, focus) => void press(row, action, focus)}
+                  onArchive={() => archive(row)}
                 />
               );
             })}
@@ -137,6 +151,16 @@ export function BranchesSection({
               {rows.length - shown.length} more
             </button>
           )}
+          <ArchivedEntry count={archived.length} className="mt-1.5">
+            {archived.map((row) => (
+              <ArchivedBranchRow
+                key={localBranchKey(row.branch.repo, row.branch.name)}
+                row={row}
+                now={now}
+                onUnarchive={() => void setArchived(row.branch, false)}
+              />
+            ))}
+          </ArchivedEntry>
         </>
       )}
     </section>
@@ -188,17 +212,24 @@ function BranchRowView({
   now,
   outcome,
   onPress,
+  onArchive,
 }: {
   row: BranchRow;
   now: Date;
   outcome: BranchOutcome | null;
   onPress: (action: QueuePressAction, focus: string) => void;
+  onArchive: () => void;
 }): ReactElement {
   const { branch, repo, stage } = row;
   const line = branchStageLine(stage, now.getTime());
   const base = repo.base ?? "the default branch";
   return (
-    <div className="-mx-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md px-2 py-1.5 hover:bg-muted/80">
+    <div
+      className={cn(
+        "-mx-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md px-2 py-1.5 hover:bg-muted/80",
+        ARCHIVABLE,
+      )}
+    >
       <TooltipHint
         content={`${branch.name}: ${branch.ahead} ${branch.ahead === 1 ? "commit" : "commits"} ahead of ${base}`}
         side="top"
@@ -244,10 +275,41 @@ function BranchRowView({
             {line.detail}
           </span>
         )}
+        {/* The press holds the first line's end, so the archive action takes the second's. */}
+        <ArchiveButton onArchive={onArchive} className="-my-0.5 ml-auto size-5 shrink-0" />
       </span>
       <div className="col-span-2">
         <BranchOutcomeView outcome={outcome} target={targetOf(row)} />
       </div>
+    </div>
+  );
+}
+
+/** An archived branch under the section's Archived entry: its name and where it is, and the way
+ * back. */
+function ArchivedBranchRow({
+  row,
+  now,
+  onUnarchive,
+}: {
+  row: BranchRow;
+  now: Date;
+  onUnarchive: () => void;
+}): ReactElement {
+  const { branch, repo } = row;
+  return (
+    <div className="-mx-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-md px-2 py-1.5">
+      <span className="flex min-w-0 flex-col">
+        <span className="min-w-0 truncate text-sm leading-5 text-text-muted">{branch.name}</span>
+        <span className="flex min-w-0 gap-x-1.5 text-xs whitespace-nowrap text-text-faint">
+          <span className="min-w-0 truncate">{repo.name}</span>
+          <span aria-hidden="true">·</span>
+          <span className="shrink-0 tabular-nums" title={absoluteTime(branch.committedAt)}>
+            {shortAge(branch.committedAt, now)}
+          </span>
+        </span>
+      </span>
+      <UnarchiveButton onUnarchive={onUnarchive} />
     </div>
   );
 }

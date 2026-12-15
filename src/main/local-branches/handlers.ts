@@ -2,6 +2,7 @@ import { BrowserWindow, dialog, type OpenDialogOptions } from "electron";
 import { mkdir, realpath } from "node:fs/promises";
 import { IpcChannel } from "../../shared/ipc";
 import type { ProjectFoldersChooseResponse } from "../../shared/local-branches-ipc";
+import type { Archive } from "../archive";
 import { registerIpcHandler } from "../ipc-registry";
 import { createKeyedQueue } from "../pull-request/queue";
 import { realPath } from "../pull-request/worktrees";
@@ -71,6 +72,7 @@ export function registerLocalBranchesIpcHandlers(
   folders: ProjectFolderMemory,
   scanner: LocalBranchScanner,
   deps: LocalBranchDeps,
+  archive: Archive,
 ): void {
   const exclusive = createKeyedQueue();
   registerIpcHandler(IpcChannel.projectFolders, () => folders.list());
@@ -89,7 +91,9 @@ export function registerLocalBranchesIpcHandlers(
     scanner.forget();
     return folders.remove(path);
   });
-  registerIpcHandler(IpcChannel.localBranches, ({ force }) => scanner.scan(force));
+  registerIpcHandler(IpcChannel.localBranches, async ({ force }) =>
+    archive.markBranches(await scanner.scan(force)),
+  );
   registerIpcHandler(IpcChannel.localPrepare, async ({ repo, branch }) => {
     const worktree = branchLocation(await deps.worktreesRoot(), repo, branch);
     return exclusive([`repo:${repo}`, `worktree:${worktree}`], () =>
