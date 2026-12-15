@@ -28,14 +28,15 @@ describe("pull request names", () => {
     const HEAD = "b4cd1c4".padEnd(40, "0");
 
     it("names a pull request by its number and branches once GitHub has named both", () => {
-      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo())).toEqual([
-        "#482",
-        "ws-queue → main",
-      ]);
-      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo({ headOwner: "sam" }))).toEqual([
-        "#482",
-        "sam:ws-queue → main",
-      ]);
+      expect(reviewRangeLabel(PR, BASE, HEAD, pullRequestInfo())).toEqual(["#482", "ws-queue"]);
+      expect(
+        reviewRangeLabel(
+          PR,
+          BASE,
+          HEAD,
+          pullRequestInfo({ base: "release", baseIsDefault: false }),
+        ),
+      ).toEqual(["#482", "ws-queue → release"]);
     });
 
     it("names a pull request by its number alone until GitHub has said its branches", () => {
@@ -96,19 +97,28 @@ describe("what GitHub says about a pull request", () => {
     expect(pullRequestStateWords(pullRequestInfo({ state: "closed" }), NOW)).toBe("Closed");
   });
 
-  it("names the branches head first with an arrow into the base, a fork's head with its owner", () => {
-    expect(pullRequestBranches(pullRequestInfo())).toBe("ws-queue → main");
-    expect(pullRequestBranches(pullRequestInfo({ headOwner: "sam" }))).toBe("sam:ws-queue → main");
-    expect(pullRequestBranches(pullRequestInfo({ base: null }))).toBe("from ws-queue");
-    expect(pullRequestBranches(pullRequestInfo({ headRef: null }))).toBe("into main");
+  it("names the head alone into the default branch, else head into base, the pair in full beside", () => {
+    expect(pullRequestBranches(pullRequestInfo())).toEqual({
+      shown: "ws-queue",
+      full: "ws-queue → main",
+    });
+    expect(pullRequestBranches(pullRequestInfo({ headOwner: "sam" }))).toEqual({
+      shown: "sam:ws-queue",
+      full: "sam:ws-queue → main",
+    });
+    expect(
+      pullRequestBranches(pullRequestInfo({ base: "release/2.1", baseIsDefault: false })),
+    ).toEqual({ shown: "ws-queue → release/2.1", full: "ws-queue → release/2.1" });
+    expect(pullRequestBranches(pullRequestInfo({ base: null }))?.shown).toBe("from ws-queue");
+    expect(pullRequestBranches(pullRequestInfo({ headRef: null }))?.shown).toBe("into main");
     expect(pullRequestBranches(pullRequestInfo({ base: null, headRef: null }))).toBeNull();
   });
 
   it("joins state, author and branches, leaving out what GitHub did not give", () => {
-    expect(pullRequestFacts(pullRequestInfo(), NOW)).toEqual(["Open", "mira", "ws-queue → main"]);
+    expect(pullRequestFacts(pullRequestInfo(), NOW)).toEqual(["Open", "mira", "ws-queue"]);
     expect(pullRequestFacts(pullRequestInfo({ author: null, draft: true }), NOW)).toEqual([
       "Draft",
-      "ws-queue → main",
+      "ws-queue",
     ]);
   });
 });

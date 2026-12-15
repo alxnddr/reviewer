@@ -126,6 +126,8 @@ export const GitHubPullRequestInfo = z.object({
   state: z.enum(["open", "closed", "merged"]),
   draft: z.boolean(),
   base: BranchName.nullable(),
+  /** Whether `base` is the repository's default branch, so a surface may name the head alone. */
+  baseIsDefault: z.boolean(),
   head: CommitSha,
   author: DisplayName.nullable(),
   /** The author's picture; absent when GitHub gave none on `AVATAR_ORIGIN`. */

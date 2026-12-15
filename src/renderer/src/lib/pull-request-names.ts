@@ -18,9 +18,11 @@ import { shortAge } from "./relative-time";
 //
 // What GitHub says about the pull request (`GitHubPullRequestInfo`) is said in GitHub's own words:
 // `Open`, `Draft`, `Merged 3d ago`, `Closed 2h ago`. The branches are one spelling wherever the
-// window names them, `ws-queue → main`, the head first and an arrow into the base: the rail's bar
-// and the overview's facts line sit on one screen. A fork's head carries its owner,
-// `sam:ws-queue → main`, because there the branch name alone points at the wrong repository. A
+// window names them (`pullRequestBranches`): the head alone, `ws-queue`, when it goes into the
+// repository's default branch, which nearly every pull request does and which a real branch name
+// leaves no room to repeat; else the head first and an arrow into the base, `ws-queue → release`.
+// The full pair is always the spelling's `full`, for a tooltip. A fork's head carries its owner,
+// `sam:ws-queue`, because there the branch name alone points at the wrong repository. A
 // range of commits runs the other way, base to head, so where a pull request is named the range is
 // not (`reviewRangeLabel`).
 
@@ -39,7 +41,7 @@ export function pullRequestName(pr: PullRequest): string {
 
 /** The rail's top bar for a review. A review of no pull request reads its range, base to head,
  * `origin/main → 3f2a9c1`. A review of a pull request reads its number, then its branches once
- * GitHub has named both, `#482 · ws-queue → main`, and the number alone until then, or when GitHub
+ * GitHub has named both, `#482 · ws-queue`, and the number alone until then, or when GitHub
  * never does (anonymous, unreachable, one side unnamed). Never the range there: the branches run
  * head into base, the range base to head, and the bar used to show the one and then flip to the
  * other, so one arrow meant two directions in one place. A Review Pull Request… worktree's range
@@ -54,7 +56,7 @@ export function reviewRangeLabel(
     return [`${shortRef(base)} → ${shortRef(head)}`];
   }
   const branches = info === null ? null : branchPair(info);
-  return branches === null ? [pullRequestNumber(pr)] : [pullRequestNumber(pr), branches];
+  return branches === null ? [pullRequestNumber(pr)] : [pullRequestNumber(pr), branches.shown];
 }
 
 /** The head branch as GitHub's page names it: `ws-queue`, or `sam:ws-queue` from a fork. */
@@ -65,10 +67,18 @@ function headName(info: GitHubPullRequestInfo): string | null {
   return info.headOwner === null ? info.headRef : `${info.headOwner}:${info.headRef}`;
 }
 
-/** `ws-queue → main`, or null unless GitHub named both. */
-function branchPair(info: GitHubPullRequestInfo): string | null {
+/** How a pull request's branches are drawn: `shown` on the line, `full` the pair, for a tooltip. */
+export type BranchSpelling = { shown: string; full: string };
+
+/** Both branches, the head alone when the base is the default branch; null unless GitHub named
+ * both. */
+function branchPair(info: GitHubPullRequestInfo): BranchSpelling | null {
   const head = headName(info);
-  return head === null || info.base === null ? null : `${head} → ${info.base}`;
+  if (head === null || info.base === null) {
+    return null;
+  }
+  const full = `${head} → ${info.base}`;
+  return { shown: info.baseIsDefault ? head : full, full };
 }
 
 /** `Merged 3d ago`, or `Merged just now` inside the first minute. */
@@ -95,26 +105,26 @@ export function pullRequestStateWords(info: GitHubPullRequestInfo, now: Date): s
   }
 }
 
-/** `ws-queue → main`, `sam:ws-queue → main`; the half GitHub named in words (`into main`,
+/** `ws-queue`, `sam:ws-queue`, `ws-queue → release`; the half GitHub named in words (`into main`,
  * `from ws-queue`), because an arrow with one end says nothing; or null. */
-export function pullRequestBranches(info: GitHubPullRequestInfo): string | null {
+export function pullRequestBranches(info: GitHubPullRequestInfo): BranchSpelling | null {
   const pair = branchPair(info);
   if (pair !== null) {
     return pair;
   }
   const head = headName(info);
-  if (head !== null) {
-    return `from ${head}`;
-  }
-  return info.base === null ? null : `into ${info.base}`;
+  const half = head === null ? (info.base === null ? null : `into ${info.base}`) : `from ${head}`;
+  return half === null ? null : { shown: half, full: half };
 }
 
 /** The facts line under the pull request's name: state, author, branches — `Open`, `sam`,
- * `ws-queue → main`. A part GitHub did not give is left out, never guessed. */
+ * `ws-queue`. A part GitHub did not give is left out, never guessed. */
 export function pullRequestFacts(info: GitHubPullRequestInfo, now: Date): readonly string[] {
-  return [pullRequestStateWords(info, now), info.author, pullRequestBranches(info)].filter(
-    (part): part is string => part !== null,
-  );
+  return [
+    pullRequestStateWords(info, now),
+    info.author,
+    pullRequestBranches(info)?.shown ?? null,
+  ].filter((part): part is string => part !== null);
 }
 
 /** Whether the name line shows GitHub's title after the name: only when it says something the

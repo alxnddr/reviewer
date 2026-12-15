@@ -18,6 +18,7 @@ export function pullRequestInfo(
     state: "open",
     draft: false,
     base: "main",
+    baseIsDefault: true,
     head: "a".repeat(40),
     author: "mira",
     headRef: "ws-queue",

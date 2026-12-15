@@ -442,8 +442,8 @@ async function drivePullRequestSession(run, home) {
     movedText,
   );
   run.check(
-    "the facts line spells the branches feature → main",
-    movedText?.includes("feature → main") === true,
+    "the facts line names the head alone, feature, since it goes into the default branch",
+    movedText?.includes("feature") === true && !movedText.includes("→ main"),
     movedText,
   );
   const blockLinks = await identity
@@ -482,12 +482,12 @@ async function drivePullRequestSession(run, home) {
     () =>
       [...document.querySelectorAll("span")]
         .map((span) => span.textContent ?? "")
-        .find((text) => text.startsWith("#42 ") && text.includes("→")) ?? null,
+        .find((text) => text.startsWith("#42 ")) ?? null,
   );
   run.observe("railBarLabel", railLabel);
   run.check(
-    "the rail's bar reads #42 then feature → main, the facts line's spelling, and no commit range",
-    railLabel === "#42 feature → main",
+    "the rail's bar reads #42 then feature, the facts line's spelling, and no commit range",
+    railLabel === "#42 feature",
     railLabel,
   );
 

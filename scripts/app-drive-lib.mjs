@@ -517,7 +517,12 @@ export function pullRequestJson({ head, baseSha, title = "Retry the widget fetch
     deletions: 1,
     changed_files: 2,
     head: { label: `${PR.owner}:feature`, ref: "feature", sha: head },
-    base: { label: `${PR.owner}:main`, ref: "main", sha: baseSha },
+    base: {
+      label: `${PR.owner}:main`,
+      ref: "main",
+      sha: baseSha,
+      repo: { full_name: `${PR.owner}/${PR.repo}`, default_branch: "main" },
+    },
   };
 }
 

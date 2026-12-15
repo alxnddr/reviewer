@@ -40,7 +40,7 @@ export function pullRequestBody(overrides: Record<string, unknown> = {}): string
       label: "octocat:master",
       ref: "master",
       sha: "553c2077f0edc3d5dc5d17262f6aa498e69d6f8e",
-      repo: { full_name: "octocat/Hello-World" },
+      repo: { full_name: "octocat/Hello-World", default_branch: "master" },
     },
     ...overrides,
   });

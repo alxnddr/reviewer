@@ -17,6 +17,7 @@ const INFO: GitHubPullRequestInfo = {
   state: "open",
   draft: false,
   base: "main",
+  baseIsDefault: true,
   head: HEAD,
   author: "kim",
   headRef: "fast-parser",

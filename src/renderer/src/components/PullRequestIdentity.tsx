@@ -17,6 +17,7 @@ import { openFilesPageOnGitHub } from "@/lib/open-on-github";
 import type { IdentityFacts } from "@/lib/pull-request-facts";
 import {
   githubTitleShown,
+  type BranchSpelling,
   openPullRequestHint,
   pendingDraftsSentence,
   pullRequestBranches,
@@ -41,11 +42,10 @@ import { cn } from "@/lib/utils";
 // 1. The name line: the pull request's name, which is the link to it (with the external-link
 //    glyph after it), then GitHub's title when it says something the agent's title does not
 //    (`githubTitleShown`). Always, from the artifact alone, so it reads the same offline, for a
-//    private repository, and before GitHub has said anything. The name never truncates; GitHub's
-//    title does first. There is no separate `Open on GitHub` button: it was a second control
-//    beside a name that can be the link itself, on the line that truncates first at minimum
-//    width.
-// 2. The facts line, what GitHub says of it — `Open · sam · ws-queue → main` — once it has
+//    private repository, and before GitHub has said anything. Nothing on the line truncates; it
+//    wraps. There is no separate `Open on GitHub` button: the name is the link.
+// 2. The facts, what GitHub says of it — `Open · sam · ws-queue` — once it has, on the name's
+//    line and wrapping under it (the branches as `pullRequestBranches` spells them)
 //    (`lib/pull-request-facts.ts` decides the states). Its row is held while GitHub is asked, so
 //    the title does not jump when the answer lands. When GitHub would not show a private pull
 //    request, this line says to whom, and what would let it see; when it could not be asked at
@@ -114,37 +114,37 @@ export function PullRequestIdentity({
       className="border-b border-border bg-muted/50 text-sm leading-5"
     >
       <div className="mx-auto max-w-3xl px-6 pt-3 pb-2 short:pt-2 short:pb-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <StateIcon state={facts.kind === "loaded" ? stateOf(facts.info) : null} />
-          <TooltipHint
-            content={
-              <span className="flex flex-col gap-1">
-                <span>
-                  <ShortcutHint id="pr.openOnGitHub" label={openPullRequestHint(pr)} />
+        {/* Every part wraps rather than truncating: a branch named the way people name them is
+            wider than the column at 800px, and a cut one says nothing. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="flex min-w-0 items-center gap-2">
+            <StateIcon state={facts.kind === "loaded" ? stateOf(facts.info) : null} />
+            <TooltipHint
+              content={
+                <span className="flex flex-col gap-1">
+                  <span>
+                    <ShortcutHint id="pr.openOnGitHub" label={openPullRequestHint(pr)} />
+                  </span>
+                  {facts.kind === "unchecked" && <span>{facts.hint}</span>}
                 </span>
-                {facts.kind === "unchecked" && <span>{facts.hint}</span>}
-              </span>
-            }
-            side="bottom"
-            align="start"
-          >
-            {/* The name gives way only to a name wider than the column, and GitHub's title (which
-              shrinks a hundred times faster) has gone first. */}
-            <a
-              href={pullRequestUrl(pr)}
-              className="inline-flex min-w-0 shrink-0 items-center gap-1 rounded-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+              }
+              side="bottom"
+              align="start"
             >
-              <span className="truncate">{name}</span>
-              <ExternalLink aria-hidden="true" className="size-3.5 shrink-0 text-text-faint" />
-            </a>
-          </TooltipHint>
+              <a
+                href={pullRequestUrl(pr)}
+                className="inline-flex min-w-0 items-center gap-1 rounded-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <span className="[overflow-wrap:anywhere]">{name}</span>
+                <ExternalLink aria-hidden="true" className="size-3.5 shrink-0 text-text-faint" />
+              </a>
+            </TooltipHint>
+          </span>
           {facts.kind === "loaded" && <FactsLine info={facts.info} now={now} />}
           {title !== null && (
-            <TooltipHint content={title} whenTruncated side="bottom" align="start">
-              <span className="ml-2 min-w-0 shrink-[100] truncate text-text-faint select-text">
-                {title}
-              </span>
-            </TooltipHint>
+            <span className="min-w-0 text-text-faint select-text [overflow-wrap:anywhere]">
+              {title}
+            </span>
           )}
         </div>
         {facts.kind === "hidden" && (
@@ -228,27 +228,42 @@ function StateIcon({ state }: { state: PullRequestState | null }): ReactElement 
   }
 }
 
-/** The state as a pill in its colour, the author with their picture, and the branches, which give
- * way first. */
+/** The state as a pill in its colour, the author with their picture, and the branches, each its
+ * own item of the wrapping line so a long branch takes the next line rather than a cut. */
 function FactsLine({ info, now }: { info: GitHubPullRequestInfo; now: Date }): ReactElement {
   const branches = pullRequestBranches(info);
   return (
-    <span className="ml-2 flex min-w-0 shrink-[10] items-center gap-3 text-text-muted select-text">
+    <>
       <span
         className={cn(
-          "shrink-0 rounded-full px-2 text-xs leading-5 font-medium",
+          "shrink-0 rounded-full px-2 text-xs leading-5 font-medium whitespace-nowrap select-text",
           stateInk(stateOf(info)).pill,
         )}
       >
         {pullRequestStateWords(info, now)}
       </span>
       {info.author !== null && (
-        <span className="flex shrink-0 items-center gap-1.5">
+        <span className="flex shrink-0 items-center gap-1.5 text-text-muted select-text">
           <Avatar key={info.authorAvatar ?? ""} src={info.authorAvatar} className="size-4" />
           {info.author}
         </span>
       )}
-      {branches !== null && <span className="min-w-0 truncate">{branches}</span>}
+      {branches !== null && <Branches branches={branches} />}
+    </>
+  );
+}
+
+function Branches({ branches }: { branches: BranchSpelling }): ReactElement {
+  const shown = (
+    <span className="min-w-0 text-text-muted select-text [overflow-wrap:anywhere]">
+      {branches.shown}
     </span>
+  );
+  return branches.shown === branches.full ? (
+    shown
+  ) : (
+    <TooltipHint content={branches.full} side="bottom" align="start">
+      {shown}
+    </TooltipHint>
   );
 }

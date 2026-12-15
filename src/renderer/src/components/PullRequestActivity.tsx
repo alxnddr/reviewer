@@ -136,8 +136,9 @@ export function PullRequestActivity({
   };
   return (
     <>
-      {/* One row, held open while either answer is on its way, so nothing under it moves. */}
-      <div className="mt-0.5 flex min-h-5 items-center gap-x-4 overflow-hidden py-1 whitespace-nowrap">
+      {/* One row, held open while either answer is on its way, so nothing under it moves; items
+          that do not fit wrap whole onto the next line rather than being clipped. */}
+      <div className="mt-0.5 flex min-h-5 flex-wrap items-center gap-x-4 gap-y-1 py-1 whitespace-nowrap">
         {view.kind === "shown" && (
           <StripItems pr={pr} activity={view.activity} reviewedHead={reviewedHead} me={me} />
         )}

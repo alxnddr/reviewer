@@ -76,6 +76,7 @@ describe("getPullRequestInfo", () => {
         state: "closed",
         draft: false,
         base: "master",
+        baseIsDefault: true,
         head: SHA_HEAD,
         author: "unoju",
         headRef: "patch-1",
@@ -105,6 +106,25 @@ describe("getPullRequestInfo", () => {
     expect(await getPullRequestInfo(client, HELLO, AS_GH)).toMatchObject({
       ok: true,
       value: { headRef: "feature", headOwner: null },
+    });
+  });
+
+  it("says the base is not the default branch when the repository's default is another", async () => {
+    const { client } = github(() =>
+      jsonResponse(
+        pullRequestBody({
+          base: {
+            label: "octocat:release",
+            ref: "release",
+            sha: SHA_OTHER,
+            repo: { full_name: "octocat/Hello-World", default_branch: "master" },
+          },
+        }),
+      ),
+    );
+    expect(await getPullRequestInfo(client, HELLO, AS_GH)).toMatchObject({
+      ok: true,
+      value: { base: "release", baseIsDefault: false },
     });
   });
 

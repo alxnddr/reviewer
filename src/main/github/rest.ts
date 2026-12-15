@@ -63,7 +63,7 @@ const RawPullRequest = z.object({
   additions: z.int().nonnegative(),
   deletions: z.int().nonnegative(),
   changed_files: z.int().nonnegative(),
-  base: RawBranchEnd,
+  base: RawBranchEnd.extend({ repo: z.object({ default_branch: z.string() }).nullish() }),
   head: RawBranchEnd.partial({ ref: true }),
 });
 
@@ -126,6 +126,7 @@ export async function getPullRequestInfo(
       state: merged === true || (raw.value.merged_at ?? null) !== null ? "merged" : state,
       draft: draft ?? false,
       base: branch.success ? branch.data : null,
+      baseIsDefault: branch.success && base.repo?.default_branch === branch.data,
       head: head.sha,
       author: shown(raw.value.user?.login),
       ...(avatar.success ? { authorAvatar: avatar.data } : {}),

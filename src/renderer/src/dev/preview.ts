@@ -872,6 +872,7 @@ function previewInfo(overrides: Partial<GitHubPullRequestInfo> = {}): GitHubPull
     state: "open",
     draft: false,
     base: "main",
+    baseIsDefault: true,
     head: ACTIVITY_HEAD,
     author: "mira",
     authorAvatar: "https://avatars.githubusercontent.com/u/583231?s=64",
@@ -2448,9 +2449,24 @@ export function applyPreviewState(): void {
       );
       break;
     }
-    case "summary-pr": {
+    case "summary-pr":
+    case "summary-pr-long-branch":
+    case "summary-pr-long-branches": {
       // The Summary of a review of a pull request, with gh signed in: the
       // pull request's block above the title, and the Findings heading's Post 4 to GitHub….
+      // The long scenes name branches of real length, into the default branch and into another.
+      const branches: Partial<GitHubPullRequestInfo> =
+        state === "summary-pr"
+          ? {}
+          : {
+              headRef: "aleks/feature-very-long-branch-name-for-the-new-review-flow",
+              ...(state === "summary-pr-long-branches"
+                ? {
+                    base: "release/2026.12-hotfix-train-for-the-ingest-service",
+                    baseIsDefault: false,
+                  }
+                : {}),
+            };
       useGitHubStore.setState({
         status: { kind: "connected", login: "you" },
       });
@@ -2474,7 +2490,11 @@ export function applyPreviewState(): void {
         },
         reviewPath: "/preview/fixture.reviewer.json",
       });
-      seedFacts(PREVIEW_PR, { phase: "loaded", value: previewInfo(), fetchedAt: Date.now() });
+      seedFacts(PREVIEW_PR, {
+        phase: "loaded",
+        value: previewInfo(branches),
+        fetchedAt: Date.now(),
+      });
       break;
     }
     case "guide":
