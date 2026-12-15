@@ -58,6 +58,7 @@ export function badNameReason(name: string): BadNameReason | null {
   return segments.some((segment) => segment === "" || segment === ".") ? "malformed" : null;
 }
 
+// Approximates APFS's case- and normalization-insensitive name key; coarser is safe, finer is the bug.
 export function sameFileKey(path: string): string {
   return path.normalize("NFKD").toLowerCase().toUpperCase().toLowerCase().normalize("NFKC");
 }

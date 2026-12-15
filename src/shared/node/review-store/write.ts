@@ -122,6 +122,7 @@ export async function writeReviewZip(dest: string, files: ReviewFiles): Promise<
   return await placed(target, temp, () => writeFile(temp, zipped.bytes, { flag: "wx" }));
 }
 
+// node has no rename that refuses an existing target, so a destination created after the second check is replaced.
 async function placed(
   target: string,
   temp: string,

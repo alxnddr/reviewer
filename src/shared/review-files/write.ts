@@ -88,6 +88,7 @@ type Put = (path: string, text: string) => void;
 
 export function sealedReviewJsonText(json: SealedReviewJson): string {
   const { repo, base, head, reviewedHead, pr, digest } = json;
+  // pr's keys sorted so equal pull requests serialize to the same bytes.
   const ordered = {
     format: REVIEW_FORMAT,
     repo,

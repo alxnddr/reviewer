@@ -63,6 +63,7 @@ export function readReviewJson(text: string, mode: ReadMode): ReviewJsonRead {
   const schema = Object.hasOwn(document, "pinned") ? DraftReviewJson : SealedReviewJson;
   const parsed = schema.safeParse(document);
   if (parsed.success) {
+    // zod drops an unknown key inside a plain nested object (pr) silently; name it.
     const dropped = droppedKeys(document, parsed.data);
     return mode === "strict" && dropped.length > 0
       ? { ok: false, problems: dropped.map((key) => unknownKey(key)) }

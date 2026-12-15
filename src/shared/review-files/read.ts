@@ -117,6 +117,7 @@ export function readReviewFiles(files: ReviewFiles, mode: ReadMode): ReviewFiles
   const reviewJson = readJson(sorted.reviewJson, reading);
   const overview = sorted.reviewMd === null ? null : readOverview(sorted.reviewMd, reading);
   const patch = sorted.patch === null ? null : readPatch(sorted.patch, reading);
+  // Without a readable review.json the folder is refused anyway; don't refuse its ranges twice.
   const draft = reviewJson === null || isDraft(reviewJson);
   const layers = readLayers(sorted.layers, draft, reading);
   const comments = readFindings(sorted.findings, reading);

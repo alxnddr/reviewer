@@ -16,6 +16,7 @@ function compareBytes(a: Uint8Array, b: Uint8Array): number {
   return a.length - b.length;
 }
 
+// Each part is length-prefixed so no two sets of files give the same input.
 export function digestInput(files: ReviewFiles): Uint8Array {
   const entries: DigestEntry[] = [...files]
     .filter(([path]) => path !== REVIEW_JSON && classifyPath(path).kind !== "ignored")

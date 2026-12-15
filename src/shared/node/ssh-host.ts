@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 
+// Absolute: a GUI app's PATH is launchd's.
 export const SSH_BINARY = "/usr/bin/ssh";
 
+// A letter or digit first, so a host can never read as an ssh option.
 const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9.-]*$/u;
 
 export const SSH_TIMEOUT_MS = 5_000;

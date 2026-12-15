@@ -9,6 +9,7 @@ export type TextKind = "markdown" | "json" | "patch";
 
 export type DecodedText = { ok: true; text: string } | { ok: false; problem: ReviewFileProblem };
 
+// ignoreBOM keeps a byte order mark in the text so it can be refused.
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const encoder = new TextEncoder();
 
@@ -18,6 +19,7 @@ function positionAt(text: string, offset: number): LineColumn {
   return { line: before.split(NEWLINE).length, column: offset - lastNewline };
 }
 
+// Refuse, never normalize: a comment's fingerprint hashes these exact bytes.
 export function decodeText(file: string, bytes: Uint8Array, kind: TextKind): DecodedText {
   let text: string;
   try {
@@ -41,6 +43,7 @@ export function decodeText(file: string, bytes: Uint8Array, kind: TextKind): Dec
 const SURROGATE_MIN = 0xd8_00;
 const SURROGATE_MAX = 0xdf_ff;
 
+// A lone surrogate is written as invalid UTF-8 so the reader refuses the file instead of reading U+FFFD.
 export function encodeText(text: string): Uint8Array {
   if (text.isWellFormed()) {
     return encoder.encode(text);

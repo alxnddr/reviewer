@@ -31,9 +31,12 @@ export type FrontMatterRead =
   | { ok: false; problems: ReviewFileProblem[] };
 
 const YAML_OPTIONS = {
+  // failsafe: every scalar stays the string written, so "2024" and "true" are not a number and a boolean.
   schema: "failsafe",
+  // yaml's uniqueKeys check is quadratic; duplicates are counted with a Set in readFrontMatter.
   uniqueKeys: false,
   prettyErrors: false,
+  // "warn" would print through process.emitWarning onto rvw's stderr; "silent" also drops the MULTIPLE_DOCS error.
   logLevel: "error",
 } as const;
 
@@ -129,6 +132,7 @@ function documentProblems(
   if (problems.length > 0) {
     return problems.toSorted(bySource);
   }
+  // YAML drops a comment silently, so "fixes #12" in a note would lose "#12": refuse comments outright.
   if (document.commentBefore != null || document.comment != null) {
     problems.push({ file, ...at(0), kind: "frontMatterComment" });
   }
@@ -149,6 +153,7 @@ function bySource(a: LineColumn, b: LineColumn): number {
   return a.line - b.line || a.column - b.column;
 }
 
+// A stack, not recursion: hostile front matter can nest a flow sequence thousands deep.
 function walkNodes(root: unknown, visit: (node: Node) => void): void {
   const pending: unknown[] = [root];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {

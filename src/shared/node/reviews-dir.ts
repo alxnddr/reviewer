@@ -1,6 +1,7 @@
 import { basename, join } from "node:path";
 import { reviewSuffix, type ReviewKind } from "../review-kind";
 
+// One --repo=<path> token: Chromium may reorder argv, splitting a two-token pair.
 export const REVIEW_REPO_SWITCH = "--repo";
 
 export const REVIEW_BEHIND_SWITCH = "--behind";
@@ -10,9 +11,11 @@ export function reviewsDir(
   home: string,
 ): string {
   const override = env.RVW_HOME;
-  return override !== undefined && override.length > 0
-    ? join(override, "reviews")
-    : join(home || "/", ".rvw", "reviews");
+  if (override !== undefined && override.length > 0) {
+    return join(override, "reviews");
+  }
+  // An empty HOME would make the path relative to whatever cwd each program starts in.
+  return join(home || "/", ".rvw", "reviews");
 }
 
 export function reviewFileName(

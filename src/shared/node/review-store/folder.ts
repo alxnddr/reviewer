@@ -158,6 +158,7 @@ async function walkFolder(root: string): Promise<FolderWalk> {
   return { ok: true, found, stamp: { modifiedMs: newest, entries, bytes: onDisk } };
 }
 
+// node has no openat/fdopendir; this re-check narrows, but cannot close, a swap-and-swap-back race.
 async function stillThere(folder: Pending): Promise<boolean> {
   try {
     return sameIdentity(identityOf(await stat(folder.absolute, { bigint: true })), folder.identity);
@@ -198,6 +199,7 @@ export async function readCapped(
   const follow = what.kind === "inside" ? constants.O_NOFOLLOW : 0;
   let handle;
   try {
+    // O_NONBLOCK so a FIFO swapped into the file's place answers at once instead of blocking.
     handle = await open(absolute, constants.O_RDONLY | constants.O_NONBLOCK | follow);
   } catch (error) {
     return errnoCode(error) === "ELOOP" ? { kind: "link" } : { kind: "error", error };

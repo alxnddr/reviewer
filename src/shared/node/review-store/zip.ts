@@ -1,3 +1,4 @@
+// fflate/browser: the same code without the worker_threads import the CLI's builtin allow-list refuses.
 import { Inflate, zipSync, type Zippable } from "fflate/browser";
 import { classifyPath, type ReviewFiles } from "../../review-files/names";
 import {
@@ -91,6 +92,7 @@ export function readZip(bytes: Uint8Array): ZipRead {
   return inflateEntries(bytes, placed.files);
 }
 
+// Only an end record whose comment reaches EOF, so a comment holding the signature cannot fake one.
 function endRecordAt(view: DataView): number | null {
   const last = view.byteLength - END_RECORD_BYTES;
   const first = Math.max(0, last - MAX_COMMENT_BYTES);
@@ -208,6 +210,7 @@ function readRecord(
   if ((flags & FLAG_ENCRYPTED) !== 0) {
     return { ok: false, code: "encryptedEntry", name: shown };
   }
+  // ditto makes a symlink from the mode whatever host byte the entry claims.
   const type = (external >>> 16) & MODE_TYPE_MASK;
   if (type === TYPE_SYMLINK) {
     return { ok: false, code: "symlinkInside", name: shown };
@@ -263,6 +266,7 @@ function placeEntries(entries: readonly Located[]): Placement {
 
 type Spelling = { path: string; folder: boolean };
 
+// ditto merges folders that differ only by APFS folding, so the extracted review would differ from this read.
 function duplicateOf(entries: readonly Entry[]): string | null {
   const entryKeys = new Set<string>();
   const spelt = new Map<string, Spelling>();
@@ -330,6 +334,7 @@ function locateEntries(
     located.push({ ...entry, dataStart: local.dataStart });
     regions.push({ path: entry.path, start: entry.localOffset, end: local.end });
   }
+  // Regions must tile the file: a stray byte is where a second zip, which unzip would extract, can hide.
   const ordered = regions.toSorted((a, b) => a.start - b.start);
   let covered = 0;
   for (const region of ordered) {
@@ -382,6 +387,7 @@ function localRegion(
   if ((entry.flags & FLAG_DESCRIPTOR) === 0) {
     return valuesEqual(local, sums) ? { dataStart, end: dataEnd } : "mismatch";
   }
+  // Info-ZIP on a pipe writes the size in the local header and leaves CRC and compressed size zero.
   if (!local.every((value, index) => value === 0 || value === sums[index])) {
     return "mismatch";
   }
@@ -496,6 +502,7 @@ export function crc32(bytes: Uint8Array): number {
   return signed < 0 ? signed + UINT32_RANGE : signed;
 }
 
+// fflate writes MS-DOS local time, so the date is built from local fields to be identical in every time zone.
 const FIXED_MTIME = new Date(1980, 0, 1);
 
 const LEVEL = 6;

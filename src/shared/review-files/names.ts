@@ -129,6 +129,7 @@ export function lookupId<T>(
     : { kind: "many", names: matches.map((entry) => nameOf(entry)) };
 }
 
+// Compared as digit strings, never parsed, so a 400-digit prefix cannot overflow.
 export function byNumberedName(a: string, b: string): number {
   const left = prefixDigits(a);
   const right = prefixDigits(b);

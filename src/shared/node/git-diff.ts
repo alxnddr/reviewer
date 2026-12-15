@@ -1,3 +1,4 @@
+// The app and rvw must produce byte-identical patches, or anchors placed against an embedded patch drift.
 export const DIFF_CONFIG = [
   "-c",
   "core.quotepath=false",
