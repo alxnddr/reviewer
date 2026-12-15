@@ -1,6 +1,6 @@
 import { EXIT_CANNOT_RUN, type LocalContext } from "./context";
 
-export type CliErrorCode =
+type CliErrorCode =
   | "badRef"
   | "noBase"
   | "gitFailed"
@@ -30,7 +30,7 @@ export type CliErrorCode =
 
 export type CliError = { readonly code: CliErrorCode; readonly message: string };
 
-export type CliErrorEnvelope = { readonly ok: false; readonly error: CliError };
+type CliErrorEnvelope = { readonly ok: false; readonly error: CliError };
 
 export type JsonLayout = "compact" | "pretty";
 

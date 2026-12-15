@@ -4,7 +4,7 @@ import { version } from "../package.json";
 
 export const VERSION: string = version;
 
-export function bundlePath(): string {
+function bundlePath(): string {
   return fileURLToPath(import.meta.url);
 }
 

@@ -4,12 +4,12 @@ import { REVIEW_BEHIND_SWITCH, REVIEW_REPO_SWITCH } from "../src/shared/node/rev
 
 // Must match appId in electron-builder.yml.
 export const APP_BUNDLE_ID = "dev.al.reviewer";
-export const APP_PRODUCT_NAME = "Reviewer";
+const APP_PRODUCT_NAME = "Reviewer";
 
 // Absolute so a PATH shim cannot intercept the launch.
 const MACOS_OPEN = "/usr/bin/open";
 
-export type LaunchResult = { readonly ok: true } | { readonly ok: false; readonly message: string };
+type LaunchResult = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
 export function openArgsFor(
   platform: NodeJS.Platform,

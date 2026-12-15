@@ -10,9 +10,9 @@ import {
 import { ReviewRef } from "../src/shared/git";
 import type { ReviewArtifact } from "../src/shared/review";
 
-export type GitCapture = { ok: true; stdout: string } | { ok: false; message: string };
+type GitCapture = { ok: true; stdout: string } | { ok: false; message: string };
 
-export type PatchCapture = { ok: true; patch: string } | { ok: false; message: string };
+type PatchCapture = { ok: true; patch: string } | { ok: false; message: string };
 
 const TIMEOUT_MS = 30_000;
 

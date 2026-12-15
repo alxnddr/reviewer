@@ -11,7 +11,6 @@ import {
   fileStats,
   numberedLines,
   numberedLinesAt,
-  patchSections,
   selectFiles,
   statLines,
   type FileStat,
@@ -216,20 +215,5 @@ describe("selectFiles", () => {
       ok: false,
       missing: ["src/nope.ts", "bar.ts"],
     });
-  });
-});
-
-describe("patchSections", () => {
-  it("cuts a git patch into one section per file that joins back into the patch", () => {
-    const sections = patchSections(MULTI_STATUS_PATCH);
-    expect(sections.map((section) => section.file.path)).toEqual([
-      "added.txt",
-      "doomed.txt",
-      "greet.ts",
-      "img.png",
-      "newname.txt",
-      "notes.txt",
-    ]);
-    expect(sections.map((section) => section.text).join("")).toBe(MULTI_STATUS_PATCH);
   });
 });

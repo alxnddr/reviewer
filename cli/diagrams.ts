@@ -21,13 +21,11 @@ export function diagramCheckers(): DiagramCheckers {
   };
 }
 
-export type DiagramDepsFailure = { readonly ok: false; readonly message: string };
+type DiagramDepsFailure = { readonly ok: false; readonly message: string };
 
-export type DiagramDepsResult =
-  | { readonly ok: true; readonly deps: ValidationDeps }
-  | DiagramDepsFailure;
+type DiagramDepsResult = { readonly ok: true; readonly deps: ValidationDeps } | DiagramDepsFailure;
 
-export type MermaidVerdicts =
+type MermaidVerdicts =
   | { readonly ok: true; readonly verdicts: ReadonlyMap<string, DiagramCheck> }
   | DiagramDepsFailure;
 
@@ -104,7 +102,7 @@ export async function checkMermaid(
   return { ok: true, verdicts };
 }
 
-export type MermaidParser = { parse: (source: string) => Promise<unknown> };
+type MermaidParser = { parse: (source: string) => Promise<unknown> };
 
 let loading: Promise<MermaidParser> | null = null;
 

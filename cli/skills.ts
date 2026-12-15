@@ -10,7 +10,7 @@ export type SkillSummary = {
   readonly path: string;
 };
 
-export type SkillsResult = { ok: true; skills: SkillSummary[] } | { ok: false; message: string };
+type SkillsResult = { ok: true; skills: SkillSummary[] } | { ok: false; message: string };
 
 const SKILL_FILE = "SKILL.md";
 const FRONTMATTER_FENCE = "---";

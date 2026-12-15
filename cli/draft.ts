@@ -40,7 +40,7 @@ export function draftReviewJsonText(json: DraftReviewJson): string {
   return `${JSON.stringify(ordered, null, 2)}\n`;
 }
 
-export type PinCheck =
+type PinCheck =
   | { readonly ok: true; readonly base: string; readonly head: string }
   | { readonly ok: false; readonly error: CliError };
 
@@ -62,7 +62,7 @@ export function checkPins(env: NodeJS.ProcessEnv, draft: DraftReviewJson): PinCh
   return { ok: true, base: draft.pinned.base, head: draft.pinned.head };
 }
 
-export type PinnedPatch =
+type PinnedPatch =
   | { readonly ok: true; readonly patch: string; readonly base: string; readonly head: string }
   | { readonly ok: false; readonly error: CliError };
 
@@ -136,10 +136,7 @@ export function excludeDrafts(
   }
 }
 
-export type DraftWrite =
-  | { ok: true }
-  | { ok: false; code: "exists" }
-  | { ok: false; error: CliError };
+type DraftWrite = { ok: true } | { ok: false; code: "exists" } | { ok: false; error: CliError };
 
 export function writeDraftFolder(root: string, files: ReviewFiles): DraftWrite {
   if (existsSync(root)) {
@@ -200,7 +197,7 @@ export function replaceDraftFolder(root: string, files: ReviewFiles): DraftWrite
   return { ok: true };
 }
 
-export const EMITTED_STAMP = ".emitted.json";
+const EMITTED_STAMP = ".emitted.json";
 
 const EmittedStamp = z.strictObject({
   digest: z.string(),
@@ -225,7 +222,7 @@ export function stampEmitted(
   }
 }
 
-export type ExistingDraft =
+type ExistingDraft =
   | { readonly kind: "none" }
   | { readonly kind: "emitted"; readonly out: string }
   | { readonly kind: "unemitted" };
@@ -261,7 +258,7 @@ export type OpenedDraft = {
   readonly reviewJson: DraftReviewJson;
 };
 
-export type DraftOpen =
+type DraftOpen =
   | { ok: true; draft: OpenedDraft }
   | { ok: false; why: "unreadable"; error: CliError }
   | { ok: false; why: "noReviewJson" | "written" };

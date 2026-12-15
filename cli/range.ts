@@ -2,13 +2,13 @@ import { BranchName, CommitSha } from "../src/shared/git";
 import { git } from "./git";
 import type { CliError } from "./errors";
 
-export type RangeFlags = {
+type RangeFlags = {
   readonly repo?: string;
   readonly base?: string;
   readonly head?: string;
 };
 
-export type ResolvedRange = {
+type ResolvedRange = {
   readonly repoPath: string;
   readonly base: string;
   readonly head: string;
@@ -17,7 +17,7 @@ export type ResolvedRange = {
   readonly baseFrom: string | null;
 };
 
-export type RangeResult =
+type RangeResult =
   | { readonly ok: true; readonly range: ResolvedRange }
   | { readonly ok: false; readonly error: CliError };
 
@@ -93,7 +93,7 @@ export function resolveRange(env: NodeJS.ProcessEnv, flags: RangeFlags, cwd: str
   };
 }
 
-export type RefResult =
+type RefResult =
   | { readonly ok: true; readonly ref: string; readonly sha: string }
   | { readonly ok: false; readonly error: CliError };
 

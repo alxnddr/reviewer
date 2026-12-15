@@ -14,11 +14,11 @@ import type { CliError } from "./errors";
 
 const SPELLINGS = "its URL (https://github.com/owner/repo/pull/123), owner/repo#123, or its number";
 
-export type PullRequestArgRead =
+type PullRequestArgRead =
   | { readonly ok: true; readonly arg: PullRequestArg }
   | { readonly ok: false; readonly error: CliError };
 
-export type PullRequestResolution =
+type PullRequestResolution =
   | { readonly ok: true; readonly pr: PullRequest }
   | { readonly ok: false; readonly error: CliError };
 

@@ -39,7 +39,7 @@ export type ReadableReview = {
   readonly problems: number;
 };
 
-export type ReadableReviewRead =
+type ReadableReviewRead =
   | { readonly kind: "read"; readonly review: ReadableReview }
   | { readonly kind: "refused"; readonly path: string; readonly lines: readonly string[] }
   | { readonly kind: "cannotRun"; readonly error: CliError };

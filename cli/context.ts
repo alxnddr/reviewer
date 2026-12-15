@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import type { StricliProcess } from "@stricli/core";
 import { errnoCode, errorMessage } from "../src/shared/errors";
 
-export type StdinRead =
+type StdinRead =
   | { readonly ok: true; readonly bytes: string }
   | { readonly ok: false; readonly reason: "tty" }
   | { readonly ok: false; readonly reason: "failed"; readonly message: string };
@@ -40,7 +40,7 @@ export type Fd0 = {
   readonly pause: () => void;
 };
 
-export const STDIN_READ_BYTES = 64 * 1024;
+const STDIN_READ_BYTES = 64 * 1024;
 
 const STDIN_RETRY_MS = 10;
 

@@ -24,12 +24,12 @@ export type LocatedProblem = {
   readonly message: string;
 };
 
-export type ProseLayer = {
+type ProseLayer = {
   readonly description?: string | undefined;
   readonly children: readonly ProseLayer[];
 };
 
-export type ProseComment = AnchorSpan & { readonly postable?: string | undefined };
+type ProseComment = AnchorSpan & { readonly postable?: string | undefined };
 
 export type FolderMap = {
   readonly locations: FileLocations;
@@ -133,7 +133,7 @@ function warningLocation(warning: ValidationWarning, map: FolderMap): FileLocati
   }
 }
 
-export function layerField(ordinal: string): string {
+function layerField(ordinal: string): string {
   return ordinal
     .split(".")
     .map((position, depth) => `${depth === 0 ? "layers" : ".children"}[${Number(position) - 1}]`)

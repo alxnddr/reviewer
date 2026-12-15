@@ -17,11 +17,11 @@ import {
 } from "../src/tools/review-coverage";
 import { describeReason } from "./coverage-report";
 
-export type PatchSection = { readonly file: PatchFile; readonly text: string };
+type PatchSection = { readonly file: PatchFile; readonly text: string };
 
 const FILE_BREAK = /^diff --git /gmu;
 
-export function patchSections(patch: string): PatchSection[] {
+function patchSections(patch: string): PatchSection[] {
   const starts = [...patch.matchAll(FILE_BREAK)].map((match) => match.index);
   return starts.flatMap((start, at) => {
     const text = patch.slice(start, starts[at + 1] ?? patch.length);
@@ -31,7 +31,7 @@ export function patchSections(patch: string): PatchSection[] {
   });
 }
 
-export type PatchSelection =
+type PatchSelection =
   | { readonly ok: true; readonly patch: string }
   | { readonly ok: false; readonly missing: readonly string[] };
 
@@ -179,7 +179,7 @@ export function numberedLinesAt(patch: string, place: Place): NumberedAt {
   return lines.length > 1 ? { kind: "lines", lines } : { kind: "noRows", spans };
 }
 
-export type NumberedAt =
+type NumberedAt =
   | { readonly kind: "lines"; readonly lines: string[] }
   | { readonly kind: "noFile" }
   | { readonly kind: "noRows"; readonly spans: string[] };

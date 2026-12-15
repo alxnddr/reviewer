@@ -39,18 +39,15 @@ export type DraftFolder = {
 
 export type SealedReview = {
   readonly form: "sealed";
-  readonly kind: "folder" | "zip";
-  readonly path: string;
   readonly artifact: ReviewArtifact;
   readonly leftOut: ReviewLeftOut | null;
   readonly locations: FileLocations;
   readonly digest: DigestStatus;
-  readonly files: ReviewFiles;
 };
 
 export type CliReview = DraftFolder | SealedReview;
 
-export type CliReviewRead =
+type CliReviewRead =
   | { readonly kind: "read"; readonly review: CliReview }
   | {
       readonly kind: "refused";
@@ -74,7 +71,7 @@ export async function readCliReview(
   if (!source.ok) {
     return { kind: "cannotRun", error: sourceError(absolute, source) };
   }
-  return fromFiles(source.realPath, source.kind, source.files, mode);
+  return fromFiles(source.realPath, source.files, mode);
 }
 
 async function unnamedFolder(absolute: string, mode: ReadMode): Promise<CliReviewRead> {
@@ -104,15 +101,10 @@ async function unnamedFolder(absolute: string, mode: ReadMode): Promise<CliRevie
   if (!folder.ok) {
     return { kind: "cannotRun", error: sourceError(root, folder) };
   }
-  return fromFiles(root, "folder", folder.files, mode);
+  return fromFiles(root, folder.files, mode);
 }
 
-function fromFiles(
-  path: string,
-  kind: "folder" | "zip",
-  files: ReviewFiles,
-  mode: ReadMode,
-): CliReviewRead {
+function fromFiles(path: string, files: ReviewFiles, mode: ReadMode): CliReviewRead {
   const pending = existingOverview(files).kind === "placeholder";
   const withoutPlaceholder = new Map([...files].filter(([name]) => !pending || name !== REVIEW_MD));
   const draftRead = readReviewFiles(withoutPlaceholder, mode);
@@ -158,13 +150,10 @@ function fromFiles(
     kind: "read",
     review: {
       form: "sealed",
-      kind,
-      path,
       artifact: sealed.artifact,
       leftOut: sealed.leftOut,
       locations: sealed.locations,
-      digest: digest === undefined ? "absent" : digestOf(files) === digest ? "matches" : "differs",
-      files,
+      digest: digestStatus(files, digest),
     },
   };
 }
@@ -302,7 +291,7 @@ export function sourceError(path: string, failure: ReviewSourceFailure): CliErro
   }
 }
 
-export type ExistingOverview =
+type ExistingOverview =
   | { readonly kind: "none" }
   | { readonly kind: "placeholder" }
   | {
@@ -406,3 +395,10 @@ export const NO_OVERVIEW_PROBLEM = {
   message:
     "no overview yet — write it last: rvw add overview --title 'The change in one line' < overview.md",
 } as const;
+
+function digestStatus(files: ReviewFiles, digest: string | undefined): DigestStatus {
+  if (digest === undefined) {
+    return "absent";
+  }
+  return digestOf(files) === digest ? "matches" : "differs";
+}

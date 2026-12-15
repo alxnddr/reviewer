@@ -2,7 +2,7 @@ import { headFileOf, type HeadFile, type HeadLookup } from "../src/shared/head-f
 import { MAX_PATCH_BYTES } from "../src/shared/node/git-diff";
 import { git, LITERAL_PATHSPECS } from "./git";
 
-export type HeadFiles = {
+type HeadFiles = {
   deps: { head: HeadLookup };
   failures: () => readonly string[];
 };

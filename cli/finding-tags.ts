@@ -3,7 +3,7 @@ import type { AnchorSpan } from "../src/shared/review";
 
 const FINDING_AT = /(<Finding\b[^>]*?\bat=)(['"])([^'"]*)\2/gu;
 
-export type TagRewrite = { readonly text: string; readonly count: number };
+type TagRewrite = { readonly text: string; readonly count: number };
 
 export function rewriteFindingTags(text: string, from: AnchorSpan, to: string): TagRewrite {
   let count = 0;
