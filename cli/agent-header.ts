@@ -1,6 +1,6 @@
 import type { LocalContext } from "./context";
 
-export const AGENT_HEADER = [
+const AGENT_HEADER = [
   "rvw hands a review your agent has already written to the Reviewer app.",
   "It never performs the review.",
   "",
@@ -11,7 +11,7 @@ export const AGENT_HEADER = [
   "",
 ].join("\n");
 
-export function wantsAgentHeader(inputs: readonly string[]): boolean {
+function wantsAgentHeader(inputs: readonly string[]): boolean {
   return inputs.every((input) => input === "-h" || input === "--help" || input === "help");
 }
 

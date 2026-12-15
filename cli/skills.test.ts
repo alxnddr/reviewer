@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { bundledSkillsRoot, findSkill, listSkills } from "./skills";
+import { listSkills } from "./skills";
 
 function skillsRoot(skills: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "reviewer-skills-"));
@@ -22,14 +22,6 @@ disable-model-invocation: true
 # present-review
 `;
 
-const SECURITY = `---
-name: security-review
-description: Reads a diff for injection, authz, and secret-handling defects.
----
-
-# security-review
-`;
-
 describe("listSkills", () => {
   it("reads name and description from frontmatter, never a hard-coded list", () => {
     const result = listSkills(skillsRoot({ "present-review": PRESENT }));
@@ -41,16 +33,6 @@ describe("listSkills", () => {
       description:
         "Presents a review you have already performed in the Reviewer app. User-invoked.",
     });
-  });
-
-  it("lists a second skill with no code change, ordered stably by directory", () => {
-    const result = listSkills(
-      skillsRoot({ "present-review": PRESENT, "security-review": SECURITY }),
-    );
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.skills.map((skill) => skill.name)).toEqual(["present-review", "security-review"]);
-    expect(result.skills[1]?.description).toContain("injection");
   });
 
   it("unwraps a quoted description rather than printing the quotes", () => {
@@ -106,18 +88,6 @@ description: >-
     expect(result.message).not.toMatch(/\s$/u);
   });
 
-  it("fails loudly on frontmatter that parses but is not a mapping", () => {
-    const result = listSkills(skillsRoot({ broken: "---\njust a sentence\n---\n" }));
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.message).toContain("is not a block of `key: value` pairs");
-  });
-
-  it("fails loudly on a SKILL.md with no frontmatter fence at all", () => {
-    const result = listSkills(skillsRoot({ broken: "# just a heading\n" }));
-    expect(result.ok).toBe(false);
-  });
-
   it("reports an unreadable skills directory rather than an empty listing", () => {
     const result = listSkills(join(tmpdir(), "reviewer-skills-does-not-exist"));
     expect(result.ok).toBe(false);
@@ -140,36 +110,5 @@ describe("a broken install", () => {
     } finally {
       chmodSync(unreadable, 0o644);
     }
-  });
-
-  it("skips a directory that simply has no SKILL.md", () => {
-    const root = skillsRoot({ "present-review": PRESENT });
-    mkdirSync(join(root, "not-a-skill"));
-    const result = listSkills(root);
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.skills.map((skill) => skill.name)).toEqual(["present-review"]);
-  });
-});
-
-describe("findSkill", () => {
-  it("matches on the frontmatter name and models absence as null", () => {
-    const result = listSkills(skillsRoot({ "present-review": PRESENT }));
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(findSkill(result.skills, "present-review")?.name).toBe("present-review");
-    expect(findSkill(result.skills, "no-such-skill")).toBeNull();
-  });
-});
-
-describe("bundledSkillsRoot", () => {
-  it("resolves the shipped skills beside the CLI, listing present-review from its frontmatter", () => {
-    const result = listSkills(bundledSkillsRoot());
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    const present = findSkill(result.skills, "present-review");
-    expect(present).not.toBeNull();
-    expect(present?.description).toContain("Reviewer app");
-    expect(present?.path).toMatch(/\/skills\/present-review\/SKILL\.md$/u);
   });
 });

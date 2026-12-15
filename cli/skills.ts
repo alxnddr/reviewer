@@ -56,10 +56,6 @@ export function listSkills(root: string): SkillsResult {
   return { ok: true, skills };
 }
 
-export function findSkill(skills: readonly SkillSummary[], name: string): SkillSummary | null {
-  return skills.find((skill) => skill.name === name) ?? null;
-}
-
 type FrontmatterResult =
   | { ok: true; fields: ReadonlyMap<string, string> }
   | { ok: false; reason: string };

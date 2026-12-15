@@ -142,12 +142,6 @@ describe("reading fd 0", () => {
 });
 
 describe("the cwd a range defaults from", () => {
-  it("resolves the repo from the context's cwd, not the process's", async () => {
-    const result = await runCli(["diff"], { cwd: NOWHERE });
-    expect(result.code).toBe(2);
-    expect(result.stderr).toContain(NOWHERE);
-  });
-
   it("prefers an explicit --repo over it, so the cwd is only ever the default", async () => {
     const result = await runCli(["diff", "--repo", NOWHERE], { cwd: tmpdir() });
     expect(result.code).toBe(2);

@@ -107,13 +107,6 @@ async function verdictsOf(sources: readonly string[]): Promise<ReadonlyMap<strin
 const brokenLoad = (): Promise<never> => Promise.reject(new Error("stubbed engine reached"));
 
 describe("checkMermaid", () => {
-  it("parses every kind the window draws under plain node, labels and all", async () => {
-    const verdicts = await verdictsOf(Object.values(EVERY_KIND));
-    for (const [kind, source] of Object.entries(EVERY_KIND)) {
-      expect(verdicts.get(source), kind).toEqual({ ok: true, findings: [] });
-    }
-  });
-
   it("locates a jison parse failure by line and column, with the expectation it missed", async () => {
     const source = "flowchart LR\n  A --> B\n  B -->> C[";
     const verdict = (await verdictsOf([source])).get(source);

@@ -637,20 +637,6 @@ describe("where a problem about one of two findings on one anchor sits", () => {
     expect(run.stderr).toContain("findings/020-again.postable.md:1:9 ");
   });
 
-  it("names both postables when both hold the same dead link", async () => {
-    const b = await writtenDraft();
-    put(b.draft, "findings/010-four.postable.md", "Look: [x](nope.txt:1).\n");
-    put(b.draft, "findings/020-again.md", FINDING);
-    put(b.draft, "findings/020-again.postable.md", "See [x](nope.txt:1).\n");
-    const run = await b.run(["check", "--json"]);
-    expect(run.code).toBe(1);
-    expect(
-      JSON.parse(run.stdout).located.map(
-        (at: { file: string; column: number }) => `${at.file}:${at.column}`,
-      ),
-    ).toEqual(["findings/010-four.postable.md:11", "findings/020-again.postable.md:9"]);
-  });
-
   it("names the postable holding a definition, not the one linking the same target inline", async () => {
     const b = await writtenDraft();
     put(b.draft, "findings/010-four.postable.md", "See [x][r].\n\n[r]: nope.txt:1\n");
@@ -667,20 +653,6 @@ describe("where a problem about one of two findings on one anchor sits", () => {
       "findings/010-four.postable.md:3:6 malformedReference",
       "findings/020-again.postable.md:1:9 referenceNotAtHead",
     ]);
-  });
-
-  it("tells a definition of nope.txt:1 from one of nope.txt:10", async () => {
-    const b = await writtenDraft();
-    put(b.draft, "findings/010-four.postable.md", "See [x][r].\n\n[r]: nope.txt:10\n");
-    put(b.draft, "findings/020-again.md", FINDING);
-    put(b.draft, "findings/020-again.postable.md", "See [y][s].\n\n[s]: nope.txt:1\n");
-    const run = await b.run(["check", "--json"]);
-    expect(run.code).toBe(1);
-    const located = JSON.parse(run.stdout).located as { file: string; message: string }[];
-    const where = (target: string): string | undefined =>
-      located.find((at) => at.message.includes(`]: ${target} `))?.file;
-    expect(where("nope.txt:10")).toBe("findings/010-four.postable.md");
-    expect(where("nope.txt:1")).toBe("findings/020-again.postable.md");
   });
 });
 

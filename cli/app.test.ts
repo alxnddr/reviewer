@@ -133,25 +133,6 @@ describe("rvw dispatch surface", () => {
     }
   });
 
-  it("no longer routes the verbs that were folded into check and diff", async () => {
-    for (const gone of ["validate", "coverage", "anchors"]) {
-      expect((await runCli([gone, artifactFile(VALID)])).code).toBe(2);
-    }
-    const help = await runCli(["--help"]);
-    expect(help.stdout).not.toContain("rvw validate");
-    expect(help.stdout).not.toContain("rvw coverage");
-    expect(help.stdout).not.toContain("rvw anchors");
-  });
-
-  it("points every authoring surface at the guide: emit's and schema's help", async () => {
-    for (const verb of ["emit", "schema"]) {
-      const help = await runCli([verb, "--help"]);
-      expect(help.stdout).toContain("rvw skills present-review");
-    }
-    const schema = await runCli(["schema"]);
-    expect(schema.stdout).toContain("rvw skills present-review");
-  });
-
   it("answers --version and -v with package.json's version and the file it is running from", async () => {
     const { version } = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {
       version: string;

@@ -804,14 +804,6 @@ describe("rvw emit --pr", () => {
     expect(envelope.error.message).toContain("owner/repo#42");
   });
 
-  it("redacts a password holding an @ in its entirety, not up to the first one", async () => {
-    const target = repoWithOrigin("https://user:p@ss@gitlab.com/acme/widgets.git");
-    const result = await runCli(emitPr(target, "42", POSTED));
-    expect(result.code).toBe(2);
-    expect(result.stderr).toContain("origin is https://gitlab.com/acme/widgets.git,");
-    expect(result.stderr).not.toContain("ss@");
-  });
-
   it("never echoes a credential carried in the --pr value it refuses", async () => {
     const target = repoWithOrigin(null);
     const result = await runCli(

@@ -1,6 +1,6 @@
 import { buildCommand } from "@stricli/core";
 import { grammarCard } from "../grammar-card";
-import { bundledSkillsRoot, findSkill, listSkills, type SkillSummary } from "../skills";
+import { bundledSkillsRoot, listSkills, type SkillSummary } from "../skills";
 import { EXIT_READY, type LocalContext } from "../context";
 import {
   jsonLayout,
@@ -84,8 +84,8 @@ export const skillsCommand = buildCommand<SkillsFlags, [string | undefined], Loc
       return;
     }
 
-    const skill = findSkill(result.skills, name);
-    if (skill === null) {
+    const skill = result.skills.find((each) => each.name === name);
+    if (skill === undefined) {
       const known = result.skills.map((each) => each.name).join(", ");
       writeCannotRun(this, layout, {
         code: "noSuchSkill",

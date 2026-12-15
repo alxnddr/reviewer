@@ -86,5 +86,6 @@ describe("rvw entrypoint exit codes (real process)", () => {
 
   it("keeps the header out of machine-read output", () => {
     expect(rvw(["schema", "--json"]).stdout).not.toContain("AGENTS START HERE");
+    expect(rvw(["emit", "--help"]).stdout).not.toContain("AGENTS START HERE");
   });
 });
