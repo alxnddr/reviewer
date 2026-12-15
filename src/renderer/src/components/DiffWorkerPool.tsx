@@ -10,7 +10,6 @@ import {
 } from "@/lib/diff/highlight-warmup";
 import { useSettingsStore } from "@/stores/settings";
 
-// Pierre defaults to 8 workers, each initialised with the full theme and grammar payload.
 const MAX_POOL_SIZE = 4;
 
 function DiffThemeSync(): null {

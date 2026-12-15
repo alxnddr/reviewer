@@ -15,11 +15,12 @@ import type { PatchFile } from "../../../shared/diff/patch";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import type { Comment, ReviewLayer, ReviewOverview } from "../../../shared/review";
+import { EMPTY_COMMENTS, EMPTY_LAYERS, useDocumentWiring } from "@/components/DocumentWiring";
 import { layerSectionDomId } from "@/components/OverviewLayerSection";
 import type { ChapterLinks } from "@/lib/chapter-link";
-import { figureFiles, type FigureFiles } from "@/lib/document-figures";
+import type { FigureFiles } from "@/lib/document-figures";
 import type { FindingLinks } from "@/lib/finding-link";
-import { headSource, type HeadSource } from "@/lib/head-files";
+import type { HeadSource } from "@/lib/head-files";
 import { buildOverview, type OverviewModel } from "@/lib/overview";
 import type { MovedProgress, PullRequestMoved } from "@/lib/pull-request-moved";
 import { NO_READ_FILES } from "@/lib/read-progress";
@@ -71,6 +72,7 @@ function useDocPosition(page: DocPage): {
     }
     return registerPlaceReader(mount.sessionId, () => ({
       kind: page,
+      // Read live at the moment of leaving: the debounced report is stale when a click follows a scroll.
       top: ref.current?.scrollTop ?? mount.top,
     }));
   }, [mount, page, registerPlaceReader]);
@@ -103,9 +105,6 @@ function serveDocReturn(scroller: HTMLElement, docReturn: DocReturn, top: number
       return assertNever(docReturn);
   }
 }
-
-const EMPTY_COMMENTS: Comment[] = [];
-const EMPTY_LAYERS: ReviewLayer[] = [];
 
 type DocumentProse = {
   overview: ReviewOverview | null;
@@ -143,15 +142,12 @@ export function useDocumentProse(): DocumentProse {
     (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
   );
   const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
-  const reviewHeadRef = useReviewStore(
-    (state) => selectActiveSlice(state)?.reviewOrigin?.head ?? null,
-  );
   const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
   const { moved, worktree, progress } = usePullRequestMoved(pr, reviewedHead, repoPath);
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const focusReference = useReviewStore((state) => state.focusReference);
-  const focusComment = useReviewStore((state) => state.focusComment);
+  const { figures, head, chapters, findings } = useDocumentWiring();
 
   const files = diff !== null && diff.phase === "loaded" ? diff.files : null;
   const overviewModel = useMemo(
@@ -159,22 +155,6 @@ export function useDocumentProse(): DocumentProse {
     [layers, files, comments, frozen, readFiles],
   );
   const filePaths = useMemo(() => (files ?? []).map((file) => file.path), [files]);
-  const narrowed = useReviewStore(
-    (state) => (selectActiveSlice(state)?.reviewSubrange ?? null) !== null,
-  );
-  const figures = useMemo(() => figureFiles(diff, narrowed), [diff, narrowed]);
-  const head = useMemo(
-    () => headSource({ frozen, repoPath, reviewedHead, head: reviewHeadRef }),
-    [frozen, repoPath, reviewedHead, reviewHeadRef],
-  );
-  const chapters = useMemo(
-    (): ChapterLinks => ({ layers, onOpen: setActiveLayer }),
-    [layers, setActiveLayer],
-  );
-  const findings = useMemo(
-    (): FindingLinks => ({ comments, onOpen: focusComment }),
-    [comments, focusComment],
-  );
   const drift =
     moved === null && progress === "settled"
       ? reviewDrift({ reviewedHead, reviewDiff, log })
