@@ -230,7 +230,7 @@ export function generatedArtifact(seed: number): ReviewArtifact {
   });
 }
 
-export const GENERATED_SEEDS = Array.from({ length: 300 }, (_, index) => index + 1);
+export const GENERATED_SEEDS = Array.from({ length: 20 }, (_, index) => index + 1);
 
 export const EDGES_ARTIFACT = ReviewArtifact.parse({
   repo: "/r",

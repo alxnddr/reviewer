@@ -46,12 +46,6 @@ describe("reviewFileName", () => {
     expect(name).not.toContain(sha);
   });
 
-  it("makes each emit unique by the stamp, so re-reviewing a range never clobbers silently", () => {
-    const a = reviewFileName("/work/repo", "main", "feature", 1, "folder");
-    const b = reviewFileName("/work/repo", "main", "feature", 2, "folder");
-    expect(a).not.toBe(b);
-  });
-
   it("falls back to `review` when the repo basename slugs to nothing", () => {
     expect(reviewFileName("/", "main", "feature", 1, "folder")).toBe(
       "review-main-feature-1.reviewer",

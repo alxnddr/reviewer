@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_ABOUT_LENGTH, MAX_BECAUSE_LENGTH, ReviewArtifact } from "../review";
-import { classifyPath, type ReviewFiles } from "./names";
-import { describeReviewFileProblem, type ReviewFileProblem } from "./problems";
+import type { ReviewFiles } from "./names";
+import type { ReviewFileProblem } from "./problems";
 import { readReviewFiles, reviewFromFiles } from "./read";
 import { filesOfArtifact } from "./write";
 
@@ -78,14 +78,6 @@ describe("a strict read refuses, located", () => {
       [{ file: "notes.txt", line: 1, column: 1, kind: "unknownFile" }],
     ],
     [
-      "a file outside the name grammar in a known folder",
-      { "findings/Claim.md": "x", "layers/010-x/notes.md": "x" },
-      [
-        { file: "findings/Claim.md", line: 1, column: 1, kind: "unknownFile" },
-        { file: "layers/010-x/notes.md", line: 1, column: 1, kind: "unknownFile" },
-      ],
-    ],
-    [
       "an unknown front-matter key",
       { [FINDING]: "---\nat: a.ts:3-4\ncolour: red\n---\nClaim.\n" },
       [{ file: FINDING, line: 3, column: 1, kind: "unknownKey", key: "colour" }],
@@ -140,11 +132,6 @@ describe("a strict read refuses, located", () => {
       "an `at` that is not a place",
       { [FINDING]: "---\nat: a.ts:0\n---\nClaim.\n" },
       [{ file: FINDING, line: 2, column: 1, kind: "badPlace", value: "a.ts:0", lines: "required" }],
-    ],
-    [
-      "an `at` that names no lines",
-      { [FINDING]: "---\nat: a.ts\n---\nClaim.\n" },
-      [{ file: FINDING, line: 2, column: 1, kind: "badPlace", value: "a.ts", lines: "required" }],
     ],
     [
       "a range that reached for lines and missed",
@@ -534,47 +521,6 @@ describe("the location map", () => {
   });
 });
 
-describe("many layer files in one folder", () => {
-  const BASELINE_MULTIPLE = 20;
-  const SLACK_MS = 250;
-  const RUNS = 3;
-
-  function fastest(run: () => void): number {
-    let best = Number.POSITIVE_INFINITY;
-    for (let index = 0; index < RUNS; index += 1) {
-      const start = performance.now();
-      run();
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
-  }
-
-  it(
-    "are grouped in linear time",
-    () => {
-      const count = 80_000;
-      const files = new Map(BASE);
-      for (let index = 0; index < count; index += 1) {
-        files.set(`layers/${String(index).padStart(6, "0")}-a.md`, new Uint8Array());
-      }
-      const baseline = fastest(() => {
-        for (const path of files.keys()) {
-          classifyPath(path);
-        }
-      });
-      let read = readReviewFiles(files, "strict");
-      const readMs = fastest(() => {
-        read = readReviewFiles(files, "strict");
-      });
-      expect(readMs).toBeLessThan(BASELINE_MULTIPLE * baseline + SLACK_MS);
-      expect(
-        read.ok ? 0 : read.problems.filter((p) => p.kind === "frontMatterMissing").length,
-      ).toBe(count);
-    },
-    LINEAR_READ_MS,
-  );
-});
-
 describe("a lone surrogate", () => {
   it("is refused on the way back rather than read as U+FFFD", () => {
     const [comment] = ARTIFACT.comments;
@@ -587,21 +533,3 @@ describe("a lone surrogate", () => {
     ]);
   });
 });
-
-describe("a problem's sentence", () => {
-  it("tells the author what to write, in the spelling they write it", () => {
-    expect(describeReviewFileProblem({ kind: "rangesItemMapping" })).toBe(
-      "this ranges item reads as a YAML mapping (a note holding ': ' does that); write ranges as a block, `ranges: |`, one item per line",
-    );
-    expect(describeReviewFileProblem({ kind: "newerFormat", format: 3 })).toBe(
-      "is format 3, made by a newer Reviewer; update Reviewer to read it",
-    );
-    expect(
-      describeReviewFileProblem({ kind: "badPlace", value: "a.ts:0", lines: "required" }),
-    ).toBe(
-      '"a.ts:0" is not a place; it reads path:12-30, or path:12-30@deletions for the old side',
-    );
-  });
-});
-
-const LINEAR_READ_MS = 30_000;

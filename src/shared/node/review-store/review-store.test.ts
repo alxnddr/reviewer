@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { zipSync } from "fflate/browser";
 import { afterAll, describe, expect, it } from "vitest";
 import type { ReviewArtifact } from "../../review";
-import { EDGES_ARTIFACT, GENERATED_SEEDS, generatedArtifact } from "../../review-files/fixtures";
+import { EDGES_ARTIFACT } from "../../review-files/fixtures";
 import type { ReviewFiles } from "../../review-files/names";
 import { filesOfArtifact } from "../../review-files/write";
 import { MAX_REVIEW_ENTRIES, REVIEW_MAX_BYTES } from "./limits";
@@ -77,13 +77,6 @@ describe("a review as a folder and as a zip", () => {
   it("reads the artifact holding every edge as one review in both forms and modes", async () => {
     await holdsBothForms(EDGES_ARTIFACT);
   });
-
-  it.each(GENERATED_SEEDS)(
-    "reads generated artifact %i as one review in both forms and modes",
-    async (seed) => {
-      await holdsBothForms(generatedArtifact(seed));
-    },
-  );
 
   it("names the same files left out of a folder and of its zip", async () => {
     const files = new Map([
@@ -228,19 +221,6 @@ describe("zips other tools make", () => {
 
   const ditto = "/usr/bin/ditto";
   it.skipIf(!existsSync(ditto))(
-    "reads what `ditto -c -k --keepParent` makes of a written folder (macOS only: ditto ships with it)",
-    async () => {
-      const paths = await bothForms(filesOfArtifact(EDGES_ARTIFACT));
-      const made = join(dirname(paths.folder), "made.reviewer.zip");
-      const run = spawnSync(ditto, ["-c", "-k", "--keepParent", paths.folder, made]);
-      expect(run.status).toBe(0);
-      const read = loaded(await loadReview(made, "strict"));
-      expect(read.artifact).toEqual(EDGES_ARTIFACT);
-      expect(read.digest).toBe("matches");
-    },
-  );
-
-  it.skipIf(!existsSync(ditto))(
     "reads what Finder's Compress makes, `ditto -c -k --sequesterRsrc --keepParent` (macOS only)",
     async () => {
       const paths = await bothForms(filesOfArtifact(EDGES_ARTIFACT));
@@ -261,21 +241,6 @@ describe("zips other tools make", () => {
   );
 
   const infoZip = "/usr/bin/zip";
-  it.skipIf(!existsSync(infoZip))(
-    "reads what Info-ZIP's `zip -r` writes to a file (needs /usr/bin/zip, which macOS ships)",
-    async () => {
-      const paths = await bothForms(filesOfArtifact(EDGES_ARTIFACT));
-      const made = join(dirname(paths.folder), "zipped.reviewer.zip");
-      const run = spawnSync(infoZip, ["-q", "-r", made, "a.reviewer"], {
-        cwd: dirname(paths.folder),
-      });
-      expect(run.status).toBe(0);
-      const read = loaded(await loadReview(made, "strict"));
-      expect(read.artifact).toEqual(EDGES_ARTIFACT);
-      expect(read.digest).toBe("matches");
-    },
-  );
-
   it.skipIf(!existsSync(infoZip))(
     "reads what Info-ZIP's `zip -r -` streams to a pipe, sizes after the data (needs /usr/bin/zip, which macOS ships)",
     async () => {

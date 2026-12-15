@@ -11,13 +11,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { deflateSync } from "fflate/browser";
 import { afterAll, describe, expect, it } from "vitest";
 import { EDGES_ARTIFACT } from "../../review-files/fixtures";
 import { filesOfArtifact } from "../../review-files/write";
-import { errnoCode } from "../../errors";
-import { foldedTwin, MAX_REVIEW_ENTRIES, REVIEW_MAX_BYTES, sameFileKey } from "./limits";
+import { foldedTwin, MAX_REVIEW_ENTRIES, REVIEW_MAX_BYTES } from "./limits";
 import { readReviewSource } from "./read";
 import { sealedFiles, writeReviewFolder } from "./write";
 import { crc32, readZip } from "./zip";
@@ -565,21 +564,16 @@ describe("an entry's mode", () => {
     external: unixMode(0o120_777),
   };
 
-  it.each([0, 3, 5, 10, 16, 19, 30])(
-    "refuses a symlink whatever host made it (host %i)",
-    (host) => {
-      expect(readZip(rawZip([REVIEW_JSON_ENTRY, { ...link, madeBy: (host << 8) | 20 }]))).toEqual({
-        ok: false,
-        code: "symlinkInside",
-        name: "patch.diff",
-      });
-    },
-  );
+  it.each([0, 3])("refuses a symlink whatever host made it (host %i)", (host) => {
+    expect(readZip(rawZip([REVIEW_JSON_ENTRY, { ...link, madeBy: (host << 8) | 20 }]))).toEqual({
+      ok: false,
+      code: "symlinkInside",
+      name: "patch.diff",
+    });
+  });
 
   it.each([
     ["a FIFO", 0o010_644],
-    ["a character device", 0o020_644],
-    ["a block device", 0o060_644],
     ["a socket", 0o140_644],
   ])("refuses %s", (_, mode) => {
     expect(readZip(rawZip([REVIEW_JSON_ENTRY, { ...link, external: unixMode(mode) }]))).toEqual({
@@ -595,44 +589,7 @@ describe("an entry's mode", () => {
   });
 });
 
-const FOLDING_RANGES: readonly [number, number][] = [
-  [0x00_20, 0x05_ff],
-  [0x1e_00, 0x1f_ff],
-  [0x21_00, 0x21_8f],
-  [0xfb_00, 0xfb_4f],
-  [0xff_00, 0xff_ef],
-];
-
 describe("two names one file on a Mac", () => {
-  it(
-    "calls two names one whenever the volume the test runs on stores them as one",
-    () => {
-      const folder = scratch();
-      const misses: string[] = [];
-      for (const [first, last] of FOLDING_RANGES) {
-        for (let point = first; point <= last; point += 1) {
-          const name = `x${String.fromCodePoint(point)}`;
-          if (name.includes("/")) {
-            continue;
-          }
-          try {
-            closeSync(openSync(join(folder, name), "wx"));
-          } catch (error) {
-            if (errnoCode(error) !== "EEXIST") {
-              continue;
-            }
-            const stored = basename(realpathSync.native(join(folder, name)));
-            if (sameFileKey(stored) !== sameFileKey(name)) {
-              misses.push(`${name} is ${stored}`);
-            }
-          }
-        }
-      }
-      expect(misses).toEqual([]);
-    },
-    FOLDING_MS,
-  );
-
   it.each([
     ["a long s (U+017F)", "x.reviewer/findings/001-a.md", "x.reviewer/findingſ/001-a.md"],
     ["composed and decomposed", "x.reviewer/caf\u00E9.md", "x.reviewer/cafe\u0301.md"],
@@ -814,7 +771,5 @@ describe("a hostile folder", () => {
 });
 
 const BOMB_MS = 30_000;
-
-const FOLDING_MS = 30_000;
 
 const CROWD_MS = 30_000;

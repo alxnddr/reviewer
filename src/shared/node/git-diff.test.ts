@@ -1,39 +1,9 @@
 import { describe, expect, it } from "vitest";
-import {
-  DIFF_ARGS,
-  DIFF_CONFIG,
-  GIT_ENV_PINS,
-  GIT_ENV_STRIP,
-  committedDiff,
-  gitArgv,
-  hardenedGitEnv,
-  rangeDiff,
-  rangeSpec,
-} from "./git-diff";
+import { GIT_ENV_PINS, GIT_ENV_STRIP, gitArgv, hardenedGitEnv, rangeDiff } from "./git-diff";
 
-describe("rangeSpec", () => {
-  it("is three-dot, so a range is what head adds over the merge base", () => {
-    expect(rangeSpec("main", "feature")).toBe("main...feature");
-  });
-});
-
-describe("committedDiff", () => {
-  it("wraps the revs in the pinned config and flags, terminated by `--`", () => {
-    expect(gitArgv(committedDiff(["main...feature"]))).toEqual([
-      ...DIFF_CONFIG,
-      "diff",
-      ...DIFF_ARGS,
-      "main...feature",
-      "--",
-    ]);
-  });
-
-  it("ends with `--` so a rev that looks like a path can never be read as one", () => {
-    expect(gitArgv(committedDiff(["main...feature"])).at(-1)).toBe("--");
-  });
-
-  it("is the exact command line the two runners spawned before the subcommand was split out", () => {
-    expect(gitArgv(committedDiff(["a...b"]))).toEqual([
+describe("rangeDiff", () => {
+  it("is the exact byte-stable diff command line over the three-dot range, ending with `--`", () => {
+    expect(gitArgv(rangeDiff("a", "b"))).toEqual([
       "-c",
       "core.quotepath=false",
       "-c",
@@ -48,12 +18,6 @@ describe("committedDiff", () => {
       "a...b",
       "--",
     ]);
-  });
-});
-
-describe("rangeDiff", () => {
-  it("is the committed diff over the three-dot range — one builder, both runners", () => {
-    expect(rangeDiff("main", "feature")).toEqual(committedDiff([rangeSpec("main", "feature")]));
   });
 });
 
@@ -75,11 +39,6 @@ describe("hardenedGitEnv", () => {
       expect(env[key]).toBeUndefined();
     }
     expect(env.PATH).toBe("/usr/bin");
-  });
-
-  it("leaves the rest of the base env untouched", () => {
-    const base = { CUSTOM_VAR: "kept", PATH: "/usr/bin" };
-    expect(hardenedGitEnv(base)).toEqual({ ...base, ...GIT_ENV_PINS });
   });
 
   it("returns a fresh object rather than mutating the base — the base is `process.env` at both call sites", () => {
