@@ -411,6 +411,11 @@ export const SUMMARY_SCENARIOS = {
       );
       const markedGroup = await groupOf(page, BLOCKING.claim);
       run.check("the marked row sinks under Done", markedGroup === "Done", markedGroup);
+      // The mark opened the next unmarked row; shut it, so the walk below starts from a plain list.
+      const nextRow = findingRow(page, FINDINGS[1].body.trim());
+      if ((await nextRow.header.getAttribute("aria-expanded")) === "true") {
+        await nextRow.header.click();
+      }
       if ((await row.header.getAttribute("aria-expanded")) !== "true") {
         await row.header.click();
       }
