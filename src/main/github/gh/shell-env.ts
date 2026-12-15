@@ -8,7 +8,7 @@ export type ShellEnv = { env: Record<string, string>; gh: string | null };
 
 const NO_SHELL: ShellEnv = { env: {}, gh: null };
 
-export const SHELL_TIMEOUT_MS = 5_000;
+const SHELL_TIMEOUT_MS = 5_000;
 const SHELL_MAX_OUTPUT_BYTES = 256 * 1024;
 
 const START = "\0RVW-ENV-START\0";
@@ -143,7 +143,7 @@ export function fixedGhPaths(home: string, user: string): readonly string[] {
   ];
 }
 
-export async function isExecutableFile(path: string): Promise<boolean> {
+async function isExecutableFile(path: string): Promise<boolean> {
   try {
     await access(path, constants.X_OK);
     return (await stat(path)).isFile();

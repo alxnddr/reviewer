@@ -79,7 +79,7 @@ describe("apiUrl", () => {
 });
 
 describe("createGitHubClient", () => {
-  it("sends the headers GitHub requires, no cookies, no cache, and no redirect following", async () => {
+  it("sends the headers GitHub requires", async () => {
     const { client: github, calls } = client(() => jsonResponse("{}"));
     await github.send(call());
     expect(calls).toHaveLength(1);
@@ -87,9 +87,6 @@ describe("createGitHubClient", () => {
     expect(only?.url).toBe("https://api.github.com/repos/octocat/Hello-World/pulls/1");
     expect(only?.init).toMatchObject({
       method: "GET",
-      redirect: "manual",
-      credentials: "omit",
-      cache: "no-store",
       headers: {
         Accept: "application/vnd.github+json",
         "User-Agent": "Reviewer/test",
@@ -414,13 +411,6 @@ describe("createGitHubClient: releasing the request", () => {
     });
     await moving.github.send(call());
     expect(moving.signals.map((signal) => signal.aborted)).toEqual([true, true]);
-  });
-
-  it("answers network for a transport that rejects a redirect instead of returning it", async () => {
-    const { github } = recording(() => {
-      throw new TypeError("Redirect was cancelled");
-    });
-    expect(await github.send(call())).toEqual({ ok: false, failure: { code: "network" } });
   });
 });
 

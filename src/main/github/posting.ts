@@ -96,7 +96,7 @@ function reviewOf(
   return { ok: true, review: { session, pr, reviewedHead, artifactPath: session.reviewPath } };
 }
 
-export function recordFor(
+function recordFor(
   stored: GitHubPostRecord | null,
   pr: PullRequest,
   reviewedHead: CommitSha,
@@ -108,7 +108,7 @@ export function recordFor(
     : { pullRequest: pr, reviewedHead, comments: {} };
 }
 
-export function withCopies(record: GitHubPostRecord, elsewhere: PostedEntries): GitHubPostRecord {
+function withCopies(record: GitHubPostRecord, elsewhere: PostedEntries): GitHubPostRecord {
   const comments = { ...record.comments };
   for (const [fingerprint, entry] of Object.entries(elsewhere)) {
     comments[fingerprint] ??= entry;
@@ -159,7 +159,7 @@ export type Planned = {
   digest: string;
 };
 
-export function isSameComment(pending: PendingComment, planned: Planned): boolean {
+function isSameComment(pending: PendingComment, planned: Planned): boolean {
   const { startLine, endLine } = planned.comment;
   const range = startLine !== endLine;
   return (

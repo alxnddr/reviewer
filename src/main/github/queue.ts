@@ -21,7 +21,7 @@ import { authScope, type GitHubAuth, type GitHubClient } from "./client";
 import { failureForErrors, runGraphql } from "./graphql";
 import { GRAPHQL } from "./graphql-documents";
 
-export const QUEUE_MEMO_MS = 60_000;
+const QUEUE_MEMO_MS = 60_000;
 
 export const QueueLogin = GitHubOwner.brand<"QueueLogin">();
 export type QueueLogin = z.infer<typeof QueueLogin>;

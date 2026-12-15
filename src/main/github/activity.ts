@@ -25,7 +25,7 @@ import { authScope, type GitHubAuth, type GitHubClient } from "./client";
 import { failureForErrors, runGraphql, type GraphqlError } from "./graphql";
 import { GRAPHQL } from "./graphql-documents";
 
-export const ACTIVITY_MEMO_MS = 60_000;
+const ACTIVITY_MEMO_MS = 60_000;
 
 const RawActor = z
   .object({ kind: z.string().max(64), login: z.string(), avatarUrl: z.unknown().optional() })

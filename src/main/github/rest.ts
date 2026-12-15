@@ -13,7 +13,7 @@ import { pullRequestLabel, type PullRequest } from "../../shared/pull-request";
 import { apiPath, authScope, getJson, type GitHubAuth, type GitHubClient } from "./client";
 
 const PULL_REQUEST_MAX_BYTES = 2 * 1024 * 1024;
-export const DIFF_MAX_BYTES = 16 * 1024 * 1024;
+const DIFF_MAX_BYTES = 16 * 1024 * 1024;
 
 function pullRequestPath(pr: PullRequest): string {
   switch (pr.host) {
@@ -119,7 +119,7 @@ export async function getPullRequestInfo(
   };
 }
 
-export const PULL_REQUEST_MEMO_MS = 60_000;
+const PULL_REQUEST_MEMO_MS = 60_000;
 
 export type PullRequestReadOptions = { fresh?: boolean; auth: GitHubAuth };
 

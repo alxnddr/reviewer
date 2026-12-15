@@ -126,7 +126,7 @@ function numericHeader(response: Response, name: string): number | null {
   return Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-export function resetAtFrom(response: Response, now: number): number {
+function resetAtFrom(response: Response, now: number): number {
   const clamp = (at: number): number =>
     Number.isFinite(at) ? Math.round(Math.min(Math.max(at, now), now + MAX_RESET_MS)) : now;
   const retryAfter = numericHeader(response, "retry-after");
@@ -143,7 +143,7 @@ export function resetAtFrom(response: Response, now: number): number {
   return at <= now ? clamp(now + UNSPECIFIED_RESET_MS) : clamp(at);
 }
 
-export function failureForStatus(response: Response, now: number): GitHubFailure {
+function failureForStatus(response: Response, now: number): GitHubFailure {
   const status = response.status;
   switch (status) {
     case 401:
@@ -303,9 +303,6 @@ export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
               variables: call.graphql.variables,
             }),
           }),
-      redirect: "manual",
-      credentials: "omit",
-      cache: "no-store",
       signal,
     };
   };

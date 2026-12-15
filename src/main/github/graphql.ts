@@ -56,10 +56,7 @@ function errorsAt(
   );
 }
 
-export function notFoundAt(
-  errors: readonly GraphqlError[],
-  path: readonly (string | number)[],
-): boolean {
+function notFoundAt(errors: readonly GraphqlError[], path: readonly (string | number)[]): boolean {
   const here = errorsAt(errors, path);
   return here.length > 0 && here.every((error) => error.type === "NOT_FOUND");
 }

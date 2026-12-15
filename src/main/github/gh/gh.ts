@@ -53,7 +53,7 @@ export type GhDeps = {
   now?: () => number;
 };
 
-export const DETECT_TIMEOUT_MS = 10_000;
+const DETECT_TIMEOUT_MS = 10_000;
 export const REVERIFY_MS = 5 * 60 * 1000;
 const RUN_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 17 * 1024 * 1024;

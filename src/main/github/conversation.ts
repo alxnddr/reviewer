@@ -16,11 +16,8 @@ import type { GitHubAuth, GitHubClient } from "./client";
 import { commentUrl, failureForErrors, runGraphql } from "./graphql";
 import { GRAPHQL } from "./graphql-documents";
 
-export const CONVERSATION_THREADS_MAX = 100;
-export const CONVERSATION_COMMENTS_MAX = 30;
-export const CONVERSATION_REVIEWS_MAX = 50;
 export const COMMENT_TEXT_MAX = 4000;
-export const REVIEW_TEXT_MAX = 4000;
+const REVIEW_TEXT_MAX = 4000;
 
 const RawActor = z.object({ kind: z.string().max(64), login: z.string() }).nullable();
 
