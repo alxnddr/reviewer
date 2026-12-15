@@ -119,6 +119,73 @@ function DiagramFence({
 
 const LIST_CLASS = "space-y-1 pl-5 marker:text-text-faint";
 
+const TAG_COMPONENTS: Components = {
+  div: ({ node, children }) => (
+    <DocumentTagElement mark={node?.properties[TAG_MARK]} placement="block">
+      {children}
+    </DocumentTagElement>
+  ),
+  span: ({ node, children }) => (
+    <DocumentTagElement mark={node?.properties[TAG_MARK]} placement="inline">
+      {children}
+    </DocumentTagElement>
+  ),
+};
+
+const PLAIN_COMPONENTS: Components = {
+  p: ({ children }) => <p className="wrap-anywhere">{children}</p>,
+  h1: ({ children }) => <h3 className="text-base font-medium wrap-anywhere">{children}</h3>,
+  h2: ({ children }) => <h3 className="text-base font-medium wrap-anywhere">{children}</h3>,
+  h3: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
+  h4: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
+  h5: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
+  h6: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
+  ul: ({ children, className }) => (
+    <ul
+      className={`${className?.includes("contains-task-list") === true ? "list-none" : "list-disc"} ${LIST_CLASS}`}
+    >
+      {children}
+    </ul>
+  ),
+  ol: ({ children, start }) => (
+    <ol start={start} className={`list-decimal ${LIST_CLASS}`}>
+      {children}
+    </ol>
+  ),
+  li: ({ children }) => <li className="wrap-anywhere">{children}</li>,
+  input: ({ checked, type }) =>
+    type === "checkbox" ? (
+      <input type="checkbox" checked={checked} readOnly className="mr-1.5 align-[-0.1em]" />
+    ) : null,
+  blockquote: ({ children }) => (
+    <blockquote className="border-l-2 border-border-strong pl-3 wrap-anywhere text-text-muted">
+      {children}
+    </blockquote>
+  ),
+  code: ({ children }) => <CodeSpan>{children}</CodeSpan>,
+  hr: () => <hr className="border-border" />,
+  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+  em: ({ children }) => <em className="italic">{children}</em>,
+  del: ({ children }) => <del className="text-text-muted line-through">{children}</del>,
+  table: ({ children }) => (
+    <div className="overflow-x-auto contain-inline-size">
+      <table className="w-full border-collapse text-sm break-normal">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => <thead className="bg-border/20">{children}</thead>,
+  tr: ({ children }) => <tr className="border-b border-border last:border-0">{children}</tr>,
+  th: ({ children, style }) => (
+    <th style={style} className="px-2 py-1 text-left font-medium">
+      {children}
+    </th>
+  ),
+  td: ({ children, style }) => (
+    <td style={style} className="px-2 py-1 align-top">
+      {children}
+    </td>
+  ),
+};
+
 function proseComponents(
   links: ProseLinks | undefined,
   diagrams: boolean,
@@ -127,49 +194,8 @@ function proseComponents(
   const diffFiles = new Set(links?.paths ?? []);
 
   return {
-    ...(tags
-      ? {
-          div: ({ node, children }) => (
-            <DocumentTagElement mark={node?.properties[TAG_MARK]} placement="block">
-              {children}
-            </DocumentTagElement>
-          ),
-          span: ({ node, children }) => (
-            <DocumentTagElement mark={node?.properties[TAG_MARK]} placement="inline">
-              {children}
-            </DocumentTagElement>
-          ),
-        }
-      : {}),
-    p: ({ children }) => <p className="wrap-anywhere">{children}</p>,
-    h1: ({ children }) => <h3 className="text-base font-medium wrap-anywhere">{children}</h3>,
-    h2: ({ children }) => <h3 className="text-base font-medium wrap-anywhere">{children}</h3>,
-    h3: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
-    h4: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
-    h5: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
-    h6: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
-    ul: ({ children, className }) => (
-      <ul
-        className={`${className?.includes("contains-task-list") === true ? "list-none" : "list-disc"} ${LIST_CLASS}`}
-      >
-        {children}
-      </ul>
-    ),
-    ol: ({ children, start }) => (
-      <ol start={start} className={`list-decimal ${LIST_CLASS}`}>
-        {children}
-      </ol>
-    ),
-    li: ({ children }) => <li className="wrap-anywhere">{children}</li>,
-    input: ({ checked, type }) =>
-      type === "checkbox" ? (
-        <input type="checkbox" checked={checked} readOnly className="mr-1.5 align-[-0.1em]" />
-      ) : null,
-    blockquote: ({ children }) => (
-      <blockquote className="border-l-2 border-border-strong pl-3 wrap-anywhere text-text-muted">
-        {children}
-      </blockquote>
-    ),
+    ...(tags ? TAG_COMPONENTS : {}),
+    ...PLAIN_COMPONENTS,
     pre: ({ children, node }) => {
       const fence = (
         <pre className="overflow-x-auto rounded-md contain-inline-size border border-border bg-border/20 px-3 py-2 font-mono text-sm leading-6 whitespace-pre">
@@ -190,11 +216,6 @@ function proseComponents(
       const language = fenceLanguage(code.language);
       return language === null ? fence : <CodeFence language={language} text={code.text} />;
     },
-    code: ({ children }) => <CodeSpan>{children}</CodeSpan>,
-    hr: () => <hr className="border-border" />,
-    strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-    em: ({ children }) => <em className="italic">{children}</em>,
-    del: ({ children }) => <del className="text-text-muted line-through">{children}</del>,
     a: ({ children, href }) => (
       <ProseLink href={href ?? ""} links={links} files={diffFiles}>
         {children}
@@ -204,23 +225,6 @@ function proseComponents(
       <ProseLink href={typeof src === "string" ? src : ""} links={links} files={diffFiles}>
         {alt === undefined || alt === "" ? "Image" : alt}
       </ProseLink>
-    ),
-    table: ({ children }) => (
-      <div className="overflow-x-auto contain-inline-size">
-        <table className="w-full border-collapse text-sm break-normal">{children}</table>
-      </div>
-    ),
-    thead: ({ children }) => <thead className="bg-border/20">{children}</thead>,
-    tr: ({ children }) => <tr className="border-b border-border last:border-0">{children}</tr>,
-    th: ({ children, style }) => (
-      <th style={style} className="px-2 py-1 text-left font-medium">
-        {children}
-      </th>
-    ),
-    td: ({ children, style }) => (
-      <td style={style} className="px-2 py-1 align-top">
-        {children}
-      </td>
     ),
   };
 }
