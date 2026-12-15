@@ -4,7 +4,7 @@ import type { ReviewDrift } from "@/lib/review-drift";
 import { shortSha } from "@/lib/refs";
 import { cn } from "@/lib/utils";
 
-export type ChangeCounts = { files: number; additions: number; deletions: number };
+type ChangeCounts = { files: number; additions: number; deletions: number };
 
 type ChangeStatsProps = {
   counts: ChangeCounts | null;

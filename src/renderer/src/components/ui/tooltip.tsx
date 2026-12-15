@@ -1,5 +1,3 @@
-"use client";
-
 import { useRef, type ReactElement, type ReactNode, type RefObject } from "react";
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 
@@ -7,10 +5,6 @@ import { useOverflowing } from "@/lib/use-overflowing";
 import { cn } from "@/lib/utils";
 
 const TOOLTIP_DELAY_MS = 700;
-
-function TooltipProvider({ delay = 0, ...props }: TooltipPrimitive.Provider.Props) {
-  return <TooltipPrimitive.Provider data-slot="tooltip-provider" delay={delay} {...props} />;
-}
 
 function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
@@ -94,6 +88,7 @@ function TooltipHint({
   }
   return (
     <Tooltip>
+      {/* Delay on the trigger, not a Provider: a shared provider makes the triggers contend for one active slot. */}
       <TooltipTrigger
         ref={triggerRef}
         delay={TOOLTIP_DELAY_MS}
@@ -107,4 +102,4 @@ function TooltipHint({
   );
 }
 
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, TooltipHint, TOOLTIP_DELAY_MS };
+export { Tooltip, TooltipTrigger, TooltipContent, TooltipHint, TOOLTIP_DELAY_MS };

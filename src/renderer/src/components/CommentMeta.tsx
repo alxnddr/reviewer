@@ -13,7 +13,7 @@ function SeverityWord({ severity }: { severity: CommentSeverity }): ReactElement
   );
 }
 
-export function TagWord({ tag }: { tag: string }): ReactElement {
+function TagWord({ tag }: { tag: string }): ReactElement {
   return (
     <span
       className={cn(

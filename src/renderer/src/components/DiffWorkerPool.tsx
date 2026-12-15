@@ -10,17 +10,14 @@ import {
 } from "@/lib/diff/highlight-warmup";
 import { useSettingsStore } from "@/stores/settings";
 
-const FALLBACK_CORE_COUNT = 4;
+// Pierre defaults to 8 workers, each initialised with the full theme and grammar payload.
 const MAX_POOL_SIZE = 4;
-
-export function resolvePoolSize(hardwareConcurrency: number): number {
-  return Math.min(hardwareConcurrency || FALLBACK_CORE_COUNT, MAX_POOL_SIZE);
-}
 
 function DiffThemeSync(): null {
   const pool = useWorkerPool();
   const selection = useSettingsStore((state) => state.resolved.theme);
   const applied = useRef<string | null>(null);
+  // The pool owns the theme globally; a per-CodeView theme is ignored once a pool exists.
   useEffect(() => {
     if (pool === undefined) {
       return;
@@ -36,9 +33,8 @@ function DiffThemeSync(): null {
   return null;
 }
 
-if (typeof window !== "undefined") {
-  warmHighlighter();
-}
+// At module load, so grammars resolve before the pool is first constructed.
+warmHighlighter();
 
 type DiffWorkerPoolProps = {
   children: ReactNode;
@@ -49,7 +45,7 @@ export function DiffWorkerPool({ children }: DiffWorkerPoolProps): ReactElement 
     <WorkerPoolContextProvider
       poolOptions={{
         workerFactory: () => new HighlightWorker(),
-        poolSize: resolvePoolSize(navigator.hardwareConcurrency),
+        poolSize: Math.min(navigator.hardwareConcurrency || MAX_POOL_SIZE, MAX_POOL_SIZE),
       }}
       highlighterOptions={{
         theme: DEFAULT_DIFF_THEME,

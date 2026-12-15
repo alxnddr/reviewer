@@ -8,7 +8,7 @@ import type { ProseLinks } from "@/components/Markdown";
 import { lineMarker } from "@/lib/document-figures";
 import { cn } from "@/lib/utils";
 
-export type FigurePlace = { path: string; span: ReferenceSpan };
+type FigurePlace = { path: string; span: ReferenceSpan };
 
 type FigureCaptionProps = {
   title: string | undefined;

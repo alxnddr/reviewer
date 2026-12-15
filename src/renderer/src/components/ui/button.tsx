@@ -11,8 +11,6 @@ const buttonVariants = cva(
         default: "bg-primary font-medium text-primary-foreground hover:bg-primary/85",
         outline:
           "border-border-strong bg-popover font-medium text-foreground shadow-xs hover:bg-muted aria-expanded:bg-muted",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         chrome:
@@ -24,15 +22,11 @@ const buttonVariants = cva(
       size: {
         default:
           "h-7 gap-1.5 rounded-md px-3 text-sm has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5 [&_svg:not([class*='size-'])]:size-3.5",
-        xs: "h-6 gap-1 rounded-[6px] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-[26px] gap-1.5 rounded-md px-[11px] text-sm in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-[30px] gap-1.5 rounded-md px-3.5 text-base has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3",
+        xs: "h-6 gap-1 rounded-[6px] px-2 text-xs has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-[26px] gap-1.5 rounded-md px-[11px] text-sm has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-3.5",
         icon: "size-[26px] rounded-[6px] [&_svg:not([class*='size-'])]:size-[15px]",
-        "icon-xs":
-          "size-6 rounded-[6px] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm":
-          "size-[26px] rounded-[6px] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3.5",
-        "icon-lg": "size-9",
+        "icon-xs": "size-6 rounded-[6px] [&_svg:not([class*='size-'])]:size-3",
+        "icon-sm": "size-[26px] rounded-[6px] [&_svg:not([class*='size-'])]:size-3.5",
       },
     },
     defaultVariants: {

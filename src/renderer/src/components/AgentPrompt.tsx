@@ -6,22 +6,16 @@ import { GLASS_MUTED } from "@/components/Glass";
 import { useCopyFeedback } from "@/lib/copy-feedback";
 import { cn } from "@/lib/utils";
 
-export const AGENT_REVIEW_COMMAND = "/code-review this branch against main";
+const AGENT_REVIEW_COMMAND = "/code-review this branch against main";
 
-export const AGENT_PROMPT_CLAUSE = "— then present the findings using the rvw CLI.";
+const AGENT_PROMPT_CLAUSE = "— then present the findings using the rvw CLI.";
 
-export function AgentPromptBlock({
-  label,
-  note,
-}: {
-  label?: ReactNode;
-  note?: ReactNode;
-}): ReactElement {
+function AgentPromptBlock({ label }: { label: string }): ReactElement {
   const { copied, confirm } = useCopyFeedback();
 
   return (
     <div className="flex flex-col gap-1.5">
-      {label === undefined ? null : <p className="text-sm text-text-muted">{label}</p>}
+      <p className="text-sm text-text-muted">{label}</p>
       <p className="font-mono text-code leading-5 text-foreground select-text">
         <span className="text-text-faint">{AGENT_REVIEW_COMMAND}</span>
         <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -51,9 +45,6 @@ export function AgentPromptBlock({
           </Button>
         </span>
       </p>
-      {note !== undefined && (
-        <p className="px-0.5 text-sm leading-relaxed text-text-muted">{note}</p>
-      )}
     </div>
   );
 }

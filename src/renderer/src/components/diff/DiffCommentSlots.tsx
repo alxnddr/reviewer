@@ -21,14 +21,14 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
 type AnnotationRenderer = NonNullable<CodeViewProps<DiffSlot>["renderAnnotation"]>;
 
-export type CommentSlots = {
+type CommentSlots = {
   editing: CommentEditTarget | null;
   draft: CommentDraft | null;
   openDraft: (fileId: string, anchor: ReviewAnchor) => void;
   renderAnnotation: AnnotationRenderer;
 };
 
-export type CommentSlotHandlers = {
+type CommentSlotHandlers = {
   onAddComment: (anchor: ReviewAnchor, body: string) => void;
   onEditComment: (commentId: string, field: CommentProse, text: string) => void;
   onDiscardComment: (commentId: string) => void;

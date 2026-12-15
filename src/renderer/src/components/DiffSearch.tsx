@@ -87,7 +87,6 @@ export function DiffSearch({
       </span>
       <TooltipHint content="Match case" side="bottom" align="center">
         <Toggle
-          size="sm"
           aria-label="Match case"
           pressed={caseSensitive}
           onPressedChange={onToggleCase}
