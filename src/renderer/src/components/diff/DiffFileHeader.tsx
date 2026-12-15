@@ -1,7 +1,8 @@
-import { memo, useCallback, type ReactElement } from "react";
+import { memo, useCallback, useMemo, type ReactElement } from "react";
 import type { CodeViewProps } from "@pierre/diffs/react";
 import { Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
 import type { DiffSlot } from "../../../../shared/diff/comment-annotations";
+import type { PatchFile } from "../../../../shared/diff/patch";
 import { Button } from "@/components/ui/button";
 import { FileReadToggle } from "@/components/FileReadToggle";
 import { OpenInEditorButton } from "@/components/OpenInEditorButton";
@@ -16,7 +17,11 @@ export const renderHeaderPrefix: HeaderSlotRenderer = (item) => <FileFoldToggle 
 
 export const renderHeaderMetadata: HeaderSlotRenderer = (item) => <FileReadToggle path={item.id} />;
 
-export function useHeaderFilenameSuffix(binaryPaths: ReadonlySet<string>): HeaderSlotRenderer {
+export function useHeaderFilenameSuffix(files: readonly PatchFile[]): HeaderSlotRenderer {
+  const binaryPaths = useMemo(
+    () => new Set(files.filter((file) => file.isBinary).map((file) => file.path)),
+    [files],
+  );
   return useCallback<HeaderSlotRenderer>(
     (item) => <FileNameSuffix path={item.id} binary={binaryPaths.has(item.id)} />,
     [binaryPaths],

@@ -45,10 +45,17 @@ export function CliBanner(): ReactElement | null {
         onClick={() => void installCli()}
       >
         {installing && <LoaderCircle aria-hidden="true" className="animate-spin" />}
-        {problem === null ? (shadowed ? "Fix rvw" : "Install rvw") : "Try again"}
+        {installWords(problem, shadowed)}
       </Button>
     </div>
   );
+}
+
+function installWords(problem: CliInstallProblem | null, shadowed: boolean): string {
+  if (problem !== null) {
+    return "Try again";
+  }
+  return shadowed ? "Fix rvw" : "Install rvw";
 }
 
 function BannerText({

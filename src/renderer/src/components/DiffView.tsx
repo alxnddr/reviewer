@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, type ReactElement } from "react";
+import { useMemo, useRef, type ReactElement } from "react";
 import { CodeView, type CodeViewHandle } from "@pierre/diffs/react";
 import type { CodeViewDiffItem, FileDiffContentsLoader } from "@pierre/diffs";
 import type { CommentProse, ReviewAnchor } from "../../../shared/review";
@@ -16,6 +16,7 @@ import { indexOfComment, navigableEntries, orderedComments } from "@/lib/diff/co
 import {
   buildDiffItems,
   reuseUnchangedItems,
+  type CommentUiState,
   type DiffSlot,
 } from "../../../shared/diff/comment-annotations";
 import type { MovedBlock } from "../../../shared/diff/moved";
@@ -56,6 +57,51 @@ type DiffViewProps = {
   onFollowMove: (path: string, span: ReferenceSpan) => void;
 };
 
+type DiffItemsInput = {
+  files: PatchFile[];
+  comments: Comment[];
+  slots: CommentUiState;
+  frozen: boolean;
+  diffStyle: DiffStyle;
+  collapsedPaths: ReadonlySet<string>;
+  discards: CommentDiscards;
+  movedBlocks: readonly MovedBlock[];
+};
+
+function useDiffItems(input: DiffItemsInput): readonly CodeViewDiffItem<DiffSlot>[] {
+  const { files, comments, slots, frozen, diffStyle, collapsedPaths, discards, movedBlocks } =
+    input;
+  const { editing, draft } = slots;
+  const lastItems = useRef<readonly CodeViewDiffItem<DiffSlot>[]>([]);
+  return useMemo(() => {
+    const next = reuseUnchangedItems(
+      lastItems.current,
+      buildDiffItems(
+        files,
+        comments,
+        { editing, draft },
+        frozen,
+        diffStyle,
+        collapsedPaths,
+        discards,
+        movedBlocks,
+      ),
+    );
+    lastItems.current = next;
+    return next;
+  }, [files, comments, editing, draft, frozen, diffStyle, collapsedPaths, discards, movedBlocks]);
+}
+
+// Pierre's scroll container has no tabindex; made focusable so PgDn and the arrows scroll the diff.
+function prepareSurface(node: HTMLDivElement | null): void {
+  if (node === null) {
+    return;
+  }
+  node.tabIndex = 0;
+  node.setAttribute("role", "region");
+  node.setAttribute("aria-label", "Diff");
+}
+
 export function DiffView({
   files,
   comments,
@@ -93,24 +139,16 @@ export function DiffView({
 
   const search = useDiffSearch(handleRef, files, collapsedPaths, onSetFileCollapsed);
 
-  const lastItems = useRef<readonly CodeViewDiffItem<DiffSlot>[]>([]);
-  const items = useMemo(() => {
-    const next = reuseUnchangedItems(
-      lastItems.current,
-      buildDiffItems(
-        files,
-        comments,
-        { editing, draft },
-        frozen,
-        diffStyle,
-        collapsedPaths,
-        discards,
-        movedBlocks,
-      ),
-    );
-    lastItems.current = next;
-    return next;
-  }, [files, comments, editing, draft, frozen, diffStyle, collapsedPaths, discards, movedBlocks]);
+  const items = useDiffItems({
+    files,
+    comments,
+    slots: { editing, draft },
+    frozen,
+    diffStyle,
+    collapsedPaths,
+    discards,
+    movedBlocks,
+  });
 
   const entries = useMemo(
     () => orderedComments(files, comments, frozen),
@@ -121,13 +159,8 @@ export function DiffView({
   const navIndex = activeCommentId === null ? -1 : indexOfComment(navEntries, activeCommentId);
   const navActive = navIndex >= 0 ? (navEntries[navIndex] ?? null) : null;
 
-  const binaryPaths = useMemo(
-    () => new Set(files.filter((file) => file.isBinary).map((file) => file.path)),
-    [files],
-  );
-
   const options = useDiffOptions(diffStyle, loadDiffFiles);
-  const renderHeaderFilenameSuffix = useHeaderFilenameSuffix(binaryPaths);
+  const renderHeaderFilenameSuffix = useHeaderFilenameSuffix(files);
   const renderGutterUtility = useGutterUtility(handleRef, openDraft);
 
   const { scrollToComment, onScroll } = useDiffScroll(handleRef, {
@@ -140,15 +173,6 @@ export function DiffView({
     onScrollServed,
     registerPlaceReader,
   });
-
-  const surfaceRef = useCallback((node: HTMLDivElement | null): void => {
-    if (node === null) {
-      return;
-    }
-    node.tabIndex = 0;
-    node.setAttribute("role", "region");
-    node.setAttribute("aria-label", "Diff");
-  }, []);
 
   return (
     <div className="relative h-full">
@@ -164,23 +188,11 @@ export function DiffView({
           />
         </div>
       )}
-      {search.open && (
-        <DiffSearch
-          query={search.query}
-          caseSensitive={search.caseSensitive}
-          matchCount={search.matchCount}
-          activePosition={search.activePosition}
-          focusNonce={search.focusNonce}
-          onQueryChange={search.setQuery}
-          onToggleCase={search.toggleCaseSensitive}
-          onNext={search.goToNext}
-          onPrevious={search.goToPrevious}
-          onClose={search.closeSearch}
-        />
-      )}
+      {search.open && <DiffSearch search={search} />}
+      {/* Every render prop is passed by name: Pierre memoises its portal host on a shallow compare. */}
       <CodeView
         ref={handleRef}
-        containerRef={surfaceRef}
+        containerRef={prepareSurface}
         items={items}
         options={options}
         onScroll={onScroll}

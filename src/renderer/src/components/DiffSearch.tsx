@@ -6,33 +6,29 @@ import { ShortcutHint } from "@/components/ui/kbd";
 import { POPOVER_SURFACE } from "@/components/ui/surface";
 import { Toggle } from "@/components/ui/toggle";
 import { TooltipHint } from "@/components/ui/tooltip";
+import type { DiffSearchState } from "@/lib/diff/use-diff-search";
 import { cn } from "@/lib/utils";
 
-type DiffSearchProps = {
-  query: string;
-  caseSensitive: boolean;
-  matchCount: number;
-  activePosition: number;
-  focusNonce: number;
-  onQueryChange: (query: string) => void;
-  onToggleCase: () => void;
-  onNext: () => void;
-  onPrevious: () => void;
-  onClose: () => void;
-};
+function matchWords(query: string, matchCount: number, activePosition: number): string {
+  if (query.length === 0) {
+    return "";
+  }
+  return matchCount === 0 ? "No results" : `${activePosition}/${matchCount}`;
+}
 
-export function DiffSearch({
-  query,
-  caseSensitive,
-  matchCount,
-  activePosition,
-  focusNonce,
-  onQueryChange,
-  onToggleCase,
-  onNext,
-  onPrevious,
-  onClose,
-}: DiffSearchProps): ReactElement {
+function searchKeyAction(
+  key: string,
+  shift: boolean,
+  search: DiffSearchState,
+): (() => void) | null {
+  if (key === "Enter") {
+    return shift ? search.goToPrevious : search.goToNext;
+  }
+  return key === "Escape" ? search.closeSearch : null;
+}
+
+export function DiffSearch({ search }: { search: DiffSearchState }): ReactElement {
+  const { query, caseSensitive, matchCount, activePosition, focusNonce } = search;
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -43,7 +39,6 @@ export function DiffSearch({
     }
   }, [focusNonce]);
 
-  const hasQuery = query.length > 0;
   const noMatches = matchCount === 0;
 
   return (
@@ -65,31 +60,25 @@ export function DiffSearch({
           aria-label="Find in diff"
           placeholder="Find in diff"
           value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
+          onChange={(event) => search.setQuery(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") {
+            const action = searchKeyAction(event.key, event.shiftKey, search);
+            if (action !== null) {
               event.preventDefault();
-              if (event.shiftKey) {
-                onPrevious();
-              } else {
-                onNext();
-              }
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              onClose();
+              action();
             }
           }}
           className="h-7 w-52 pl-7"
         />
       </div>
       <span className="min-w-14 px-1 text-center text-xs text-text-muted tabular-nums">
-        {hasQuery ? (noMatches ? "No results" : `${activePosition}/${matchCount}`) : ""}
+        {matchWords(query, matchCount, activePosition)}
       </span>
       <TooltipHint content="Match case" side="bottom" align="center">
         <Toggle
           aria-label="Match case"
           pressed={caseSensitive}
-          onPressedChange={onToggleCase}
+          onPressedChange={search.toggleCaseSensitive}
           className="size-7 min-w-7 p-0"
         >
           <CaseSensitive />
@@ -101,7 +90,7 @@ export function DiffSearch({
           size="icon-sm"
           aria-label="Previous match"
           disabled={noMatches}
-          onClick={onPrevious}
+          onClick={search.goToPrevious}
         >
           <ChevronUp />
         </Button>
@@ -112,13 +101,13 @@ export function DiffSearch({
           size="icon-sm"
           aria-label="Next match"
           disabled={noMatches}
-          onClick={onNext}
+          onClick={search.goToNext}
         >
           <ChevronDown />
         </Button>
       </TooltipHint>
       <TooltipHint content={<ShortcutHint id="find.close" />} side="bottom" align="end">
-        <Button variant="ghost" size="icon-sm" aria-label="Close find" onClick={onClose}>
+        <Button variant="ghost" size="icon-sm" aria-label="Close find" onClick={search.closeSearch}>
           <X />
         </Button>
       </TooltipHint>
