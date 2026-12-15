@@ -563,9 +563,15 @@ function standInOnPath(appHome, dir) {
   }
 }
 
+const REAL_GH_PATHS = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/opt/local/bin/gh"];
+
 const SCENARIOS = {
   "no-gh": {
     settings: () => ({}),
+    skip: () =>
+      REAL_GH_PATHS.some((path) => existsSync(path))
+        ? "a real gh is installed at a fixed path"
+        : null,
     run: async (run) => {
       const status = await bridgeStatus(run.page);
       run.observe("githubStatus", status);
@@ -850,6 +856,15 @@ const SCENARIOS = {
   ...TAB_SCENARIOS,
   ...BRANCH_SCENARIOS,
 };
+
+// main finds a gh installed at a fixed path (`fixedGhPaths`) when none is on the shell's PATH, so a
+// scenario that brings no stand-in gets a signed-out one: the reader's real gh is never run.
+for (const scenario of Object.values(SCENARIOS)) {
+  if (scenario.standIn === undefined && scenario !== SCENARIOS["no-gh"]) {
+    scenario.standIn = () => ({ ...signedInTable({}), auth: { hosts: {} } });
+    scenario.standInOnPath = true;
+  }
+}
 
 /** How long a process group a scenario let outlive the app is waited for once the app is gone. */
 const OUTLIVE_WAIT_MS = 60_000;
