@@ -10,6 +10,7 @@ import {
   commitsAhead,
   listBranchTips,
   listWorktrees,
+  resolveCommit,
   remoteDefaultBranch,
   userEmail,
   type BranchTip,
@@ -148,13 +149,23 @@ export async function readRepository(
     return email;
   }
   const defaultBranch = await defaultBranchOf(runner, repoPath, tips.value);
+  const upstream =
+    defaultBranch === null
+      ? null
+      : await resolveCommit(runner, repoPath, `refs/remotes/origin/${defaultBranch}`);
+  if (upstream !== null && !upstream.ok) {
+    return upstream;
+  }
+  const base =
+    defaultBranch === null ? null : upstream?.value ? `origin/${defaultBranch}` : defaultBranch;
   const repo: LocalRepo = {
     path: repoPath,
     name: basename(repoPath),
     defaultBranch,
+    base,
     worktrees: worktrees.value.map((entry) => entry.path),
   };
-  if (defaultBranch === null) {
+  if (defaultBranch === null || base === null) {
     return { ok: true, value: { repo, branches: [] } };
   }
   const since = now.getTime() - RECENT_MS;
@@ -173,7 +184,7 @@ export async function readRepository(
     const ahead = await commitsAhead(
       runner,
       repoPath,
-      `refs/heads/${defaultBranch}`,
+      base === defaultBranch ? `refs/heads/${base}` : `refs/remotes/${base}`,
       `refs/heads/${tip.name}`,
     );
     if (!ahead.ok) {

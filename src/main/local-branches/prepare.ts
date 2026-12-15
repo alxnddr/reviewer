@@ -87,7 +87,7 @@ async function resolveBranch(
   if (repo === undefined) {
     return failed({ code: "notScanned" });
   }
-  if (repo.defaultBranch === null) {
+  if (repo.base === null) {
     return failed({ code: "noDefaultBranch" });
   }
   const tip = await resolveCommit(deps.runner, repo.path, `refs/heads/${branch}`);
@@ -108,7 +108,7 @@ async function resolveBranch(
     ok: true,
     value: {
       repo,
-      base: repo.defaultBranch,
+      base: repo.base,
       branch,
       tip: tip.value,
       checkedOutAt: checkedOut?.path ?? null,

@@ -16,7 +16,7 @@ const PRESSED_AT = NOW - 10 * 60_000;
 
 function scan(tip: string): LocalBranchesResponse {
   return {
-    repos: [{ path: REPO, name: "app", defaultBranch: "main", worktrees: [REPO] }],
+    repos: [{ path: REPO, name: "app", defaultBranch: "main", base: "main", worktrees: [REPO] }],
     branches: [
       {
         repo: REPO,

@@ -94,7 +94,7 @@ describe("scanLocalBranches", () => {
     const tipOf = (name: string): string => git(app, ["rev-parse", `refs/heads/${name}`]);
     const dateOf = (name: string): string => git(app, ["log", "-1", "--format=%cI", name]);
     expect(scan.repos).toEqual([
-      { path: app, name: "app", defaultBranch: "main", worktrees: [app, linked] },
+      { path: app, name: "app", defaultBranch: "main", base: "main", worktrees: [app, linked] },
     ]);
     expect(scan.branches).toEqual([
       {
@@ -117,6 +117,36 @@ describe("scanLocalBranches", () => {
       },
     ]);
     expect(scan.unreadable).toEqual([missing]);
+  });
+
+  it("measures a branch against origin's default branch when local main was never pulled", async () => {
+    const repo = join(root, "pulled", "svc");
+    repoAt(repo);
+    // Upstream moved on by two commits that local main never got; the branch is one past upstream.
+    git(repo, ["switch", "--quiet", "-c", "upstream"]);
+    for (const n of ["u1", "u2"]) {
+      writeFileSync(join(repo, `${n}.txt`), n);
+      git(repo, ["add", "."]);
+      git(repo, ["commit", "--quiet", "-m", n]);
+    }
+    git(repo, ["update-ref", "refs/remotes/origin/main", "upstream"]);
+    git(repo, ["switch", "--quiet", "-c", "mine"]);
+    writeFileSync(join(repo, "mine.txt"), "mine");
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "--quiet", "-m", "mine"]);
+    git(repo, ["switch", "--quiet", "main"]);
+    git(repo, ["branch", "--quiet", "-D", "upstream"]);
+
+    const scan = await scanLocalBranches(
+      createGitRunner(),
+      [join(root, "pulled")],
+      new Date(),
+      join(root, "worktrees"),
+    );
+    expect(scan.repos.map((found) => found.base)).toEqual(["origin/main"]);
+    expect(scan.branches.map(({ name, ahead }) => ({ name, ahead }))).toEqual([
+      { name: "mine", ahead: 1 },
+    ]);
   });
 });
 

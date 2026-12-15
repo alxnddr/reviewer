@@ -27,7 +27,8 @@ export function branchLocation(root: string, repoPath: string, branch: string): 
   const path = join(
     root,
     LOCAL,
-    `${pathComponent(basename(repoPath))}-${repoHash(repoPath)}`,
+    // A letter before the hash, so the name never reads as a pull request's `<repo>-<number>`.
+    `${pathComponent(basename(repoPath))}-h${repoHash(repoPath)}`,
     pathComponent(branch),
   );
   if (!isInside(root, path) || relative(root, path).split(sep).length !== LEVELS) {

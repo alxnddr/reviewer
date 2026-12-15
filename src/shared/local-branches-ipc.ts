@@ -30,6 +30,9 @@ export const LocalRepo = z.object({
   path: RepoPath,
   name: z.string().min(1),
   defaultBranch: BranchName.nullable(),
+  /** What a branch is reviewed against: `origin/<default>` when the remote has it, since a local
+   * default branch the reader never pulls would put upstream's commits in every review. */
+  base: BranchName.nullable(),
   worktrees: z.array(z.string()),
 });
 export type LocalRepo = z.infer<typeof LocalRepo>;

@@ -196,7 +196,7 @@ function BranchRowView({
 }): ReactElement {
   const { branch, repo, stage } = row;
   const line = branchStageLine(stage, now.getTime());
-  const base = repo.defaultBranch ?? "the default branch";
+  const base = repo.base ?? "the default branch";
   return (
     <div className="-mx-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md px-2 py-1.5 hover:bg-muted/80">
       <TooltipHint

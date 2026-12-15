@@ -1689,12 +1689,14 @@ function seedBranchesScene(withFolders: boolean): void {
       path: "/Users/demo/code/reviewer",
       name: "reviewer",
       defaultBranch: "main",
+      base: "main",
       worktrees: ["/Users/demo/code/reviewer"],
     },
     {
       path: "/Users/demo/code/ingest",
       name: "ingest",
       defaultBranch: "main",
+      base: "main",
       worktrees: ["/Users/demo/code/ingest"],
     },
   ];
