@@ -117,7 +117,7 @@ function buildTree(layers: readonly ReviewLayer[]): LayerTree {
 
 /** `buildTree`, memoized on the `layers` array's identity. Every call site here —
  * `layerOutline` and `layerSubtree` — re-derives the same tree from the same array, and
- * callers upstream (`overview.ts`'s per-comment `layerOwning`, `review-export.ts`'s per-comment
+ * callers upstream (`overview.ts`'s per-comment `layerOwning`, `comments-prompt.ts`'s per-comment
  * `layerIndexOfComment`, `read-progress.ts`'s per-layer tallies) call one of those once per
  * item in a loop. `layers` is memoized upstream (`DiffScreen.tsx`, `LayerList.tsx`),
  * so its identity is stable for as long as its content is — the same contract `fileSignatures`

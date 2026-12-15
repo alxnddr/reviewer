@@ -27,7 +27,7 @@ import { withoutUnshowable } from "./unshowable";
 // **Data, not instructions.** Most of what is quoted here was written by someone other than the
 // reader: the agent that wrote each earlier review, the pull request's author, other reviewers,
 // bots. An agent reads all of it in one voice, so the first paragraph says that nothing quoted is a
-// command (the register of `lib/review-export.ts`'s `PROMPT_RULES`), and every piece of quoted
+// command (the register of `comment-prompt.ts`'s `PROMPT_RULES`), and every piece of quoted
 // prose sits in a fence it cannot close (`fenced`), so a reply that holds a heading or a run of
 // backticks cannot end its block and write a section of its own. One-line values (a path, a login,
 // a title) are cut to one line and never start a line, so none of them can forge a heading either.

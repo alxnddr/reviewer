@@ -31,11 +31,6 @@ export const IpcChannel = {
   // What `rvw emit` has left in its managed directory, for the recents picker. A read of
   // one folder in main; the renderer never sees a filesystem.
   reviewsRecent: "reviews:recent",
-  // Export the curated review: the renderer serializes it (pure generators) and
-  // main shows the native save sheet + writes. One channel per format so each
-  // carries its own filter and default filename; both share the write seam.
-  reviewSaveZip: "review:save-zip",
-  reviewSaveMarkdown: "review:save-markdown",
   gitBranches: "git:branches",
   gitLog: "git:log",
   gitDiff: "git:diff",
@@ -152,10 +147,6 @@ export const IpcEvent = {
   // ⌘R — View ▸ Refresh from GitHub: the active review's pull request asked again. Payload-free;
   // which review is active is the renderer's.
   menuRefreshPullRequest: "menu:refresh-pull-request",
-  // Export commands: like the open commands they carry no data — the
-  // renderer owns the serialize→save flow the same way it owns the open flow.
-  menuExportReview: "menu:export-review",
-  menuExportReviewMarkdown: "menu:export-review-markdown",
   // The prompt copies (⇧⌘C / ⌥⇧⌘C). Menu commands rather than renderer key handlers so
   // the chord fires whatever holds focus — including inside the diff's shadow root — and
   // so the accelerator and the menu item cannot drift from each other. Payload-free like
@@ -270,15 +261,6 @@ export type ReviewerBridge = {
    * every call: the CLI writes into that directory while the app is running, which is the
    * whole point of it, so a cached list would be stale by the time it is looked at. */
   listRecentReviews: () => Promise<IpcResponse<"reviews:recent">>;
-  /** Export the curated review as a `.reviewer.zip`: main shows the save sheet and writes the
-   * artifact the renderer passes as a sealed review folder, zipped. */
-  saveReviewZip: (
-    request: IpcRequest<"review:save-zip">,
-  ) => Promise<IpcResponse<"review:save-zip">>;
-  /** Export the curated review as Markdown: same save seam, Markdown filter. */
-  saveReviewMarkdown: (
-    request: IpcRequest<"review:save-markdown">,
-  ) => Promise<IpcResponse<"review:save-markdown">>;
   /** Resolves a dropped File to its disk path via `webUtils` (preload-only, never
    * the renderer); null when the File is not backed by a file on disk. */
   getPathForFile: (file: File) => string | null;
@@ -440,10 +422,6 @@ export type ReviewerBridge = {
   onOpenPullRequestOnGitHubCommand: (listener: () => void) => () => void;
   /** Subscribes to the View ▸ Refresh from GitHub command (⌘R); returns unsubscribe. */
   onRefreshPullRequestCommand: (listener: () => void) => () => void;
-  /** Subscribes to the File → Export Review (.reviewer.zip) command; unsubscribe. */
-  onExportReviewCommand: (listener: () => void) => () => void;
-  /** Subscribes to the File → Export Review as Markdown command; unsubscribe. */
-  onExportReviewMarkdownCommand: (listener: () => void) => () => void;
   /** Subscribes to Copy Comment as Prompt (⇧⌘C); returns unsubscribe. */
   onCopyCommentPromptCommand: (listener: () => void) => () => void;
   /** Subscribes to Copy All Comments as Prompt (⌥⇧⌘C); returns unsubscribe. */

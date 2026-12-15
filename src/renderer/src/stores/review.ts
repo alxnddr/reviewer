@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { createBootSlice } from "./review/boot";
 import { createCurationSlice } from "./review/curation";
-import { createExportSlice } from "./review/export";
 import { createHistorySlice } from "./review/history";
 import { createOpenSlice } from "./review/open";
 import { createPickerSlice } from "./review/picker";
@@ -15,7 +14,7 @@ import { createWriteBackSlice } from "./review/write-back";
 // The review store, composed. Everything it is made of lives in `review/`, one module per
 // concern, and this file is only the seam where they are put together and published.
 //
-// The eleven slices — each one a chunk of state with the actions that maintain it, declared
+// The ten slices — each one a chunk of state with the actions that maintain it, declared
 // together so a field's prose sits with its code:
 //
 //   boot.ts          sessions arriving from main: hydration, and re-listing on a push
@@ -27,7 +26,6 @@ import { createWriteBackSlice } from "./review/write-back";
 //   walkthrough.ts   the way through an authored review: the pages, layers, comments
 //   history.ts       back and forward, per tab — and where the reader is standing, which the
 //                    mounted surface tells it, so a step records the place with its scroll
-//   export.ts        the review as a file on disk, in either shape
 //   posting.ts       comments leaving for the pull request as pending review comments (Layer C)
 //   write-back.ts    everything that travels back to main, debounced — the two debouncers,
 //                    the schedule/flush its siblings persist through, and the quit-path lid
@@ -39,7 +37,7 @@ import { createWriteBackSlice } from "./review/write-back";
 //                    location moves (`navigate` / `travelTo` → `moveSlice`), which is what
 //                    keeps history total
 //   slice-factory.ts the one slice literal there is, and the restore that mirrors it
-//   state.ts         `ReviewState` — what the eleven add up to
+//   state.ts         `ReviewState` — what the ten add up to
 //   tab-strip.ts     the strip as a value: what a stop is, and how a list of them rearranges
 //   effects.ts       the three git errands: diff load, log re-walk, first derivation
 //
@@ -68,7 +66,6 @@ export function createReviewStore() {
     ...createCurationSlice(...a),
     ...createWalkthroughSlice(...a),
     ...createHistorySlice(...a),
-    ...createExportSlice(...a),
     ...createPostingSlice(...a),
     ...createWriteBackSlice(...a),
   }));

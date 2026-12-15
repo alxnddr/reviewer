@@ -136,11 +136,10 @@ export function installApplicationMenu(): void {
           click: () => requestMenuCommand(IpcEvent.menuReviewPullRequest),
         },
         // The ways out of the app and into the work. They sit in File rather than Edit
-        // because in this app File *is* the review-artifact menu — open one, list them,
-        // export one — and a prompt is that same family of projection, one step shorter
-        // than an export. Edit is the more orthodox home for a Copy variant, but it is a
-        // stock role here, and claiming it would mean spelling out and then owning the
-        // whole macOS template for the sake of these two lines.
+        // because in this app File *is* the review-artifact menu — open one, list them —
+        // and a prompt is that same family of projection. Edit is the more orthodox home for a
+        // Copy variant, but it is a stock role here, and claiming it would mean spelling out
+        // and then owning the whole macOS template for the sake of these two lines.
         //
         // All three go through the tab command (focused window only): unlike Open Repository
         // there is nothing to copy — and no checkout to hand over — in a window that does not
@@ -182,19 +181,6 @@ export function installApplicationMenu(): void {
           accelerator: "Alt+Shift+CmdOrCtrl+C",
           click: () => requestTabCommand(IpcEvent.menuCopyAllCommentsPrompt),
         },
-        // Both exports are parked for now — the commands, IPC and store actions behind
-        // them are all still wired, so restoring the feature is just uncommenting these
-        // two items (and the separator above them).
-        // { type: "separator" },
-        // {
-        //   label: "Export Review as Markdown…",
-        //   click: () => requestMenuCommand(IpcEvent.menuExportReviewMarkdown),
-        // },
-        // {
-        //   label: "Export Review…",
-        //   accelerator: "CmdOrCtrl+Shift+E",
-        //   click: () => requestMenuCommand(IpcEvent.menuExportReview),
-        // },
         ...(process.platform === "darwin"
           ? [
               { type: "separator" } as const,

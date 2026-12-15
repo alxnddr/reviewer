@@ -512,9 +512,7 @@ export const ReviewArtifact = z.strictObject({
 export type ReviewArtifact = z.infer<typeof ReviewArtifact>;
 
 /** The artifact as authored — the input side of the contract, before the schema fills in
- * its array defaults. What `serializeReview` returns and writes: an exported review should
- * read like a hand-written one, so the keys an author never had to write (`comments: []`,
- * `children: []`) are not written back at them. */
+ * its array defaults. */
 export type ReviewArtifactDraft = z.input<typeof ReviewArtifact>;
 
 /** The diff a review pins onto its session so the anchors place on their exact

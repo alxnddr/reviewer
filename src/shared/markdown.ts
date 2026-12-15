@@ -96,7 +96,7 @@ export function isExternalUrl(url: string): boolean {
 }
 
 /** The line half of a reference, when its author named one. The `path:start-end` spelling
- * is the one `commentToPrompt` already emits (`lib/review-export.ts`), chosen there because
+ * is the one `commentToPrompt` already emits (`comment-prompt.ts`), chosen there because
  * an editor, a shell and an agent all read it as a place in a file — so a location is
  * written the way it is read, in both directions, rather than in two spellings a line
  * apart. `additions` is the default side exactly as it is wherever else the app omits one;

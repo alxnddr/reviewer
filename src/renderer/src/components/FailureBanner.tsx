@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { editorOpenFailureMessage } from "@/lib/editor-open-failure-message";
 import { gitFailureMessage } from "@/lib/git-failure-message";
-import { reviewExportFailureMessage } from "@/lib/review-export-failure-message";
 import { reviewOpenFailureMessage } from "@/lib/review-open-failure-message";
 import { useEditorStore } from "@/stores/editor";
 import { useReviewStore } from "@/stores/review";
@@ -97,21 +96,6 @@ export function ReviewOpenFailureBanner(): ReactElement | null {
       }
     />
   );
-}
-
-/** A failed review export: app-level, like the open-failure bars — the write
- * belongs to the shell, not a session, so it surfaces as a dismissible bar under
- * the title bar. Without it a swallowed write would read as a successful save,
- * the worst kind of silent failure. */
-export function ReviewExportFailureBanner(): ReactElement | null {
-  const failure = useReviewStore((state) => state.reviewExportFailure);
-  const clearReviewExportFailure = useReviewStore((state) => state.clearReviewExportFailure);
-
-  if (failure === null) {
-    return null;
-  }
-  const message = reviewExportFailureMessage(failure);
-  return <FailureBanner message={message} body={message} onDismiss={clearReviewExportFailure} />;
 }
 
 /** A refused Open in Editor: app-level like the rest, because the three controls that ask

@@ -23,7 +23,6 @@ import {
 } from "./queue-watch/handlers";
 import { listRecentReviews } from "./review/recent";
 import { registerReviewIpcHandlers, type ReviewOpenDeps } from "./review/handlers";
-import { registerReviewSaveHandlers } from "./review/save";
 import { getUserSettings, setUserSettings } from "./user-settings";
 import {
   resolveSettings,
@@ -74,7 +73,6 @@ export function registerIpcHandlers(
   const archive = storeArchive();
   registerGitIpcHandlers(gitRunner);
   registerReviewIpcHandlers(reviewDeps, archive);
-  registerReviewSaveHandlers();
   const prepare = registerPullRequestIpcHandlers(pullRequestDeps);
   const githubReads = registerGitHubIpcHandlers({
     client: github.client,

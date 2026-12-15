@@ -199,7 +199,7 @@ describe("layerOutline", () => {
 describe("layerOutline caching", () => {
   it("reuses the same tree across calls sharing a `layers` identity", () => {
     // `layerOutline` (and `layerRanges`, through `layerSubtree`) builds a tree from `layers`
-    // on every call; each of `overview.ts`'s and `review-export.ts`'s per-comment loops calls
+    // on every call; each of `overview.ts`'s and `comments-prompt.ts`'s per-comment loops calls
     // one of them once per item. A `WeakMap` cache keyed on `layers`' own identity — stable
     // because `layers` is memoized upstream — means the tree is built once and every lookup
     // after the first reads it back out. `childrenOf.get(id)` inside the (uncached) outline

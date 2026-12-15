@@ -4,12 +4,7 @@ import { MULTI_STATUS_PATCH } from "../../../shared/diff/fixtures";
 import type { Comment } from "../../../shared/review";
 import { commentFingerprint } from "../../../shared/fingerprint";
 import type { LogEntry, RepoInfo } from "../../../shared/git";
-import {
-  headShaOf,
-  persistedSession,
-  reviewFileBase,
-  type PersistedSlice,
-} from "./session-projection";
+import { headShaOf, persistedSession, type PersistedSlice } from "./session-projection";
 
 const REPO: RepoInfo = { path: "/repo", name: "repo" };
 
@@ -29,25 +24,6 @@ function commitEntry(fill: string): LogEntry {
     },
   };
 }
-
-describe("reviewFileBase", () => {
-  it("is the repo name with the export suffix", () => {
-    expect(reviewFileBase("reviewer")).toBe("reviewer-review");
-  });
-
-  it("flattens separators the save request would reject", () => {
-    // Never a real toplevel basename, but it arrives from outside all the same — and a
-    // rejected request is a save sheet that never opens.
-    expect(reviewFileBase("a/b")).toBe("a-b-review");
-    expect(reviewFileBase(String.raw`a\b`)).toBe("a-b-review");
-    expect(reviewFileBase("a\0b")).toBe("a-b-review");
-  });
-
-  it("falls back to a name rather than offering a bare suffix", () => {
-    expect(reviewFileBase("")).toBe("review-review");
-    expect(reviewFileBase("   ")).toBe("review-review");
-  });
-});
 
 describe("headShaOf", () => {
   it("is the newest committed entry, skipping the working-tree row that carries no sha", () => {

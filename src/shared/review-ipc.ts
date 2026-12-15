@@ -2,11 +2,11 @@ import * as z from "zod";
 import { ArchivedAt } from "./archive";
 import { CommitSha, GitFailure, ReviewRef } from "./git";
 import { PullRequest } from "./pull-request";
-import { ReviewArtifact, ReviewVerdict } from "./review";
+import { ReviewVerdict } from "./review";
 import { ReviewProgressSummary } from "./review-progress";
 import { SessionId } from "./session";
 
-// The wire contracts for the review channels: opening one, exporting one, and listing the ones
+// The wire contracts for the review channels: opening one and listing the ones
 // already emitted. One file because they are one kind of thing — what the two sides say to each
 // other *about* a review — and not what a review is: `review.ts` and `git.ts` are the domain
 // schemas, and an envelope that reshapes without the domain changing (a new failure code, a new
@@ -79,7 +79,7 @@ export const ReviewOpenFailure = z.discriminatedUnion("code", [
    * one that carries a patch opens frozen instead. */
   z.object({ code: z.literal("refsUnavailable"), missing: z.array(ReviewRef).min(1) }),
   /** A picked repository where the review's refs resolve but spell a different diff than the
-   * patch it carries — a branch that moved since, or the app's own export of a commit range.
+   * patch it carries — a branch that moved since.
    * Only Locate Repository… reports it: an open simply stays frozen, which still renders. */
   z.object({ code: z.literal("patchMismatch") }),
 ]);
@@ -124,65 +124,6 @@ export const ReviewLocateRepoRequest = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("artifact"), path: z.string().min(1) }),
 ]);
 export type ReviewLocateRepoRequest = z.infer<typeof ReviewLocateRepoRequest>;
-
-// Save — the renderer serializes the curated review to a string (pure generators) and hands it
-// here; main owns the native save sheet and the disk write, so no fs API and no file path is
-// reachable from the sandboxed renderer. Every fs error is mapped to a typed failure — a raw
-// error never crosses IPC, mirroring the git and open envelopes above.
-
-/** A save request: the already-serialized artifact/markdown plus a suggested
- * filename. `defaultName` is only the sheet's pre-fill — the user picks the real
- * path — but it is renderer-supplied and untrusted, so it is constrained to a
- * bare filename (no path separators or NULs) rather than allowing a directory
- * traversal to preselect a location outside the picker's intent. */
-export const ReviewSaveRequest = z.object({
-  content: z.string(),
-  defaultName: z
-    .string()
-    .min(1)
-    .refine((name) => !name.includes("/") && !name.includes("\\") && !name.includes("\0"), {
-      error: "Default filename must not contain a path separator",
-    }),
-});
-export type ReviewSaveRequest = z.infer<typeof ReviewSaveRequest>;
-
-/** Export's request: the curated review as the artifact it re-emits (`serializeReview`), parsed
- * here against the strict `ReviewArtifact` like any other untrusted input, and the sheet's
- * pre-filled name under `ReviewSaveRequest`'s rule. Main turns it into a review folder's files
- * and writes them as a `.reviewer.zip` (`main/review/save.ts`): an object rather than a JSON
- * string, so main never parses the renderer's text and the row is the whole check. */
-export const ReviewExportRequest = z.object({
-  artifact: ReviewArtifact,
-  defaultName: ReviewSaveRequest.shape.defaultName,
-});
-export type ReviewExportRequest = z.infer<typeof ReviewExportRequest>;
-
-/** The success shape: a written file names the chosen path; a dismissed sheet is
- * `canceled`, which writes nothing (not a failure). */
-export const ReviewSaveOutcome = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("saved"), path: z.string() }),
-  z.object({ kind: z.literal("canceled") }),
-]);
-export type ReviewSaveOutcome = z.infer<typeof ReviewSaveOutcome>;
-
-/** Why a save could not complete: any fs error (`writeFailed`), or, for Export, a review a folder
- * cannot hold (`notRepresentable`) — a text with a carriage return or a byte order mark, which the
- * folder refuses rather than changing a comment's identity. `reason` is the folder grammar's
- * first problem, located in the files the export would have written, composed in main as
- * `invalidContent`'s is. */
-export const ReviewSaveFailure = z.discriminatedUnion("code", [
-  z.object({ code: z.literal("writeFailed") }),
-  z.object({ code: z.literal("notRepresentable"), reason: z.string() }),
-]);
-export type ReviewSaveFailure = z.infer<typeof ReviewSaveFailure>;
-
-/** Response envelope: the renderer always receives a discriminated result, never a
- * rejected promise carrying a stringified fs error. */
-export const ReviewSaveResponse = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), value: ReviewSaveOutcome }),
-  z.object({ ok: z.literal(false), failure: ReviewSaveFailure }),
-]);
-export type ReviewSaveResponse = z.infer<typeof ReviewSaveResponse>;
 
 // Recents — what the app can say about the reviews sitting in rvw's managed directory without
 // opening any of them. The renderer never touches the filesystem, so main reads the directory, peeks

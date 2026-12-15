@@ -1,7 +1,7 @@
 import type { StateCreator } from "zustand";
 import { Comment, type CommentProse, type ReviewAnchor } from "../../../../shared/review";
 import type { SessionId } from "../../../../shared/session";
-import { commentsToPrompt, promptCommentsFrom } from "../../lib/review-export";
+import { commentsToPrompt, promptCommentsFrom } from "../../lib/comments-prompt";
 import { commentToPrompt, type PromptComment } from "../../../../shared/comment-prompt";
 import { isDiscarded } from "../../../../shared/comment-discard";
 import { hasPostable } from "../../../../shared/postable-comment";

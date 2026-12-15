@@ -41,8 +41,6 @@ const bridge: ReviewerBridge = {
   openReviewByPath: (request) => invoke(IpcChannel.reviewOpenPath, request),
   locateReviewRepo: (request) => invoke(IpcChannel.reviewLocateRepo, request),
   listRecentReviews: () => invoke(IpcChannel.reviewsRecent, undefined),
-  saveReviewZip: (request) => invoke(IpcChannel.reviewSaveZip, request),
-  saveReviewMarkdown: (request) => invoke(IpcChannel.reviewSaveMarkdown, request),
   // webUtils stays in the sandboxed preload, never the renderer. A File
   // built in JS (not backed by disk) yields "" — surfaced as null so the caller
   // never invokes with an empty path.
@@ -110,9 +108,6 @@ const bridge: ReviewerBridge = {
     subscribeCommand(IpcEvent.menuOpenPullRequestOnGitHub, listener),
   onRefreshPullRequestCommand: (listener) =>
     subscribeCommand(IpcEvent.menuRefreshPullRequest, listener),
-  onExportReviewCommand: (listener) => subscribeCommand(IpcEvent.menuExportReview, listener),
-  onExportReviewMarkdownCommand: (listener) =>
-    subscribeCommand(IpcEvent.menuExportReviewMarkdown, listener),
   onCopyCommentPromptCommand: (listener) =>
     subscribeCommand(IpcEvent.menuCopyCommentPrompt, listener),
   onCopyAllCommentsPromptCommand: (listener) =>

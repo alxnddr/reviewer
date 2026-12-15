@@ -8,26 +8,15 @@ import {
   type CommentDiscards,
 } from "../../../shared/comment-discard";
 
-// A session slice projected back out: what main persists, and the two small readings of it
-// the export path needs.
+// A session slice projected back out: what main persists, and the session HEAD.
 //
-// All three are pure — the write-back's scheduling, the bridge call and the native save sheet
-// stay in the store, and only the shape they carry is decided here. `persistedSession` is the
+// Both are pure — the write-back's scheduling and the bridge call stay in the store, and only
+// the shape they carry is decided here. `persistedSession` is the
 // one seam where the app's `Map`/`Set` progress becomes the record and array JSON can hold.
-
-/** The suggested export filename stem from the repo name — the native sheet's
- * pre-fill only, but the request schema rejects path separators, so a repo name
- * carrying one (never a real toplevel basename, but untrusted all the same) is
- * flattened rather than sent as a request main would reject. */
-export function reviewFileBase(repoName: string): string {
-  const safe = repoName.replaceAll(/[\\/]/gu, "-").split("\0").join("-").trim();
-  return `${safe === "" ? "review" : safe}-review`;
-}
 
 /** The session HEAD: the newest committed log entry's sha (the working-tree
  * pseudo-entry rides on top and carries no sha), or null on an unborn repo whose
- * log holds no commit. The committed endpoint an exported working-tree review
- * records as its source (`exportSourceFor`). */
+ * log holds no commit. */
 export function headShaOf(log: LogState | null): CommitSha | null {
   if (log === null || log.phase !== "loaded") {
     return null;

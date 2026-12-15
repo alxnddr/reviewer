@@ -5,7 +5,7 @@ import type { PatchFile } from "./diff/patch";
 import { snippetForAnchor, type DiffSnippet } from "./diff/snippet";
 
 // One comment as a prompt for an agent to act on: the one writer behind the app's Copy as Prompt
-// (and the per-comment blocks of its whole-review prompt, `renderer/src/lib/review-export.ts`) and
+// (and the per-comment blocks of its whole-review prompt, `renderer/src/lib/comments-prompt.ts`) and
 // `rvw brief`. Pure and node-free, so the renderer and the CLI share it, the way
 // `postable-comment.ts` is the one writer of what is posted: two writers of one payload would drift
 // by a character, and an agent handed the app's prompt and `rvw brief`'s for one finding would be
@@ -22,9 +22,8 @@ import { snippetForAnchor, type DiffSnippet } from "./diff/snippet";
  * different review from the one on screen.
  *
  * `postable` is the one authored field that does not, deliberately. It is written to the
- * change's author, and no export is read by them: the Markdown export by someone
- * reading the review, the prompt by an agent fixing what it found — both want the finding,
- * which is `body`. Its one way out of the app is `shared/postable-comment.ts`. */
+ * change's author, and the prompt is read by an agent fixing what it found, which wants the
+ * finding: `body`. Its one way out of the app is `shared/postable-comment.ts`. */
 export type ExportedComment = {
   file: string;
   side: ReviewSide;
@@ -38,9 +37,7 @@ export type ExportedComment = {
   /** The reader's discard of this finding, absent for one they kept.
    * The only field here that is *not* the review's: everything else describes what was
    * written, and this describes what one person did about it. It is in the projection
-   * because both of the app's exports have to say it — the Markdown one because a record of
-   * a review that omits what was done with it is a record of half of it, and the prompt one
-   * because it is what decides whether a comment is in the work order at all. `rvw` reads
+   * because it decides whether a comment is in the prompt's work order at all. `rvw` reads
    * nothing of the app's, so its prompts never carry one. */
   discard?: CommentDiscard;
 };
@@ -119,13 +116,12 @@ export function promptCommentOf(
 // the characters Markdown reads as structure. Interpolated raw, a label carrying a newline
 // splits the document at the heading and a path carrying a backtick ends the code span
 // early — output that parses cleanly as something other than what it says. So every such
-// value goes through `codeSpan` here, or the Markdown export's `headingText`, on its way into a
+// value goes through `codeSpan` here, or `comments-prompt.ts`'s `headingText`, on its way into a
 // line, and the escaping rule for a kind of position is decided once rather than at each
 // interpolation.
 //
-// "Every" spans the prompt and the app's Markdown export alike (`renderer/src/lib/review-export.ts`
-// imports these): the prompt payload is the same headings and the same code spans, read by an
-// agent that will act on whatever structure it finds — a label that splits a section there
+// "Every" spans the whole-review prompt too (`renderer/src/lib/comments-prompt.ts` imports
+// these), read by an agent that will act on whatever structure it finds — a label that splits a section there
 // mis-files the work order.
 
 /** The longest run of backticks anywhere in a string — the number every backtick delimiter
@@ -168,7 +164,7 @@ function fenceFor(content: string): string {
 
 /** Where a comment sits, as its prompt states it: `path:line` or `path:start-end`.
  *
- * A colon and an ASCII hyphen, not the `L12–15` the Markdown export uses: `path:12-15` is
+ * A colon and an ASCII hyphen, not an `L12–15`: `path:12-15` is
  * the form an editor, a shell, and an agent all already read as a place in a file, and the
  * en dash in the human range is a character none of them accept. */
 function promptRange(comment: PromptComment): string {
@@ -195,10 +191,8 @@ function promptLabels(comment: PromptComment): string[] {
   return labels;
 }
 
-/** What a reader of the payload has to be told about the range before acting on it. The
- * Markdown export tags the same two facts with one word each (`locationOf`); here they are
- * spelled out as consequences, because a person reading an export knows what "deletions"
- * means for a line number and an agent about to edit a file needs to be told. The additions
+/** What a reader of the payload has to be told about the range before acting on it, spelled
+ * out as consequences, because an agent about to edit a file needs to be told. The additions
  * side stays silent — it is the default reading, and the numbers mean exactly what they
  * appear to. */
 function promptQualifiers(comment: PromptComment): string[] {
