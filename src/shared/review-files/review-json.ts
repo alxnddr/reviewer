@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { isRecord } from "../assert";
 import { CommitSha, RepoPath, ReviewRef } from "../git";
 import { PullRequest } from "../pull-request";
 import { parseJsonDocument } from "../review";
@@ -42,10 +43,6 @@ type ReviewJsonRead =
   | { ok: false; problems: ReviewFileProblem[] };
 
 const AT_TOP = { file: REVIEW_JSON, line: 1, column: 1 } as const;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export function readReviewJson(text: string, mode: ReadMode): ReviewJsonRead {
   const parsedJson = parseJsonDocument(text);

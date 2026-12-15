@@ -18,7 +18,6 @@ import { PostingFoot } from "@/components/GitHubPosting";
 import { Elided } from "@/components/Elided";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { commentLocation } from "@/lib/comment-location";
 import { splitPath } from "@/lib/split-path";
 import { commentMetaLabel } from "@/components/CommentMeta";
 import { SeverityGlyph } from "@/components/StatusGlyph";
@@ -26,6 +25,7 @@ import { groupTitle } from "@/lib/summary";
 import { CommentMarkGlyph, commentMarkLabel } from "@/components/CommentMark";
 import { useScrollIntoViewById } from "@/lib/use-scroll-into-view";
 import { flattenMarkdown } from "../../../shared/markdown";
+import { commentLocation } from "../../../shared/line-span";
 import {
   RAIL_GLYPH,
   RailCaption,

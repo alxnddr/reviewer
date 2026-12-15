@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { PostingStatus } from "@/components/PostingStatus";
+import { shortSha } from "@/lib/refs";
 import { postingStatusShown, usePostingView } from "@/lib/use-posting-view";
 import { RailFoot } from "@/components/rail";
 import { usePostSheetStore } from "@/stores/post-sheet";
@@ -92,11 +93,11 @@ export function HeadMovedDialog(): ReactElement {
           </DialogTitle>
           <DialogDescription>
             {words.what} to it. GitHub&apos;s head is now{" "}
-            <code className="font-mono">{question?.head.slice(0, 7) ?? ""}</code>, past the commit
-            this review read
+            <code className="font-mono">{question === null ? "" : shortSha(question.head)}</code>,
+            past the commit this review read
             {reviewedHead === null ? "" : " "}
-            {reviewedHead !== null && <code className="font-mono">{reviewedHead.slice(0, 7)}</code>}
-            . {words.consequence}
+            {reviewedHead !== null && <code className="font-mono">{shortSha(reviewedHead)}</code>}.{" "}
+            {words.consequence}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

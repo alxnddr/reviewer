@@ -3,6 +3,7 @@ import { filesByAnchorPath, type PatchFile } from "../../../shared/diff/patch";
 import { fnv1a } from "../../../shared/fingerprint";
 import type { ReferenceSpan } from "../../../shared/markdown";
 import { fileLines, headFileOf } from "../../../shared/head-file";
+import { lineSpan } from "../../../shared/line-span";
 import type { CompareMode } from "../../../shared/document-components";
 import type { ReviewAnchor } from "../../../shared/review";
 import {
@@ -274,9 +275,7 @@ export function planCompare(
 }
 
 export function lineMarker(span: ReferenceSpan): string {
-  return span.startLine === span.endLine
-    ? `:${span.startLine}`
-    : `:${span.startLine}-${span.endLine}`;
+  return `:${lineSpan(span)}`;
 }
 
 const LANGUAGES = new Set<string>(

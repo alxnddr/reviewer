@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { isRecord } from "./assert";
 import { withinOneLine } from "./unshowable";
 
 const MAX_FIELDS_NAMED = 12;
@@ -30,12 +31,6 @@ export const ReviewLeftOut = z.object({
   moreFiles: z.number().int().nonnegative().optional(),
 });
 export type ReviewLeftOut = z.infer<typeof ReviewLeftOut>;
-
-type JsonRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 type UnknownKeys = { path: readonly PropertyKey[]; keys: readonly string[] };
 

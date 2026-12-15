@@ -2,6 +2,7 @@ import { type ReactElement } from "react";
 import { History, Pencil, Trash2 } from "lucide-react";
 import type { Comment, CommentProse } from "../../../shared/review";
 import type { CommentDiscard } from "../../../shared/comment-discard";
+import { commentLocation } from "../../../shared/line-span";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { CommentBody } from "@/components/CommentBody";
@@ -11,7 +12,6 @@ import { CommentMeta } from "@/components/CommentMeta";
 import { CommentMark, DiscardToggle } from "@/components/CommentMark";
 import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
 import { OpenCommentOnGitHubButton } from "@/components/OpenOnGitHub";
-import { commentLocation } from "@/lib/comment-location";
 import { cn } from "@/lib/utils";
 import { CARD_ACTION } from "@/components/CardAction";
 

@@ -1,3 +1,5 @@
+import { baseName } from "./path-name";
+
 export type ReviewKind = "folder" | "zip";
 
 export function reviewSuffix(kind: ReviewKind): string {
@@ -13,7 +15,7 @@ const KINDS: readonly ReviewKind[] = ["zip", "folder"];
 
 export function reviewKindOf(path: string): ReviewKind | null {
   const trimmed = path.replace(/\/+$/u, "");
-  const name = trimmed.slice(trimmed.lastIndexOf("/") + 1);
+  const name = baseName(trimmed);
   return (
     KINDS.find((kind) => {
       const suffix = reviewSuffix(kind);

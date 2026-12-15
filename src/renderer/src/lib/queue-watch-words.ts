@@ -1,3 +1,4 @@
+import { countLabel } from "../../../shared/plural";
 import type { QueueWatchPaused } from "../../../shared/queue-watch-ipc";
 import type { QueueWatchEvery } from "../../../shared/settings";
 import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
@@ -44,10 +45,6 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-function count(n: number, unit: string): string {
-  return n === 1 ? `1 ${unit}` : `${n} ${unit}s`;
-}
-
 export function lastCheckSentence(lastCheck: string | null, now: Date): string {
   if (lastCheck === null) {
     return "Reviewer hasn't heard back from GitHub yet.";
@@ -57,12 +54,12 @@ export function lastCheckSentence(lastCheck: string | null, now: Date): string {
     return "Last checked just now.";
   }
   if (ago < HOUR_MS) {
-    return `Last checked ${count(Math.floor(ago / MINUTE_MS), "minute")} ago.`;
+    return `Last checked ${countLabel(Math.floor(ago / MINUTE_MS), "minute")} ago.`;
   }
   if (ago < DAY_MS) {
-    return `Last checked ${count(Math.floor(ago / HOUR_MS), "hour")} ago.`;
+    return `Last checked ${countLabel(Math.floor(ago / HOUR_MS), "hour")} ago.`;
   }
-  return `Last checked ${count(Math.floor(ago / DAY_MS), "day")} ago.`;
+  return `Last checked ${countLabel(Math.floor(ago / DAY_MS), "day")} ago.`;
 }
 
 export const NOTIFY_ME_HINT = `Checks GitHub ${everyPhrase(NOTIFY_ME_EVERY)} while Reviewer is running, and tells you when a pull request needs your review.`;

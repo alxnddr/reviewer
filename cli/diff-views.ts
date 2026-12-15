@@ -7,6 +7,8 @@ import {
   type PatchFile,
 } from "../src/shared/diff/patch";
 import { assertNever } from "../src/shared/assert";
+import { lineSpan } from "../src/shared/line-span";
+import { countLabel } from "../src/shared/plural";
 import {
   changedLines,
   hunkLines,
@@ -15,7 +17,7 @@ import {
   type HunkLines,
   type NonCoverableReason,
 } from "../src/tools/review-coverage";
-import { describeReason, spanText } from "./coverage-report";
+import { describeReason } from "./coverage-report";
 import { widest } from "./shown-text";
 
 type PatchSection = { readonly file: PatchFile; readonly text: string };
@@ -85,7 +87,7 @@ export function fileStats(patch: string): FileStat[] {
 export function statLines(stats: readonly FileStat[]): string[] {
   const added = stats.map((stat) => `+${stat.added}`);
   const removed = stats.map((stat) => `-${stat.removed}`);
-  const hunks = stats.map((stat) => hunkCount(stat.hunks));
+  const hunks = stats.map((stat) => countLabel(stat.hunks, "hunk"));
   const lines = stats.map((stat, at) =>
     [
       STATUS_LETTER[stat.status],
@@ -99,9 +101,12 @@ export function statLines(stats: readonly FileStat[]): string[] {
     stats.reduce((total, stat) => total + count(stat), 0);
   const notCoverable = stats.filter((stat) => !stat.coverable).length;
   const totals = [
-    `${stats.length} file${stats.length === 1 ? "" : "s"}`,
+    countLabel(stats.length, "file"),
     `+${sum((stat) => stat.added)} -${sum((stat) => stat.removed)}`,
-    hunkCount(sum((stat) => stat.hunks)),
+    countLabel(
+      sum((stat) => stat.hunks),
+      "hunk",
+    ),
     ...(notCoverable > 0 ? [`${notCoverable} not coverable`] : []),
   ];
   return [...lines, totals.join("  ")];
@@ -113,10 +118,6 @@ const STATUS_LETTER: Record<FileChangeStatus, string> = {
   deleted: "D",
   renamed: "R",
 };
-
-function hunkCount(count: number): string {
-  return `${count} hunk${count === 1 ? "" : "s"}`;
-}
 
 function statNote(stat: FileStat): string {
   const from = stat.previousPath === null ? "" : `from ${stat.previousPath}`;
@@ -161,7 +162,7 @@ export function numberedLinesAt(patch: string, place: Place): NumberedAt {
   hunkLines(file).forEach((hunk, at) => {
     const span = side === "new" ? hunk.additions : hunk.deletions;
     if (span !== null) {
-      spans.push(spanText(span));
+      spans.push(lineSpan(span));
     }
     let position = span?.startLine ?? 0;
     const kept = hunk.lines.filter((line) => {
@@ -205,8 +206,8 @@ function largestLineNumber(file: PatchFile): number {
 
 function hunkHeader(hunk: HunkLines, context: string | undefined): string {
   const sides = [
-    hunk.deletions === null ? null : `old ${spanText(hunk.deletions)}`,
-    hunk.additions === null ? null : `new ${spanText(hunk.additions)}`,
+    hunk.deletions === null ? null : `old ${lineSpan(hunk.deletions)}`,
+    hunk.additions === null ? null : `new ${lineSpan(hunk.additions)}`,
   ].filter((side) => side !== null);
   const tail = context === undefined || context === "" ? "" : ` ${context}`;
   return `@@ ${sides.join(" ")} @@${tail}`;

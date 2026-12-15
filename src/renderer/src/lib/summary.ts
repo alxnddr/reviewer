@@ -6,6 +6,7 @@ import {
   type CommentDiscard,
   type CommentDiscards,
 } from "../../../shared/comment-discard";
+import { clamp } from "../../../shared/clamp";
 import type { PostedCommentState } from "../../../shared/github-posting";
 import { firstLayerCovering } from "../../../shared/layers";
 import {
@@ -15,6 +16,8 @@ import {
   type PlainRun,
 } from "../../../shared/markdown";
 import { parseDocument } from "../../../shared/document";
+import { commentLocation } from "../../../shared/line-span";
+import { baseName } from "../../../shared/path-name";
 import {
   CommentSeverity,
   type Comment,
@@ -22,7 +25,6 @@ import {
   type ReviewOverview,
   type ReviewVerdict,
 } from "../../../shared/review";
-import { commentLocation } from "./comment-location";
 import type { CommentNavEntry } from "./diff/comment-navigation";
 import { postedStateOf, type PostingState } from "./github-posting";
 
@@ -144,7 +146,7 @@ export function stepInOrder(
   if (at === -1) {
     return (direction === 1 ? order[0] : order.at(-1)) ?? null;
   }
-  return order[Math.min(Math.max(at + direction, 0), order.length - 1)] ?? null;
+  return order[clamp(at + direction, 0, order.length - 1)] ?? null;
 }
 
 export function nextOpenFinding(
@@ -175,7 +177,7 @@ function summaryRow(
   return {
     comment,
     claim: rowWords(comment.body, location),
-    place: location.slice(location.lastIndexOf("/") + 1),
+    place: baseName(location),
     location,
     layerId: firstLayerCovering(layers, comment)?.id ?? null,
     discard: discardOf(discards, comment),

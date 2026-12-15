@@ -4,6 +4,8 @@ import { unified, type Plugin, type PluggableList, type Processor } from "unifie
 import { visit } from "unist-util-visit";
 import { toString } from "mdast-util-to-string";
 import type { Definition, Link, Nodes, Root } from "mdast";
+import { commentLocation } from "./line-span";
+import { baseName } from "./path-name";
 import type { AnchorSpan, ReviewLayerRange, ReviewSide } from "./review";
 
 export type ProseTier = "comment" | "document";
@@ -119,7 +121,7 @@ function placeEndingAt(text: string, end: number): Place | null {
 const MISSED_LINES = /:\d/u;
 
 function missedLines(file: string): boolean {
-  return MISSED_LINES.test(file.slice(file.lastIndexOf("/") + 1));
+  return MISSED_LINES.test(baseName(file));
 }
 
 export function readRangeItem(item: string): RangeItem | null {
@@ -146,11 +148,7 @@ export function readRangeItem(item: string): RangeItem | null {
 }
 
 export function placeSpelling(anchor: AnchorSpan): string {
-  const lines =
-    anchor.startLine === anchor.endLine
-      ? `${anchor.startLine}`
-      : `${anchor.startLine}-${anchor.endLine}`;
-  return `${anchor.file}:${lines}${anchor.side === "deletions" ? "@deletions" : ""}`;
+  return `${commentLocation(anchor)}${anchor.side === "deletions" ? "@deletions" : ""}`;
 }
 
 export function rangeItemSpelling(range: ReviewLayerRange): string {

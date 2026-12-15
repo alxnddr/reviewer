@@ -1,3 +1,5 @@
+import { clamp } from "../../../shared/clamp";
+
 export type Size = { width: number; height: number };
 
 function positiveSize(width: number | undefined, height: number | undefined): Size | null {
@@ -95,10 +97,6 @@ export function scaleLimits(
 ): { min: number; max: number } {
   const fit = fitScale(content, viewport, frame);
   return { min: frame.belowFit ? Math.min(fit, 1) / 2 : fit, max: Math.max(MAX_SCALE, fit) };
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
 }
 
 function centered(content: Size, viewport: Size, scale: number): View {

@@ -2,6 +2,7 @@ import type { Root } from "mdast";
 import { visit } from "unist-util-visit";
 import { parseMarkdown } from "../shared/markdown";
 import { parseDocument } from "../shared/document";
+import { countLabel } from "../shared/plural";
 
 export function overviewProseWords(body: string): number {
   const parsed = parseDocument(body);
@@ -28,5 +29,5 @@ const OVERVIEW_WORD_AIM = { least: 100, most: 250 } as const;
 
 export function overviewWordsLine(words: number): string {
   const { least, most } = OVERVIEW_WORD_AIM;
-  return `overview prose: ${words} ${words === 1 ? "word" : "words"} (aim ${least}–${most}; warns past ${OVERVIEW_WORD_BUDGET})`;
+  return `overview prose: ${countLabel(words, "word")} (aim ${least}–${most}; warns past ${OVERVIEW_WORD_BUDGET})`;
 }

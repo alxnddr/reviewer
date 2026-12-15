@@ -7,6 +7,7 @@ import {
 import type { ReviewComment } from "./review";
 import type { CommitSha } from "./git";
 import type { PatchFile } from "./diff/patch";
+import { commentLocation } from "./line-span";
 import { longestBacktickRun } from "./markdown-escape";
 import type { PullRequest } from "./pull-request";
 
@@ -128,9 +129,7 @@ function locationText(path: string, span: ReferenceSpan | null): string {
   if (span === null) {
     return path;
   }
-  return span.startLine === span.endLine
-    ? `${path}:${span.startLine}`
-    : `${path}:${span.startLine}-${span.endLine}`;
+  return commentLocation({ file: path, ...span });
 }
 
 function urlSegment(segment: string): string {

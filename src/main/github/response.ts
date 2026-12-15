@@ -1,3 +1,4 @@
+import { clamp } from "../../shared/clamp";
 import type { GitHubFailure } from "../../shared/github-ipc";
 import type { GitHubMedia } from "./client";
 
@@ -14,20 +15,20 @@ function numericHeader(response: Response, name: string): number | null {
 }
 
 function resetAtFrom(response: Response, now: number): number {
-  const clamp = (at: number): number =>
-    Number.isFinite(at) ? Math.round(Math.min(Math.max(at, now), now + MAX_RESET_MS)) : now;
+  const bounded = (at: number): number =>
+    Number.isFinite(at) ? Math.round(clamp(at, now, now + MAX_RESET_MS)) : now;
   const retryAfter = numericHeader(response, "retry-after");
   if (response.headers.get("x-ratelimit-remaining")?.trim() !== "0" && retryAfter !== null) {
-    return clamp(now + retryAfter * 1000);
+    return bounded(now + retryAfter * 1000);
   }
   const reset = numericHeader(response, "x-ratelimit-reset");
   if (reset === null) {
-    return clamp(now + (retryAfter === null ? UNSPECIFIED_RESET_MS : retryAfter * 1000));
+    return bounded(now + (retryAfter === null ? UNSPECIFIED_RESET_MS : retryAfter * 1000));
   }
   // x-ratelimit-reset is on GitHub's clock; read against its Date header it is a duration that survives a wrong local clock.
   const served = Date.parse(response.headers.get("date") ?? "");
   const at = Number.isNaN(served) ? reset * 1000 : now + (reset * 1000 - served);
-  return at <= now ? clamp(now + UNSPECIFIED_RESET_MS) : clamp(at);
+  return at <= now ? bounded(now + UNSPECIFIED_RESET_MS) : bounded(at);
 }
 
 export function failureForStatus(response: Response, now: number): GitHubFailure {

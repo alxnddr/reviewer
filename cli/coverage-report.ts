@@ -1,4 +1,5 @@
 import { assertNever } from "../src/shared/assert";
+import { lineSpan } from "../src/shared/line-span";
 import { rangeItemSpelling } from "../src/shared/markdown";
 import type { AnchorSpan, ReviewSide } from "../src/shared/review";
 import {
@@ -137,15 +138,9 @@ function describeSpans(spans: readonly AnchorSpan[]): string {
     if (onSide.length === 0) {
       return [];
     }
-    const ranges = onSide.map((span) => spanText(span));
+    const ranges = onSide.map((span) => lineSpan(span));
     return [`${side} ${ranges.join(", ")}`];
   });
   const hidden = spans.length - shown.length;
   return hidden > 0 ? `${sides.join("; ")} (+${hidden} more)` : sides.join("; ");
-}
-
-export function spanText(span: { readonly startLine: number; readonly endLine: number }): string {
-  return span.startLine === span.endLine
-    ? `${span.startLine}`
-    : `${span.startLine}-${span.endLine}`;
 }

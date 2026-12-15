@@ -9,6 +9,7 @@ import {
 } from "../../../shared/github-posting";
 import type { PullRequest } from "../../../shared/pull-request";
 import { assertNever } from "../../../shared/assert";
+import { andList } from "../../../shared/plural";
 import { GH_INSTALL, GH_SIGN_IN, GH_UPGRADE } from "./gh-commands";
 import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
 import { canPost, credentialFailure } from "./github-posting";
@@ -67,13 +68,6 @@ export function readerFor(status: GitHubStatus | null): GitHubReader {
   return status?.kind === "connected" ? { kind: "gh", login: status.login } : { kind: "nobody" };
 }
 
-function joinNames(names: readonly string[]): string {
-  if (names.length <= 1) {
-    return names[0] ?? "";
-  }
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
-}
-
 function switchName(name: string): string {
   return name.toUpperCase() === name ? name : `--${name}`;
 }
@@ -106,7 +100,7 @@ function exposedSentences(names: readonly ExposingSwitch[]): string {
   return [...byKind]
     .map(([kind, named], index) => {
       const lead = index === 0 ? "Reviewer was started with" : "It was also started with";
-      return `${lead} ${joinNames(named)}, which ${exposureClause(kind)}.`;
+      return `${lead} ${andList(named)}, which ${exposureClause(kind)}.`;
     })
     .join(" ");
 }

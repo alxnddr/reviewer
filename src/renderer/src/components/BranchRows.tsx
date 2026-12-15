@@ -2,6 +2,7 @@ import { useState, type ReactElement } from "react";
 import { ChevronDown, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { BranchRow } from "../../../shared/local-branches";
 import { localBranchKey } from "../../../shared/local-branches-ipc";
+import { countLabel } from "../../../shared/plural";
 import type { QueuePressAction } from "../../../shared/review-queue";
 import {
   ARCHIVABLE,
@@ -187,7 +188,7 @@ function BranchRowView({
     >
       <span className="col-span-2 flex min-w-0 items-center justify-between gap-x-2">
         <TooltipHint
-          content={`${branch.name}: ${branch.ahead} ${branch.ahead === 1 ? "commit" : "commits"} ahead of ${base}`}
+          content={`${branch.name}: ${countLabel(branch.ahead, "commit")} ahead of ${base}`}
           side="top"
           align="start"
         >

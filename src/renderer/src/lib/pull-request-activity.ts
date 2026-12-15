@@ -13,9 +13,10 @@ import {
   type GitHubReviewThread,
   type ThreadLines,
 } from "../../../shared/github-ipc";
+import { commentLocation } from "../../../shared/line-span";
 import { parseMarkdown } from "../../../shared/markdown";
 import type { PullRequest } from "../../../shared/pull-request";
-import { countLabel } from "../../../shared/plural";
+import { andList, countLabel } from "../../../shared/plural";
 import type { Comment, ReviewSide } from "../../../shared/review";
 import type { Loadable } from "../stores/pull-request-facts";
 
@@ -53,10 +54,7 @@ export function nameList(names: readonly string[], unnamed = 0): string {
   if (more > 0) {
     return `${shown.join(", ")} and ${more} more`;
   }
-  if (shown.length <= 1) {
-    return shown[0] ?? "";
-  }
-  return `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) ?? ""}`;
+  return andList(shown);
 }
 
 export type StripItem = { text: string; tooltip: string | null };
@@ -330,10 +328,7 @@ export function overlappingThreads(input: OverlapInput): OverlapThread[] {
     }
     return [
       {
-        label:
-          lines.start === lines.end
-            ? `${thread.path}:${lines.start}`
-            : `${thread.path}:${lines.start}-${lines.end}`,
+        label: commentLocation({ file: thread.path, startLine: lines.start, endLine: lines.end }),
         author: personName(thread.author, thread.bot, input.me),
         url: thread.url,
       },

@@ -1,3 +1,4 @@
+import { isRecord } from "../shared/assert";
 import { ReviewSide } from "../shared/review";
 import type { PatchFile } from "../shared/diff/patch";
 import { hunkSideSpan } from "../shared/diff/walk";
@@ -143,8 +144,4 @@ function isWholeFileRange(
     typeof value["file"] === "string" &&
     LINE_KEYS.every((key) => !Object.hasOwn(value, key))
   );
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

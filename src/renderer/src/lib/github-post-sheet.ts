@@ -4,6 +4,7 @@ import {
   type PostedCommentState,
 } from "../../../shared/github-posting";
 import { isDiscarded, type CommentDiscards } from "../../../shared/comment-discard";
+import { andList } from "../../../shared/plural";
 import { hasPostable } from "../../../shared/postable-comment";
 import type { Comment } from "../../../shared/review";
 import type { GitHubCheckState } from "./github-links";
@@ -154,6 +155,5 @@ export function conversationNote(threads: readonly OverlapThread[]): Conversatio
     };
   }
   const named = authors.map((author) => (author === "you" ? "You" : author));
-  const joined = `${named.slice(0, -1).join(", ")} and ${named.at(-1) ?? ""}`;
-  return { text: `${joined} have open conversations here`, url: first.url };
+  return { text: `${andList(named)} have open conversations here`, url: first.url };
 }

@@ -1,3 +1,4 @@
+import { baseName } from "./path-name";
 import type { PullRequest } from "./pull-request";
 
 export const COMMAND_VALUES = [
@@ -44,7 +45,7 @@ export type ShellFamily = "zsh" | "bash" | "fish" | "posix" | "unsupported";
 const POSIX_SHELLS: ReadonlySet<string> = new Set(["sh", "dash", "ksh", "mksh"]);
 
 export function shellFamily(shellPath: string): ShellFamily {
-  const name = shellPath.slice(shellPath.lastIndexOf("/") + 1);
+  const name = baseName(shellPath);
   if (name === "zsh" || name === "bash" || name === "fish") {
     return name;
   }

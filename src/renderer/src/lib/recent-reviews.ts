@@ -1,12 +1,13 @@
 import type { RecentReview } from "../../../shared/review-ipc";
 import { clamp } from "../../../shared/clamp";
+import { baseName } from "../../../shared/path-name";
 import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
 import { reviewKindOf, reviewSuffix } from "../../../shared/review-kind";
 import { reviewsOf } from "../../../shared/review-queue";
 import { shortRef } from "./refs";
 
 export function recentFileName(path: string): string {
-  const name = path.split("/").pop() ?? path;
+  const name = baseName(path);
   const kind = reviewKindOf(name);
   return kind === null ? name : name.slice(0, -reviewSuffix(kind).length);
 }

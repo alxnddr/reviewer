@@ -2,6 +2,7 @@ import type { PatchFile } from "../../../shared/diff/patch";
 import { filesByAnchorPath } from "../../../shared/diff/patch";
 import { walkFileLines } from "../../../shared/diff/walk";
 import { layerOutline } from "../../../shared/layers";
+import { baseName } from "../../../shared/path-name";
 import type { ReviewLayer } from "../../../shared/review";
 
 const GENERATED_HEAD_LINES = 5;
@@ -18,10 +19,6 @@ const LOCK_FILE_NAMES = new Set([
 ]);
 
 const MINIFIED_LINE_LENGTH = 500;
-
-function baseName(path: string): string {
-  return path.split("/").at(-1) ?? path;
-}
 
 function isLockFile(name: string): boolean {
   return LOCK_FILE_NAMES.has(name) || name.endsWith(".lock") || name.endsWith(".lockfile");

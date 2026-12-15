@@ -2,6 +2,8 @@ import type { ReactElement } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import type { MovedSlot } from "../../../../shared/diff/moved-annotations";
 import type { ReferenceSpan } from "../../../../shared/markdown";
+import { lineSpan } from "../../../../shared/line-span";
+import { countLabel } from "../../../../shared/plural";
 import { Button } from "@/components/ui/button";
 import { ElidedPath } from "@/components/ElidedPath";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
@@ -11,15 +13,9 @@ type MovedBlockNoteProps = {
   onFollow: (path: string, span: ReferenceSpan) => void;
 };
 
-function endLabel(span: MovedSlot["other"]): string {
-  return span.startLine === span.endLine
-    ? `:${span.startLine}`
-    : `:${span.startLine}-${span.endLine}`;
-}
-
 export function MovedBlockNote({ slot, onFollow }: MovedBlockNoteProps): ReactElement {
   const { other } = slot;
-  const marker = endLabel(other);
+  const marker = `:${lineSpan(other)}`;
   return (
     <div className="bg-comment-band py-1 pr-4 pl-14 text-xs text-text-muted">
       <span className="inline-flex max-w-full flex-wrap items-center gap-x-1 whitespace-nowrap">
@@ -43,9 +39,7 @@ export function MovedBlockNote({ slot, onFollow }: MovedBlockNoteProps): ReactEl
           <FileTypeIcon path={other.file} className="mr-1 size-3" />
           <ElidedPath path={other.file} marker={marker} />
         </Button>
-        <span className="shrink-0 text-text-faint">
-          {slot.lines} {slot.lines === 1 ? "line" : "lines"}
-        </span>
+        <span className="shrink-0 text-text-faint">{countLabel(slot.lines, "line")}</span>
       </span>
     </div>
   );

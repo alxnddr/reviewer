@@ -1,10 +1,11 @@
 import { useState, type ReactElement } from "react";
 import { ChevronDown, ChevronUp, MapPinOff } from "lucide-react";
+import { countLabel } from "../../../shared/plural";
 import type { Comment } from "../../../shared/review";
+import { commentLocation } from "../../../shared/line-span";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { CommentBody } from "@/components/CommentBody";
-import { commentLocation } from "@/lib/comment-location";
 
 type UnplaceableCommentsProps = {
   comments: Comment[];
@@ -106,5 +107,5 @@ function unplacedLabel(count: number, narrowed: boolean): string {
       ? "1 comment isn’t in the selected commits"
       : `${count} comments aren’t in the selected commits`;
   }
-  return count === 1 ? "1 comment couldn’t be placed" : `${count} comments couldn’t be placed`;
+  return `${countLabel(count, "comment")} couldn’t be placed`;
 }

@@ -3,6 +3,7 @@ import type { CommentDiscard } from "./comment-discard";
 import { resolveAnchor } from "./diff/anchor";
 import type { PatchFile } from "./diff/patch";
 import { snippetForAnchor, type DiffSnippet } from "./diff/snippet";
+import { commentLocation } from "./line-span";
 import { fenceFor, longestBacktickRun } from "./markdown-escape";
 
 export type ExportedComment = {
@@ -60,12 +61,6 @@ export function codeSpan(value: string): string {
   return `${ticks}${pad}${inline}${pad}${ticks}`;
 }
 
-function promptRange(comment: PromptComment): string {
-  return comment.startLine === comment.endLine
-    ? `${comment.file}:${comment.startLine}`
-    : `${comment.file}:${comment.startLine}-${comment.endLine}`;
-}
-
 function promptLabels(comment: PromptComment): string[] {
   const labels: string[] = [];
   if (comment.severity !== undefined) {
@@ -97,7 +92,7 @@ function promptQualifiers(comment: PromptComment): string[] {
 
 function promptBlock(comment: PromptComment): string[] {
   const qualifiers = [...promptLabels(comment), ...promptQualifiers(comment)];
-  const anchor = codeSpan(promptRange(comment));
+  const anchor = codeSpan(commentLocation(comment));
   const lines = [
     `### ${qualifiers.length === 0 ? anchor : `${anchor} (${qualifiers.join("; ")})`}`,
     "",

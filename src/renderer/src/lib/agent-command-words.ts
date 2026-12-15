@@ -7,6 +7,7 @@ import type {
   ShellMeaning,
   UnsafePathEntry,
 } from "../../../shared/agent-command-ipc";
+import { andList } from "../../../shared/plural";
 import { shortPath } from "./short-path";
 
 export const COMMAND_LABEL = "Start your agent with a command";
@@ -89,11 +90,7 @@ function entryGroup(entries: readonly string[], one: string, many: string): stri
   if (words.length === 0) {
     return null;
   }
-  const listed =
-    words.length === 1
-      ? (words[0] ?? "")
-      : `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}`;
-  return `${listed}, ${words.length === 1 ? one : many}`;
+  return `${andList(words)}, ${words.length === 1 ? one : many}`;
 }
 
 export function unsafeEntriesPhrase(entries: readonly UnsafePathEntry[]): string {

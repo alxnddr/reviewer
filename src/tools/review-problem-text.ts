@@ -4,6 +4,7 @@ import type { DocumentLinkKind } from "../shared/document";
 import { isTagName, type TagIssue } from "../shared/document-components";
 import type { DiagramFinding } from "../shared/diagrams";
 import { MAX_LAYER_DEPTH } from "../shared/layers";
+import { countLabel } from "../shared/plural";
 import type {
   HeadMiss,
   PlaceableSpan,
@@ -113,7 +114,7 @@ function headMissHint(miss: HeadMiss): string {
     case "binary":
       return "the file is binary and has no lines — link the whole file, without a line suffix";
     case "beyond":
-      return `the file has ${miss.lines} line${miss.lines === 1 ? "" : "s"} — name lines inside it`;
+      return `the file has ${countLabel(miss.lines, "line")} — name lines inside it`;
     case "oldSide":
       return "an unchanged file has one side — drop the @deletions suffix";
     case "tooLarge":
