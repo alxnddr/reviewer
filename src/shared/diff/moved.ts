@@ -94,15 +94,17 @@ function seedIndex(side: Side): Map<string, number[]> {
   return index;
 }
 
-function extendMatch(
-  deletions: Side,
-  additions: Side,
-  seed: { deletion: number; addition: number },
-  dRun: Run,
-  aRun: Run,
-  usedDeletion: Uint8Array,
-  usedAddition: Uint8Array,
-): Match {
+type Claims = {
+  deletions: Side;
+  additions: Side;
+  usedDeletion: Uint8Array;
+  usedAddition: Uint8Array;
+};
+
+type Seed = { deletion: number; addition: number };
+
+function extendMatch(claims: Claims, seed: Seed, dRun: Run, aRun: Run): Match {
+  const { deletions, additions, usedDeletion, usedAddition } = claims;
   const agrees = (d: number, a: number): boolean =>
     d >= dRun.start &&
     d < dRun.start + dRun.length &&
@@ -128,6 +130,27 @@ function extendMatch(
   };
 }
 
+function bestMatch(claims: Claims, index: Map<string, number[]>, d: number): Match | null {
+  const text = claims.deletions.texts[d] ?? "";
+  const bucket = index.get(text);
+  const dRun = claims.deletions.runOf[d];
+  if (bucket === undefined || bucket.length > MAX_SEED_OCCURRENCES || dRun === undefined) {
+    return null;
+  }
+  let best: Match | null = null;
+  for (const a of bucket) {
+    const aRun = claims.additions.runOf[a];
+    if (claims.usedAddition[a] === 1 || aRun === undefined) {
+      continue;
+    }
+    const match = extendMatch(claims, { deletion: d, addition: a }, dRun, aRun);
+    if (best === null || match.length > best.length) {
+      best = match;
+    }
+  }
+  return best;
+}
+
 function isMove(match: Match): boolean {
   const shorter = Math.min(match.dRun.length, match.aRun.length);
   return match.length >= MIN_MOVE_LINES && match.length * 100 >= shorter * MIN_COVERAGE_PERCENT;
@@ -149,42 +172,23 @@ export function detectMovedBlocks(files: readonly PatchFile[]): MovedBlock[] {
     return [];
   }
   const index = seedIndex(additions);
-  const usedDeletion = new Uint8Array(deletions.texts.length);
-  const usedAddition = new Uint8Array(additions.texts.length);
+  const claims: Claims = {
+    deletions,
+    additions,
+    usedDeletion: new Uint8Array(deletions.texts.length),
+    usedAddition: new Uint8Array(additions.texts.length),
+  };
   const matches: Match[] = [];
   for (const [d, text] of deletions.texts.entries()) {
-    if (usedDeletion[d] === 1 || text.length < MIN_SEED_LENGTH) {
+    if (claims.usedDeletion[d] === 1 || text.length < MIN_SEED_LENGTH) {
       continue;
     }
-    const bucket = index.get(text);
-    const dRun = deletions.runOf[d];
-    if (bucket === undefined || bucket.length > MAX_SEED_OCCURRENCES || dRun === undefined) {
-      continue;
-    }
-    let best: Match | null = null;
-    for (const a of bucket) {
-      const aRun = additions.runOf[a];
-      if (usedAddition[a] === 1 || aRun === undefined) {
-        continue;
-      }
-      const match = extendMatch(
-        deletions,
-        additions,
-        { deletion: d, addition: a },
-        dRun,
-        aRun,
-        usedDeletion,
-        usedAddition,
-      );
-      if (best === null || match.length > best.length) {
-        best = match;
-      }
-    }
+    const best = bestMatch(claims, index, d);
     if (best === null || !isMove(best)) {
       continue;
     }
-    usedDeletion.fill(1, best.dStart, best.dStart + best.length);
-    usedAddition.fill(1, best.aStart, best.aStart + best.length);
+    claims.usedDeletion.fill(1, best.dStart, best.dStart + best.length);
+    claims.usedAddition.fill(1, best.aStart, best.aStart + best.length);
     matches.push(best);
   }
   return matches

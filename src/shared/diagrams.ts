@@ -72,3 +72,9 @@ export type DiagramCheck =
 export type DiagramCheckers = {
   readonly [L in DiagramLanguage]?: (source: string) => DiagramCheck;
 };
+
+const MESSAGE_LIMIT = 200;
+
+export function cappedMessage(message: string): string {
+  return message.length > MESSAGE_LIMIT ? `${message.slice(0, MESSAGE_LIMIT - 1)}…` : message;
+}

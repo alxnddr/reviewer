@@ -123,9 +123,10 @@ export function parsePullRequestArg(text: string): PullRequestArgResult {
   }
 
   const url = URL_FORM.exec(value)?.groups;
-  if (url === undefined) {
-    return { ok: false, reason: "unparseable" };
-  }
+  return url === undefined ? { ok: false, reason: "unparseable" } : pullRequestOfUrl(url);
+}
+
+function pullRequestOfUrl(url: Record<string, string | undefined>): PullRequestArgResult {
   const scheme = (url["scheme"] ?? "").toLowerCase();
   const host = (url["host"] ?? "").toLowerCase();
   if (host !== GITHUB_HOST && host !== `www.${GITHUB_HOST}`) {
@@ -140,9 +141,9 @@ export function parsePullRequestArg(text: string): PullRequestArgResult {
     : githubPullRequest(parts.owner, withoutGitSuffix(parts.repo), parts.number);
 }
 
-function pullRequestPath(
-  path: string,
-): { owner: string | undefined; repo: string | undefined; number: string } | null {
+type PullRequestPath = { owner: string | undefined; repo: string | undefined; number: string };
+
+function pullRequestPath(path: string): PullRequestPath | null {
   const segments = (path.endsWith("/") ? path.slice(0, -1) : path).split("/");
   const [root, owner, repo, pull, number, tab, commit, ...rest] = segments;
   if (root !== "" || pull !== "pull" || number === undefined || !/^\d+$/u.test(number)) {

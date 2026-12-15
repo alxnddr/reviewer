@@ -32,6 +32,8 @@ const UNQUOTED_SPECIALS: ReadonlyMap<string, SpecialConstruct> = new Map([
   ["^", "glob"],
   ["#", "comment"],
   ["!", "history"],
+  ["{", "braces"],
+  ["}", "braces"],
 ]);
 
 const DOUBLE_QUOTED_SPECIALS: ReadonlyMap<string, SpecialConstruct> = new Map([
@@ -252,19 +254,21 @@ function openQuote(scan: Scan, current: OpenWord, quote: Quote): void {
   scan.at += 1;
 }
 
-function unquotedCharacter(scan: Scan, current: OpenWord, character: string): void {
+function tilde(scan: Scan, current: OpenWord): void {
   const atStart = current.parts.length === 0 && !current.quoted;
+  const next = scan.text[scan.at + 1];
+  if (atStart && (next === undefined || next === "/" || BLANKS.has(next))) {
+    current.parts.push({ kind: "home" });
+  } else {
+    special(scan, "tilde", "~");
+  }
+}
+
+function unquotedCharacter(scan: Scan, current: OpenWord, character: string): void {
   if (character === "~") {
-    const next = scan.text[scan.at + 1];
-    if (atStart && (next === undefined || next === "/" || BLANKS.has(next))) {
-      current.parts.push({ kind: "home" });
-    } else {
-      special(scan, "tilde", "~");
-    }
+    tilde(scan, current);
   } else if (character === "=" && (!current.unquotedSeen || current.equalsSeen)) {
     current.refusedEquals ??= current.unquotedSeen ? "again" : "start";
-  } else if (character === "{" || character === "}") {
-    special(scan, "braces", character);
   } else if (CONTROL.test(character)) {
     special(scan, "control", character);
   } else {

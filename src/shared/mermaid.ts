@@ -1,7 +1,7 @@
 import * as z from "zod";
 import type { MermaidConfig } from "mermaid";
 import { errorMessage } from "./errors";
-import type { DiagramCheck } from "./diagrams";
+import { cappedMessage, type DiagramCheck } from "./diagrams";
 
 export const MERMAID_MAX_TEXT_SIZE = 10_000;
 
@@ -84,10 +84,17 @@ const LangiumFailure = z.object({
   }),
 });
 
-const MESSAGE_LIMIT = 200;
+type LangiumError = { line: number | undefined; column: number | undefined; text: string };
 
-function capped(message: string): string {
-  return message.length > MESSAGE_LIMIT ? `${message.slice(0, MESSAGE_LIMIT - 1)}…` : message;
+function firstLangiumError(failure: z.infer<typeof LangiumFailure>): LangiumError | null {
+  const lexer = failure.result.lexerErrors[0];
+  if (lexer !== undefined) {
+    return { line: lexer.line, column: lexer.column, text: lexer.message };
+  }
+  const parser = failure.result.parserErrors[0];
+  return parser === undefined
+    ? null
+    : { line: parser.token.startLine, column: parser.token.startColumn, text: parser.message };
 }
 
 function place(value: number | undefined): number | null {
@@ -113,21 +120,14 @@ export function mermaidFailure(
       ok: false,
       line: sourceLine(jison.data.hash.loc.first_line),
       column: jison.data.hash.loc.first_column + 1,
-      message: capped(
+      message: cappedMessage(
         expecting ?? sentences[0]?.replace(/:$/u, "") ?? "the diagram does not parse",
       ),
     };
   }
   const langium = LangiumFailure.safeParse(error);
   if (langium.success) {
-    const lexer = langium.data.result.lexerErrors[0];
-    const parser = langium.data.result.parserErrors[0];
-    const first =
-      lexer === undefined
-        ? parser === undefined
-          ? null
-          : { line: parser.token.startLine, column: parser.token.startColumn, text: parser.message }
-        : { line: lexer.line, column: lexer.column, text: lexer.message };
+    const first = firstLangiumError(langium.data);
     if (first !== null) {
       const line = place(first.line);
       const column = line === null ? null : place(first.column);
@@ -135,7 +135,7 @@ export function mermaidFailure(
         ok: false,
         line: sourceLine(line),
         ...(column === null ? {} : { column }),
-        message: capped(first.text.trim()),
+        message: cappedMessage(first.text.trim()),
       };
     }
   }
@@ -154,6 +154,6 @@ export function mermaidFailure(
   return {
     ok: false,
     line: null,
-    message: capped(first ?? "the diagram does not parse"),
+    message: cappedMessage(first ?? "the diagram does not parse"),
   };
 }

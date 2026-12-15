@@ -94,6 +94,25 @@ export function standingOf(
   return null;
 }
 
+type Pressed = { press: QueuePress; run: QueueRun | null; now: number };
+
+function pressedStage(row: Omit<QueueRow, "stage">, pressed: Pressed): QueueStage | null {
+  const { press, run, now } = pressed;
+  if (press.head !== row.item.head) {
+    return null;
+  }
+  const arrived = row.reviews.find(
+    (review) => review.atHead && Date.parse(review.review.modified) >= press.at,
+  );
+  if (arrived !== undefined) {
+    return arrivedStage(arrived.review);
+  }
+  const runEnded = run !== null && run.ended && run.startedAt >= press.at;
+  return now - press.at < AGENT_WORKING_MS && !runEnded
+    ? { kind: "agentWorking", pressedAt: press.at, action: press.action }
+    : null;
+}
+
 export function stageOf(
   row: Omit<QueueRow, "stage">,
   press: QueuePress | null,
@@ -113,17 +132,9 @@ export function stageOf(
     }
     case "review":
     case "reReview": {
-      if (press !== null && press.head === item.head) {
-        const arrived = reviews.find(
-          (review) => review.atHead && Date.parse(review.review.modified) >= press.at,
-        );
-        if (arrived !== undefined) {
-          return arrivedStage(arrived.review);
-        }
-        const runEnded = run !== null && run.ended && run.startedAt >= press.at;
-        if (now - press.at < AGENT_WORKING_MS && !runEnded) {
-          return { kind: "agentWorking", pressedAt: press.at, action: press.action };
-        }
+      const pressedStageNow = press === null ? null : pressedStage(row, { press, run, now });
+      if (pressedStageNow !== null) {
+        return pressedStageNow;
       }
       return standing.kind === "review"
         ? { kind: "requested", again: standing.again }

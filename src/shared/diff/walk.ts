@@ -19,40 +19,40 @@ export function walkFileLines(file: FileDiffMetadata, visit: WalkVisitor): void 
   }
 }
 
+function emitRun(visit: WalkVisitor, first: WalkedLine, count: number): boolean {
+  for (let offset = 0; offset < count; offset += 1) {
+    const line = { ...first, lineNumber: first.lineNumber + offset, index: first.index + offset };
+    if (visit(line) === false) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function walkHunkLines(hunk: Hunk, visit: WalkVisitor): boolean {
   let additionLine = hunk.additionStart;
   let deletionLine = hunk.deletionStart;
-  const emitRun = (
-    side: ReviewSide,
-    kind: WalkedLine["kind"],
-    from: number,
-    index: number,
-    count: number,
-  ): boolean => {
-    for (let offset = 0; offset < count; offset += 1) {
-      if (visit({ side, kind, lineNumber: from + offset, index: index + offset }) === false) {
-        return false;
-      }
-    }
-    return true;
-  };
   for (const block of hunk.hunkContent) {
     if (block.type === "context") {
-      if (!emitRun("deletions", "context", deletionLine, block.deletionLineIndex, block.lines)) {
-        return false;
-      }
-      if (!emitRun("additions", "context", additionLine, block.additionLineIndex, block.lines)) {
+      const deleted = { side: "deletions", kind: "context", lineNumber: deletionLine } as const;
+      const added = { side: "additions", kind: "context", lineNumber: additionLine } as const;
+      if (
+        !emitRun(visit, { ...deleted, index: block.deletionLineIndex }, block.lines) ||
+        !emitRun(visit, { ...added, index: block.additionLineIndex }, block.lines)
+      ) {
         return false;
       }
       additionLine += block.lines;
       deletionLine += block.lines;
     } else if (block.type === "change") {
       const { deletions, additions } = block;
-      if (!emitRun("deletions", "deletion", deletionLine, block.deletionLineIndex, deletions)) {
+      const deleted = { side: "deletions", kind: "deletion", lineNumber: deletionLine } as const;
+      if (!emitRun(visit, { ...deleted, index: block.deletionLineIndex }, deletions)) {
         return false;
       }
       deletionLine += deletions;
-      if (!emitRun("additions", "addition", additionLine, block.additionLineIndex, additions)) {
+      const added = { side: "additions", kind: "addition", lineNumber: additionLine } as const;
+      if (!emitRun(visit, { ...added, index: block.additionLineIndex }, additions)) {
         return false;
       }
       additionLine += additions;
@@ -68,7 +68,9 @@ export type HunkGeometry = Pick<
   "additionStart" | "additionCount" | "deletionStart" | "deletionCount"
 >;
 
-export function hunkSpan(hunk: HunkGeometry, side: ReviewSide): { start: number; end: number } {
+type HunkSpan = { start: number; end: number };
+
+export function hunkSpan(hunk: HunkGeometry, side: ReviewSide): HunkSpan {
   const start = side === "additions" ? hunk.additionStart : hunk.deletionStart;
   const count = side === "additions" ? hunk.additionCount : hunk.deletionCount;
   return { start, end: start + count - 1 };

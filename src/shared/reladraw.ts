@@ -2,7 +2,7 @@ import * as z from "zod";
 import type * as Reladraw from "reladraw";
 import type { Checks, DrawOptions, Theme } from "reladraw";
 import { errorMessage } from "./errors";
-import type { DiagramCheck, DiagramFinding } from "./diagrams";
+import { cappedMessage, type DiagramCheck, type DiagramFinding } from "./diagrams";
 import { inkOn, mixColors, plainColor } from "./palette";
 
 export type ReladrawLibrary = Pick<
@@ -33,20 +33,13 @@ type ReladrawDrawing =
 
 const SourceLine = z.object({ line: z.number().int().positive() });
 
-const MESSAGE_LIMIT = 200;
-
-function failure(error: unknown): { ok: false; line: number | null; message: string } {
+function failure(error: unknown): Extract<ReladrawDrawing, { ok: false }> {
   const line = SourceLine.safeParse(error);
   const message = errorMessage(error).split("\n")[0]?.trim() ?? "";
   return {
     ok: false,
     line: line.success ? line.data.line : null,
-    message:
-      message === ""
-        ? "the diagram could not be drawn"
-        : message.length > MESSAGE_LIMIT
-          ? `${message.slice(0, MESSAGE_LIMIT - 1)}…`
-          : message,
+    message: message === "" ? "the diagram could not be drawn" : cappedMessage(message),
   };
 }
 

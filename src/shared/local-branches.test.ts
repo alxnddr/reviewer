@@ -56,15 +56,12 @@ function review(
   };
 }
 
-function stageOf(
-  tip: string,
-  reviews: readonly RecentReview[],
-  press: QueuePress | null = null,
-  run: QueueRun | null = null,
-  now = NOW,
-) {
+type Pressed = { press?: QueuePress; run?: QueueRun; now?: number };
+
+function stageOf(reviews: readonly RecentReview[], pressed: Pressed = {}) {
+  const { press = null, run = null, now = NOW } = pressed;
   return branchRows(
-    scan(tip),
+    scan(TIP),
     reviews,
     () => press,
     () => run,
@@ -77,43 +74,43 @@ const PRESS: QueuePress = { head: TIP, at: PRESSED_AT, action: { kind: "review" 
 describe("branchRows", () => {
   it("offers Review on a branch never reviewed, ignoring reviews of other branches and checkouts", () => {
     const elsewhere = [review(TIP, { head: "other" }), review(TIP, { repoPath: "/tmp/clone" })];
-    expect(stageOf(TIP, elsewhere)).toEqual({ kind: "unreviewed" });
+    expect(stageOf(elsewhere)).toEqual({ kind: "unreviewed" });
   });
 
   it("says the agent is working after a press at the tip, until its run ends or an hour passes", () => {
-    expect(stageOf(TIP, [], PRESS)).toEqual({
+    expect(stageOf([], { press: PRESS })).toEqual({
       kind: "agentWorking",
       pressedAt: PRESSED_AT,
       action: { kind: "review" },
     });
-    expect(stageOf(TIP, [], PRESS, { startedAt: PRESSED_AT, ended: true })).toEqual({
+    expect(stageOf([], { press: PRESS, run: { startedAt: PRESSED_AT, ended: true } })).toEqual({
       kind: "unreviewed",
     });
     const late = PRESSED_AT + AGENT_WORKING_MS + 1;
-    expect(stageOf(TIP, [], PRESS, null, late)).toEqual({ kind: "unreviewed" });
-    expect(stageOf(TIP, [], PRESS, { startedAt: PRESSED_AT, ended: false }, late)?.kind).toBe(
-      "agentWorking",
-    );
+    expect(stageOf([], { press: PRESS, now: late })).toEqual({ kind: "unreviewed" });
+    expect(
+      stageOf([], { press: PRESS, run: { startedAt: PRESSED_AT, ended: false }, now: late })?.kind,
+    ).toBe("agentWorking");
   });
 
   it("is ready when a review of the tip arrives, written in the reader's own checkout or main's worktree", () => {
     const arrived = review(TIP, { modified: NOW });
-    expect(stageOf(TIP, [arrived], PRESS)).toEqual({ kind: "ready", review: arrived });
+    expect(stageOf([arrived], { press: PRESS })).toEqual({ kind: "ready", review: arrived });
     const inCheckout = review(TIP, { repoPath: REPO });
-    expect(stageOf(TIP, [inCheckout])).toEqual({ kind: "ready", review: inCheckout });
+    expect(stageOf([inCheckout])).toEqual({ kind: "ready", review: inCheckout });
   });
 
   it("is reading once a file is read, and reviewed once every file is", () => {
-    expect(stageOf(TIP, [review(TIP, { read: 1 })])).toMatchObject({
+    expect(stageOf([review(TIP, { read: 1 })])).toMatchObject({
       kind: "reading",
       read: 1,
       total: 4,
     });
-    expect(stageOf(TIP, [review(TIP, { read: 4 })])?.kind).toBe("reviewed");
+    expect(stageOf([review(TIP, { read: 4 })])?.kind).toBe("reviewed");
   });
 
   it("offers Re-review since the commit the newest review read once the branch moved past it", () => {
     const reviews = [review(OLD_TIP, { read: 4 }), review("c".repeat(40), { modified: NOW - 1e7 })];
-    expect(stageOf(TIP, reviews)).toEqual({ kind: "newCommits", since: OLD_TIP });
+    expect(stageOf(reviews)).toEqual({ kind: "newCommits", since: OLD_TIP });
   });
 });

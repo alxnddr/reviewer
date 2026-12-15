@@ -114,17 +114,20 @@ function earlierSection(
       : `${reviews.length} reviews of this pull request were made in Reviewer, oldest first.`;
   return [
     count,
-    ...reviews.flatMap((review, index) => reviewBlocks(pr, review, index, reviews, links)),
+    ...reviews.flatMap((review, index) => reviewBlocks(review, index, { pr, reviews, links })),
   ];
 }
 
-function reviewBlocks(
-  pr: PullRequest,
-  review: EarlierReview,
-  index: number,
-  reviews: readonly EarlierReview[],
-  links: ThreadLinks,
-): string[] {
+type ReviewsContext = {
+  pr: PullRequest;
+  reviews: readonly EarlierReview[];
+  links: ThreadLinks;
+};
+
+type FindingContext = { review: EarlierReview; posting: PostingRecordRead; links: ThreadLinks };
+
+function reviewBlocks(review: EarlierReview, index: number, context: ReviewsContext): string[] {
+  const { pr, reviews, links } = context;
   const number = index + 1;
   const { artifact } = review;
   const facts = [
@@ -150,7 +153,7 @@ function reviewBlocks(
     `### Review ${number}`,
     facts.join("\n"),
     ...review.comments.flatMap((comment, position) =>
-      findingBlocks(review, comment, `${number}.${position + 1}`, posting, links),
+      findingBlocks(comment, `${number}.${position + 1}`, { review, posting, links }),
     ),
   ];
 }
@@ -176,13 +179,8 @@ function postingFor(
     : { kind: "none" };
 }
 
-function findingBlocks(
-  review: EarlierReview,
-  comment: ReviewComment,
-  label: string,
-  posting: PostingRecordRead,
-  links: ThreadLinks,
-): string[] {
+function findingBlocks(comment: ReviewComment, label: string, context: FindingContext): string[] {
+  const { review, posting, links } = context;
   const fingerprint = commentFingerprint(comment);
   const entry = posting.kind === "record" ? posting.record.comments[fingerprint] : undefined;
   const facts = [`- Where: ${whereWords(comment)}`];
