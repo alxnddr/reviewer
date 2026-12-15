@@ -107,9 +107,7 @@ function watchFixture(fixtures) {
   }
   const rvwHome = join(fixtures.scratch, "watch-rvw-home");
   emitReview(
-    fixtures.scratch,
-    rvwHome,
-    fixtures.repo,
+    { scratch: fixtures.scratch, rvwHome, repo: fixtures.repo },
     { ...DRAFT, overview: { ...DRAFT.overview, title: WATCH_REVIEW_TITLE } },
     [],
   );

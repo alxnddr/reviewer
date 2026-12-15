@@ -86,9 +86,7 @@ export const TAB_SCENARIOS = {
       await resize(run.app, DRIVER_WINDOW);
       await run.page.getByRole("button", { name: "Review the diff" }).waitFor();
       const shortArtifact = emitReview(
-        run.fixtures.scratch,
-        run.fixtures.rvwHome,
-        run.fixtures.repo,
+        { scratch: run.fixtures.scratch, rvwHome: run.fixtures.rvwHome, repo: run.fixtures.repo },
         SHORT_DRAFT,
         [],
       );

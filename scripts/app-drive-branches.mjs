@@ -121,7 +121,7 @@ function projectsOf(fixtures, key) {
   return made;
 }
 
-function writeBranchReview(run, checkout, rvwHome, branch, title) {
+function writeBranchReview(run, { checkout, rvwHome, branch, title }) {
   const steps = [
     rvw(checkout, rvwHome, ["init", "--base", "main", "--head", branch, "--json"]),
     rvw(checkout, rvwHome, ["add", "overview", "--title", title], `The branch's ${title}.\n`),
@@ -487,7 +487,12 @@ sleep ${SLOW_S}
       });
       await rowWhen(page, AWAY, (text) => text.includes(`${SLOW} finished`), 30_000);
 
-      const review = writeBranchReview(run, made.repo, made.rvwHome, HERE, "First look");
+      const review = writeBranchReview(run, {
+        checkout: made.repo,
+        rvwHome: made.rvwHome,
+        branch: HERE,
+        title: "First look",
+      });
       run.observe("review", review);
       await run.app.evaluate(
         ({ app }, { argv, cwd }) => {

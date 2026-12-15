@@ -162,6 +162,7 @@ if (plist.error !== undefined || plist.status !== 0) {
 
 const FUSE_OFF = 48;
 const FUSE_ON = 49;
+// Read with getCurrentFuseWire: the electron-fuses CLI misprints Electron 43's ninth fuse.
 const REQUIRED_FUSES = [
   ["RunAsNode", false],
   ["EnableNodeOptionsEnvironmentVariable", false],
@@ -211,6 +212,7 @@ if (wire !== null && wire.version !== "1") {
   }
 }
 
+// Flipping a fuse breaks the ad-hoc signature; resetAdHocDarwinSignature re-signs it.
 const codesign = spawnSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", app], {
   encoding: "utf8",
 });

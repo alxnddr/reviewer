@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(REPO_ROOT, "dist");
 
+// Stubbed: the icon search words hold "authorization", which no-github-credentials.test.ts forbids in the bundle.
 const LUCIDE_TAGS = /[\\/]node_modules[\\/]reladraw[\\/]dist[\\/]lucide-tags\.js$/u;
 
 let iconTagsStubbed = false;
@@ -19,6 +20,7 @@ const withoutIconTags = {
   },
 };
 
+// mermaid only parses here, never lays out, so its layout engines are stubbed out of the bundle.
 const LAYOUT_ENGINES = ["elkjs", "cytoscape", "cytoscape-cose-bilkent", "cytoscape-fcose", "katex"];
 const LAYOUT_ENGINE = /^(?<name>elkjs|cytoscape(?:-cose-bilkent|-fcose)?|katex)(?:\/.*)?$/u;
 const enginesStubbed = new Set();

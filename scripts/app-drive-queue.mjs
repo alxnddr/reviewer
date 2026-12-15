@@ -74,13 +74,13 @@ function queueFixture(fixtures) {
   const repo = makeRepo(join(scratch, "widget"));
   const titled = (title) => ({ ...DRAFT, overview: { ...DRAFT.overview, title } });
   const pr = ["--pr", `${PR.owner}/${PR.repo}#${PR.number}`];
-  emitReview(scratch, rvwHome, repo, titled(QUEUE_TITLES.unrelated), []);
-  emitReview(scratch, rvwHome, repo, titled(QUEUE_TITLES.older), pr);
+  emitReview({ scratch, rvwHome, repo }, titled(QUEUE_TITLES.unrelated), []);
+  emitReview({ scratch, rvwHome, repo }, titled(QUEUE_TITLES.older), pr);
   writeFileSync(join(repo.path, "NOTES.md"), "Retries are capped at three.\n");
   git(repo.path, "add", ".");
   git(repo.path, "commit", "-q", "-m", "notes: the retry cap");
   const head = git(repo.path, "rev-parse", "HEAD");
-  emitReview(scratch, rvwHome, { ...repo, head }, titled(QUEUE_TITLES.newer), pr);
+  emitReview({ scratch, rvwHome, repo: { ...repo, head } }, titled(QUEUE_TITLES.newer), pr);
   const fixture = { rvwHome, head };
   fixtures.shared.set("queue", fixture);
   return fixture;
@@ -320,9 +320,11 @@ function linkedFlow(fixtures) {
   symlinkSync(real, link);
   const flow = makePullRequestFlow(fixtures, "queue-flow-linked", link);
   const artifact = emitReview(
-    fixtures.scratch,
-    link,
-    { path: flow.reader, base: flow.mainSha, head: flow.prHead },
+    {
+      scratch: fixtures.scratch,
+      rvwHome: link,
+      repo: { path: flow.reader, base: flow.mainSha, head: flow.prHead },
+    },
     EARLIER_REVIEW,
     ["--pr", `${PR.owner}/${PR.repo}#${PR.number}`],
   );
@@ -670,7 +672,7 @@ export const QUEUE_SCENARIOS = {
 
       const link = queue.locator("a[data-start-row]").first();
       const linkName = await link.getAttribute("aria-label");
-      const search = page.getByRole("textbox", { name: "Search pull requests and reviews" });
+      const search = page.getByRole("textbox", { name: "Search, or paste a pull request link" });
       await search.focus();
       await page.keyboard.press("ArrowDown");
       const landed = await focusedPlace(page);
@@ -752,9 +754,11 @@ export const QUEUE_SCENARIOS = {
     setup: (fixtures) => {
       const flow = queueFlow(fixtures, "re-review");
       const artifact = emitReview(
-        fixtures.scratch,
-        flow.rvwHome,
-        { path: flow.reader, base: flow.mainSha, head: flow.prHead },
+        {
+          scratch: fixtures.scratch,
+          rvwHome: flow.rvwHome,
+          repo: { path: flow.reader, base: flow.mainSha, head: flow.prHead },
+        },
         EARLIER_REVIEW,
         ["--pr", `${PR.owner}/${PR.repo}#${PR.number}`],
       );

@@ -128,10 +128,11 @@ export function postingFixture(fixtures) {
     return kept;
   }
   const repo = makePostingRepo(join(fixtures.scratch, "posting-widget"));
-  const artifact = emitReview(fixtures.scratch, fixtures.rvwHome, repo, POSTING_DRAFT, [
-    "--pr",
-    `${PR.owner}/${PR.repo}#${PR.number}`,
-  ]);
+  const artifact = emitReview(
+    { scratch: fixtures.scratch, rvwHome: fixtures.rvwHome, repo },
+    POSTING_DRAFT,
+    ["--pr", `${PR.owner}/${PR.repo}#${PR.number}`],
+  );
   const diff = `${git(
     repo.path,
     "diff",
@@ -345,9 +346,7 @@ export function makePullRequestFlow(fixtures, dir, rvwHome) {
   writeFileSync(join(reader, "widget.ts"), "// edited and not committed\n");
   writeFileSync(join(reader, "notes.txt"), "untracked notes\n");
   emitReview(
-    fixtures.scratch,
-    rvwHome,
-    { path: reader, base: seed.base, head: mineHead },
+    { scratch: fixtures.scratch, rvwHome, repo: { path: reader, base: seed.base, head: mineHead } },
     {
       overview: { title: "Mine", body: "A file of my own." },
       comments: [{ file: "mine.txt", side: "additions", startLine: 1, endLine: 1, body: "Mine." }],

@@ -82,9 +82,15 @@ export const FORM_SCENARIOS = {
       mkdirSync(reviews, { recursive: true });
       const home = formsRvwHome(fixtures);
       for (const kind of KINDS) {
-        emitReview(fixtures.scratch, home, fixtures.repo, FORMS_DRAFT, ["--out", same[kind]]);
+        emitReview({ scratch: fixtures.scratch, rvwHome: home, repo: fixtures.repo }, FORMS_DRAFT, [
+          "--out",
+          same[kind],
+        ]);
       }
-      emitReview(fixtures.scratch, home, fixtures.repo, EDITED_DRAFT, ["--out", edited]);
+      emitReview({ scratch: fixtures.scratch, rvwHome: home, repo: fixtures.repo }, EDITED_DRAFT, [
+        "--out",
+        edited,
+      ]);
       const findings = join(edited, "findings");
       const finding = readdirSync(findings).find((name) => /^\d{3}-[a-z0-9-]+\.md$/u.test(name));
       appendFileSync(join(findings, finding), "\nAdded by hand after rvw sealed it.\n");

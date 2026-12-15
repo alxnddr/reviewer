@@ -203,23 +203,24 @@ function summaryHead(page) {
     if (doc === null) {
       return null;
     }
+    const textOf = (element) => element?.innerText ?? null;
     const verdict = doc.querySelector("[data-verdict-block]");
     const lead = [...doc.querySelectorAll("div")].find(
       (element) =>
         element.className.includes("leading-relaxed") && element.className.includes("text-base"),
     );
     return {
-      title: doc.querySelector("h1")?.innerText ?? null,
-      chip: verdict?.querySelector("[data-verdict-word]")?.innerText ?? null,
+      title: textOf(doc.querySelector("h1")),
+      chip: textOf(verdict?.querySelector("[data-verdict-word]")),
       counts: [...(verdict?.querySelector("[data-finding-counts]")?.children ?? [])].map(
         (item) => item.lastElementChild?.innerText ?? item.innerText,
       ),
-      because: verdict?.querySelector("p")?.innerText ?? null,
-      lead: lead?.innerText ?? null,
+      because: textOf(verdict?.querySelector("p")),
+      lead: textOf(lead),
       groups: [...doc.querySelectorAll('section[aria-labelledby="summary-findings"] h3')].map(
         (heading) => heading.innerText,
       ),
-      leftOut: document.getElementById("summary-left-out")?.innerText ?? null,
+      leftOut: textOf(document.getElementById("summary-left-out")),
       scrollTop: doc.scrollTop,
     };
   });

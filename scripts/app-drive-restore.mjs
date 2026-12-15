@@ -87,7 +87,10 @@ function longFixture(fixtures) {
     layers: [],
   };
   const repo = { path, base, head };
-  const made = { repo, artifact: emitReview(fixtures.scratch, fixtures.rvwHome, repo, draft, []) };
+  const made = {
+    repo,
+    artifact: emitReview({ scratch: fixtures.scratch, rvwHome: fixtures.rvwHome, repo }, draft, []),
+  };
   fixtures.shared.set("long", made);
   return made;
 }
@@ -289,7 +292,9 @@ function historyFixture(fixtures) {
     ],
     layers: [],
   };
-  const made = { artifact: emitReview(fixtures.scratch, fixtures.rvwHome, repo, draft, []) };
+  const made = {
+    artifact: emitReview({ scratch: fixtures.scratch, rvwHome: fixtures.rvwHome, repo }, draft, []),
+  };
   fixtures.shared.set("history", made);
   return made;
 }

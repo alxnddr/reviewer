@@ -472,20 +472,7 @@ async function openFromIdentity(run, names) {
 }
 
 function checkActivityRows(run, lines) {
-  const reviewers = rowStarting(lines, "kim requested changes");
-  run.check(
-    "the reviewers item reads kim requested changes, lee approved, and is no link",
-    reviewers?.text === "kim requested changes, lee approved" && reviewers.links.length === 0,
-    reviewers ?? lines?.rows,
-  );
-  const conversations = rowStarting(lines, "1 open conversation");
-  run.check(
-    `the conversations item reads 1 open conversation and links ${PR_URL}`,
-    conversations?.text === "1 open conversation" &&
-      conversations.links.length === 1 &&
-      conversations.links[0].href === PR_URL,
-    conversations ?? lines?.rows,
-  );
+  checkActivityItems(run, lines);
   const gone = ["Closes", "#470", "handbook#12", "retry.ts:6", "Waiting on"].filter(
     (words) => lines?.text.includes(words) === true,
   );
@@ -500,6 +487,23 @@ function checkActivityRows(run, lines) {
       lines.fold.expanded === "false" &&
       lines.fold.body === null,
     lines?.fold ?? null,
+  );
+}
+
+function checkActivityItems(run, lines) {
+  const reviewers = rowStarting(lines, "kim requested changes");
+  run.check(
+    "the reviewers item reads kim requested changes, lee approved, and is no link",
+    reviewers?.text === "kim requested changes, lee approved" && reviewers.links.length === 0,
+    reviewers ?? lines?.rows,
+  );
+  const conversations = rowStarting(lines, "1 open conversation");
+  run.check(
+    `the conversations item reads 1 open conversation and links ${PR_URL}`,
+    conversations?.text === "1 open conversation" &&
+      conversations.links.length === 1 &&
+      conversations.links[0].href === PR_URL,
+    conversations ?? lines?.rows,
   );
 }
 
@@ -845,9 +849,11 @@ export const PULL_REQUEST_SCENARIOS = {
         }),
       );
       const artifact = emitReview(
-        run.fixtures.scratch,
-        run.fixtures.rvwHome,
-        { path: flow.worktree, base: flow.mainSha, head: reviewed },
+        {
+          scratch: run.fixtures.scratch,
+          rvwHome: run.fixtures.rvwHome,
+          repo: { path: flow.worktree, base: flow.mainSha, head: reviewed },
+        },
         DRAFT,
         ["--pr", `${PR.owner}/${PR.repo}#${PR.number}`],
       );

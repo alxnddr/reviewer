@@ -21,6 +21,7 @@ export const MAIN_ENTRY = join(ROOT, "out", "main", "index.js");
 const STAND_IN_SCRIPT = join(ROOT, "src", "main", "github", "gh-stand-in.mjs");
 const ELECTRON = createRequire(import.meta.url)("electron");
 
+// Chromium's resolver refuses these, so nothing reaches GitHub however it is asked.
 const RESOLVER_RULES = [
   "MAP github.com ~NOTFOUND",
   "MAP *.github.com ~NOTFOUND",
@@ -36,7 +37,7 @@ export const STAND_IN_LOGIN = "octocat";
 const STAND_IN_VERSION = "2.106.1";
 export const PR = { host: "github.com", owner: "acme", repo: "widget", number: 42 };
 
-export const STEP_TIMEOUT_MS = 15_000;
+const STEP_TIMEOUT_MS = 15_000;
 const QUIT_TIMEOUT_MS = 10_000;
 const POLL_MS = 100;
 
@@ -48,6 +49,7 @@ export const FIXTURE_GIT_ENV = {
   GIT_AUTHOR_EMAIL: "fixture@example.invalid",
   GIT_COMMITTER_NAME: "Fixture",
   GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+  // Keeps git status from refreshing the index of the checkout it compares.
   GIT_OPTIONAL_LOCKS: "0",
 };
 
@@ -175,7 +177,7 @@ function writeDraftFolder(folder, repo, draft) {
   }
 }
 
-export function emitReview(scratch, rvwHome, repo, draft, extra) {
+export function emitReview({ scratch, rvwHome, repo }, draft, extra) {
   const folder = join(scratch, `draft-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   writeDraftFolder(folder, repo, draft);
   const result = spawnSync(
@@ -239,7 +241,7 @@ export async function until(read, timeoutMs = STEP_TIMEOUT_MS) {
   }
 }
 
-export function settledNow(page) {
+function settledNow(page) {
   return page.evaluate(
     () =>
       new Promise((answer) => {
@@ -657,61 +659,71 @@ export function auditGhCalls(calls) {
       if (argv.slice(0, 4).join(" ") !== head.join(" ")) {
         return { kind: "refused", why: "not a fixed form", argv };
       }
-      if (argv[4] === "POST") {
-        if (argv.slice(5).join(" ") !== "--include --input - graphql") {
-          return { kind: "refused", why: "a POST that is not the GraphQL form", argv };
-        }
-        let body;
-        try {
-          body = JSON.parse(stdin ?? "");
-        } catch {
-          return { kind: "refused", why: "no JSON body on stdin", argv };
-        }
-        const name = documents.get(body?.query);
-        const keys = Object.keys(body ?? {}).toSorted();
-        if (name === undefined || keys.join(",") !== "query,variables") {
-          return { kind: "refused", why: "a body that is not one of the documents", argv };
-        }
-        const submits = /submitPullRequestReview|\bevent\s*:/u.test(body.query);
-        if ((submits && name !== "SUBMIT_REVIEW") || hasEventKey(body.variables)) {
-          return { kind: "refused", why: "a submit, or an event key", argv };
-        }
-        return {
-          kind: "graphql",
-          document: name,
-          mutation: MUTATION_DOCUMENTS.has(name),
-          variables: body.variables,
-        };
-      }
-      const media = Object.entries(accept).find(
-        ([, value]) => argv[6] === "-H" && argv[7] === `Accept: ${value}`,
-      )?.[0];
-      const fixed =
-        argv[4] === "GET" &&
-        argv[5] === "--include" &&
-        media !== undefined &&
-        argv[8] === "-H" &&
-        argv[9] === `X-GitHub-Api-Version: ${apiVersion}`;
-      let rest = argv.slice(10);
-      if (rest[0] === "-H" && rest[1]?.startsWith("If-None-Match: ")) {
-        rest = rest.slice(2);
-      }
-      if (media === "diff" && rest[0] === "--allow-escape-sequences") {
-        rest = rest.slice(1);
-      }
-      const path = rest[1];
-      if (
-        !fixed ||
-        rest.length !== 2 ||
-        rest[0] !== "--" ||
-        path === undefined ||
-        !/^\/(?!\/)[!-~]*$/u.test(path) ||
-        /[:{}#]/u.test(path)
-      ) {
-        return { kind: "refused", why: "a GET that is not the fixed form", argv };
-      }
-      return { kind: "get", media, path };
+      return argv[4] === "POST"
+        ? auditPost(argv, stdin, documents)
+        : auditGet(argv, { accept, apiVersion });
     });
+}
+
+function auditPost(argv, stdin, documents) {
+  if (argv.slice(5).join(" ") !== "--include --input - graphql") {
+    return { kind: "refused", why: "a POST that is not the GraphQL form", argv };
+  }
+  let body;
+  try {
+    body = JSON.parse(stdin ?? "");
+  } catch {
+    return { kind: "refused", why: "no JSON body on stdin", argv };
+  }
+  const name = documents.get(body?.query);
+  const keys = Object.keys(body ?? {}).toSorted();
+  if (name === undefined || keys.join(",") !== "query,variables") {
+    return { kind: "refused", why: "a body that is not one of the documents", argv };
+  }
+  const submits = /submitPullRequestReview|\bevent\s*:/u.test(body.query);
+  if ((submits && name !== "SUBMIT_REVIEW") || hasEventKey(body.variables)) {
+    return { kind: "refused", why: "a submit, or an event key", argv };
+  }
+  return {
+    kind: "graphql",
+    document: name,
+    mutation: MUTATION_DOCUMENTS.has(name),
+    variables: body.variables,
+  };
+}
+
+function auditGet(argv, { accept, apiVersion }) {
+  const media = Object.entries(accept).find(
+    ([, value]) => argv[6] === "-H" && argv[7] === `Accept: ${value}`,
+  )?.[0];
+  const fixed =
+    argv[4] === "GET" &&
+    argv[5] === "--include" &&
+    media !== undefined &&
+    argv[8] === "-H" &&
+    argv[9] === `X-GitHub-Api-Version: ${apiVersion}`;
+  const path = fixed ? getPath(argv.slice(10), media) : undefined;
+  return path === undefined
+    ? { kind: "refused", why: "a GET that is not the fixed form", argv }
+    : { kind: "get", media, path };
+}
+
+function getPath(tail, media) {
+  let rest = tail;
+  if (rest[0] === "-H" && rest[1]?.startsWith("If-None-Match: ")) {
+    rest = rest.slice(2);
+  }
+  if (media === "diff" && rest[0] === "--allow-escape-sequences") {
+    rest = rest.slice(1);
+  }
+  const path = rest[1];
+  const fixed =
+    rest.length === 2 &&
+    rest[0] === "--" &&
+    path !== undefined &&
+    /^\/(?!\/)[!-~]*$/u.test(path) &&
+    !/[:{}#]/u.test(path);
+  return fixed ? path : undefined;
 }
 
 export function checkGhCalls(check, audit) {
@@ -831,7 +843,7 @@ async function prepareLaunched(app, userData, log) {
   return { app, page, where };
 }
 
-export function offScreenState(app) {
+function offScreenState(app) {
   return app.evaluate(({ app: electronApp, BrowserWindow }) => ({
     background: process.env.REVIEWER_DRIVE_BACKGROUND === "1" && !electronApp.isPackaged,
     windows: BrowserWindow.getAllWindows().length,

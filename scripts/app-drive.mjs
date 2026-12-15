@@ -69,6 +69,7 @@ import {
 const ALIAS_PR = { host: "github.com", owner: "acme", repo: "aliased", number: 1 };
 const CONTROL_PR = { host: "github.com", owner: "acme", repo: "elsewhere", number: 1 };
 
+// OpenSSH reads ~/.ssh/config from the passwd home, not $HOME.
 const SSH_CONFIG = join(userInfo().homedir, ".ssh", "config");
 const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9.-]*$/u;
 const INBOX_ROWS = [
@@ -123,11 +124,11 @@ function inboxBody() {
 function buildFixtures(scratch) {
   const rvwHome = join(scratch, "rvw-home");
   const repo = makeRepo(join(scratch, "widget"));
-  const prArtifact = emitReview(scratch, rvwHome, repo, DRAFT, ["--pr", "acme/widget#42"]);
+  const prArtifact = emitReview({ scratch, rvwHome, repo }, DRAFT, ["--pr", "acme/widget#42"]);
 
   const clone = join(scratch, "alias-clone");
   git(scratch, "clone", "-q", repo.path, clone);
-  const plainArtifact = emitReview(scratch, rvwHome, { ...repo, path: clone }, DRAFT, []);
+  const plainArtifact = emitReview({ scratch, rvwHome, repo: { ...repo, path: clone } }, DRAFT, []);
 
   return {
     scratch,
