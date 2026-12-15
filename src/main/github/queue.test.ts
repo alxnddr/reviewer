@@ -58,6 +58,8 @@ function row(number: number, overrides: Partial<GitHubQueueItem> = {}): GitHubQu
     head: SHA_ACTIVITY_HEAD,
     requested: true,
     mine: null,
+    // `fixtures.ts`'s `queueNode` names an open request `RR_kwDO<number>`.
+    ...(overrides.requested === false ? {} : { request: `RR_kwDO${number}` }),
     ...overrides,
   };
 }

@@ -2,8 +2,10 @@ import { create, type StoreApi, type UseBoundStore } from "zustand";
 import type {
   GitHubQueue,
   GitHubQueueFailure,
+  GitHubQueueItem,
   GitHubQueueResponse,
 } from "../../../shared/github-ipc";
+import { samePullRequest } from "../../../shared/pull-request";
 import type { QueuePress } from "../../../shared/review-queue";
 import type { PressCommand } from "./agent-command";
 import type { Loadable } from "./pull-request-facts";
@@ -103,6 +105,9 @@ type ReviewQueueState = {
   load: (login: string, since?: number) => Promise<void>;
   /** Ask GitHub for `login`'s queue now, past main's memo. */
   refresh: (login: string) => Promise<void>;
+  /** Archive `item`'s pull request, or bring it back: the row moves at once, and back again if
+   * main does not keep it. */
+  setArchived: (login: string, item: GitHubQueueItem, archived: boolean) => Promise<void>;
 };
 
 export type ReviewQueueStore = UseBoundStore<StoreApi<ReviewQueueState>>;
@@ -210,6 +215,46 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
         await ask(login, false);
       },
       refresh: (login) => ask(login, true),
+      setArchived: async (login, item, archived) => {
+        const bridge = window.reviewer;
+        if (!bridge) {
+          return;
+        }
+        const mark = (archivedAt: string | undefined): void =>
+          set((state) => {
+            const entry = entryOf(state.entry, login);
+            if (entry?.queue.phase !== "loaded") {
+              return state;
+            }
+            const items = entry.queue.value.items.map((row) => {
+              if (!samePullRequest(row.pullRequest, item.pullRequest)) {
+                return row;
+              }
+              const { archivedAt: _was, ...rest } = row;
+              return archivedAt === undefined ? rest : { ...rest, archivedAt };
+            });
+            const value = { ...entry.queue.value, items };
+            return { entry: { ...entry, queue: { ...entry.queue, value } } };
+          });
+        const was = queueFor(get().entry, login);
+        const before =
+          was?.phase === "loaded"
+            ? was.value.items.find((row) => samePullRequest(row.pullRequest, item.pullRequest))
+                ?.archivedAt
+            : undefined;
+        mark(archived ? new Date(now()).toISOString() : undefined);
+        const kept = await bridge
+          .setArchived({
+            kind: "pullRequest",
+            pullRequest: item.pullRequest,
+            request: item.request ?? null,
+            archived,
+          })
+          .catch(() => ({ ok: false }) as const);
+        if (!kept.ok) {
+          mark(before);
+        }
+      },
     };
   });
 }

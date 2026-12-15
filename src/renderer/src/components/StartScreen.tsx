@@ -8,11 +8,13 @@ import {
 } from "react";
 import { Search } from "lucide-react";
 import type { CommandRun } from "../../../shared/agent-command-ipc";
+import { splitArchived } from "../../../shared/archive";
 import { branchRows } from "../../../shared/local-branches";
 import { localBranchKey, type LocalBranch } from "../../../shared/local-branches-ipc";
 import type { GitFailure } from "../../../shared/git";
 import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import { queueRows, reviewsOf, type QueueRow, type QueueRun } from "../../../shared/review-queue";
+import { ArchiveUndo } from "@/components/Archive";
 import { BranchesSection } from "@/components/BranchRows";
 import { GitFailureText } from "@/components/GitFailureText";
 import { ReviewsColumn } from "@/components/ReviewHistory";
@@ -92,19 +94,25 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   }, [booted, login, unasked, loadQueue]);
   const queue = login === null ? null : queueFor(entry, login);
   const answer = queue?.phase === "loaded" ? queue.value : null;
-  const rows = useMemo(
-    () =>
-      answer === null
-        ? []
-        : queueRows(
-            answer,
-            reviews,
-            (pr) => presses[pullRequestKey(pr)] ?? null,
-            (pr) => queueRun(runs, pr),
-            now.getTime(),
-          ),
-    [answer, reviews, presses, runs, now],
-  );
+  // Archived pull requests and reviews leave their lists for the columns' Archived entries; the
+  // queue still joins every review, so archiving a review does not change its pull request's stage.
+  const [rows, archivedRows] = useMemo(() => {
+    if (answer === null) {
+      return [[], []];
+    }
+    const items = splitArchived(answer.items);
+    const rowsOf = (part: typeof answer.items): QueueRow[] =>
+      queueRows(
+        { ...answer, items: part },
+        reviews,
+        (pr) => presses[pullRequestKey(pr)] ?? null,
+        (pr) => queueRun(runs, pr),
+        now.getTime(),
+      );
+    return [rowsOf(items.shown), rowsOf(items.archived)];
+  }, [answer, reviews, presses, runs, now]);
+  const listed = useMemo(() => splitArchived(reviews), [reviews]);
+  const pickerOpen = useRecentReviewsStore((state) => state.open);
   const branches = useMemo(
     () =>
       branchScan.phase === "loaded"
@@ -155,8 +163,9 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
     [pastedPr, login, rows, pastedInfo, reviews, presses, runs, now],
   );
   const reviewMatches = useMemo(
-    () => (pastedPr === null ? filterRecents(reviews, query) : reviewsOf(reviews, pastedPr)),
-    [reviews, query, pastedPr],
+    () =>
+      pastedPr === null ? filterRecents(listed.shown, query) : reviewsOf(listed.shown, pastedPr),
+    [listed, query, pastedPr],
   );
   const rowMatches = useMemo(() => filterRows(rows, query), [rows, query]);
   const shownBranches = useMemo(() => filterBranchRows(branches, query), [branches, query]);
@@ -194,7 +203,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
     }
   };
 
-  const hasSearch = reviews.length > 0 || branches.length > 0 || view.kind === "connected";
+  const hasSearch = listed.shown.length > 0 || branches.length > 0 || view.kind === "connected";
   const fieldLabel =
     view.kind === "connected"
       ? "Search, or paste a pull request link"
@@ -203,7 +212,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
         : "Search reviews";
 
   return (
-    <div ref={pageRef} className="flex h-full flex-col bg-background">
+    <div ref={pageRef} className="relative flex h-full flex-col bg-background">
       <div className="mx-auto w-full max-w-[1160px] shrink-0 px-[18px] pt-3 pb-1 lg:px-8 lg:pt-[18px] lg:pb-1.5">
         {hasSearch && (
           <label className="flex h-[34px] items-center gap-2 rounded-[9px] bg-field px-3 text-text-faint transition-colors duration-120 focus-within:bg-foreground/[0.06] focus-within:text-muted-foreground focus-within:ring-1 focus-within:ring-foreground/10 focus-within:ring-inset">
@@ -233,6 +242,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
             view={view}
             queue={queue}
             rows={shownRows}
+            archived={searching ? [] : archivedRows}
             pasted={pasted?.kind === "queued" ? null : pasted}
             searching={searching}
             now={now}
@@ -241,7 +251,8 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
         </div>
         <div className="min-h-0 overflow-y-auto border-l border-border pt-2.5 pr-[18px] pb-5 pl-4 lg:pt-3.5 lg:pr-8 lg:pb-8 lg:pl-7">
           <ReviewsColumn
-            reviews={searching ? reviewMatches : reviews}
+            reviews={searching ? reviewMatches : listed.shown}
+            archived={searching ? [] : listed.archived}
             searching={searching}
             now={now}
             branchesShown={shownBranches.length > 0}
@@ -256,6 +267,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
           />
         </div>
       </div>
+      {!pickerOpen && <ArchiveUndo placement="floating" />}
     </div>
   );
 }

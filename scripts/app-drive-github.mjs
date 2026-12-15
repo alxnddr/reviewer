@@ -224,6 +224,10 @@ import {
 //                        and its first finding marked Disagree in the app, the tab closed; its row
 //                        in Reviews shows the read ring, and the history Re-review writes carries
 //                        the mark.
+//   archive              review-queue's start screen at 800×500: a queue row archived from its
+//                        hover action and undone, then it and a review archived for good, each
+//                        column's Archived entry opened, a relaunch that keeps both, Unarchive,
+//                        and a fresh review request on GitHub bringing an archived row back.
 //
 // review-pull-request and fetch-new-commits hold their prompts to name the history file too, and
 // every scenario that copies a prompt keeps it, and the history it names, beside its report
@@ -2206,21 +2210,25 @@ function queueFixture(fixtures) {
 }
 
 /** gh signed in, its queue holding #42 at the newer review's commit (in progress), #77 asked of
- * the reader (needs review) and #90 approved at its head (waiting). */
-function queueTable(fixture) {
+ * the reader (needs review) and #90 approved at its head (waiting). `askedAgain` makes #77's open
+ * request a new one, as a re-request on GitHub does. */
+function queueTable(fixture, { askedAgain = false } = {}) {
   const other = "c".repeat(40);
   return signedInTable({
     [QUEUE_KEY]: [
       queueAnswer(
-        QUEUE_ROWS.map((row) =>
-          queueNode({
+        QUEUE_ROWS.map((row) => {
+          const node = queueNode({
             number: row.number,
             title: row.title,
             head: row.number === 42 ? fixture.head : other,
             requested: row.requested ?? false,
             mine: row.approved === true ? { state: "APPROVED", commit: other } : null,
-          }),
-        ),
+          });
+          return askedAgain && row.number === 77
+            ? { ...node, viewerLatestReviewRequest: { id: "RR_acme_widget_77_again" } }
+            : node;
+        }),
       ),
     ],
   });
@@ -4088,6 +4096,190 @@ export const GITHUB_SCENARIOS = {
         { before: beforeRelaunch, after: queueSearches(run.standIn) },
       );
       await run.shot("signed-out");
+    },
+  },
+
+  archive: {
+    standIn: (fixtures) => queueTable(queueFixture(fixtures)),
+    settings: () => ({}),
+    rvwHome: (fixtures) => queueFixture(fixtures).rvwHome,
+    run: async (run) => {
+      const fixture = queueFixture(run.fixtures);
+      await run.app.evaluate(({ BrowserWindow }, size) => {
+        BrowserWindow.getAllWindows()[0]?.setSize(size.width, size.height);
+      }, MIN_WINDOW);
+      const asked = QUEUE_ROWS[1].title;
+      const done = QUEUE_TITLES.unrelated;
+      const parts = (page) => ({
+        queue: page.locator('section[aria-labelledby="review-queue-heading"]'),
+        reviews: page.locator('section[aria-labelledby="reviews-heading"]'),
+        undo: page.locator('[role="status"]').filter({ hasText: "Archived “" }),
+      });
+      const queueRow = (page, title) =>
+        parts(page).queue.locator('[id^="queue-row:"]').filter({ hasText: title });
+      const reviewRow = (page, title) =>
+        parts(page).reviews.locator("button[data-start-row]", { hasText: title }).locator("..");
+      const archivedEntry = (section) => section.getByRole("button", { name: /^Archived/u });
+      /** Whether each column lists its row (in its own list, not the Archived one). */
+      const listed = async (page) => ({
+        pullRequest: (await queueRow(page, asked).count()) === 1,
+        review: (await reviewRow(page, done).count()) === 1,
+      });
+
+      const { queue, reviews, undo } = parts(run.page);
+      await queueRow(run.page, asked).waitFor();
+      await reviewRow(run.page, done).waitFor();
+      run.check(
+        "every gh run was the stand-in: the queue drawn is its answer, from its own searches",
+        queueSearches(run.standIn) >= 1,
+        queueSearches(run.standIn),
+      );
+      run.check(
+        "with nothing archived, neither column has an Archived entry",
+        (await archivedEntry(queue).count()) === 0 && (await archivedEntry(reviews).count()) === 0,
+        await queue.innerText(),
+      );
+
+      // Hover shows the action over the row's age; a click puts the row away with an Undo.
+      await queueRow(run.page, asked).hover();
+      const action = queueRow(run.page, asked).getByRole("button", { name: "Archive" });
+      const shown = await until(async () =>
+        (await action.evaluate((button) => getComputedStyle(button).opacity)) === "1" ? true : null,
+      );
+      run.check("hovering a queue row shows its Archive action", shown === true, shown);
+      await run.shotAsIs("hover");
+      await action.click();
+      const gone = await until(async () => ((await listed(run.page)).pullRequest ? null : true));
+      const undoText = await until(async () =>
+        (await undo.count()) === 1 ? undo.innerText() : null,
+      );
+      run.observe("undo", undoText);
+      run.check(
+        "Archive takes the row out of its band at once and offers Undo",
+        gone === true && undoText !== null && undoText.includes(asked) && undoText.includes("Undo"),
+        { gone, undoText },
+      );
+      await run.shot("undo");
+      await undo.getByRole("button", { name: "Undo" }).click();
+      const back = await until(async () => ((await listed(run.page)).pullRequest ? true : null));
+      run.check("Undo puts the row back", back === true, await queue.innerText());
+
+      // Archive the pull request and a review for good.
+      await queueRow(run.page, asked).hover();
+      await queueRow(run.page, asked).getByRole("button", { name: "Archive" }).click();
+      await reviewRow(run.page, done).hover();
+      await reviewRow(run.page, done).getByRole("button", { name: "Archive" }).click();
+      const both = await until(async () => {
+        const now = await listed(run.page);
+        return !now.pullRequest && !now.review ? now : null;
+      });
+      const counts = {
+        queue: await archivedEntry(queue)
+          .innerText()
+          .catch(() => null),
+        reviews: await archivedEntry(reviews)
+          .innerText()
+          .catch(() => null),
+      };
+      run.observe("archivedEntries", counts);
+      run.check(
+        "with a pull request and a review archived, each column's foot reads Archived 1",
+        both !== null &&
+          counts.queue?.replaceAll(/\s+/gu, "") === "Archived1" &&
+          counts.reviews?.replaceAll(/\s+/gu, "") === "Archived1",
+        counts,
+      );
+      // Past the Undo, so the shot is of the page alone.
+      await until(async () => ((await undo.count()) === 0 ? true : null), 10_000);
+      await archivedEntry(queue).scrollIntoViewIfNeeded();
+      await run.shot("entries");
+
+      await archivedEntry(queue).click();
+      await archivedEntry(reviews).click();
+      const openLists = {
+        queue: (await queue.getByRole("button", { name: "Unarchive" }).count()) === 1,
+        reviews: (await reviews.getByRole("button", { name: "Unarchive" }).count()) === 1,
+        queueText: await queue.innerText(),
+      };
+      run.observe("openLists", openLists);
+      run.check(
+        "each Archived entry opens its archived row with Unarchive",
+        openLists.queue && openLists.reviews && openLists.queueText.includes(asked),
+        openLists,
+      );
+      await queue.getByRole("button", { name: "Unarchive" }).scrollIntoViewIfNeeded();
+      await run.shot("open-queue");
+      await reviews.getByRole("button", { name: "Unarchive" }).scrollIntoViewIfNeeded();
+      await run.shot("open-reviews");
+
+      // The archive is main's: a relaunch still has both put away.
+      await run.relaunch({ settings: {} });
+      const after = parts(run.page);
+      await archivedEntry(after.queue).waitFor();
+      await archivedEntry(after.reviews).waitFor();
+      const kept = await listed(run.page);
+      run.observe("afterRelaunch", kept);
+      run.check(
+        "after a relaunch both rows are still archived",
+        !kept.pullRequest && !kept.review,
+        kept,
+      );
+      await run.shot("relaunched");
+
+      await archivedEntry(after.queue).click();
+      await after.queue.getByRole("button", { name: "Unarchive" }).click();
+      await archivedEntry(after.reviews).click();
+      await after.reviews.getByRole("button", { name: "Unarchive" }).click();
+      const restored = await until(async () => {
+        const now = await listed(run.page);
+        return now.pullRequest && now.review ? now : null;
+      });
+      run.check(
+        "Unarchive brings each row back to its list, and the Archived entries go",
+        restored !== null &&
+          (await archivedEntry(after.queue).count()) === 0 &&
+          (await archivedEntry(after.reviews).count()) === 0,
+        restored ?? (await listed(run.page)),
+      );
+      await run.shot("unarchived");
+
+      // Archived again, then GitHub asks for the review once more: the row comes back on its own.
+      await queueRow(run.page, asked).hover();
+      await queueRow(run.page, asked).getByRole("button", { name: "Archive" }).click();
+      await until(async () => ((await listed(run.page)).pullRequest ? null : true));
+      run.standIn.setTable(queueTable(fixture, { askedAgain: true }));
+      await run.relaunch({ settings: {} });
+      const returned = await until(async () =>
+        (await listed(run.page)).pullRequest ? true : null,
+      );
+      run.check(
+        "a fresh review request brings an archived pull request back",
+        returned === true && (await archivedEntry(parts(run.page).queue).count()) === 0,
+        await parts(run.page).queue.innerText(),
+      );
+      await run.shot("asked-again");
+
+      // The reviews picker archives too, and offers the Undo in its footer.
+      await clickMenu(run.app, ["File", "Recent Reviews"]);
+      const picker = run.page.getByRole("dialog");
+      const option = picker.getByRole("option").filter({ hasText: QUEUE_TITLES.newer });
+      await option.waitFor();
+      await option.hover();
+      await option.getByRole("button", { name: "Archive" }).click();
+      const pickerUndo = picker.locator('[role="status"]').filter({ hasText: "Archived “" });
+      const leftPicker = await until(async () =>
+        (await option.count()) === 0 && (await pickerUndo.count()) === 1 ? true : null,
+      );
+      run.check(
+        "in the picker, Archive takes the review out of the list and its footer offers Undo",
+        leftPicker === true,
+        await picker.innerText(),
+      );
+      await run.shot("picker-undo");
+      await pickerUndo.getByRole("button", { name: "Undo" }).click();
+      const backInPicker = await until(async () => ((await option.count()) === 1 ? true : null));
+      run.check("the picker's Undo puts the review back", backInPicker === true, backInPicker);
+      await run.page.keyboard.press("Escape");
     },
   },
 

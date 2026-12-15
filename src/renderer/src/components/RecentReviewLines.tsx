@@ -8,6 +8,7 @@ import { pullRequestNumber } from "@/lib/pull-request-names";
 import { recentTitle } from "@/lib/recent-reviews";
 import { shortRef } from "@/lib/refs";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
+import { UNDER_ARCHIVE } from "@/components/Archive";
 import { cn } from "@/lib/utils";
 
 // One review, two lines beside its verdict's glyph: its title and age, then where it is from and
@@ -19,12 +20,21 @@ type RecentReviewLinesProps = {
   review: RecentReview;
   /** Coarse clock, passed in rather than read, so a list of rows re-ages in one tick. */
   now: Date;
+  /** The row carries the archive action, which shows over the age. */
+  archivable?: boolean;
+  /** An archived row: its age gives way to the room the row's Unarchive takes. */
+  archived?: boolean;
 };
 
 /** The glyph column's width; a row with no verdict keeps it, so titles line up. */
 export const GLYPH_COLUMN = "grid-cols-[16px_minmax(0,1fr)_auto]";
 
-export function RecentReviewLines({ review, now }: RecentReviewLinesProps): ReactElement {
+export function RecentReviewLines({
+  review,
+  now,
+  archivable = false,
+  archived = false,
+}: RecentReviewLinesProps): ReactElement {
   const summary = review.summary;
   return (
     <span className={cn("grid w-full min-w-0 items-center gap-x-2 gap-y-0.5", GLYPH_COLUMN)}>
@@ -43,9 +53,16 @@ export function RecentReviewLines({ review, now }: RecentReviewLinesProps): Reac
       >
         {recentTitle(review)}
       </span>
-      <span className="text-xs text-text-faint tabular-nums" title={absoluteTime(review.modified)}>
-        {shortAge(review.modified, now)}
-      </span>
+      {archived ? (
+        <span className="w-14" />
+      ) : (
+        <span
+          className={cn("text-xs text-text-faint tabular-nums", archivable && UNDER_ARCHIVE)}
+          title={absoluteTime(review.modified)}
+        >
+          {shortAge(review.modified, now)}
+        </span>
+      )}
       <span className="col-span-2 col-start-2 flex min-w-0 gap-x-3 text-xs leading-4 text-muted-foreground">
         {summary === null ? (
           "Not a readable review"

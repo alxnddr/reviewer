@@ -4,6 +4,9 @@ import type { GitHubResult } from "../../shared/github-ipc";
 import type { ExposingSwitch, GitHubPostAnswer } from "../../shared/github-posting";
 import { resolveSettings, type Settings } from "../../shared/settings";
 import type { Session } from "../../shared/session";
+import { splitArchived } from "../../shared/archive";
+import type { GitHubQueue } from "../../shared/github-ipc";
+import type { Archive } from "../archive";
 import { registerIpcHandler } from "../ipc-registry";
 import type { ProgressStore } from "../review/progress";
 import type { GitHubClient } from "./client";
@@ -14,7 +17,7 @@ import type { Gh } from "./gh/gh";
 import { createPoster } from "./posting";
 import { createPullRequestReader, getComparison, wireInfo } from "./rest";
 import { answerActivity, createActivityReader } from "./activity";
-import { answerQueue, createQueueReader, type QueueReads } from "./queue";
+import { answerQueue, createQueueReader, type QueueReader, type QueueReads } from "./queue";
 import { readConversation } from "./conversation";
 import type { ConversationRead } from "../../shared/pull-request-history";
 import type { PullRequest } from "../../shared/pull-request";
@@ -60,15 +63,24 @@ export type GitHubHandlerDeps = {
   /** The switches that expose this run (`exposure.ts`), read once in `index.ts`, which hands the
    * same function to the reader's command. */
   exposedBy: () => readonly ExposingSwitch[];
+  /** What the reader archived: the queue's rows are marked with it on their way out. */
+  archive: Archive;
 };
 
 /** What the GitHub boundary lends the rest of main: reads made under its connection. */
 export type GitHubReads = {
   /** A pull request's conversation, asked as the owner's credential, or why it was not. */
   conversation: (pr: PullRequest) => Promise<ConversationRead>;
-  /** The review queue, for main's background check. */
+  /** The review queue, for main's background check, less what the reader archived. */
   queue: QueueReads;
+  /** The login the reader's `gh` is signed in as, or null when it is not ready. */
+  login: () => Promise<string | null>;
 };
+
+/** `queue` without the rows the reader archived. */
+function unarchived(queue: GitHubQueue): GitHubQueue {
+  return { ...queue, items: splitArchived(queue.items).shown };
+}
 
 export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads {
   const { client } = deps;
@@ -148,9 +160,14 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads 
     ),
   );
   const queue = createQueueReader(client);
+  const { archive } = deps;
+  const readMarked: QueueReader = async (ask, how) => {
+    const answer = await queue.read(ask, how);
+    return answer.ok ? { ok: true, value: archive.markQueue(ask.login, answer.value) } : answer;
+  };
   registerIpcHandler(IpcChannel.githubReviewQueue, (request) =>
     settled(IpcChannel.githubReviewQueue, () =>
-      answerQueue(request, connection.queueAsk, queue.read),
+      answerQueue(request, connection.queueAsk, readMarked),
     ),
   );
   return {
@@ -161,19 +178,30 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads 
         switch (asked.kind) {
           case "nobody":
             return { kind: "nobody" };
-          case "me":
+          case "me": {
+            const answer = await readMarked(
+              { auth: asked.auth, login: asked.login },
+              fresh ? { fresh } : {},
+            );
             return {
               kind: "asked",
               login: asked.login,
-              answer: await queue.read(
-                { auth: asked.auth, login: asked.login },
-                fresh ? { fresh } : {},
-              ),
+              answer: answer.ok ? { ok: true, value: unarchived(answer.value) } : answer,
             };
+          }
         }
       },
       // The key `queueAsk` reads under: the login's own gh sign-in.
-      peek: (login) => queue.peek({ auth: { kind: "gh", login }, login }),
+      peek: (login) => {
+        const seen = queue.peek({ auth: { kind: "gh", login }, login });
+        return seen === null
+          ? null
+          : { ...seen, queue: unarchived(archive.markQueue(login, seen.queue)) };
+      },
+    },
+    login: async () => {
+      const asked = await connection.queueAsk();
+      return asked.kind === "me" ? asked.login : null;
     },
   };
 }

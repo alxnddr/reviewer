@@ -97,6 +97,9 @@ export const IpcChannel = {
   // how it stands, and the window saying the reader is looking at the start screen.
   queueWatchStatus: "queue-watch:status",
   queueWatchSeen: "queue-watch:seen",
+  // What the reader put away (`main/archive.ts`, `shared/archive.ts`): one row archived or back.
+  // Which rows are archived rides on the rows themselves (`github:review-queue`, `reviews:recent`).
+  archiveSet: "archive:set",
   // The reader's own branches (`main/local-branches/`, `shared/local-branches-ipc.ts`): the
   // projects folders main keeps, added only in main's own dialog, and the branches found there.
   projectFolders: "local:folders",
@@ -368,6 +371,8 @@ export type ReviewerBridge = {
   /** The reader is looking at the start screen: main clears the Dock's count and the notification
    * and takes what is on screen as seen. Answers the status after. */
   markQueueWatchSeen: () => Promise<IpcResponse<"queue-watch:seen">>;
+  /** Archives one queue row or review, or brings it back. */
+  setArchived: (request: IpcRequest<"archive:set">) => Promise<IpcResponse<"archive:set">>;
   /** The projects folders main keeps. */
   listProjectFolders: () => Promise<IpcResponse<"local:folders">>;
   /** Main's folder dialog; the folders chosen are added, and the new list answered. */

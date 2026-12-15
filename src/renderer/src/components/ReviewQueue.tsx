@@ -13,6 +13,13 @@ import { pullRequestTarget } from "../../../shared/agent-command-ipc";
 import type { GitHubQueue, GitHubQueueFailure } from "../../../shared/github-ipc";
 import { pullRequestLabel, pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { QueueRow } from "../../../shared/review-queue";
+import {
+  ARCHIVABLE,
+  ArchiveButton,
+  ArchivedEntry,
+  UNDER_ARCHIVE,
+  UnarchiveButton,
+} from "@/components/Archive";
 import { Avatar } from "@/components/Avatar";
 import { CheckoutSheet } from "@/components/CheckoutSheet";
 import { CommandRunLine } from "@/components/CommandRunLine";
@@ -52,6 +59,7 @@ import { cn } from "@/lib/utils";
 import { runFor, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
 import { usePullRequestFactsStore, type Loadable } from "@/stores/pull-request-facts";
 import { refetchKey, usePullRequestStore, validBase } from "@/stores/pull-request";
+import { useArchiveUndoStore } from "@/stores/archive-undo";
 import { useQueueWatchStore } from "@/stores/queue-watch";
 import { useReviewStore } from "@/stores/review";
 import { outcomesFor, useReviewQueueStore, type RowOutcome } from "@/stores/review-queue";
@@ -73,6 +81,8 @@ type PullRequestsColumnProps = {
   queue: Loadable<GitHubQueue, GitHubQueueFailure> | null;
   /** The queue's rows, or a search's matches among them. */
   rows: readonly QueueRow[];
+  /** The rows the reader archived, listed under the Archived entry at the column's foot. */
+  archived: readonly QueueRow[];
   /** A pasted address the queue does not list, drawn in place of the rows. */
   pasted: PastedEntry | null;
   searching: boolean;
@@ -84,6 +94,7 @@ export function PullRequestsColumn({
   view,
   queue,
   rows,
+  archived,
   pasted,
   searching,
   now,
@@ -100,6 +111,7 @@ export function PullRequestsColumn({
           login={view.login}
           queue={queue}
           rows={rows}
+          archived={archived}
           pasted={pasted}
           searching={searching}
           now={now}
@@ -119,6 +131,7 @@ function ConnectedQueue({
   login,
   queue,
   rows,
+  archived,
   pasted,
   searching,
   now,
@@ -126,6 +139,7 @@ function ConnectedQueue({
   login: string;
   queue: Loadable<GitHubQueue, GitHubQueueFailure> | null;
   rows: readonly QueueRow[];
+  archived: readonly QueueRow[];
   pasted: PastedEntry | null;
   searching: boolean;
   now: Date;
@@ -138,6 +152,12 @@ function ConnectedQueue({
   const unmark = useQueueWatchStore((state) => state.unmark);
   useRevealMarked(rows, marked);
   const [unfolded, setUnfolded] = useState(false);
+  const setArchived = useReviewQueueStore((state) => state.setArchived);
+  const offerUndo = useArchiveUndoStore((state) => state.offerUndo);
+  const archive = (row: QueueRow): void => {
+    void setArchived(login, row.item, true);
+    offerUndo(row.item.title, () => void setArchived(login, row.item, false));
+  };
 
   const bands = queueEntryBands(rows);
   const waitingOnly = bands.every((band) => band.kind === "waiting");
@@ -156,6 +176,7 @@ function ConnectedQueue({
           unmark(row.item.pullRequest);
           press(row, action, { focus: focus ?? "" });
         }}
+        onArchive={() => archive(row)}
       />
     );
   };
@@ -274,6 +295,15 @@ function ConnectedQueue({
               </div>
             );
           })}
+          <ArchivedEntry count={archived.length} className="mt-4">
+            {archived.map((row) => (
+              <ArchivedQueueRow
+                key={refetchKey(row.item.pullRequest)}
+                row={row}
+                onUnarchive={() => void setArchived(login, row.item, false)}
+              />
+            ))}
+          </ArchivedEntry>
         </>
       )}
       {sheet}
@@ -614,6 +644,8 @@ type QueueRowViewProps = {
   /** For a pasted pull request the queue does not list, its state on GitHub; null for a queue row. */
   pastedState?: PullRequestState | null;
   onPress: (action: QueueAction, focus?: string) => void;
+  /** Archives the row; absent for a pasted pull request, which is in no list to leave. */
+  onArchive?: () => void;
 };
 
 /** One pull request: title and age, then its name (the link to it), author and stage, and its one
@@ -626,6 +658,7 @@ function QueueRowView({
   inStack,
   pastedState = null,
   onPress,
+  onArchive,
 }: QueueRowViewProps): ReactElement {
   const { item, stage } = row;
   const stack = item.stack ?? null;
@@ -641,7 +674,10 @@ function QueueRowView({
   return (
     <div
       id={queueRowId(about)}
-      className="-mx-2.5 grid grid-cols-[1fr_auto] gap-x-3.5 gap-y-0.5 rounded-lg px-2.5 py-2 hover:bg-muted/80"
+      className={cn(
+        "relative -mx-2.5 grid grid-cols-[1fr_auto] gap-x-3.5 gap-y-0.5 rounded-lg px-2.5 py-2 hover:bg-muted/80",
+        ARCHIVABLE,
+      )}
     >
       <TooltipHint content={item.title} whenTruncated side="top" align="start">
         <span
@@ -664,7 +700,12 @@ function QueueRowView({
           </TooltipHint>
         )}
         {pastedState === null && (
-          <span title={absoluteTime(item.updatedAt)}>{shortAge(item.updatedAt, now)}</span>
+          <span
+            title={absoluteTime(item.updatedAt)}
+            className={cn(onArchive !== undefined && UNDER_ARCHIVE)}
+          >
+            {shortAge(item.updatedAt, now)}
+          </span>
         )}
       </span>
       <span className="col-start-1 flex min-w-0 items-center gap-x-3 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
@@ -699,6 +740,47 @@ function QueueRowView({
       <div className="col-span-2">
         <RowOutcomeView outcome={outcome} pr={pr} />
       </div>
+      {/* Last, so Tab meets it after the row's own button; drawn over the age. */}
+      {onArchive !== undefined && (
+        <ArchiveButton onArchive={onArchive} className="absolute top-1.5 right-1.5" />
+      )}
+    </div>
+  );
+}
+
+/** An archived pull request under the column's Archived entry: its title and name, and the way
+ * back. */
+function ArchivedQueueRow({
+  row,
+  onUnarchive,
+}: {
+  row: QueueRow;
+  onUnarchive: () => void;
+}): ReactElement {
+  const { item } = row;
+  const pr = item.pullRequest;
+  const hint = openPullRequestHint(pr);
+  return (
+    <div className="-mx-2.5 grid grid-cols-[1fr_auto] items-center gap-x-3.5 rounded-lg px-2.5 py-1.5">
+      <span className="flex min-w-0 flex-col">
+        <TooltipHint content={item.title} whenTruncated side="top" align="start">
+          <span className="min-w-0 truncate text-sm leading-5 text-text-muted">{item.title}</span>
+        </TooltipHint>
+        <span className="flex min-w-0 gap-x-3 text-xs text-text-faint">
+          <TooltipHint content={hint} side="top" align="start">
+            <a
+              href={pullRequestUrl(pr)}
+              aria-label={hint}
+              className="inline-flex min-w-0 shrink items-center rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="min-w-0 truncate">{`${pr.owner}/${pr.repo}`}</span>
+              <span className="shrink-0">&nbsp;#{pr.number}</span>
+            </a>
+          </TooltipHint>
+          {item.author !== null && <span className="min-w-0 truncate">{item.author}</span>}
+        </span>
+      </span>
+      <UnarchiveButton onUnarchive={onUnarchive} />
     </div>
   );
 }

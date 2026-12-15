@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { BranchName, CommitSha } from "./git";
+import { ArchivedAt, ReviewRequestId } from "./archive";
 import { GitHubPullRequest, GitHubRepo, PullRequest } from "./pull-request";
 import { ReviewSide } from "./review";
 
@@ -463,6 +464,12 @@ export const GitHubQueueItem = z.object({
   stack: GitHubQueueStack.nullable().optional(),
   /** The author's picture; absent when GitHub gave none on `AVATAR_ORIGIN`. */
   avatar: AvatarUrl.optional(),
+  /** The open request for the reader's review, by GitHub's id for it: present only while
+   * `requested`, and absent then too for an id the app does not read. What tells a fresh request
+   * from the one open when the reader archived the pull request (`shared/archive.ts`). */
+  request: ReviewRequestId.optional(),
+  /** When the reader archived it, set by main on the rows it answers; absent when it is not. */
+  archivedAt: ArchivedAt.optional(),
 });
 export type GitHubQueueItem = z.infer<typeof GitHubQueueItem>;
 

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { ArchivedAt } from "./archive";
 import { CommitSha, GitFailure, ReviewRef } from "./git";
 import { PullRequest } from "./pull-request";
 import { ReviewArtifact, ReviewVerdict } from "./review";
@@ -267,6 +268,9 @@ export const RecentReview = z.object({
    * counts and never a bare percentage — "12/30" invites the reading "as of when I last read
    * it" in a way "40%" does not. */
   progress: ReviewProgressSummary.nullable().default(null),
+  /** When the reader archived it (`shared/archive.ts`), set by main on `reviews:recent`'s rows;
+   * absent when it is not archived. */
+  archivedAt: ArchivedAt.optional(),
 });
 export type RecentReview = z.infer<typeof RecentReview>;
 

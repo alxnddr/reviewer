@@ -3,6 +3,7 @@ import type { RecentReview } from "../../../shared/review-ipc";
 // Relative, not `@/`: this module is unit-tested, and the alias is a bundler concern the
 // vitest config does not share (every other store imports its lib the same way).
 import { filterRecents, stepIndex } from "../lib/recent-reviews";
+import { splitArchived } from "../../../shared/archive";
 
 // The recents picker's state, kept out of the review store for the same reason the onboarding
 // guide's is: nothing here belongs to a session, and the picker has to work before there is
@@ -42,13 +43,18 @@ type RecentReviewsState = {
   moveCursor: (delta: number) => void;
   /** Puts the cursor on a row — the pointer's way in, so hovering and arrowing agree. */
   setCursor: (index: number) => void;
+  /** Archive the review at `path`, or bring it back: the row moves at once, and back again if
+   * main does not keep it. */
+  setArchived: (path: string, archived: boolean) => Promise<void>;
 };
 
-/** The rows on screen: the filter applied to what main answered. Exported because the panel
- * and the store's own cursor moves must agree on what "row 3" means, and the only way to
- * guarantee that is for both to ask the same function. */
-export function visibleRecents(state: RecentReviewsState): readonly RecentReview[] {
-  return filterRecents(state.reviews, state.query);
+/** The rows on screen: the filter applied to what main answered, less what the reader archived.
+ * Exported because the panel and the store's own cursor moves must agree on what "row 3" means,
+ * and the only way to guarantee that is for both to ask the same function. */
+export function visibleRecents(
+  state: Pick<RecentReviewsState, "reviews" | "query">,
+): readonly RecentReview[] {
+  return filterRecents(splitArchived(state.reviews).shown, state.query);
 }
 
 export const useRecentReviewsStore = create<RecentReviewsState>((set, get) => ({
@@ -87,7 +93,8 @@ export const useRecentReviewsStore = create<RecentReviewsState>((set, get) => ({
       // making them press ↓ first would be the wrong default. Measured against the *filtered*
       // list: a reader who typed while this was in flight has already narrowed it, and parking
       // the cursor on row 0 of a list they cannot see is worse than having no cursor.
-      activeIndex: filterRecents(response.reviews, state.query).length > 0 ? 0 : -1,
+      activeIndex:
+        visibleRecents({ reviews: response.reviews, query: state.query }).length > 0 ? 0 : -1,
     }));
   },
 
@@ -105,4 +112,32 @@ export const useRecentReviewsStore = create<RecentReviewsState>((set, get) => ({
   },
 
   setCursor: (index) => set({ activeIndex: index }),
+
+  setArchived: async (path, archived) => {
+    const bridge = window.reviewer;
+    if (!bridge) {
+      return;
+    }
+    const was = get().reviews.find((review) => review.path === path)?.archivedAt;
+    const mark = (archivedAt: string | undefined): void =>
+      set((state) => {
+        const reviews = state.reviews.map((review) => {
+          if (review.path !== path) {
+            return review;
+          }
+          const { archivedAt: _was, ...rest } = review;
+          return archivedAt === undefined ? rest : { ...rest, archivedAt };
+        });
+        // The cursor stays on a row that is still listed, as typing leaves it.
+        const shown = visibleRecents({ reviews, query: state.query }).length;
+        return { reviews, activeIndex: Math.min(state.activeIndex, shown - 1) };
+      });
+    mark(archived ? new Date().toISOString() : undefined);
+    const kept = await bridge
+      .setArchived({ kind: "review", path, archived })
+      .catch(() => ({ ok: false }) as const);
+    if (!kept.ok) {
+      mark(was);
+    }
+  },
 }));

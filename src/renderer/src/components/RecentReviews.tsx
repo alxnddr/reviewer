@@ -13,14 +13,16 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Search } from "lucide-react";
 import type { RecentReview } from "../../../shared/review-ipc";
 import { countLabel } from "../../../shared/plural";
+import { ARCHIVABLE, ArchiveButton, ArchiveUndo } from "@/components/Archive";
 import { RecentReviewLines } from "@/components/RecentReviewLines";
+import { useArchiveReview } from "@/components/ReviewHistory";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
-import { filterRecents } from "@/lib/recent-reviews";
 import { shortcut, shortcutLabel, type ShortcutId } from "@/lib/shortcuts";
 import { useCoarseNow } from "@/lib/use-coarse-now";
-import { useRecentReviewsStore } from "@/stores/recent-reviews";
+import { useArchiveUndoStore } from "@/stores/archive-undo";
+import { useRecentReviewsStore, visibleRecents } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
 
 // Every review `rvw` has emitted on this machine, newest first — the way back to a review the
@@ -116,8 +118,16 @@ function RecentReviewsPanel(): ReactElement {
   // time it runs, and a zustand selector that never returns a stable reference re-renders on
   // every store read. The store applies the same function to move its cursor, so the two
   // cannot disagree about which row is row 3.
-  const reviews = useMemo(() => filterRecents(allReviews, query), [allReviews, query]);
-  const total = allReviews.length;
+  const reviews = useMemo(
+    () => visibleRecents({ reviews: allReviews, query }),
+    [allReviews, query],
+  );
+  const total = useMemo(
+    () => allReviews.filter((review) => review.archivedAt === undefined).length,
+    [allReviews],
+  );
+  const archive = useArchiveReview();
+  const undoOffered = useArchiveUndoStore((state) => state.offer !== null);
   const listId = useId();
   const titleId = useId();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -298,6 +308,7 @@ function RecentReviewsPanel(): ReactElement {
                     offset={item.start}
                     onHover={(event) => hoverRow(item.index, event)}
                     onOpen={() => openAt(item.index)}
+                    onArchive={() => archive(review)}
                   />
                 );
               })}
@@ -317,12 +328,18 @@ function RecentReviewsPanel(): ReactElement {
             who wants to go and look at it, or point a script at it, should not have to find
             that out from the docs. Truncation is reported in the same breath, because "these
             are your reviews" would otherwise be false. */}
-        <span className="flex min-w-0 gap-x-3">
-          <span className="min-w-0 truncate font-mono" title={dir ?? undefined}>
-            {dir ?? ""}
+        {undoOffered ? (
+          <span className="flex min-w-0 text-text-muted">
+            <ArchiveUndo placement="inline" />
           </span>
-          {truncated > 0 && <span className="shrink-0">{truncated} older not shown</span>}
-        </span>
+        ) : (
+          <span className="flex min-w-0 gap-x-3">
+            <span className="min-w-0 truncate font-mono" title={dir ?? undefined}>
+              {dir ?? ""}
+            </span>
+            {truncated > 0 && <span className="shrink-0">{truncated} older not shown</span>}
+          </span>
+        )}
         <span className="flex shrink-0 items-center gap-3">
           {FOOTER_KEYS.map((id) => (
             <span key={id} className="flex items-center gap-1">
@@ -395,6 +412,7 @@ function RecentRow({
   offset,
   onHover,
   onOpen,
+  onArchive,
 }: {
   id: string;
   review: RecentReview;
@@ -403,6 +421,7 @@ function RecentRow({
   offset: number;
   onHover: (event: ReactMouseEvent<HTMLDivElement>) => void;
   onOpen: () => void;
+  onArchive: () => void;
 }): ReactElement {
   return (
     // Not a <button>: focus stays in the filter field (see the module note), so this is an
@@ -426,10 +445,12 @@ function RecentRow({
       }}
       className={cn(
         "flex w-full cursor-pointer flex-col justify-center gap-0.5 rounded-lg px-2.5",
+        ARCHIVABLE,
         active && "bg-foreground/8 dark:bg-foreground/10",
       )}
     >
-      <RecentReviewLines review={review} now={now} />
+      <RecentReviewLines review={review} now={now} archivable />
+      <ArchiveButton onArchive={onArchive} focusable={false} className="absolute top-2 right-1.5" />
     </div>
   );
 }

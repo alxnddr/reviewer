@@ -84,6 +84,7 @@ import {
   SessionSnapshot,
 } from "./session";
 import { QueueWatchStatus } from "./queue-watch-ipc";
+import { ArchiveSetRequest, ArchiveSetResponse } from "./archive";
 import { Settings } from "./settings";
 
 // One row per channel, and the only place a channel's payload shapes are written down: main
@@ -184,6 +185,7 @@ export const IPC_SCHEMAS = {
   // screen as seen.
   "queue-watch:status": { request: NoPayload, response: QueueWatchStatus },
   "queue-watch:seen": { request: NoPayload, response: QueueWatchStatus },
+  "archive:set": { request: ArchiveSetRequest, response: ArchiveSetResponse },
   // The reader's own branches. Folders are added only through main's dialog, so the choose
   // request is void; a remove names a folder main listed.
   "local:folders": { request: NoPayload, response: ProjectFolders },

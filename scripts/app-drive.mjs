@@ -1112,6 +1112,13 @@ async function runScenario(name, scenario, fixtures, outDir) {
         await current.page.screenshot({ path: join(outDir, file) });
         report.screenshots.push(file);
       },
+      /** A screenshot of the screen as it is, the pointer where it is: for a state only the
+       * pointer holds (a hover action), which `shot`'s resting of the pointer would end. */
+      shotAsIs: async (label) => {
+        const file = `${name}-${label}.png`;
+        await current.page.screenshot({ path: join(outDir, file) });
+        report.screenshots.push(file);
+      },
       /** Keep `text` beside the report as `<scenario>-<label>`: what an agent would be handed (a
        * copied prompt, a history file), for a person to read as it was. */
       saveText: (label, text) => {

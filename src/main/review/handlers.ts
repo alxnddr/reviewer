@@ -17,6 +17,7 @@ import type { GitRunner } from "../git/runner";
 import { registerIpcHandler } from "../ipc-registry";
 import { worktreePullRequest } from "../pull-request/worktrees";
 import type { SessionStore } from "../sessions";
+import type { Archive } from "../archive";
 import { importReviewFromPath, type ReviewOpenRequest } from "./guard";
 import type { ProgressStore } from "./progress";
 import { listRecentReviews, type RecentReads } from "./recent";
@@ -275,7 +276,7 @@ export async function locateReviewRepo(
     : { ok: false, failure: relocated.failure };
 }
 
-export function registerReviewIpcHandlers(deps: ReviewOpenDeps): void {
+export function registerReviewIpcHandlers(deps: ReviewOpenDeps, archive: Archive): void {
   registerIpcHandler(IpcChannel.reviewOpen, () => openReviewViaDialog(deps));
 
   registerIpcHandler(IpcChannel.reviewOpenPath, ({ path }) =>
@@ -284,7 +285,9 @@ export function registerReviewIpcHandlers(deps: ReviewOpenDeps): void {
 
   registerIpcHandler(IpcChannel.reviewLocateRepo, (request) => locateReviewRepo(deps, request));
 
-  registerIpcHandler(IpcChannel.reviewsRecent, () => listRecentReviews(deps));
+  registerIpcHandler(IpcChannel.reviewsRecent, async () =>
+    archive.markRecents(await listRecentReviews(deps)),
+  );
 }
 
 /** CLI / `open-file` delivery: guard + create the session in main, returning it

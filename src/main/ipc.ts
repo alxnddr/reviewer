@@ -1,5 +1,6 @@
 import { IpcChannel } from "../shared/ipc";
 import { withStoredPin } from "../shared/session";
+import { storeArchive } from "./archive";
 import { cliStatus, installCli } from "./cli-install";
 import { registerGitIpcHandlers } from "./git/handlers";
 import type { GitHubClient } from "./github/client";
@@ -53,8 +54,11 @@ export function registerIpcHandlers(
     ),
   );
 
+  // What the reader put away (`archive.ts`): the queue's rows and the reviews listing are marked
+  // with it on their way to the window, and main's background check skips what is archived.
+  const archive = storeArchive();
   registerGitIpcHandlers(gitRunner);
-  registerReviewIpcHandlers(reviewDeps);
+  registerReviewIpcHandlers(reviewDeps, archive);
   registerReviewSaveHandlers();
   registerPullRequestIpcHandlers(pullRequestDeps);
   const githubReads = registerGitHubIpcHandlers({
@@ -64,7 +68,9 @@ export function registerIpcHandlers(
     progress: progressStore,
     settings: () => getUserSettings(),
     exposedBy: github.exposedBy,
+    archive,
   });
+  registerIpcHandler(IpcChannel.archiveSet, (request) => archive.set(request, githubReads.login));
   registerPullRequestHistoryHandler(historyDeps(reviewDeps, historyDir, githubReads));
   // Main's background check of the review queue (`queue-watch/`): the queue through the reader
   // the GitHub rows use, joined with the reviews made here as the start screen joins them.

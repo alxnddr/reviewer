@@ -2,9 +2,12 @@ import type { ReactElement, ReactNode } from "react";
 import { FolderOpen, Terminal } from "lucide-react";
 import type { RecentReview } from "../../../shared/review-ipc";
 import { LocalBranchPrompt } from "@/components/AgentPrompt";
+import { ARCHIVABLE, ArchiveButton, ArchivedEntry, UnarchiveButton } from "@/components/Archive";
 import { GLYPH_COLUMN, RecentReviewLines } from "@/components/RecentReviewLines";
+import { recentTitle } from "@/lib/recent-reviews";
 import { shortcut } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { useArchiveUndoStore } from "@/stores/archive-undo";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
 
@@ -22,8 +25,10 @@ const NEWEST_SHOWN_ABOVE_BRANCHES = 5;
 const SHORT_WINDOW_SHOWN = 4;
 
 type ReviewsColumnProps = {
-  /** The reviews to list: every review, newest first, or a search's matches. */
+  /** The reviews to list: every review not archived, newest first, or a search's matches. */
   reviews: readonly RecentReview[];
+  /** The reviews the reader archived, listed under the Archived entry. */
+  archived: readonly RecentReview[];
   searching: boolean;
   now: Date;
   /** The reader's branches, drawn under the reviews and above the two doors, or null. */
@@ -34,6 +39,7 @@ type ReviewsColumnProps = {
 
 export function ReviewsColumn({
   reviews,
+  archived,
   searching,
   now,
   branches,
@@ -45,6 +51,8 @@ export function ReviewsColumn({
   const dir = useRecentReviewsStore((state) => state.dir);
   const openPanel = useRecentReviewsStore((state) => state.openPanel);
   const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
+  const archive = useArchiveReview();
+  const setArchived = useRecentReviewsStore((state) => state.setArchived);
 
   const total = reviews.length + (searching ? 0 : truncated);
   const newest = branchesShown ? NEWEST_SHOWN_ABOVE_BRANCHES : NEWEST_SHOWN;
@@ -55,22 +63,36 @@ export function ReviewsColumn({
       <section aria-labelledby="reviews-heading">
         <ColumnHeading id="reviews-heading">Reviews</ColumnHeading>
         {phase === "loaded" && shown.length === 0 ? (
-          <Empty searching={searching} unreadable={unreadable} dir={dir} />
+          <Empty
+            searching={searching}
+            unreadable={unreadable}
+            dir={dir}
+            allArchived={archived.length > 0}
+          />
         ) : (
           <div className="flex flex-col">
             {shown.map((review, index) => (
-              <button
+              <div
                 key={review.path}
-                data-start-row
-                type="button"
-                onClick={() => void openReviewByPath(review.path)}
                 className={cn(
-                  "-mx-2 flex rounded-md px-2 py-[3px] text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                  "relative -mx-2 flex",
+                  ARCHIVABLE,
                   !searching && index >= SHORT_WINDOW_SHOWN && "[@media(max-height:620px)]:hidden",
                 )}
               >
-                <RecentReviewLines review={review} now={now} />
-              </button>
+                <button
+                  data-start-row
+                  type="button"
+                  onClick={() => void openReviewByPath(review.path)}
+                  className="flex w-full rounded-md px-2 py-[3px] text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <RecentReviewLines review={review} now={now} archivable />
+                </button>
+                <ArchiveButton
+                  onArchive={() => archive(review)}
+                  className="absolute top-0.5 right-1"
+                />
+              </div>
             ))}
           </div>
         )}
@@ -85,11 +107,38 @@ export function ReviewsColumn({
             <span className="text-2xs">{shortcut("recents.open").keys.join("")}</span>
           </button>
         )}
+        <ArchivedEntry count={archived.length} className="mt-1.5">
+          {archived.map((review) => (
+            <div key={review.path} className="relative -mx-2 flex">
+              <button
+                type="button"
+                onClick={() => void openReviewByPath(review.path)}
+                className="flex w-full rounded-md px-2 py-[3px] text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <RecentReviewLines review={review} now={now} archived />
+              </button>
+              <UnarchiveButton
+                onUnarchive={() => void setArchived(review.path, false)}
+                className="absolute top-0.5 right-0.5"
+              />
+            </div>
+          ))}
+        </ArchivedEntry>
       </section>
       {branches}
       <QuietActions />
     </>
   );
+}
+
+/** Archives a review and offers to undo it. Shared with the reviews picker. */
+export function useArchiveReview(): (review: RecentReview) => void {
+  const setArchived = useRecentReviewsStore((state) => state.setArchived);
+  const offerUndo = useArchiveUndoStore((state) => state.offerUndo);
+  return (review) => {
+    void setArchived(review.path, true);
+    offerUndo(recentTitle(review), () => void setArchived(review.path, false));
+  };
 }
 
 /** A column's name, in the mock's register: 15px, semibold. */
@@ -105,13 +154,19 @@ function Empty({
   searching,
   unreadable,
   dir,
+  allArchived,
 }: {
   searching: boolean;
   unreadable: boolean;
   dir: string | null;
+  /** Every review there is is archived. */
+  allArchived: boolean;
 }): ReactElement {
   if (searching) {
     return <p className="py-2.5 text-base text-text-muted">No review matches.</p>;
+  }
+  if (allArchived) {
+    return <p className="py-2.5 text-base text-text-muted">Every review is archived.</p>;
   }
   return (
     <div className="py-2.5 text-base leading-relaxed text-text-muted">

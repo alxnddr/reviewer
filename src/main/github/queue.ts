@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { ReviewRequestId } from "../../shared/archive";
 import { BranchName, CommitSha } from "../../shared/git";
 import {
   AvatarUrl,
@@ -190,6 +191,7 @@ function queueItem(raw: unknown): GitHubQueueItem | null {
   const stack = stackOf(value.stack, value.stackEntry);
   const avatar = AvatarUrl.safeParse(value.author?.avatarUrl);
   const base = BranchName.safeParse(value.baseRefName);
+  const request = ReviewRequestId.safeParse(value.viewerLatestReviewRequest?.id);
   const row = GitHubQueueItem.safeParse({
     pullRequest,
     title: value.title.slice(0, TITLE_MAX),
@@ -202,6 +204,7 @@ function queueItem(raw: unknown): GitHubQueueItem | null {
     mine: mineOf(value.viewerLatestReview),
     ...(stack === null ? {} : { stack }),
     ...(avatar.success ? { avatar: avatar.data } : {}),
+    ...(request.success ? { request: request.data } : {}),
   });
   return row.success ? row.data : null;
 }
