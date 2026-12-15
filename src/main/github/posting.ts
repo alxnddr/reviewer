@@ -789,7 +789,11 @@ export function createPoster(deps: PostingDeps): Poster {
         record.comments[fingerprint] = { ...entry, state: "submitted" };
       }
     }
-    await deps.records.write(artifactPath, record);
+    // A record that no longer reads is left as it is: written from nothing it would drop every
+    // comment's posting, and the next re-check reads GitHub's own word on the review.
+    if ((await deps.records.read(artifactPath)).ok) {
+      await deps.records.write(artifactPath, record);
+    }
     return {
       ok: true,
       value: {

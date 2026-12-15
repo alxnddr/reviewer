@@ -92,6 +92,9 @@ describe("autoReviewStep", () => {
       input([first, second], { record: after, told: [toldOf(second)], recents: [arrived] }),
     );
     expect(startedNumber(done)).toBe(2);
+    // Archived while its agent works, it leaves the queue but still holds the slot.
+    const archived = autoReviewStep(input([second], { record: after, told: [toldOf(second)] }));
+    expect(archived.start).toBeNull();
   });
 
   it("holds the daily cap, counted across checks and reset on a new day", () => {

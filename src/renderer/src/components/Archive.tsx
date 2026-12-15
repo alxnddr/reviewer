@@ -38,6 +38,8 @@ export function ArchiveButton({
         data-archive
         aria-label="Archive"
         tabIndex={focusable ? undefined : -1}
+        // Not focusable: a press must not take focus out of the field that holds it either.
+        onMouseDown={focusable ? undefined : (event) => event.preventDefault()}
         onClick={(event) => {
           // Inside a row that opens on click: archiving must not also open it.
           event.stopPropagation();

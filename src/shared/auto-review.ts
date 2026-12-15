@@ -33,8 +33,7 @@ import type { AutoReviewSettings } from "./settings";
 //     Nothing is queued for later: a stack of twenty starts one. Out is stricter than the row's
 //     Agent working, which ends with the command's run: a command that starts an agent in the
 //     background and exits at once would otherwise free the next start a moment later. So out
-//     lasts until a review of that commit arrives, the run fails, the pull request leaves the
-//     queue, or `AGENT_WORKING_MS` passes.
+//     lasts until a review of that commit arrives, the run fails, or `AGENT_WORKING_MS` passes.
 
 export const AutoReviewAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("review") }),
@@ -169,13 +168,16 @@ function stillOut(input: AutoReviewInput): boolean {
   }
   const key = pullRequestKey(last.pullRequest);
   const item = input.queue.items.find((each) => pullRequestKey(each.pullRequest) === key);
-  if (item === undefined) {
-    return false;
-  }
-  const arrived = queueReviews(item, input.recents).some(
+  // A pull request out of the queue (archived, past the page) may still have its agent at work,
+  // so it holds the slot too, matched by the commit alone.
+  const reviews =
+    item === undefined
+      ? input.recents.map((review) => ({ review }))
+      : queueReviews(item, input.recents);
+  const arrived = reviews.some(
     ({ review }) => review.summary?.reviewedHead === last.head && Date.parse(review.modified) >= at,
   );
-  const run = input.runOf(item.pullRequest);
+  const run = input.runOf(last.pullRequest);
   const failed = run !== null && run.startedAt >= at && run.failed;
   return !arrived && !failed;
 }
@@ -186,8 +188,10 @@ function fromNamed(item: GitHubQueueItem, from: AutoReviewSettings["from"]): boo
     case "anyone":
       return true;
     case "only": {
-      const named = new Set(from.senders.map((sender) => sender.toLowerCase()));
-      const author = item.author?.toLowerCase() ?? null;
+      // GitHub's GraphQL names a bot `dependabot`; its pages say `dependabot[bot]`.
+      const login = (name: string): string => name.toLowerCase().replace(/\[bot\]$/u, "");
+      const named = new Set(from.senders.map(login));
+      const author = item.author === null ? null : login(item.author);
       return (
         (author !== null && named.has(author)) ||
         (item.teams ?? []).some((team) => named.has(team.toLowerCase()))
