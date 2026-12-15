@@ -281,7 +281,10 @@ function fromNamed(item: GitHubQueueItem, from: AutoReviewSettings["from"]): boo
 }
 
 /** Why `item` is not one to review automatically whatever the count, or null when it is. */
-function limitSkip(item: GitHubQueueItem, settings: AutoReviewSettings): AutoReviewSkip | null {
+export function limitSkip(
+  item: GitHubQueueItem,
+  settings: AutoReviewSettings,
+): AutoReviewSkip | null {
   const pullRequest = item.pullRequest;
   if (item.draft) {
     return { kind: "draft", pullRequest };

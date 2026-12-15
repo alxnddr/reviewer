@@ -9,6 +9,7 @@ import {
   autoReviewFailed,
   autoReviewStarted,
   autoReviewStep,
+  limitSkip,
   startedToday,
   type AutoReviewCandidate,
   type AutoReviewConsent,
@@ -49,7 +50,10 @@ import type { WatchDeps } from "./watch";
 /** What came of one start. */
 export type AutoPressOutcome =
   | { kind: "started"; head: CommitSha }
-  | { kind: "failed"; skip: AutoReviewSkip };
+  | { kind: "failed"; skip: AutoReviewSkip }
+  /** The reader turned it off, narrowed it, changed the line, or started a run of this pull
+   * request while the start was being prepared: nothing ran, and nothing is counted. */
+  | { kind: "withdrawn" };
 
 export type AutoPressDeps = {
   locate: (pr: PullRequest) => Promise<PullRequestLocateResponse>;
@@ -65,6 +69,7 @@ export type AutoPressDeps = {
 export async function pressAutomatically(
   deps: AutoPressDeps,
   candidate: AutoReviewCandidate,
+  stillWanted: () => boolean,
 ): Promise<AutoPressOutcome> {
   const { item, action } = candidate;
   const pullRequest = item.pullRequest;
@@ -77,6 +82,9 @@ export async function pressAutomatically(
   const base = PullRequestBase.safeParse(candidate.base);
   if (!base.success) {
     return failed("noBase");
+  }
+  if (!stillWanted()) {
+    return { kind: "withdrawn" };
   }
   const located = await deps.locate(pullRequest);
   if (!located.ok) {
@@ -96,6 +104,9 @@ export async function pressAutomatically(
     return failed("fetchFailed");
   }
   const history = promptHistory(await deps.history(pullRequest));
+  if (!stillWanted()) {
+    return { kind: "withdrawn" };
+  }
   const request = {
     target: { kind: "pullRequest", pullRequest } as const,
     base: base.data,
@@ -110,7 +121,9 @@ export async function pressAutomatically(
       ? { ...request, kind: "review" }
       : { ...request, kind: "reReview", since: action.since },
   );
-  return answer.ok ? { kind: "started", head: prepared.value.head } : failed("commandRefused");
+  return answer.ok && answer.run.state.kind !== "didNotStart"
+    ? { kind: "started", head: prepared.value.head }
+    : failed("commandRefused");
 }
 
 export type AutoReviewDeps = {
@@ -123,7 +136,7 @@ export type AutoReviewDeps = {
   record: { read: () => AutoReviewRecord; write: (record: AutoReviewRecord) => void };
   /** The latest run of the reader's command for each target this launch. */
   runs: () => readonly CommandRun[];
-  press: (candidate: AutoReviewCandidate) => Promise<AutoPressOutcome>;
+  press: (candidate: AutoReviewCandidate, stillWanted: () => boolean) => Promise<AutoPressOutcome>;
   teller: Pick<Teller, "started">;
   /** Tells the window the status changed (`queue-watch:changed`). */
   changed: () => void;
@@ -165,12 +178,34 @@ function runFailed(state: CommandRun["state"]): boolean {
 export function createAutoReviewer(deps: AutoReviewDeps): AutoReviewer {
   let starting = false;
 
+  // Asked again between the decision and the run, because locating, fetching and the history
+  // take seconds in which the reader may say no, or press Review on this pull request themselves.
+  const stillWanted = ({ item, action }: AutoReviewCandidate): boolean => {
+    const settings = deps.settings();
+    const pr = pullRequestKey(item.pullRequest);
+    const running = deps
+      .runs()
+      .some(
+        (run) =>
+          run.target.kind === "pullRequest" &&
+          pullRequestKey(run.target.pullRequest) === pr &&
+          (run.state.kind === "running" || run.state.kind === "stopping"),
+      );
+    return (
+      deps.ready() &&
+      autoReviewAllowed(settings, deps.consent(), deps.line()) &&
+      limitSkip(item, settings) === null &&
+      (action.kind === "review" || settings.newCommits) &&
+      !running
+    );
+  };
+
   const start = async (candidate: AutoReviewCandidate): Promise<void> => {
     // Taken before the run starts, so the stage tells this press's run from an earlier one.
     const at = deps.now();
     starting = true;
     try {
-      const outcome = await deps.press(candidate);
+      const outcome = await deps.press(candidate, () => stillWanted(candidate));
       const record = deps.record.read();
       switch (outcome.kind) {
         case "started":
@@ -179,6 +214,8 @@ export function createAutoReviewer(deps: AutoReviewDeps): AutoReviewer {
           break;
         case "failed":
           deps.record.write(autoReviewFailed(record, outcome.skip, deps.now()));
+          break;
+        case "withdrawn":
           break;
       }
     } catch (error) {

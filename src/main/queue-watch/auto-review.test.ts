@@ -3,13 +3,15 @@ import type { CommandRunRequest } from "../../shared/agent-command-ipc";
 import {
   EMPTY_AUTO_REVIEW,
   limitsOf,
+  startedToday,
+  type AutoReviewCandidate,
   type AutoReviewConsent,
   type AutoReviewRecord,
 } from "../../shared/auto-review";
 import type { GitHubQueueItem } from "../../shared/github-ipc";
 import { githubPullRequestOf } from "../../shared/pull-request";
 import { HEAD, item } from "../../shared/queue-fixtures";
-import { SETTINGS_DEFAULTS } from "../../shared/settings";
+import { SETTINGS_DEFAULTS, type AutoReviewSettings } from "../../shared/settings";
 import {
   createAutoReviewer,
   pressAutomatically,
@@ -31,14 +33,15 @@ const ON = { ...SETTINGS_DEFAULTS.autoReview, on: true };
 const CONFIRMED: AutoReviewConsent = { line: LINE, limits: limitsOf(ON) };
 
 function rig(
-  press: () => Promise<AutoPressOutcome>,
+  press: (candidate: AutoReviewCandidate, stillWanted: () => boolean) => Promise<AutoPressOutcome>,
   consent: AutoReviewConsent | null = CONFIRMED,
+  settings: () => AutoReviewSettings = () => ON,
 ) {
   let record: AutoReviewRecord = EMPTY_AUTO_REVIEW;
   const started = vi.fn();
   const changed = vi.fn();
   const reviewer = createAutoReviewer({
-    settings: () => ON,
+    settings,
     ready: () => true,
     consent: () => consent,
     line: () => LINE,
@@ -63,6 +66,27 @@ const settle = (): Promise<void> =>
   });
 
 describe("createAutoReviewer", () => {
+  it("runs nothing and counts nothing when the reader turns it off while the start is prepared", async () => {
+    let settings: AutoReviewSettings = ON;
+    let wanted: boolean | null = null;
+    const press = vi.fn((_: AutoReviewCandidate, stillWanted: () => boolean) => {
+      settings = { ...ON, on: false };
+      wanted = stillWanted();
+      return Promise.resolve<AutoPressOutcome>({ kind: "withdrawn" });
+    });
+    const { reviewer, started, record } = rig(press, CONFIRMED, () => settings);
+    const one = asked(1);
+    reviewer.consider(
+      [{ pullRequest: one.pullRequest, title: one.title, reason: { kind: "requested" } }],
+      { items: [one], total: 1 },
+      [],
+    );
+    await settle();
+    expect(wanted).toBe(false);
+    expect(started).not.toHaveBeenCalled();
+    expect(startedToday(record(), NOW)).toBe(0);
+  });
+
   it("starts one review of a burst, tells the reader, and counts it", async () => {
     const press = vi.fn(() => Promise.resolve<AutoPressOutcome>({ kind: "started", head: HEAD }));
     const { reviewer, started, record } = rig(press);
@@ -147,11 +171,11 @@ describe("pressAutomatically", () => {
       template: () => "Review {pr} in {worktree}; read {history}",
       run,
     };
-    const outcome = await pressAutomatically(deps, {
-      item: asked(7),
-      action: { kind: "review" },
-      base: "main",
-    });
+    const outcome = await pressAutomatically(
+      deps,
+      { item: asked(7), action: { kind: "review" }, base: "main" },
+      () => true,
+    );
     expect(outcome).toEqual({
       kind: "failed",
       skip: { kind: "commandRefused", pullRequest: API(7) },

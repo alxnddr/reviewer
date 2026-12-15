@@ -177,7 +177,8 @@ export function registerQueueWatch(binding: QueueWatchBinding): QueueWatch {
     consent: binding.autoReview.consent.current,
     line: binding.autoReview.line,
     record: { read: readAutoReview, write: writeAutoReview },
-    press: (candidate) => pressAutomatically(binding.autoReview.press, candidate),
+    press: (candidate, stillWanted) =>
+      pressAutomatically(binding.autoReview.press, candidate, stillWanted),
     teller,
     changed,
     now: () => new Date(),
