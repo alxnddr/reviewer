@@ -20,16 +20,15 @@ import { useSettingsStore } from "@/stores/settings";
 // this is chrome about the window's subject, not about anything inside the rail.
 //
 // Trailing group, between the diff toggle and Settings, so the three widen left to right: the
-// diff on screen, the repository it came from, the app. Mounted only where the shell frames a
-// review at all — `TitleBar`'s own `hasSidebar`, which is the shell's single answer to "is a
-// session on screen", rather than a second reading of it that could disagree for a frame. The
-// `sessionId` guard below is then what makes the click well-typed, not a second presence rule.
+// diff on screen, the repository it came from, the app. `disabled` is `TitleBar`'s own
+// `hasSidebar`, the shell's single answer to "is a session on screen": on a start tab there is
+// no repository, so the button is dimmed and takes no pointer, keeping its place in the bar.
 //
-// Never hidden, only disabled, and disabled by `aria-disabled` rather than `disabled` — both
-// are `OpenInEditorButton`'s rules and both are load-bearing here too: a control that vanishes
-// on a frozen review teaches nothing, and a truly disabled button takes no pointer events, so
-// the tooltip carrying the fix would never open.
-export function OpenRepoInEditorButton(): ReactElement | null {
+// On a session it is never hidden, only disabled, and disabled by `aria-disabled` rather than
+// `disabled` — both are `OpenInEditorButton`'s rules and both are load-bearing here too: a
+// control that vanishes on a frozen review teaches nothing, and a truly disabled button takes
+// no pointer events, so the tooltip carrying the fix would never open.
+export function OpenRepoInEditorButton({ disabled }: { disabled: boolean }): ReactElement {
   const editor = useSettingsStore((state) => state.resolved.editor);
   const sessionId = useReviewStore((state) => state.activeSessionId);
   const repoName = useReviewStore((state) => selectActiveSlice(state)?.repo.name ?? null);
@@ -38,8 +37,18 @@ export function OpenRepoInEditorButton(): ReactElement | null {
   );
   const open = useEditorStore((state) => state.open);
 
-  if (sessionId === null) {
-    return null;
+  if (disabled || sessionId === null) {
+    return (
+      <Button
+        variant="chrome"
+        size="icon"
+        className="app-region-no-drag"
+        aria-label="Open the repository in an editor"
+        disabled
+      >
+        <FolderOpen />
+      </Button>
+    );
   }
 
   const availability = repoEditorAvailability({ editor, frozen });

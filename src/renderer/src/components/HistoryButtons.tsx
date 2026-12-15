@@ -8,10 +8,8 @@ import { selectCanTravel, useReviewStore } from "@/stores/review";
 /** Back and forward through the tab on screen's history (`lib/history.ts`), a browser's ‹ ›.
  *
  * First in the title bar after the traffic lights, ahead of the sidebar toggle and the tab
- * strip: they act on whichever tab is active, the way a browser's do, and putting them left of
- * everything that comes and goes (the toggle is absent on a start screen) is what keeps them in
- * one place under the pointer. For the same reason they are disabled, never hidden, when there is
- * nowhere to go — on a start tab, which has no history, and at either end of a review tab's — so
+ * strip: they act on whichever tab is active, the way a browser's do. They are disabled, never
+ * hidden, when there is nowhere to go — on a start tab, which has no history, and at either end of a review tab's — so
  * nothing in the bar moves when the reader takes their first step.
  *
  * They replaced a "← Back to overview" pill that floated over the diff for as long as the reader

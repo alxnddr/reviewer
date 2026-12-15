@@ -73,9 +73,9 @@ const DRAG_THRESHOLD_PX = 4;
  * returns — the name is the tab's only identity, and ⌘W and middle-click still close. */
 const NARROW_TAB_PX = 76;
 
-/** Everything in a resting tab's width but its name: pl-2.5 (10px), pr-7.5 (30px, which holds
+/** Everything in a resting tab's width but its name: pl-2.5 (10px), pr-6.5 (26px, which holds
  * the close button) and a 1px border either side. Kept beside the class list it mirrors. */
-const TAB_CHROME_PX = 42;
+const TAB_CHROME_PX = 38;
 
 /** The element id a stop's tab carries. Kept apart by kind so a start tab and a session can
  * never collide, and always looked up with `getElementById` — a session id is a uuid and a
@@ -262,14 +262,14 @@ function TabShell({
               // max-w-48, and min-w-14 is the floor it will shrink to before the strip
               // gives up and scrolls. Without the cap two tabs with long names would split
               // the whole title bar between them; without the floor tabs crush to nothing.
-              // The right padding always holds the close button's room (pr-7.5 = px-2.5 +
-              // the button), so a tab is the same width hovered or not — reserving it only
+              // The right padding always holds the close button's room (pr-6.5 = the button
+              // at right-1, plus 2px), so a tab is the same width hovered or not — reserving it only
               // on hover would make a content-sized tab grow under the pointer and shove
               // its neighbours. A narrow tab gives the padding back and draws the button over
               // its name only while hovered or focused (index.css).
               // border+bg-clip-padding mirror the shared Button's fill geometry so
               // a filled tab and the adjacent plus button paint the same height.
-              "group relative flex h-[26px] w-auto max-w-48 min-w-14 shrink items-center rounded-md border border-transparent bg-clip-padding pr-7.5 pl-3 outline-none select-none",
+              "group relative flex h-[26px] w-auto max-w-48 min-w-14 shrink items-center rounded-md border border-transparent bg-clip-padding pr-6.5 pl-2.5 outline-none select-none",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               // Active tab wears the one shared selection fill (bg-selected); hover
               // sits a neutral step below so a hovered tab never reads as the active
@@ -720,10 +720,10 @@ export function TabBar(): ReactElement {
           onPointerMove={onTabPointerMove}
           onPointerUp={onTabPointerUp}
           onPointerCancel={onTabPointerUp}
-          // gap-3 leaves room for the hairline separators drawn into it. Tabs
+          // gap-1 holds the hairline separators drawn into it (index.css). Tabs
           // compress to their floor first; only then does the strip scroll —
           // without a bar, since a scrollbar in 40px of chrome is all noise.
-          className="no-scrollbar flex min-w-0 items-center gap-3 overflow-x-auto"
+          className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto"
         >
           {tabs.map((stop, index) => {
             const slice = stop.kind === "session" ? sessions[stop.id] : undefined;

@@ -247,7 +247,8 @@ html[data-theme="nord"] {
   content: "";
   position: absolute;
   top: 50%;
-  left: -6.5px;
+  /* The middle of TabBar's gap-1. */
+  left: -2.5px;
   height: 12px;
   width: 1px;
   transform: translateY(-50%);
@@ -263,7 +264,7 @@ html[data-theme="nord"] {
  * ellipsis spends a character's width at exactly the size where characters are
  * scarcest, and repeated down a crowded strip it reads as noise. */
 [data-tab-title][data-clipped="true"] {
-  mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 0.75rem), transparent);
 }
 
 /* ── Diagrams wider than the reading column ─────────────────────────────────────

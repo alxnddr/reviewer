@@ -3,16 +3,17 @@ import { DRAFT, emitReview, until } from "./app-drive-lib.mjs";
 // The title-bar tab strip, driven in the built app by `app-drive.mjs`, whose header says how
 // every launch is isolated (scratch HOME, userData and RVW_HOME; no gh; nothing reaches GitHub).
 //
-//   tab-close  a review with a long title, a review titled "api" and a start tab: uncrowded,
-//              the start tab and the "api" tab show their close buttons. Fifteen more start
+//   tab-close  a review with a long title, a review titled "docs" and a start tab: uncrowded,
+//              the start tab and the "docs" tab show their close buttons. Fifteen more start
 //              tabs crowd the strip, and both drop their buttons; middle-clicking the fifteen
 //              closed gives both buttons back. Then the window is narrowed to the app's minimum
 //              width with the start tabs opened again, and widened back with them closed: the
 //              buttons go and come back the same way. A tab "shows its button" when its
 //              `data-narrow` is false and its `[data-tab-close]` is displayed.
 
-/** A review whose tab name is short: under the narrow threshold with its button, like "Start". */
-const SHORT_TITLE = "api";
+/** A review whose tab name is short: under the narrow threshold with its button, like "Start",
+ * but over the floor with it, so crowding squeezes it. */
+const SHORT_TITLE = "docs";
 const SHORT_DRAFT = { ...DRAFT, overview: { ...DRAFT.overview, title: SHORT_TITLE } };
 
 /** Start tabs opened on top of the first, enough to crowd a 1280px window's strip past the
@@ -45,7 +46,7 @@ function stripState(page) {
   });
 }
 
-/** The first start tab and the "api" tab, from a strip state. */
+/** The first start tab and the "docs" tab, from a strip state. */
 function watched(state) {
   return {
     start: state.tabs.find((tab) => tab.name === "Start") ?? null,

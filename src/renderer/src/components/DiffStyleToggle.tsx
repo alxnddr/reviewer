@@ -11,8 +11,8 @@ import {
 } from "@/stores/review";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
 
-// The layout switch only has meaning against a diff, so it appears with one
-// (loading or loaded) and is absent at every dead end — nothing to lay out.
+// The layout switch only has meaning against a diff, so it is enabled with a loaded one and
+// dimmed everywhere else; it keeps its place in the title bar either way (TitleBar.tsx).
 type DiffPresence = "absent" | "loading" | "present";
 
 /** What the question is asked of: the strip's focus *and* the sessions behind it, because
@@ -30,10 +30,7 @@ export type DiffPresenceView = SessionsView & Pick<ReviewState, "activeStartTabI
  * `TitleBar.tsx` states beside it. Reading the tab alone is no better: a start tab is not the
  * only dead end, and a session tab whose diff has not been asked for yet has nothing to lay
  * out either. So: the tab decides whether a diff is on screen at all, the slice decides which
- * of the two live answers it is.
- *
- * `loading` is kept distinct from `present` so the control does not flicker in mid-load — it
- * appears disabled with the first load and settles, rather than arriving when the diff does. */
+ * of the two live answers it is. */
 export function selectDiffPresence(state: DiffPresenceView): DiffPresence {
   if (activeTabStop(state)?.kind !== "session") {
     return "absent";
@@ -47,16 +44,12 @@ export function selectDiffPresence(state: DiffPresenceView): DiffPresence {
 
 /** Split ⇄ unified as one title-bar control, sitting left of the theme menu. The
  * icon names the current layout; the label names the switch the click performs. */
-export function DiffStyleToggle(): ReactElement | null {
+export function DiffStyleToggle(): ReactElement {
   const presence = useReviewStore(selectDiffPresence);
   // App-wide, not per-session: the layout the reader picked follows them across tabs and
   // relaunches (stores/ui-prefs).
   const diffStyle = useUiPrefsStore((state) => state.diffStyle);
   const setDiffStyle = useUiPrefsStore((state) => state.setDiffStyle);
-
-  if (presence === "absent") {
-    return null;
-  }
 
   const split = diffStyle === "split";
   const Icon = split ? Columns2 : Rows3;
@@ -73,7 +66,7 @@ export function DiffStyleToggle(): ReactElement | null {
         variant="chrome"
         size="icon"
         className="app-region-no-drag"
-        disabled={presence === "loading"}
+        disabled={presence !== "present"}
         aria-label={`Switch to ${split ? "unified" : "split"} view`}
         onClick={() => setDiffStyle(split ? "unified" : "split")}
       >

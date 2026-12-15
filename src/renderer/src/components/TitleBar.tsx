@@ -25,13 +25,11 @@ export function TitleBar({ hasSidebar }: TitleBarProps): ReactElement {
 
   return (
     <header className="app-region-drag flex h-[38px] shrink-0 items-center gap-3 border-b border-border bg-sidebar pr-3 pl-24">
-      {/* Always present, whatever the shell is framing — disabled rather than absent where there
-          is no history, so the one control that is pressed repeatedly never moves. */}
+      {/* Every control in the bar is drawn on every tab and dimmed where it has nothing to act
+          on, as a macOS toolbar does: one that came and went by surface moved the tab strip
+          beside it, and the trailing group with it. */}
       <HistoryButtons />
-      {/* Absent on the start screen, where the shell renders no panel group: the same rule
-          DiffStyleToggle follows — a control appears with the thing it acts on and is absent
-          at every dead end. */}
-      {hasSidebar && <SidebarToggle />}
+      <SidebarToggle disabled={!hasSidebar} />
       {/* The tab bar carries its own draggable filler, which it measures its room by; the name
           gets one here so the trailing controls stay at the right edge. */}
       {hasTabs ? (
@@ -46,12 +44,10 @@ export function TitleBar({ hasSidebar }: TitleBarProps): ReactElement {
           already carry their own padding, so they group tighter than that.
 
           Left to right, each about a wider thing than the last: the diff on screen, the
-          repository that diff came from, the app. The middle one is absent at the same dead
-          ends the rail is — there is no repository to open when the shell is framing the start
-          screen. */}
+          repository that diff came from, the app. */}
       <div className="flex items-center gap-0.5">
         <DiffStyleToggle />
-        {hasSidebar && <OpenRepoInEditorButton />}
+        <OpenRepoInEditorButton disabled={!hasSidebar} />
         <SettingsButton />
       </div>
     </header>

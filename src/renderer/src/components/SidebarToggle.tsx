@@ -17,7 +17,7 @@ import { useUiPrefsStore } from "@/stores/ui-prefs";
  * verb instead, for the opposite reason: it has three states' worth of nothing to press against,
  * so the label is the only place its action can be said.) The tooltip carries the direction of
  * the next press and the chord, off the registry, so it and the sheet cannot name two keys. */
-export function SidebarToggle(): ReactElement {
+export function SidebarToggle({ disabled }: { disabled: boolean }): ReactElement {
   const railCollapsed = useUiPrefsStore((state) => state.railCollapsed);
   const toggleRail = useUiPrefsStore((state) => state.toggleRail);
 
@@ -34,7 +34,8 @@ export function SidebarToggle(): ReactElement {
         size="icon"
         className="app-region-no-drag"
         aria-label="Sidebar"
-        aria-pressed={!railCollapsed}
+        disabled={disabled}
+        aria-pressed={!disabled && !railCollapsed}
         onClick={toggleRail}
       >
         <PanelLeft />
