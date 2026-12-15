@@ -3031,14 +3031,14 @@ const COMMAND_ARGV = '["-ilc", ...SCRIPTS[launch.script], ...operandsOf(launch.v
  * and the factory the class this replaced had. */
 const PLANT_AC = `import { checkScript, startShell, type ShellAccount } from "./shell";
 export const fromString = (account: ShellAccount, text: string) =>
-  startShell({ account, script: text, values: { kind: "check", program: "x" }, cwd: "/", stdout: "ignore", stderr: "ignore" });
+  startShell({ account, script: text, values: { kind: "check", program: "x" }, stdout: "ignore", stderr: "ignore" });
 export const literal = (account: ShellAccount) =>
-  startShell({ account, script: "touch /tmp/x", values: { kind: "check", program: "x" }, cwd: "/", stdout: "ignore", stderr: "ignore" });
+  startShell({ account, script: "touch /tmp/x", values: { kind: "check", program: "x" }, stdout: "ignore", stderr: "ignore" });
 export const fromLine = (line: string) => checkScript(line);`;
 /** (AC) What a holder of the module may do, compiled beside the plant. */
 const CONTROL_AC = `import { checkScript, startShell, type ShellAccount } from "./shell";
 export const check = (account: ShellAccount) =>
-  startShell({ account, script: checkScript("zsh"), values: { kind: "check", program: "x" }, cwd: "/", stdout: "ignore", stderr: "ignore" });`;
+  startShell({ account, script: checkScript("zsh"), values: { kind: "check", program: "x" }, stdout: "ignore", stderr: "ignore" });`;
 
 /** (AC) Every way `shell.ts`'s `SCRIPTS` could hand the login shell anything but one of its own
  * string literals: not one module `const`, exported, an initializer other than an object literal
@@ -3193,7 +3193,7 @@ describe("never submit: the reader's command is held to its one shell (AC)", () 
     ]);
     expect(
       scriptTableProblems(
-        `${shell}\nexport function twice(launch: ShellLaunch): ChildProcess {\n  return spawn(launch.account.shell, ${COMMAND_ARGV}, { cwd: launch.cwd });\n}\n`,
+        `${shell}\nexport function twice(launch: ShellLaunch): ChildProcess {\n  return spawn(launch.account.shell, ${COMMAND_ARGV}, { cwd: launch.account.home });\n}\n`,
       ),
     ).toEqual(["SCRIPTS read by 2 spawns"]);
     // A shadowing table inside the function is a second declaration.

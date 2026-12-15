@@ -41,20 +41,29 @@ import type { CommandVariable, ShellFamily } from "../../shared/agent-command";
 // as a variable to set, so `readCommand` keeps `=` and a leading `-` out of the program word, and
 // keeps a value out of it altogether.
 //
+// **The startup files run in the home folder; the program in the worktree.** The shell starts in
+// the home, as the check does, so a per-folder tool a startup file activates (`mise activate`,
+// direnv) reads none of the pull request's files and the PATH the run builds is the check's
+// (measured: mise drops its tool folders from PATH in a folder with an untrusted `mise.toml`). The
+// script then moves into `REVIEWER_WORKTREE` with every hook a startup file could leave off: the
+// DEBUG trap cleared first (it runs before each command, `exec` included), zsh's `cd -q` (no chpwd
+// hooks), and `builtin`/`command` past a `cd` function; fish's `block -g` holds its PWD handlers,
+// and `exec` comes before the block is lifted. A failed move exits with `cd`'s own words.
+//
 // **And only while the PATH names full paths outside the worktree.** The command starts in the
 // pull request's worktree, so a PATH folder that is not a full path (`.`, an empty entry, `bin`)
 // is a folder of the pull request's: `env` would find the author's file of the program's name
 // there, and so would every lookup the reader's program makes (a script's `#!/usr/bin/env node`).
-// So is a full path inside the worktree, which a startup file that adds `$PWD/bin` when it sees a
-// `.git` puts there (a verifier's case: the check, run from the home folder, found the reader's
-// file, and Review started the author's). The run script therefore starts nothing when its own
+// So is a full path inside the worktree, which a startup file that names `$REVIEWER_WORKTREE` puts
+// there (a verifier's case, from when the shell started in the worktree: a startup file that added
+// `$PWD/bin` on seeing a `.git`). The run script therefore starts nothing when its own
 // PATH holds such a folder: it writes `UNSAFE_PATH_LINE` and then its PATH between two NULs to
 // stderr and exits `UNSAFE_PATH_EXIT`, which the runner reads as that refusal and names the folders
 // from. The check after Save reports the first kind first (`checkAnswer`, from the PATH it prints),
 // and `handlers.ts` refuses a run while the last check says so, so the reader is told before the
 // press and Review copies the prompt; the script's own test is for a PATH that changed since the
-// check, or one the startup files build differently in the worktree than in the home folder, where
-// the check runs. The pattern over `:$PATH:` is an empty entry, one that does not start with `/`,
+// check, or one a startup file builds from `$REVIEWER_WORKTREE`, which the check, given no
+// worktree, does not see. The pattern over `:$PATH:` is an empty entry, one that does not start with `/`,
 // the worktree itself, or a folder under it: `*::*|*:[!/]*|*:"$W":*|*:"$W"/*`, the worktree being
 // `REVIEWER_WORKTREE` (main's own path, which is where the pull request's files are whatever folder
 // a startup file moves to). Quoted, so its characters are compared as they are, never read as a
@@ -144,11 +153,11 @@ export const PROGRAM_STARTS_LINE =
  * by the spawn alone (see the header). */
 const SCRIPTS = {
   run: [
-    "export PATH; case \":$PATH:\" in *::*|*:[!/]*|*:\"$REVIEWER_WORKTREE\":*|*:\"$REVIEWER_WORKTREE\"/*) printf '%s\\n\\000%s\\000' 'reviewer: PATH holds a folder that is not a full path or is inside the worktree, so nothing was started' \"$PATH\" >&2; exit 125;; esac; printf '%s\\n' 'reviewer: the program starts here; what follows is its own output'; printf '%s\\n' 'reviewer: the program starts here; what follows is its own output' >&2; exec /usr/bin/env -- \"$@\"",
+    'export PATH; trap - DEBUG 2>/dev/null || :; if [ -n "${ZSH_VERSION-}" ]; then builtin cd -q -- "$REVIEWER_WORKTREE"; else command cd -- "$REVIEWER_WORKTREE"; fi || exit; case ":$PATH:" in *::*|*:[!/]*|*:"$REVIEWER_WORKTREE":*|*:"$REVIEWER_WORKTREE"/*) printf \'%s\\n\\000%s\\000\' \'reviewer: PATH holds a folder that is not a full path or is inside the worktree, so nothing was started\' "$PATH" >&2; exit 125;; esac; printf \'%s\\n\' \'reviewer: the program starts here; what follows is its own output\'; printf \'%s\\n\' \'reviewer: the program starts here; what follows is its own output\' >&2; exec /usr/bin/env -- "$@"',
     "reviewer",
   ],
   runFish: [
-    "for d in $PATH; if not string match -q -- '/*' \"$d\"; or test \"$d\" = \"$REVIEWER_WORKTREE\"; or test (string sub -l (string length -- \"$REVIEWER_WORKTREE/\") -- \"$d\") = \"$REVIEWER_WORKTREE/\"; printf '%s\\n\\0%s\\0' 'reviewer: PATH holds a folder that is not a full path or is inside the worktree, so nothing was started' (string join : $PATH) >&2; exit 125; end; end; printf '%s\\n' 'reviewer: the program starts here; what follows is its own output'; printf '%s\\n' 'reviewer: the program starts here; what follows is its own output' >&2; exec /usr/bin/env -- $argv",
+    "block -g; builtin cd -- $REVIEWER_WORKTREE; or exit 1; for d in $PATH; if not string match -q -- '/*' \"$d\"; or test \"$d\" = \"$REVIEWER_WORKTREE\"; or test (string sub -l (string length -- \"$REVIEWER_WORKTREE/\") -- \"$d\") = \"$REVIEWER_WORKTREE/\"; printf '%s\\n\\0%s\\0' 'reviewer: PATH holds a folder that is not a full path or is inside the worktree, so nothing was started' (string join : $PATH) >&2; exit 125; end; end; printf '%s\\n' 'reviewer: the program starts here; what follows is its own output'; printf '%s\\n' 'reviewer: the program starts here; what follows is its own output' >&2; exec /usr/bin/env -- $argv",
   ],
   check: [
     'export PATH; k=; case $REVIEWER_CHECK in */*) ;; *) if (alias "$REVIEWER_CHECK") >/dev/null 2>&1; then k=alias; elif (PATH=/var/empty; command -v "$REVIEWER_CHECK") >/dev/null 2>&1; then k=shell; fi;; esac; printf \'\\000%s\\000%s\\000\' "$PATH" "$k"',
@@ -212,8 +221,6 @@ export type ShellLaunch = {
   account: ShellAccount;
   script: ShellScript;
   values: ShellValues;
-  /** The working directory: the pull request's worktree for a run, the home for a check. */
-  cwd: string;
   stdout: ShellOutput;
   stderr: ShellOutput;
 };
@@ -266,7 +273,8 @@ export function startShell(launch: ShellLaunch): ChildProcess {
     launch.account.shell,
     ["-ilc", ...SCRIPTS[launch.script], ...operandsOf(launch.values)],
     {
-      cwd: launch.cwd,
+      // The home, never the worktree: see the header.
+      cwd: launch.account.home,
       env: shellEnvironment(launch.account, launch.values),
       stdio: ["ignore", launch.stdout, launch.stderr],
       detached: true,

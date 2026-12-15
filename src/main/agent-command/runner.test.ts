@@ -1115,13 +1115,16 @@ describe.each(PROGRAM_SHELLS)("the failed run's tail under %s", (shell) => {
 // --- a PATH folder inside the worktree --------------------------------------------------------------
 
 /** A startup file that puts the folder it starts in on the PATH when it sees a repository: the
- * fourth verifier's case, where the check (from the home folder) found the reader's file and the
- * run (from the worktree) would start the author's. */
+ * fourth verifier's case, from when the shell started in the worktree, where the check (from the
+ * home folder) found the reader's file and the run would start the author's. */
 const PWD_BIN = '[ -e .git ] && export PATH="$PWD/bin:$PATH"\n';
+
+/** A startup file that puts a folder of the worktree on the PATH by main's own name for it. */
+const WORKTREE_BIN = '[ -n "$REVIEWER_WORKTREE" ] && export PATH="$REVIEWER_WORKTREE/bin:$PATH"\n';
 
 describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (shell) => {
   it("starts nothing, names the folder, and compares the worktree's path as text", async () => {
-    const rig = createCommandRig({ login: PWD_BIN });
+    const rig = createCommandRig({ login: WORKTREE_BIN });
     try {
       // A worktree path a pattern would read differently: brackets, a star, a question mark, a space.
       const worktrees = join(rig.scratch, "user [d]*? ata", "worktrees");
@@ -1141,7 +1144,7 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
         now: () => AT,
         changed: () => {},
       });
-      // From the home folder there is no repository: the check finds the reader's file.
+      // The check is given no worktree: it finds the reader's file.
       expect(await runner.check()).toEqual({
         kind: "found",
         program: "review-recorder",
@@ -1165,9 +1168,8 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
     }
   });
 
-  it("starts nothing when a startup file moves to another folder after putting the worktree's on the PATH", async () => {
-    // The guard compares main's own path of the worktree, not the folder the shell is in by then.
-    const rig = createCommandRig({ login: `${PWD_BIN}cd "$HOME"\n` });
+  it("starts the reader's file, as the check named, under a startup file that reads the folder it starts in", async () => {
+    const rig = createCommandRig({ login: PWD_BIN });
     try {
       const worktrees = join(rig.scratch, "userData", "worktrees");
       const worktree = worktreeLocation(worktrees, PR);
@@ -1190,13 +1192,11 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
         timeout: 30_000,
         interval: 50,
       });
-      expect(runner.runs()[0]?.state).toEqual({
-        kind: "unsafePath",
-        at: AT.toISOString(),
-        entries: [{ entry: join(worktree, "bin"), why: "inWorktree" }],
-      });
+      expect(runner.runs()[0]?.state).toMatchObject({ kind: "exited", code: 0 });
       expect(filesUnder(rig.scratch).filter((name) => name === "PWNED")).toEqual([]);
-      expect(rig.recordings()).toEqual([]);
+      expect(rig.recordings().map((recording) => recording.file)).toEqual([
+        join(rig.bin, "review-recorder"),
+      ]);
     } finally {
       rig.dispose();
     }

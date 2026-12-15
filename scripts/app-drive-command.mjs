@@ -71,7 +71,8 @@ import {
 //                        `REVIEWER_*` the values, the sentinel absent and PATH the login shell's;
 //                        `prompt.md` holds the prompt; the press wrote nothing to the clipboard;
 //                        no marker file the metacharacters would make exists; the row says the
-//                        program finished, and its Copy prompt copies the prompt. Then two commits
+//                        program finished, and its Copy prompt copies the prompt; a startup file
+//                        that reads the folder it starts in saw none of the worktree's. Then two commits
 //                        pushed and the reader's GitHub review at the old head: Re-review runs it
 //                        again with `REVIEWER_KIND` re-review and `REVIEWER_SINCE` the old head.
 //   command-fail         A program that writes to stderr and exits 3: the row gives the code and
@@ -168,7 +169,7 @@ const SLEEPS_S = 5;
 
 /** The fixture's scratch machine for one scenario, its login files copied into `appHome`, plus
  * `review-sleeps`, which writes its pid when it starts and a file `SLEEPS_S` seconds later. */
-async function installRig(fixtures, appHome, key) {
+async function installRig(fixtures, appHome, key, login) {
   let createCommandRig;
   try {
     ({ createCommandRig } = await import(FIXTURE));
@@ -178,7 +179,7 @@ async function installRig(fixtures, appHome, key) {
       { cause: error },
     );
   }
-  const rig = createCommandRig();
+  const rig = createCommandRig({ login });
   for (const name of [".zshenv", ".zprofile", ".zshrc", ".bash_profile", ".profile"]) {
     copyFileSync(join(rig.home, name), join(appHome, name));
   }
@@ -330,7 +331,7 @@ function rowIncludes(queue, words, timeoutMs = 60_000) {
 }
 
 /** A scenario over a flow of its own and the fixture's machine. */
-function commandScenario(key, { line, base, title, clipboard = true, run }) {
+function commandScenario(key, { line, base, title, login, clipboard = true, run }) {
   return {
     clipboard,
     setup: async (fixtures, appHome) => {
@@ -339,7 +340,7 @@ function commandScenario(key, { line, base, title, clipboard = true, run }) {
         // GitHub's side really has the hostile base, so the fetch of it succeeds.
         git(flow.hub, "update-ref", `refs/heads/${base}`, flow.mainSha);
       }
-      await installRig(fixtures, appHome, key);
+      await installRig(fixtures, appHome, key, login);
     },
     teardown: (fixtures) => disposeRig(fixtures, key),
     standIn: (fixtures) => commandTable({ head: queueFlow(fixtures, key).prHead, base, title }),
@@ -385,6 +386,8 @@ function stackNode({ number, title, head, base, position }) {
 // --- the scenarios -----------------------------------------------------------------------------
 
 const RECORDER_LINE = "review-recorder {worktree} {prompt_file} {title}";
+/** A startup file that reads the folder the shell starts in, as `mise activate` and direnv do. */
+const READS_REPO = "if [ -e .git ] || [ -f mise.toml ]; then export FROM_PR=startup; fi\n";
 /** A line the reading refuses for its `&&`, and the sentence the row says for it
  * (`lib/agent-command-words.ts`'s `specialSentence`). */
 const AND_LINE = "review-recorder {worktree} && review-recorder {title}";
@@ -635,6 +638,7 @@ export const COMMAND_SCENARIOS = {
 
   "command-run": commandScenario("command-run", {
     line: RUN_LINE,
+    login: READS_REPO,
     base: HOSTILE_BASE,
     title: HOSTILE_TITLE,
     run: async (run, flow) => {
@@ -704,6 +708,11 @@ export const COMMAND_SCENARIOS = {
         "PATH came from the login shell, which read the scratch home's files",
         (env.PATH ?? "").split(":").includes(rig.bin) && env.RIG_STARTUP === "scratch",
         { pathHoldsRigBin: (env.PATH ?? "").split(":").includes(rig.bin), rig: env.RIG_STARTUP },
+      );
+      run.check(
+        "the startup files ran in the home folder: the one that reads a repository's files saw none of the worktree's",
+        !Object.hasOwn(env, "FROM_PR"),
+        env.FROM_PR ?? null,
       );
       run.check(
         "prompt.md holds the prompt the command was handed, the first-review prompt for the worktree",

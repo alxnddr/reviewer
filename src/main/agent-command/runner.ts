@@ -756,7 +756,6 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
         account: deps.account,
         script: runScript(family),
         values: { kind: "run", argv, values: asVariables(values) },
-        cwd: worktree,
         stdout: outputs.stdout.fd,
         stderr: outputs.stderr.fd,
       });
@@ -795,7 +794,6 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
           account: deps.account,
           script: checkScript(checkFamily),
           values: { kind: "check", program: expanded },
-          cwd: deps.account.home,
           stdout: "pipe",
           stderr: "ignore",
         });
