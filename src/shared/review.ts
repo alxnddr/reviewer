@@ -321,23 +321,6 @@ function flattenLayers(inputs: readonly ReviewLayerInput[], stamp: ReviewStamp):
   return layers;
 }
 
-type ParsedArtifactBytes =
-  | { ok: true; artifact: ReviewArtifact }
-  | { ok: false; issues: z.core.$ZodIssue[] };
-
-export const ARTIFACT_JSON_FORMAT = "json";
-
-export function parseArtifactBytes(bytes: string): ParsedArtifactBytes {
-  const parsedJson = parseJsonDocument(bytes);
-  if (!parsedJson.ok) {
-    return parsedJson;
-  }
-  const parsed = ReviewArtifact.safeParse(parsedJson.document);
-  return parsed.success
-    ? { ok: true, artifact: parsed.data }
-    : { ok: false, issues: parsed.error.issues };
-}
-
 type ParsedJson = { ok: true; document: unknown } | { ok: false; issues: z.core.$ZodIssue[] };
 
 const MAX_DOCUMENT_DEPTH = 100;
@@ -379,7 +362,7 @@ function parseJsonText(bytes: string): ParsedJson {
       issues: [
         {
           code: "invalid_format",
-          format: ARTIFACT_JSON_FORMAT,
+          format: "json",
           path: [],
           // No input field: it would carry the whole (up to 32 MiB) document into every caller's issue.
           message: errorMessage(error),

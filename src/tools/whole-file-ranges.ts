@@ -1,6 +1,6 @@
-import type { ReviewSide } from "../shared/review";
+import { ReviewSide } from "../shared/review";
 import type { PatchFile } from "../shared/diff/patch";
-import { hunkSpan } from "../shared/diff/walk";
+import { hunkSideSpan } from "../shared/diff/walk";
 import type { ValidationProblem } from "./review-problems";
 
 type ExpandedIndex = readonly { readonly authored: number; readonly placeholder: boolean }[];
@@ -11,7 +11,6 @@ type WholeFileExpansion = {
   readonly restore: (problems: readonly ValidationProblem[]) => ValidationProblem[];
 };
 
-const SIDES: readonly ReviewSide[] = ["deletions", "additions"];
 const LINE_KEYS = ["side", "startLine", "endLine"] as const;
 
 export function expandWholeFileRanges(
@@ -108,13 +107,11 @@ export function expandWholeFileRanges(
 
 function fileSpans(file: PatchFile): { side: ReviewSide; startLine: number; endLine: number }[] {
   return file.fileDiff.hunks.flatMap((hunk) =>
-    SIDES.flatMap((side) => {
+    ReviewSide.options.flatMap((side) => {
       // @pierre/diffs: additionLines/deletionLines count +/- lines; additionCount includes context.
       const changed = side === "additions" ? hunk.additionLines : hunk.deletionLines;
-      const span = hunkSpan(hunk, side);
-      return changed > 0 && span.end >= span.start
-        ? [{ side, startLine: span.start, endLine: span.end }]
-        : [];
+      const span = hunkSideSpan(hunk, side);
+      return changed > 0 && span !== null ? [{ side, ...span }] : [];
     }),
   );
 }

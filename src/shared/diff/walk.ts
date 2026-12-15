@@ -1,6 +1,6 @@
 import type { FileDiffMetadata, Hunk } from "@pierre/diffs";
 import { assertNever } from "../assert";
-import type { ReviewSide } from "../review";
+import type { LineSpan, ReviewSide } from "../review";
 
 export type WalkedLine = {
   side: ReviewSide;
@@ -74,4 +74,9 @@ export function hunkSpan(hunk: HunkGeometry, side: ReviewSide): HunkSpan {
   const start = side === "additions" ? hunk.additionStart : hunk.deletionStart;
   const count = side === "additions" ? hunk.additionCount : hunk.deletionCount;
   return { start, end: start + count - 1 };
+}
+
+export function hunkSideSpan(hunk: HunkGeometry, side: ReviewSide): LineSpan | null {
+  const span = hunkSpan(hunk, side);
+  return span.end >= span.start ? { startLine: span.start, endLine: span.end } : null;
 }

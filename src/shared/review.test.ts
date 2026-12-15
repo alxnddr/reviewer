@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  ARTIFACT_JSON_FORMAT,
   Comment,
   importArtifact,
-  parseArtifactBytes,
+  parseJsonDocument,
   pinReview,
   repoDisplayName,
   reservedTag,
@@ -237,50 +236,37 @@ describe("importArtifact", () => {
   });
 });
 
-describe("parseArtifactBytes", () => {
+describe("parseJsonDocument", () => {
   it("reports bytes that were never JSON as one issue naming the format", () => {
-    const parsed = parseArtifactBytes("{ not json");
+    const parsed = parseJsonDocument("{ not json");
 
     expect(parsed.ok).toBe(false);
     if (parsed.ok) {
       return;
     }
     expect(parsed.issues).toHaveLength(1);
-    expect(parsed.issues[0]).toMatchObject({
-      code: "invalid_format",
-      format: ARTIFACT_JSON_FORMAT,
-      path: [],
-    });
+    expect(parsed.issues[0]).toMatchObject({ code: "invalid_format", format: "json", path: [] });
     expect(parsed.issues[0]).not.toHaveProperty("input");
   });
 
-  it("keeps every schema issue rather than collapsing them to one word", () => {
-    const broken = validArtifact({
-      repo: "repos/app",
-      comments: [
-        { file: "src/a.ts", side: "sideways", startLine: 10, endLine: 12, body: "look here" },
+  it("reports a file nested deeper than any review as an issue instead of throwing", () => {
+    const levels = 10_000;
+    const outline = `${'{"label":"Group","children":['.repeat(levels)}{"label":"Leaf"}${"]}".repeat(levels)}`;
+    const bytes = JSON.stringify({ ...validArtifact(), layers: "OUTLINE" }).replace(
+      '"OUTLINE"',
+      `[${outline}]`,
+    );
+
+    expect(parseJsonDocument(bytes)).toEqual({
+      ok: false,
+      issues: [
+        {
+          code: "custom",
+          path: [],
+          message: "The file nests more than 100 levels deep, and no review does.",
+        },
       ],
     });
-    const parsed = parseArtifactBytes(JSON.stringify(broken));
-
-    expect(parsed.ok).toBe(false);
-    if (parsed.ok) {
-      return;
-    }
-    expect(parsed.issues.length).toBeGreaterThan(1);
-    expect(parsed.issues.map((issue) => issue.path.join("."))).toContain("comments.0.side");
-  });
-
-  it("answers with the parsed artifact, defaults filled, for a valid one", () => {
-    const parsed = parseArtifactBytes(JSON.stringify(validArtifact({ layers: [], comments: [] })));
-
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) {
-      return;
-    }
-    expect(parsed.artifact.repo).toBe("/repos/app");
-    expect(parsed.artifact.comments).toEqual([]);
-    expect(parsed.artifact.layers).toEqual([]);
   });
 });
 

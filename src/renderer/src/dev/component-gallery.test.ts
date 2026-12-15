@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TAG_NAMES } from "../../../shared/document-components";
 import { DIAGRAM_LANGUAGES } from "../../../shared/diagrams";
-import { parseArtifactBytes } from "../../../shared/review";
+import { ReviewArtifact } from "../../../shared/review";
 import { reviewFromFiles } from "../../../shared/review-files/read";
 import { filesOfArtifact } from "../../../shared/review-files/write";
 import { checkReladraw } from "../../../shared/reladraw";
@@ -72,11 +72,8 @@ describe("the component gallery", () => {
   });
 
   it("reads back from a review folder as the artifact it is, every tag and fence byte for byte", () => {
-    const parsed = parseArtifactBytes(GALLERY_ARTIFACT);
-    if (!parsed.ok) {
-      throw new Error(`gallery artifact must parse: ${JSON.stringify(parsed.issues)}`);
-    }
-    const read = reviewFromFiles(filesOfArtifact(parsed.artifact), "strict");
-    expect(read.ok && read.artifact).toEqual(parsed.artifact);
+    const artifact = ReviewArtifact.parse(JSON.parse(GALLERY_ARTIFACT));
+    const read = reviewFromFiles(filesOfArtifact(artifact), "strict");
+    expect(read.ok && read.artifact).toEqual(artifact);
   });
 });

@@ -4,7 +4,7 @@ import {
   type LineSpan,
   type ReviewAnchor,
   type ReviewLayerInput,
-  type ReviewSide,
+  ReviewSide,
 } from "../shared/review";
 import {
   ANALYSIS_CACHE_KEY,
@@ -12,7 +12,7 @@ import {
   type FileChangeStatus,
   type PatchFile,
 } from "../shared/diff/patch";
-import { hunkSpan, walkFileLines, walkHunkLines } from "../shared/diff/walk";
+import { hunkSideSpan, walkFileLines, walkHunkLines } from "../shared/diff/walk";
 import { assertNever } from "../shared/assert";
 
 export type NonCoverableReason = "binary" | "pureRename" | "noChangedLines";
@@ -40,8 +40,6 @@ export type CoverageReport = {
 export type CoverageResult =
   | { ok: true; report: CoverageReport }
   | { ok: false; error: "missingPatch" };
-
-const SIDES: readonly ReviewSide[] = ["deletions", "additions"];
 
 export type ChangedLines = Record<ReviewSide, ReadonlySet<number>>;
 
@@ -84,7 +82,7 @@ export function coverageOfFiles(
     let coverable = 0;
     let covered = 0;
 
-    for (const side of SIDES) {
+    for (const side of ReviewSide.options) {
       const uncoveredOnSide: number[] = [];
       for (const line of changed[side]) {
         coverable += 1;
@@ -148,7 +146,7 @@ function fileUniverse(file: PatchFile): FileUniverse {
     return { file: file.path, status: file.status, coverable: false, reason, hunks };
   }
   const spans: ChangedSpan[] = [];
-  for (const side of SIDES) {
+  for (const side of ReviewSide.options) {
     for (const span of contiguousSpans([...changed[side]])) {
       spans.push({ side, ...span });
     }
@@ -208,19 +206,11 @@ export function hunkLines(file: PatchFile): HunkLines[] {
       }
     });
     return {
-      deletions: sideExtent(hunk, "deletions"),
-      additions: sideExtent(hunk, "additions"),
+      deletions: hunkSideSpan(hunk, "deletions"),
+      additions: hunkSideSpan(hunk, "additions"),
       lines,
     };
   });
-}
-
-function sideExtent(
-  hunk: PatchFile["fileDiff"]["hunks"][number],
-  side: ReviewSide,
-): LineSpan | null {
-  const span = hunkSpan(hunk, side);
-  return span.end >= span.start ? { startLine: span.start, endLine: span.end } : null;
 }
 
 function lineText(line: string | undefined): string {
@@ -229,11 +219,11 @@ function lineText(line: string | undefined): string {
 
 function hunkExtents(file: PatchFile): HunkExtent[] {
   const extents: HunkExtent[] = [];
-  for (const side of SIDES) {
+  for (const side of ReviewSide.options) {
     for (const hunk of file.fileDiff.hunks) {
-      const span = hunkSpan(hunk, side);
-      if (span.end >= span.start) {
-        extents.push({ side, startLine: span.start, endLine: span.end });
+      const span = hunkSideSpan(hunk, side);
+      if (span !== null) {
+        extents.push({ side, ...span });
       }
     }
   }

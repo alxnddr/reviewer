@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type ReviewLayerDraft, parseJsonDocument, type ReviewArtifact } from "../shared/review";
+import type { ReviewLayerDraft, ReviewArtifact } from "../shared/review";
 import {
   MULTI_STATUS_PATCH,
   RENAMES_PATCH,
@@ -25,28 +25,6 @@ describe("parseReviewArtifact, on a key the review has no place for", () => {
       ok: false,
       problems: [
         { kind: "schema", path: "layers[0]", message: 'Unrecognized keys: "focus", "visual"' },
-      ],
-    });
-  });
-});
-
-describe("parseJsonDocument, on a file nested deeper than any review", () => {
-  it("reports the depth as an issue instead of throwing", () => {
-    const levels = 10_000;
-    const outline = `${'{"label":"Group","children":['.repeat(levels)}{"label":"Leaf"}${"]}".repeat(levels)}`;
-    const bytes = JSON.stringify({ ...validArtifact(), layers: "OUTLINE" }).replace(
-      '"OUTLINE"',
-      `[${outline}]`,
-    );
-
-    expect(parseJsonDocument(bytes)).toEqual({
-      ok: false,
-      issues: [
-        {
-          code: "custom",
-          path: [],
-          message: "The file nests more than 100 levels deep, and no review does.",
-        },
       ],
     });
   });

@@ -5,10 +5,10 @@ import {
   ReviewArtifact,
   type ReviewLayerDraft,
   type ReviewStamp,
-} from "../shared/review";
-import { TWO_FILE_PATCH } from "../shared/diff/fixtures";
-import { parsePatch } from "../shared/diff/patch";
-import { buildDiffItems, type CommentUiState } from "../shared/diff/comment-annotations";
+} from "./review";
+import { TWO_FILE_PATCH } from "./diff/fixtures";
+import { parsePatch } from "./diff/patch";
+import { buildDiffItems, type CommentUiState } from "./diff/comment-annotations";
 
 const SOURCE = { repo: "/repo", base: "main", head: "feature" } as const;
 

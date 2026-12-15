@@ -1,6 +1,6 @@
 import type { AnchorSpan } from "../shared/review";
 import { resolveAnchor } from "../shared/diff/anchor";
-import { hunkSpan } from "../shared/diff/walk";
+import { hunkSideSpan } from "../shared/diff/walk";
 import type { PatchFile } from "../shared/diff/patch";
 import type { FileReference, ProseReferences, ReferenceSpan } from "../shared/markdown";
 import { isHeadPath, type HeadLookup } from "../shared/head-file";
@@ -22,9 +22,7 @@ export function spanDistance(anchor: AnchorSpan, span: PlaceableSpan): number {
 
 export function nearestHunks(file: PatchFile, anchor: AnchorSpan): PlaceableSpan[] {
   return file.fileDiff.hunks
-    .map((hunk) => hunkSpan(hunk, anchor.side))
-    .filter((span) => span.end >= span.start)
-    .map((span) => ({ startLine: span.start, endLine: span.end }))
+    .flatMap((hunk) => hunkSideSpan(hunk, anchor.side) ?? [])
     .toSorted((a, b) => spanDistance(anchor, a) - spanDistance(anchor, b))
     .slice(0, MAX_NEAREST_HUNKS)
     .toSorted((a, b) => a.startLine - b.startLine);
