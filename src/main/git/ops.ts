@@ -679,6 +679,86 @@ export async function listRemotes(
   return { ok: true, value: remotes };
 }
 
+/** The repository's `user.email` as git resolves it (local, global, system, includes), or null
+ * when none is set. The one other `config` read main makes. */
+export async function userEmail(
+  runner: GitRunner,
+  repoPath: string,
+): Promise<GitResult<string | null>> {
+  const result = await runner.run({
+    cwd: repoPath,
+    subcommand: "config",
+    args: ["--get", "user.email"],
+    // 1 is `--get`'s "no such key".
+    okExitCodes: [0, 1],
+  });
+  if (!result.ok) return failure(mapRunFailure(result.failure, repoPath));
+  const email = result.stdout.trim();
+  return { ok: true, value: email.length > 0 ? email : null };
+}
+
+/** A local branch as the projects scan reads it. `authorEmail` is the tip's, without `<>`. */
+export type BranchTip = {
+  name: BranchName;
+  tip: CommitSha;
+  committedAt: string;
+  authorEmail: string;
+};
+
+const TIP_SEPARATOR = "\u0000";
+
+/** Every local branch, the most recently committed first. Full ref names, so a tag that shares a
+ * branch's name never shortens it to `heads/<name>`; a name that is not a safe argument is left
+ * out. Records are lines, which a ref name cannot hold. */
+export async function listBranchTips(
+  runner: GitRunner,
+  repoPath: string,
+): Promise<GitResult<BranchTip[]>> {
+  const result = await runner.run({
+    cwd: repoPath,
+    subcommand: "for-each-ref",
+    args: [
+      "--sort=-committerdate",
+      "--format=%(refname)%00%(objectname)%00%(committerdate:iso-strict)%00%(authoremail)",
+      "refs/heads",
+    ],
+  });
+  if (!result.ok) return failure(mapRunFailure(result.failure, repoPath));
+  const tips: BranchTip[] = [];
+  for (const line of result.stdout.split("\n")) {
+    const [ref, sha, committedAt, email] = line.split(TIP_SEPARATOR);
+    const name = BranchName.safeParse(ref?.replace(/^refs\/heads\//u, ""));
+    const tip = CommitSha.safeParse(sha);
+    if (name.success && tip.success && committedAt !== undefined && email !== undefined) {
+      tips.push({
+        name: name.data,
+        tip: tip.data,
+        committedAt,
+        authorEmail: email.replace(/^<(.*)>$/u, "$1"),
+      });
+    }
+  }
+  return { ok: true, value: tips };
+}
+
+/** How many commits `head` has that `base` does not: `rev-list --count base..head`. Both are
+ * refs the caller built from validated names. */
+export async function commitsAhead(
+  runner: GitRunner,
+  repoPath: string,
+  base: string,
+  head: string,
+): Promise<GitResult<number>> {
+  const result = await runner.run({
+    cwd: repoPath,
+    subcommand: "rev-list",
+    args: ["--count", `${base}..${head}`],
+  });
+  if (!result.ok) return failure(mapRunFailure(result.failure, repoPath));
+  const count = Number(result.stdout.trim());
+  return Number.isSafeInteger(count) ? { ok: true, value: count } : failure({ code: "unexpected" });
+}
+
 /** The branch a remote's HEAD names (`refs/remotes/<remote>/HEAD`, which `git clone` and
  * `git remote set-head` write), or null when the checkout has never recorded one. */
 export async function remoteDefaultBranch(

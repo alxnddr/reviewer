@@ -3544,7 +3544,8 @@ describe("never submit: the source", () => {
     const reasons: Readonly<Record<GitSubcommand, string>> = {
       branch: "the current branch, for the picker",
       clone: "Review Pull Request…'s partial clone, under UNTRUSTED_TREE_CONFIG",
-      config: "the remotes' URLs, by `--get-regexp ^remote\\..+\\.url$`",
+      config:
+        "the remotes' URLs, by `--get-regexp ^remote\\..+\\.url$`, and `--get user.email`, whose branches the projects scan lists",
       diff: "the patch, in DIFF_CONFIG's wire format",
       fetch: "the pull request's head and base, into the app's own refs",
       "for-each-ref": "the branch list",
@@ -3563,12 +3564,13 @@ describe("never submit: the source", () => {
       worktree: "adding, listing and removing the app's own worktrees",
     };
     expect([...GIT_SUBCOMMANDS].toSorted()).toEqual(Object.keys(reasons).toSorted());
-    // `config` is read one way only: no other `config` call in main.
+    // `config` is read two ways only, both reads: no other `config` call in main.
     const ops = readFileSync(join(ROOT, "src/main/git/ops.ts"), "utf8");
-    expect(ops.match(/subcommand: "config"/gu)?.length).toBe(1);
+    expect(ops.match(/subcommand: "config"/gu)?.length).toBe(2);
     expect(ops).toContain(
       'subcommand: "config",\n    args: ["-z", "--get-regexp", String.raw`^remote\\..+\\.url$`],',
     );
+    expect(ops).toContain('subcommand: "config",\n    args: ["--get", "user.email"],');
   });
 
   it("casts nothing into a git command", () => {

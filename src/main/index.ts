@@ -21,6 +21,9 @@ import { createGitHubClient } from "./github/client";
 import { exposingSwitches } from "./github/exposure";
 import { createReaderGh } from "./github/gh/gh";
 import { registerIpcHandlers } from "./ipc";
+import { storeProjectFolders } from "./local-branches/folders";
+import { registerLocalBranchesIpcHandlers } from "./local-branches/handlers";
+import { createLocalBranchScanner } from "./local-branches/scan";
 import { installApplicationMenu, syncPullRequestMenuItem } from "./menu";
 import { pullRequestDeps } from "./pull-request/handlers";
 import { createSshRunner } from "./pull-request/ssh";
@@ -57,6 +60,13 @@ keepDrivenRunOffScreen();
 
 if (app.requestSingleInstanceLock()) {
   const gitRunner = createGitRunner();
+  // The reader's own branches, from the projects folders main keeps (`main/local-branches/`).
+  const projectFolders = storeProjectFolders();
+  const branchScanner = createLocalBranchScanner({
+    runner: gitRunner,
+    folders: projectFolders.list,
+    now: () => new Date(),
+  });
   const sessionStore = createSessionStore({ onChange: syncPullRequestMenuItem });
   // Beside the sessions store, in userData, for the same reason it is: this is the app's own
   // record of its reader, not the CLI's output — `~/.rvw/reviews` belongs to `rvw emit`, and
@@ -247,6 +257,7 @@ if (app.requestSingleInstanceLock()) {
         confirm: confirmInDialog,
       }),
     );
+    registerLocalBranchesIpcHandlers(projectFolders, branchScanner);
 
     // A first-instance launch-by-file (`reviewer x.reviewer` cold start)
     // arrives on argv; queue it behind any `open-file` paths that landed early.

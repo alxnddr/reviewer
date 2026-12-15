@@ -97,6 +97,12 @@ export const IpcChannel = {
   // how it stands, and the window saying the reader is looking at the start screen.
   queueWatchStatus: "queue-watch:status",
   queueWatchSeen: "queue-watch:seen",
+  // The reader's own branches (`main/local-branches/`, `shared/local-branches-ipc.ts`): the
+  // projects folders main keeps, added only in main's own dialog, and the branches found there.
+  projectFolders: "local:folders",
+  projectFoldersChoose: "local:choose-folders",
+  projectFolderRemove: "local:remove-folder",
+  localBranches: "local:branches",
   sessionsList: "sessions:list",
   sessionsCreate: "sessions:create",
   sessionsUpdate: "sessions:update",
@@ -358,6 +364,17 @@ export type ReviewerBridge = {
   /** The reader is looking at the start screen: main clears the Dock's count and the notification
    * and takes what is on screen as seen. Answers the status after. */
   markQueueWatchSeen: () => Promise<IpcResponse<"queue-watch:seen">>;
+  /** The projects folders main keeps. */
+  listProjectFolders: () => Promise<IpcResponse<"local:folders">>;
+  /** Main's folder dialog; the folders chosen are added, and the new list answered. */
+  chooseProjectFolders: () => Promise<IpcResponse<"local:choose-folders">>;
+  removeProjectFolder: (
+    request: IpcRequest<"local:remove-folder">,
+  ) => Promise<IpcResponse<"local:remove-folder">>;
+  /** The reader's recent branches under the projects folders; memoized in main unless forced. */
+  listLocalBranches: (
+    request: IpcRequest<"local:branches">,
+  ) => Promise<IpcResponse<"local:branches">>;
   listSessions: () => Promise<IpcResponse<"sessions:list">>;
   createSession: (
     request: IpcRequest<"sessions:create">,

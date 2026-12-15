@@ -163,6 +163,15 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
     stopAgentCommand: vi.fn().mockResolvedValue({ ok: false, code: "notRunning" }),
     getQueueWatchStatus: vi.fn().mockResolvedValue(QUEUE_WATCH_OFF),
     markQueueWatchSeen: vi.fn().mockResolvedValue(QUEUE_WATCH_OFF),
+    listProjectFolders: vi.fn().mockResolvedValue([]),
+    chooseProjectFolders: vi.fn().mockResolvedValue({ ok: false, code: "cancelled" }),
+    removeProjectFolder: vi.fn().mockResolvedValue([]),
+    listLocalBranches: vi.fn().mockResolvedValue({
+      repos: [],
+      branches: [],
+      unreadable: [],
+      scannedAt: "2026-12-14T00:00:00.000Z",
+    }),
     listSessions: vi.fn().mockResolvedValue({ sessions: [], activeSessionId: null }),
     createSession: vi.fn().mockImplementation((request: { source: Session["source"] }) =>
       Promise.resolve({
