@@ -73,6 +73,7 @@ export const ANALYSIS_CACHE_KEY = "analysis";
 
 export function parsePatch(patch: string, cacheKeyPrefix: string): PatchFile[] {
   const files = parsePatchFiles(patch, cacheKeyPrefix).flatMap((parsed) => parsed.files);
+  // Pierre's FileDiffMetadata has no binary flag; binaryPaths reads the raw markers.
   const binary = binaryPaths(patch);
   return files.map((fileDiff) => ({
     path: fileDiff.name,

@@ -1,3 +1,4 @@
+// git C-quotes a path holding special bytes (core.quotePath); this undoes it.
 const SIMPLE_ESCAPES: Readonly<Record<string, number>> = {
   a: 0x07,
   b: 0x08,

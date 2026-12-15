@@ -17,6 +17,7 @@ const rangeError = { error: ASCENDING_RANGE_RULE, path: ["endLine"] };
 
 const anchorDescription = `An anchor: file + side + line range. ${ASCENDING_RANGE_RULE}.`;
 
+// Plain z.object, not strict: builds ≤0.6.0 open newer artifacts by dropping unknown keys.
 export const ReviewAnchor = z
   .object({
     file: z.string().min(1),
@@ -102,6 +103,7 @@ export const ReviewLayerInput = z
       description:
         "Marks this layer as the mechanical remainder: lockfiles, generated output, a rename sweep, formatting. The app marks its heading Skim and opens its files folded in the diff; coverage still counts its lines.",
     }),
+    // A getter rather than z.lazy so the recursive type stays inferable.
     get children() {
       return z.array(ReviewLayerInput).default([]);
     },
@@ -345,6 +347,7 @@ const MAX_DOCUMENT_DEPTH = 100;
 
 const TOO_DEEP_MESSAGE = `The file nests more than ${MAX_DOCUMENT_DEPTH} levels deep, and no review does.`;
 
+// A loop, not recursion: this check is what keeps a deep document away from the recursive parses.
 function nestsDeeperThan(document: unknown, limit: number): boolean {
   const pending: { value: unknown; depth: number }[] = [{ value: document, depth: 0 }];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
@@ -381,6 +384,7 @@ function parseJsonText(bytes: string): ParsedJson {
           code: "invalid_format",
           format: ARTIFACT_JSON_FORMAT,
           path: [],
+          // No input field: it would carry the whole (up to 32 MiB) document into every caller's issue.
           message: errorMessage(error),
         },
       ],
@@ -388,6 +392,7 @@ function parseJsonText(bytes: string): ParsedJson {
   }
 }
 
+// JSON.parse messages quote the input (V8 ~10 chars, JavaScriptCore 200+), so the reason is capped.
 const MAX_REASON_LENGTH = 200;
 
 export function firstIssueReason(issues: readonly z.core.$ZodIssue[]): string {

@@ -13,6 +13,7 @@ import { MARKDOWN_PLUGINS } from "./markdown";
 import { errorMessage } from "./errors";
 import { DOCUMENT_TAGS, isTagName, type RawTag, type TagPlacement } from "./document-components";
 
+// Switched off as MDX does: indented code, raw HTML and <url> autolinks.
 const DISABLED_CONSTRUCTS = ["codeIndented", "htmlFlow", "htmlText", "autolink"];
 
 function remarkDocumentSyntax(this: Processor): void {
@@ -135,6 +136,7 @@ export function placeTags(tree: Root, placementOf: PlacementOf = catalogPlacemen
       return;
     }
     (parent.children as RootContent[]).splice(index, 1, ...replacement);
+    // Resume at the replacement so a lifted tag's own children are placed too.
     return index;
   });
 }

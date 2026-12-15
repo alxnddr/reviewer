@@ -46,6 +46,7 @@ export function repinSession(
   };
 }
 
+// A debounced write-back can land after main re-pinned the review; main's pin wins.
 export function withStoredPin(incoming: Session, stored: Session | undefined): Session {
   if (stored === undefined || stored.reviewOrigin === null) {
     return incoming;

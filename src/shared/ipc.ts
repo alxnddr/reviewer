@@ -1,3 +1,4 @@
+// The sandboxed preload bundles this file: no runtime import of zod (IpcContract is type-only).
 import type { IpcContract } from "./ipc-schemas";
 
 export const IpcChannel = {

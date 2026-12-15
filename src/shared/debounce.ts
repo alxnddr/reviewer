@@ -35,6 +35,7 @@ export function createDebouncer<T = void>({
       }
       timer = setTimeout(fire, delayMs);
       if (unref) {
+        // Node timers have unref(); the DOM's numeric handle does not.
         const maybeNodeTimer: unknown = timer;
         if (
           typeof maybeNodeTimer === "object" &&
@@ -86,6 +87,7 @@ export function createKeyedDebouncer<K, T = void>({
     const created = createDebouncer<T>({
       delayMs,
       onFire: (value) => {
+        // Cleared before the call so a notify from inside onFire arms a new window.
         debouncers.delete(key);
         onFire(key, value);
       },

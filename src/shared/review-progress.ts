@@ -6,6 +6,7 @@ export const DISCARD_NOTE_MAX = 4000;
 export const DiscardRecord = z.object({ note: z.string().max(DISCARD_NOTE_MAX).optional() });
 export type DiscardRecord = z.infer<typeof DiscardRecord>;
 
+// Records written before 0.9.0 hold addressed/skipped/disagree: read addressed as kept, the others as discarded.
 function fromOldMarks(raw: unknown): unknown {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return raw;
@@ -43,6 +44,7 @@ export const ReviewProgressFile = z.object({
   path: z.string().min(1),
   updated: z.iso.datetime(),
   ...ReadProgress.shape,
+  // Written only by main; kept off ReadProgress so a late renderer write-back cannot overwrite a newer posting record.
   github: GitHubPostRecord.optional().catch(undefined),
 });
 export type ReviewProgressFile = z.infer<typeof ReviewProgressFile>;

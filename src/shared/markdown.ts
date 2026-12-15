@@ -70,6 +70,7 @@ function readLineSpec(spec: string): ReferenceSpan | null {
 }
 
 export function readLinkTarget(url: string): LinkTarget {
+  // A link target's first colon starts the suffix, so `src/app.ts:abc` is reported as malformed rather than read as a path.
   const colon = url.indexOf(":");
   if (colon === -1) {
     return isExternalUrl(url) ? { kind: "external" } : { kind: "reference", path: url, span: null };
@@ -88,6 +89,7 @@ export type RangeItem = { file: string; span: ReferenceSpan | null; note: string
 
 const NOTE_SEPARATOR = " | ";
 
+// A place reads from its last colon: a path may hold ':'.
 export function readPlace(text: string): Place | null {
   return placeEndingAt(text, text.length);
 }

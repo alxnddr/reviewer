@@ -180,6 +180,7 @@ const Instant = z.iso.datetime({ offset: true });
 
 export const ENV_REASON_MAX = 200;
 
+// env exits 127 for no such file, 126 for any other failure to start.
 export const EnvExit = z.union([z.literal(126), z.literal(127)]);
 export type EnvExit = z.infer<typeof EnvExit>;
 

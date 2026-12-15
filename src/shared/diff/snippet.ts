@@ -15,6 +15,7 @@ export type DiffSnippet = {
   hidden: number;
 };
 
+// Pierre's line arrays keep each line's own terminator.
 function lineText(raw: string | undefined): string {
   return (raw ?? "").replace(/\r?\n$/u, "");
 }

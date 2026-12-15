@@ -90,6 +90,7 @@ export function exposureKind(name: ExposingSwitch): ExposureKind {
 
 export type GhVersion = { major: number; minor: number; patch: number };
 
+// The first gh with `auth status --json hosts`, whose answer never holds a token.
 export const GH_MIN_VERSION: GhVersion = { major: 2, minor: 81, patch: 0 };
 
 export function ghVersionLabel(version: GhVersion): string {
@@ -259,6 +260,7 @@ export const GitHubPostedRecordEntry = z.object({
   commentId: GitHubNodeId,
   state: PostedCommentState,
   postable: PostableDigest,
+  // Absent in records from builds before the field; a bad value drops the link, never the record.
   url: GitHubCommentUrl.optional().catch(undefined),
 });
 export type GitHubPostedRecordEntry = z.infer<typeof GitHubPostedRecordEntry>;

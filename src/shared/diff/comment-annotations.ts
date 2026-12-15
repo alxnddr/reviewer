@@ -31,6 +31,7 @@ export type CommentSlot =
 
 export type DiffSlot = CommentSlot | MovedSlot;
 
+// Pierre draws split only when both sides exist, so a one-sided file stays single-column in split mode.
 function rendersTwoColumns(file: PatchFile, diffStyle: "split" | "unified"): boolean {
   if (diffStyle === "unified") {
     return false;
@@ -45,6 +46,7 @@ export type CommentEditTarget = { commentId: string; field: CommentProse };
 
 export type CommentUiState = { editing: CommentEditTarget | null; draft: CommentDraft | null };
 
+// CodeView re-renders an item only when its version changes.
 function annotationsVersion(
   annotations: readonly DiffLineAnnotation<DiffSlot>[],
   collapsed: boolean,

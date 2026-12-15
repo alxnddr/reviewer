@@ -88,6 +88,7 @@ function rememberedAfter(
 ): Map<PullRequestKey, NeedsReviewReason> {
   const next = new Map(remembered);
   for (const seen of observed) {
+    // Delete first: a Map re-set keeps its old position, and "newest" is insertion order.
     next.delete(seen.key);
     if (seen.kind === "band") {
       next.set(seen.key, seen.told.reason);
@@ -190,6 +191,7 @@ export type ToldList = readonly [ToldPullRequest, ...ToldPullRequest[]];
 
 const TITLE_SHOWN_MAX = 80;
 
+// macOS truncates a notification body past this many UTF-8 bytes (Electron docs).
 const BODY_BYTES_UNDER = 256;
 
 const ELLIPSIS = "…";

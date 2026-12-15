@@ -90,6 +90,7 @@ export function mergeSettings(current: Settings, patch: SettingsPatch): Settings
     if (value === undefined) {
       delete next[key];
     } else {
+      // Each key's value type is checked by Settings itself; the cast only satisfies the dynamic key.
       (next as Record<string, unknown>)[key] = value;
     }
   }
@@ -101,6 +102,7 @@ export type ResolvedSettings = {
 } & { readonly autoReview: AutoReviewSettings };
 
 export const SETTINGS_DEFAULTS: Omit<ResolvedSettings, "theme"> = {
+  // Spelled exactly as design/globals.css's bundled stack; the renderer matches this string.
   diffFontFamily: "Geist Mono",
   diffFontSize: 13,
   diffLineHeight: 1.5,
@@ -153,6 +155,7 @@ export function resolveAutoReview(stored: StoredAutoReview): AutoReviewSettings 
   };
 }
 
+// Rounded: Pierre's virtualizer needs whole-pixel rows (13px × 1.5 → 20).
 export function diffLineHeightPx(
   resolved: Pick<ResolvedSettings, "diffFontSize" | "diffLineHeight">,
 ): number {

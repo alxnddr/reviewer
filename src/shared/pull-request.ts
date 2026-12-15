@@ -77,6 +77,7 @@ function redactToken(rest: string): string {
   if (inAuthority !== -1) {
     return rest.slice(inAuthority + 1);
   }
+  // Over-redacts on purpose: everything up to the last @ before the path is userinfo.
   const last = rest.lastIndexOf("@");
   return last !== -1 && !AUTHORITY_PORT.test(authority) ? rest.slice(last + 1) : rest;
 }
@@ -221,6 +222,7 @@ export function githubPullRequestOf(repo: GitHubRepo, number: number): PullReque
   return { host: GITHUB_HOST, owner: repo.owner, repo: repo.repo, number };
 }
 
+// Lowercased (GitHub names are case-insensitive) and '.' as %2e: .github, x.lock and a..b are repo names git refuses as ref components.
 export function refComponent(name: string): string {
   return name.toLowerCase().replaceAll(".", "%2e");
 }

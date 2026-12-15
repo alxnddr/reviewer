@@ -21,6 +21,7 @@ export function fileLines(text: string): string[] {
 }
 
 export function headFileOf(text: string): Extract<HeadFile, { kind: "text" | "binary" }> {
+  // A NUL byte is git's own test for binary.
   return text.includes("\u0000")
     ? { kind: "binary" }
     : { kind: "text", lines: fileLines(text).length };

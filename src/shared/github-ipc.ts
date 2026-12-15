@@ -42,6 +42,7 @@ export const PULL_REQUEST_BODY_MAX = 8192;
 export const DISPLAY_NAME_MAX = 256;
 const DisplayName = z.string().min(1).max(DISPLAY_NAME_MAX);
 
+// Must match img-src in src/renderer/index.html.
 export const AVATAR_ORIGIN = "https://avatars.githubusercontent.com";
 
 export const AvatarUrl = z

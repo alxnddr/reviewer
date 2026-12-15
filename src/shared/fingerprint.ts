@@ -16,6 +16,7 @@ export type FingerprintedComment = Pick<
   "file" | "side" | "startLine" | "endLine" | "body"
 >;
 
+// Persisted as the key of every reader mark and discard: changing the hashed text drops them all.
 export function commentFingerprint(comment: FingerprintedComment): string {
   const { file, side, startLine, endLine, body } = comment;
   return fnv1a(`${file}|${side}|${startLine}|${endLine}|${body}`).toString(16).padStart(8, "0");

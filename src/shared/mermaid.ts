@@ -8,6 +8,8 @@ export const MERMAID_MAX_TEXT_SIZE = 10_000;
 export const MERMAID_CONFIG = {
   startOnLoad: false,
   securityLevel: "strict",
+  // Diagram text is untrusted and may carry %%{init}%% directives: `secure` lists every key one may not set,
+  // spelled in full; suppressErrorRendering keeps mermaid from drawing its error bomb and leaking its scratch node.
   secure: [
     "secure",
     "securityLevel",

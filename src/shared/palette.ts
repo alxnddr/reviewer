@@ -1,5 +1,6 @@
 const PLAIN_COLOR = /^#[\da-f]{6}$/iu;
 
+// #rrggbb only: mermaid's colour maths throws on oklch().
 export function plainColor(value: string | undefined): string | null {
   return value !== undefined && PLAIN_COLOR.test(value) ? value.toLowerCase() : null;
 }
