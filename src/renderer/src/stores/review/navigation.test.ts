@@ -39,7 +39,8 @@ describe("the reader's location", () => {
 
   it("putting the reader on a page by literal happens in slice.ts, the factory and the preview seeds", () => {
     expect(filesMatching(RENDERER_ROOT, /\bsurface:\s*"(?:summary|guide|diff)"/u)).toEqual([
-      "dev/preview.ts",
+      "dev/preview-pr-scenes.ts",
+      "dev/preview-summary-scenes.ts",
       "stores/review/slice-factory.ts",
       "stores/review/slice.ts",
     ]);

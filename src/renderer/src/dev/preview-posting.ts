@@ -34,8 +34,6 @@ type PostingScene = {
 };
 
 const AS_GH: GitHubStatus = { kind: "connected", login: "sam" };
-const NO_CONNECTION: GitHubStatus = { kind: "notInstalled" };
-const SIGN_IN_LOST: GitHubStatus = { kind: "signedOut" };
 
 function posted(
   id: string,
@@ -107,70 +105,6 @@ function postingComments(): Comment[] {
     endLine: line,
     body,
     ...(postable === null ? {} : { postable }),
-  }));
-}
-
-const WIDE_LINE = `const message = ${JSON.stringify("x".repeat(200))};`;
-const WIDE_URL = `https://example.com/${"a-very-long-path-segment-".repeat(8)}end`;
-const WIDE_TABLE = [
-  `| ${Array.from({ length: 12 }, (_, n) => `column_number_${n}`).join(" | ")} |`,
-  `| ${Array.from({ length: 12 }, () => "---").join(" | ")} |`,
-  `| ${Array.from({ length: 12 }, (_, n) => `value_${n}_unbroken`).join(" | ")} |`,
-].join("\n");
-const WIDE_BLOCKS = [
-  "```ts",
-  WIDE_LINE,
-  "```",
-  "",
-  WIDE_TABLE,
-  "",
-  `See ${WIDE_URL} and ${"unbroken".repeat(20)}.`,
-].join("\n");
-
-function modifiedRetryPatch(): string {
-  const old = Array.from({ length: POSTING_LINES }, (_, line) => `-export const v0_${line} = 0;`);
-  const now = Array.from(
-    { length: POSTING_LINES },
-    (_, line) => `+export const v0_${line} = ${line};`,
-  );
-  const retry = [
-    "diff --git a/src/retry.ts b/src/retry.ts",
-    "index 1111111..2222222 100644",
-    "--- a/src/retry.ts",
-    "+++ b/src/retry.ts",
-    `@@ -1,${POSTING_LINES} +1,${POSTING_LINES} @@`,
-    ...old,
-    ...now,
-    "",
-  ].join("\n");
-  return retry + buildPathsPatch(POSTING_PATHS.slice(1), POSTING_LINES);
-}
-
-function wideComments(): Comment[] {
-  const [first, ...rest] = postingComments();
-  if (first === undefined) {
-    return rest;
-  }
-  return [
-    {
-      ...first,
-      body: `Every error is retried, a 404 included.\n\n${WIDE_BLOCKS}`,
-      evidence: WIDE_BLOCKS,
-      postable: `A 404 is retried three times here.\n\n${WIDE_BLOCKS}`,
-    },
-    ...rest,
-  ];
-}
-
-function manyComments(): Comment[] {
-  return Array.from({ length: 130 }, (_, index) => ({
-    id: id(200 + index),
-    file: POSTING_PATHS[index % POSTING_PATHS.length] ?? "README.md",
-    side: "additions" as const,
-    startLine: (index % POSTING_LINES) + 1,
-    endLine: (index % POSTING_LINES) + 1,
-    body: `Finding ${index + 1}.`,
-    postable: `Comment ${index + 1} for the author: this line could say what it does.`,
   }));
 }
 
@@ -258,53 +192,12 @@ function mixed(comments: Comment[]): Partial<PostingScene> {
 
 export function postingScene(name: string): PostingScene | undefined {
   const comments = postingComments();
-  const [first, second, third, fourth, fifth, sixth] = comments;
-  const allPosted: PostingState = {
-    ...NO_POSTING,
-    posted: {
-      comments: Object.fromEntries(
-        [first, second, third, fourth, sixth].flatMap((comment, n) =>
-          comment === undefined
-            ? []
-            : [posted(comment.id, n + 1, n === 4 ? "submitted" : "pending")],
-        ),
-      ),
-      unverified: null,
-    },
-  };
+  const [first, second, third, , fifth] = comments;
   switch (name) {
     case "post-sheet-ready":
       return base(comments);
     case "post-sheet-mixed":
       return base(comments, mixed(comments));
-    case "post-sheet-nothing-ready":
-      return base(comments, { posting: allPosted });
-    case "post-sheet-posting":
-      return base(comments, {
-        posting: { ...NO_POSTING, busy: true, askedAs: { kind: "gh", login: "sam" } },
-      });
-    case "post-sheet-blocked":
-      return base(comments, { ...mixed(comments), status: NO_CONNECTION });
-    case "post-sheet-sign-in-lost":
-    case "comments-pr-sign-in-lost":
-      return base(comments, {
-        status: SIGN_IN_LOST,
-        posting: {
-          ...NO_POSTING,
-          stopped: {
-            failure: { code: "unauthorized" },
-            ids: first === undefined ? [] : [first.id],
-          },
-          askedAs: { kind: "gh", login: "sam" },
-          outcomes:
-            first === undefined
-              ? {}
-              : { [first.id]: { kind: "failed", failure: { code: "unauthorized" } } },
-        },
-        sheetOpen: name === "post-sheet-sign-in-lost",
-      });
-    case "post-sheet-long":
-      return base(manyComments(), { activity: null, check: null });
     case "post-sheet-failure":
       return base(comments, {
         posting: {
@@ -328,28 +221,8 @@ export function postingScene(name: string): PostingScene | undefined {
           },
         },
       });
-    case "post-sheet-wide":
-      return base(wideComments(), { patch: modifiedRetryPatch() });
-    case "comments-pr-wide":
-      return base(wideComments(), { sheetOpen: false, patch: modifiedRetryPatch() });
-    case "summary-wide":
-      return base(wideComments(), {
-        sheetOpen: false,
-        opensOn: "overview",
-        patch: modifiedRetryPatch(),
-      });
-    case "comments-pr-card-connected":
-      return base(comments, { sheetOpen: false });
-    case "comments-pr-card-unconnected":
-      return base(comments, { sheetOpen: false, status: NO_CONNECTION });
-    case "comments-pr-foot":
-      return base(comments, { ...mixed(comments), sheetOpen: false });
     case "overview-post-ready":
       return base(comments, { sheetOpen: false, opensOn: "overview" });
-    case "overview-post-pending-ready":
-      return base(comments, { ...mixed(comments), sheetOpen: false, opensOn: "overview" });
-    case "overview-post-all-pending":
-      return base(comments, { posting: allPosted, sheetOpen: false, opensOn: "overview" });
     default:
       return undefined;
   }
