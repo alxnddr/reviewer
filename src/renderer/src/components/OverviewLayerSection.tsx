@@ -152,10 +152,7 @@ export function OverviewLayerSection({
   onOpenComments,
   onToggleRead,
 }: OverviewLayerSectionProps): ReactElement {
-  const [expanded, setExpanded] = useState(false);
   const { layer, files, hasChildren } = chapter;
-  const shown = expanded ? files : files.slice(0, FILES_SHOWN);
-  const rest = files.length - shown.length;
   const rank = rankStyle(chapter.depth);
   const Heading = headingTag(chapter.depth);
   const headingId = layerHeadingDomId(layer.id);
@@ -213,68 +210,87 @@ export function OverviewLayerSection({
         />
       )}
 
-      {files.length > 0 && !hasChildren && (
-        <div className="mt-4 flex flex-col gap-0.5">
-          {shown.map((entry) => (
-            <FileRow key={entry.path} entry={entry} onOpen={() => onOpenFile(entry.path)} />
-          ))}
-          {(rest > 0 || expanded) && (
-            <Button
-              variant="ghost"
-              size="xs"
-              className="self-start text-text-muted hover:bg-border/50 dark:hover:bg-border/50"
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? "Show fewer files" : `Show ${countLabel(rest, "more file")}`}
-            </Button>
-          )}
-        </div>
-      )}
+      {files.length > 0 && !hasChildren && <ChapterFiles files={files} onOpenFile={onOpenFile} />}
 
-      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-text-faint tabular-nums">
-        {chapter.read.total > 0 && (
-          <TooltipHint
-            side="top"
-            align="start"
-            content={
-              chapter.read.read === chapter.read.total
-                ? "Mark this layer’s files unread"
-                : "Mark this layer’s files read"
-            }
-          >
-            <button
-              type="button"
-              aria-pressed={chapter.read.read === chapter.read.total}
-              onClick={onToggleRead}
-              className="-mx-1 flex items-center gap-1.5 rounded px-1 tabular-nums hover:bg-border/50 hover:text-foreground"
-            >
-              <ReadRing tally={chapter.read} />
-              {chapter.read.read === chapter.read.total
-                ? "Read"
-                : `${chapter.read.read} of ${chapter.read.total} read`}
-            </button>
-          </TooltipHint>
-        )}
-        <span>
-          {countLabel(files.length, "file")}
-          {hasChildren && " across the sections below"}
-        </span>
-        {(chapter.additions > 0 || chapter.deletions > 0) && (
-          <LineCounts additions={chapter.additions} deletions={chapter.deletions} />
-        )}
-        {onOpenComments !== null && (
-          <TooltipHint content="Open the layer on the first of them" side="top" align="end">
-            <button
-              type="button"
-              onClick={onOpenComments}
-              className="ml-auto flex shrink-0 items-center gap-1 rounded px-1 text-xs text-text-muted tabular-nums hover:bg-border/50 hover:text-foreground"
-            >
-              <MessageSquare aria-hidden="true" className="size-3.5" />
-              {chapterCommentLabel(chapter.comments, chapter.blocking)}
-            </button>
-          </TooltipHint>
-        )}
-      </div>
+      <ChapterFacts chapter={chapter} onOpenComments={onOpenComments} onToggleRead={onToggleRead} />
     </section>
+  );
+}
+
+type ChapterFilesProps = {
+  files: OverviewChapter["files"];
+  onOpenFile: (path: string) => void;
+};
+
+function ChapterFiles({ files, onOpenFile }: ChapterFilesProps): ReactElement {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? files : files.slice(0, FILES_SHOWN);
+  const rest = files.length - shown.length;
+  return (
+    <div className="mt-4 flex flex-col gap-0.5">
+      {shown.map((entry) => (
+        <FileRow key={entry.path} entry={entry} onOpen={() => onOpenFile(entry.path)} />
+      ))}
+      {(rest > 0 || expanded) && (
+        <Button
+          variant="ghost"
+          size="xs"
+          className="self-start text-text-muted hover:bg-border/50 dark:hover:bg-border/50"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? "Show fewer files" : `Show ${countLabel(rest, "more file")}`}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type ChapterFactsProps = Pick<
+  OverviewLayerSectionProps,
+  "chapter" | "onOpenComments" | "onToggleRead"
+>;
+
+function ChapterFacts({ chapter, onOpenComments, onToggleRead }: ChapterFactsProps): ReactElement {
+  const { files, hasChildren } = chapter;
+  const allRead = chapter.read.read === chapter.read.total;
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-text-faint tabular-nums">
+      {chapter.read.total > 0 && (
+        <TooltipHint
+          side="top"
+          align="start"
+          content={allRead ? "Mark this layer’s files unread" : "Mark this layer’s files read"}
+        >
+          <button
+            type="button"
+            aria-pressed={allRead}
+            onClick={onToggleRead}
+            className="-mx-1 flex items-center gap-1.5 rounded px-1 tabular-nums hover:bg-border/50 hover:text-foreground"
+          >
+            <ReadRing tally={chapter.read} />
+            {allRead ? "Read" : `${chapter.read.read} of ${chapter.read.total} read`}
+          </button>
+        </TooltipHint>
+      )}
+      <span>
+        {countLabel(files.length, "file")}
+        {hasChildren && " across the sections below"}
+      </span>
+      {(chapter.additions > 0 || chapter.deletions > 0) && (
+        <LineCounts additions={chapter.additions} deletions={chapter.deletions} />
+      )}
+      {onOpenComments !== null && (
+        <TooltipHint content="Open the layer on the first of them" side="top" align="end">
+          <button
+            type="button"
+            onClick={onOpenComments}
+            className="ml-auto flex shrink-0 items-center gap-1 rounded px-1 text-xs text-text-muted tabular-nums hover:bg-border/50 hover:text-foreground"
+          >
+            <MessageSquare aria-hidden="true" className="size-3.5" />
+            {chapterCommentLabel(chapter.comments, chapter.blocking)}
+          </button>
+        </TooltipHint>
+      )}
+    </div>
   );
 }
