@@ -1,5 +1,5 @@
 import { nativeTheme } from "electron";
-import { defaultTheme, resolveTheme, type ThemeId, THEMES } from "../shared/themes";
+import { defaultTheme, resolveTheme, THEME_TABLE, type ThemeId } from "../shared/themes";
 import { readSettings } from "./settings";
 
 function currentSelection(): ThemeId {
@@ -7,12 +7,7 @@ function currentSelection(): ThemeId {
 }
 
 export function getWindowBackground(): string {
-  const { id } = resolveTheme(currentSelection());
-  const meta = THEMES.find((theme) => theme.id === id);
-  if (meta === undefined) {
-    throw new Error("resolved theme is not in the curated set");
-  }
-  return meta.windowBackground;
+  return THEME_TABLE[currentSelection()].windowBackground;
 }
 
 export function applyPersistedTheme(): void {

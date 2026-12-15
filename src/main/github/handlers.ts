@@ -1,4 +1,3 @@
-import { BrowserWindow } from "electron";
 import { IpcChannel, IpcEvent } from "../../shared/ipc";
 import type { ExposingSwitch, GitHubPostAnswer } from "../../shared/github-posting";
 import { resolveSettings, type Settings } from "../../shared/settings";
@@ -7,6 +6,7 @@ import { splitArchived } from "../../shared/archive";
 import type { GitHubQueue, GitHubResult } from "../../shared/github-ipc";
 import type { Archive } from "../archive";
 import { registerIpcHandler } from "../ipc-registry";
+import { sendToAllWindows } from "../window";
 import type { ProgressStore } from "../review/progress";
 import type { GitHubAuth, GitHubClient } from "./client";
 import { createGitHubConnection, type GitHubConnection } from "./connection";
@@ -100,11 +100,7 @@ export function registerGitHubIpcHandlers(deps: GitHubHandlerDeps): GitHubReads 
   const connection = createGitHubConnection({
     gh: deps.gh,
     exposedBy,
-    changed: () => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send(IpcEvent.githubConnectionChanged);
-      }
-    },
+    changed: () => sendToAllWindows(IpcEvent.githubConnectionChanged),
   });
   const poster = createPoster({
     client,

@@ -2,13 +2,19 @@ import { BrowserWindow, nativeTheme, type WebContents } from "electron";
 import { join } from "node:path";
 import { is } from "@electron-toolkit/utils";
 import appIcon from "../../build/icon.png?asset";
-import { IpcEvent } from "../shared/ipc";
+import { IpcEvent, type IpcEventName } from "../shared/ipc";
 import { driveBackground } from "./drive-background";
 import { openExternalUrl } from "./external-links";
 import { getWindowBackground } from "./theme";
 import { MIN_WINDOW_SIZE, restoreWindowPlacement, trackWindowState } from "./window-state";
 
 const loadedContents = new WeakSet<WebContents>();
+
+export function sendToAllWindows(event: IpcEventName): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.webContents.send(event);
+  }
+}
 
 export function whenPageLoaded(window: BrowserWindow): Promise<void> {
   if (loadedContents.has(window.webContents)) {

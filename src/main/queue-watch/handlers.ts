@@ -1,10 +1,12 @@
 import { app, BrowserWindow, Notification, powerMonitor } from "electron";
 import type { ExposingSwitch } from "../../shared/github-posting";
-import { IpcChannel, IpcEvent, type IpcEventName } from "../../shared/ipc";
+import { IpcChannel, IpcEvent } from "../../shared/ipc";
 import type { RecentReview } from "../../shared/review-ipc";
 import type { QueueReads } from "../github/queue";
 import { bringForward } from "../drive-background";
 import { registerIpcHandler } from "../ipc-registry";
+import { notificationKeeper } from "../kept-notification";
+import { sendToAllWindows } from "../window";
 import { requestMenuCommand } from "../menu";
 import { AutoReviewConsent, readAutoReviewRecord } from "../../shared/auto-review";
 import { appStore, parsedOr, storedKey } from "../store";
@@ -20,19 +22,8 @@ import { createQueueWatch, type QueueWatch } from "./watch";
 
 const NOTIFICATION_ID = "review-requests";
 
-function sendToWindows(event: IpcEventName): void {
-  for (const window of BrowserWindow.getAllWindows()) {
-    window.webContents.send(event);
-  }
-}
-
 function electronTellSurface(): TellSurface {
-  let kept: Notification | null = null;
-  const release = (notification: Notification): void => {
-    if (kept === notification) {
-      kept = null;
-    }
-  };
+  const keeper = notificationKeeper();
   return {
     focused: () => BrowserWindow.getFocusedWindow() !== null,
     show: (text, on) => {
@@ -42,24 +33,14 @@ function electronTellSurface(): TellSurface {
         body: text.body,
         silent: true,
       });
+      keeper.keep(notification);
       notification.on("show", () => on.shown());
-      notification.on("failed", () => {
-        release(notification);
-        on.failed();
-      });
-      notification.on("click", () => {
-        release(notification);
-        on.clicked();
-      });
-      notification.on("close", () => release(notification));
-      // Keep the object: Electron removes a collected notification from Notification Center.
-      kept = notification;
+      notification.on("failed", () => on.failed());
+      notification.on("click", () => on.clicked());
       notification.show();
     },
     removeShown: () => {
-      // This read of kept is load-bearing: Rollup drops a variable that is only written.
-      kept?.close();
-      kept = null;
+      keeper.close();
       if (process.platform === "darwin") {
         Notification.remove(NOTIFICATION_ID);
       }
@@ -113,7 +94,7 @@ export function writeAutoReviewConsent(consent: AutoReviewConsent | null): void 
 }
 
 export function registerQueueWatch(binding: QueueWatchBinding): QueueWatch {
-  const changed = (): void => sendToWindows(IpcEvent.queueWatchChanged);
+  const changed = (): void => sendToAllWindows(IpcEvent.queueWatchChanged);
   const teller = createTeller(electronTellSurface(), changed);
   const exposed = (): boolean => binding.exposedBy().length > 0;
   const reviewer = createAutoReviewer({

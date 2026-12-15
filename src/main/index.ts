@@ -39,7 +39,7 @@ import { repinReviewSessions } from "./review/source";
 import { createSessionStore } from "./sessions";
 import { applyPersistedTheme } from "./theme";
 import { readAgentCommand, writeAgentCommand } from "./settings";
-import { createMainWindow, whenPageLoaded } from "./window";
+import { createMainWindow, sendToAllWindows, whenPageLoaded } from "./window";
 
 // Before the lock: unpackaged, Electron would name userData after package.json's lowercase name.
 app.setName("Reviewer");
@@ -88,11 +88,7 @@ if (app.requestSingleInstanceLock()) {
     branchCheckout: (repo, branch) => locateBranchCheckout(branchDeps, repo, branch),
     command: runnableCommand(commandStore),
     now: () => new Date(),
-    changed: () => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send(IpcEvent.commandRunsChanged);
-      }
-    },
+    changed: () => sendToAllWindows(IpcEvent.commandRunsChanged),
   });
   const reviewDeps: ReviewOpenDeps = {
     runner: gitRunner,
@@ -133,11 +129,7 @@ if (app.requestSingleInstanceLock()) {
         await whenPageLoaded(target);
       }
     },
-    notifySessionsChanged: () => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send(IpcEvent.sessionsChanged);
-      }
-    },
+    notifySessionsChanged: () => sendToAllWindows(IpcEvent.sessionsChanged),
     announce: createArrivalNotice((session) => sessionStore.setActive(session.id)),
   });
 

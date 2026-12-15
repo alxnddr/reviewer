@@ -21,7 +21,7 @@ type ThemeMeta = {
   readonly windowBackground: string;
 };
 
-const THEME_TABLE: Record<ThemeId, Omit<ThemeMeta, "id">> = {
+export const THEME_TABLE: Record<ThemeId, Omit<ThemeMeta, "id">> = {
   "pierre-light": {
     label: "Pierre Light",
     appearance: "light",

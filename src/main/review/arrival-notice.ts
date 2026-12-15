@@ -2,6 +2,7 @@ import { BrowserWindow, Notification } from "electron";
 import { IpcEvent } from "../../shared/ipc";
 import type { Session } from "../../shared/session";
 import { bringForward } from "../drive-background";
+import { notificationKeeper } from "../kept-notification";
 import { requestMenuCommand } from "../menu";
 
 const NOTIFICATION_ID = "review-ready";
@@ -9,7 +10,7 @@ const NOTIFICATION_ID = "review-ready";
 export function createArrivalNotice(
   setActive: (session: Session) => void,
 ): (session: Session) => void {
-  let kept: Notification | null = null;
+  const keeper = notificationKeeper();
   return (session) => {
     if (BrowserWindow.getFocusedWindow() !== null) {
       return;
@@ -21,13 +22,9 @@ export function createArrivalNotice(
       body: pr === null ? "" : `${pr.owner}/${pr.repo} #${pr.number}`,
       silent: true,
     });
-    const release = (): void => {
-      if (kept === notification) {
-        kept = null;
-      }
-    };
+    keeper.close();
+    keeper.keep(notification);
     notification.on("click", () => {
-      release();
       setActive(session);
       const existing = BrowserWindow.getAllWindows()[0];
       if (existing !== undefined) {
@@ -35,10 +32,6 @@ export function createArrivalNotice(
       }
       requestMenuCommand(IpcEvent.reviewShow);
     });
-    notification.on("close", release);
-    notification.on("failed", release);
-    kept?.close();
-    kept = notification;
     notification.show();
   };
 }
