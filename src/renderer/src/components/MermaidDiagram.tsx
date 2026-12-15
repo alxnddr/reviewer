@@ -99,12 +99,9 @@ export function MermaidDiagram({ source, fence }: MermaidDiagramProps): ReactEle
     };
   }, [source, theme, refused]);
 
+  const drawnHere = drawn?.source === source ? drawn.outcome : null;
   const outcome: DiagramOutcome | null =
-    plan.kind === "refuse"
-      ? { kind: "failed", reason: plan.reason }
-      : drawn?.source === source
-        ? drawn.outcome
-        : null;
+    plan.kind === "refuse" ? { kind: "failed", reason: plan.reason } : drawnHere;
   const svg = outcome?.kind === "drawn" ? outcome.svg : null;
   const natural = useMemo(() => (svg === null ? null : svgSize(svg)), [svg]);
 

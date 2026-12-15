@@ -25,13 +25,7 @@ export function UnplaceableComments({
     return null;
   }
   const count = comments.length;
-  const label = narrowed
-    ? count === 1
-      ? "1 comment isn’t in the selected commits"
-      : `${count} comments aren’t in the selected commits`
-    : count === 1
-      ? "1 comment couldn’t be placed"
-      : `${count} comments couldn’t be placed`;
+  const label = unplacedLabel(count, narrowed);
 
   return (
     <div className="shrink-0 border-b border-border bg-sidebar">
@@ -104,4 +98,13 @@ function UnplaceableRow({ comment, onDiscard, showDiscard }: UnplaceableRowProps
       <CommentBody body={comment.body} />
     </div>
   );
+}
+
+function unplacedLabel(count: number, narrowed: boolean): string {
+  if (narrowed) {
+    return count === 1
+      ? "1 comment isn’t in the selected commits"
+      : `${count} comments aren’t in the selected commits`;
+  }
+  return count === 1 ? "1 comment couldn’t be placed" : `${count} comments couldn’t be placed`;
 }

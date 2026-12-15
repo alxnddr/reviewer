@@ -62,13 +62,7 @@ export function RailSection({
       )}
       {...rest}
     >
-      {expanded === null ? (
-        <span aria-hidden="true" className={RAIL_GLYPH} />
-      ) : expanded ? (
-        <ChevronDown aria-hidden="true" className={RAIL_GLYPH} />
-      ) : (
-        <ChevronRight aria-hidden="true" className={RAIL_GLYPH} />
-      )}
+      <SectionChevron expanded={expanded} />
       {icon}
       <span className="min-w-0 flex-1 truncate text-left">{children}</span>
     </button>
@@ -209,4 +203,15 @@ export function RailFoot({
 
 export function RailNote({ children }: { children: ReactNode }): ReactElement {
   return <p className="px-2 py-3 text-xs text-text-muted">{children}</p>;
+}
+
+function SectionChevron({ expanded }: { expanded: boolean | null }): ReactElement {
+  if (expanded === null) {
+    return <span aria-hidden="true" className={RAIL_GLYPH} />;
+  }
+  return expanded ? (
+    <ChevronDown aria-hidden="true" className={RAIL_GLYPH} />
+  ) : (
+    <ChevronRight aria-hidden="true" className={RAIL_GLYPH} />
+  );
 }

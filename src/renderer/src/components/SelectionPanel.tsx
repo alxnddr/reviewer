@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { ArrowUpDown, GitBranch, GitCompare, GitCompareArrows, History } from "lucide-react";
 import { assertNever } from "../../../shared/assert";
 import type { DiffSelection, LogEntry, ReviewRef } from "../../../shared/git";
@@ -42,12 +42,7 @@ function useSelectionLabel(): readonly string[] {
 
   if (reviewOrigin !== null) {
     const named = reviewRangeLabel(reviewOrigin.pr, reviewOrigin.base, reviewOrigin.head, info);
-    const extent =
-      entries !== null && brush !== null
-        ? brushExtent(entries, brush)
-        : reviewSubrange !== null && entries !== null
-          ? reviewSubrangeExtent(entries, reviewSubrange)
-          : null;
+    const extent = reviewExtent(entries, brush, reviewSubrange);
     return extent === null || extent.selected === extent.total
       ? named
       : [...named, `${extent.selected} of ${extent.total} commits`];
@@ -64,7 +59,43 @@ function useSelectionLabel(): readonly string[] {
   return [describeSelection(selection, entries)];
 }
 
-function brushExtent(entries: LogEntry[], brush: BrushRange): { selected: number; total: number } {
+type LogListProps = { foot: ReactNode; emptyMessage: string };
+
+function LogList({ foot, emptyMessage }: LogListProps): ReactElement {
+  const log = useReviewStore((state) => selectActiveSlice(state)?.log ?? null);
+  const brush = useReviewStore((state) => selectActiveSlice(state)?.brush ?? null);
+  if (log === null || log.phase === "loading") {
+    return <SourceSkeleton />;
+  }
+  if (log.phase === "failed") {
+    return (
+      <RailNote>
+        <GitFailureText failure={log.failure} />
+      </RailNote>
+    );
+  }
+  return (
+    <CommitBrushList entries={log.entries} brush={brush} foot={foot} emptyMessage={emptyMessage} />
+  );
+}
+
+function reviewExtent(
+  entries: LogEntry[] | null,
+  brush: BrushRange | null,
+  reviewSubrange: Parameters<typeof reviewSubrangeExtent>[1] | null,
+): CommitExtent | null {
+  if (entries === null) {
+    return null;
+  }
+  if (brush !== null) {
+    return brushExtent(entries, brush);
+  }
+  return reviewSubrange === null ? null : reviewSubrangeExtent(entries, reviewSubrange);
+}
+
+type CommitExtent = { selected: number; total: number };
+
+function brushExtent(entries: LogEntry[], brush: BrushRange): CommitExtent {
   const { top, bottom } = brushBounds(brush);
   return { selected: bottom - top + 1, total: entries.length };
 }
@@ -194,24 +225,9 @@ function RangeFields(): ReactElement | null {
 }
 
 function CommitList(): ReactElement {
-  const log = useReviewStore((state) => selectActiveSlice(state)?.log ?? null);
-  const brush = useReviewStore((state) => selectActiveSlice(state)?.brush ?? null);
   const base = useReviewStore((state) => selectActiveSlice(state)?.base ?? null);
-
-  if (log === null || log.phase === "loading") {
-    return <SourceSkeleton />;
-  }
-  if (log.phase === "failed") {
-    return (
-      <RailNote>
-        <GitFailureText failure={log.failure} />
-      </RailNote>
-    );
-  }
   return (
-    <CommitBrushList
-      entries={log.entries}
-      brush={brush}
+    <LogList
       foot={
         <RailFoot>
           {base === null
@@ -227,8 +243,6 @@ function CommitList(): ReactElement {
 }
 
 function ReviewCommitsSection(): ReactElement {
-  const log = useReviewStore((state) => selectActiveSlice(state)?.log ?? null);
-  const brush = useReviewStore((state) => selectActiveSlice(state)?.brush ?? null);
   const reviewSubrange = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewSubrange ?? null,
   );
@@ -256,20 +270,10 @@ function ReviewCommitsSection(): ReactElement {
       >
         Commits
       </RailSection>
-      {log === null || log.phase === "loading" ? (
-        <SourceSkeleton />
-      ) : log.phase === "failed" ? (
-        <RailNote>
-          <GitFailureText failure={log.failure} />
-        </RailNote>
-      ) : (
-        <CommitBrushList
-          entries={log.entries}
-          brush={brush}
-          foot={<RailFoot>Drag or shift-click to narrow to a range</RailFoot>}
-          emptyMessage="This review spans no commits to narrow."
-        />
-      )}
+      <LogList
+        foot={<RailFoot>Drag or shift-click to narrow to a range</RailFoot>}
+        emptyMessage="This review spans no commits to narrow."
+      />
     </>
   );
 }

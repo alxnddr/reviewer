@@ -35,11 +35,7 @@ export function ReadRing({ tally, label = null, className }: ReadRingProps): Rea
       aria-hidden={label === null ? true : undefined}
       role={label === null ? undefined : "img"}
       aria-label={label ?? undefined}
-      className={cn(
-        "size-3 shrink-0",
-        complete ? "text-foreground" : fraction > 0 ? "text-text-muted" : "text-text-faint",
-        className,
-      )}
+      className={cn("size-3 shrink-0", ringTone(complete, fraction), className)}
     >
       {complete ? (
         <path
@@ -78,4 +74,11 @@ export function ReadRing({ tally, label = null, className }: ReadRingProps): Rea
 
 export function readLabel(tally: ReadTally): string {
   return `${tally.read} of ${countLabel(tally.total, "file")} read`;
+}
+
+function ringTone(complete: boolean, fraction: number): string {
+  if (complete) {
+    return "text-foreground";
+  }
+  return fraction > 0 ? "text-text-muted" : "text-text-faint";
 }
