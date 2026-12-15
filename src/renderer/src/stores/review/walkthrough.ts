@@ -1,8 +1,10 @@
 import type { StateCreator } from "zustand";
 import { resolveAnchor } from "../../../../shared/diff/anchor";
 import { filesByAnchorPath } from "../../../../shared/diff/patch";
+import { isResolved, resolutionOf, withResolution } from "../../../../shared/comment-resolution";
 import { stepLayer as stepLayerId } from "../../../../shared/layers";
 import type { ReferenceSpan } from "../../../../shared/markdown";
+import type { CommentResolution } from "../../../../shared/review-progress";
 import type { SessionId } from "../../../../shared/session";
 import {
   indexOfComment,
@@ -10,7 +12,7 @@ import {
   orderedComments,
 } from "../../lib/diff/comment-navigation";
 import { withCollapsed } from "../../lib/read-progress";
-import { stepInOrder, summaryOrder } from "../../lib/summary";
+import { nextOpenFinding, stepInOrder, summaryOrder } from "../../lib/summary";
 import { soloedDiff } from "../../lib/soloed-diff";
 import { samePendingScroll, type DocPage, type PendingScroll } from "../../lib/scroll";
 import {
@@ -111,6 +113,10 @@ export type WalkthroughSlice = {
    * they are, so it is no step in history. A no-op off the Summary, where `stepComment` is what
    * the keys mean. */
   stepFinding: (direction: 1 | -1, sessionId?: SessionId) => void;
+  /** Triage on the Summary: mark a finding, or clear it when it already carries that word. A
+   * marked finding sinks to Done, so when it was the focused row the focus goes on to the next
+   * unmarked one, and an open row hands its openness on with it. Not navigation. */
+  markFinding: (commentId: string, resolution: CommentResolution, sessionId?: SessionId) => void;
   /** Drop the focused comment back to none — dismisses the counter and the ring. */
   clearActiveComment: (sessionId?: SessionId) => void;
   /** Go where a prose reference points — `[the caller](src/worker.ts:40-44)`, and the
@@ -348,16 +354,41 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
       if (!listsFindings(slice.surface)) {
         return;
       }
-      // The page's own reading of the comments: the whole loaded diff (the page lists every
-      // finding, whatever was soloed before it opened), and with no diff yet every comment
-      // unplaced in path order — which is what the page draws, row for row.
-      const frozen = slice.reviewDiff?.kind === "frozenPatch";
-      const files = slice.diff.phase === "loaded" ? slice.diff.files : [];
-      const order = summaryOrder(orderedComments(files, slice.comments, frozen));
+      const order = summaryOrder(summaryEntries(slice), slice.resolvedComments);
       const next = stepInOrder(order, slice.activeCommentId, direction);
       if (next !== null) {
         setSlice(set, get, id, rowFocus(next));
       }
+    });
+  },
+
+  markFinding: (commentId, resolution, sessionId) => {
+    withSlice(get, sessionId, (slice, id) => {
+      const comment = slice.comments.find((candidate) => candidate.id === commentId);
+      if (comment === undefined) {
+        return;
+      }
+      const word = resolutionOf(slice.resolvedComments, comment) === resolution ? null : resolution;
+      const order = summaryOrder(summaryEntries(slice), slice.resolvedComments);
+      get().setCommentResolution(commentId, word, id);
+      if (word === null || slice.activeCommentId !== commentId || !listsFindings(slice.surface)) {
+        return;
+      }
+      const after = withResolution(slice.resolvedComments, comment, word);
+      const byId = new Map(slice.comments.map((candidate) => [candidate.id, candidate]));
+      const next = nextOpenFinding(
+        order,
+        (candidate) => {
+          const found = byId.get(candidate);
+          return found !== undefined && !isResolved(after, found);
+        },
+        commentId,
+      );
+      const openFindings = new Set(slice.openFindings);
+      if (openFindings.delete(commentId) && next !== null) {
+        openFindings.add(next);
+      }
+      setSlice(set, get, id, { ...rowFocus(next), openFindings });
     });
   },
 
@@ -445,3 +476,12 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
     });
   },
 });
+
+/** The Summary's own reading of the comments: the whole loaded diff (the page lists every finding,
+ * whatever was soloed before it opened), and with no diff yet every comment unplaced in path
+ * order — which is what the page draws, row for row. */
+function summaryEntries(slice: SessionSlice): ReturnType<typeof orderedComments> {
+  const frozen = slice.reviewDiff?.kind === "frozenPatch";
+  const files = slice.diff.phase === "loaded" ? slice.diff.files : [];
+  return orderedComments(files, slice.comments, frozen);
+}

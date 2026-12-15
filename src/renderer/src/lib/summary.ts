@@ -1,5 +1,5 @@
 import type { Root, RootContent } from "mdast";
-import { tallyResolutions, resolutionOf } from "../../../shared/comment-resolution";
+import { isResolved, tallyResolutions, resolutionOf } from "../../../shared/comment-resolution";
 import type { CommentResolutions } from "../../../shared/comment-resolution";
 import type { PostedCommentState } from "../../../shared/github-posting";
 import { firstLayerCovering } from "../../../shared/layers";
@@ -35,9 +35,10 @@ import { postedStateOf, type PostingState } from "./github-posting";
 // than ignores: no counter is drawn over this order, so "the third row" and "3 of 7" can never
 // name two different findings. The rail and the diff keep theirs untouched.
 //
-// **Nothing sorts or hides a marked finding.** A mark dims a row in place (the page's look); a
-// row never moves because the reader answered it, for `CommentThread`'s reason — a review read a
-// second time shows the same findings in the same places.
+// **A marked finding sinks to Done.** The page is where findings are triaged, so a finding the
+// reader has answered leaves the groups for one Done list under them, in the same severity-then-diff
+// order. Where a row stands is still a function of the marks alone, so a review read a second time
+// shows the same findings in the same places. The rail and the diff keep diff order.
 //
 // **Without severities there are no groups.** A review whose findings carry none (every review
 // written before the field, and a reader's own comments, which never carry one) is one flat list
@@ -78,8 +79,10 @@ export type SeverityCount = { severity: SeverityGroup; count: number };
 export type SummaryModel = {
   /** Whether any finding carries a severity. False: one flat group, drawn with no heading. */
   ranked: boolean;
-  /** The non-empty groups, in `SEVERITY_GROUPS` order. */
+  /** The non-empty groups of unmarked findings, in `SEVERITY_GROUPS` order. */
   groups: readonly SummaryGroup[];
+  /** The marked findings, under the groups: by severity, then diff order. */
+  done: readonly SummaryRow[];
   /** How many findings each non-empty group holds, in the same order. */
   counts: readonly SeverityCount[];
   total: number;
@@ -117,15 +120,19 @@ export function summaryModel(input: SummaryInput): SummaryModel {
   const { entries, layers, resolutions, posting } = input;
   const rows = entries.map((entry) => summaryRow(entry, layers, resolutions, posting));
   const ranked = rows.some((row) => row.comment.severity !== undefined);
-  const groups = pageGroups(rows);
+  const { groups, done } = pageGroups(rows, (row) => row.mark !== null);
   const comments = entries.map((entry) => entry.comment);
   return {
     ranked,
     groups,
-    counts: groups.map((group) => ({ severity: group.severity, count: group.rows.length })),
+    done,
+    counts: severityGroups(rows).map((group) => ({
+      severity: group.severity,
+      count: group.rows.length,
+    })),
     total: comments.length,
     open: tallyResolutions(comments, resolutions).open,
-    order: groups.flatMap((group) => group.rows.map((row) => row.comment.id)),
+    order: pageOrder({ groups, done }),
     verdict: summaryVerdict(input.overview),
     lead: summaryLead(input.overview),
   };
@@ -135,14 +142,41 @@ export function summaryModel(input: SummaryInput): SummaryModel {
  * order. The store asks for it at the press, where building every row would be work thrown
  * away; it goes through the one grouping the page draws with (`pageGroups`), so the walk and the
  * rows on screen cannot come to disagree about which finding is next. */
-export function summaryOrder(entries: readonly CommentNavEntry[]): Comment["id"][] {
-  return pageGroups(entries).flatMap((group) => group.rows.map((entry) => entry.comment.id));
+export function summaryOrder(
+  entries: readonly CommentNavEntry[],
+  resolutions: CommentResolutions,
+): Comment["id"][] {
+  return pageOrder(pageGroups(entries, (entry) => isResolved(resolutions, entry.comment)));
 }
 
-/** The groups the page draws, for anything carrying its comment: ranked, one per severity that
- * has a finding, in `SEVERITY_GROUPS` order; unranked, one flat group in diff order; none for no
- * findings. */
+function pageOrder<Row extends { comment: Comment }>(page: {
+  groups: readonly { rows: readonly Row[] }[];
+  done: readonly Row[];
+}): Comment["id"][] {
+  return [...page.groups.flatMap((group) => group.rows), ...page.done].map((row) => row.comment.id);
+}
+
+/** The page's two parts: the unmarked rows in their severity groups, and the marked ones in one
+ * list under them, in the same order the groups would have put them. */
 function pageGroups<Row extends { comment: Comment }>(
+  rows: readonly Row[],
+  isDone: (row: Row) => boolean,
+): { groups: { severity: SeverityGroup; rows: readonly Row[] }[]; done: Row[] } {
+  const ranked = severityGroups(rows);
+  return {
+    groups: ranked
+      .map((group) => ({
+        severity: group.severity,
+        rows: group.rows.filter((row) => !isDone(row)),
+      }))
+      .filter((group) => group.rows.length > 0),
+    done: ranked.flatMap((group) => group.rows.filter(isDone)),
+  };
+}
+
+/** Rows by severity: ranked, one group per severity that has a finding, in `SEVERITY_GROUPS`
+ * order; unranked, one flat group in diff order; none for no findings. */
+function severityGroups<Row extends { comment: Comment }>(
   rows: readonly Row[],
 ): { severity: SeverityGroup; rows: readonly Row[] }[] {
   if (!rows.some((row) => row.comment.severity !== undefined)) {
@@ -171,6 +205,18 @@ export function stepInOrder(
     return (direction === 1 ? order[0] : order.at(-1)) ?? null;
   }
   return order[Math.min(Math.max(at + direction, 0), order.length - 1)] ?? null;
+}
+
+/** Where the focus goes once the focused finding is marked: the next unmarked finding below it in
+ * the page's order before the mark, else the nearest one above, else none left to triage. */
+export function nextOpenFinding(
+  order: readonly Comment["id"][],
+  isOpen: (id: Comment["id"]) => boolean,
+  marked: Comment["id"],
+): Comment["id"] | null {
+  const at = order.indexOf(marked);
+  const below = order.slice(at + 1).find((id) => isOpen(id));
+  return below ?? order.slice(0, Math.max(at, 0)).findLast((id) => isOpen(id)) ?? null;
 }
 
 /** The row to bring into view after a render, given the focus the page last saw and the focus

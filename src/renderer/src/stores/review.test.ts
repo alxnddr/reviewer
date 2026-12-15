@@ -3020,6 +3020,35 @@ describe("useReviewStore page navigation", () => {
     expect(active().activeCommentId).toBeNull();
   });
 
+  it("triage: a mark on the focused row moves the focus, and the openness, to the next unmarked one", () => {
+    const [minor, unranked, blocking] = walkComments();
+    seedTour({ comments: walkComments(), surface: "summary" });
+    const mark = (id: string | undefined): string | null => {
+      const comment = active().comments.find((candidate) => candidate.id === id);
+      return comment === undefined ? null : resolutionOf(active().resolvedComments, comment);
+    };
+    store.getState().focusFinding(blocking?.id ?? null);
+    store.getState().toggleFinding(blocking?.id ?? "");
+
+    store.getState().markFinding(blocking?.id ?? "", "disagree");
+    expect(mark(blocking?.id)).toBe("disagree");
+    expect(active().activeCommentId).toBe(minor?.id);
+    expect(active().openFindings).toEqual(new Set([minor?.id]));
+
+    // A row marked by the pointer while another is focused leaves the focus alone.
+    store.getState().markFinding(unranked?.id ?? "", "skipped");
+    expect(active().activeCommentId).toBe(minor?.id);
+
+    // The last one left: nothing to go on to.
+    store.getState().markFinding(minor?.id ?? "", "skipped");
+    expect(active().activeCommentId).toBeNull();
+
+    // The same word again clears it, and the row comes back.
+    store.getState().markFinding(blocking?.id ?? "", "disagree");
+    expect(mark(blocking?.id)).toBeNull();
+    expect(active().surface).toBe("summary");
+  });
+
   it("a row focused by hand is where N goes on from, and Esc clears it", () => {
     const [minor, unranked] = walkComments();
     seedTour({ comments: walkComments(), surface: "summary" });

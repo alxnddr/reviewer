@@ -1,4 +1,4 @@
-import { type ReactElement } from "react";
+import { type ReactElement, type ReactNode } from "react";
 import { CircleCheck, CircleMinus, CircleSlash, CircleX } from "lucide-react";
 import { CommentResolution } from "../../../shared/review-progress";
 import { Button } from "@/components/ui/button";
@@ -223,5 +223,40 @@ export function CommentMarkMenu({
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** One mark as a toggle on a Summary row, so triage is one click: pressed when the finding carries
+ * that word, and pressing it again clears it. */
+export function MarkToggle({
+  word,
+  label,
+  resolution,
+  hint,
+  onToggle,
+}: {
+  word: CommentResolution;
+  label: string;
+  resolution: CommentResolution | null;
+  hint: ReactNode;
+  onToggle: () => void;
+}): ReactElement {
+  const on = resolution === word;
+  return (
+    <TooltipHint content={hint} side="top" align="center">
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={label}
+        aria-pressed={on}
+        onClick={onToggle}
+        className={cn(
+          "hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10",
+          on ? "text-foreground" : "text-text-muted",
+        )}
+      >
+        <span className="[&_svg]:size-3.5">{markGlyph(word)}</span>
+      </Button>
+    </TooltipHint>
   );
 }

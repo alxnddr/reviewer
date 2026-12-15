@@ -1,5 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { ArrowRight, BookOpen, ChevronDown, ChevronRight, History } from "lucide-react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { ArrowRight, BookOpen, CheckCheck, ChevronDown, ChevronRight, History } from "lucide-react";
 import type { PullRequest } from "../../../shared/pull-request";
 import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
 import { countLabel } from "../../../shared/plural";
@@ -35,7 +42,7 @@ import { BranchReReview } from "@/components/BranchRows";
 import { ChangeStats, DriftLine } from "@/components/ChangeFacts";
 import { CommentBody } from "@/components/CommentBody";
 import { CommentEvidence } from "@/components/CommentEvidence";
-import { CommentMark, CommentMarkMenu } from "@/components/CommentMark";
+import { CommentMark, CommentMarkMenu, MarkToggle } from "@/components/CommentMark";
 import { CommentPostable } from "@/components/CommentPostable";
 import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
 import { DocPageFrame, useDocumentProse } from "@/components/DocPage";
@@ -73,8 +80,10 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 // What is deliberately not on it: a chapter index, a coverage figure or a layer count (the rail
 // says those beside the layers, and the Guide's sections are the chapters), a `·` between
 // headline items, a floating Back (history is the title bar's), a submit control (the app never
-// submits), and a way to write a `postable` (the agent's or nobody's). A marked or posted finding
-// dims in place and never moves (`lib/summary.ts` has the two orders argument).
+// submits), and a way to write a `postable` (the agent's or nobody's). A posted finding dims in
+// place; a marked one dims and sinks to Done under the groups, because this page is where the
+// reader triages (`lib/summary.ts`). Skip and Disagree sit on every row, and D, S and A mark the
+// focused one from the keyboard, so going through the list is a key per finding.
 //
 // Every number on it is measured here, against the comments, the marks and the loaded diff: the
 // artifact's prose is never asked to state a count it would then have to keep in sync.
@@ -479,6 +488,13 @@ function Findings({
       row.focus({ preventScroll: true });
     }
   }, [focusedId]);
+  const rowProps = {
+    openFindings,
+    focusedId,
+    figures,
+    editing,
+    onEditing: setEditing,
+  };
   return (
     <section aria-labelledby="summary-findings" className="mt-10 short:mt-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -503,34 +519,88 @@ function Findings({
           No findings in this review.
         </p>
       ) : (
-        model.groups.map((group, index) => (
-          <div key={group.severity} className={cn(index === 0 ? "mt-5" : "mt-4", "short:mt-2")}>
-            {model.ranked && (
-              <div className="flex items-center gap-1.5 pb-1">
-                <SeverityGlyph severity={group.severity} />
-                <h3 className="text-xs font-medium text-muted-foreground">
-                  {groupTitle(group.severity)}
-                </h3>
-                <span className="text-xs text-text-faint tabular-nums">{group.rows.length}</span>
-              </div>
-            )}
-            <ul className="divide-y divide-border/60">
-              {group.rows.map((row) => (
-                <FindingRow
-                  key={row.comment.id}
-                  row={row}
-                  open={openFindings.has(row.comment.id)}
-                  focused={focusedId === row.comment.id}
-                  figures={figures}
-                  editingPostable={editing === row.comment.id}
-                  onEditPostable={(editingNow) => setEditing(editingNow ? row.comment.id : null)}
-                />
-              ))}
-            </ul>
-          </div>
-        ))
+        <>
+          {model.groups.map((group, index) => (
+            <FindingGroup
+              key={group.severity}
+              first={index === 0}
+              heading={
+                model.ranked && (
+                  <>
+                    <SeverityGlyph severity={group.severity} />
+                    <h3 className="text-xs font-medium text-muted-foreground">
+                      {groupTitle(group.severity)}
+                    </h3>
+                  </>
+                )
+              }
+              rows={group.rows}
+              {...rowProps}
+            />
+          ))}
+          {model.done.length > 0 && (
+            <FindingGroup
+              first={model.groups.length === 0}
+              heading={
+                <>
+                  <CheckCheck aria-hidden="true" className="size-3 text-text-faint" />
+                  <h3 className="text-xs font-medium text-muted-foreground">Done</h3>
+                </>
+              }
+              rows={model.done}
+              {...rowProps}
+            />
+          )}
+        </>
       )}
     </section>
+  );
+}
+
+type FindingGroupProps = {
+  first: boolean;
+  /** The group's glyph and title, or false for the one unheaded list of an unranked review. */
+  heading: ReactNode;
+  rows: readonly SummaryRow[];
+  openFindings: ReadonlySet<string>;
+  focusedId: string | null;
+  figures: FigureFiles;
+  editing: string | null;
+  onEditing: (commentId: string | null) => void;
+};
+
+function FindingGroup({
+  first,
+  heading,
+  rows,
+  openFindings,
+  focusedId,
+  figures,
+  editing,
+  onEditing,
+}: FindingGroupProps): ReactElement {
+  return (
+    <div className={cn(first ? "mt-5" : "mt-4", "short:mt-2")}>
+      {heading !== false && (
+        <div className="flex items-center gap-1.5 pb-1">
+          {heading}
+          <span className="text-xs text-text-faint tabular-nums">{rows.length}</span>
+        </div>
+      )}
+      <ul className="divide-y divide-border/60">
+        {rows.map((row) => (
+          <FindingRow
+            key={row.comment.id}
+            row={row}
+            open={openFindings.has(row.comment.id)}
+            focused={focusedId === row.comment.id}
+            figures={figures}
+            editingPostable={editing === row.comment.id}
+            onEditPostable={(editingNow) => onEditing(editingNow ? row.comment.id : null)}
+          />
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -579,10 +649,10 @@ function FindingRow({
   const focusComment = useReviewStore((state) => state.focusComment);
   const editComment = useReviewStore((state) => state.editComment);
   const setCommentResolution = useReviewStore((state) => state.setCommentResolution);
+  const markFinding = useReviewStore((state) => state.markFinding);
   const { comment } = row;
   const rest = useMemo(() => (open ? bodyAfterClaim(comment.body) : null), [open, comment.body]);
-  // Answered or sent, the row goes quiet in place — never struck through, never moved
-  // (`CommentThread` has the argument) — and full ink is one hover away.
+  // Answered or sent, the row goes quiet — never struck through — and full ink is one hover away.
   const quiet = row.mark !== null || row.posted !== null;
   const Chevron = open ? ChevronDown : ChevronRight;
   const openInDiff = (): void => {
@@ -599,49 +669,76 @@ function FindingRow({
         quiet && "opacity-55 hover:opacity-100 focus-within:opacity-100",
       )}
     >
-      <button
-        type="button"
-        id={findingRowDomId(comment.id)}
-        data-finding-row=""
-        aria-expanded={open}
-        // The row `N`/`P` stand on, for assistive technology as the mark is for the eye.
-        aria-current={focused ? "true" : undefined}
-        onClick={() => {
-          focusFinding(comment.id);
-          toggleFinding(comment.id);
-        }}
-        onFocus={() => focusFinding(comment.id)}
+      <div
         className={cn(
           // Bled out past the column so the claim stays flush with the Findings heading.
-          "group -mx-3 flex w-[calc(100%+1.5rem)] min-w-0 items-start gap-3 rounded-md px-3 py-1.5 text-left outline-none hover:bg-foreground/5",
+          "group -mx-3 flex w-[calc(100%+1.5rem)] min-w-0 items-start rounded-md hover:bg-foreground/5",
           focused && "bg-foreground/5 ring-1 ring-primary ring-inset",
         )}
       >
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span
-            className={cn(
-              "text-[15px]/6 text-foreground",
-              open ? "font-medium break-words" : "truncate",
-            )}
-          >
-            <Claim runs={row.claim} />
+        <button
+          type="button"
+          id={findingRowDomId(comment.id)}
+          data-finding-row=""
+          aria-expanded={open}
+          // The row `N`/`P` stand on, for assistive technology as the mark is for the eye.
+          aria-current={focused ? "true" : undefined}
+          onClick={() => {
+            focusFinding(comment.id);
+            toggleFinding(comment.id);
+          }}
+          onFocus={() => focusFinding(comment.id)}
+          className="flex min-w-0 flex-1 items-start gap-3 rounded-md py-1.5 pr-1 pl-3 text-left outline-none"
+        >
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span
+              className={cn(
+                "text-[15px]/6 text-foreground",
+                open ? "font-medium break-words" : "truncate",
+              )}
+            >
+              <Claim runs={row.claim} />
+            </span>
+            <RowPlace row={row} />
           </span>
-          <RowPlace row={row} />
-        </span>
-        {/* In the claim's 24px line, so they stay on its first line when an open row wraps it. */}
-        <span className="flex h-6 shrink-0 items-center gap-3">
-          <RowState row={row} />
-          <Chevron
-            aria-hidden="true"
-            className={cn(
-              "size-4 text-text-faint",
-              !open &&
-                !focused &&
-                "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
-            )}
+          {/* In the claim's 24px line, so they stay on its first line when an open row wraps it. */}
+          <span className="flex h-6 shrink-0 items-center gap-3">
+            <RowState row={row} />
+            <Chevron
+              aria-hidden="true"
+              className={cn(
+                "size-4 text-text-faint",
+                !open &&
+                  !focused &&
+                  "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
+              )}
+            />
+          </span>
+        </button>
+        {/* Siblings of the header, never inside it: a button in a button is one click doing two
+          things. Shown on the focused row, and on any row under the pointer. */}
+        <span
+          className={cn(
+            "mt-1.5 flex h-6 shrink-0 items-center gap-0.5 pr-2",
+            !focused && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+          )}
+        >
+          <MarkToggle
+            word="skipped"
+            label="Skip"
+            resolution={row.mark}
+            hint={<ShortcutHint id="summary.skip" />}
+            onToggle={() => markFinding(comment.id, "skipped")}
+          />
+          <MarkToggle
+            word="disagree"
+            label="Disagree"
+            resolution={row.mark}
+            hint={<ShortcutHint id="summary.disagree" />}
+            onToggle={() => markFinding(comment.id, "disagree")}
           />
         </span>
-      </button>
+      </div>
       {open && (
         <div className="space-y-3 pt-2 pb-5">
           {row.outdated && (
