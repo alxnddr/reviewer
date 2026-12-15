@@ -8,19 +8,24 @@ import {
 } from "react";
 import { Search } from "lucide-react";
 import type { CommandRun } from "../../../shared/agent-command-ipc";
+import { branchRows } from "../../../shared/local-branches";
+import { localBranchKey, type LocalBranch } from "../../../shared/local-branches-ipc";
 import type { GitFailure } from "../../../shared/git";
 import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import { queueRows, reviewsOf, type QueueRow, type QueueRun } from "../../../shared/review-queue";
+import { BranchesSection } from "@/components/BranchRows";
 import { GitFailureText } from "@/components/GitFailureText";
 import { ReviewsColumn } from "@/components/ReviewHistory";
 import { PullRequestsColumn } from "@/components/ReviewQueue";
+import { filterBranchRows } from "@/lib/branch-rows";
 import { filterRecents } from "@/lib/recent-reviews";
 import { accountView } from "@/lib/github-connection";
 import { FOCUS_REFRESH_MS } from "@/lib/focus-refresh";
 import { pastedPullRequest, readStartField } from "@/lib/pasted-pull-request";
 import { useCoarseNow } from "@/lib/use-coarse-now";
 import { useQueueSeen } from "@/lib/use-queue-seen";
-import { runFor, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
+import { runFor, runForTarget, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
+import { useLocalBranchesStore } from "@/stores/local-branches";
 import { useGitHubStore } from "@/stores/github";
 import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
@@ -63,6 +68,19 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   useEffect(() => {
     void refreshRecents();
   }, [refreshRecents, sessionCount]);
+  // The reader's branches, when the screen is entered, and past main's memo when a review arrives.
+  const loadBranches = useLocalBranchesStore((state) => state.load);
+  const refreshBranches = useLocalBranchesStore((state) => state.refresh);
+  const branchScan = useLocalBranchesStore((state) => state.scan);
+  const arrivals = useRef<number | null>(null);
+  useEffect(() => {
+    if (arrivals.current === null) {
+      void loadBranches();
+    } else if (arrivals.current !== sessionCount) {
+      void refreshBranches();
+    }
+    arrivals.current = sessionCount;
+  }, [sessionCount, loadBranches, refreshBranches]);
   // The queue, for the login gh is signed in as, when the screen is entered, when that login
   // changes, and whenever the store holds nothing for it (`unasked`): an ask for another login
   // leaves no entry for this one, and nothing else would ask again.
@@ -86,6 +104,19 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
             now.getTime(),
           ),
     [answer, reviews, presses, runs, now],
+  );
+  const branches = useMemo(
+    () =>
+      branchScan.phase === "loaded"
+        ? branchRows(
+            branchScan.value,
+            reviews,
+            (branch) => presses[localBranchKey(branch.repo, branch.name)] ?? null,
+            (branch) => branchRun(runs, branch),
+            now.getTime(),
+          )
+        : [],
+    [branchScan, reviews, presses, runs, now],
   );
   const searching = query.trim() !== "";
   const field = useMemo(() => readStartField(query), [query]);
@@ -128,6 +159,7 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
     [reviews, query, pastedPr],
   );
   const rowMatches = useMemo(() => filterRows(rows, query), [rows, query]);
+  const shownBranches = useMemo(() => filterBranchRows(branches, query), [branches, query]);
   const matchedRows = searching ? rowMatches : rows;
   const shownRows = pasted?.kind === "queued" ? pasted.rows : matchedRows;
   useQueueSeen(queue, login !== null && !searching);
@@ -162,9 +194,13 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
     }
   };
 
-  const hasSearch = reviews.length > 0 || view.kind === "connected";
+  const hasSearch = reviews.length > 0 || branches.length > 0 || view.kind === "connected";
   const fieldLabel =
-    view.kind === "connected" ? "Search, or paste a pull request link" : "Search reviews";
+    view.kind === "connected"
+      ? "Search, or paste a pull request link"
+      : branches.length > 0
+        ? "Search reviews and branches"
+        : "Search reviews";
 
   return (
     <div ref={pageRef} className="flex h-full flex-col bg-background">
@@ -208,6 +244,15 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
             reviews={searching ? reviewMatches : reviews}
             searching={searching}
             now={now}
+            branchesShown={shownBranches.length > 0}
+            branches={
+              <BranchesSection
+                rows={shownBranches}
+                searching={searching}
+                now={now}
+                commandHint={view.kind !== "connected"}
+              />
+            }
           />
         </div>
       </div>
@@ -217,6 +262,14 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
 
 function queueRun(runs: Readonly<Record<string, CommandRun>>, pr: PullRequest): QueueRun | null {
   const run = runFor(runs, pr);
+  return run === null ? null : { startedAt: Date.parse(run.startedAt), ended: !runIsOut(run) };
+}
+
+function branchRun(
+  runs: Readonly<Record<string, CommandRun>>,
+  branch: LocalBranch,
+): QueueRun | null {
+  const run = runForTarget(runs, { kind: "branch", repo: branch.repo, branch: branch.name });
   return run === null ? null : { startedAt: Date.parse(run.startedAt), ended: !runIsOut(run) };
 }
 

@@ -63,6 +63,12 @@ import {
 } from "./preview-posting";
 import { usePostSheetStore } from "../stores/post-sheet";
 import { useQueueWatchStore } from "../stores/queue-watch";
+import { useLocalBranchesStore } from "../stores/local-branches";
+import {
+  localBranchKey,
+  type LocalBranch,
+  type LocalRepo,
+} from "../../../shared/local-branches-ipc";
 import { WATCH_MARKED_STATUS, WATCH_QUEUE_SCENES, WATCH_SETTINGS_SCENES } from "./preview-watch";
 import {
   ACTIVITY_HEAD,
@@ -1670,6 +1676,124 @@ function seedStartScene(scene: StartScene): void {
   useQueueWatchStore.setState({ marked: new Set([pullRequestKey(P.asked)]) });
 }
 
+/** The reader's own branches beside the start scene: one in each stage, a review of each that has
+ * one in the recents, or (`withFolders` false) no projects folder chosen yet. */
+function seedBranchesScene(withFolders: boolean): void {
+  if (!withFolders) {
+    useLocalBranchesStore.setState({ folders: [], scan: { phase: "idle" } });
+    return;
+  }
+  const at = (hoursAgo: number): string => new Date(Date.now() - hoursAgo * HOUR_MS).toISOString();
+  const repos: LocalRepo[] = [
+    {
+      path: "/Users/demo/code/reviewer",
+      name: "reviewer",
+      defaultBranch: "main",
+      worktrees: ["/Users/demo/code/reviewer"],
+    },
+    {
+      path: "/Users/demo/code/ingest",
+      name: "ingest",
+      defaultBranch: "main",
+      worktrees: ["/Users/demo/code/ingest"],
+    },
+  ];
+  const branch = (
+    repo: LocalRepo,
+    name: string,
+    hoursAgo: number,
+    tip: string,
+    ahead: number,
+  ): LocalBranch => ({
+    repo: repo.path,
+    name,
+    tip: commitOf(tip),
+    committedAt: at(hoursAgo),
+    ahead,
+    checkedOutAt: repo.path,
+    appWorktree: `/Users/demo/Library/Application Support/Reviewer/worktrees/local/${repo.name}/${name}`,
+  });
+  const [reviewer, ingest] = repos as [LocalRepo, LocalRepo];
+  const branches = [
+    branch(reviewer, "own-branch-reviews", 0.5, "1", 4),
+    branch(ingest, "retry-with-backoff", 2, "2", 2),
+    branch(reviewer, "fix/summary-scroll-return", 5, "3", 1),
+    branch(ingest, "stage-config", 26, "4", 7),
+    branch(reviewer, "settings-branches-tab", 50, "5", 3),
+    branch(reviewer, "spike/zip-worker", 70, "6", 2),
+    branch(ingest, "drop-legacy-flag", 120, "7", 1),
+  ];
+  const reviewOf = (
+    of: LocalBranch,
+    reviewedHead: string,
+    hoursAgo: number,
+    title: string,
+    progress: RecentReview["progress"],
+    verdict: ReviewVerdict = "caution",
+  ): RecentReview => ({
+    path: `/Users/demo/.rvw/reviews/${of.name.replaceAll("/", "-")}.reviewer`,
+    modified: at(hoursAgo),
+    summary: {
+      repoPath: of.repo,
+      repoName: of.repo.split("/").at(-1) ?? "",
+      base: "main",
+      head: of.name,
+      title,
+      comments: 3,
+      blocking: 0,
+      layers: 2,
+      portable: false,
+      verdict,
+      pr: null,
+      pending: 0,
+      reviewedHead: commitOf(reviewedHead),
+    },
+    progress,
+  });
+  const [, retry, scroll, stage, tab] = branches as [
+    LocalBranch,
+    LocalBranch,
+    LocalBranch,
+    LocalBranch,
+    LocalBranch,
+  ];
+  const reviews = [
+    reviewOf(retry, "2", 1, "Retry with backoff: the jitter is never applied", null),
+    reviewOf(
+      scroll,
+      "3",
+      4,
+      "Scroll return: sound, one naming nit",
+      { read: 2, total: 6 },
+      "ready",
+    ),
+    reviewOf(stage, "9", 30, "Stage config: two findings in the loader", { read: 5, total: 5 }),
+    reviewOf(tab, "5", 48, "Settings tab: clean", { read: 4, total: 4 }, "ready"),
+  ];
+  useRecentReviewsStore.setState((state) => ({ reviews: [...reviews, ...state.reviews] }));
+  useLocalBranchesStore.setState({
+    folders: ["/Users/demo/code"],
+    scan: {
+      phase: "loaded",
+      value: { repos, branches, unreadable: [], scannedAt: at(0) },
+      fetchedAt: Date.now(),
+    },
+  });
+  const working = branches[0];
+  if (working !== undefined) {
+    useReviewQueueStore.setState((state) => ({
+      presses: {
+        ...state.presses,
+        [localBranchKey(working.repo, working.name)]: {
+          head: working.tip,
+          at: Date.now() - 3 * 60_000,
+          action: { kind: "review" },
+        },
+      },
+    }));
+  }
+}
+
 /** A loaded queue, asked a moment ago. */
 function loadedQueue(value: GitHubQueue = fixtureQueue()): QueueEntry["queue"] {
   return { phase: "loaded", value, fetchedAt: Date.now() };
@@ -2803,6 +2927,23 @@ export function applyPreviewState(): void {
       });
       break;
     }
+    case "start-branches":
+      seedStartScene("connected");
+      seedBranchesScene(true);
+      break;
+    case "start-branches-nogh":
+      seedStartScene("nogh");
+      seedBranchesScene(true);
+      break;
+    case "start-branches-empty":
+      seedStartScene("connected");
+      seedBranchesScene(false);
+      break;
+    case "settings-branches":
+      seedStartScene("connected");
+      seedBranchesScene(true);
+      useSettingsStore.getState().openDialog("branches");
+      break;
     case "start-connected":
     case "start-quiet":
     case "start-nogh":

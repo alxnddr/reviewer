@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { FolderOpen, Terminal } from "lucide-react";
 import type { RecentReview } from "../../../shared/review-ipc";
 import { LocalBranchPrompt } from "@/components/AgentPrompt";
@@ -13,8 +13,10 @@ import { useReviewStore } from "@/stores/review";
 // nowhere else on the page; a pull request's row says what its newest review means through its
 // stage.
 
-/** How many reviews the column lists when nothing is searched. */
+/** How many reviews the column lists when nothing is searched: fewer above the reader's branches,
+ * so their section starts on the first screen. */
 const NEWEST_SHOWN = 7;
+const NEWEST_SHOWN_ABOVE_BRANCHES = 5;
 
 /** The rows past this many hide in a short window, so the two actions stay above the fold. */
 const SHORT_WINDOW_SHOWN = 4;
@@ -24,9 +26,19 @@ type ReviewsColumnProps = {
   reviews: readonly RecentReview[];
   searching: boolean;
   now: Date;
+  /** The reader's branches, drawn under the reviews and above the two doors, or null. */
+  branches: ReactNode;
+  /** Whether the branches section lists any, so the reviews make room for it. */
+  branchesShown: boolean;
 };
 
-export function ReviewsColumn({ reviews, searching, now }: ReviewsColumnProps): ReactElement {
+export function ReviewsColumn({
+  reviews,
+  searching,
+  now,
+  branches,
+  branchesShown,
+}: ReviewsColumnProps): ReactElement {
   const phase = useRecentReviewsStore((state) => state.phase);
   const truncated = useRecentReviewsStore((state) => state.truncated);
   const unreadable = useRecentReviewsStore((state) => state.unreadable);
@@ -35,44 +47,48 @@ export function ReviewsColumn({ reviews, searching, now }: ReviewsColumnProps): 
   const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
 
   const total = reviews.length + (searching ? 0 : truncated);
-  const shown = searching ? reviews : reviews.slice(0, NEWEST_SHOWN);
+  const newest = branchesShown ? NEWEST_SHOWN_ABOVE_BRANCHES : NEWEST_SHOWN;
+  const shown = searching ? reviews : reviews.slice(0, newest);
 
   return (
-    <section aria-labelledby="reviews-heading">
-      <ColumnHeading id="reviews-heading">Reviews</ColumnHeading>
-      {phase === "loaded" && shown.length === 0 ? (
-        <Empty searching={searching} unreadable={unreadable} dir={dir} />
-      ) : (
-        <div className="flex flex-col">
-          {shown.map((review, index) => (
-            <button
-              key={review.path}
-              data-start-row
-              type="button"
-              onClick={() => void openReviewByPath(review.path)}
-              className={cn(
-                "-mx-2 flex rounded-md px-2 py-[3px] text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-                !searching && index >= SHORT_WINDOW_SHOWN && "[@media(max-height:620px)]:hidden",
-              )}
-            >
-              <RecentReviewLines review={review} now={now} />
-            </button>
-          ))}
-        </div>
-      )}
-      {phase !== "loaded" && <div className="min-h-24" />}
-      {!searching && total > shown.length && (
-        <button
-          type="button"
-          onClick={openPanel}
-          className="mt-1.5 inline-flex items-center gap-1.5 rounded-sm text-xs text-text-faint outline-none hover:text-text-muted focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          All {total} reviews
-          <span className="text-2xs">{shortcut("recents.open").keys.join("")}</span>
-        </button>
-      )}
+    <>
+      <section aria-labelledby="reviews-heading">
+        <ColumnHeading id="reviews-heading">Reviews</ColumnHeading>
+        {phase === "loaded" && shown.length === 0 ? (
+          <Empty searching={searching} unreadable={unreadable} dir={dir} />
+        ) : (
+          <div className="flex flex-col">
+            {shown.map((review, index) => (
+              <button
+                key={review.path}
+                data-start-row
+                type="button"
+                onClick={() => void openReviewByPath(review.path)}
+                className={cn(
+                  "-mx-2 flex rounded-md px-2 py-[3px] text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                  !searching && index >= SHORT_WINDOW_SHOWN && "[@media(max-height:620px)]:hidden",
+                )}
+              >
+                <RecentReviewLines review={review} now={now} />
+              </button>
+            ))}
+          </div>
+        )}
+        {phase !== "loaded" && <div className="min-h-24" />}
+        {!searching && total > shown.length && (
+          <button
+            type="button"
+            onClick={openPanel}
+            className="mt-1.5 inline-flex items-center gap-1.5 rounded-sm text-xs text-text-faint outline-none hover:text-text-muted focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            All {total} reviews
+            <span className="text-2xs">{shortcut("recents.open").keys.join("")}</span>
+          </button>
+        )}
+      </section>
+      {branches}
       <QuietActions />
-    </section>
+    </>
   );
 }
 

@@ -50,10 +50,13 @@ export function FocusChevron({
   label,
   disabled,
   onPress,
+  size = "sm",
 }: {
   label: string;
   disabled: boolean;
   onPress: (focus: string) => void;
+  /** The joined button's size. */
+  size?: "xs" | "sm";
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState("");
@@ -68,7 +71,7 @@ export function FocusChevron({
         aria-label={`${label} with a focus`}
         disabled={disabled}
         className={cn(
-          buttonVariants({ variant: "outline", size: "sm" }),
+          buttonVariants({ variant: "outline", size }),
           "rounded-l-none border-l-0 px-1.5",
         )}
       >
