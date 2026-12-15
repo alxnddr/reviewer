@@ -5,6 +5,7 @@ import {
   useState,
   type ReactElement,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   ArrowRight,
@@ -773,6 +774,7 @@ function TriageFoot({ row, children }: { row: SummaryRow; children: ReactNode })
   const discardFinding = useReviewStore((state) => state.discardFinding);
   const setCommentDiscard = useReviewStore((state) => state.setCommentDiscard);
   const [editingNote, setEditingNote] = useState(false);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
   const { comment, discard } = row;
   const discardWith = (note: string | null): void => {
     setEditingNote(false);
@@ -789,7 +791,8 @@ function TriageFoot({ row, children }: { row: SummaryRow; children: ReactNode })
             variant="outline"
             size="sm"
             className="font-normal"
-            onClick={() => discardWith(null)}
+            // With the note's editor open, Discard keeps what was typed there.
+            onClick={() => discardWith(noteRef.current?.value ?? null)}
           >
             Discard
           </Button>
@@ -819,6 +822,7 @@ function TriageFoot({ row, children }: { row: SummaryRow; children: ReactNode })
       </div>
       {editingNote && (
         <NoteEditor
+          textareaRef={noteRef}
           initialText={discard?.note ?? ""}
           onSave={discardWith}
           onCancel={() => setEditingNote(false)}
@@ -831,15 +835,16 @@ function TriageFoot({ row, children }: { row: SummaryRow; children: ReactNode })
 /** The note for the agent: saved with ⌘⏎ or Save, dropped with Esc or Cancel. Uncontrolled, so a
  * keystroke re-renders nothing above it. */
 function NoteEditor({
+  textareaRef,
   initialText,
   onSave,
   onCancel,
 }: {
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
   initialText: string;
   onSave: (note: string) => void;
   onCancel: () => void;
 }): ReactElement {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const save = (): void => onSave(textareaRef.current?.value ?? "");
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
