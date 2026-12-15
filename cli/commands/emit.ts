@@ -22,7 +22,8 @@ import {
 } from "../../src/tools/review-coverage";
 import type { ReviewArtifact, ReviewComment, ReviewOverview } from "../../src/shared/review";
 import type { ReviewFiles } from "../../src/shared/review-files/names";
-import { reviewFromFiles, type FolderLayer } from "../../src/shared/review-files/read";
+import { reviewFromFiles } from "../../src/shared/review-files/read";
+import type { FolderLayer } from "../../src/shared/review-files/read-layers";
 import { filesOfArtifact } from "../../src/shared/review-files/write";
 import { reviewKindOf, type ReviewKind } from "../../src/shared/review-kind";
 import {

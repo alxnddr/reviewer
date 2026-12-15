@@ -1,5 +1,5 @@
 import { LAYERS_DIR } from "../src/shared/review-files/names";
-import type { FileLocations } from "../src/shared/review-files/read";
+import type { FileLocations } from "../src/shared/review-files/reading";
 
 export const UNSORTED_PREFIX = 999;
 export const UNSORTED_STEM = `${UNSORTED_PREFIX}-unsorted`;

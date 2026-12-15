@@ -45,6 +45,13 @@ const MULTIPLE_DOCS = "MULTIPLE_DOCS";
 
 type Problems = ReviewFileProblem[];
 
+type Scan = {
+  file: string;
+  sourceLines: readonly string[];
+  at: (offset: number) => LineColumn;
+  problems: Problems;
+};
+
 export function readFrontMatter(
   file: string,
   yaml: string,
@@ -67,7 +74,7 @@ export function readFrontMatter(
   if (!isMap(contents)) {
     return { ok: false, problems: [{ file, ...at(contents.range[0]), kind: "frontMatterNotMap" }] };
   }
-  const sourceLines = yaml.split("\n");
+  const scan: Scan = { file, sourceLines: yaml.split("\n"), at, problems };
   const entries = new Map<string, FrontMatterEntry>();
   const unknownKeys: UnknownKey[] = [];
   const seen = new Set<string>();
@@ -88,7 +95,7 @@ export function readFrontMatter(
       unknownKeys.push({ key, at: keyStart });
       continue;
     }
-    const value = readValue(file, key, pair.value, sourceLines, at, problems);
+    const value = readValue(scan, key, pair.value);
     if (value !== null) {
       entries.set(key, { key, at: keyStart, value });
     }
@@ -173,19 +180,13 @@ function walkNodes(root: unknown, visit: (node: Node) => void): void {
   }
 }
 
-function readValue(
-  file: string,
-  key: string,
-  node: unknown,
-  sourceLines: readonly string[],
-  at: (offset: number) => LineColumn,
-  problems: Problems,
-): FrontMatterValue | null {
+function readValue(scan: Scan, key: string, node: unknown): FrontMatterValue | null {
+  const { file, at, problems } = scan;
   if (node === null || node === undefined) {
     return { kind: "text", value: "", lines: [] };
   }
   if (isScalar(node) && typeof node.value === "string") {
-    return { kind: "text", value: node.value, lines: textLines(node, node.value, sourceLines, at) };
+    return { kind: "text", value: node.value, lines: textLines(node, node.value, scan) };
   }
   if (!isSeq(node)) {
     problems.push({ file, ...at(nodeStart(node)), kind: "valueNotText", key });
@@ -205,12 +206,7 @@ function readValue(
   return { kind: "list", items };
 }
 
-function textLines(
-  node: Scalar,
-  value: string,
-  sourceLines: readonly string[],
-  at: (offset: number) => LineColumn,
-): LineColumn[] {
+function textLines(node: Scalar, value: string, { sourceLines, at }: Scan): LineColumn[] {
   const start = at(node.range?.[0] ?? 0);
   const count = value.split("\n").length;
   if (node.type !== Scalar.BLOCK_LITERAL) {

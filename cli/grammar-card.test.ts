@@ -2,12 +2,8 @@ import * as z from "zod";
 import { describe, expect, it } from "vitest";
 import { yamlLines } from "../src/shared/review-files/front-matter";
 import { REVIEW_JSON } from "../src/shared/review-files/names";
-import {
-  FindingKeys,
-  LayerKeys,
-  OverviewKeys,
-  readReviewFiles,
-} from "../src/shared/review-files/read";
+import { FindingKeys, LayerKeys, OverviewKeys } from "../src/shared/review-files/keys";
+import { readReviewFiles } from "../src/shared/review-files/read";
 import { encodeText } from "../src/shared/review-files/text";
 import { catalogEntryNames } from "../src/tools/review-components";
 import { commandsIn, runCli } from "./fixtures";

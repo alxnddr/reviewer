@@ -8,7 +8,7 @@ import {
   REVIEW_JSON,
   REVIEW_MD,
 } from "../src/shared/review-files/names";
-import { FindingKeys, LayerKeys, OverviewKeys } from "../src/shared/review-files/read";
+import { FindingKeys, LayerKeys, OverviewKeys } from "../src/shared/review-files/keys";
 import { ReviewLayerRange } from "../src/shared/review";
 
 const KeysJsonSchema = z.object({

@@ -6,7 +6,7 @@ import {
   type FileLocation,
   type ReviewFileProblem,
 } from "../src/shared/review-files/problems";
-import type { FileLocations, TextLocation } from "../src/shared/review-files/read";
+import type { FileLocations, TextLocation } from "../src/shared/review-files/reading";
 import { describeProblem, describeWarning } from "../src/tools/review-problem-text";
 import type {
   DocumentSite,

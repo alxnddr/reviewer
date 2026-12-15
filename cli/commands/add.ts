@@ -28,11 +28,8 @@ import {
   slugOfName,
   type ReviewFiles,
 } from "../../src/shared/review-files/names";
-import {
-  readReviewFiles,
-  type FolderLayer,
-  type FolderLayerRange,
-} from "../../src/shared/review-files/read";
+import { readReviewFiles } from "../../src/shared/review-files/read";
+import type { FolderLayer, FolderLayerRange } from "../../src/shared/review-files/read-layers";
 import {
   encodeText,
   markdownFile,

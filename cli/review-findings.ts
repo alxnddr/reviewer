@@ -2,11 +2,9 @@ import { resolve } from "node:path";
 import type { ReviewArtifact, ReviewComment } from "../src/shared/review";
 import type { ReviewLeftOut } from "../src/shared/review-left-out";
 import { classifyPath, findingStems, namePrefix } from "../src/shared/review-files/names";
-import {
-  readDraftEntries,
-  type FileLocations,
-  type FolderLayer,
-} from "../src/shared/review-files/read";
+import { readDraftEntries } from "../src/shared/review-files/read";
+import type { FolderLayer } from "../src/shared/review-files/read-layers";
+import type { FileLocations } from "../src/shared/review-files/reading";
 import type { DraftReviewJson } from "../src/shared/review-files/review-json";
 import { EXIT_PROBLEMS, type LocalContext } from "./context";
 import { openDraft } from "./draft";

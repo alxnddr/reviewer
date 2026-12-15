@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ZodType } from "zod";
 import { isTagName, readTag } from "../src/shared/document-components";
 import { documentTags, parseDocument, rawTagOf } from "../src/shared/document";
-import { FindingKeys, LayerKeys, OverviewKeys } from "../src/shared/review-files/read";
+import { FindingKeys, LayerKeys, OverviewKeys } from "../src/shared/review-files/keys";
 import { commandsIn, REPO_ROOT, runCli } from "./fixtures";
 
 const SKILL = readFileSync(join(REPO_ROOT, "skills", "present-review", "SKILL.md"), "utf8");

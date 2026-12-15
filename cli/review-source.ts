@@ -6,13 +6,10 @@ import type { ReviewArtifact, ReviewComment, ReviewOverview } from "../src/share
 import { readFrontMatter, type FrontMatter } from "../src/shared/review-files/front-matter";
 import { REVIEW_JSON, REVIEW_MD, type ReviewFiles } from "../src/shared/review-files/names";
 import type { ReadMode, ReviewFileProblem } from "../src/shared/review-files/problems";
-import {
-  OverviewKeys,
-  readReviewFiles,
-  reviewFromFiles,
-  type FileLocations,
-  type FolderLayer,
-} from "../src/shared/review-files/read";
+import { OverviewKeys } from "../src/shared/review-files/keys";
+import { readReviewFiles, reviewFromFiles } from "../src/shared/review-files/read";
+import type { FolderLayer } from "../src/shared/review-files/read-layers";
+import type { FileLocations } from "../src/shared/review-files/reading";
 import { isDraft, type DraftReviewJson } from "../src/shared/review-files/review-json";
 import { decodeText, splitFrontMatter } from "../src/shared/review-files/text";
 import type { ReviewLeftOut } from "../src/shared/review-left-out";

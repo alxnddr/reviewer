@@ -6,7 +6,7 @@ import {
   REVIEW_JSON,
   REVIEW_MD,
 } from "../shared/review-files/names";
-import { FindingKeys, LayerKeys, OverviewKeys } from "../shared/review-files/read";
+import { FindingKeys, LayerKeys, OverviewKeys } from "../shared/review-files/keys";
 import {
   DraftReviewJson,
   REVIEW_FORMAT,
