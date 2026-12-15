@@ -7,6 +7,7 @@ import type { PullRequest } from "../../../shared/pull-request";
 import type { Comment } from "../../../shared/review";
 import { NO_POSTING, type PostingState } from "../lib/github-posting";
 import type { GitHubCheckState } from "../lib/github-links";
+import { buildPathsPatch } from "../../../shared/diff/fixtures";
 
 // The posting scenes (`components/PostSheet.tsx`, the rail's foot in `GitHubPosting.tsx`, and a
 // card's "For the author" header), as data `preview.ts` seeds: the comments, where they stand on
@@ -40,6 +41,7 @@ export type PostingScene = {
   /** Where the review opens: on the diff, or on its overview, whose pull request block ends with
    * the pending line (drafts pending, comments ready, Post to GitHub…). */
   opensOn: "diff" | "overview";
+  patch: string;
 };
 
 const AS_GH: GitHubStatus = { kind: "connected", login: "sam" };
@@ -120,6 +122,62 @@ function postingComments(): Comment[] {
   }));
 }
 
+const WIDE_LINE = `const message = ${JSON.stringify("x".repeat(200))};`;
+const WIDE_URL = `https://example.com/${"a-very-long-path-segment-".repeat(8)}end`;
+const WIDE_TABLE = [
+  `| ${Array.from({ length: 12 }, (_, n) => `column_number_${n}`).join(" | ")} |`,
+  `| ${Array.from({ length: 12 }, () => "---").join(" | ")} |`,
+  `| ${Array.from({ length: 12 }, (_, n) => `value_${n}_unbroken`).join(" | ")} |`,
+].join("\n");
+const WIDE_BLOCKS = [
+  "```ts",
+  WIDE_LINE,
+  "```",
+  "",
+  WIDE_TABLE,
+  "",
+  `See ${WIDE_URL} and ${"unbroken".repeat(20)}.`,
+].join("\n");
+
+/** `POSTING_PATHS` with `src/retry.ts` rewritten rather than added, so split draws it in two
+ * columns. */
+function modifiedRetryPatch(): string {
+  const old = Array.from({ length: POSTING_LINES }, (_, line) => `-export const v0_${line} = 0;`);
+  const now = Array.from(
+    { length: POSTING_LINES },
+    (_, line) => `+export const v0_${line} = ${line};`,
+  );
+  const retry = [
+    "diff --git a/src/retry.ts b/src/retry.ts",
+    "index 1111111..2222222 100644",
+    "--- a/src/retry.ts",
+    "+++ b/src/retry.ts",
+    `@@ -1,${POSTING_LINES} +1,${POSTING_LINES} @@`,
+    ...old,
+    ...now,
+    "",
+  ].join("\n");
+  return retry + buildPathsPatch(POSTING_PATHS.slice(1), POSTING_LINES);
+}
+
+/** `postingComments` with the first one's body, evidence and text for the author each holding a
+ * 200-character code line, a twelve-column table and a long unbroken URL and word. */
+function wideComments(): Comment[] {
+  const [first, ...rest] = postingComments();
+  if (first === undefined) {
+    return rest;
+  }
+  return [
+    {
+      ...first,
+      body: `Every error is retried, a 404 included.\n\n${WIDE_BLOCKS}`,
+      evidence: WIDE_BLOCKS,
+      postable: `A 404 is retried three times here.\n\n${WIDE_BLOCKS}`,
+    },
+    ...rest,
+  ];
+}
+
 /** A review of a hundred and thirty comments, for the sheet that scrolls and the "Post 100 of
  * 130" its button says. */
 function manyComments(): Comment[] {
@@ -180,6 +238,7 @@ function base(comments: Comment[], overrides: Partial<PostingScene> = {}): Posti
     activity: ACTIVITY,
     sheetOpen: true,
     opensOn: "diff",
+    patch: buildPathsPatch(POSTING_PATHS, POSTING_LINES),
     ...overrides,
   };
 }
@@ -292,6 +351,17 @@ export function postingScene(name: string): PostingScene | undefined {
             ids: [first, second, third, fifth].flatMap((c) => (c === undefined ? [] : [c.id])),
           },
         },
+      });
+    // One comment whose every text holds a wide block: on the sheet, on the diff, on the Summary.
+    case "post-sheet-wide":
+      return base(wideComments(), { patch: modifiedRetryPatch() });
+    case "comments-pr-wide":
+      return base(wideComments(), { sheetOpen: false, patch: modifiedRetryPatch() });
+    case "summary-wide":
+      return base(wideComments(), {
+        sheetOpen: false,
+        opensOn: "overview",
+        patch: modifiedRetryPatch(),
       });
     case "comments-pr-card-connected":
       return base(comments, { sheetOpen: false });

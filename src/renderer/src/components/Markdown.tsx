@@ -272,17 +272,17 @@ function proseComponents(
           ),
         }
       : {}),
-    p: ({ children }) => <p className="break-words">{children}</p>,
+    p: ({ children }) => <p className="wrap-anywhere">{children}</p>,
     // Two ranks, both under the section headings the prose already sits beneath: `#`/`##`
     // read at the body size in the medium weight (what a nested overview section takes),
     // deeper levels drop to the small size. Rendered as h3/h4 — every surface that shows
     // prose puts its own h1/h2 above it.
-    h1: ({ children }) => <h3 className="text-base font-medium break-words">{children}</h3>,
-    h2: ({ children }) => <h3 className="text-base font-medium break-words">{children}</h3>,
-    h3: ({ children }) => <h4 className="text-sm font-medium break-words">{children}</h4>,
-    h4: ({ children }) => <h4 className="text-sm font-medium break-words">{children}</h4>,
-    h5: ({ children }) => <h4 className="text-sm font-medium break-words">{children}</h4>,
-    h6: ({ children }) => <h4 className="text-sm font-medium break-words">{children}</h4>,
+    h1: ({ children }) => <h3 className="text-base font-medium wrap-anywhere">{children}</h3>,
+    h2: ({ children }) => <h3 className="text-base font-medium wrap-anywhere">{children}</h3>,
+    h3: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
+    h4: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
+    h5: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
+    h6: ({ children }) => <h4 className="text-sm font-medium wrap-anywhere">{children}</h4>,
     ul: ({ children, className }) => (
       // A task list carries its own boxes, so it drops the discs it would otherwise
       // double up on (the class is GFM's own mark on the element).
@@ -297,7 +297,7 @@ function proseComponents(
         {children}
       </ol>
     ),
-    li: ({ children }) => <li className="break-words">{children}</li>,
+    li: ({ children }) => <li className="wrap-anywhere">{children}</li>,
     // Inert by construction — a checkbox in read-only prose reports the author's state,
     // it does not take the reader's.
     input: ({ checked, type }) =>
@@ -305,13 +305,15 @@ function proseComponents(
         <input type="checkbox" checked={checked} readOnly className="mr-1.5 align-[-0.1em]" />
       ) : null,
     blockquote: ({ children }) => (
-      <blockquote className="border-l-2 border-border-strong pl-3 break-words text-text-muted">
+      <blockquote className="border-l-2 border-border-strong pl-3 wrap-anywhere text-text-muted">
         {children}
       </blockquote>
     ),
     // Quoted code is a foreign body and dresses like one: hairline frame, faint tinted
     // ground, mono a step under the reading size — the diff snippet's own surface. It
-    // scrolls sideways rather than wrapping; wrapped code lies about its line breaks.
+    // scrolls sideways rather than wrapping; wrapped code lies about its line breaks. Its
+    // inline-size containment keeps a long line out of every ancestor's intrinsic width, so
+    // it scrolls in place instead of widening a diff column or a sheet.
     //
     // A diagram fence (mermaid, reladraw) is decided here and not in `code`, one element
     // down, where the language class actually arrives: by then the block is already inside
@@ -325,7 +327,7 @@ function proseComponents(
     // every fence plain: a comment is plain CommonMark by rule.
     pre: ({ children, node }) => {
       const fence = (
-        <pre className="overflow-x-auto rounded-md border border-border bg-border/20 px-3 py-2 font-mono text-sm leading-6 whitespace-pre">
+        <pre className="overflow-x-auto rounded-md contain-inline-size border border-border bg-border/20 px-3 py-2 font-mono text-sm leading-6 whitespace-pre">
           <InFence value={true}>{children}</InFence>
         </pre>
       );
@@ -367,10 +369,11 @@ function proseComponents(
       </ProseLink>
     ),
     // A table is a small figure inside the prose, not a page element: hairlines, a tinted
-    // header row, and its own horizontal scroll so a wide one never widens the column.
+    // header row, and its own horizontal scroll so a wide one never widens the column (the
+    // fence's containment); its words break only at spaces, whatever the prose around it does.
     table: ({ children }) => (
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm">{children}</table>
+      <div className="overflow-x-auto contain-inline-size">
+        <table className="w-full border-collapse text-sm break-normal">{children}</table>
       </div>
     ),
     thead: ({ children }) => <thead className="bg-border/20">{children}</thead>,

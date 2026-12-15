@@ -667,7 +667,7 @@ function ClampedText({ text, dimmed }: { text: string; dimmed: boolean }): React
         ref={ref}
         text={text}
         className={cn(
-          "space-y-2 text-sm break-words text-foreground select-text",
+          "space-y-2 self-stretch text-sm break-words text-foreground select-text",
           // Three lines by height, not `line-clamp`: a fenced block or a list inside the
           // text is its own box, which a line clamp does not reach into.
           !expanded && "max-h-[3lh] overflow-hidden",

@@ -54,13 +54,7 @@ import { createSessionSlice, useReviewStore, type SessionSlice } from "../stores
 import { NO_OPEN_FINDINGS } from "../stores/review/slice-factory";
 import { GALLERY_PATCH, galleryComments, galleryOverview } from "./component-gallery";
 import { setDescriptionOpen } from "../lib/description-fold";
-import {
-  POSTING_HEAD,
-  POSTING_LINES,
-  POSTING_PATHS,
-  POSTING_PR,
-  postingScene,
-} from "./preview-posting";
+import { POSTING_HEAD, POSTING_PR, postingScene } from "./preview-posting";
 import { usePostSheetStore } from "../stores/post-sheet";
 import { useQueueWatchStore } from "../stores/queue-watch";
 import { useLocalBranchesStore } from "../stores/local-branches";
@@ -1218,7 +1212,7 @@ function seedPostingScene(name: string): boolean {
   if (scene === undefined) {
     return false;
   }
-  const files = parsePatch(buildPathsPatch(POSTING_PATHS, POSTING_LINES), `preview:${name}`);
+  const files = parsePatch(scene.patch, `preview:${name}`);
   useGitHubStore.setState({ status: scene.status });
   seedSession({
     diff: { phase: "loaded", loadId: 1, files },
