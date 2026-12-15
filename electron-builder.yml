@@ -84,6 +84,7 @@ fileAssociations:
     rank: Owner
     isPackage: true
 mac:
+  icon: build/icon.icon
   category: public.app-category.developer-tools
   entitlementsInherit: build/entitlements.mac.plist
   notarize: false

@@ -17,7 +17,7 @@
     "build": "electron-vite build",
     "build:mac": "bun run build:cli && electron-vite build && electron-builder --mac --publish never",
     "postinstall": "electron-builder install-app-deps",
-    "gen:icon": "node scripts/gen-icon.mjs",
+    "gen:icon": "uv run --python 3.11 --with bpy==5.0.1 python scripts/gen-icon.py",
     "typecheck": "tsgo --noEmit -p tsconfig.node.json && tsgo --noEmit -p tsconfig.web.json && tsgo --noEmit -p tsconfig.tools.json && tsgo --noEmit -p tsconfig.shared.json",
     "typecheck:slow": "tsc --noEmit -p tsconfig.node.json --composite false && tsc --noEmit -p tsconfig.web.json --composite false && tsc --noEmit -p tsconfig.tools.json --composite false && tsc --noEmit -p tsconfig.shared.json",
     "lint": "oxlint --report-unused-disable-directives . && node scripts/check-comments.mjs",

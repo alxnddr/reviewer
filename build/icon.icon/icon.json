@@ -1,0 +1,21 @@
+{
+  "fill": { "solid": "srgb:0.07,0.07,0.08,1.0" },
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "art",
+          "glass": false,
+          "image-name-specializations": [
+            { "value": "light.png" },
+            { "appearance": "dark", "value": "dark.png" },
+            { "appearance": "tinted", "value": "tinted.png" }
+          ]
+        }
+      ],
+      "shadow": { "kind": "none", "opacity": 0 },
+      "translucency": { "enabled": false, "value": 0.5 }
+    }
+  ],
+  "supported-platforms": { "squares": ["macOS"] }
+}

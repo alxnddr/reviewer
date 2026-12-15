@@ -166,7 +166,8 @@ if (app.requestSingleInstanceLock()) {
       optimizer.watchWindowShortcuts(window);
     });
 
-    if (process.platform === "darwin") {
+    // A set icon stays put, so the packaged app leaves the Dock to its light and dark bundle icon.
+    if (!app.isPackaged) {
       app.dock?.setIcon(appIcon);
     }
 
