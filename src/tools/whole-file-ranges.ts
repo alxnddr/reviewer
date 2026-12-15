@@ -1,11 +1,11 @@
 import type { ReviewSide } from "../shared/review";
 import type { PatchFile } from "../shared/diff/patch";
 import { hunkSpan } from "../shared/diff/walk";
-import type { ValidationProblem } from "./review-validator";
+import type { ValidationProblem } from "./review-problems";
 
 type ExpandedIndex = readonly { readonly authored: number; readonly placeholder: boolean }[];
 
-export type WholeFileExpansion = {
+type WholeFileExpansion = {
   readonly layers: unknown;
   readonly problems: readonly ValidationProblem[];
   readonly restore: (problems: readonly ValidationProblem[]) => ValidationProblem[];
@@ -60,6 +60,7 @@ export function expandWholeFileRanges(
               : { why: "noLines" },
         });
       }
+      // A placeholder keeps the outline's shape, so the layer does not also report walking nothing.
       out.push({ ...range, side: "additions", startLine: 1, endLine: 1 });
       index.push({ authored, placeholder: true });
     }
@@ -108,6 +109,7 @@ export function expandWholeFileRanges(
 function fileSpans(file: PatchFile): { side: ReviewSide; startLine: number; endLine: number }[] {
   return file.fileDiff.hunks.flatMap((hunk) =>
     SIDES.flatMap((side) => {
+      // @pierre/diffs: additionLines/deletionLines count +/- lines; additionCount includes context.
       const changed = side === "additions" ? hunk.additionLines : hunk.deletionLines;
       const span = hunkSpan(hunk, side);
       return changed > 0 && span.end >= span.start

@@ -9,13 +9,12 @@ import {
   unlinkedPostableLine,
 } from "../../src/tools/review-emit";
 import { pullRequestUrl, type PullRequest } from "../../src/shared/pull-request";
-import {
-  describeProblem,
-  describeWarning,
-  type ValidationDeps,
-  type ValidationProblem,
-  type ValidationWarning,
-} from "../../src/tools/review-validator";
+import { describeProblem, describeWarning } from "../../src/tools/review-problem-text";
+import type {
+  ValidationDeps,
+  ValidationProblem,
+  ValidationWarning,
+} from "../../src/tools/review-problems";
 import {
   coverageOfPatch,
   layerExtentsOf,

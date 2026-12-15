@@ -3,7 +3,7 @@ import { ANALYSIS_CACHE_KEY, parsePatch } from "../shared/diff/patch";
 import { MULTI_STATUS_PATCH, TWO_FILE_PATCH, TWO_HUNKS_PATCH } from "../shared/diff/fixtures";
 import { coverageOfPatch, layerExtentsOf } from "./review-coverage";
 import { emitReviewArtifact } from "./review-emit";
-import { describeProblem, parseReviewArtifact } from "./review-validator";
+import { describeProblem } from "./review-problem-text";
 import { expandWholeFileRanges } from "./whole-file-ranges";
 
 const TWO_HUNKS = parsePatch(TWO_HUNKS_PATCH, ANALYSIS_CACHE_KEY);
@@ -102,9 +102,7 @@ describe("whole-file ranges through emitReviewArtifact", () => {
     const result = emit([{ label: "All", ranges: [{ file: "src/two-hunks.txt" }] }]);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const written = JSON.parse(result.bytes) as { layers: { ranges: { side?: string }[] }[] };
-    expect(written.layers[0]?.ranges.every((range) => range.side !== undefined)).toBe(true);
-    expect(parseReviewArtifact(result.bytes).ok).toBe(true);
+    expect(result.artifact.layers[0]?.ranges.every((range) => range.side !== undefined)).toBe(true);
     const coverage = coverageOfPatch(TWO_HUNKS_PATCH, layerExtentsOf(result.artifact.layers));
     if (!coverage.ok) throw new Error("expected a report");
     expect(coverage.report.uncoveredSpans).toEqual([]);

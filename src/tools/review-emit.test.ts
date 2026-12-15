@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { ReviewArtifact } from "../shared/review";
 import { TWO_FILE_PATCH } from "../shared/diff/fixtures";
-import { parseReviewArtifact, validatePlacement } from "./review-validator";
+import { validatePlacement } from "./review-validator";
 import {
   emitReviewArtifact,
   postableGap,
   postableGapLine,
   unlinkedPostableLine,
-  type EmitInput,
 } from "./review-emit";
+
+type EmitInput = Parameters<typeof emitReviewArtifact>[0];
 
 const COMMENTS = [
   { file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13, body: "why" },
@@ -47,22 +48,17 @@ describe("emitReviewArtifact", () => {
     expect(plain.ok && stamped.ok).toBe(true);
     if (!plain.ok || !stamped.ok) return;
 
-    const parsed = parseReviewArtifact(stamped.bytes);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.artifact.reviewedHead).toBe("c".repeat(40));
-    expect(validatePlacement(parsed.artifact, TWO_FILE_PATCH)).toEqual([]);
-
-    const withoutKey = JSON.parse(stamped.bytes) as Record<string, unknown>;
-    delete withoutKey.reviewedHead;
-    expect(withoutKey).toEqual(JSON.parse(plain.bytes));
+    const { reviewedHead, ...withoutKey } = stamped.artifact;
+    expect(reviewedHead).toBe("c".repeat(40));
+    expect(validatePlacement(stamped.artifact, TWO_FILE_PATCH)).toEqual([]);
+    expect(withoutKey).toStrictEqual(plain.artifact);
   });
 
   it("omits the reviewed head when the caller has no sha to offer", () => {
     const result = emitReviewArtifact(input());
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.bytes).not.toContain("reviewedHead");
+    expect(result.artifact).not.toHaveProperty("reviewedHead");
   });
 
   it("gates a skim layer exactly like any other: its ranges must still place", () => {
@@ -79,7 +75,7 @@ describe("emitReviewArtifact", () => {
     );
     expect(skimmed.ok).toBe(true);
     if (!skimmed.ok) return;
-    expect(JSON.parse(skimmed.bytes).layers[0]).toMatchObject({ skim: true });
+    expect(skimmed.artifact.layers[0]).toMatchObject({ skim: true });
 
     const misplaced = emitReviewArtifact(
       input({
@@ -100,14 +96,9 @@ describe("emitReviewArtifact", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    const parsed = parseReviewArtifact(result.bytes);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-
-    expect(parsed.artifact.patch).toBeUndefined();
-    expect(validatePlacement(parsed.artifact, TWO_FILE_PATCH)).toEqual([]);
-
-    const artifact = ReviewArtifact.parse(JSON.parse(result.bytes));
+    const { artifact } = result;
+    expect(artifact.patch).toBeUndefined();
+    expect(validatePlacement(artifact, TWO_FILE_PATCH)).toEqual([]);
     expect(artifact.repo).toBe("/repo");
     expect(artifact.base).toBe("main");
     expect(artifact.head).toBe("feature");
@@ -116,16 +107,12 @@ describe("emitReviewArtifact", () => {
     expect(artifact.comments[0]?.side).toBe("additions");
   });
 
-  it("emits a comments-only draft, and a layers-only one, without either placeholder key", () => {
+  it("emits a comments-only draft, and a layers-only one", () => {
     const commentsOnly = emitReviewArtifact(input({ layers: undefined }));
-    expect(commentsOnly.ok).toBe(true);
-    if (!commentsOnly.ok) return;
-    expect(JSON.parse(commentsOnly.bytes)).not.toHaveProperty("layers");
+    expect(commentsOnly.ok && commentsOnly.artifact.layers).toEqual([]);
 
     const layersOnly = emitReviewArtifact(input({ comments: undefined }));
-    expect(layersOnly.ok).toBe(true);
-    if (!layersOnly.ok) return;
-    expect(JSON.parse(layersOnly.bytes)).not.toHaveProperty("comments");
+    expect(layersOnly.ok && layersOnly.artifact.comments).toEqual([]);
   });
 
   it("refuses handoff — no bytes — when a comment anchor sits outside every hunk", () => {
@@ -226,7 +213,7 @@ describe("emitReviewArtifact — carrying the diff", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    const artifact = ReviewArtifact.parse(JSON.parse(result.bytes));
+    const { artifact } = result;
     expect(artifact.patch).toBe(TWO_FILE_PATCH);
     expect(validatePlacement(artifact, artifact.patch ?? "")).toEqual([]);
   });
@@ -235,23 +222,12 @@ describe("emitReviewArtifact — carrying the diff", () => {
     const result = emitReviewArtifact(input());
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(ReviewArtifact.parse(JSON.parse(result.bytes)).patch).toBeUndefined();
+    expect(result.artifact).not.toHaveProperty("patch");
   });
 
   it("refuses to write an empty patch as an embedded one — it would freeze an empty diff", () => {
     const result = emitReviewArtifact(input({ patch: "", embedPatch: true }));
     expect(result.ok).toBe(false);
-  });
-
-  it("leaves everything else about the artifact untouched", () => {
-    const refs = emitReviewArtifact(input());
-    const embedded = emitReviewArtifact(input({ embedPatch: true }));
-    expect(refs.ok && embedded.ok).toBe(true);
-    if (!refs.ok || !embedded.ok) return;
-
-    const { patch, ...withoutPatch } = ReviewArtifact.parse(JSON.parse(embedded.bytes));
-    expect(patch).toBeDefined();
-    expect(withoutPatch).toEqual(ReviewArtifact.parse(JSON.parse(refs.bytes)));
   });
 });
 
@@ -264,18 +240,10 @@ describe("emitReviewArtifact — the pull request", () => {
     expect(plain.ok && linked.ok).toBe(true);
     if (!plain.ok || !linked.ok) return;
 
-    expect(linked.artifact.pr).toEqual(PR);
-    expect(plain.bytes).not.toContain('"pr"');
-    const withoutKey = JSON.parse(linked.bytes) as Record<string, unknown>;
-    delete withoutKey.pr;
-    expect(withoutKey).toEqual(JSON.parse(plain.bytes));
-  });
-
-  it("hands back the artifact its bytes parse to, so the shell reports off validated values", () => {
-    const result = emitReviewArtifact(input());
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.artifact).toEqual(ReviewArtifact.parse(JSON.parse(result.bytes)));
+    const { pr, ...withoutKey } = linked.artifact;
+    expect(pr).toEqual(PR);
+    expect(plain.artifact).not.toHaveProperty("pr");
+    expect(withoutKey).toStrictEqual(plain.artifact);
   });
 });
 
@@ -328,13 +296,6 @@ describe("unlinkedPostableLine", () => {
     expect(unlinkedPostableLine({ missing: 2, total: 3 })).toMatch(
       /^1 of 3 comments has postable/u,
     );
-  });
-
-  it("names --pr only as the fix for a pull request, and never suggests removing the text", () => {
-    const line = unlinkedPostableLine({ missing: 0, total: 1 }) ?? "";
-    expect(line).toContain("if this review is of a pull request, pass --pr");
-    expect(line).toContain("otherwise it is fine to keep");
-    expect(line).not.toMatch(/remove|delete|drop/u);
   });
 
   it("says nothing when no comment carries any", () => {

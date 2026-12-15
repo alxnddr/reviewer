@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { overviewProseWords, overviewWordsLine, overviewWordsOf } from "./review-words";
+import { overviewProseWords, overviewWordsLine } from "./review-words";
 
 describe("overviewProseWords", () => {
   it("counts paragraphs, list items, blockquotes and callout text", () => {
@@ -30,16 +30,6 @@ describe("overviewProseWords", () => {
 
   it("counts a field that does not parse the way the app falls back to drawing it", () => {
     expect(overviewProseWords("one <b>two")).toBeGreaterThan(0);
-  });
-});
-
-describe("overviewWordsOf", () => {
-  it("reads an untrusted draft or artifact: 0 without an overview, null when unreadable", () => {
-    expect(overviewWordsOf({ overview: { title: "T", body: "One two." } })).toBe(2);
-    expect(overviewWordsOf({ comments: [] })).toBe(0);
-    expect(overviewWordsOf({ overview: { title: "T" } })).toBeNull();
-    expect(overviewWordsOf({ overview: "text" })).toBeNull();
-    expect(overviewWordsOf([])).toBeNull();
   });
 });
 

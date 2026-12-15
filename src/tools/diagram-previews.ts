@@ -8,13 +8,8 @@ import {
   type ReladrawLibrary,
   type ReladrawToken,
 } from "../shared/reladraw";
-import {
-  describeProblem,
-  describeWarning,
-  type DocumentSite,
-  type ValidationProblem,
-  type ValidationWarning,
-} from "./review-validator";
+import { describeProblem, describeWarning } from "./review-problem-text";
+import type { DocumentSite, ValidationProblem, ValidationWarning } from "./review-problems";
 
 export const PREVIEW_APPEARANCES = ["light", "dark"] as const;
 export type PreviewAppearance = (typeof PREVIEW_APPEARANCES)[number];
@@ -44,7 +39,7 @@ export const PREVIEW_PALETTES: Record<PreviewAppearance, Record<ReladrawToken, s
   },
 };
 
-export type DiagramPreview = {
+type DiagramPreview = {
   readonly name: string;
   readonly site: DocumentSite;
   readonly line: number;
@@ -104,6 +99,7 @@ export function diagramPreviews(
     if (!parsed.ok) {
       continue;
     }
+    // Only reladraw: mermaid needs a DOM to lay out.
     const fences = diagramFences(parsed.tree).filter((fence) => fence.language === "reladraw");
     for (const [index, fence] of fences.entries()) {
       const name = `${stem}.${index + 1}`;
@@ -171,38 +167,46 @@ export function previewLines(
     return [`diagram previews: no reladraw diagram in the draft — nothing written to ${dir}`];
   }
   const drawn = previews.filter((preview) => preview.problem === null).length;
-  const lines = [
-    drawn === previews.length
-      ? `diagram previews: ${previews.length} reladraw diagram(s), written to ${dir}`
-      : drawn === 0
-        ? `diagram previews: ${previews.length} reladraw diagram(s), none drawn — nothing written to ${dir}`
-        : `diagram previews: ${previews.length} reladraw diagram(s), ${drawn} drawn and written to ${dir}`,
+  return [
+    previewHeadline(previews.length, drawn, dir),
+    ...previews.flatMap((preview) => previewEntry(preview, saidElsewhere)),
   ];
-  for (const preview of previews) {
-    if (preview.problem !== null) {
-      const sentence = describeProblem(preview.problem);
-      if (saidElsewhere.has(sentence)) {
-        lines.push(`  ${preview.name}: not drawn — among the problems`);
-      } else {
-        lines.push(`  ${preview.name}: not drawn`, `    - ${sentence}`);
-      }
-      continue;
-    }
-    const sentences = preview.warnings.map((warning) => describeWarning(warning));
-    const unsaid = sentences.filter((sentence) => !saidElsewhere.has(sentence));
-    const said = sentences.length - unsaid.length;
-    const count =
-      sentences.length === 0
-        ? "no findings"
-        : said === 0
-          ? `${sentences.length} finding(s)`
-          : said === sentences.length
-            ? `${sentences.length} finding(s), among the warnings`
-            : `${sentences.length} finding(s), ${said} among the warnings`;
-    lines.push(`  ${preview.name}: ${preview.files.join(", ")} — ${count}`);
-    for (const sentence of unsaid) {
-      lines.push(`    - ${sentence}`);
-    }
+}
+
+function previewHeadline(total: number, drawn: number, dir: string): string {
+  const diagrams = `diagram previews: ${total} reladraw diagram(s)`;
+  if (drawn === total) {
+    return `${diagrams}, written to ${dir}`;
   }
-  return lines;
+  return drawn === 0
+    ? `${diagrams}, none drawn — nothing written to ${dir}`
+    : `${diagrams}, ${drawn} drawn and written to ${dir}`;
+}
+
+function previewEntry(preview: DiagramPreviewReport, saidElsewhere: ReadonlySet<string>): string[] {
+  if (preview.problem !== null) {
+    const sentence = describeProblem(preview.problem);
+    return saidElsewhere.has(sentence)
+      ? [`  ${preview.name}: not drawn — among the problems`]
+      : [`  ${preview.name}: not drawn`, `    - ${sentence}`];
+  }
+  const sentences = preview.warnings.map((warning) => describeWarning(warning));
+  const unsaid = sentences.filter((sentence) => !saidElsewhere.has(sentence));
+  const count = findingCount(sentences.length, sentences.length - unsaid.length);
+  return [
+    `  ${preview.name}: ${preview.files.join(", ")} — ${count}`,
+    ...unsaid.map((sentence) => `    - ${sentence}`),
+  ];
+}
+
+function findingCount(total: number, said: number): string {
+  if (total === 0) {
+    return "no findings";
+  }
+  if (said === 0) {
+    return `${total} finding(s)`;
+  }
+  return said === total
+    ? `${total} finding(s), among the warnings`
+    : `${total} finding(s), ${said} among the warnings`;
 }

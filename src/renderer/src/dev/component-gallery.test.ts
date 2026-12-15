@@ -9,14 +9,13 @@ import { parseArtifactBytes } from "../../../shared/review";
 import { reviewFromFiles } from "../../../shared/review-files/read";
 import { filesOfArtifact } from "../../../shared/review-files/write";
 import { checkReladraw, drawReladraw } from "../../../shared/reladraw";
-import {
-  parseReviewArtifact,
-  reviewWarnings,
-  validatePlacement,
-  type ValidationDeps,
-  type ValidationProblem,
-  type ValidationWarning,
-} from "../../../tools/review-validator";
+import { parseReviewArtifact, validatePlacement } from "../../../tools/review-validator";
+import { reviewWarnings } from "../../../tools/review-warnings";
+import type {
+  ValidationDeps,
+  ValidationProblem,
+  ValidationWarning,
+} from "../../../tools/review-problems";
 import { INLINE_MAX_HEIGHT, inlineScale, svgSize } from "../lib/diagram-view";
 import {
   GALLERY_CHAPTER,
@@ -54,7 +53,7 @@ const GALLERY_ARTIFACT = JSON.stringify({
 });
 
 async function gate(): Promise<{ problems: ValidationProblem[]; warnings: ValidationWarning[] }> {
-  const parsed = parseReviewArtifact(GALLERY_ARTIFACT);
+  const parsed = parseReviewArtifact(JSON.parse(GALLERY_ARTIFACT));
   if (!parsed.ok) {
     throw new Error(`gallery artifact must parse: ${JSON.stringify(parsed.problems)}`);
   }

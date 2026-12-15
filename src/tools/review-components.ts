@@ -9,7 +9,7 @@ import {
 import { DIAGRAM_FENCES, DIAGRAM_LANGUAGES, type DiagramLanguage } from "../shared/diagrams";
 import { RELADRAW_GUIDE, RELADRAW_GUIDE_VERSION, type GuideSection } from "./reladraw-guide";
 
-export type AttributeDoc = {
+type AttributeDoc = {
   name: string;
   required: boolean;
   values: string[] | null;
@@ -17,7 +17,7 @@ export type AttributeDoc = {
   description: string | null;
 };
 
-export type ComponentDoc = {
+type ComponentDoc = {
   name: TagName;
   placement: TagPlacement;
   children: TagChildren;
@@ -26,14 +26,14 @@ export type ComponentDoc = {
   example: string;
 };
 
-export type FenceDoc = {
+type FenceDoc = {
   language: DiagramLanguage;
   description: string;
   checked: boolean;
   example: string;
 };
 
-export type ComponentCatalogDoc = {
+type ComponentCatalogDoc = {
   fields: string[];
   rules: string[];
   components: ComponentDoc[];
@@ -121,14 +121,16 @@ function holds(children: TagChildren): string {
   }
 }
 
+function presence(attribute: AttributeDoc): string {
+  if (attribute.required) {
+    return "required";
+  }
+  return attribute.default === null ? "optional" : `optional, default ${attribute.default}`;
+}
+
 function attributeLine(attribute: AttributeDoc): string {
   const values = attribute.values === null ? "string" : attribute.values.join(" | ");
-  const presence = attribute.required
-    ? "required"
-    : attribute.default === null
-      ? "optional"
-      : `optional, default ${attribute.default}`;
-  return `    ${attribute.name}  ${values}  (${presence})`;
+  return `    ${attribute.name}  ${values}  (${presence(attribute)})`;
 }
 
 export function componentCatalogText(catalog: ComponentCatalogDoc = componentCatalog()): string[] {
@@ -147,7 +149,7 @@ export function componentCatalogText(catalog: ComponentCatalogDoc = componentCat
   return lines;
 }
 
-export type CatalogSelection = {
+type CatalogSelection = {
   components: ComponentDoc[];
   fences: FenceDoc[];
   unknown: string[];

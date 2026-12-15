@@ -45,7 +45,7 @@ const SIDES: readonly ReviewSide[] = ["deletions", "additions"];
 
 export type ChangedLines = Record<ReviewSide, ReadonlySet<number>>;
 
-export type LayerExtent = { readonly ranges: readonly ReviewAnchor[] };
+type LayerExtent = { readonly ranges: readonly ReviewAnchor[] };
 
 export function layerExtentsOf(layers: readonly ReviewLayerInput[]): LayerExtent[] {
   return walkLayerInputs(layers).map((entry) => entry.layer);
@@ -116,9 +116,9 @@ export function coverageOfFiles(
   };
 }
 
-export type ChangedSpan = LineSpan & { side: ReviewSide };
+type ChangedSpan = LineSpan & { side: ReviewSide };
 
-export type HunkExtent = LineSpan & { side: ReviewSide };
+type HunkExtent = LineSpan & { side: ReviewSide };
 
 export type FileUniverse =
   | {
@@ -169,7 +169,7 @@ export type HunkLines = {
   lines: HunkLine[];
 };
 
-export type FileUniverseWithLines = FileUniverse & { hunkLines: HunkLines[] };
+type FileUniverseWithLines = FileUniverse & { hunkLines: HunkLines[] };
 
 export function changedLineUniverseWithLines(patch: string): FileUniverseWithLines[] {
   return parsePatch(patch, ANALYSIS_CACHE_KEY).map((file) => ({
@@ -182,6 +182,7 @@ export function hunkLines(file: PatchFile): HunkLines[] {
   const { additionLines, deletionLines } = file.fileDiff;
   return file.fileDiff.hunks.map((hunk) => {
     const lines: HunkLine[] = [];
+    // walkHunkLines emits each context line twice, old side first; pair them in order.
     const pendingOld: number[] = [];
     walkHunkLines(hunk, (line) => {
       if (line.kind === "context") {
@@ -247,6 +248,7 @@ export function nonCoverableReason(
   file: PatchFile,
   changed: ChangedLines,
 ): NonCoverableReason | null {
+  // isBinary first: a binary change parses as type "change".
   if (file.isBinary) {
     return "binary";
   }

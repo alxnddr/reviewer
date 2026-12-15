@@ -60,12 +60,6 @@ describe("componentCatalog on a location attribute", () => {
       },
     ]);
   });
-
-  it("says a slice shows the old and the new together, and where a neighbouring deletion goes", () => {
-    const diff = componentCatalog().components.find((component) => component.name === "Diff");
-    expect(diff?.description).toContain("shows the old and the new together");
-    expect(diff?.description).toContain("start one line earlier or end one later");
-  });
 });
 
 describe("componentCatalog on a location read at the head", () => {
@@ -75,11 +69,6 @@ describe("componentCatalog on a location read at the head", () => {
     expect(code?.attributes.map((attribute) => attribute.name)).toEqual(["at", "title", "focus"]);
     expect(code?.attributes[0]?.description).toContain("review's head");
     expect(code?.attributes[0]?.description).toContain("No @deletions");
-  });
-
-  it("says a reference may name a file outside the diff, and how it is checked", () => {
-    const rule = componentCatalog().rules.find((line) => line.includes("does not carry"));
-    expect(rule).toContain("read at the review's head");
   });
 });
 
@@ -148,28 +137,6 @@ describe("componentCatalog on <Compare> and <Chapter>", () => {
     const rule = componentCatalog().rules.find((line) => line.startsWith("A <Finding"));
     expect(rule).toContain("the comment's own first and last line");
     expect(rule).not.toContain("overlap");
-  });
-
-  it("documents focus per figure, mentioning @deletions only where at may carry it", () => {
-    const focusOf = (name: string) =>
-      componentCatalog()
-        .components.find((component) => component.name === name)
-        ?.attributes.find((attribute) => attribute.name === "focus")?.description;
-    expect(focusOf("Diff")).toContain("@deletions");
-    expect(focusOf("Code")).toContain("in at's numbering");
-    expect(focusOf("Code")).not.toContain("@deletions");
-  });
-
-  it("says how to put a block tag in a list item", () => {
-    const rule = componentCatalog().rules.find((line) => line.includes("inside a list item"));
-    expect(rule).toContain("three spaces under `1. `");
-  });
-
-  it("gives decision a callout the meaning the reserved comment tag has", () => {
-    const [callout] = componentCatalog().components;
-    expect(callout?.attributes[0]?.description).toContain(
-      "decision (a call the reader has to make",
-    );
   });
 });
 

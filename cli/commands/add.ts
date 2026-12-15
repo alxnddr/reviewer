@@ -41,7 +41,7 @@ import {
 } from "../../src/shared/review-files/text";
 import { coverageOfPatch, hunkLines, layerExtentsOf } from "../../src/tools/review-coverage";
 import { emitReviewArtifact } from "../../src/tools/review-emit";
-import type { ValidationProblem } from "../../src/tools/review-validator";
+import type { ValidationProblem } from "../../src/tools/review-problems";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext, type StdinText } from "../context";
 import {
   openDraft,

@@ -3,17 +3,12 @@ import { countLabel } from "../shared/plural";
 import { hasPostable } from "../shared/postable-comment";
 import type { PullRequest } from "../shared/pull-request";
 import type { ReviewArtifact } from "../shared/review";
-import {
-  parseReviewArtifact,
-  reviewWarnings,
-  validatePlacement,
-  type ValidationDeps,
-  type ValidationProblem,
-  type ValidationWarning,
-} from "./review-validator";
+import { parseReviewArtifact, validatePlacement } from "./review-validator";
+import { reviewWarnings } from "./review-warnings";
+import type { ValidationDeps, ValidationProblem, ValidationWarning } from "./review-problems";
 import { expandWholeFileRanges } from "./whole-file-ranges";
 
-export type EmitInput = {
+type EmitInput = {
   repo: string;
   base: string;
   head: string;
@@ -27,8 +22,8 @@ export type EmitInput = {
   deps?: ValidationDeps;
 };
 
-export type EmitResult =
-  | { ok: true; bytes: string; artifact: ReviewArtifact; warnings: ValidationWarning[] }
+type EmitResult =
+  | { ok: true; artifact: ReviewArtifact; warnings: ValidationWarning[] }
   | { ok: false; problems: ValidationProblem[] };
 
 export function emitReviewArtifact(input: EmitInput): EmitResult {
@@ -37,7 +32,7 @@ export function emitReviewArtifact(input: EmitInput): EmitResult {
     parsePatch(input.patch, ANALYSIS_CACHE_KEY),
   );
 
-  const candidate = {
+  const candidate = withoutUndefined({
     repo: input.repo,
     base: input.base,
     head: input.head,
@@ -47,10 +42,9 @@ export function emitReviewArtifact(input: EmitInput): EmitResult {
     overview: input.overview,
     comments: input.comments,
     layers: expansion.layers,
-  };
-  const bytes = JSON.stringify(candidate, null, 2);
+  });
 
-  const parsed = parseReviewArtifact(bytes);
+  const parsed = parseReviewArtifact(candidate);
   if (!parsed.ok) {
     return { ok: false, problems: [...expansion.problems, ...expansion.restore(parsed.problems)] };
   }
@@ -60,13 +54,12 @@ export function emitReviewArtifact(input: EmitInput): EmitResult {
     ...expansion.restore(validatePlacement(parsed.artifact, input.patch, deps)),
   ];
   return problems.length === 0
-    ? {
-        ok: true,
-        bytes,
-        artifact: parsed.artifact,
-        warnings: reviewWarnings(parsed.artifact, deps),
-      }
+    ? { ok: true, artifact: parsed.artifact, warnings: reviewWarnings(parsed.artifact, deps) }
     : { ok: false, problems };
+}
+
+function withoutUndefined(fields: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }
 
 export function postableGap(artifact: ReviewArtifact): { missing: number; total: number } {

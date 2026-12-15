@@ -16,30 +16,17 @@ export function overviewProseWords(body: string): number {
   return words;
 }
 
-export function overviewWordsOf(value: unknown): number | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-  const { overview } = value;
-  if (overview === undefined) {
-    return 0;
-  }
-  if (!isRecord(overview)) {
-    return null;
-  }
-  const { body } = overview;
-  return typeof body === "string" ? overviewProseWords(body) : null;
+type OverviewHolder = { readonly overview?: { readonly body: string } | undefined };
+
+export function overviewWordsOf({ overview }: OverviewHolder): number {
+  return overview === undefined ? 0 : overviewProseWords(overview.body);
 }
 
 export const OVERVIEW_WORD_BUDGET = 400;
 
-export const OVERVIEW_WORD_AIM = { least: 100, most: 250 } as const;
+const OVERVIEW_WORD_AIM = { least: 100, most: 250 } as const;
 
 export function overviewWordsLine(words: number): string {
   const { least, most } = OVERVIEW_WORD_AIM;
   return `overview prose: ${words} ${words === 1 ? "word" : "words"} (aim ${least}–${most}; warns past ${OVERVIEW_WORD_BUDGET})`;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

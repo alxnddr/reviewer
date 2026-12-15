@@ -1,4 +1,5 @@
-import { describeWarning, type ValidationWarning } from "../src/tools/review-validator";
+import { describeWarning } from "../src/tools/review-problem-text";
+import type { ValidationWarning } from "../src/tools/review-problems";
 import type { ReviewLeftOut } from "../src/shared/review-left-out";
 import type { LocalContext } from "./context";
 import { locatedLine, locatedWarning, type FolderMap } from "./located";

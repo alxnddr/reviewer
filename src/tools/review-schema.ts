@@ -22,7 +22,7 @@ export type ReviewFolderFile = {
   readonly schema: ReviewJsonSchema;
 };
 
-export type ReviewFolderSchema = {
+type ReviewFolderSchema = {
   readonly title: string;
   readonly description: string;
   readonly format: typeof REVIEW_FORMAT;

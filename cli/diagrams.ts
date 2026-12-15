@@ -10,7 +10,7 @@ import {
 import type { DiagramCheck, DiagramCheckers } from "../src/shared/diagrams";
 import { MERMAID_CONFIG, mermaidFailure, refuseMermaid } from "../src/shared/mermaid";
 import { checkReladraw } from "../src/shared/reladraw";
-import type { ValidationDeps } from "../src/tools/review-validator";
+import type { ValidationDeps } from "../src/tools/review-problems";
 
 const PASS: DiagramCheck = { ok: true, findings: [] };
 

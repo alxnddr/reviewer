@@ -10,6 +10,7 @@ export type Carried =
   | { readonly status: "changed"; readonly to: AnchorSpan }
   | { readonly status: "gone"; readonly why: GoneReason };
 
+// An insertion has oldFrom === oldTo: it stands before old line oldFrom.
 type ChangeRun = { oldFrom: number; oldTo: number; newFrom: number; newTo: number };
 
 export function carryAdditions(anchor: AnchorSpan, since: readonly PatchFile[]): Carried {
@@ -87,6 +88,7 @@ export function carryDeletions(
 
 function fileOnceNamed(files: readonly PatchFile[], path: string): PatchFile | null {
   return (
+    // A rename wins over a new file that took the name: the finding's lines went with the rename.
     files.find((file) => file.previousPath === path) ??
     files.find((file) => file.previousPath === null && file.path === path) ??
     null

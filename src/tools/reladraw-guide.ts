@@ -1,3 +1,4 @@
+// Must equal the installed reladraw version (held by reladraw-guide.test.ts).
 export const RELADRAW_GUIDE_VERSION = "0.37.0";
 
 export type GuideSection = {

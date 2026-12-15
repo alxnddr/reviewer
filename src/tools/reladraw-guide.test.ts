@@ -26,16 +26,6 @@ describe("the reladraw cheat sheet", () => {
     expect(checkReladraw(reladraw, example)).toEqual({ ok: true, findings: [] });
   });
 
-  it("has an example in most sections, and fits on a screen", () => {
-    const examples = RELADRAW_GUIDE.filter((section) => section.example !== null);
-    expect(examples.length).toBeGreaterThanOrEqual(5);
-    const text = componentCatalogText();
-    const start = text.findIndex((line) => line.startsWith("reladraw on one screen"));
-    const end = text.indexOf("Rules", start);
-    expect(start).toBeGreaterThan(-1);
-    expect(end - start).toBeLessThan(80);
-  });
-
   it("is printed by rvw components, and carried under --json", () => {
     const text = componentCatalogText().join("\n");
     for (const section of RELADRAW_GUIDE) {

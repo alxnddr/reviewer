@@ -7,14 +7,13 @@ import {
   type ReviewFileProblem,
 } from "../src/shared/review-files/problems";
 import type { FileLocations, TextLocation } from "../src/shared/review-files/read";
-import {
-  describeProblem,
-  describeWarning,
-  type DocumentSite,
-  type ProseSite,
-  type ValidationProblem,
-  type ValidationWarning,
-} from "../src/tools/review-validator";
+import { describeProblem, describeWarning } from "../src/tools/review-problem-text";
+import type {
+  DocumentSite,
+  ProseSite,
+  ValidationProblem,
+  ValidationWarning,
+} from "../src/tools/review-problems";
 import { shownField } from "./shown-text";
 
 export type LocatedProblem = {
@@ -84,7 +83,6 @@ const MAX_SHOWN_PATH = 160;
 
 function problemLocation(problem: ValidationProblem, map: FolderMap, repeat: number): FileLocation {
   switch (problem.kind) {
-    case "invalidJson":
     case "missingPatch":
       return AT_REVIEW_JSON;
     case "schema":

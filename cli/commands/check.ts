@@ -1,11 +1,11 @@
 import { buildCommand } from "@stricli/core";
-import {
-  reviewWarnings,
-  validatePlacement,
-  type ValidationDeps,
-  type ValidationProblem,
-  type ValidationWarning,
-} from "../../src/tools/review-validator";
+import { validatePlacement } from "../../src/tools/review-validator";
+import { reviewWarnings } from "../../src/tools/review-warnings";
+import type {
+  ValidationDeps,
+  ValidationProblem,
+  ValidationWarning,
+} from "../../src/tools/review-problems";
 import {
   coverageOfPatch,
   isFullyCovered,
