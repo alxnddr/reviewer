@@ -13,7 +13,6 @@ import { assertNever } from "../../../shared/assert";
 import type { CommitSha } from "../../../shared/git";
 import type { PatchFile } from "../../../shared/diff/patch";
 import type { PullRequest } from "../../../shared/pull-request";
-import type { PullRequestWorktree } from "../../../shared/pull-request-ipc";
 import type { Comment, ReviewLayer, ReviewOverview } from "../../../shared/review";
 import { EMPTY_COMMENTS, EMPTY_LAYERS, useDocumentWiring } from "@/components/DocumentWiring";
 import { layerSectionDomId } from "@/components/OverviewLayerSection";
@@ -121,7 +120,6 @@ type DocumentProse = {
   pr: PullRequest | null;
   reviewedHead: CommitSha | null;
   moved: PullRequestMoved | null;
-  worktree: PullRequestWorktree | null;
   progress: MovedProgress;
   drift: ReviewDrift | null;
   setActiveLayer: WalkthroughSlice["setActiveLayer"];
@@ -144,7 +142,7 @@ export function useDocumentProse(): DocumentProse {
   const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);
   const readFiles = useReviewStore((state) => selectActiveSlice(state)?.readFiles ?? NO_READ_FILES);
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
-  const { moved, worktree, progress } = usePullRequestMoved(pr, reviewedHead, repoPath);
+  const { moved, progress } = usePullRequestMoved(pr, reviewedHead, repoPath);
   const setActiveLayer = useReviewStore((state) => state.setActiveLayer);
   const focusReference = useReviewStore((state) => state.focusReference);
   const { figures, head, chapters, findings } = useDocumentWiring();
@@ -175,7 +173,6 @@ export function useDocumentProse(): DocumentProse {
     pr,
     reviewedHead,
     moved,
-    worktree,
     progress,
     drift,
     setActiveLayer,
