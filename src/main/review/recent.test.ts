@@ -25,7 +25,6 @@ import { NO_PROGRESS } from "../../shared/review-progress";
 import { reviewsDir } from "../../shared/node/reviews-dir";
 import { createProgressStore, type ProgressStore } from "./progress";
 import {
-  createRecentReads,
   listRecentReviews,
   RECENT_MAX,
   summarizeArtifact,
@@ -56,7 +55,7 @@ function sourcesIn(home: string): RecentSources {
   return {
     progress: progressIn(home),
     worktreesDir: worktreesIn(home),
-    recentReads: createRecentReads(),
+    recentReads: new Map(),
   };
 }
 
@@ -328,7 +327,7 @@ describe("listRecentReviews", () => {
     });
 
     const result = await listRecentReviews(
-      { progress, worktreesDir: worktreesIn(home), recentReads: createRecentReads() },
+      { progress, worktreesDir: worktreesIn(home), recentReads: new Map() },
       env,
       home,
     );
@@ -357,7 +356,7 @@ describe("listRecentReviews", () => {
     await progress.writePosted(opened, PENDING_ONE);
 
     const result = await listRecentReviews(
-      { progress, worktreesDir: worktreesIn(home), recentReads: createRecentReads() },
+      { progress, worktreesDir: worktreesIn(home), recentReads: new Map() },
       env,
       home,
     );
@@ -391,7 +390,7 @@ describe("listRecentReviews", () => {
     };
 
     await listRecentReviews(
-      { progress, worktreesDir: worktreesIn(home), recentReads: createRecentReads() },
+      { progress, worktreesDir: worktreesIn(home), recentReads: new Map() },
       env,
       home,
     );
@@ -421,7 +420,7 @@ describe("listRecentReviews", () => {
     });
 
     await listRecentReviews(
-      { progress, worktreesDir: worktreesIn(home), recentReads: createRecentReads() },
+      { progress, worktreesDir: worktreesIn(home), recentReads: new Map() },
       env,
       home,
     );
@@ -448,7 +447,7 @@ describe("listRecentReviews", () => {
     });
 
     const result = await listRecentReviews(
-      { progress, worktreesDir: worktreesIn(home), recentReads: createRecentReads() },
+      { progress, worktreesDir: worktreesIn(home), recentReads: new Map() },
       env,
       home,
     );

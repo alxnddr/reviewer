@@ -19,14 +19,14 @@ import type { GitRunner } from "../git/runner";
 import { realPath } from "../pull-request/worktrees";
 import { branchLocation } from "./locations";
 
-export const SCAN_DEPTH = 3;
-export const MAX_DIRECTORIES = 2000;
-export const MAX_REPOS = 100;
-export const BRANCHES_PER_REPO = 5;
-export const BRANCHES_MAX = 40;
-export const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
-export const GIT_CONCURRENCY = 4;
-export const SCAN_MEMO_MS = 60_000;
+const SCAN_DEPTH = 3;
+const MAX_DIRECTORIES = 2000;
+const MAX_REPOS = 100;
+const BRANCHES_PER_REPO = 5;
+const BRANCHES_MAX = 40;
+const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
+const GIT_CONCURRENCY = 4;
+const SCAN_MEMO_MS = 60_000;
 
 const SKIPPED_DIRECTORIES = new Set(["node_modules"]);
 
@@ -66,7 +66,7 @@ async function childFolders(dir: string): Promise<string[]> {
   }
 }
 
-export async function findRepositories(folders: readonly string[]): Promise<FoundRepos> {
+async function findRepositories(folders: readonly string[]): Promise<FoundRepos> {
   const candidates: string[] = [];
   const unreadable: string[] = [];
   const queue: { dir: string; depth: number }[] = [];
@@ -107,7 +107,7 @@ async function defaultBranchOf(
 
 type RepoRead = { repo: LocalRepo; branches: LocalBranch[] };
 
-export async function readRepository(
+async function readRepository(
   runner: GitRunner,
   path: string,
   now: Date,
@@ -238,7 +238,7 @@ export async function scanLocalBranches(
   };
 }
 
-export type LocalBranchScannerDeps = {
+type LocalBranchScannerDeps = {
   runner: GitRunner;
   folders: () => readonly string[];
   now: () => Date;

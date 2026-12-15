@@ -23,13 +23,13 @@ import {
   type SessionSource,
 } from "../shared/session";
 
-export type SessionStoreOptions = {
+type SessionStoreOptions = {
   directory?: string;
   writeDebounceMs?: number;
   onChange?: (snapshot: SessionSnapshot) => void;
 };
 
-export type OpenedReview = {
+type OpenedReview = {
   path: string;
   progress: ReadProgress;
   repo: RepoInfo;
@@ -64,11 +64,10 @@ const EMPTY_STORE: SessionStoreFile = {
 };
 
 const RawEnvelope = z.object({
-  version: z.union([z.literal(1), z.literal(CURRENT_VERSION)]),
+  version: z.literal(CURRENT_VERSION),
   sessions: z.array(z.unknown()),
   activeSessionId: z.unknown(),
 });
-type StoreVersion = z.infer<typeof RawEnvelope>["version"];
 
 const NewerEnvelope = z.object({ version: z.number().int().gt(CURRENT_VERSION) });
 
@@ -93,13 +92,6 @@ const SessionWithViewStateSalvage = z.object({
   readTotal: ReadProgress.shape.readTotal.catch(0),
   resolvedComments: ReadProgress.shape.resolvedComments.catch({}),
 });
-
-function migrateRawSession(raw: unknown, version: StoreVersion): unknown {
-  if (version === CURRENT_VERSION || typeof raw !== "object" || raw === null) {
-    return raw;
-  }
-  return { comments: [], layers: [], ...raw };
-}
 
 type ReviewSeed = {
   comments: Comment[];
@@ -141,11 +133,10 @@ function buildSession(source: SessionSource, seed: ReviewSeed): Session {
   };
 }
 
-function salvageSessions(rawSessions: unknown[], version: StoreVersion): Session[] {
+function salvageSessions(rawSessions: unknown[]): Session[] {
   const sessions: Session[] = [];
   const seenIds = new Set<SessionId>();
-  for (const rawSession of rawSessions) {
-    const raw = migrateRawSession(rawSession, version);
+  for (const raw of rawSessions) {
     const strict = Session.safeParse(raw);
     const salvaged = strict.success ? strict : SessionWithViewStateSalvage.safeParse(raw);
     if (!salvaged.success) {
@@ -173,11 +164,27 @@ function salvageEnvelope(raw: unknown): SessionStoreFile {
     }
     return EMPTY_STORE;
   }
-  const sessions = salvageSessions(envelope.data.sessions, envelope.data.version);
+  const sessions = salvageSessions(envelope.data.sessions);
   const active = Session.shape.id.safeParse(envelope.data.activeSessionId);
   const activeSessionId =
     active.success && sessions.some((session) => session.id === active.data) ? active.data : null;
   return { version: CURRENT_VERSION, sessions, activeSessionId };
+}
+
+function loadStore(disk: Store<SessionStoreFile>): SessionStoreFile {
+  try {
+    const raw: unknown = disk.store;
+    const newer = NewerEnvelope.safeParse(raw);
+    if (!newer.success) {
+      return salvageEnvelope(raw);
+    }
+    console.error(`Session store is schema version ${newer.data.version}; setting it aside`);
+    renameSync(disk.path, `${disk.path}.newer`);
+    return EMPTY_STORE;
+  } catch (error) {
+    console.error("Session store unreadable, starting empty:", error);
+    return EMPTY_STORE;
+  }
 }
 
 export function createSessionStore(options: SessionStoreOptions = {}): SessionStore {
@@ -187,22 +194,7 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
     ...(options.directory === undefined ? {} : { cwd: options.directory }),
   });
   const writeDebounceMs = options.writeDebounceMs ?? DEFAULT_WRITE_DEBOUNCE_MS;
-
-  let state: SessionStoreFile;
-  try {
-    const raw: unknown = disk.store;
-    const newer = NewerEnvelope.safeParse(raw);
-    if (newer.success) {
-      console.error(`Session store is schema version ${newer.data.version}; setting it aside`);
-      renameSync(disk.path, `${disk.path}.newer`);
-      state = EMPTY_STORE;
-    } else {
-      state = salvageEnvelope(raw);
-    }
-  } catch (error) {
-    console.error("Session store unreadable, starting empty:", error);
-    state = EMPTY_STORE;
-  }
+  let state = loadStore(disk);
 
   function persistNow(): void {
     try {

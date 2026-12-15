@@ -12,7 +12,7 @@ export type ReviewOpenQueueDeps = {
   announce: (session: Session) => void;
 };
 
-export type ReviewOpenQueue = {
+type ReviewOpenQueue = {
   enqueue: (request: ReviewOpenRequest) => void;
   markReady: () => void;
 };

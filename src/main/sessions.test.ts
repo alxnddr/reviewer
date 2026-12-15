@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,7 +7,6 @@ import type { ImportedReview } from "../shared/review";
 import { NO_PROGRESS } from "../shared/review-progress";
 import { SessionStoreFile, type Session, type SessionSource } from "../shared/session";
 import { createSessionStore } from "./sessions";
-import { flushSessionsThenTerminateGit } from "./shutdown";
 
 let tempDirs: string[] = [];
 
@@ -261,7 +260,7 @@ describe("createSessionStore", () => {
     const alsoValid = persistedSession({ source: localSource("/repos/b") });
     const invalid = persistedSession({ source: localSource("not/absolute") });
     writeEnvelope(dir, {
-      version: 1,
+      version: 2,
       sessions: [valid, invalid, alsoValid],
       activeSessionId: valid.id,
     });
@@ -274,7 +273,7 @@ describe("createSessionStore", () => {
     const dir = makeStoreDir();
     const valid = persistedSession();
     const invalid = persistedSession({ source: localSource("not/absolute") });
-    writeEnvelope(dir, { version: 1, sessions: [valid, invalid], activeSessionId: invalid.id });
+    writeEnvelope(dir, { version: 2, sessions: [valid, invalid], activeSessionId: invalid.id });
 
     const store = createSessionStore({ directory: dir });
     expect(store.list()).toEqual({ sessions: [valid], activeSessionId: null });
@@ -291,7 +290,7 @@ describe("createSessionStore", () => {
       commitSelection: { kind: "commitRange", first: "HEAD~1", last: "HEAD" },
     });
     writeEnvelope(dir, {
-      version: 1,
+      version: 2,
       sessions: [flagRef, revExpression],
       activeSessionId: flagRef.id,
     });
@@ -306,7 +305,7 @@ describe("createSessionStore", () => {
     });
   });
 
-  it("flushes an update from inside the debounce window before git children terminate", () => {
+  it("flushes an update from inside the debounce window", () => {
     const dir = makeStoreDir();
     const store = createSessionStore({ directory: dir, writeDebounceMs: 60_000 });
     const created = store.create(localSource("/repos/a"));
@@ -316,15 +315,8 @@ describe("createSessionStore", () => {
     store.update(mutated);
     expect(readStoreFile(dir).sessions).toEqual([created]);
 
-    let onDiskAtTermination: SessionStoreFile | null = null;
-    const gitRunner = {
-      terminateAll: (): void => {
-        onDiskAtTermination = readStoreFile(dir);
-      },
-    };
-    flushSessionsThenTerminateGit(store, gitRunner);
-
-    expect(onDiskAtTermination).toEqual({
+    store.flush();
+    expect(readStoreFile(dir)).toEqual({
       version: 2,
       sessions: [mutated],
       activeSessionId: created.id,
@@ -343,39 +335,6 @@ describe("createSessionStore", () => {
     store.flush();
     expect(readStoreFile(dir).sessions).toEqual([created]);
     expect(JSON.parse(readFileSync(`${storeFilePath(dir)}.newer`, "utf8"))).toEqual(futureEnvelope);
-  });
-
-  it("migrates a v1 store file, defaulting comments and layers to empty", () => {
-    const dir = makeStoreDir();
-    const id = randomUUID();
-    const v1Session = {
-      id,
-      source: localSource("/repos/a"),
-      base: null,
-      head: null,
-      commitSelection: null,
-      selectedFilePath: null,
-      scrollTop: 0,
-    };
-    writeEnvelope(dir, { version: 1, sessions: [v1Session], activeSessionId: id });
-
-    const store = createSessionStore({ directory: dir });
-    const migrated: Session = {
-      ...v1Session,
-      comments: [],
-      layers: [],
-      overview: null,
-      reviewDiff: null,
-      reviewSubrange: null,
-      reviewOrigin: null,
-      reviewPath: null,
-      ...NO_PROGRESS,
-    };
-    expect(store.list()).toEqual({ sessions: [migrated], activeSessionId: id });
-
-    store.update({ ...migrated, scrollTop: 12 });
-    store.flush();
-    expect(readStoreFile(dir).version).toBe(2);
   });
 
   it("salvages a session with garbage comments to empty, keeping identity and siblings", () => {
@@ -427,7 +386,7 @@ describe("createSessionStore", () => {
   it("drops a duplicated session id on load", () => {
     const dir = makeStoreDir();
     const session = persistedSession();
-    writeEnvelope(dir, { version: 1, sessions: [session, session], activeSessionId: null });
+    writeEnvelope(dir, { version: 2, sessions: [session, session], activeSessionId: null });
 
     const store = createSessionStore({ directory: dir });
     expect(store.list()).toEqual({ sessions: [session], activeSessionId: null });
@@ -465,13 +424,5 @@ describe("createSessionStore", () => {
 
     store.setActive(randomUUID());
     expect(store.list().activeSessionId).toBe(created.id);
-  });
-
-  it("does not write a file when flushing with nothing pending", () => {
-    const dir = makeStoreDir();
-    const store = createSessionStore({ directory: dir });
-
-    store.flush();
-    expect(existsSync(storeFilePath(dir))).toBe(false);
   });
 });

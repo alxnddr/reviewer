@@ -7,7 +7,7 @@ import { EDITORS, editorUrlFor } from "../shared/editors";
 import { errnoCode } from "../shared/errors";
 import type { Session } from "../shared/session";
 
-export type OpenInEditorDeps = {
+type OpenInEditorDeps = {
   findSession: (id: string) => Session | undefined;
   editor: () => EditorChoice;
 };
@@ -30,9 +30,7 @@ function openEditorUrl(url: string): void {
   }
 }
 
-export type EditorFileCheck =
-  | { ok: true; path: string }
-  | { ok: false; code: "outsideRepo" | "missing" };
+type EditorFileCheck = { ok: true; path: string } | { ok: false; code: "outsideRepo" | "missing" };
 
 export async function checkEditorFile(repoRoot: string, path: string): Promise<EditorFileCheck> {
   let root: string;

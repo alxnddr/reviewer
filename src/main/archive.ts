@@ -12,9 +12,7 @@ import { localBranchKey, type LocalBranchesResponse } from "../shared/local-bran
 import { pullRequestKey } from "../shared/pull-request";
 import type { RecentReviewsResponse } from "../shared/review-ipc";
 import { reviewIdentity } from "./review/guard";
-import { appStore } from "./store";
-
-const STORE_KEY = "archive";
+import { storedKey } from "./store";
 
 export type Archive = {
   markQueue: (login: string, queue: GitHubQueue) => GitHubQueue;
@@ -27,31 +25,12 @@ export type Archive = {
   ) => Promise<ArchiveSetResponse>;
 };
 
-export type ArchiveDeps = {
+type ArchiveDeps = {
   read: () => ArchiveRecord;
   write: (record: ArchiveRecord) => boolean;
   identify: (path: string) => Promise<string>;
   now: () => Date;
 };
-
-function readStored(): ArchiveRecord {
-  try {
-    return readArchiveRecord(appStore().get(STORE_KEY));
-  } catch (error) {
-    console.error("The archive is unreadable, starting from nothing archived:", error);
-    return readArchiveRecord(undefined);
-  }
-}
-
-function writeStored(record: ArchiveRecord): boolean {
-  try {
-    appStore().set(STORE_KEY, record);
-    return true;
-  } catch (error) {
-    console.error("The archive could not be persisted:", error);
-    return false;
-  }
-}
 
 function withPullRequest(
   record: ArchiveRecord,
@@ -69,7 +48,7 @@ function withPullRequest(
   };
 }
 
-export function createArchive(deps: ArchiveDeps): Archive {
+function createArchive(deps: ArchiveDeps): Archive {
   const entryOf = (
     record: ArchiveRecord,
     login: string,
@@ -176,9 +155,10 @@ export function createArchive(deps: ArchiveDeps): Archive {
 }
 
 export function storeArchive(): Archive {
+  const stored = storedKey("archive", readArchiveRecord, "The archive");
   return createArchive({
-    read: readStored,
-    write: writeStored,
+    read: stored.read,
+    write: stored.write,
     identify: reviewIdentity,
     now: () => new Date(),
   });

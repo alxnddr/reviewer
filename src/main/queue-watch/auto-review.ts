@@ -121,7 +121,7 @@ export type AutoReviewDeps = {
   now: () => Date;
 };
 
-export type AutoReviewer = {
+type AutoReviewer = {
   consider: WatchDeps["consider"];
   status: () => AutoReviewStatus;
 };

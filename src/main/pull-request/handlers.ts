@@ -141,7 +141,7 @@ async function cloneViaPicker(
       );
 }
 
-export type QueuedPrepare = (
+type QueuedPrepare = (
   request: PullRequestPrepareRequest,
 ) => Promise<PullRequestResult<PreparedPullRequest>>;
 

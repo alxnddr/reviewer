@@ -15,7 +15,6 @@ import { createSessionStore, type SessionStore } from "../sessions";
 import type { ReviewOpenRequest } from "./guard";
 import type { ReviewOpenDeps } from "./handlers";
 import type { ProgressStore } from "./progress";
-import { createRecentReads } from "./recent";
 import type { RepoRelocations } from "./relocations";
 import { repinReviewSessions } from "./source";
 
@@ -196,7 +195,7 @@ function depsFor(store: SessionStore, overrides: Partial<ReviewOpenDeps> = {}): 
     progress: emptyProgress(),
     relocations: memoryRelocations(),
     worktreesDir: join(root, "worktrees"),
-    recentReads: createRecentReads(),
+    recentReads: new Map(),
     ...overrides,
   };
 }

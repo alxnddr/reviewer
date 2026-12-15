@@ -8,12 +8,12 @@ import type { AutoReviewConfirmResponse } from "../../shared/queue-watch-ipc";
 import type { AutoReviewFrom, AutoReviewMaxLines, AutoReviewSettings } from "../../shared/settings";
 import type { ConfirmationDialog } from "../agent-command/handlers";
 
-export type ConsentStore = {
+type ConsentStore = {
   read: () => AutoReviewConsent | null;
   write: (consent: AutoReviewConsent | null) => void;
 };
 
-export type AutoReviewConsentDeps = {
+type AutoReviewConsentDeps = {
   store: ConsentStore;
   line: () => string | null;
   exposed: () => boolean;
@@ -52,7 +52,7 @@ function linesWords(maxLines: AutoReviewMaxLines): string {
   return maxLines === "off" ? "of any size" : `up to ${LINES.format(maxLines)} changed lines`;
 }
 
-export function autoReviewDialog(line: string, limits: AutoReviewLimits): ConfirmationDialog {
+function autoReviewDialog(line: string, limits: AutoReviewLimits): ConfirmationDialog {
   const again = limits.newCommits ? ", and again when new commits are pushed" : "";
   const named =
     limits.from.kind === "only" && limits.from.senders.length > NAMES_IN_QUESTION

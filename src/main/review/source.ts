@@ -47,7 +47,7 @@ function usefulness(check: ReviewSourceCheck): number {
   }
 }
 
-export type ReviewSourceDeps = { runner: GitRunner; relocations: RepoRelocations };
+type ReviewSourceDeps = { runner: GitRunner; relocations: RepoRelocations };
 
 export async function findReviewSource(
   deps: ReviewSourceDeps,

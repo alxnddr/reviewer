@@ -23,7 +23,8 @@ import {
 } from "./queue-watch/handlers";
 import { listRecentReviews } from "./review/recent";
 import { registerReviewIpcHandlers, type ReviewOpenDeps } from "./review/handlers";
-import { getUserSettings, setUserSettings } from "./user-settings";
+import { readUserSettings } from "./settings";
+import { setUserSettings } from "./user-settings";
 import {
   resolveSettings,
   SETTINGS_DEFAULTS,
@@ -55,7 +56,7 @@ export function registerIpcHandlers(
     openInEditor(
       {
         findSession: (id) => sessionStore.list().sessions.find((session) => session.id === id),
-        editor: () => getUserSettings().editor ?? SETTINGS_DEFAULTS.editor,
+        editor: () => readUserSettings().editor ?? SETTINGS_DEFAULTS.editor,
       },
       request,
     ),
@@ -70,7 +71,7 @@ export function registerIpcHandlers(
     gh: github.gh,
     sessions: () => sessionStore.list().sessions,
     progress: progressStore,
-    settings: () => getUserSettings(),
+    settings: () => readUserSettings(),
     exposedBy: github.exposedBy,
     archive,
   });
@@ -79,7 +80,7 @@ export function registerIpcHandlers(
     historyDeps(reviewDeps, historyDir, githubReads),
   );
   const resolved = (): ResolvedSettings =>
-    resolveSettings(getUserSettings(), { systemDark: false });
+    resolveSettings(readUserSettings(), { systemDark: false });
   const confirmedLine = (): string | null => agentCommand.status().command;
   const autoReviewConsent = createAutoReviewConsent({
     store: { read: readAutoReviewConsent, write: writeAutoReviewConsent },
@@ -116,7 +117,7 @@ export function registerIpcHandlers(
   const queueWatchSetting = (): QueueWatchEvery => resolved().queueWatch;
   queueWatch.start(queueWatchSetting());
 
-  registerIpcHandler(IpcChannel.settingsGet, () => getUserSettings());
+  registerIpcHandler(IpcChannel.settingsGet, () => readUserSettings());
 
   registerIpcHandler(IpcChannel.settingsSet, (settings) => {
     setUserSettings(settings);

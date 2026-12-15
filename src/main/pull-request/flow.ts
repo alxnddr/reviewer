@@ -316,7 +316,7 @@ async function placeWorktree(
   return { ok: true, value: change };
 }
 
-export type PrepareTarget = Omit<PullRequestPrepareRequest, "operation">;
+type PrepareTarget = Omit<PullRequestPrepareRequest, "operation">;
 
 export async function preparePullRequest(
   deps: PullRequestDeps,

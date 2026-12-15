@@ -1,12 +1,10 @@
-import { app, screen, type BrowserWindow, type Rectangle } from "electron";
+import { screen, type BrowserWindow, type Rectangle } from "electron";
 import * as z from "zod";
 import { createDebouncer } from "../shared/debounce";
-import { appStore } from "./store";
+import { parsedOr, storedKey } from "./store";
 
 export const DEFAULT_WINDOW_SIZE = { width: 1280, height: 800 } as const;
 export const MIN_WINDOW_SIZE = { width: 800, height: 500 } as const;
-
-const STORE_KEY = "window";
 
 export const WRITE_DEBOUNCE_MS = 500;
 
@@ -21,7 +19,7 @@ export type WindowState = z.infer<typeof WindowState>;
 
 export type DisplayArea = { workArea: Rectangle };
 
-export type WindowPlacement = {
+type WindowPlacement = {
   width: number;
   height: number;
   x?: number;
@@ -76,28 +74,15 @@ export function placeWindow(
   };
 }
 
-export function readWindowState(): WindowState | null {
-  try {
-    const result = WindowState.safeParse(appStore().get(STORE_KEY));
-    return result.success ? result.data : null;
-  } catch (error) {
-    console.error("Window state unreadable, opening at the default size:", error);
-    return null;
-  }
-}
+const stored = storedKey("window", parsedOr(WindowState.nullable(), null), "Window state");
+
+export const readWindowState = stored.read;
 
 export function writeWindowState(state: WindowState): void {
-  try {
-    appStore().set(STORE_KEY, state);
-  } catch (error) {
-    console.error("Window state could not be persisted:", error);
-  }
+  stored.write(state);
 }
 
 function availableDisplays(): readonly DisplayArea[] {
-  if (!app.isReady()) {
-    return [];
-  }
   try {
     const primary = screen.getPrimaryDisplay();
     return [primary, ...screen.getAllDisplays().filter((display) => display.id !== primary.id)];

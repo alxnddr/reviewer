@@ -14,7 +14,7 @@ import { join } from "node:path";
 import * as z from "zod";
 import type { ShellAccount } from "./shell";
 
-export const RECORDER_PROGRAMS = [
+const RECORDER_PROGRAMS = [
   "review-recorder",
   "review-fails",
   "review-says",

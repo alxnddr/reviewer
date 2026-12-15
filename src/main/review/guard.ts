@@ -7,7 +7,7 @@ import { describeReviewFileProblem } from "../../shared/review-files/problems";
 import type { ReviewOpenFailure } from "../../shared/review-ipc";
 import { reviewKindOf } from "../../shared/review-kind";
 
-export type ReviewImportResult =
+type ReviewImportResult =
   | { ok: true; review: ImportedReview; path: string }
   | { ok: false; failure: ReviewOpenFailure };
 

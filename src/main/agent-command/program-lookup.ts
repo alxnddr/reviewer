@@ -1,4 +1,4 @@
-export type CannotStart = "folder" | "notExecutable" | "interpreterMissing" | "interpreterUnusable";
+type CannotStart = "folder" | "notExecutable" | "interpreterMissing" | "interpreterUnusable";
 
 export type ExecAnswer =
   | { kind: "starts" }
@@ -7,9 +7,7 @@ export type ExecAnswer =
 
 export type PassedOver = { path: string; why: CannotStart };
 
-export type Lookup =
-  | { kind: "found"; path: string }
-  | { kind: "notFound"; passedOver: PassedOver | null };
+type Lookup = { kind: "found"; path: string } | { kind: "notFound"; passedOver: PassedOver | null };
 
 export function searchesPath(name: string): boolean {
   return !name.includes("/");

@@ -54,14 +54,14 @@ export async function confirmInDialog(options: ConfirmationDialog): Promise<bool
   return answer.response === 0;
 }
 
-export type CommandStore = { read: () => string | null; write: (command: string | null) => void };
+type CommandStore = { read: () => string | null; write: (command: string | null) => void };
 
 const UNSEEN_IN_DIALOG = /[\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u;
 
 const EMOJI_SEQUENCE =
   /\p{Extended_Pictographic}[\p{Emoji_Modifier}\u{FE0F}]*(?:\u{200D}\p{Extended_Pictographic}[\p{Emoji_Modifier}\u{FE0F}]*)*/gu;
 
-export function lineRefusal(text: string): LineRefusal | { code: "empty" } | null {
+function lineRefusal(text: string): LineRefusal | { code: "empty" } | null {
   const outsideEmoji = text.replaceAll(EMOJI_SEQUENCE, "");
   if (withoutUnshowable(text) !== text || UNSEEN_IN_DIALOG.test(outsideEmoji)) {
     return { code: "unshowable" };
@@ -80,7 +80,7 @@ export function lineRefusal(text: string): LineRefusal | { code: "empty" } | nul
   }
 }
 
-export type StoredLine =
+type StoredLine =
   | { kind: "none" }
   | { kind: "runnable"; text: string }
   | { kind: "refused"; text: string; why: LineRefusal };

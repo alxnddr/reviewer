@@ -1,6 +1,6 @@
 export const LOG_FIELD_SEPARATOR = "\u001F";
 
-export type ParsedCommit = {
+type ParsedCommit = {
   sha: string;
   shortSha: string;
   author: string;

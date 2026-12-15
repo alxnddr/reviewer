@@ -8,7 +8,7 @@ import {
 } from "../../shared/node/ssh-host";
 import { KILL_GRACE_MS, killChild, terminateThenKill } from "../process-group";
 
-export type SshRunner = {
+type SshRunner = {
   run: SshRun;
   terminateAll: () => void;
 };

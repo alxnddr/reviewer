@@ -54,7 +54,7 @@ export function checkScript(family: ScriptFamily): ShellScript {
 
 export type ShellAccount = { shell: string; home: string; user: string; tmpdir: string };
 
-export type ShellValues =
+type ShellValues =
   | {
       readonly kind: "run";
       readonly argv: readonly [string, ...string[]];
@@ -62,7 +62,7 @@ export type ShellValues =
     }
   | { readonly kind: "check"; readonly program: string };
 
-export type ShellOutput = number | "pipe" | "ignore";
+type ShellOutput = number | "pipe" | "ignore";
 
 export type ShellLaunch = {
   account: ShellAccount;
@@ -72,10 +72,7 @@ export type ShellLaunch = {
   stderr: ShellOutput;
 };
 
-export function shellEnvironment(
-  account: ShellAccount,
-  values: ShellValues,
-): Record<string, string> {
+function shellEnvironment(account: ShellAccount, values: ShellValues): Record<string, string> {
   const base: Record<string, string> = {
     HOME: account.home,
     USER: account.user,

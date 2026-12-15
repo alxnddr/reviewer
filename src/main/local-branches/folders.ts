@@ -1,5 +1,5 @@
 import { ProjectFolders } from "../../shared/local-branches-ipc";
-import { appStore } from "../store";
+import { parsedOr, storedKey } from "../store";
 
 export type ProjectFolderMemory = {
   list: () => ProjectFolders;
@@ -7,42 +7,24 @@ export type ProjectFolderMemory = {
   remove: (folder: string) => ProjectFolders;
 };
 
-const STORE_KEY = "projectFolders";
-
-function readFolders(): ProjectFolders {
-  try {
-    const result = ProjectFolders.safeParse(appStore().get(STORE_KEY));
-    return result.success ? result.data : [];
-  } catch (error) {
-    console.error("Projects folders unreadable, starting from none:", error);
-    return [];
-  }
-}
-
-function writeFolders(folders: ProjectFolders): void {
-  try {
-    appStore().set(STORE_KEY, folders);
-  } catch (error) {
-    console.error("Projects folders could not be persisted:", error);
-  }
-}
+const stored = storedKey("projectFolders", parsedOr(ProjectFolders, []), "Projects folders");
 
 export function storeProjectFolders(): ProjectFolderMemory {
   return {
-    list: readFolders,
+    list: stored.read,
     add: (folders) => {
-      const current = readFolders();
+      const current = stored.read();
       const next = [...new Set([...current, ...folders])];
       if (next.length !== current.length) {
-        writeFolders(next);
+        stored.write(next);
       }
       return next;
     },
     remove: (folder) => {
-      const current = readFolders();
+      const current = stored.read();
       const next = current.filter((kept) => kept !== folder);
       if (next.length !== current.length) {
-        writeFolders(next);
+        stored.write(next);
       }
       return next;
     },

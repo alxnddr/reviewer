@@ -34,7 +34,7 @@ import {
   SHA_ACTIVITY_HEAD,
 } from "../github/fixtures";
 import { createProgressStore, type ProgressStore } from "../review/progress";
-import { createRecentReads, listRecentReviews } from "../review/recent";
+import { listRecentReviews } from "../review/recent";
 import {
   createHistoryWriter,
   historyLocation,
@@ -191,7 +191,7 @@ function depsFor(home: Home, overrides: Partial<HistoryDeps> = {}): HistoryDeps 
         {
           progress: home.progress,
           worktreesDir: join(home.home, "userData", "worktrees"),
-          recentReads: createRecentReads(),
+          recentReads: new Map(),
         },
         home.env,
         home.home,

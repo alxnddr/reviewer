@@ -6,13 +6,8 @@ import type { QueueReads } from "../github/queue";
 import { bringForward } from "../drive-background";
 import { registerIpcHandler } from "../ipc-registry";
 import { requestMenuCommand } from "../menu";
-import {
-  AutoReviewConsent,
-  EMPTY_AUTO_REVIEW,
-  readAutoReviewRecord,
-  type AutoReviewRecord,
-} from "../../shared/auto-review";
-import { appStore } from "../store";
+import { AutoReviewConsent, readAutoReviewRecord } from "../../shared/auto-review";
+import { appStore, parsedOr, storedKey } from "../store";
 import {
   createAutoReviewer,
   pressAutomatically,
@@ -83,7 +78,7 @@ function electronTellSurface(): TellSurface {
   };
 }
 
-export type QueueWatchBinding = {
+type QueueWatchBinding = {
   queue: QueueReads;
   recents: () => Promise<readonly RecentReview[] | null>;
   exposedBy: () => readonly ExposingSwitch[];
@@ -93,36 +88,19 @@ export type QueueWatchBinding = {
   };
 };
 
-const AUTO_REVIEW_KEY = "autoReviewRecord";
-
-function readAutoReview(): AutoReviewRecord {
-  try {
-    return readAutoReviewRecord(appStore().get(AUTO_REVIEW_KEY));
-  } catch (error) {
-    console.error("Review automatically's record is unreadable, starting from none:", error);
-    return EMPTY_AUTO_REVIEW;
-  }
-}
-
-function writeAutoReview(record: AutoReviewRecord): void {
-  try {
-    appStore().set(AUTO_REVIEW_KEY, record);
-  } catch (error) {
-    console.error("Review automatically's record could not be persisted:", error);
-  }
-}
+const autoReviewRecord = storedKey(
+  "autoReviewRecord",
+  readAutoReviewRecord,
+  "Review automatically's record",
+);
 
 const AUTO_REVIEW_CONSENT_KEY = "autoReviewConsent";
 
-export function readAutoReviewConsent(): AutoReviewConsent | null {
-  try {
-    const read = AutoReviewConsent.safeParse(appStore().get(AUTO_REVIEW_CONSENT_KEY));
-    return read.success ? read.data : null;
-  } catch (error) {
-    console.error("Review automatically's consent is unreadable, as none:", error);
-    return null;
-  }
-}
+export const readAutoReviewConsent = storedKey(
+  AUTO_REVIEW_CONSENT_KEY,
+  parsedOr(AutoReviewConsent.nullable(), null),
+  "Review automatically's consent",
+).read;
 
 export function writeAutoReviewConsent(consent: AutoReviewConsent | null): void {
   if (consent === null) {
@@ -142,7 +120,7 @@ export function registerQueueWatch(binding: QueueWatchBinding): QueueWatch {
     runs: binding.autoReview.runs,
     consent: binding.autoReview.consent.current,
     line: binding.autoReview.line,
-    record: { read: readAutoReview, write: writeAutoReview },
+    record: autoReviewRecord,
     press: (candidate, stillWanted) =>
       pressAutomatically(binding.autoReview.press, candidate, stillWanted),
     teller,

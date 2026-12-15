@@ -475,7 +475,7 @@ export function mapRemoteFailure(
   return { code: "remoteFailed", detail: remoteFailureDetail(stderr) };
 }
 
-export type GitRemote = { name: BranchName; urls: string[] };
+type GitRemote = { name: BranchName; urls: string[] };
 
 export async function listRemotes(
   runner: GitRunner,

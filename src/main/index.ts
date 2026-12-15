@@ -33,11 +33,9 @@ import { importReviewSessionFromArg, type ReviewOpenDeps } from "./review/handle
 import { createArrivalNotice } from "./review/arrival-notice";
 import { createReviewOpenQueue } from "./review/open-queue";
 import { createProgressStore } from "./review/progress";
-import { createRecentReads } from "./review/recent";
 import { storeRelocations } from "./review/relocations";
 import { repinReviewSessions } from "./review/source";
 import { createSessionStore } from "./sessions";
-import { flushSessionsThenTerminateGit } from "./shutdown";
 import { applyPersistedTheme } from "./theme";
 import { readAgentCommand, writeAgentCommand } from "./settings";
 import { createMainWindow, whenPageLoaded } from "./window";
@@ -100,7 +98,7 @@ if (app.requestSingleInstanceLock()) {
     progress: progressStore,
     relocations: storeRelocations(),
     worktreesDir: join(app.getPath("userData"), "worktrees"),
-    recentReads: createRecentReads(),
+    recentReads: new Map(),
   };
   const branchDeps = localBranchDeps(
     reviewDeps,
@@ -161,7 +159,8 @@ if (app.requestSingleInstanceLock()) {
   });
 
   app.on("will-quit", () => {
-    flushSessionsThenTerminateGit(sessionStore, gitRunner);
+    sessionStore.flush();
+    gitRunner.terminateAll();
     gh.terminateAll();
     ssh.terminateAll();
     commandRunner.stopChecks();

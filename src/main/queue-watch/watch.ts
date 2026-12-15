@@ -12,7 +12,7 @@ import type { QueueWatchEvery } from "../../shared/settings";
 import type { QueueLogin, QueueReads } from "../github/queue";
 import type { Teller } from "./tell";
 
-export type WatchInterval = Exclude<QueueWatchEvery, "off">;
+type WatchInterval = Exclude<QueueWatchEvery, "off">;
 
 const MINUTE_MS = 60_000;
 
@@ -29,7 +29,7 @@ export function intervalMs(every: WatchInterval): number {
   }
 }
 
-export type SleepCause = "suspend" | "lock";
+type SleepCause = "suspend" | "lock";
 
 export type WatchDeps = {
   queue: QueueReads;

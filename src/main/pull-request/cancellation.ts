@@ -5,7 +5,7 @@ export type Track = <T>(
   task: (signal: AbortSignal) => Promise<T>,
 ) => Promise<T>;
 
-export type Cancellation = {
+type Cancellation = {
   readonly track: Track;
   readonly cancel: (operation: PullRequestOperation) => void;
 };

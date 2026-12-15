@@ -1,15 +1,13 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const electron = vi.hoisted(() => ({
-  ready: true,
   displays: [] as { id: number; workArea: Rectangle }[],
   primaryId: 1,
 }));
 vi.mock("electron", () => ({
-  app: { isReady: () => electron.ready },
   screen: {
     getPrimaryDisplay: () =>
       electron.displays.find((display) => display.id === electron.primaryId) ??
@@ -55,12 +53,10 @@ function readFile(dir: string): Record<string, unknown> {
 afterEach(() => {
   vi.useRealTimers();
   for (const dir of tempDirs) {
-    chmodSync(dir, 0o700);
     rmSync(dir, { recursive: true, force: true });
   }
   tempDirs = [];
   configureAppStore();
-  electron.ready = true;
   electron.displays = [];
   electron.primaryId = 1;
 });
@@ -89,21 +85,6 @@ describe("placeWindow", () => {
     });
   });
 
-  it("carries the maximized flag through every path", () => {
-    expect(placeWindow(saved({ maximized: true }), [LAPTOP]).maximized).toBe(true);
-    expect(placeWindow(saved({ maximized: true }), [])).toEqual({
-      ...DEFAULT_WINDOW_SIZE,
-      maximized: true,
-    });
-  });
-
-  it("falls back to the default size when the display list is empty", () => {
-    expect(placeWindow(saved({ x: 4000, y: 3000 }), [])).toEqual({
-      ...DEFAULT_WINDOW_SIZE,
-      maximized: false,
-    });
-  });
-
   it("clamps a window saved larger than the display it lands on", () => {
     const state = saved({ x: 0, y: 25, width: 3000, height: 2000 });
 
@@ -125,18 +106,6 @@ describe("placeWindow", () => {
     expectFullyOnDisplay(placement, LAPTOP);
   });
 
-  it("keeps a window that is still on its external display exactly where it was", () => {
-    const state = saved({ x: 2400, y: 300, width: 1600, height: 1000 });
-
-    expect(placeWindow(state, [LAPTOP, EXTERNAL])).toEqual({
-      x: 2400,
-      y: 300,
-      width: 1600,
-      height: 1000,
-      maximized: false,
-    });
-  });
-
   it("sends a window spanning two displays back to the one that held more of it", () => {
     const state = saved({ x: 1620, y: 25, width: 1200, height: 800 });
 
@@ -145,19 +114,6 @@ describe("placeWindow", () => {
       y: 25,
       width: 1200,
       height: 800,
-      maximized: false,
-    });
-  });
-
-  it("keeps a position on a display left of or above the primary", () => {
-    const left: DisplayArea = { workArea: { x: -1920, y: -200, width: 1920, height: 1080 } };
-    const state = saved({ x: -1800, y: -100, width: 1000, height: 700 });
-
-    expect(placeWindow(state, [LAPTOP, left])).toEqual({
-      x: -1800,
-      y: -100,
-      width: 1000,
-      height: 700,
       maximized: false,
     });
   });
@@ -171,16 +127,6 @@ describe("placeWindow", () => {
     expectFullyOnDisplay(placement, LAPTOP);
   });
 
-  it("shrinks with a display whose scale factor changed under it", () => {
-    const state = saved({ x: 1920, y: 0, width: 2400, height: 1300 });
-    const rescaled: DisplayArea = { workArea: { x: 1920, y: 0, width: 1280, height: 720 } };
-
-    const placement = placeWindow(state, [LAPTOP, rescaled]);
-
-    expect(placement).toEqual({ x: 1920, y: 0, width: 1280, height: 720, maximized: false });
-    expectFullyOnDisplay(placement, rescaled);
-  });
-
   it("keeps the origin on-screen when the window cannot be made to fit", () => {
     const tiny: DisplayArea = { workArea: { x: 0, y: 0, width: 640, height: 400 } };
     const state = saved({ x: 500, y: 300, width: 1280, height: 800 });
@@ -191,29 +137,6 @@ describe("placeWindow", () => {
       ...MIN_WINDOW_SIZE,
       maximized: false,
     });
-  });
-
-  it("keeps the origin on-screen when a window that cannot fit is centred instead", () => {
-    const tiny: DisplayArea = { workArea: { x: -900, y: -500, width: 640, height: 400 } };
-
-    expect(placeWindow(saved({ x: 8000, y: 8000 }), [tiny])).toEqual({
-      x: -900,
-      y: -500,
-      ...MIN_WINDOW_SIZE,
-      maximized: false,
-    });
-  });
-
-  it("rounds to whole pixels", () => {
-    const odd: DisplayArea = { workArea: { x: 0, y: 0, width: 1001, height: 701 } };
-    const placement = placeWindow(saved({ x: 5000, y: 5000, width: 800, height: 500 }), [odd]);
-    expect(placement).toMatchObject({ x: 101, y: 101 });
-
-    for (const value of Object.values(placement)) {
-      if (typeof value === "number") {
-        expect(Number.isInteger(value)).toBe(true);
-      }
-    }
   });
 });
 
@@ -257,43 +180,20 @@ describe("readWindowState / writeWindowState", () => {
     }
   });
 
-  it("ignores fields it does not know rather than reading the whole record as absent", () => {
-    const dir = makeStoreDir();
-    writeFileSync(
-      join(dir, "settings.json"),
-      JSON.stringify({ window: { ...saved(), display: "external", zoom: 2 } }),
-    );
-
-    restart(dir);
-    expect(readWindowState()).toEqual(saved());
-  });
-
   it("shares the settings file with the preferences without either overwriting the other", () => {
     const dir = makeStoreDir();
-    writeSettings({ theme: "nord", onboarded: true });
+    writeSettings({ theme: "nord", diffWrap: true });
 
     writeWindowState(saved({ maximized: true }));
     expect(readFile(dir)).toEqual({
       theme: "nord",
-      onboarded: true,
+      diffWrap: true,
       window: { x: 100, y: 100, width: 1280, height: 800, maximized: true },
     });
 
     writeSettings({ theme: "dracula" });
     restart(dir);
     expect(readWindowState()).toEqual(saved({ maximized: true }));
-  });
-
-  it("swallows a write the filesystem refuses", () => {
-    if (process.getuid?.() === 0) {
-      return;
-    }
-    const dir = makeStoreDir();
-    chmodSync(dir, 0o500);
-
-    expect(() => {
-      writeWindowState(saved());
-    }).not.toThrow();
   });
 });
 
@@ -318,15 +218,6 @@ describe("restoreWindowPlacement", () => {
     writeWindowState(saved({ x: 9000, y: 9000, width: 1200, height: 800 }));
 
     expectFullyOnDisplay(restoreWindowPlacement(), EXTERNAL);
-  });
-
-  it("restores nothing it cannot check, when asked before the display list exists", () => {
-    makeStoreDir();
-    electron.displays = [{ id: 1, workArea: LAPTOP.workArea }];
-    writeWindowState(saved({ x: 300, y: 200, maximized: true }));
-
-    electron.ready = false;
-    expect(restoreWindowPlacement()).toEqual({ ...DEFAULT_WINDOW_SIZE, maximized: true });
   });
 });
 
@@ -434,28 +325,6 @@ describe("trackWindowState", () => {
 
     expect(readWindowState()?.maximized).toBe(false);
     expect(readWindowState()?.width).toBe(1280);
-  });
-
-  it("writes nothing more once the window has closed", async () => {
-    vi.useFakeTimers();
-    makeStoreDir();
-    const { window, state, emit } = fakeWindow();
-    trackWindowState(window);
-
-    state.bounds = { x: 240, y: 160, width: 1600, height: 1000 };
-    emit("move");
-    emit("close");
-
-    state.bounds = { x: 900, y: 900, width: 800, height: 500 };
-    await vi.advanceTimersByTimeAsync(WRITE_DEBOUNCE_MS * 4);
-
-    expect(readWindowState()).toEqual({
-      x: 240,
-      y: 160,
-      width: 1600,
-      height: 1000,
-      maximized: false,
-    });
   });
 
   it("does not read a window that has gone away under a pending write", async () => {

@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { RepoPath } from "../../shared/git";
-import { appStore } from "../store";
+import { parsedOr, storedKey } from "../store";
 
 export type RepoRelocations = {
   get: (authored: string) => string | null;
@@ -9,43 +9,24 @@ export type RepoRelocations = {
   forget: (authored: string) => void;
 };
 
-const STORE_KEY = "repoRelocations";
-
 const Relocations = z.record(z.string(), RepoPath);
-type Relocations = z.infer<typeof Relocations>;
 
-function readRelocations(): Relocations {
-  try {
-    const result = Relocations.safeParse(appStore().get(STORE_KEY));
-    return result.success ? result.data : {};
-  } catch (error) {
-    console.error("Repository relocations unreadable, starting from none:", error);
-    return {};
-  }
-}
-
-function writeRelocations(relocations: Relocations): void {
-  try {
-    appStore().set(STORE_KEY, relocations);
-  } catch (error) {
-    console.error("Repository relocations could not be persisted:", error);
-  }
-}
+const stored = storedKey("repoRelocations", parsedOr(Relocations, {}), "Repository relocations");
 
 export function storeRelocations(): RepoRelocations {
   return {
-    get: (authored) => readRelocations()[authored] ?? null,
-    locals: () => Object.values(readRelocations()),
+    get: (authored) => stored.read()[authored] ?? null,
+    locals: () => Object.values(stored.read()),
     remember: (authored, local) => {
-      const current = readRelocations();
+      const current = stored.read();
       if (current[authored] !== local) {
-        writeRelocations({ ...current, [authored]: local });
+        stored.write({ ...current, [authored]: local });
       }
     },
     forget: (authored) => {
-      const current = readRelocations();
+      const current = stored.read();
       if (current[authored] !== undefined) {
-        writeRelocations(
+        stored.write(
           Object.fromEntries(Object.entries(current).filter(([key]) => key !== authored)),
         );
       }

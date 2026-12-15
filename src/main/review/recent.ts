@@ -93,10 +93,6 @@ type KeptRead = { stamp: string; read: Promise<{ modified: number; facts: Artifa
 
 export type RecentReads = Map<string, KeptRead>;
 
-export function createRecentReads(): RecentReads {
-  return new Map();
-}
-
 async function stampOf(candidate: Candidate): Promise<string | null> {
   let real: string;
   try {

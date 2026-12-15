@@ -11,7 +11,7 @@ export type Launch = (
   options: { cwd: string; env: NodeJS.ProcessEnv; detached: boolean },
 ) => ChildProcessByStdio<null, Readable, Readable>;
 
-export type ProcessRunner = {
+type ProcessRunner = {
   run: (options: GitRunOptions, args: readonly string[]) => Promise<GitRunResult>;
   terminateAll: () => void;
   maxOutputBytes: number;

@@ -19,10 +19,6 @@ export function applyPersistedTheme(): void {
   applyThemeSelection(currentSelection());
 }
 
-export function getThemeSelection(): ThemeId {
-  return currentSelection();
-}
-
 export function applyThemeSelection(id: ThemeId): void {
   nativeTheme.themeSource = resolveTheme(id).appearance;
 }

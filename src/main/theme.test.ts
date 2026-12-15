@@ -9,8 +9,9 @@ const electron = vi.hoisted(() => ({
 vi.mock("electron", () => ({ nativeTheme: electron.nativeTheme, default: {} }));
 
 import { configureAppStore } from "./store";
-import { applyPersistedTheme, getThemeSelection, getWindowBackground } from "./theme";
-import { getUserSettings, setUserSettings } from "./user-settings";
+import { applyPersistedTheme } from "./theme";
+import { readUserSettings } from "./settings";
+import { setUserSettings } from "./user-settings";
 
 let tempDirs: string[] = [];
 
@@ -40,12 +41,12 @@ describe("theme selection", () => {
     makeStoreDir();
     electron.nativeTheme.shouldUseDarkColors = true;
 
-    const dark = getThemeSelection();
     applyPersistedTheme();
     expect(electron.nativeTheme.themeSource).toBe("dark");
 
     electron.nativeTheme.shouldUseDarkColors = false;
-    expect(getThemeSelection()).not.toBe(dark);
+    applyPersistedTheme();
+    expect(electron.nativeTheme.themeSource).toBe("light");
   });
 
   it("persists the choice for the next launch", () => {
@@ -54,8 +55,10 @@ describe("theme selection", () => {
     setUserSettings({ theme: "dracula" });
     expect(electron.nativeTheme.themeSource).toBe("dark");
 
+    electron.nativeTheme.themeSource = "system";
     configureAppStore({ directory: dir });
-    expect(getThemeSelection()).toBe("dracula");
+    applyPersistedTheme();
+    expect(electron.nativeTheme.themeSource).toBe("dark");
   });
 
   it("goes back to following the OS when the theme is reset", () => {
@@ -66,38 +69,20 @@ describe("theme selection", () => {
 
     setUserSettings({});
     expect(electron.nativeTheme.themeSource).toBe("dark");
-    expect(getThemeSelection()).toBe("pierre-dark");
   });
 
-  it("hands the renderer only the reader's settings, never the install's flags", () => {
+  it("hands the renderer only the reader's settings, never main's own keys", () => {
     const dir = makeStoreDir();
-    writeSettingsFile(dir, { theme: "nord", diffFontSize: 15, onboarded: true });
+    writeSettingsFile(dir, { theme: "nord", diffFontSize: 15, agentCommand: "claude" });
 
-    expect(getUserSettings()).toEqual({ theme: "nord", diffFontSize: 15 });
+    expect(readUserSettings()).toEqual({ theme: "nord", diffFontSize: 15 });
 
     setUserSettings({ diffWrap: true });
     configureAppStore({ directory: dir });
-    expect(getUserSettings()).toEqual({ diffWrap: true });
+    expect(readUserSettings()).toEqual({ diffWrap: true });
     expect(JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"))).toEqual({
       diffWrap: true,
-      onboarded: true,
+      agentCommand: "claude",
     });
-  });
-
-  it("reads the settings file once across the whole startup path", () => {
-    const dir = makeStoreDir();
-    writeSettingsFile(dir, { theme: "nord" });
-
-    const background = getWindowBackground();
-    applyPersistedTheme();
-    expect(getThemeSelection()).toBe("nord");
-
-    writeSettingsFile(dir, { theme: "dracula" });
-    expect(getThemeSelection()).toBe("nord");
-    expect(getWindowBackground()).toBe(background);
-
-    configureAppStore({ directory: dir });
-    expect(getThemeSelection()).toBe("dracula");
-    expect(getWindowBackground()).not.toBe(background);
   });
 });

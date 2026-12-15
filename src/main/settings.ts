@@ -1,10 +1,9 @@
 import * as z from "zod";
 import { AGENT_COMMAND_MAX } from "../shared/agent-command";
-import { SETTING_KEYS, Settings } from "../shared/settings";
+import { Settings } from "../shared/settings";
 import { appStore, type AppStore } from "./store";
 
 export const SettingsFile = Settings.extend({
-  onboarded: z.boolean().optional().catch(undefined),
   agentCommand: z
     .string()
     .min(1)
@@ -48,31 +47,12 @@ export function writeSettings(settings: SettingsFile): void {
 }
 
 export function readUserSettings(): Settings {
-  const file = readSettings();
-  const settings: Settings = {};
-  for (const key of SETTING_KEYS) {
-    const value = file[key];
-    if (value !== undefined) {
-      (settings as Record<string, unknown>)[key] = value;
-    }
-  }
-  return settings;
+  return Settings.parse(readSettings());
 }
 
 export function writeUserSettings(next: Settings): void {
-  const file = readSettings();
-  const written: SettingsFile = {};
-  for (const [key, value] of Object.entries(file)) {
-    if (!SETTING_KEYS.includes(key as keyof Settings)) {
-      (written as Record<string, unknown>)[key] = value;
-    }
-  }
-  for (const key of SETTING_KEYS) {
-    if (next[key] !== undefined) {
-      (written as Record<string, unknown>)[key] = next[key];
-    }
-  }
-  writeSettings(written);
+  const { agentCommand } = readSettings();
+  writeSettings({ ...Settings.parse(next), agentCommand });
 }
 
 export function readAgentCommand(): string | null {
