@@ -157,13 +157,13 @@ reflects the repo now. A comment's authored anchor is persisted; its placed line
 `src/shared/session.ts` states it on the `Session` schema, and `src/shared/review.ts` cites it
 back by name as "the session.ts inputs-not-derived precedent".
 
-**The app never submits a review, and the build holds it.** Posting puts comments on a PR as
-*pending* review comments, which only the reader sees until they press Submit on GitHub. The
+**The app submits a review only on the reader's press, and the build holds it.** Posting puts comments on a PR as
+*pending* review comments, which only the reader sees until they submit: on GitHub, or with Submit in the Post to GitHub sheet's submit panel (Comment, Approve or Request changes, `posting.ts`'s `submit`; the owner reversed the old never-submit rule on 2026-12-14). The
 reader's `gh`, signed in with `repo` scope, can do anything the reader can. So the
 guarantee is code. `main/github/client.ts` can POST exactly one thing: a `GraphqlDocument` — a
 literal union of the constants in `graphql-documents.ts`, which no other string satisfies — to a
-hard-coded `/graphql`. Those constants hold three mutations, none of which publishes: start a
-pending review (no `event`), add a thread to it, delete a pending comment. Every other document is
+hard-coded `/graphql`. Those constants hold four mutations: start a
+pending review (no `event`), add a thread to it, delete a pending comment, and `SUBMIT_REVIEW`, the one that publishes, whose event values (`SUBMIT_AS`) and `event` key appear nowhere else (test (AE)). Every other document is
 a query named in the test's `READ_ONLY_DOCUMENTS` — `PENDING_REVIEW`, `COMMENT_STATE`,
 `POSTED_REVIEWS`, `PULL_REQUEST_ACTIVITY`, `REVIEW_QUEUE`, `PULL_REQUEST_CONVERSATION` — reading only `repository`, `node`,
 `nodes` and `search`. `search` was admitted last, for the review queue (`queue.ts`): a read of the
@@ -246,7 +246,7 @@ read with the binder, which minification cannot rename; and it names no `api.git
 variable, `gh` command line or `graphql`. That the bundle took no `src/main/` module is held at build time instead: `scripts/build-cli.mjs` reads its own `metafile` inputs and refuses the bundle, because minification strips the module-path comments a test could read. What it does not hold: a list's
 entries are trusted for their reasons; git and ssh run what the repository or the reader's
 configuration tells them (a hook, `core.fsmonitor`, a promisor remote, `Match exec`); and the
-environment `rvw` inherits is the agent's. Never add a fourth mutation, or a fifth `GhCall` kind, without reading
+environment `rvw` inherits is the agent's. Never add a fifth mutation, or a fifth `GhCall` kind, without reading
 `never-submit.test.ts`'s header, nor a spawn to `rvw` without reading this one's.
 
 ## The review folder
@@ -753,7 +753,7 @@ first impression.
   it keeps a `repo`-scoped token out of this one. Reviewer never runs `gh auth login` for the
   reader either: the window offers the command to copy and type. Pasted tokens, anonymous reads
   and a gh chosen by path were removed: one way in, one sign-in to explain.
-  Reviewer never runs the reader's agent on its own: it prepares a worktree and copies a prompt, and only when the reader has written a command and confirmed it in a dialog main shows itself does Review run that command (`main/agent-command/`). The command is main's to keep, never a `Settings` key: a value the window can write is one anything that gets script into the window can write.
+  Reviewer runs the reader's agent only through the command the reader wrote and confirmed in a dialog main shows itself (`main/agent-command/`): on a Review press, or, when the reader turns on Review automatically (off by default, `main/queue-watch/auto-review.ts`, the owner's 2026-12-14 reversal of "never on its own"), as a press main makes for a newly requested pull request within the reader's limits. The command is main's to keep, never a `Settings` key: a value the window can write is one anything that gets script into the window can write.
 - **No prompt before posting, Touch ID or otherwise.** Posting is a click in the window — Post on
   a card or on a row of the Post to GitHub sheet, or the sheet's Post N, which sends its Ready
   group, every comment not marked skipped or disagree, after the reader has read each one — and it
