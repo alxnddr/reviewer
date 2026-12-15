@@ -30,9 +30,9 @@ import {
 import { useCoarseNow } from "@/lib/use-coarse-now";
 import { cn } from "@/lib/utils";
 
-export type RefreshControl = { state: ReaderRefresh | null; onRefresh: () => void };
+type RefreshControl = { state: ReaderRefresh | null; onRefresh: () => void };
 
-export type PendingDrafts = {
+type PendingDrafts = {
   count: number;
   checked: boolean;
   onSubmit: (() => void) | null;

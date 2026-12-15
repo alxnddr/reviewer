@@ -1,69 +1,29 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import {
-  Bell,
-  Check,
-  ChevronDown,
-  Copy,
-  ExternalLink,
-  LoaderCircle,
-  SquareTerminal,
-  TriangleAlert,
-} from "lucide-react";
-import { pullRequestTarget } from "../../../shared/agent-command-ipc";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { Bell, ChevronDown, TriangleAlert } from "lucide-react";
 import type { GitHubQueue, GitHubQueueFailure } from "../../../shared/github-ipc";
-import { pullRequestLabel, pullRequestUrl, type PullRequest } from "../../../shared/pull-request";
 import type { QueueRow } from "../../../shared/review-queue";
-import {
-  ARCHIVABLE,
-  ArchiveButton,
-  ArchivedEntry,
-  UNDER_ARCHIVE,
-  UnarchiveButton,
-} from "@/components/Archive";
-import { Avatar } from "@/components/Avatar";
-import { CheckoutSheet } from "@/components/CheckoutSheet";
-import { CommandRunLine } from "@/components/CommandRunLine";
+import { ArchivedEntry } from "@/components/Archive";
 import { ConnectGitHub } from "@/components/ConnectGitHub";
 import { SettingsPlaceLink, WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { ColumnHeading } from "@/components/ReviewHistory";
-import { ReadRing } from "@/components/ReadRing";
-import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { copiesPrompt, pressPlan, type PressPlan } from "@/lib/agent-command-press";
-import { queueCommandLine, queueRunHint, stillRunningHint } from "@/lib/agent-command-words";
-import { useCopyFeedback } from "@/lib/copy-feedback";
-import { FocusChevron, StackHeader, type StackChoice } from "@/components/ReviewFocus";
-import { githubFailureMessage, queueFailureMessage } from "@/lib/github-failure-message";
-import { openFilesPageOnGitHub } from "@/lib/open-on-github";
-import { pastedLine, type PastedEntry, type PullRequestState } from "@/lib/pasted-pull-request";
-import { refetchFailureWords } from "@/lib/pull-request-failure-message";
-import { fetchWaitsFor } from "@/lib/pull-request-moved";
-import { openPullRequestHint } from "@/lib/pull-request-names";
-import { NEW_MARK_HINT, NOTIFY_ME_EVERY, NOTIFY_ME_HINT } from "@/lib/queue-watch-words";
-import { absoluteTime, shortAge } from "@/lib/relative-time";
-import { pressReview, type PressInput } from "@/lib/review-press";
-import {
-  bandLabel,
-  queueEntryBands,
-  stackPress,
-  stageButton,
-  stageLine,
-  type QueueAction,
-  type QueueEntry,
-  type QueueStackGroup,
-  type StageButton,
-  type StageLine,
-} from "@/lib/review-queue";
+import { queueCommandLine } from "@/lib/agent-command-words";
+import { queueFailureMessage } from "@/lib/github-failure-message";
+import { type PastedEntry, type PullRequestState } from "@/lib/pasted-pull-request";
+import { NOTIFY_ME_EVERY, NOTIFY_ME_HINT } from "@/lib/queue-watch-words";
+import { bandLabel, queueEntryBands, type QueueEntry } from "@/lib/review-queue";
 import type { AccountView } from "@/lib/github-connection";
 import { cn } from "@/lib/utils";
-import { runFor, runIsOut, useAgentCommandStore } from "@/stores/agent-command";
+import { useAgentCommandStore } from "@/stores/agent-command";
 import { usePullRequestFactsStore, type Loadable } from "@/stores/pull-request-facts";
-import { refetchKey, usePullRequestStore, validBase } from "@/stores/pull-request";
+import { refetchKey } from "@/stores/pull-request";
 import { useArchiveUndoStore } from "@/stores/archive-undo";
 import { useQueueWatchStore } from "@/stores/queue-watch";
-import { useReviewStore } from "@/stores/review";
-import { outcomesFor, useReviewQueueStore, type RowOutcome } from "@/stores/review-queue";
+import { outcomesFor, useReviewQueueStore } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
+import { PastedView, UnconnectedRow } from "@/components/QueuePasted";
+import { pressStackGroup, StackGroupView, useRowPress } from "@/components/QueuePress";
+import { ArchivedQueueRow, QueueRowView, queueRowId } from "@/components/QueueRow";
 
 const WAITING_SHOWN = 2;
 
@@ -114,6 +74,8 @@ export function PullRequestsColumn({
   );
 }
 
+type ConnectedQueueProps = Omit<PullRequestsColumnProps, "view" | "compact"> & { login: string };
+
 function ConnectedQueue({
   login,
   queue,
@@ -122,29 +84,15 @@ function ConnectedQueue({
   pasted,
   searching,
   now,
-}: {
-  login: string;
-  queue: Loadable<GitHubQueue, GitHubQueueFailure> | null;
-  rows: readonly QueueRow[];
-  archived: readonly QueueRow[];
-  pasted: PastedEntry | null;
-  searching: boolean;
-  now: Date;
-}): ReactElement {
+}: ConnectedQueueProps): ReactElement {
   const refreshFacts = usePullRequestFactsStore((state) => state.refresh);
   const outcomes = useReviewQueueStore((state) => outcomesFor(state.entry, login));
   const [press, pressStack, sheet] = useRowPress(login);
-  const commandLine = queueCommandLine(useAgentCommandStore((state) => state.status));
   const marked = useQueueWatchStore((state) => state.marked);
   const unmark = useQueueWatchStore((state) => state.unmark);
   useRevealMarked(rows, marked);
   const [unfolded, setUnfolded] = useState(false);
-  const setArchived = useReviewQueueStore((state) => state.setArchived);
-  const offerUndo = useArchiveUndoStore((state) => state.offerUndo);
-  const archive = (row: QueueRow): void => {
-    void setArchived(login, row.item, true);
-    offerUndo(row.item.title, () => void setArchived(login, row.item, false));
-  };
+  const archive = useArchiveRow(login);
 
   const bands = queueEntryBands(rows);
   const waitingOnly = bands.every((band) => band.kind === "waiting");
@@ -193,53 +141,16 @@ function ConnectedQueue({
         key={entry.stack.key}
         group={entry.stack}
         drawRow={(row) => drawRow(row, true)}
-        onPress={(choice, focus) => {
-          const plan = stackPress(entry.stack);
-          if (plan === null) {
-            return Promise.resolve();
-          }
-          for (const row of entry.stack.rows) {
-            unmark(row.item.pullRequest);
-          }
-          if (choice === "whole" && plan.whole !== null) {
-            const { top, trunk, position, size } = plan.whole;
-            return press(
-              top,
-              { kind: "review" },
-              { focus, base: trunk, stack: { position, size } },
-            );
-          }
-          return pressStack(plan.each, focus);
-        }}
+        onPress={(choice, focus) =>
+          pressStackGroup(entry.stack, choice, focus, { press, pressStack, unmark })
+        }
       />
     );
 
   return (
     <>
-      <div className="mb-1.5 flex items-baseline gap-2">
-        <ColumnHeading id="review-queue-heading">Pull requests</ColumnHeading>
-        {queue?.phase === "loaded" && count > 0 && (
-          <span className="text-base text-text-faint tabular-nums">{count}</span>
-        )}
-        <span className="flex-1" />
-        <WatchBell />
-      </div>
-      {commandLine !== null && (
-        <p
-          className={cn(
-            "pb-1 text-xs",
-            commandLine.warning ? "text-text-muted" : "text-text-faint",
-          )}
-        >
-          {commandLine.warning && (
-            <TriangleAlert
-              aria-hidden="true"
-              className="mr-1 inline size-3.5 -translate-y-px align-middle text-warning"
-            />
-          )}
-          {commandLine.sentence} <SettingsPlaceLink section="github" place="Change" />
-        </p>
-      )}
+      <QueueHeading count={queue?.phase === "loaded" && count > 0 ? count : null} />
+      <CommandLineNote />
       {pasted === null ? (
         <QueueBody queue={queue} rows={rows} searching={searching} />
       ) : (
@@ -250,51 +161,28 @@ function ConnectedQueue({
       )}
       {pasted === null && !searching && (
         <>
-          {queue?.phase === "loaded" && rows.length > 0 && waitingOnly && <NothingNeedsYou />}
-          {bands.map((band, index) => {
-            const waiting = band.kind === "waiting";
-            const shown =
-              waiting && !unfolded ? band.entries.slice(0, WAITING_SHOWN) : band.entries;
-            return (
-              <div
-                key={band.kind}
-                className={cn(
-                  index > 0 && "mt-4 border-t border-border pt-3",
-                  waiting &&
-                    "[&_[data-avatar]]:opacity-60 [&_[data-row-title]]:font-normal [&_[data-row-title]]:text-text-muted",
-                )}
-              >
-                <h3 className="mt-1.5 mb-1 text-sm font-semibold text-foreground">
-                  {bandLabel(band.kind)}
-                </h3>
-                {shown.map((entry) => drawEntry(entry))}
-                {band.entries.length > shown.length && (
-                  <button
-                    type="button"
-                    onClick={() => setUnfolded(true)}
-                    className="mt-1 inline-flex items-center gap-1 rounded-sm text-xs text-text-faint outline-none hover:text-text-muted focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <ChevronDown aria-hidden="true" className="size-3.5" />
-                    {band.entries.length - shown.length} more
-                  </button>
-                )}
-              </div>
-            );
-          })}
-          <ArchivedEntry count={archived.length} className="mt-4">
-            {archived.map((row) => (
-              <ArchivedQueueRow
-                key={refetchKey(row.item.pullRequest)}
-                row={row}
-                onUnarchive={() => void setArchived(login, row.item, false)}
-              />
-            ))}
-          </ArchivedEntry>
+          {queue?.phase === "loaded" && rows.length > 0 && waitingOnly && <WatchedQuiet />}
+          <QueueBands
+            bands={bands}
+            unfolded={unfolded}
+            onUnfold={() => setUnfolded(true)}
+            drawEntry={drawEntry}
+          />
+          <ArchivedRows login={login} archived={archived} />
         </>
       )}
       {sheet}
     </>
   );
+}
+
+function useArchiveRow(login: string): (row: QueueRow) => void {
+  const setArchived = useReviewQueueStore((state) => state.setArchived);
+  const offerUndo = useArchiveUndoStore((state) => state.offerUndo);
+  return (row) => {
+    void setArchived(login, row.item, true);
+    offerUndo(row.item.title, () => void setArchived(login, row.item, false));
+  };
 }
 
 function WatchBell(): ReactElement {
@@ -327,22 +215,126 @@ function WatchBell(): ReactElement {
   );
 }
 
-function NothingNeedsYou(): ReactElement {
-  const on = useSettingsStore((state) => state.resolved.queueWatch !== "off");
+function NothingNeedsYou({
+  className,
+  children,
+}: {
+  className: string;
+  children: ReactNode;
+}): ReactElement {
   return (
-    <div className="py-2.5 text-base text-text-muted">
+    <div className={className}>
       <p className="font-medium text-foreground">Nothing needs you.</p>
-      <p>
-        {on
-          ? "Reviewer tells you when a review is requested."
-          : "The bell tells you when a review is requested."}
-      </p>
+      <p>{children}</p>
     </div>
   );
 }
 
-function queueRowId(key: string): string {
-  return `queue-row:${key}`;
+function WatchedQuiet(): ReactElement {
+  const on = useSettingsStore((state) => state.resolved.queueWatch !== "off");
+  return (
+    <NothingNeedsYou className="py-2.5 text-base text-text-muted">
+      {on
+        ? "Reviewer tells you when a review is requested."
+        : "The bell tells you when a review is requested."}
+    </NothingNeedsYou>
+  );
+}
+
+function QueueHeading({ count }: { count: number | null }): ReactElement {
+  return (
+    <div className="mb-1.5 flex items-baseline gap-2">
+      <ColumnHeading id="review-queue-heading">Pull requests</ColumnHeading>
+      {count !== null && <span className="text-base text-text-faint tabular-nums">{count}</span>}
+      <span className="flex-1" />
+      <WatchBell />
+    </div>
+  );
+}
+
+function CommandLineNote(): ReactElement | null {
+  const commandLine = queueCommandLine(useAgentCommandStore((state) => state.status));
+  if (commandLine === null) {
+    return null;
+  }
+  return (
+    <p className={cn("pb-1 text-xs", commandLine.warning ? "text-text-muted" : "text-text-faint")}>
+      {commandLine.warning && (
+        <TriangleAlert
+          aria-hidden="true"
+          className="mr-1 inline size-3.5 -translate-y-px align-middle text-warning"
+        />
+      )}
+      {commandLine.sentence} <SettingsPlaceLink section="github" place="Change" />
+    </p>
+  );
+}
+
+function ArchivedRows({
+  login,
+  archived,
+}: {
+  login: string;
+  archived: readonly QueueRow[];
+}): ReactElement {
+  const setArchived = useReviewQueueStore((state) => state.setArchived);
+  return (
+    <ArchivedEntry count={archived.length} className="mt-4">
+      {archived.map((row) => (
+        <ArchivedQueueRow
+          key={refetchKey(row.item.pullRequest)}
+          row={row}
+          onUnarchive={() => void setArchived(login, row.item, false)}
+        />
+      ))}
+    </ArchivedEntry>
+  );
+}
+
+function QueueBands({
+  bands,
+  unfolded,
+  onUnfold,
+  drawEntry,
+}: {
+  bands: ReturnType<typeof queueEntryBands>;
+  unfolded: boolean;
+  onUnfold: () => void;
+  drawEntry: (entry: QueueEntry) => ReactElement;
+}): ReactElement {
+  return (
+    <>
+      {bands.map((band, index) => {
+        const waiting = band.kind === "waiting";
+        const shown = waiting && !unfolded ? band.entries.slice(0, WAITING_SHOWN) : band.entries;
+        return (
+          <div
+            key={band.kind}
+            className={cn(
+              index > 0 && "mt-4 border-t border-border pt-3",
+              waiting &&
+                "[&_[data-avatar]]:opacity-60 [&_[data-row-title]]:font-normal [&_[data-row-title]]:text-text-muted",
+            )}
+          >
+            <h3 className="mt-1.5 mb-1 text-sm font-semibold text-foreground">
+              {bandLabel(band.kind)}
+            </h3>
+            {shown.map((entry) => drawEntry(entry))}
+            {band.entries.length > shown.length && (
+              <button
+                type="button"
+                onClick={onUnfold}
+                className="mt-1 inline-flex items-center gap-1 rounded-sm text-xs text-text-faint outline-none hover:text-text-muted focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ChevronDown aria-hidden="true" className="size-3.5" />
+                {band.entries.length - shown.length} more
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 function useRevealMarked(rows: readonly QueueRow[], marked: ReadonlySet<string>): void {
@@ -384,580 +376,6 @@ function QueueBody({
   return searching ? (
     <p className={line}>No pull request matches.</p>
   ) : (
-    <div className={line}>
-      <p className="font-medium text-foreground">Nothing needs you.</p>
-      <p>No open pull request asks for your review.</p>
-    </div>
-  );
-}
-
-type PressOptions = Pick<PressInput, "focus" | "stack" | "copies"> & { base?: string };
-
-type RowPress = (row: QueueRow, action: QueueAction, options?: PressOptions) => Promise<void>;
-type StackLayersPress = (
-  layers: readonly { row: QueueRow; action: QueueAction }[],
-  focus: string,
-) => Promise<void>;
-
-function useRowPress(login: string): [RowPress, StackLayersPress, ReactElement] {
-  const setOutcome = useReviewQueueStore((state) => state.setOutcome);
-  const [asking, setAsking] = useState<{ pr: PullRequest; retry: () => void } | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const run = async (
-    row: QueueRow,
-    action: QueueAction,
-    options: PressOptions,
-  ): Promise<"done" | "noCheckout"> => {
-    const pr = row.item.pullRequest;
-    const key = refetchKey(pr);
-    const settle = (outcome: RowOutcome | null): void => setOutcome(login, key, outcome);
-    const base = validBase(options.base ?? row.item.base ?? "");
-    if (base === null) {
-      openInDialog(pr);
-      return "done";
-    }
-    settle(null);
-    const result = await pressReview(
-      {
-        pr,
-        action,
-        base,
-        title: row.item.title,
-        author: row.item.author,
-        focus: options.focus ?? "",
-        stack: options.stack ?? null,
-        copies: options.copies ?? true,
-      },
-      () => settle({ kind: "preparing" }),
-    );
-    switch (result.kind) {
-      case "waits":
-        settle(null);
-        return "done";
-      case "failed":
-        if (result.failure.code === "noCheckout") {
-          settle(null);
-          return "noCheckout";
-        }
-        settle({ kind: "failed", failure: result.failure });
-        return "done";
-      case "prompt": {
-        const outcome = { ...result, kind: "prompt", onClipboard: false } as const;
-        settle(outcome);
-        if (copiesPrompt(result.command) && options.copies !== false && mounted.current) {
-          navigator.clipboard.writeText(result.prompt).then(
-            () => settle({ ...outcome, onClipboard: true }),
-            () => {},
-          );
-        }
-        return "done";
-      }
-    }
-  };
-
-  const press: RowPress = async (row, action, options = {}) => {
-    if ((await run(row, action, options)) === "noCheckout") {
-      setAsking({ pr: row.item.pullRequest, retry: () => void press(row, action, options) });
-    }
-  };
-
-  const pressLayers: StackLayersPress = async (layers, focus) => {
-    const copies = layers.length === 1;
-    for (const [index, { row, action }] of layers.entries()) {
-      if ((await run(row, action, { focus, copies })) === "noCheckout") {
-        setAsking({
-          pr: row.item.pullRequest,
-          retry: () => void pressLayers(layers.slice(index), focus),
-        });
-        return;
-      }
-    }
-  };
-
-  const sheet = (
-    <CheckoutSheet
-      pr={asking?.pr ?? null}
-      onClose={() => setAsking(null)}
-      onFound={() => {
-        if (asking !== null) {
-          setAsking(null);
-          asking.retry();
-        }
-      }}
-    />
-  );
-  return [press, pressLayers, sheet];
-}
-
-function StackGroupView({
-  group,
-  drawRow,
-  onPress,
-}: {
-  group: QueueStackGroup;
-  drawRow: (row: QueueRow) => ReactElement;
-  onPress: (choice: StackChoice, focus: string) => Promise<void>;
-}): ReactElement {
-  const [busy, setBusy] = useState(false);
-  const runs = pressPlan(useAgentCommandStore((state) => state.status)).kind === "run";
-  const waits = usePullRequestStore(
-    (state) => state.refetch?.phase === "fetching" || state.busy !== null,
-  );
-  return (
-    <div className="-mx-2.5 my-1 rounded-lg border border-border px-2.5 pb-0.5">
-      <StackHeader
-        group={group}
-        press={stackPress(group)}
-        runs={runs}
-        busy={busy}
-        waits={!busy && waits}
-        onPress={(choice, focus) => {
-          setBusy(true);
-          void onPress(choice, focus).finally(() => setBusy(false));
-        }}
-      />
-      {group.rows.map((row) => drawRow(row))}
-    </div>
-  );
-}
-
-function openInDialog(pr: PullRequest): void {
-  const dialog = usePullRequestStore.getState();
-  dialog.openDialog();
-  dialog.setInput(pullRequestUrl(pr));
-  void dialog.locate(pr);
-}
-
-function PastedView({
-  pasted,
-  drawRow,
-}: {
-  pasted: PastedEntry;
-  drawRow: (row: QueueRow, state: PullRequestState) => ReactElement;
-}): ReactElement {
-  switch (pasted.kind) {
-    case "row":
-      return drawRow(pasted.row, pasted.state);
-    case "reading":
-      return (
-        <AddressRow pr={pasted.pr}>
-          <span className="inline-flex items-center gap-1.5">
-            <LoaderCircle aria-hidden="true" className="size-3 animate-spin" />
-            Asking GitHub…
-          </span>
-        </AddressRow>
-      );
-    case "failed":
-      return (
-        <AddressRow pr={pasted.pr}>
-          <WithSettingsLink text={githubFailureMessage(pasted.failure)} />
-        </AddressRow>
-      );
-    case "unconnected":
-      return <UnconnectedRow pr={pasted.pr} />;
-  }
-}
-
-function UnconnectedRow({ pr }: { pr: PullRequest }): ReactElement {
-  return (
-    <AddressRow pr={pr}>
-      <Button size="sm" variant="outline" data-row-primary onClick={() => openInDialog(pr)}>
-        Review Pull Request…
-      </Button>
-    </AddressRow>
-  );
-}
-
-function AddressRow({ pr, children }: { pr: PullRequest; children: ReactNode }): ReactElement {
-  const hint = openPullRequestHint(pr);
-  return (
-    <div className="-mx-2.5 flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1 rounded-lg px-2.5 py-2 text-xs text-text-muted">
-      <TooltipHint content={hint} side="top" align="start">
-        <a
-          data-start-row
-          href={pullRequestUrl(pr)}
-          aria-label={hint}
-          className="min-w-0 truncate rounded-sm text-sm text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {pullRequestLabel(pr)}
-        </a>
-      </TooltipHint>
-      {children}
-    </div>
-  );
-}
-
-type QueueRowViewProps = {
-  row: QueueRow;
-  now: Date;
-  outcome: RowOutcome | null;
-  marked: boolean;
-  inStack: boolean;
-  pastedState?: PullRequestState | null;
-  onPress: (action: QueueAction, focus?: string) => void;
-  onArchive?: () => void;
-};
-
-function QueueRowView({
-  row,
-  now,
-  outcome,
-  marked,
-  inStack,
-  pastedState = null,
-  onPress,
-  onArchive,
-}: QueueRowViewProps): ReactElement {
-  const { item, stage } = row;
-  const stack = item.stack ?? null;
-  const pr = item.pullRequest;
-  const about = refetchKey(pr);
-  const line =
-    pastedState === null
-      ? stageLine(stage, now.getTime())
-      : pastedLine(stage, pastedState, now.getTime());
-  const button = stageButton(stage);
-  const hint = openPullRequestHint(pr);
-
-  return (
-    <div
-      id={queueRowId(about)}
-      className={cn(
-        "relative -mx-2.5 grid grid-cols-[1fr_auto] gap-x-3.5 gap-y-0.5 rounded-lg px-2.5 py-2 hover:bg-muted/80",
-        ARCHIVABLE,
-      )}
-    >
-      <TooltipHint content={item.title} whenTruncated side="top" align="start">
-        <span
-          data-row-title
-          className={cn(
-            "min-w-0 truncate text-sm leading-5 text-foreground",
-            stage.kind === "ready" && "font-semibold",
-          )}
-        >
-          {inStack && stack !== null && (
-            <span className="mr-2 text-text-faint tabular-nums">{stack.position}</span>
-          )}
-          {item.title}
-        </span>
-      </TooltipHint>
-      <span className="flex items-center justify-end gap-2 text-xs text-text-faint tabular-nums">
-        {marked && (
-          <TooltipHint content={NEW_MARK_HINT} side="top" align="end">
-            <span className="font-medium text-muted-foreground">New</span>
-          </TooltipHint>
-        )}
-        {pastedState === null && (
-          <span
-            title={absoluteTime(item.updatedAt)}
-            className={cn(onArchive !== undefined && UNDER_ARCHIVE)}
-          >
-            {shortAge(item.updatedAt, now)}
-          </span>
-        )}
-      </span>
-      <span className="col-start-1 flex min-w-0 items-center gap-x-3 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
-        <TooltipHint content={hint} side="top" align="start">
-          <a
-            data-start-row
-            href={pullRequestUrl(pr)}
-            aria-label={hint}
-            className="inline-flex min-w-0 shrink items-center rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span className="min-w-0 truncate">{`${pr.owner}/${pr.repo}`}</span>
-            <span className="shrink-0">&nbsp;#{pr.number}</span>
-          </a>
-        </TooltipHint>
-        {item.author !== null && (
-          <span className="flex min-w-0 shrink-[100] items-center gap-1.5 text-text-faint">
-            <Avatar key={item.avatar ?? ""} src={item.avatar} />
-            <span className="min-w-0 truncate">{item.author}</span>
-          </span>
-        )}
-        {item.draft && <span className="shrink-0 text-text-faint">Draft</span>}
-        {!inStack && stack !== null && (
-          <span className="shrink-0 text-text-faint">{`Layer ${stack.position} of ${stack.size}`}</span>
-        )}
-        <StateWords line={line} stage={stage} />
-      </span>
-      <span className="col-start-2 row-start-2 self-center justify-self-end">
-        {button !== null && (
-          <RowButton button={button} row={row} outcome={outcome} onPress={onPress} />
-        )}
-      </span>
-      <div className="col-span-2">
-        <RowOutcomeView outcome={outcome} pr={pr} />
-      </div>
-      {onArchive !== undefined && (
-        <ArchiveButton onArchive={onArchive} className="absolute top-1.5 right-1.5" />
-      )}
-    </div>
-  );
-}
-
-function ArchivedQueueRow({
-  row,
-  onUnarchive,
-}: {
-  row: QueueRow;
-  onUnarchive: () => void;
-}): ReactElement {
-  const { item } = row;
-  const pr = item.pullRequest;
-  const hint = openPullRequestHint(pr);
-  return (
-    <div className="-mx-2.5 grid grid-cols-[1fr_auto] items-center gap-x-3.5 rounded-lg px-2.5 py-1.5">
-      <span className="flex min-w-0 flex-col">
-        <TooltipHint content={item.title} whenTruncated side="top" align="start">
-          <span className="min-w-0 truncate text-sm leading-5 text-text-muted">{item.title}</span>
-        </TooltipHint>
-        <span className="flex min-w-0 gap-x-3 text-xs text-text-faint">
-          <TooltipHint content={hint} side="top" align="start">
-            <a
-              href={pullRequestUrl(pr)}
-              aria-label={hint}
-              className="inline-flex min-w-0 shrink items-center rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className="min-w-0 truncate">{`${pr.owner}/${pr.repo}`}</span>
-              <span className="shrink-0">&nbsp;#{pr.number}</span>
-            </a>
-          </TooltipHint>
-          {item.author !== null && <span className="min-w-0 truncate">{item.author}</span>}
-        </span>
-      </span>
-      <UnarchiveButton onUnarchive={onUnarchive} />
-    </div>
-  );
-}
-
-function StateWords({ line, stage }: { line: StageLine; stage: QueueRow["stage"] }): ReactElement {
-  return (
-    <>
-      <span className="inline-flex shrink-0 items-center gap-1.5">
-        {line.mark === "spinner" && (
-          <LoaderCircle aria-hidden="true" className="size-3 animate-spin" />
-        )}
-        {line.mark === "ring" && stage.kind === "reading" && (
-          <ReadRing tally={{ read: stage.read, total: stage.total }} />
-        )}
-        {line.text}
-      </span>
-      {line.detail !== null && <span className="shrink-0 text-text-faint">{line.detail}</span>}
-    </>
-  );
-}
-
-function RowButton({
-  button,
-  row,
-  outcome,
-  onPress,
-}: {
-  button: StageButton;
-  row: QueueRow;
-  outcome: RowOutcome | null;
-  onPress: (action: QueueAction, focus?: string) => void;
-}): ReactElement {
-  const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
-  switch (button.kind) {
-    case "open":
-      return (
-        <Button
-          size="sm"
-          variant={button.primary ? "default" : "outline"}
-          data-row-primary
-          onClick={() => void openReviewByPath(button.path)}
-        >
-          {button.label}
-        </Button>
-      );
-    case "finish":
-      return (
-        <Button
-          size="sm"
-          variant="outline"
-          data-row-primary
-          onClick={() => openFilesPageOnGitHub(row.item.pullRequest)}
-        >
-          {button.label}
-          <ExternalLink aria-hidden="true" />
-        </Button>
-      );
-    case "press":
-      return <PressButton button={button} row={row} outcome={outcome} onPress={onPress} />;
-  }
-}
-
-function PressButton({
-  button,
-  row,
-  outcome,
-  onPress,
-}: {
-  button: StageButton & { kind: "press" };
-  row: QueueRow;
-  outcome: RowOutcome | null;
-  onPress: (action: QueueAction, focus?: string) => void;
-}): ReactElement {
-  const pr = row.item.pullRequest;
-  const about = refetchKey(pr);
-  const fetching = usePullRequestStore(
-    (state) => state.refetch?.phase === "fetching" && state.refetch.about === about,
-  );
-  const waitsFor = usePullRequestStore((state) =>
-    fetchWaitsFor(state.refetch, about, state.busy !== null),
-  );
-  const preparing = outcome?.kind === "preparing";
-  const busy = fetching || preparing;
-  const plan = pressPlan(useAgentCommandStore((state) => state.status));
-  const running = useAgentCommandStore((state) => runIsOut(runFor(state.runs, pr)));
-  const holds = waitsFor ?? (running && plan.kind === "run" ? stillRunningHint(plan.name) : null);
-  const press = (
-    <TooltipHint content={holds ?? pressHint(button.action, plan)} side="top" align="end">
-      <Button
-        size="sm"
-        variant={button.quiet ? "ghost" : "outline"}
-        className={cn(
-          holds !== null && !busy && "cursor-default opacity-50",
-          !button.quiet && "rounded-r-none",
-        )}
-        disabled={busy}
-        aria-disabled={holds !== null}
-        data-row-primary
-        onClick={() => {
-          if (holds === null) {
-            onPress(button.action);
-          }
-        }}
-      >
-        {busy || running ? (
-          <LoaderCircle className="animate-spin" />
-        ) : (
-          plan.kind === "run" && <SquareTerminal aria-hidden="true" />
-        )}
-        {busyLabel(fetching, preparing, running) ?? button.label}
-      </Button>
-    </TooltipHint>
-  );
-  if (button.quiet) {
-    return press;
-  }
-  return (
-    <span className="inline-flex">
-      {press}
-      <FocusChevron
-        label={button.label}
-        disabled={busy || holds !== null}
-        onPress={(focus) => onPress(button.action, focus)}
-      />
-    </span>
-  );
-}
-
-function busyLabel(fetching: boolean, preparing: boolean, running: boolean): string | null {
-  if (fetching) {
-    return "Fetching…";
-  }
-  if (preparing) {
-    return "Preparing…";
-  }
-  return running ? "Running…" : null;
-}
-
-function pressHint(action: QueueAction, plan: PressPlan): string {
-  if (plan.kind === "run") {
-    return queueRunHint(action.kind, plan);
-  }
-  switch (action.kind) {
-    case "review":
-      return "Fetches the pull request into its worktree and copies a prompt for your agent to review it.";
-    case "reReview":
-      return "Fetches the new commits into the pull request's worktree and copies a prompt for your agent to review what changed since your review.";
-  }
-}
-
-function RowOutcomeView({
-  outcome,
-  pr,
-}: {
-  outcome: RowOutcome | null;
-  pr: PullRequest;
-}): ReactElement | null {
-  if (outcome?.kind === "preparing") {
-    return null;
-  }
-  if (
-    outcome?.kind === "failed" ||
-    (outcome?.kind === "prompt" && outcome.command.kind === "none")
-  ) {
-    return <RowOutcomeLine outcome={outcome} pr={pr} />;
-  }
-  return (
-    <>
-      <CommandRunLine
-        target={pullRequestTarget(pr)}
-        press={outcome?.command ?? null}
-        onClipboard={outcome?.onClipboard ?? false}
-        prompt={outcome?.prompt ?? null}
-      />
-      {outcome !== null && outcome.historyNotice !== null && (
-        <p className="text-xs text-text-muted">{outcome.historyNotice}</p>
-      )}
-    </>
-  );
-}
-
-function RowOutcomeLine({
-  outcome,
-  pr,
-}: {
-  outcome: Exclude<RowOutcome, { kind: "preparing" }>;
-  pr: PullRequest;
-}): ReactElement {
-  const { copied, confirm } = useCopyFeedback();
-  if (outcome.kind === "failed") {
-    const words = refetchFailureWords(outcome.failure, pr);
-    return (
-      <p role="status" className="mt-1 text-xs leading-relaxed text-text-muted">
-        <TooltipHint content={words.path} side="bottom" align="start">
-          <span>{words.problem}</span>
-        </TooltipHint>
-        {words.remedy !== null && ` ${words.remedy}`}
-      </p>
-    );
-  }
-  const copy = (): void => {
-    navigator.clipboard.writeText(outcome.prompt).then(confirm, () => {});
-  };
-  return (
-    <p role="status" className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
-      <span>
-        {outcome.onClipboard
-          ? "Prompt copied. Paste it to your agent."
-          : "The prompt is ready. Copy it for your agent."}
-      </span>
-      <button
-        type="button"
-        onClick={copy}
-        className="inline-flex items-center gap-1 rounded-sm text-text-muted underline decoration-text-faint underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {copied ? (
-          <Check aria-hidden="true" className="size-3" />
-        ) : (
-          <Copy aria-hidden="true" className="size-3" />
-        )}
-        {outcome.onClipboard ? "Copy again" : "Copy"}
-      </button>
-      {outcome.historyNotice !== null && (
-        <span className="basis-full">{outcome.historyNotice}</span>
-      )}
-    </p>
+    <NothingNeedsYou className={line}>No open pull request asks for your review.</NothingNeedsYou>
   );
 }
