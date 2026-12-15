@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog } from "electron";
+import { pickPath } from "../dialogs";
 import { randomUUID } from "node:crypto";
 import { IpcChannel } from "../../shared/ipc";
 import {
@@ -141,35 +141,24 @@ export async function openReviewFromPath(
 }
 
 async function openReviewViaDialog(deps: ReviewOpenDeps): Promise<ReviewOpenResponse> {
-  const options = {
+  const file = await pickPath({
     title: "Open Review",
-    properties: ["openFile" as const, "openDirectory" as const],
+    properties: ["openFile", "openDirectory"],
     filters: [{ name: "Reviewer review", extensions: ["reviewer", "zip"] }],
-  };
-  const owner = BrowserWindow.getFocusedWindow();
-  const picked = await (owner === null
-    ? dialog.showOpenDialog(options)
-    : dialog.showOpenDialog(owner, options));
-  const file = picked.filePaths[0];
-  if (picked.canceled || file === undefined) {
+  });
+  if (file === null) {
     return CANCELED;
   }
   return openReviewFromPath(deps, { path: file, repo: null });
 }
 
-async function pickRepository(): Promise<string | null> {
-  const options = {
+function pickRepository(): Promise<string | null> {
+  return pickPath({
     title: "Locate Repository",
     message: "Choose where this review's repository is checked out on this machine.",
     buttonLabel: "Locate",
-    properties: ["openDirectory" as const],
-  };
-  const owner = BrowserWindow.getFocusedWindow();
-  const picked = await (owner === null
-    ? dialog.showOpenDialog(options)
-    : dialog.showOpenDialog(owner, options));
-  const directory = picked.filePaths[0];
-  return picked.canceled || directory === undefined ? null : directory;
+    properties: ["openDirectory"],
+  });
 }
 
 export async function locateReviewRepo(

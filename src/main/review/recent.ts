@@ -14,7 +14,8 @@ import type {
   RecentReviewsResponse,
 } from "../../shared/review-ipc";
 import { hasProgress, type ReviewProgressSummary } from "../../shared/review-progress";
-import { pullRequestOfWorktree, realPath } from "../pull-request/worktrees";
+import { pullRequestOfWorktree } from "../pull-request/worktrees";
+import { realPath } from "../paths";
 import type { ProgressListing, ProgressStore } from "./progress";
 
 export const RECENT_MAX = 200;

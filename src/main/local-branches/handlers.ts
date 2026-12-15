@@ -1,11 +1,11 @@
-import { BrowserWindow, dialog, type OpenDialogOptions } from "electron";
-import { mkdir, realpath } from "node:fs/promises";
+import type { OpenDialogOptions } from "electron";
 import { IpcChannel } from "../../shared/ipc";
 import type { ProjectFoldersChooseResponse } from "../../shared/local-branches-ipc";
 import type { Archive } from "../archive";
 import { registerIpcHandler } from "../ipc-registry";
 import { createKeyedQueue } from "../pull-request/queue";
-import { realPath } from "../pull-request/worktrees";
+import { pickPaths } from "../dialogs";
+import { madeAndResolved, realPath } from "../paths";
 import type { ReviewOpenDeps } from "../review/handlers";
 import { listRecentReviews } from "../review/recent";
 import type { ProjectFolderMemory } from "./folders";
@@ -21,26 +21,12 @@ const CHOOSE_OPTIONS: OpenDialogOptions = {
 };
 
 async function chooseFolders(): Promise<string[] | null> {
-  const owner = BrowserWindow.getFocusedWindow();
-  const picked = await (owner === null
-    ? dialog.showOpenDialog(CHOOSE_OPTIONS)
-    : dialog.showOpenDialog(owner, CHOOSE_OPTIONS));
-  if (picked.canceled || picked.filePaths.length === 0) {
+  const picked = await pickPaths(CHOOSE_OPTIONS);
+  if (picked === null) {
     return null;
   }
-  const resolved = await Promise.all(picked.filePaths.map((path) => realPath(path)));
+  const resolved = await Promise.all(picked.map((path) => realPath(path)));
   return resolved.filter((path) => path !== null);
-}
-
-function madeAndResolved(dir: string): () => Promise<string> {
-  let made: Promise<string> | null = null;
-  return () => {
-    made ??= mkdir(dir, { recursive: true }).then(() => realpath(dir));
-    made.catch(() => {
-      made = null;
-    });
-    return made;
-  };
 }
 
 export function localBranchDeps(

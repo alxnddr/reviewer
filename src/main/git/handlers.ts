@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog } from "electron";
+import { pickPath } from "../dialogs";
 import type { OpenRepoResponse } from "../../shared/git";
 import { IpcChannel } from "../../shared/ipc";
 import { registerIpcHandler } from "../ipc-registry";
@@ -6,16 +6,8 @@ import { getCommitLog, getDiff, getFileContents, listBranches, validateRepo } fr
 import type { GitRunner } from "./runner";
 
 async function openRepoViaDialog(runner: GitRunner): Promise<OpenRepoResponse> {
-  const options = {
-    title: "Open Repository",
-    properties: ["openDirectory" as const],
-  };
-  const owner = BrowserWindow.getFocusedWindow();
-  const picked = await (owner === null
-    ? dialog.showOpenDialog(options)
-    : dialog.showOpenDialog(owner, options));
-  const directory = picked.filePaths[0];
-  if (picked.canceled || directory === undefined) {
+  const directory = await pickPath({ title: "Open Repository", properties: ["openDirectory"] });
+  if (directory === null) {
     return { ok: true, value: { kind: "canceled" } };
   }
   const repo = await validateRepo(runner, directory);

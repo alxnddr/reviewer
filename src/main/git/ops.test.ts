@@ -10,10 +10,9 @@ import {
   getFileContents,
   listBranches,
   listRemotes,
-  mapRemoteFailure,
-  remoteFailureDetail,
   validateRepo,
 } from "./ops";
+import { mapRemoteFailure, remoteFailureDetail } from "./failure";
 import { createGitRunner } from "./runner";
 
 const FIXTURE_ENV = {

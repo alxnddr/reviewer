@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { pullRequestLabel, samePullRequest, type PullRequest } from "../../shared/pull-request";
 import type { PullRequestHistoryResponse } from "../../shared/pull-request-ipc";
 import type { ConversationRead } from "../../shared/history-conversation";
@@ -11,7 +11,8 @@ import type { RecentReview, RecentReviewsResponse } from "../../shared/review-ip
 import type { Session } from "../../shared/session";
 import type { ProgressStore } from "../review/progress";
 import { createKeyedQueue } from "./queue";
-import { isInside, worktreeLocation } from "./worktrees";
+import { isLevelsInside } from "../paths";
+import { worktreeLocation } from "./worktrees";
 
 export type HistoryDeps = {
   historyRoot: () => Promise<string>;
@@ -24,10 +25,6 @@ export type HistoryDeps = {
 
 export function historyLocation(root: string, pr: PullRequest): string {
   return `${worktreeLocation(root, pr)}.md`;
-}
-
-function isLevelsInside(root: string, directory: string, levels: number): boolean {
-  return isInside(root, directory) && relative(root, directory).split(sep).length === levels;
 }
 
 function isOf(pr: PullRequest, review: RecentReview): boolean {

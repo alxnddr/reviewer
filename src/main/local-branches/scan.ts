@@ -9,14 +9,15 @@ import type {
 import {
   commitsAhead,
   listBranchTips,
-  listWorktrees,
+  originHead,
+  pickDefaultBranch,
   resolveCommit,
-  remoteDefaultBranch,
   userEmail,
   type BranchTip,
 } from "../git/ops";
+import { listWorktrees, type WorktreeEntry } from "../git/worktrees";
 import type { GitRunner } from "../git/runner";
-import { realPath } from "../pull-request/worktrees";
+import { realPath } from "../paths";
 import { branchLocation } from "./locations";
 
 const SCAN_DEPTH = 3;
@@ -94,18 +95,74 @@ async function findRepositories(folders: readonly string[]): Promise<FoundRepos>
   return { candidates, unreadable };
 }
 
-async function defaultBranchOf(
+type RepoRead = { repo: LocalRepo; branches: LocalBranch[] };
+
+type BranchScan = {
+  runner: GitRunner;
+  repoPath: string;
+  defaultBranch: BranchName;
+  base: string;
+  worktrees: readonly WorktreeEntry[];
+  worktreesRoot: string;
+};
+
+async function upstreamBase(
   runner: GitRunner,
   repoPath: string,
-  tips: readonly BranchTip[],
-): Promise<BranchName | null> {
-  const local = (name: string | null): BranchName | null =>
-    tips.find((tip) => tip.name === name)?.name ?? null;
-  const origin = await remoteDefaultBranch(runner, repoPath, "origin");
-  return (origin.ok ? local(origin.value) : null) ?? local("main") ?? local("master");
+  defaultBranch: BranchName,
+): Promise<GitResult<string>> {
+  const upstream = await resolveCommit(runner, repoPath, `refs/remotes/origin/${defaultBranch}`);
+  if (!upstream.ok) {
+    return upstream;
+  }
+  return { ok: true, value: upstream.value === null ? defaultBranch : `origin/${defaultBranch}` };
 }
 
-type RepoRead = { repo: LocalRepo; branches: LocalBranch[] };
+function recentTips(
+  tips: readonly BranchTip[],
+  scan: BranchScan,
+  now: Date,
+  email: string | null,
+): BranchTip[] {
+  const since = now.getTime() - RECENT_MS;
+  const mine = email?.toLowerCase() ?? null;
+  return tips.filter(
+    (tip) =>
+      tip.name !== scan.defaultBranch &&
+      Date.parse(tip.committedAt) >= since &&
+      (mine === null || tip.authorEmail.toLowerCase() === mine),
+  );
+}
+
+async function branchesAhead(
+  scan: BranchScan,
+  candidates: readonly BranchTip[],
+): Promise<GitResult<LocalBranch[]>> {
+  const { runner, repoPath, base, defaultBranch } = scan;
+  const baseRef = base === defaultBranch ? `refs/heads/${base}` : `refs/remotes/${base}`;
+  const branches: LocalBranch[] = [];
+  for (const tip of candidates) {
+    if (branches.length >= BRANCHES_PER_REPO) {
+      break;
+    }
+    const ahead = await commitsAhead(runner, repoPath, baseRef, `refs/heads/${tip.name}`);
+    if (!ahead.ok) {
+      return ahead;
+    }
+    if (ahead.value > 0) {
+      branches.push({
+        repo: repoPath,
+        name: tip.name,
+        tip: tip.tip,
+        committedAt: tip.committedAt,
+        ahead: ahead.value,
+        checkedOutAt: scan.worktrees.find((entry) => entry.branch === tip.name)?.path ?? null,
+        appWorktree: branchLocation(scan.worktreesRoot, repoPath, tip.name),
+      });
+    }
+  }
+  return { ok: true, value: branches };
+}
 
 async function readRepository(
   runner: GitRunner,
@@ -132,61 +189,32 @@ async function readRepository(
   if (!email.ok) {
     return email;
   }
-  const defaultBranch = await defaultBranchOf(runner, repoPath, tips.value);
-  const upstream =
-    defaultBranch === null
-      ? null
-      : await resolveCommit(runner, repoPath, `refs/remotes/origin/${defaultBranch}`);
-  if (upstream !== null && !upstream.ok) {
-    return upstream;
+  const names = tips.value.map((tip) => tip.name);
+  const defaultBranch = pickDefaultBranch(names, await originHead(runner, repoPath));
+  const base = defaultBranch === null ? null : await upstreamBase(runner, repoPath, defaultBranch);
+  if (base?.ok === false) {
+    return base;
   }
-  const base =
-    defaultBranch === null ? null : upstream?.value ? `origin/${defaultBranch}` : defaultBranch;
   const repo: LocalRepo = {
     path: repoPath,
     name: basename(repoPath),
     defaultBranch,
-    base,
+    base: base?.value ?? null,
     worktrees: worktrees.value.map((entry) => entry.path),
   };
   if (defaultBranch === null || base === null) {
     return { ok: true, value: { repo, branches: [] } };
   }
-  const since = now.getTime() - RECENT_MS;
-  const mine = email.value?.toLowerCase() ?? null;
-  const candidates = tips.value.filter(
-    (tip) =>
-      tip.name !== defaultBranch &&
-      Date.parse(tip.committedAt) >= since &&
-      (mine === null || tip.authorEmail.toLowerCase() === mine),
-  );
-  const branches: LocalBranch[] = [];
-  for (const tip of candidates) {
-    if (branches.length >= BRANCHES_PER_REPO) {
-      break;
-    }
-    const ahead = await commitsAhead(
-      runner,
-      repoPath,
-      base === defaultBranch ? `refs/heads/${base}` : `refs/remotes/${base}`,
-      `refs/heads/${tip.name}`,
-    );
-    if (!ahead.ok) {
-      return ahead;
-    }
-    if (ahead.value > 0) {
-      branches.push({
-        repo: repoPath,
-        name: tip.name,
-        tip: tip.tip,
-        committedAt: tip.committedAt,
-        ahead: ahead.value,
-        checkedOutAt: worktrees.value.find((entry) => entry.branch === tip.name)?.path ?? null,
-        appWorktree: branchLocation(worktreesRoot, repoPath, tip.name),
-      });
-    }
-  }
-  return { ok: true, value: { repo, branches } };
+  const scan = {
+    runner,
+    repoPath,
+    defaultBranch,
+    base: base.value,
+    worktrees: worktrees.value,
+    worktreesRoot,
+  };
+  const branches = await branchesAhead(scan, recentTips(tips.value, scan, now, email.value));
+  return branches.ok ? { ok: true, value: { repo, branches: branches.value } } : branches;
 }
 
 async function mapLimited<T, R>(

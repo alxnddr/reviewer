@@ -46,7 +46,8 @@ import { withoutUnshowable } from "../../shared/unshowable";
 import { KILL_GRACE_MS, killChild, terminateThenKill } from "../process-group";
 import { branchHistoryLocation, branchLocation } from "../local-branches/locations";
 import { historyLocation } from "../pull-request/history";
-import { isInside, realPath, worktreeLocation } from "../pull-request/worktrees";
+import { isInside, realPath } from "../paths";
+import { worktreeLocation } from "../pull-request/worktrees";
 import { lookUp, searchesPath, type ExecAnswer } from "./program-lookup";
 import {
   checkScript,

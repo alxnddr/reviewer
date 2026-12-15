@@ -9,7 +9,7 @@ import type { ExposingSwitch } from "../shared/github-posting";
 import { registerGitHubIpcHandlers } from "./github/handlers";
 import { registerIpcHandler } from "./ipc-registry";
 import { openInEditor } from "./open-in-editor";
-import type { PullRequestDeps } from "./pull-request/flow";
+
 import {
   historyDeps,
   registerPullRequestHistoryHandler,
@@ -32,7 +32,7 @@ import {
   type ResolvedSettings,
 } from "../shared/settings";
 import { confirmInDialog, type AgentCommandHandlers } from "./agent-command/handlers";
-import { locateCheckout } from "./pull-request/flow";
+import { locateCheckout, type PullRequestDeps } from "./pull-request/checkout";
 
 export function registerIpcHandlers(
   reviewDeps: ReviewOpenDeps,

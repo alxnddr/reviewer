@@ -1,26 +1,30 @@
-import { lstat, readdir, realpath } from "node:fs/promises";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
-import type { GitResult, RepoInfo } from "../../shared/git";
+import { mkdir, readdir } from "node:fs/promises";
+import { basename, dirname, join, relative, sep } from "node:path";
+import type { CommitSha, GitFailure, GitResult, RepoInfo } from "../../shared/git";
 import {
   GitHubPullRequest,
   GITHUB_HOST,
   PULL_REQUEST_REF_NAMESPACE,
   type PullRequest,
 } from "../../shared/pull-request";
-import type { PullRequestWorktree, WorktreeChanges } from "../../shared/pull-request-ipc";
+import type {
+  PullRequestWorktree,
+  WorktreeChange,
+  WorktreeChanges,
+} from "../../shared/pull-request-ipc";
 import {
+  addDetachedWorktree,
   hasUncommittedChanges,
   hasUnreachableCommits,
   listWorktrees,
-  validateRepo,
+  removeWorktree,
+  switchDetached,
+  updateRef,
   type WorktreeEntry,
-} from "../git/ops";
+} from "../git/worktrees";
+import { validateRepo } from "../git/ops";
 import type { GitRunner } from "../git/runner";
-
-export function isInside(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel);
-}
+import { isInside, pathExists, realPath } from "../paths";
 
 export function worktreeLocation(root: string, pr: PullRequest): string {
   const path = locationOf(root, pr);
@@ -56,29 +60,12 @@ export function pullRequestOfWorktree(root: string, path: string): GitHubPullReq
   return parsed.success ? parsed.data : null;
 }
 
-export async function pathExists(path: string): Promise<boolean> {
-  try {
-    await lstat(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export async function worktreePullRequest(dir: string, path: string): Promise<PullRequest | null> {
   const root = await realPath(dir);
   if (root === null) {
     return null;
   }
   return pullRequestOfWorktree(root, (await realPath(path)) ?? path);
-}
-
-export async function realPath(path: string): Promise<string | null> {
-  try {
-    return await realpath(path);
-  } catch {
-    return null;
-  }
 }
 
 export async function repositoryOf(runner: GitRunner, path: string): Promise<GitResult<RepoInfo>> {
@@ -185,4 +172,102 @@ export async function listPullRequestWorktrees(
     }
   }
   return rows;
+}
+
+export type PlacementFailure =
+  | { code: "worktreeLocked"; path: string; reason: string }
+  | { code: "worktreeOnBranch"; path: string; branch: string }
+  | { code: "worktreeDirty"; path: string; reason: Exclude<WorktreeChanges, "none"> }
+  | { code: "worktreePathTaken"; path: string }
+  | { code: "git"; failure: GitFailure };
+
+export type Placement = {
+  repoPath: string;
+  path: string;
+  target: string;
+  head: CommitSha;
+  placedRef: string;
+};
+
+type PlacementResult =
+  | { ok: true; value: WorktreeChange }
+  | { ok: false; failure: PlacementFailure };
+
+function gitPlacementFailure(failure: GitFailure): PlacementResult {
+  return { ok: false, failure: { code: "git", failure } };
+}
+
+async function moveWorktree(
+  runner: GitRunner,
+  registered: WorktreeEntry,
+  placement: Placement,
+): Promise<PlacementResult> {
+  const { path } = placement;
+  if (registered.head === placement.head) {
+    return { ok: true, value: "current" };
+  }
+  if (registered.branch !== null) {
+    return { ok: false, failure: { code: "worktreeOnBranch", path, branch: registered.branch } };
+  }
+  const changes = await worktreeChanges(runner, path);
+  if (!changes.ok) {
+    return gitPlacementFailure(changes.failure);
+  }
+  if (changes.value !== "none") {
+    return { ok: false, failure: { code: "worktreeDirty", path, reason: changes.value } };
+  }
+  const moved = await switchDetached(runner, path, placement.target);
+  return moved.ok ? { ok: true, value: "moved" } : gitPlacementFailure(moved.failure);
+}
+
+async function addWorktree(
+  runner: GitRunner,
+  registered: WorktreeEntry | undefined,
+  placement: Placement,
+): Promise<PlacementResult> {
+  const { repoPath, path } = placement;
+  if (registered !== undefined) {
+    const cleared = await removeWorktree(runner, repoPath, path);
+    if (!cleared.ok) {
+      return gitPlacementFailure(cleared.failure);
+    }
+  }
+  await mkdir(dirname(path), { recursive: true });
+  const added = await addDetachedWorktree(runner, repoPath, path, placement.target);
+  return added.ok ? { ok: true, value: "created" } : gitPlacementFailure(added.failure);
+}
+
+async function placeOrMove(runner: GitRunner, placement: Placement): Promise<PlacementResult> {
+  const { path } = placement;
+  const worktrees = await listWorktrees(runner, placement.repoPath);
+  if (!worktrees.ok) {
+    return gitPlacementFailure(worktrees.failure);
+  }
+  const registered = registeredWorktree(worktrees.value, path);
+  const present = await pathExists(path);
+  if (registered?.locked != null) {
+    return { ok: false, failure: { code: "worktreeLocked", path, reason: registered.locked } };
+  }
+  if (registered !== undefined && present && (await realPath(path)) === path) {
+    return moveWorktree(runner, registered, placement);
+  }
+  if (present) {
+    return { ok: false, failure: { code: "worktreePathTaken", path } };
+  }
+  return addWorktree(runner, registered, placement);
+}
+
+export async function placeDetachedWorktree(
+  runner: GitRunner,
+  placement: Placement,
+): Promise<PlacementResult> {
+  const placed = await placeOrMove(runner, placement);
+  if (!placed.ok) {
+    return placed;
+  }
+  const recorded = await updateRef(runner, placement.repoPath, placement.placedRef, placement.head);
+  if (!recorded.ok) {
+    console.error(`The placed ref for ${placement.path} could not be written:`, recorded.failure);
+  }
+  return placed;
 }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { basename, join, relative, sep } from "node:path";
-import { isInside } from "../pull-request/worktrees";
+import { isInside } from "../paths";
 
 const LOCAL = "local";
 const LEVELS = 3;

@@ -25,11 +25,9 @@ import {
   cloneCheckout,
   cloneQueueKey,
   locateCheckout,
-  preparePullRequest,
-  readPullRequestHead,
-  removePullRequestWorktree,
   type PullRequestDeps,
-} from "./flow";
+} from "./checkout";
+import { preparePullRequest, readPullRequestHead, removePullRequestWorktree } from "./flow";
 import { createKeyedQueue } from "./queue";
 import { listPullRequestWorktrees, pullRequestOfWorktree, worktreeLocation } from "./worktrees";
 

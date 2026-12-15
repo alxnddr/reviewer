@@ -1,5 +1,3 @@
-import { BrowserWindow, dialog, type OpenDialogOptions } from "electron";
-import { mkdir, realpath } from "node:fs/promises";
 import { IpcChannel } from "../../shared/ipc";
 import { pullRequestLabel, type PullRequest } from "../../shared/pull-request";
 import type {
@@ -9,7 +7,9 @@ import type {
   PullRequestPrepareRequest,
   PullRequestResult,
 } from "../../shared/pull-request-ipc";
+import { pickPath } from "../dialogs";
 import { registerIpcHandler } from "../ipc-registry";
+import { madeAndResolved } from "../paths";
 import { createSshHostResolver, type SshRun } from "../../shared/node/ssh-host";
 import { listRecentReviews } from "../review/recent";
 import type { ReviewOpenDeps } from "../review/handlers";
@@ -21,18 +21,14 @@ import {
   cloneCheckout,
   cloneQueueKey,
   locateCheckout,
-  preparePullRequest,
-  readPullRequestHead,
-  removePullRequestWorktree,
   type PullRequestDeps,
-} from "./flow";
+} from "./checkout";
+import { preparePullRequest, readPullRequestHead, removePullRequestWorktree } from "./flow";
 import { createHistoryWriter, type HistoryDeps, type HistoryWriter } from "./history";
 import { createKeyedQueue, type Queue } from "./queue";
 import { listPullRequestWorktrees, repositoryOf, worktreeLocation } from "./worktrees";
 
 export function pullRequestDeps(reviewDeps: ReviewOpenDeps, ssh: SshRun): PullRequestDeps {
-  const worktreesDir = reviewDeps.worktreesDir;
-  let root: Promise<string> | null = null;
   return {
     runner: reviewDeps.runner,
     knownRepoPaths: async () => {
@@ -49,13 +45,7 @@ export function pullRequestDeps(reviewDeps: ReviewOpenDeps, ssh: SshRun): PullRe
       reviewDeps.store.list().sessions.map((session) => session.source.repo.path),
     checkouts: storeCheckouts(),
     sshHosts: createSshHostResolver(ssh),
-    worktreesRoot: () => {
-      root ??= mkdir(worktreesDir, { recursive: true }).then(() => realpath(worktreesDir));
-      root.catch(() => {
-        root = null;
-      });
-      return root;
-    },
+    worktreesRoot: madeAndResolved(reviewDeps.worktreesDir),
   };
 }
 
@@ -64,15 +54,8 @@ export function historyDeps(
   historyDir: string,
   github: GitHubReads,
 ): HistoryDeps {
-  let root: Promise<string> | null = null;
   return {
-    historyRoot: () => {
-      root ??= mkdir(historyDir, { recursive: true }).then(() => realpath(historyDir));
-      root.catch(() => {
-        root = null;
-      });
-      return root;
-    },
+    historyRoot: madeAndResolved(historyDir),
     listReviews: () => listRecentReviews(reviewDeps),
     progress: reviewDeps.progress,
     openReviews: () => reviewDeps.store.list().sessions,
@@ -98,22 +81,13 @@ async function settled<T>(
   }
 }
 
-async function pickDirectory(options: OpenDialogOptions): Promise<string | null> {
-  const owner = BrowserWindow.getFocusedWindow();
-  const picked = await (owner === null
-    ? dialog.showOpenDialog(options)
-    : dialog.showOpenDialog(owner, options));
-  const directory = picked.filePaths[0];
-  return picked.canceled || directory === undefined ? null : directory;
-}
-
 const CANCELED: PullRequestLocateResponse = { ok: true, value: { kind: "canceled" } };
 
 async function locateViaPicker(
   deps: PullRequestDeps,
   pr: PullRequest,
 ): Promise<PullRequestLocateResponse> {
-  const picked = await pickDirectory({
+  const picked = await pickPath({
     title: "Locate Repository",
     message: `Choose where ${pullRequestLabel(pr)}'s repository is checked out on this machine.`,
     buttonLabel: "Locate",
@@ -128,7 +102,7 @@ async function cloneViaPicker(
   track: Track,
   exclusive: Queue,
 ): Promise<PullRequestLocateResponse> {
-  const picked = await pickDirectory({
+  const picked = await pickPath({
     title: "Clone Repository",
     message: `Choose the folder to clone ${pullRequestLabel(pr)}'s repository into.`,
     buttonLabel: "Clone Here",

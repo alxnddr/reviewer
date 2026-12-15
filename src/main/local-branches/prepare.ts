@@ -1,5 +1,3 @@
-import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
 import { composeBranchHistory } from "../../shared/branch-history";
 import type { BranchName, CommitSha, GitFailure } from "../../shared/git";
 import type {
@@ -8,24 +6,12 @@ import type {
   LocalRepo,
 } from "../../shared/local-branches-ipc";
 import type { EarlierReviews } from "../../shared/history-text";
-import {
-  addDetachedWorktree,
-  commitsAhead,
-  listWorktrees,
-  removeWorktree,
-  resolveCommit,
-  switchDetached,
-  updateRef,
-  verifyAncestry,
-} from "../git/ops";
+import { listWorktrees } from "../git/worktrees";
+import { commitsAhead, resolveCommit, verifyAncestry } from "../git/ops";
 import type { GitRunner } from "../git/runner";
 import { earlierReview, writeInside, type HistoryDeps } from "../pull-request/history";
-import {
-  pathExists,
-  realPath,
-  registeredWorktree,
-  worktreeChanges,
-} from "../pull-request/worktrees";
+import { realPath } from "../paths";
+import { placeDetachedWorktree, registeredWorktree } from "../pull-request/worktrees";
 import {
   BRANCH_LOCATION_LEVELS,
   branchHistoryLocation,
@@ -102,56 +88,14 @@ async function resolveBranch(
 
 async function placeWorktree(runner: GitRunner, resolved: ResolvedBranch): Promise<Result<void>> {
   const { repo, appWorktree: path, tip } = resolved;
-  const worktrees = await listWorktrees(runner, repo.path);
-  if (!worktrees.ok) {
-    return gitFailed(worktrees.failure);
-  }
-  const registered = registeredWorktree(worktrees.value, path);
-  const present = await pathExists(path);
-  if (registered !== undefined && registered.locked !== null) {
-    return failed({ code: "worktreeLocked", path, reason: registered.locked });
-  } else if (registered !== undefined && present && (await realPath(path)) === path) {
-    if (registered.head !== tip) {
-      if (registered.branch !== null) {
-        return failed({ code: "worktreeOnBranch", path, branch: registered.branch });
-      }
-      const changes = await worktreeChanges(runner, path);
-      if (!changes.ok) {
-        return gitFailed(changes.failure);
-      }
-      if (changes.value !== "none") {
-        return failed({ code: "worktreeDirty", path, reason: changes.value });
-      }
-      const moved = await switchDetached(runner, path, tip);
-      if (!moved.ok) {
-        return gitFailed(moved.failure);
-      }
-    }
-  } else if (present) {
-    return failed({ code: "worktreePathTaken", path });
-  } else {
-    if (registered !== undefined) {
-      const cleared = await removeWorktree(runner, repo.path, path);
-      if (!cleared.ok) {
-        return gitFailed(cleared.failure);
-      }
-    }
-    await mkdir(dirname(path), { recursive: true });
-    const added = await addDetachedWorktree(runner, repo.path, path, tip);
-    if (!added.ok) {
-      return gitFailed(added.failure);
-    }
-  }
-  const placed = await updateRef(
-    runner,
-    repo.path,
-    placedBranchRef(repo.path, resolved.branch),
-    tip,
-  );
-  if (!placed.ok) {
-    console.error(`The placed ref for ${path} could not be written:`, placed.failure);
-  }
-  return { ok: true, value: undefined };
+  const placed = await placeDetachedWorktree(runner, {
+    repoPath: repo.path,
+    path,
+    target: tip,
+    head: tip,
+    placedRef: placedBranchRef(repo.path, resolved.branch),
+  });
+  return placed.ok ? { ok: true, value: undefined } : placed;
 }
 
 export async function locateBranchCheckout(
