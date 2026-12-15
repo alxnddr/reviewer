@@ -1,5 +1,3 @@
-import type { LocalRepo, PreparedLocalBranch } from "../../../shared/local-branches-ipc";
-
 export const BRANCH_PROMPT_PLACEHOLDERS = [
   "{repo}",
   "{branch}",
@@ -11,20 +9,11 @@ export const BRANCH_PROMPT_PLACEHOLDERS = [
 
 const PLACEHOLDER = /\{(repo|branch|checkout|base|head|history)\}/gu;
 
-export function branchPromptFor(
-  template: string,
-  repo: Pick<LocalRepo, "name">,
-  branch: string,
-  prepared: Pick<PreparedLocalBranch, "checkout" | "base" | "head">,
-  history: string,
-): string {
-  const values: Record<string, string> = {
-    repo: repo.name,
-    branch,
-    checkout: prepared.checkout,
-    base: prepared.base,
-    head: prepared.head,
-    history,
-  };
-  return template.replaceAll(PLACEHOLDER, (match, name: string) => values[name] ?? match);
+type BranchPromptValues = Record<
+  "repo" | "branch" | "checkout" | "base" | "head" | "history",
+  string
+>;
+
+export function branchPromptFor(template: string, values: BranchPromptValues): string {
+  return template.replaceAll(PLACEHOLDER, (_match, name: keyof BranchPromptValues) => values[name]);
 }

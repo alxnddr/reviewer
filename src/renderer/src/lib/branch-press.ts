@@ -49,20 +49,21 @@ export async function pressBranch(input: BranchPressInput): Promise<BranchPressR
   const history = branchPromptHistory(prepared.history);
   const focus = input.focus.trim();
   const prompt = withPressNotes(
-    branchPromptFor(
-      useSettingsStore.getState().resolved.branchPrompt,
-      repo,
-      branch.name,
-      prepared,
-      history.value,
-    ),
+    branchPromptFor(useSettingsStore.getState().resolved.branchPrompt, {
+      repo: repo.name,
+      branch: branch.name,
+      checkout: prepared.checkout,
+      base: prepared.base,
+      head: prepared.head,
+      history: history.value,
+    }),
     { focus, stack: null },
   );
   const commands = useAgentCommandStore.getState();
   const at = Date.now();
   const command = await pressCommand(
     pressPlan(commands.status),
-    branchRunRequest(branch, prepared, action, prompt, focus),
+    branchRunRequest({ branch, prepared, action, prompt, focus }),
     commands.run,
   );
   if (handsTheAgentWork(command)) {
@@ -73,13 +74,19 @@ export async function pressBranch(input: BranchPressInput): Promise<BranchPressR
   return { kind: "prompt", prompt, historyNotice: history.notice, command };
 }
 
-function branchRunRequest(
-  branch: LocalBranch,
-  prepared: PreparedLocalBranch,
-  action: QueuePressAction,
-  prompt: string,
-  focus: string,
-): CommandRunRequest {
+function branchRunRequest({
+  branch,
+  prepared,
+  action,
+  prompt,
+  focus,
+}: {
+  branch: LocalBranch;
+  prepared: PreparedLocalBranch;
+  action: QueuePressAction;
+  prompt: string;
+  focus: string;
+}): CommandRunRequest {
   const base = {
     target: { kind: "branch", repo: branch.repo, branch: branch.name } as const,
     base: prepared.base,

@@ -86,13 +86,14 @@ describe("SETTING_ENTRIES", () => {
     expect(prompt?.kind === "text" ? prompt.placeholders : null).toEqual([
       ...BRANCH_PROMPT_PLACEHOLDERS,
     ]);
-    const filled = branchPromptFor(
-      SETTINGS_DEFAULTS.branchPrompt,
-      { name: "app" },
-      "feature/x",
-      { checkout: "/code/app", base: "main", head: "f".repeat(40) },
-      "/history/feature.md",
-    );
+    const filled = branchPromptFor(SETTINGS_DEFAULTS.branchPrompt, {
+      repo: "app",
+      branch: "feature/x",
+      checkout: "/code/app",
+      base: "main",
+      head: "f".repeat(40),
+      history: "/history/feature.md",
+    });
     expect(filled).toContain("rvw init --base main --head feature/x there");
     expect(filled).toContain('"/history/feature.md"');
     expect(filled).not.toMatch(/\{(repo|branch|checkout|base|head|history)\}/u);

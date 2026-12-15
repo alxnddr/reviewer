@@ -22,8 +22,8 @@ export function Comparison({ attributes }: TagProps<"Compare">): ReactElement {
   const plan = useMemo(
     () =>
       planCompare(
-        compareSideText(leftSource, head, leftText, left.path, left.span),
-        compareSideText(rightSource, head, rightText, right.path, right.span),
+        compareSideText(leftSource, head, leftText, left),
+        compareSideText(rightSource, head, rightText, right),
         mode,
       ),
     [leftSource, rightSource, head, leftText, rightText, left, right, mode],

@@ -49,23 +49,27 @@ import { OUTSIDE_GITHUB_DIFF_HINT, OUTSIDE_GITHUB_DIFF_NOTE } from "@/lib/github
 import {
   canPost,
   cardNoteText,
-  conversationNote,
   editedSincePostedHint,
+  stoppedLine,
+  unverifiedReason,
+  type PostingState,
+} from "@/lib/github-posting";
+import {
+  conversationNote,
   postBatchLabel,
   postSheet,
   rowsIn,
-  stoppedLine,
-  submitPanel,
-  submittedSentence,
-  type SubmitPanel as SubmitPanelModel,
-  unverifiedReason,
   type ConversationsOnGitHub,
-  type PostingState,
   type PostSheet as PostSheetModel,
   type PostSheetAction,
   type PostSheetGroup,
   type PostSheetRow,
-} from "@/lib/github-posting";
+} from "@/lib/github-post-sheet";
+import {
+  submitPanel,
+  submittedSentence,
+  type SubmitPanel as SubmitPanelModel,
+} from "@/lib/github-submit-panel";
 import {
   openFilesPageOnGitHub,
   openPostedCommentOnGitHub,

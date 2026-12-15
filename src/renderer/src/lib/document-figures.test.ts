@@ -278,37 +278,70 @@ describe("compareSideText", () => {
 
   it("takes lines from the diff as they are, and from the head cut to the range", () => {
     expect(
-      compareSideText({ kind: "diff", lines: ["x"] }, null, { kind: "loading" }, "a.ts", range),
+      compareSideText(
+        { kind: "diff", lines: ["x"] },
+        null,
+        { kind: "loading" },
+        { path: "a.ts", span: range },
+      ),
     ).toEqual({ kind: "lines", side: { path: "a.ts", startLine: 2, lines: ["x"] } });
     expect(
-      compareSideText(head, source, { kind: "present", text: "l1\nl2\nl3\nl4\n" }, "a.ts", range),
+      compareSideText(
+        head,
+        source,
+        { kind: "present", text: "l1\nl2\nl3\nl4\n" },
+        { path: "a.ts", span: range },
+      ),
     ).toEqual({ kind: "lines", side: { path: "a.ts", startLine: 2, lines: ["l2", "l3"] } });
     expect(
-      compareSideText(head, source, { kind: "present", text: "l1\nl2\n" }, "a.ts", range),
+      compareSideText(
+        head,
+        source,
+        { kind: "present", text: "l1\nl2\n" },
+        { path: "a.ts", span: range },
+      ),
     ).toEqual({ kind: "lines", side: { path: "a.ts", startLine: 2, lines: ["l2"] } });
   });
 
   it("says why a head side has no lines", () => {
-    expect(compareSideText(head, null, { kind: "loading" }, "a.ts", range)).toEqual({
-      kind: "unavailable",
-      why: "noCheckout",
-    });
-    expect(compareSideText(head, source, { kind: "loading" }, "a.ts", range)).toEqual({
+    expect(compareSideText(head, null, { kind: "loading" }, { path: "a.ts", span: range })).toEqual(
+      {
+        kind: "unavailable",
+        why: "noCheckout",
+      },
+    );
+    expect(
+      compareSideText(head, source, { kind: "loading" }, { path: "a.ts", span: range }),
+    ).toEqual({
       kind: "loading",
       rows: 2,
     });
-    expect(compareSideText(head, source, { kind: "failed" }, "a.ts", range)).toEqual({
+    expect(
+      compareSideText(head, source, { kind: "failed" }, { path: "a.ts", span: range }),
+    ).toEqual({
       kind: "unavailable",
       why: "unread",
     });
-    expect(compareSideText(head, source, { kind: "absent" }, "a.ts", range)).toEqual({
+    expect(
+      compareSideText(head, source, { kind: "absent" }, { path: "a.ts", span: range }),
+    ).toEqual({
       kind: "missing",
     });
     expect(
-      compareSideText(head, source, { kind: "present", text: "only\n" }, "a.ts", range),
+      compareSideText(
+        head,
+        source,
+        { kind: "present", text: "only\n" },
+        { path: "a.ts", span: range },
+      ),
     ).toEqual({ kind: "missing" });
     expect(
-      compareSideText(head, source, { kind: "present", text: "a\u0000b" }, "a.ts", range),
+      compareSideText(
+        head,
+        source,
+        { kind: "present", text: "a\u0000b" },
+        { path: "a.ts", span: range },
+      ),
     ).toEqual({ kind: "missing" });
   });
 });
@@ -387,12 +420,22 @@ describe("reservations for an ungated range", () => {
       kind: "loading",
       rows: MAX_RESERVED_ROWS,
     });
-    const side = compareSideText({ kind: "head" }, source, { kind: "loading" }, "a.ts", huge);
+    const side = compareSideText(
+      { kind: "head" },
+      source,
+      { kind: "loading" },
+      { path: "a.ts", span: huge },
+    );
     expect(side).toEqual({ kind: "loading", rows: MAX_RESERVED_ROWS });
     expect(planCompare(side, side, "diff")).toEqual({ kind: "loading", rows: MAX_RESERVED_ROWS });
-    expect(compareSideText({ kind: "loading" }, source, { kind: "loading" }, "a.ts", huge)).toEqual(
-      { kind: "loading", rows: MAX_RESERVED_ROWS },
-    );
+    expect(
+      compareSideText(
+        { kind: "loading" },
+        source,
+        { kind: "loading" },
+        { path: "a.ts", span: huge },
+      ),
+    ).toEqual({ kind: "loading", rows: MAX_RESERVED_ROWS });
   });
 
   it("leaves a range under the ceiling at its own length", () => {

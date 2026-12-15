@@ -186,8 +186,7 @@ export function compareSideText(
   source: CompareSource,
   head: HeadSource | null,
   text: HeadText,
-  path: string,
-  span: ReferenceSpan,
+  { path, span }: { path: string; span: ReferenceSpan },
 ): CompareSideText {
   const rows = reservedRows(span);
   switch (source.kind) {
