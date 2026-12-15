@@ -25,7 +25,7 @@ import {
 } from "./checkout";
 import { preparePullRequest, readPullRequestHead, removePullRequestWorktree } from "./flow";
 import { createHistoryWriter, type HistoryDeps, type HistoryWriter } from "./history";
-import { createKeyedQueue, type Queue } from "./queue";
+import { createKeyedQueue, type Queue } from "../keyed-queue";
 import { listPullRequestWorktrees, repositoryOf, worktreeLocation } from "./worktrees";
 
 export function pullRequestDeps(reviewDeps: ReviewOpenDeps, ssh: SshRun): PullRequestDeps {

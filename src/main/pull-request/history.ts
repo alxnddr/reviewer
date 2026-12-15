@@ -10,7 +10,7 @@ import { loadReview } from "../../shared/node/review-store/read";
 import type { RecentReview, RecentReviewsResponse } from "../../shared/review-ipc";
 import type { Session } from "../../shared/session";
 import type { ProgressStore } from "../review/progress";
-import { createKeyedQueue } from "./queue";
+import { createKeyedQueue } from "../keyed-queue";
 import { isLevelsInside } from "../paths";
 import { worktreeLocation } from "./worktrees";
 

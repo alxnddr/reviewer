@@ -8,7 +8,7 @@ import type {
   GitHubSubmitResponse,
 } from "../../shared/github-posting";
 import { pullRequestLabel, type PullRequest } from "../../shared/pull-request";
-import { createKeyedQueue } from "../pull-request/queue";
+import { createKeyedQueue } from "../keyed-queue";
 import { submitPendingReview } from "./graphql";
 import { reviewOf, type PosterContext, type PostingDeps, type Refused } from "./posting-context";
 import { NOTHING_POSTED, readPosted, removeLocked } from "./posting-pending";

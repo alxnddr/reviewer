@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createKeyedQueue } from "./queue";
+import { createKeyedQueue } from "./keyed-queue";
 
 function gate(log: string[], name: string): { task: () => Promise<string>; open: () => void } {
   let open: () => void = () => {};

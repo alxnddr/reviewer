@@ -12,7 +12,7 @@ import {
   type ReadProgress,
   type ReviewProgressSummary,
 } from "../../shared/review-progress";
-import { createKeyedQueue } from "../pull-request/queue";
+import { createKeyedQueue } from "../keyed-queue";
 import { reviewIdentity } from "./guard";
 
 export function progressFileName(artifactPath: string): string {

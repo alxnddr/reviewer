@@ -3,7 +3,7 @@ import { IpcChannel } from "../../shared/ipc";
 import type { ProjectFoldersChooseResponse } from "../../shared/local-branches-ipc";
 import type { Archive } from "../archive";
 import { registerIpcHandler } from "../ipc-registry";
-import { createKeyedQueue } from "../pull-request/queue";
+import { createKeyedQueue } from "../keyed-queue";
 import { pickPaths } from "../dialogs";
 import { madeAndResolved, realPath } from "../paths";
 import type { ReviewOpenDeps } from "../review/handlers";
