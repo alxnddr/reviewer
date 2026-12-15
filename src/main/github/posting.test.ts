@@ -29,7 +29,9 @@ import {
   SHA_HEAD,
   SHA_OTHER,
 } from "./fixtures";
-import { createPoster, PACE_MS, type PostedEntries } from "./posting";
+import { createPoster } from "./posting";
+import { PACE_MS } from "./posting-post";
+import type { PostedEntries } from "./posting-record";
 import { createPullRequestReader } from "./rest";
 import { createProgressStore, type ProgressStore } from "../review/progress";
 
