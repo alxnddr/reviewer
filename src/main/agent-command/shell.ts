@@ -153,7 +153,7 @@ export const PROGRAM_STARTS_LINE =
  * by the spawn alone (see the header). */
 const SCRIPTS = {
   run: [
-    'export PATH; trap - DEBUG 2>/dev/null || :; if [ -n "${ZSH_VERSION-}" ]; then builtin cd -q -- "$REVIEWER_WORKTREE"; else command cd -- "$REVIEWER_WORKTREE"; fi || exit; case ":$PATH:" in *::*|*:[!/]*|*:"$REVIEWER_WORKTREE":*|*:"$REVIEWER_WORKTREE"/*) printf \'%s\\n\\000%s\\000\' \'reviewer: PATH holds a folder that is not a full path or is inside the worktree, so nothing was started\' "$PATH" >&2; exit 125;; esac; printf \'%s\\n\' \'reviewer: the program starts here; what follows is its own output\'; printf \'%s\\n\' \'reviewer: the program starts here; what follows is its own output\' >&2; exec /usr/bin/env -- "$@"',
+    'export PATH; trap - DEBUG 2>/dev/null || :; if [ -n "${ZSH_VERSION-}" ]; then builtin cd -q -- "$REVIEWER_WORKTREE"; else command \\cd -- "$REVIEWER_WORKTREE"; fi || exit; case ":$PATH:" in *::*|*:[!/]*|*:"$REVIEWER_WORKTREE":*|*:"$REVIEWER_WORKTREE"/*) printf \'%s\\n\\000%s\\000\' \'reviewer: PATH holds a folder that is not a full path or is inside the worktree, so nothing was started\' "$PATH" >&2; exit 125;; esac; printf \'%s\\n\' \'reviewer: the program starts here; what follows is its own output\'; printf \'%s\\n\' \'reviewer: the program starts here; what follows is its own output\' >&2; exec /usr/bin/env -- "$@"',
     "reviewer",
   ],
   runFish: [
