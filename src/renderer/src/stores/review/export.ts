@@ -160,7 +160,7 @@ export const createExportSlice: StateCreator<ReviewState, [], [], ExportSlice> =
       // The reader's marks travel into the document: a record of a review that omits what
       // was done with it is a record of half of it. They stay out of `serializeReview`
       // above, which re-emits the *artifact* — progress is never authored.
-      const comments = markdownCommentsFrom(slice.comments, files, frozen, slice.resolvedComments);
+      const comments = markdownCommentsFrom(slice.comments, files, frozen, slice.discards);
       const response = await bridge.saveReviewMarkdown({
         content: reviewToMarkdown({
           repo: origin.repo,

@@ -1,6 +1,11 @@
 import type { Root, RootContent } from "mdast";
-import { isResolved, tallyResolutions, resolutionOf } from "../../../shared/comment-resolution";
-import type { CommentResolutions } from "../../../shared/comment-resolution";
+import {
+  discardOf,
+  isDiscarded,
+  tallyDiscards,
+  type CommentDiscard,
+  type CommentDiscards,
+} from "../../../shared/comment-discard";
 import type { PostedCommentState } from "../../../shared/github-posting";
 import { firstLayerCovering } from "../../../shared/layers";
 import {
@@ -17,7 +22,6 @@ import {
   type ReviewOverview,
   type ReviewVerdict,
 } from "../../../shared/review";
-import type { CommentResolution } from "../../../shared/review-progress";
 import { commentLocation } from "./comment-location";
 import type { CommentNavEntry } from "./diff/comment-navigation";
 import { postedStateOf, type PostingState } from "./github-posting";
@@ -35,9 +39,9 @@ import { postedStateOf, type PostingState } from "./github-posting";
 // than ignores: no counter is drawn over this order, so "the third row" and "3 of 7" can never
 // name two different findings. The rail and the diff keep theirs untouched.
 //
-// **A marked finding sinks to Done.** The page is where findings are triaged, so a finding the
-// reader has answered leaves the groups for one Done list under them, in the same severity-then-diff
-// order. Where a row stands is still a function of the marks alone, so a review read a second time
+// **A discarded finding sinks to Discarded.** The page is where findings are triaged, so a finding
+// the reader discarded leaves the groups for one Discarded list under them, in the same
+// severity-then-diff order. Where a row stands is a function of the discards alone, so a review read a second time
 // shows the same findings in the same places. The rail and the diff keep diff order.
 //
 // **Without severities there are no groups.** A review whose findings carry none (every review
@@ -66,7 +70,7 @@ export type SummaryRow = {
   /** The chapter Open in diff opens it in, or null for the full diff (a finding no layer
    * claims). */
   layerId: string | null;
-  mark: CommentResolution | null;
+  discard: CommentDiscard | null;
   posted: PostedCommentState | null;
   /** Its anchor no longer places on the loaded diff — the card's Outdated line. */
   outdated: boolean;
@@ -79,14 +83,14 @@ export type SeverityCount = { severity: SeverityGroup; count: number };
 export type SummaryModel = {
   /** Whether any finding carries a severity. False: one flat group, drawn with no heading. */
   ranked: boolean;
-  /** The non-empty groups of unmarked findings, in `SEVERITY_GROUPS` order. */
+  /** The non-empty groups of kept findings, in `SEVERITY_GROUPS` order. */
   groups: readonly SummaryGroup[];
-  /** The marked findings, under the groups: by severity, then diff order. */
-  done: readonly SummaryRow[];
+  /** The discarded findings, under the groups: by severity, then diff order. */
+  discarded: readonly SummaryRow[];
   /** How many findings each non-empty group holds, in the same order. */
   counts: readonly SeverityCount[];
   total: number;
-  /** How many the reader has not marked — the rail's own tally (`tallyResolutions`), so the
+  /** How many the reader kept — the rail's own tally (`tallyDiscards`), so the
    * page's "N of M open" and the Comments bar's can never disagree. */
   open: number;
   /** Every row's comment id, top to bottom, as the page draws them. */
@@ -112,27 +116,27 @@ export type SummaryInput = {
   /** The review's comments in diff order (`orderedComments` over the full loaded diff). */
   entries: readonly CommentNavEntry[];
   layers: readonly ReviewLayer[];
-  resolutions: CommentResolutions;
+  discards: CommentDiscards;
   posting: PostingState;
 };
 
 export function summaryModel(input: SummaryInput): SummaryModel {
-  const { entries, layers, resolutions, posting } = input;
-  const rows = entries.map((entry) => summaryRow(entry, layers, resolutions, posting));
+  const { entries, layers, discards, posting } = input;
+  const rows = entries.map((entry) => summaryRow(entry, layers, discards, posting));
   const ranked = rows.some((row) => row.comment.severity !== undefined);
-  const { groups, done } = pageGroups(rows, (row) => row.mark !== null);
+  const { groups, discarded } = pageGroups(rows, (row) => row.discard !== null);
   const comments = entries.map((entry) => entry.comment);
   return {
     ranked,
     groups,
-    done,
+    discarded,
     counts: severityGroups(rows).map((group) => ({
       severity: group.severity,
       count: group.rows.length,
     })),
     total: comments.length,
-    open: tallyResolutions(comments, resolutions).open,
-    order: pageOrder({ groups, done }),
+    open: tallyDiscards(comments, discards).open,
+    order: pageOrder({ groups, discarded }),
     verdict: summaryVerdict(input.overview),
     lead: summaryLead(input.overview),
   };
@@ -144,33 +148,35 @@ export function summaryModel(input: SummaryInput): SummaryModel {
  * rows on screen cannot come to disagree about which finding is next. */
 export function summaryOrder(
   entries: readonly CommentNavEntry[],
-  resolutions: CommentResolutions,
+  discards: CommentDiscards,
 ): Comment["id"][] {
-  return pageOrder(pageGroups(entries, (entry) => isResolved(resolutions, entry.comment)));
+  return pageOrder(pageGroups(entries, (entry) => isDiscarded(discards, entry.comment)));
 }
 
 function pageOrder<Row extends { comment: Comment }>(page: {
   groups: readonly { rows: readonly Row[] }[];
-  done: readonly Row[];
+  discarded: readonly Row[];
 }): Comment["id"][] {
-  return [...page.groups.flatMap((group) => group.rows), ...page.done].map((row) => row.comment.id);
+  return [...page.groups.flatMap((group) => group.rows), ...page.discarded].map(
+    (row) => row.comment.id,
+  );
 }
 
-/** The page's two parts: the unmarked rows in their severity groups, and the marked ones in one
+/** The page's two parts: the kept rows in their severity groups, and the discarded ones in one
  * list under them, in the same order the groups would have put them. */
 function pageGroups<Row extends { comment: Comment }>(
   rows: readonly Row[],
-  isDone: (row: Row) => boolean,
-): { groups: { severity: SeverityGroup; rows: readonly Row[] }[]; done: Row[] } {
+  isDiscardedRow: (row: Row) => boolean,
+): { groups: { severity: SeverityGroup; rows: readonly Row[] }[]; discarded: Row[] } {
   const ranked = severityGroups(rows);
   return {
     groups: ranked
       .map((group) => ({
         severity: group.severity,
-        rows: group.rows.filter((row) => !isDone(row)),
+        rows: group.rows.filter((row) => !isDiscardedRow(row)),
       }))
       .filter((group) => group.rows.length > 0),
-    done: ranked.flatMap((group) => group.rows.filter(isDone)),
+    discarded: ranked.flatMap((group) => group.rows.filter(isDiscardedRow)),
   };
 }
 
@@ -207,8 +213,8 @@ export function stepInOrder(
   return order[Math.min(Math.max(at + direction, 0), order.length - 1)] ?? null;
 }
 
-/** Where the focus goes once the focused finding is marked: the next unmarked finding below it in
- * the page's order before the mark, else the nearest one above, else none left to triage. */
+/** Where the focus goes once the focused finding is discarded: the next kept finding below it in
+ * the page's order before the discard, else the nearest one above, else none left to triage. */
 export function nextOpenFinding(
   order: readonly Comment["id"][],
   isOpen: (id: Comment["id"]) => boolean,
@@ -234,7 +240,7 @@ export function rowToFollow(
 function summaryRow(
   entry: CommentNavEntry,
   layers: readonly ReviewLayer[],
-  resolutions: CommentResolutions,
+  discards: CommentDiscards,
   posting: PostingState,
 ): SummaryRow {
   const { comment } = entry;
@@ -245,7 +251,7 @@ function summaryRow(
     place: location.slice(location.lastIndexOf("/") + 1),
     location,
     layerId: firstLayerCovering(layers, comment)?.id ?? null,
-    mark: resolutionOf(resolutions, comment),
+    discard: discardOf(discards, comment),
     posted: postedStateOf(posting, comment.id),
     outdated: entry.status === "outdated",
   };

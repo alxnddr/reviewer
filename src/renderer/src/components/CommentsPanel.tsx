@@ -2,8 +2,12 @@ import { memo, useMemo, type ReactElement } from "react";
 import { History, MapPinOff, MessageSquare } from "lucide-react";
 import type { Comment } from "../../../shared/review";
 import { countLabel } from "../../../shared/plural";
-import { NO_RESOLUTIONS, resolutionOf, tallyResolutions } from "../../../shared/comment-resolution";
-import type { CommentResolution } from "../../../shared/review-progress";
+import {
+  discardOf,
+  NO_DISCARDS,
+  tallyDiscards,
+  type CommentDiscard,
+} from "../../../shared/comment-discard";
 import type { PatchFile } from "../../../shared/diff/patch";
 import type { FitToContentRefs } from "@/lib/fit-panel";
 import { orderedComments, type CommentNavEntry } from "@/lib/diff/comment-navigation";
@@ -148,11 +152,9 @@ export function CommentsPanel({
   const activeCommentId = useReviewStore(
     (state) => selectActiveSlice(state)?.activeCommentId ?? null,
   );
-  const resolutions = useReviewStore(
-    (state) => selectActiveSlice(state)?.resolvedComments ?? NO_RESOLUTIONS,
-  );
+  const discards = useReviewStore((state) => selectActiveSlice(state)?.discards ?? NO_DISCARDS);
   const focusComment = useReviewStore((state) => state.focusComment);
-  // Whether a mark also holds a comment back from posting, which its row's hint says.
+  // Whether a discard also holds a comment back from posting, which its row's hint says.
   const onPullRequest = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.pr != null,
   );
@@ -183,7 +185,7 @@ export function CommentsPanel({
   if (comments.length === 0) {
     return null;
   }
-  const tally = tallyResolutions(comments, resolutions);
+  const tally = tallyDiscards(comments, discards);
 
   const renderGroups = (groups: { file: string; rows: CommentNavEntry[] }[]): ReactElement[] =>
     groups.map((group) => (
@@ -198,7 +200,7 @@ export function CommentsPanel({
               <CommentRow
                 entry={entry}
                 active={entry.comment.id === activeCommentId}
-                resolution={resolutionOf(resolutions, entry.comment)}
+                discard={discardOf(discards, entry.comment)}
                 onPullRequest={onPullRequest}
                 onFocus={focusComment}
               />
@@ -314,12 +316,10 @@ function FileHeading({ path }: { path: string }): ReactElement {
 type CommentRowProps = {
   entry: CommentNavEntry;
   active: boolean;
-  /** The reader's mark on this finding, or null. Resolved by the panel rather than the row
-   * so the memo below stays a value compare — a row handed the whole map would re-render on
-   * every mark made anywhere in the review. */
-  resolution: CommentResolution | null;
-  /** The review names a pull request, where skipped and disagree also hold a comment back from
-   * posting (`markMeaning`). */
+  /** The reader's discard of this finding, or null. Resolved by the panel rather than the row
+   * so a row is not handed the whole map. */
+  discard: CommentDiscard | null;
+  /** The review names a pull request, where a discard also holds a comment back from posting. */
   onPullRequest: boolean;
   /** Takes the id rather than closing over it, so the panel can hand every row the
    * one store action and the memo below holds. */
@@ -341,13 +341,13 @@ type CommentRowProps = {
 const CommentRow = memo(function CommentRow({
   entry,
   active,
-  resolution,
+  discard,
   onPullRequest,
   onFocus,
 }: CommentRowProps): ReactElement {
   const { comment, status } = entry;
   const meta = commentMetaLabel(comment);
-  const markLabel = commentMarkLabel(resolution, onPullRequest);
+  const markLabel = commentMarkLabel(discard, onPullRequest);
   // The placed line — where the comment actually renders on the current diff, which
   // is what a reader jumping there will see in the gutter, not the authored line it
   // may have drifted from. A stranded comment never placed, so it keeps its own.
@@ -368,7 +368,7 @@ const CommentRow = memo(function CommentRow({
       // the one order this list, the floating `i/N` counter and the `n`/`p` walk all share,
       // and a list that re-sorts on its own makes the third row and "3 of 7" name different
       // comments. Dimming buys the same triage without moving anything.
-      className={cn("group gap-2", resolution !== null && "opacity-55")}
+      className={cn("group gap-2", discard !== null && "opacity-55")}
     >
       {/* The severity alone, as its glyph with the word as its name: at 256px a word ahead of the
           preview costs it most of its room, and the card and the hover hint carry the tag. */}
@@ -379,7 +379,7 @@ const CommentRow = memo(function CommentRow({
           reader's answer to the pill and belongs on the same edge. A glyph rather than the
           word: at 256px the word would cost the preview four more characters, and the hint
           already carries it. */}
-      {resolution !== null && <CommentMarkGlyph resolution={resolution} />}
+      {discard !== null && <CommentMarkGlyph />}
       {/* The hint hangs off the preview, not the row: the row is the hit target and a
           hint on it would repeat what the row already shows. This one says what the
           line cannot hold — the body in full, and the anchor it was authored against. */}

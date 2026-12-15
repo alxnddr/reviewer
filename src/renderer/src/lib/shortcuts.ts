@@ -174,23 +174,6 @@ const SHORTCUTS = {
     label: "Open or close the focused finding",
   },
   "summary.clearFocus": { group: "summary", keys: ["Esc"], label: "Clear the focus" },
-  "summary.disagree": {
-    group: "summary",
-    keys: ["D", "⌫"],
-    label: "Disagree with the focused finding and go to the next",
-    short: "Disagree",
-  },
-  "summary.skip": {
-    group: "summary",
-    keys: ["S"],
-    label: "Skip the focused finding and go to the next",
-    short: "Skip",
-  },
-  "summary.addressed": {
-    group: "summary",
-    keys: ["A"],
-    label: "Mark the focused finding addressed and go to the next",
-  },
 
   "layer.step": { group: "layers", keys: ["↑", "↓"], label: "Step the list" },
   "layer.fold": { group: "layers", keys: ["→", "←"], label: "Open or fold a group" },

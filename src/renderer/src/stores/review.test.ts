@@ -20,7 +20,7 @@ import { MULTI_STATUS_PATCH } from "../../../shared/diff/fixtures";
 import { parsePatch } from "../../../shared/diff/patch";
 import { NO_PROGRESS } from "../../../shared/review-progress";
 import { commentFingerprint } from "../../../shared/fingerprint";
-import { resolutionOf } from "../../../shared/comment-resolution";
+import { discardOf } from "../../../shared/comment-discard";
 import { resolveLayerScroll, stepLayer } from "../../../shared/layers";
 import { UNCOVERED_LAYER_ID } from "../lib/coverage";
 import { tallyRead } from "../lib/read-progress";
@@ -2107,50 +2107,58 @@ describe("comment curation", () => {
     );
   });
 
-  it("setCommentResolution marks a finding by fingerprint and persists it as reader state", async () => {
+  it("a discard with a note persists the note by fingerprint, and Restore clears it", async () => {
     vi.useFakeTimers();
     const bridge = makeBridge({});
     await openFixtureRepo(bridge);
     store.getState().addComment(ANCHOR, "needs a guard");
     const comment = active().comments[0];
 
-    store.getState().setCommentResolution(comment?.id ?? "", "addressed");
+    store.getState().discardFinding(comment?.id ?? "", "  Callers already check.  ");
 
-    expect(resolutionOf(active().resolvedComments, comment!)).toBe("addressed");
+    expect(discardOf(active().discards, comment!)).toEqual({ note: "Callers already check." });
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
     // It travels as a record keyed by fingerprint, beside the read marks — never as a field
     // on the comment, which is what would put reader state into the exported artifact.
-    expect(bridge.updateSession).toHaveBeenCalledWith(
+    expect(bridge.updateSession).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        resolvedComments: { [commentFingerprint(comment!)]: "addressed" },
+        resolvedComments: { [commentFingerprint(comment!)]: { note: "Callers already check." } },
         comments: [comment],
       }),
     );
+
+    store.getState().setCommentDiscard(comment?.id ?? "", null);
+
+    expect(discardOf(active().discards, comment!)).toBeNull();
+    await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
+    expect(bridge.updateSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ resolvedComments: {} }),
+    );
   });
 
-  it("re-picking the word already on a comment writes nothing at all", async () => {
+  it("discarding again with the same note writes nothing at all", async () => {
     vi.useFakeTimers();
     const bridge = makeBridge({});
     await openFixtureRepo(bridge);
     store.getState().addComment(ANCHOR, "needs a guard");
     const id = active().comments[0]?.id ?? "";
-    store.getState().setCommentResolution(id, "skipped");
+    store.getState().setCommentDiscard(id, { note: null });
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
     const writes = vi.mocked(bridge.updateSession).mock.calls.length;
 
-    store.getState().setCommentResolution(id, "skipped");
+    store.getState().setCommentDiscard(id, { note: null });
 
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
     expect(vi.mocked(bridge.updateSession).mock.calls.length).toBe(writes);
   });
 
-  it("a mark on a comment this session does not carry is a no-op", async () => {
+  it("a discard of a comment this session does not carry is a no-op", async () => {
     const bridge = makeBridge({});
     await openFixtureRepo(bridge);
 
-    store.getState().setCommentResolution("00000000-0000-4000-8000-00000000dead", "addressed");
+    store.getState().setCommentDiscard("00000000-0000-4000-8000-00000000dead", { note: null });
 
-    expect(active().resolvedComments.size).toBe(0);
+    expect(active().discards.size).toBe(0);
     store.getState().flushWriteBacks();
     expect(bridge.updateSession).not.toHaveBeenCalled();
   });
@@ -2158,19 +2166,19 @@ describe("comment curation", () => {
   it("editing a comment's body drops its mark, and the dropped mark is not persisted", async () => {
     // 008's stated consequence, end to end: the fingerprint is over the claim, so a rewritten
     // claim is a different finding. The mark goes quiet in the app immediately (the lookup
-    // misses) and leaves the record on the next write-back (`pruneResolutions`), so it cannot
+    // misses) and leaves the record on the next write-back (`pruneDiscards`), so it cannot
     // come back later.
     vi.useFakeTimers();
     const bridge = makeBridge({});
     await openFixtureRepo(bridge);
     store.getState().addComment(ANCHOR, "first");
     const before = active().comments[0];
-    store.getState().setCommentResolution(before?.id ?? "", "addressed");
+    store.getState().setCommentDiscard(before?.id ?? "", { note: null });
 
     store.getState().editComment(before?.id ?? "", "body", "second");
 
     const after = active().comments[0];
-    expect(resolutionOf(active().resolvedComments, after!)).toBeNull();
+    expect(discardOf(active().discards, after!)).toBeNull();
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
     expect(bridge.updateSession).toHaveBeenLastCalledWith(
       expect.objectContaining({ resolvedComments: {} }),
@@ -2289,11 +2297,11 @@ describe("comment curation", () => {
     store.getState().addComment(ANCHOR, "the finding");
     giveAgentPostable(active().comments[0]?.id ?? "", "for the author");
     const before = active().comments[0];
-    store.getState().setCommentResolution(before?.id ?? "", "addressed");
+    store.getState().setCommentDiscard(before?.id ?? "", { note: null });
 
     store.getState().editComment(before?.id ?? "", "postable", "for the author, kindly");
 
-    expect(resolutionOf(active().resolvedComments, active().comments[0]!)).toBe("addressed");
+    expect(discardOf(active().discards, active().comments[0]!)).toEqual({ note: null });
   });
 
   it("discardComment removes the comment, leaving no trace, and persists the removal", async () => {
@@ -3020,39 +3028,39 @@ describe("useReviewStore page navigation", () => {
     expect(active().activeCommentId).toBeNull();
   });
 
-  it("triage: a mark on the focused row moves the focus, and the openness, to the next unmarked one", () => {
+  it("triage: discarding the focused row moves the focus, and the openness, to the next kept one", () => {
     const [minor, unranked, blocking] = walkComments();
     seedTour({ comments: walkComments(), surface: "summary" });
-    const mark = (id: string | undefined): string | null => {
+    const discard = (id: string | undefined): unknown => {
       const comment = active().comments.find((candidate) => candidate.id === id);
-      return comment === undefined ? null : resolutionOf(active().resolvedComments, comment);
+      return comment === undefined ? null : discardOf(active().discards, comment);
     };
     store.getState().focusFinding(blocking?.id ?? null);
     store.getState().toggleFinding(blocking?.id ?? "");
 
-    store.getState().markFinding(blocking?.id ?? "", "disagree");
-    expect(mark(blocking?.id)).toBe("disagree");
+    store.getState().discardFinding(blocking?.id ?? "", null);
+    expect(discard(blocking?.id)).toEqual({ note: null });
     expect(active().activeCommentId).toBe(minor?.id);
     expect(active().openFindings).toEqual(new Set([minor?.id]));
 
-    // A row marked by the pointer while another is focused leaves the focus alone.
-    store.getState().markFinding(unranked?.id ?? "", "skipped");
+    // A row discarded while another is focused leaves the focus alone.
+    store.getState().discardFinding(unranked?.id ?? "", "noise");
     expect(active().activeCommentId).toBe(minor?.id);
 
     // The last one left: nothing to go on to.
-    store.getState().markFinding(minor?.id ?? "", "skipped");
+    store.getState().discardFinding(minor?.id ?? "", null);
     expect(active().activeCommentId).toBeNull();
 
-    // Another word on a finding already in Done changes the mark and leaves the focus on it.
+    // A note edited on a finding already discarded changes the note and leaves the focus on it.
     store.getState().focusFinding(blocking?.id ?? null);
-    store.getState().markFinding(blocking?.id ?? "", "skipped");
-    expect(mark(blocking?.id)).toBe("skipped");
+    store.getState().discardFinding(blocking?.id ?? "", "Not worth it.");
+    expect(discard(blocking?.id)).toEqual({ note: "Not worth it." });
     expect(active().activeCommentId).toBe(blocking?.id);
-    store.getState().markFinding(blocking?.id ?? "", "disagree");
 
-    // The same word again clears it, and the row comes back.
-    store.getState().markFinding(blocking?.id ?? "", "disagree");
-    expect(mark(blocking?.id)).toBeNull();
+    // Restore brings the row back to its group, the focus where it was.
+    store.getState().setCommentDiscard(blocking?.id ?? "", null);
+    expect(discard(blocking?.id)).toBeNull();
+    expect(active().activeCommentId).toBe(blocking?.id);
     expect(active().surface).toBe("summary");
   });
 
@@ -4433,15 +4441,15 @@ describe("copying comments as a prompt", () => {
     store.getState().addComment(GREET_ANCHOR, "still open");
     store.getState().addComment(NOTES_ANCHOR, "already fixed");
     const done = active().comments[1];
-    store.getState().setCommentResolution(done?.id ?? "", "addressed");
+    store.getState().setCommentDiscard(done?.id ?? "", { note: null });
 
     await expect(store.getState().copyAllCommentsPrompt()).resolves.toBe(true);
     const open = writeText.mock.calls[0]?.[0];
     expect(open).toContain("still open");
     expect(open).not.toContain("already fixed");
-    expect(open).toContain("1 further comment the reader has already marked");
+    expect(open).toContain("1 further comment the reader discarded");
 
-    await expect(store.getState().copyAllCommentsPrompt({ includeResolved: true })).resolves.toBe(
+    await expect(store.getState().copyAllCommentsPrompt({ includeDiscarded: true })).resolves.toBe(
       true,
     );
     expect(writeText.mock.calls[1]?.[0]).toContain("already fixed");
@@ -4454,7 +4462,7 @@ describe("copying comments as a prompt", () => {
     const bridge = makeBridge({});
     await openFixtureRepo(bridge);
     store.getState().addComment(GREET_ANCHOR, "only one");
-    store.getState().setCommentResolution(active().comments[0]?.id ?? "", "disagree");
+    store.getState().setCommentDiscard(active().comments[0]?.id ?? "", { note: null });
 
     await expect(store.getState().copyAllCommentsPrompt()).resolves.toBe(false);
     expect(writeText).not.toHaveBeenCalled();

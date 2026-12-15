@@ -1,5 +1,5 @@
 import type { CommentSeverity, ReviewComment, ReviewSide } from "./review";
-import type { CommentResolution } from "./review-progress";
+import type { CommentDiscard } from "./comment-discard";
 import { resolveAnchor } from "./diff/anchor";
 import type { PatchFile } from "./diff/patch";
 import { snippetForAnchor, type DiffSnippet } from "./diff/snippet";
@@ -35,14 +35,14 @@ export type ExportedComment = {
   severity?: CommentSeverity;
   evidence?: string;
   outdated: boolean;
-  /** What the reader decided about this finding, absent for one they have not answered.
+  /** The reader's discard of this finding, absent for one they kept.
    * The only field here that is *not* the review's: everything else describes what was
    * written, and this describes what one person did about it. It is in the projection
    * because both of the app's exports have to say it — the Markdown one because a record of
    * a review that omits what was done with it is a record of half of it, and the prompt one
    * because it is what decides whether a comment is in the work order at all. `rvw` reads
    * nothing of the app's, so its prompts never carry one. */
-  resolution?: CommentResolution;
+  discard?: CommentDiscard;
 };
 
 /** One comment resolved against the diff exactly as the line annotations do
@@ -58,7 +58,7 @@ export function exportedComment(
   comment: ReviewComment,
   file: PatchFile | null,
   frozen: boolean,
-  resolution: CommentResolution | null,
+  discard: CommentDiscard | null,
 ): ExportedComment {
   const placed = resolveAnchor(
     comment,
@@ -73,7 +73,7 @@ export function exportedComment(
     ...(comment.tag === undefined ? {} : { tag: comment.tag }),
     ...(comment.severity === undefined ? {} : { severity: comment.severity }),
     ...(comment.evidence === undefined ? {} : { evidence: comment.evidence }),
-    ...(resolution === null ? {} : { resolution }),
+    ...(discard === null ? {} : { discard }),
     outdated: placed.status === "outdated",
   };
 }
@@ -98,9 +98,9 @@ export function promptCommentOf(
   comment: ReviewComment,
   file: PatchFile | null,
   frozen: boolean,
-  resolution: CommentResolution | null,
+  discard: CommentDiscard | null,
 ): PromptComment {
-  const exported = exportedComment(comment, file, frozen, resolution);
+  const exported = exportedComment(comment, file, frozen, discard);
   return {
     ...exported,
     snippet:
@@ -203,13 +203,10 @@ function promptLabels(comment: PromptComment): string[] {
  * appear to. */
 function promptQualifiers(comment: PromptComment): string[] {
   const clauses: string[] = [];
-  if (comment.resolution !== undefined) {
-    // Reachable two ways: the full-set payload, and copying one marked comment on purpose
-    // from its own card (the default whole-review payload has already dropped these). It
-    // says *who* decided, because every other word in this heading is the review's and this
-    // one is the reader's — an agent handed a block it is told was already answered needs
-    // that distinction to know the claim is not being made again.
-    clauses.push(`the reader already marked this ${comment.resolution}`);
+  if (comment.discard !== undefined) {
+    // Reachable from the full-set payload and from copying one discarded comment on purpose
+    // from its own card; it says the reader decided, not the review.
+    clauses.push("the reader discarded this");
   }
   if (comment.side === "deletions") {
     clauses.push(

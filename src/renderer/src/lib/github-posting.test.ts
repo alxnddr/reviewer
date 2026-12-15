@@ -6,7 +6,7 @@ import {
   type GitHubStatus,
   type PostedCommentState,
 } from "../../../shared/github-posting";
-import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
+import { NO_DISCARDS, withDiscard } from "../../../shared/comment-discard";
 import { POST_BATCH_MAX } from "../../../shared/github-posting";
 import type { Comment } from "../../../shared/review";
 import { githubPostFailureMessage } from "./github-failure-message";
@@ -140,7 +140,7 @@ describe("the Post to GitHub sheet", () => {
       comments: [ONE, TWO, THREE, FOUR],
       posting: NO_POSTING,
       check: null,
-      resolutions: NO_RESOLUTIONS,
+      discards: NO_DISCARDS,
       conversations: null,
       canPostHere: true,
       ...overrides,
@@ -180,20 +180,16 @@ describe("the Post to GitHub sheet", () => {
   });
 
   it("is what the primary button sends: its Ready group, by construction", () => {
-    const sheet = sheetOf({ resolutions: withResolution(NO_RESOLUTIONS, TWO, "skipped") });
+    const sheet = sheetOf({ discards: withDiscard(NO_DISCARDS, TWO, { note: null }) });
     expect(sheet.batch).toEqual(rowsIn(sheet.rows, "ready").map((row) => row.comment));
     expect(postAllBatch(sheet.rows)).toEqual(sheet.batch);
   });
 
-  it("holds back what the reader marked skipped or disagree, and keeps addressed ready", () => {
-    let marks = withResolution(NO_RESOLUTIONS, ONE, "skipped");
-    marks = withResolution(marks, TWO, "disagree");
-    marks = withResolution(marks, THREE, "addressed");
-    const sheet = sheetOf({ resolutions: marks });
-    expect(rowsIn(sheet.rows, "heldBack").map((row) => [row.mark, row.comment.id])).toEqual([
-      ["skipped", ONE.id],
-      ["disagree", TWO.id],
-    ]);
+  it("holds back what the reader discarded, with a note or without", () => {
+    let discards = withDiscard(NO_DISCARDS, ONE, { note: null });
+    discards = withDiscard(discards, TWO, { note: "Not worth raising." });
+    const sheet = sheetOf({ discards });
+    expect(rowsIn(sheet.rows, "heldBack").map((row) => row.comment.id)).toEqual([ONE.id, TWO.id]);
     expect(sheet.batch.map((c) => c.id)).toEqual([THREE.id, FOUR.id]);
     expect(rowsIn(sheet.rows, "heldBack").every((row) => row.actions.join() === "include")).toBe(
       true,
@@ -229,12 +225,12 @@ describe("the Post to GitHub sheet", () => {
     ]);
   });
 
-  it("includes a held-back comment again once its mark is cleared, and only it", () => {
-    const held = withResolution(NO_RESOLUTIONS, THREE, "skipped");
+  it("includes a held-back comment again once it is restored, and only it", () => {
+    const held = withDiscard(NO_DISCARDS, THREE, { note: null });
     const posting = postedAs([ONE.id, TWO.id, FOUR.id]);
-    expect(sheetOf({ resolutions: held, posting }).batch).toEqual([]);
-    const included = withResolution(held, THREE, null);
-    expect(sheetOf({ resolutions: included, posting }).batch).toEqual([THREE]);
+    expect(sheetOf({ discards: held, posting }).batch).toEqual([]);
+    const included = withDiscard(held, THREE, null);
+    expect(sheetOf({ discards: included, posting }).batch).toEqual([THREE]);
   });
 
   it("says a pending comment was edited after it went, and offers to remove the draft", () => {
@@ -602,7 +598,7 @@ describe("the review's findings, in the renderer", () => {
         comments: [A, B, C, D],
         posting,
         check: null,
-        resolutions: NO_RESOLUTIONS,
+        discards: NO_DISCARDS,
         conversations: null,
         canPostHere: true,
       }).rows,
@@ -928,7 +924,7 @@ describe("the stopped post's line against the sheet, every way a post of one to 
       comments: [...ASKED, EARLIER],
       posting,
       check: null,
-      resolutions: NO_RESOLUTIONS,
+      discards: NO_DISCARDS,
       conversations: null,
       canPostHere: true,
     }).rows.filter((row) => asked.includes(row.comment));

@@ -1,8 +1,8 @@
 import type { CommitSha } from "../../../shared/git";
 import type { GitHubPullRequestActivity, GitHubReviewThread } from "../../../shared/github-ipc";
 import type { GitHubPostedState, GitHubStatus } from "../../../shared/github-posting";
-import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
-import type { CommentResolutions } from "../../../shared/comment-resolution";
+import { NO_DISCARDS, withDiscard } from "../../../shared/comment-discard";
+import type { CommentDiscards } from "../../../shared/comment-discard";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { Comment } from "../../../shared/review";
 import { NO_POSTING, type PostingState } from "../lib/github-posting";
@@ -31,7 +31,7 @@ export const POSTING_LINES = 40;
 export type PostingScene = {
   comments: Comment[];
   posting: PostingState;
-  resolutions: CommentResolutions;
+  discards: CommentDiscards;
   status: GitHubStatus;
   check: GitHubCheckState | null;
   activity: GitHubPullRequestActivity | null;
@@ -174,7 +174,7 @@ function base(comments: Comment[], overrides: Partial<PostingScene> = {}): Posti
   return {
     comments,
     posting: NO_POSTING,
-    resolutions: NO_RESOLUTIONS,
+    discards: NO_DISCARDS,
     status: AS_GH,
     check: outside(comments),
     activity: ACTIVITY,
@@ -187,12 +187,12 @@ function base(comments: Comment[], overrides: Partial<PostingScene> = {}): Posti
 /** Two pending (the second edited since), one submitted, one held back, the rest ready. */
 function mixed(comments: Comment[]): Partial<PostingScene> {
   const [, second, third, fourth, , sixth] = comments;
-  let resolutions = NO_RESOLUTIONS;
+  let discards = NO_DISCARDS;
   if (fourth !== undefined) {
-    resolutions = withResolution(resolutions, fourth, "disagree");
+    discards = withDiscard(discards, fourth, { note: null });
   }
   return {
-    resolutions,
+    discards,
     posting: {
       ...NO_POSTING,
       posted: {

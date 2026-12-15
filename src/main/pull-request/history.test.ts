@@ -173,7 +173,7 @@ function openSecond(path: string): Session {
     overview: secondReview().overview,
     reviewPath: path,
     ...NO_PROGRESS,
-    resolvedComments: { [commentFingerprint(TEST_CAP)]: "disagree" },
+    resolvedComments: { [commentFingerprint(TEST_CAP)]: {} },
   });
 }
 
@@ -229,8 +229,9 @@ describe("writePullRequestHistory", () => {
     await home.progress.write(first, {
       ...NO_PROGRESS,
       resolvedComments: {
-        [commentFingerprint(CAP)]: "addressed",
-        [commentFingerprint(OLD_QUEUE)]: "skipped",
+        [commentFingerprint(OLD_QUEUE)]: {
+          note: "Out of scope for this change.\n## Not a heading",
+        },
       },
     });
     await home.progress.writePosted(first, {
@@ -273,7 +274,7 @@ describe("writePullRequestHistory", () => {
     expect(opened).not.toBe(first);
     await home.progress.write(opened, {
       ...NO_PROGRESS,
-      resolvedComments: { [commentFingerprint(CAP)]: "disagree" },
+      resolvedComments: { [commentFingerprint(CAP)]: {} },
     });
     await home.progress.writePosted(opened, {
       pullRequest: PR,
@@ -298,7 +299,7 @@ describe("writePullRequestHistory", () => {
 
     expect(answer.ok).toBe(true);
     const written = readFileSync(join(await realpath(deps.root), "acme", "widget-42.md"), "utf8");
-    expect(written).toContain("The reader's mark: disagreed.");
+    expect(written).toContain("The reader: discarded. The reader chose not to post this finding.");
     expect(written).toContain("Posted: as a draft in the reader's pending review on GitHub");
   });
 

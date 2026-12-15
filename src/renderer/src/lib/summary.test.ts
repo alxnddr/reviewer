@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Comment, ReviewLayer, ReviewOverview } from "../../../shared/review";
 import { commentFingerprint } from "../../../shared/fingerprint";
-import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
+import { NO_DISCARDS } from "../../../shared/comment-discard";
 import { flattenMarkdown } from "../../../shared/markdown";
 import { parseDocument } from "../../../shared/document";
 import type { CommentNavEntry } from "./diff/comment-navigation";
@@ -44,7 +44,7 @@ function input(overrides: Partial<SummaryInput>): SummaryInput {
     overview: OVERVIEW,
     entries: [],
     layers: [],
-    resolutions: NO_RESOLUTIONS,
+    discards: NO_DISCARDS,
     posting: NO_POSTING,
     ...overrides,
   };
@@ -123,7 +123,7 @@ describe("summaryModel", () => {
     expect(model).toEqual({
       ranked: false,
       groups: [],
-      done: [],
+      discarded: [],
       counts: [],
       total: 0,
       open: 0,
@@ -133,20 +133,20 @@ describe("summaryModel", () => {
     });
   });
 
-  it("sinks marked findings to Done under the groups, by severity, keeping the counts whole", () => {
+  it("sinks discarded findings to Discarded under the groups, by severity, keeping the counts whole", () => {
     const skippedMinor = comment({ severity: "minor" });
     const blocking = comment({ severity: "blocking" });
     const disagreedBlocking = comment({ severity: "blocking" });
     const important = comment({ severity: "important" });
-    const resolutions = new Map([
-      [commentFingerprint(skippedMinor), "skipped" as const],
-      [commentFingerprint(disagreedBlocking), "disagree" as const],
+    const discards = new Map([
+      [commentFingerprint(skippedMinor), { note: null }],
+      [commentFingerprint(disagreedBlocking), { note: "Wrong about the lock." }],
     ]);
     const entries = [skippedMinor, blocking, disagreedBlocking, important].map((finding) =>
       placed(finding),
     );
 
-    const model = summaryModel(input({ entries, resolutions }));
+    const model = summaryModel(input({ entries, discards }));
 
     expect(model.open).toBe(2);
     expect(
@@ -155,9 +155,9 @@ describe("summaryModel", () => {
       ["blocking", [blocking]],
       ["important", [important]],
     ]);
-    expect(model.done.map((row) => [row.comment, row.mark])).toEqual([
-      [disagreedBlocking, "disagree"],
-      [skippedMinor, "skipped"],
+    expect(model.discarded.map((row) => [row.comment, row.discard])).toEqual([
+      [disagreedBlocking, { note: "Wrong about the lock." }],
+      [skippedMinor, { note: null }],
     ]);
     expect(model.order).toEqual([blocking.id, important.id, disagreedBlocking.id, skippedMinor.id]);
     expect(model.counts).toEqual([
@@ -165,7 +165,7 @@ describe("summaryModel", () => {
       { severity: "important", count: 1 },
       { severity: "minor", count: 1 },
     ]);
-    expect(summaryOrder(entries, resolutions)).toEqual(model.order);
+    expect(summaryOrder(entries, discards)).toEqual(model.order);
   });
 
   it("opens a finding in the first layer, in authored order, whose own ranges cover it", () => {
@@ -208,7 +208,7 @@ describe("summaryModel", () => {
       place: "worker.ts:10-12",
       location: "src/queue/worker.ts:10-12",
       layerId: null,
-      mark: null,
+      discard: null,
       posted: "pending",
       outdated: true,
     });
@@ -384,20 +384,20 @@ describe("summaryOrder", () => {
       comment({ severity: "blocking" }),
       comment({ severity: "minor" }),
     ].map((finding) => placed(finding));
-    expect(summaryOrder(entries, NO_RESOLUTIONS)).toEqual(summaryModel(input({ entries })).order);
+    expect(summaryOrder(entries, NO_DISCARDS)).toEqual(summaryModel(input({ entries })).order);
   });
 
   it("is diff order when nothing is ranked, and empty for no findings", () => {
     const entries = [comment(), comment()].map((finding) => placed(finding));
-    expect(summaryOrder(entries, NO_RESOLUTIONS)).toEqual(entries.map((entry) => entry.comment.id));
-    expect(summaryOrder([], NO_RESOLUTIONS)).toEqual([]);
+    expect(summaryOrder(entries, NO_DISCARDS)).toEqual(entries.map((entry) => entry.comment.id));
+    expect(summaryOrder([], NO_DISCARDS)).toEqual([]);
   });
 });
 
 describe("nextOpenFinding", () => {
   const order = ["a", "b", "c", "d"];
 
-  it("goes on to the next unmarked finding below, else the nearest above, else none", () => {
+  it("goes on to the next kept finding below, else the nearest above, else none", () => {
     expect(nextOpenFinding(order, (id) => id !== "b" && id !== "c", "b")).toBe("d");
     expect(nextOpenFinding(order, (id) => id === "a", "c")).toBe("a");
     expect(nextOpenFinding(order, () => false, "a")).toBeNull();

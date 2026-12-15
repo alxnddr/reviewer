@@ -16,8 +16,7 @@ import { indexOfComment, navigableEntries, orderedComments } from "@/lib/diff/co
 import { buildDiffItems, type DiffSlot } from "../../../shared/diff/comment-annotations";
 import type { MovedBlock } from "../../../shared/diff/moved";
 import type { ReferenceSpan } from "../../../shared/markdown";
-import type { CommentResolutions } from "../../../shared/comment-resolution";
-import type { CommentResolution } from "../../../shared/review-progress";
+import type { CommentDiscard, CommentDiscards } from "../../../shared/comment-discard";
 import type { PatchFile } from "../../../shared/diff/patch";
 import { useDiffOptions } from "@/lib/diff/use-diff-options";
 import { useDiffScroll } from "@/lib/diff/use-diff-scroll";
@@ -53,11 +52,10 @@ type DiffViewProps = {
    * doc, the commit that mounts this view, scrolls at all. `useDiffScroll` consumes it and
    * reports back through `onScrollServed`. */
   pendingScroll: PendingScroll | null;
-  /** What the reader decided about each finding, keyed by fingerprint. Handed down rather
-   * than read by the card, because a comment card lives in a CodeView portal that only
-   * re-renders when its item's `version` changes — so the mark has to reach the items
-   * (`buildDiffItems`) to be visible at all. */
-  resolutions: CommentResolutions;
+  /** The reader's discards, keyed by fingerprint. Handed down rather than read by the card,
+   * because a comment card lives in a CodeView portal that only re-renders when its item's
+   * `version` changes — so a discard has to reach the items (`buildDiffItems`). */
+  discards: CommentDiscards;
   /** Files rendered as a header band with the body folded away — the reader's own
    * disclosures, plus the fold that rides on marking a file read. */
   collapsedPaths: ReadonlySet<string>;
@@ -79,8 +77,8 @@ type DiffViewProps = {
   onAddComment: (anchor: ReviewAnchor, body: string) => void;
   onEditComment: (commentId: string, field: CommentProse, text: string) => void;
   onDiscardComment: (commentId: string) => void;
-  /** Record or clear one finding's mark, routed to the owning session's slice. */
-  onSetCommentResolution: (commentId: string, resolution: CommentResolution | null) => void;
+  /** Discard or restore one finding, routed to the owning session's slice. */
+  onSetCommentDiscard: (commentId: string, discard: CommentDiscard | null) => void;
   /** Comment step-through, routed to the owning session's slice — drives the
    * floating navigator's prev/next and close. */
   onStepComment: (direction: 1 | -1) => void;
@@ -120,7 +118,7 @@ export function DiffView({
   activeCommentId,
   pendingScroll,
   collapsedPaths,
-  resolutions,
+  discards,
   movedBlocks,
   onSetFileCollapsed,
   loadDiffFiles,
@@ -128,7 +126,7 @@ export function DiffView({
   onAddComment,
   onEditComment,
   onDiscardComment,
-  onSetCommentResolution,
+  onSetCommentDiscard,
   onStepComment,
   onClearActiveComment,
   onScrollServed,
@@ -140,7 +138,7 @@ export function DiffView({
     onAddComment,
     onEditComment,
     onDiscardComment,
-    onSetCommentResolution,
+    onSetCommentDiscard,
     onFollowMove,
   });
 
@@ -163,7 +161,7 @@ export function DiffView({
         activeCommentId,
         diffStyle,
         collapsedPaths,
-        resolutions,
+        discards,
         movedBlocks,
       ),
     [
@@ -175,7 +173,7 @@ export function DiffView({
       activeCommentId,
       diffStyle,
       collapsedPaths,
-      resolutions,
+      discards,
       movedBlocks,
     ],
   );

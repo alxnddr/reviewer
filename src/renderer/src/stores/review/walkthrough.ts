@@ -1,10 +1,9 @@
 import type { StateCreator } from "zustand";
 import { resolveAnchor } from "../../../../shared/diff/anchor";
 import { filesByAnchorPath } from "../../../../shared/diff/patch";
-import { isResolved, resolutionOf, withResolution } from "../../../../shared/comment-resolution";
+import { discardWithNote, isDiscarded, withDiscard } from "../../../../shared/comment-discard";
 import { stepLayer as stepLayerId } from "../../../../shared/layers";
 import type { ReferenceSpan } from "../../../../shared/markdown";
-import type { CommentResolution } from "../../../../shared/review-progress";
 import type { SessionId } from "../../../../shared/session";
 import {
   indexOfComment,
@@ -113,10 +112,11 @@ export type WalkthroughSlice = {
    * they are, so it is no step in history. A no-op off the Summary, where `stepComment` is what
    * the keys mean. */
   stepFinding: (direction: 1 | -1, sessionId?: SessionId) => void;
-  /** Triage on the Summary: mark a finding, or clear it when it already carries that word. A
-   * marked finding sinks to Done, so when it was the focused row the focus goes on to the next
-   * unmarked one, and an open row hands its openness on with it. Not navigation. */
-  markFinding: (commentId: string, resolution: CommentResolution, sessionId?: SessionId) => void;
+  /** Triage on the Summary: discard a finding with an optional note, or change the note of one
+   * already discarded. A kept finding sinks to Discarded, so when it was the focused row the
+   * focus goes on to the next kept one, and an open row hands its openness on with it. Not
+   * navigation. */
+  discardFinding: (commentId: string, note: string | null, sessionId?: SessionId) => void;
   /** Drop the focused comment back to none — dismisses the counter and the ring. */
   clearActiveComment: (sessionId?: SessionId) => void;
   /** Go where a prose reference points — `[the caller](src/worker.ts:40-44)`, and the
@@ -354,7 +354,7 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
       if (!listsFindings(slice.surface)) {
         return;
       }
-      const order = summaryOrder(summaryEntries(slice), slice.resolvedComments);
+      const order = summaryOrder(summaryEntries(slice), slice.discards);
       const next = stepInOrder(order, slice.activeCommentId, direction);
       if (next !== null) {
         setSlice(set, get, id, rowFocus(next));
@@ -362,32 +362,27 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
     });
   },
 
-  markFinding: (commentId, resolution, sessionId) => {
+  discardFinding: (commentId, note, sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
       const comment = slice.comments.find((candidate) => candidate.id === commentId);
       if (comment === undefined) {
         return;
       }
-      const was = resolutionOf(slice.resolvedComments, comment);
-      const word = was === resolution ? null : resolution;
-      const order = summaryOrder(summaryEntries(slice), slice.resolvedComments);
-      get().setCommentResolution(commentId, word, id);
-      // Only a finding leaving the open list hands the focus on; one already in Done stays put.
-      if (
-        word === null ||
-        was !== null ||
-        slice.activeCommentId !== commentId ||
-        !listsFindings(slice.surface)
-      ) {
+      const wasKept = !isDiscarded(slice.discards, comment);
+      const discard = discardWithNote(note);
+      const order = summaryOrder(summaryEntries(slice), slice.discards);
+      get().setCommentDiscard(commentId, discard, id);
+      // Only a finding leaving the kept list hands the focus on; a note edited in place stays put.
+      if (!wasKept || slice.activeCommentId !== commentId || !listsFindings(slice.surface)) {
         return;
       }
-      const after = withResolution(slice.resolvedComments, comment, word);
+      const after = withDiscard(slice.discards, comment, discard);
       const byId = new Map(slice.comments.map((candidate) => [candidate.id, candidate]));
       const next = nextOpenFinding(
         order,
         (candidate) => {
           const found = byId.get(candidate);
-          return found !== undefined && !isResolved(after, found);
+          return found !== undefined && !isDiscarded(after, found);
         },
         commentId,
       );

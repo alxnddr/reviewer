@@ -8,11 +8,7 @@ import {
   type ReviewOverview,
 } from "../../../shared/review";
 import { assertNever } from "../../../shared/assert";
-import {
-  NO_RESOLUTIONS,
-  resolutionOf,
-  type CommentResolutions,
-} from "../../../shared/comment-resolution";
+import { NO_DISCARDS, discardOf, type CommentDiscards } from "../../../shared/comment-discard";
 import { countLabel } from "../../../shared/plural";
 import { CommitSha, type DiffSelection, type RepoInfo, type ReviewRef } from "../../../shared/git";
 import { filesByAnchorPath, type PatchFile } from "../../../shared/diff/patch";
@@ -215,9 +211,8 @@ export function markdownCommentsFrom(
   comments: readonly Comment[],
   files: readonly PatchFile[],
   frozen: boolean,
-  /** The reader's marks. Defaults to none, so a caller that has no progress in hand exports
-   * the review exactly as it did before marks existed. */
-  resolutions: CommentResolutions = NO_RESOLUTIONS,
+  /** The reader's discards. Defaults to none, for a caller with no progress in hand. */
+  discards: CommentDiscards = NO_DISCARDS,
 ): ExportedComment[] {
   const byPath = filesByAnchorPath(files);
   return comments.map((comment) =>
@@ -225,7 +220,7 @@ export function markdownCommentsFrom(
       comment,
       byPath.get(comment.file) ?? null,
       frozen,
-      resolutionOf(resolutions, comment),
+      discardOf(discards, comment),
     ),
   );
 }
@@ -237,7 +232,7 @@ export function promptCommentsFrom(
   comments: readonly Comment[],
   files: readonly PatchFile[],
   frozen: boolean,
-  resolutions: CommentResolutions = NO_RESOLUTIONS,
+  discards: CommentDiscards = NO_DISCARDS,
 ): PromptComment[] {
   const byPath = filesByAnchorPath(files);
   return comments.map((comment) =>
@@ -245,7 +240,7 @@ export function promptCommentsFrom(
       comment,
       byPath.get(comment.file) ?? null,
       frozen,
-      resolutionOf(resolutions, comment),
+      discardOf(discards, comment),
     ),
   );
 }
@@ -321,13 +316,10 @@ function labelsOf(comment: ExportedComment): string {
   return labels.length === 0 ? "" : `, ${labels.join(", ")}`;
 }
 
-/** The reader's mark as a header segment, kept apart from `labelsOf` beside it because the
- * two are different claims: those are what the review said about a finding, this is what one
- * person did about it. "marked" is the word that says so — a bare `addressed` in the same
- * comma-separated run would read as another label the author wrote. Empty for an unanswered
- * comment, so a review nobody has marked exports exactly the bullets it did before. */
+/** The reader's discard as a header segment, kept apart from `labelsOf` beside it because
+ * those are what the review said about a finding and this is what one person did about it. */
 function markOf(comment: ExportedComment): string {
-  return comment.resolution === undefined ? "" : `, marked ${comment.resolution}`;
+  return comment.discard === undefined ? "" : ", discarded by the reader";
 }
 
 /** One comment as a list item: a machine-token header (`path` + location as code
@@ -442,10 +434,10 @@ export type PromptReview = {
   overview: ReviewOverview | null;
   layers: readonly ReviewLayer[];
   comments: readonly PromptComment[];
-  /** Whether to carry the comments the reader has already marked. False — the default — is
+  /** Whether to carry the comments the reader discarded. False — the default — is
    * the work order: what is still open. True is the whole review, for the reader who wants
    * the agent to see what was already decided. */
-  includeResolved?: boolean;
+  includeDiscarded?: boolean;
 };
 
 /** Every comment of a review as one prompt: a header naming the change and the diff, then
@@ -468,9 +460,9 @@ export function commentsToPrompt(review: PromptReview): string {
   // already did — that is the whole reason the marks exist. What the payload must never do
   // is contain *less* than the review without saying so, which is what the header sentence
   // below is for: a silent subset is a payload the reader cannot check.
-  const included = review.includeResolved
+  const included = review.includeDiscarded
     ? review.comments
-    : review.comments.filter((comment) => comment.resolution === undefined);
+    : review.comments.filter((comment) => comment.discard === undefined);
   const excluded = review.comments.length - included.length;
   const other: PromptComment[] = [];
   const byLayer: PromptComment[][] = review.layers.map(() => []);
@@ -502,7 +494,7 @@ export function commentsToPrompt(review: PromptReview): string {
     }${
       excluded === 0
         ? ""
-        : ` ${countLabel(excluded, "further comment")} the reader has already marked addressed, skipped or disagreed with ${excluded === 1 ? "is" : "are"} not included.`
+        : ` ${countLabel(excluded, "further comment")} the reader discarded ${excluded === 1 ? "is" : "are"} not included.`
     }`,
     "",
     ...promptPreamble(true),

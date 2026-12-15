@@ -105,7 +105,7 @@ export async function earlierReview(
   // below are found either way.
   const identity = loaded.realPath;
   const open = deps.openReviews().find((session) => session.reviewPath === identity);
-  const [marks, posted] = await Promise.all([
+  const [discards, posted] = await Promise.all([
     open === undefined
       ? deps.progress.read(review.path).then((progress) => progress.resolvedComments)
       : Promise.resolve(open.resolvedComments),
@@ -118,7 +118,7 @@ export async function earlierReview(
     textFrom: open === undefined ? "artifact" : "openReview",
     comments: open === undefined ? artifact.comments : open.comments,
     overview: open === undefined ? (artifact.overview ?? null) : open.overview,
-    marks,
+    discards,
     posting: postingRead(posted),
   };
 }

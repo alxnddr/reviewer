@@ -27,7 +27,6 @@ import { nextRegion, visibleRegions } from "@/lib/focus-regions";
 import { shouldRefreshOnFocus, shouldRefreshQueueOnFocus } from "@/lib/focus-refresh";
 import { readerFor } from "@/lib/github-connection";
 import { connectedLogin } from "../../shared/github-posting";
-import type { CommentResolution } from "../../shared/review-progress";
 import { startStopFor } from "@/lib/queue-watch-visit";
 import { rereadGitHubSignIn } from "@/lib/github-recheck";
 import {
@@ -113,7 +112,6 @@ function useReviewShortcuts(): void {
   const stepComment = useReviewStore((state) => state.stepComment);
   const stepFinding = useReviewStore((state) => state.stepFinding);
   const toggleFinding = useReviewStore((state) => state.toggleFinding);
-  const markFinding = useReviewStore((state) => state.markFinding);
   const clearActiveComment = useReviewStore((state) => state.clearActiveComment);
   const toggleFileRead = useReviewStore((state) => state.toggleFileRead);
   const markFileReadAndAdvance = useReviewStore((state) => state.markFileReadAndAdvance);
@@ -192,21 +190,6 @@ function useReviewShortcuts(): void {
           toggleFinding(slice.activeCommentId);
           break;
         }
-        // Triage on the Summary: mark the focused finding, and the focus goes on to the next
-        // unmarked one. Nothing elsewhere, where these letters mean nothing yet.
-        case "d":
-        case "s":
-        case "a":
-        case "Backspace":
-        case "Delete": {
-          const slice = selectActiveSlice(useReviewStore.getState());
-          if (slice === null || !listsFindings(slice.surface) || slice.activeCommentId === null) {
-            break;
-          }
-          event.preventDefault();
-          markFinding(slice.activeCommentId, triageMark(event.key));
-          break;
-        }
         // Marking does not move: a reader who marks the file they are looking at is still
         // looking at it, and a surface that jumped out from under that press would make the
         // whole gesture something to be careful with.
@@ -241,25 +224,11 @@ function useReviewShortcuts(): void {
     stepComment,
     stepFinding,
     toggleFinding,
-    markFinding,
     clearActiveComment,
     toggleFileRead,
     markFileReadAndAdvance,
     openInEditor,
   ]);
-}
-
-function triageMark(key: "d" | "s" | "a" | "Backspace" | "Delete"): CommentResolution {
-  switch (key) {
-    case "s":
-      return "skipped";
-    case "a":
-      return "addressed";
-    case "d":
-    case "Backspace":
-    case "Delete":
-      return "disagree";
-  }
 }
 
 /** F6 (⇧F6 backwards) steps focus between the shell's big regions — the layer tree, the

@@ -45,7 +45,7 @@ function progress(overrides: Partial<ReadProgress> = {}): ReadProgress {
     collapsedFiles: ["src/a.ts"],
     foldsSeeded: true,
     readTotal: 7,
-    resolvedComments: { "9d534093": "addressed" },
+    resolvedComments: { "9d534093": { note: "Retries are bounded upstream." } },
     ...overrides,
   };
 }
@@ -121,10 +121,29 @@ describe("createProgressStore", () => {
     writeFileSync(artifact, authored, "utf8");
 
     const store = createProgressStore(dir);
-    await store.write(artifact, progress({ resolvedComments: { abc12345: "disagree" } }));
+    await store.write(artifact, progress({ resolvedComments: { abc12345: {} } }));
 
     expect(readFileSync(artifact, "utf8")).toBe(authored);
-    expect((await store.read(artifact)).resolvedComments).toEqual({ abc12345: "disagree" });
+    expect((await store.read(artifact)).resolvedComments).toEqual({ abc12345: {} });
+  });
+
+  it("reads the old three marks as discards: skipped and disagree discarded, addressed kept", async () => {
+    const dir = makeDir();
+    writeRaw(
+      dir,
+      REVIEW,
+      JSON.stringify({
+        version: 1,
+        path: REVIEW,
+        updated: new Date().toISOString(),
+        readFiles: {},
+        collapsedFiles: [],
+        readTotal: 3,
+        resolvedComments: { aaa11111: "skipped", bbb22222: "disagree", ccc33333: "addressed" },
+      }),
+    );
+    const store = createProgressStore(dir);
+    expect((await store.read(REVIEW)).resolvedComments).toEqual({ aaa11111: {}, bbb22222: {} });
   });
 
   it("creates its directory on first write rather than requiring one to exist", async () => {

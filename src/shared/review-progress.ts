@@ -30,20 +30,31 @@ import { GitHubPostRecord } from "./github-posting";
 // when its progress changes, and otherwise left alone, so a build that cannot understand an
 // old record simply shows no progress for it and moves on.
 
-/** What a reader decided about one finding, in the three words the fix prompt asks an
- * agent to report back (`PROMPT_RULES`, `lib/review-export.ts`). That alignment is the
- * whole design: the reader copies a prompt, the agent answers "addressed" / "skipped — why"
- * / "disagree — why" per `path:line`, and the reader marks each comment with the word they
- * were just handed. A fourth state, or a synonym of one of these, would break the round
- * trip at the only place it is a round trip.
- *
- * Reader-owned, never derived. The mechanical equivalent — Greptile marks a comment
- * `addressed` when a later commit touched the file — is already computed here as an
- * anchor's `outdated` status, and is shown *beside* a mark as a hint, never as one. Baz
- * decides its Accepted "not based on UI interaction"; this is the opposite choice, and it
- * follows from the same rule that keeps this file out of the artifact. */
-export const CommentResolution = z.enum(["addressed", "skipped", "disagree"]);
-export type CommentResolution = z.infer<typeof CommentResolution>;
+/** The longest note a reader may leave on a discarded finding. */
+export const DISCARD_NOTE_MAX = 4000;
+
+/** A finding the reader discarded, as it persists: kept is the absence of a record, and the
+ * note, when there is one, is feedback the agent reads before its next review. */
+export const DiscardRecord = z.object({ note: z.string().max(DISCARD_NOTE_MAX).optional() });
+export type DiscardRecord = z.infer<typeof DiscardRecord>;
+
+/** Records written before discards held the three words `addressed`, `skipped` and
+ * `disagree`. Both of the last two meant "not this one", and `addressed` meant kept, so the
+ * words are read here and nothing past the parse ever sees one. */
+function fromOldMarks(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return raw;
+  }
+  const entries: [string, unknown][] = [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === "skipped" || value === "disagree") {
+      entries.push([key, {}]);
+    } else if (value !== "addressed") {
+      entries.push([key, value]);
+    }
+  }
+  return Object.fromEntries(entries);
+}
 
 /** The read marks as they persist: a JSON object rather than the `Map`/`Set` the app works
  * in, because this shape crosses IPC and lands in a JSON file. `lib/read-progress.ts` owns
@@ -78,8 +89,7 @@ export const ReadProgress = z.object({
    * row. Stale if the range moved on underneath; opening the review recomputes honestly,
    * which is why nothing but a picker hint is ever rendered from it. */
   readTotal: z.number().int().nonnegative().default(0),
-  /** `commentFingerprint` (shared/fingerprint.ts) → what the reader decided about that
-   * finding. Keyed by the fingerprint rather than by the comment's `id`, because the id is
+  /** `commentFingerprint` (shared/fingerprint.ts) → the finding the reader discarded. Keyed by the fingerprint rather than by the comment's `id`, because the id is
    * stamped fresh at every import and would key a mark to one sitting of one tab.
    *
    * It rides here with the read marks rather than on the artifact for the reason at the top
@@ -89,8 +99,8 @@ export const ReadProgress = z.object({
    * into the per-review record without a second channel.
    *
    * A record from a build that did not know the key reads as `{}` (the default), which is
-   * exactly "nothing resolved". */
-  resolvedComments: z.record(z.string(), CommentResolution).default({}),
+   * exactly "nothing discarded". */
+  resolvedComments: z.preprocess(fromOldMarks, z.record(z.string(), DiscardRecord)).default({}),
 });
 export type ReadProgress = z.infer<typeof ReadProgress>;
 

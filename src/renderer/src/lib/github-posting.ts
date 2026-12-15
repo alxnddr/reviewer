@@ -10,7 +10,7 @@ import {
   type GitHubStatus,
   type PostedCommentState,
 } from "../../../shared/github-posting";
-import { resolutionOf, type CommentResolutions } from "../../../shared/comment-resolution";
+import { isDiscarded, type CommentDiscards } from "../../../shared/comment-discard";
 import { hasPostable } from "../../../shared/postable-comment";
 import type { PullRequest } from "../../../shared/pull-request";
 import type { Comment } from "../../../shared/review";
@@ -29,20 +29,19 @@ import { overlappingThreads, type OverlapInput, type OverlapThread } from "./pul
 // **Two ways to post, both a click in the window:** Post on one comment (its card, or its row in
 // the Post to GitHub sheet), or the sheet's primary button for the rest. The sheet
 // (`components/PostSheet.tsx`) draws `postSheet`'s rows, and the rest is its Ready group
-// (`postAllBatch`): every comment that can go, less the ones the reader marked `skipped` or
-// `disagree`. Every post is a pending draft the reader submits on GitHub; nothing here can
+// (`postAllBatch`): every comment that can go, less the ones the reader discarded. Every post is a pending draft the reader submits on GitHub; nothing here can
 // submit (`main/github/never-submit.test.ts`), and the sheet offers no submit, approve or
 // review-body control. A comment that cannot go is not offered at all: one with no text for the
 // author, one already pending or submitted, and one GitHub's own diff leaves out (B4's answer
 // when GitHub gave one, or GitHub's refusal of its lines when it was posted).
 //
-// **One selection, and it is the mark.** The sheet's Hold back writes `skipped` through the same
-// store action the card's mark menu uses (`setCommentResolution`), and Include clears the mark,
-// `skipped` or `disagree`. The sheet keeps no selection and draws no checkbox: a second,
-// posting-only selection would have to be kept in step with the marks on the cards and the tally
-// in the rail, and the first time it was not, the reader would post a comment they had marked.
-// So the sheet's rows, the cards' marks, the rail's count and what the primary button sends are
-// all read off the same three things — the comments, the marks and `PostingState` — by
+// **One selection, and it is the discard.** The sheet's Hold back writes a discard through the
+// same store action the card's Discard uses (`setCommentDiscard`), and Include restores it. The
+// sheet keeps no selection and draws no checkbox: a second, posting-only selection would have to
+// be kept in step with the discards on the cards and the tally in the rail, and the first time it
+// was not, the reader would post a comment they had discarded. So the sheet's rows, the cards,
+// the rail's count and what the primary button sends are all read off the same three things —
+// the comments, the discards and `PostingState` — by
 // `postSheet`, and `postAllBatch` is its Ready group, not a second rule beside it.
 
 /** One session's posting state. Derived, never persisted — the record of what was posted is
@@ -222,9 +221,9 @@ export type PostSheetAction = "holdBack" | "post" | "include" | "removeDraft";
 
 /** One comment with text for the author, as the sheet lists it, by group:
  *
- * - `ready`: it may go and is not marked to stay. `lastFailure` is what stopped its last post,
+ * - `ready`: it may go and is not discarded. `lastFailure` is what stopped its last post,
  *   when one did; Post tries again.
- * - `heldBack`: it may go, but the reader marked it `skipped` or `disagree`.
+ * - `heldBack`: it may go, but the reader discarded it.
  * - `onGitHub`: pending or submitted. `edited` when its text changed after it went.
  * - `cannotPost`: GitHub's diff leaves its lines out (`notInGitHubDiff`), the one reason a
  *   comment with text cannot go that the reader cannot change from here.
@@ -242,7 +241,6 @@ export type PostSheetRow =
   | {
       group: "heldBack";
       comment: Comment;
-      mark: HoldingMark;
       conversations: readonly OverlapThread[];
       actions: readonly PostSheetAction[];
     }
@@ -258,10 +256,6 @@ export type PostSheetRow =
 
 export type PostSheetGroup = PostSheetRow["group"];
 
-/** The marks that keep a comment out of the rest. `addressed` does not: on someone else's pull
- * request it is the author who addresses it, and the reader marking it so is agreeing with it. */
-export type HoldingMark = "skipped" | "disagree";
-
 /** What the threads on GitHub are compared against: everything `overlappingThreads` reads but
  * the comments, or null when the activity was not read — the sheet and the cards never ask for
  * it themselves. */
@@ -271,7 +265,7 @@ export type PostSheetInput = {
   comments: readonly Comment[];
   posting: PostingState;
   check: GitHubCheckState | null;
-  resolutions: CommentResolutions;
+  discards: CommentDiscards;
   conversations: ConversationsOnGitHub | null;
   /** Whether the window may post here at all: `canPost`, and a review that has a record to post
    * through (`reviewPath`). Without it no row offers Post or Remove draft. */
@@ -315,9 +309,8 @@ function sheetRow(comment: Comment, input: PostSheetInput): PostSheetRow {
     return { group: "cannotPost", comment, actions: [] };
   }
   const conversations = conversationsAt(comment, input.conversations);
-  const mark = resolutionOf(input.resolutions, comment);
-  if (mark === "skipped" || mark === "disagree") {
-    return { group: "heldBack", comment, mark, conversations, actions: ["include"] };
+  if (isDiscarded(input.discards, comment)) {
+    return { group: "heldBack", comment, conversations, actions: ["include"] };
   }
   return {
     group: "ready",

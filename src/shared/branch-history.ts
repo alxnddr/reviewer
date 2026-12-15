@@ -5,6 +5,7 @@ import { codeSpan } from "./postable-comment";
 import {
   commitsWords,
   oneLine,
+  readerNote,
   textFromWords,
   verdictWords,
   whereWords,
@@ -12,7 +13,7 @@ import {
   type EarlierReviews,
 } from "./pull-request-history";
 import type { ReviewComment } from "./review";
-import type { CommentResolution } from "./review-progress";
+import type { DiscardRecord } from "./review-progress";
 
 // The history of one of the reader's own branches, as a markdown file an agent reads before it
 // reviews the branch again: the earlier reviews of it made in Reviewer, newest first, each
@@ -20,9 +21,8 @@ import type { CommentResolution } from "./review-progress";
 // last one. Pure, like the pull request's (`pull-request-history.ts`, whose quoting rules this
 // reuses); main gathers the inputs (`main/local-branches/prepare.ts`).
 //
-// **The marks in the meaning they have on one's own branch.** There is no author to post to: the
-// reader is the author, so `addressed` is a finding they fixed and `skipped` one they chose not
-// to fix, the opposite of the pull request history's wording, where `addressed` is only agreement.
+// **A discard on one's own branch.** The reader is the author, so a discarded finding is one not
+// to act on: not worth fixing, or wrong. Their note, when they left one, says which.
 
 export type BranchHistoryInput = {
   repoPath: string;
@@ -118,22 +118,20 @@ function reviewBlocks(review: EarlierReview, number: number): string[] {
   return [
     `### Review ${number}`,
     facts.join("\n"),
-    ...review.comments.map((comment, position) =>
+    ...review.comments.flatMap((comment, position) =>
       findingBlock(review, comment, `${number}.${position + 1}`),
     ),
   ];
 }
 
-function findingBlock(review: EarlierReview, comment: ReviewComment, label: string): string {
+function findingBlock(review: EarlierReview, comment: ReviewComment, label: string): string[] {
   const facts = [`- Where: ${whereWords(comment)}`];
   if (comment.severity !== undefined) {
     facts.push(`- Severity: ${comment.severity}`);
   }
-  facts.push(
-    `- Claim: ${claimWords(comment.body)}`,
-    `- The reader's mark: ${markWords(review.marks[commentFingerprint(comment)] ?? null)}`,
-  );
-  return `#### Finding ${label}\n\n${facts.join("\n")}`;
+  const discard = review.discards[commentFingerprint(comment)];
+  facts.push(`- Claim: ${claimWords(comment.body)}`, `- The reader: ${discardWords(discard)}`);
+  return [`#### Finding ${label}`, facts.join("\n"), ...readerNote(discard)];
 }
 
 /** The claim a finding opens with, on one line, its code runs as code spans. */
@@ -145,16 +143,8 @@ function claimWords(body: string): string {
   return oneLine(runs.map((run) => (run.code ? codeSpan(run.text) : run.text)).join(""));
 }
 
-function markWords(mark: CommentResolution | null): string {
-  if (mark === null) {
-    return "open. The reader has not marked this finding.";
-  }
-  switch (mark) {
-    case "addressed":
-      return "fixed. The reader marked this finding fixed.";
-    case "skipped":
-      return "won't fix. The reader chose not to fix this finding.";
-    case "disagree":
-      return "disagreed. The reader disagreed with this finding.";
-  }
+function discardWords(discard: DiscardRecord | undefined): string {
+  return discard === undefined
+    ? "kept."
+    : "discarded. The reader chose not to act on this finding.";
 }

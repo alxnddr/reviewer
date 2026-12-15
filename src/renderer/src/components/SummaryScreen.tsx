@@ -6,9 +6,17 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { ArrowRight, BookOpen, CheckCheck, ChevronDown, ChevronRight, History } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  CircleSlash,
+  History,
+} from "lucide-react";
 import type { PullRequest } from "../../../shared/pull-request";
-import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
+import { NO_DISCARDS } from "../../../shared/comment-discard";
+import { DISCARD_NOTE_MAX } from "../../../shared/review-progress";
 import { countLabel } from "../../../shared/plural";
 import type { PlainRun } from "../../../shared/markdown";
 import { orderedComments } from "@/lib/diff/comment-navigation";
@@ -36,13 +44,14 @@ import type { ChapterLinks } from "@/lib/chapter-link";
 import type { FindingLinks } from "@/lib/finding-link";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { ShortcutHint } from "@/components/ui/kbd";
 import { BranchReReview } from "@/components/BranchRows";
 import { ChangeStats, DriftLine } from "@/components/ChangeFacts";
 import { CommentBody } from "@/components/CommentBody";
 import { CommentEvidence } from "@/components/CommentEvidence";
-import { CommentMark, MarkToggle } from "@/components/CommentMark";
+import { CommentMark } from "@/components/CommentMark";
 import { CommentPostable } from "@/components/CommentPostable";
 import { DocPageFrame, useDocumentProse } from "@/components/DocPage";
 import { FindingSlice } from "@/components/document/FindingSlice";
@@ -71,8 +80,8 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 // finding at all: a reader had to open the diff, or the rail's folded Comments list, to learn
 // whether there was anything wrong. Here a finding is a plain row — its claim
 // on one line, its tag, and where it is — that opens in place into the card the diff draws for
-// it, built from the same pieces (`CommentBody`, `CommentPostable`, `CommentEvidence`, the mark
-// menu, Copy as prompt), so reading, marking and posting a finding never needs the diff. Open in
+// it, built from the same pieces (`CommentBody`, `CommentPostable`, `CommentEvidence`), so
+// reading, discarding and posting a finding never needs the diff. Open in
 // diff is there for the code, and it is a door that already existed (`openLayerComment`, or
 // `focusComment` for a finding no chapter claims), never a third.
 //
@@ -80,11 +89,10 @@ import { NO_OPEN_FINDINGS } from "@/stores/review/slice-factory";
 // says those beside the layers, and the Guide's sections are the chapters), a `·` between
 // headline items, a floating Back (history is the title bar's), a submit control (the app never
 // submits), and a way to write a `postable` (the agent's or nobody's). A posted finding dims in
-// place; a marked one dims and sinks to Done under the groups, because this page is where the
-// reader triages (`lib/summary.ts`). Skip and Disagree sit on every row, and D, S and A mark the
-// focused one from the keyboard, so going through the list is a key per finding.
+// place; a discarded one dims and sinks to Discarded under the groups, because this page is where
+// the reader triages (`lib/summary.ts`): Discard and Add note… sit at the foot of an open finding.
 //
-// Every number on it is measured here, against the comments, the marks and the loaded diff: the
+// Every number on it is measured here, against the comments, the discards and the loaded diff: the
 // artifact's prose is never asked to state a count it would then have to keep in sync.
 //
 // **In a small window** — 800×500 is the smallest the app allows, and with the rail open the
@@ -155,9 +163,7 @@ export function SummaryScreen(): ReactElement | null {
     setActiveLayer,
     focusReference,
   } = useDocumentProse();
-  const resolutions = useReviewStore(
-    (state) => selectActiveSlice(state)?.resolvedComments ?? NO_RESOLUTIONS,
-  );
+  const discards = useReviewStore((state) => selectActiveSlice(state)?.discards ?? NO_DISCARDS);
   const posting = useReviewStore((state) => selectActiveSlice(state)?.posting ?? NO_POSTING);
   const openFindings = useReviewStore(
     (state) => selectActiveSlice(state)?.openFindings ?? NO_OPEN_FINDINGS,
@@ -197,8 +203,8 @@ export function SummaryScreen(): ReactElement | null {
   );
   const model = useMemo(
     () =>
-      overview === null ? null : summaryModel({ overview, entries, layers, resolutions, posting }),
-    [overview, entries, layers, resolutions, posting],
+      overview === null ? null : summaryModel({ overview, entries, layers, discards, posting }),
+    [overview, entries, layers, discards, posting],
   );
 
   if (overview === null || model === null) {
@@ -502,9 +508,8 @@ function Findings({
         </h2>
         {counted && model.total > 0 && <FindingCounts model={model} />}
         <span className="ml-auto flex items-center gap-3">
-          {/* The rail's own wording and tally: the plain count until anything is marked, then
-              what is left — "7 of 7 open" on a review nobody has touched would be a progress
-              claim on every review whether or not its reader uses the marks. */}
+          {/* The rail's own wording and tally: the plain count until anything is discarded,
+              then what is left. */}
           {model.open !== model.total && (
             <span className="text-sm text-text-muted tabular-nums">
               {`${model.open} of ${model.total} open`}
@@ -537,16 +542,16 @@ function Findings({
               {...rowProps}
             />
           ))}
-          {model.done.length > 0 && (
+          {model.discarded.length > 0 && (
             <FindingGroup
               first={model.groups.length === 0}
               heading={
                 <>
-                  <CheckCheck aria-hidden="true" className="size-3 text-text-faint" />
-                  <h3 className="text-xs font-medium text-muted-foreground">Done</h3>
+                  <CircleSlash aria-hidden="true" className="size-3 text-text-faint" />
+                  <h3 className="text-xs font-medium text-muted-foreground">Discarded</h3>
                 </>
               }
-              rows={model.done}
+              rows={model.discarded}
               {...rowProps}
             />
           )}
@@ -630,7 +635,8 @@ type FindingRowProps = {
  * about (`FindingSlice`, whose header is the way into the diff), the text for the author with
  * every way it leaves (`CommentPostable`: Post, Copy, Copy & open on GitHub, the posting state
  * and its failure line, by the card's own rules, all read from the store), the evidence, then
- * the mark menu, Copy as prompt and — on a review of a pull request, for a finding with no text
+ * Discard and Add note… (or, once discarded, the note and Restore) and — on a review of a pull
+ * request, for a finding with no text
  * for the author — the card's pull request glyph. A finding whose anchor no longer places draws
  * the card's Outdated line and no lines, and keeps an Open in diff of its own at the end, since
  * it has no slice header to carry one. */
@@ -647,11 +653,10 @@ function FindingRow({
   const openLayerComment = useReviewStore((state) => state.openLayerComment);
   const focusComment = useReviewStore((state) => state.focusComment);
   const editComment = useReviewStore((state) => state.editComment);
-  const markFinding = useReviewStore((state) => state.markFinding);
   const { comment } = row;
   const rest = useMemo(() => (open ? bodyAfterClaim(comment.body) : null), [open, comment.body]);
-  // Answered or sent, the row goes quiet — never struck through — and full ink is one hover away.
-  const quiet = row.mark !== null || row.posted !== null;
+  // Discarded or sent, the row goes quiet — never struck through — and full ink is one hover away.
+  const quiet = row.discard !== null || row.posted !== null;
   const Chevron = open ? ChevronDown : ChevronRight;
   const openInDiff = (): void => {
     if (row.layerId === null) {
@@ -672,7 +677,7 @@ function FindingRow({
         id={findingRowDomId(comment.id)}
         data-finding-row=""
         aria-expanded={open}
-        // The row `N`/`P` stand on, for assistive technology as the mark is for the eye.
+        // The row `N`/`P` stand on, for assistive technology as the ring is for the eye.
         aria-current={focused ? "true" : undefined}
         onClick={() => {
           focusFinding(comment.id);
@@ -737,22 +742,7 @@ function FindingRow({
               {comment.evidence !== undefined && <CommentEvidence evidence={comment.evidence} />}
             </div>
           )}
-          {/* Triage sits where reading ends. The press makes this the focused finding first, so
-              it folds into Done and the next one opens here, as the keys do. */}
-          <div className="flex items-center gap-2">
-            {TRIAGE.map(({ word, label, shortcutKey }) => (
-              <MarkToggle
-                key={word}
-                word={word}
-                label={label}
-                shortcutKey={shortcutKey}
-                resolution={row.mark}
-                onToggle={() => {
-                  focusFinding(comment.id);
-                  markFinding(comment.id, word);
-                }}
-              />
-            ))}
+          <TriageFoot row={row}>
             <OpenCommentOnGitHubButton
               comment={comment}
               className="text-text-muted hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10"
@@ -768,18 +758,125 @@ function FindingRow({
                 <ArrowRight aria-hidden="true" data-icon="inline-end" />
               </Button>
             )}
-          </div>
+          </TriageFoot>
         </div>
       )}
     </li>
   );
 }
 
-const TRIAGE = [
-  { word: "disagree", label: "Disagree", shortcutKey: "D" },
-  { word: "skipped", label: "Skip", shortcutKey: "S" },
-  { word: "addressed", label: "Addressed", shortcutKey: "A" },
-] as const;
+/** Triage where reading ends. A kept finding offers Discard and Add note…; a discarded one says so,
+ * with its note, and offers Restore and the note's editor. Discarding makes this the focused
+ * finding first, so it folds into Discarded and the next kept one opens in its place. */
+function TriageFoot({ row, children }: { row: SummaryRow; children: ReactNode }): ReactElement {
+  const focusFinding = useReviewStore((state) => state.focusFinding);
+  const discardFinding = useReviewStore((state) => state.discardFinding);
+  const setCommentDiscard = useReviewStore((state) => state.setCommentDiscard);
+  const [editingNote, setEditingNote] = useState(false);
+  const { comment, discard } = row;
+  const discardWith = (note: string | null): void => {
+    setEditingNote(false);
+    focusFinding(comment.id);
+    discardFinding(comment.id, note);
+  };
+  const noteLabel = discard?.note == null ? "Add note…" : "Edit note…";
+  return (
+    <div className="space-y-2">
+      <CommentMark discard={discard} />
+      <div className="flex items-center gap-2">
+        {discard === null ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="font-normal"
+            onClick={() => discardWith(null)}
+          >
+            Discard
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            className="font-normal"
+            onClick={() => {
+              setEditingNote(false);
+              setCommentDiscard(comment.id, null);
+            }}
+          >
+            Restore
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          className="font-normal"
+          aria-expanded={editingNote}
+          onClick={() => setEditingNote((was) => !was)}
+        >
+          {noteLabel}
+        </Button>
+        {children}
+      </div>
+      {editingNote && (
+        <NoteEditor
+          initialText={discard?.note ?? ""}
+          onSave={discardWith}
+          onCancel={() => setEditingNote(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The note for the agent: saved with ⌘⏎ or Save, dropped with Esc or Cancel. Uncontrolled, so a
+ * keystroke re-renders nothing above it. */
+function NoteEditor({
+  initialText,
+  onSave,
+  onCancel,
+}: {
+  initialText: string;
+  onSave: (note: string) => void;
+  onCancel: () => void;
+}): ReactElement {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const save = (): void => onSave(textareaRef.current?.value ?? "");
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    textarea?.focus();
+    textarea?.setSelectionRange(textarea.value.length, textarea.value.length);
+  }, []);
+  return (
+    <div className="flex flex-col gap-2">
+      <Textarea
+        ref={textareaRef}
+        defaultValue={initialText}
+        maxLength={DISCARD_NOTE_MAX}
+        rows={2}
+        aria-label="Note for the agent"
+        placeholder="Why this is not worth acting on — the agent reads it before its next review"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onCancel();
+          } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            save();
+          }
+        }}
+      />
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="sm" onClick={save}>
+          Save
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 /** The finding's second line: where it is, then its tag when it has one, in one quiet ink. */
 function RowPlace({ row }: { row: SummaryRow }): ReactElement {
@@ -795,7 +892,7 @@ function RowPlace({ row }: { row: SummaryRow }): ReactElement {
 }
 
 /** What has become of a finding, in grey at the row's end: where it stands on GitHub once it has
- * gone there, else the reader's mark. Words the card uses for the same states, so the row and the
+ * gone there, else whether the reader discarded it. Words the card uses for the same states, so the row and the
  * card cannot describe one finding two ways. */
 function RowState({ row }: { row: SummaryRow }): ReactElement | null {
   switch (row.posted) {
@@ -804,7 +901,9 @@ function RowState({ row }: { row: SummaryRow }): ReactElement | null {
     case "submitted":
       return <span className="text-xs text-text-muted">Submitted on GitHub</span>;
     case null:
-      return <CommentMark resolution={row.mark} />;
+      return row.discard === null ? null : (
+        <span className="text-xs text-text-muted">Discarded</span>
+      );
   }
 }
 

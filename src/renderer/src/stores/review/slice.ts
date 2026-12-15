@@ -15,7 +15,7 @@ import type {
 import type { SessionId } from "../../../../shared/session";
 import { NO_FILES, soloedDiff, type SoloedDiff } from "../../lib/soloed-diff";
 import type { ReadFiles } from "../../lib/read-progress";
-import type { CommentResolutions } from "../../../../shared/comment-resolution";
+import type { CommentDiscards } from "../../../../shared/comment-discard";
 import type { BrushRange } from "../../lib/selection";
 import {
   docPosition,
@@ -241,15 +241,10 @@ export type SessionSlice = {
    * session that has never loaded a diff — including every session written before the seed
    * existed, which gets its folds once, on the next load. */
   foldsSeeded: boolean;
-  /** What the reader decided about each finding: `commentFingerprint` → one of the three
-   * words the fix prompt asks an agent to report back (`shared/comment-resolution.ts`).
-   *
-   * Persisted beside `readFiles`, through the same write-back and into the same two scopes,
-   * because it is the same kind of state: what one person has done with this review, never
-   * what the review claims about itself. Keyed by fingerprint rather than by `comment.id`
-   * precisely so it survives the re-import that mints new ids — which is the only reason it
-   * is worth persisting at all. */
-  resolvedComments: CommentResolutions;
+  /** The findings the reader discarded, by `commentFingerprint` (`shared/comment-discard.ts`).
+   * Persisted beside `readFiles` as the session's `resolvedComments`; keyed by fingerprint so
+   * it survives the re-import that mints new ids. */
+  discards: CommentDiscards;
   /** The review (folder, zip or JSON) this session was opened from, or null for a plain repo session.
    * Identity only — never rendered, never exported. It is what makes "this review is already
    * open" and "this review's progress lives here" one question with one answer. */

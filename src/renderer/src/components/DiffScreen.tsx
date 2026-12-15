@@ -11,7 +11,7 @@ import type { ChapterLinks } from "@/lib/chapter-link";
 import type { FindingLinks } from "@/lib/finding-link";
 import { unplaceableComments } from "../../../shared/diff/comment-annotations";
 import { isFullyRead, NO_COLLAPSED_FILES, NO_READ_FILES, tallyRead } from "@/lib/read-progress";
-import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
+import { NO_DISCARDS } from "../../../shared/comment-discard";
 import { resolveExpandLoader } from "@/lib/diff/expand-context";
 import { movedBlocksFor, NO_MOVED_BLOCKS } from "@/lib/diff/moved-blocks";
 import { DiffView } from "@/components/DiffView";
@@ -173,11 +173,9 @@ export function DiffScreen(): ReactElement | null {
     (state) => selectActiveSlice(state)?.collapsedFiles ?? NO_COLLAPSED_FILES,
   );
   // The reader's marks on the findings. Read here rather than in the card for the reason on
-  // `DiffViewProps.resolutions`: a card is a CodeView portal and only repaints on a version
+  // `DiffViewProps.discards`: a card is a CodeView portal and only repaints on a version
   // bump, so the mark has to travel with the items.
-  const resolutions = useReviewStore(
-    (state) => selectActiveSlice(state)?.resolvedComments ?? NO_RESOLUTIONS,
-  );
+  const discards = useReviewStore((state) => selectActiveSlice(state)?.discards ?? NO_DISCARDS);
   const setLayerRead = useReviewStore((state) => state.setLayerRead);
   const setFileCollapsed = useReviewStore((state) => state.setFileCollapsed);
   const resetReviewSubrange = useReviewStore((state) => state.resetReviewSubrange);
@@ -188,7 +186,7 @@ export function DiffScreen(): ReactElement | null {
   const addComment = useReviewStore((state) => state.addComment);
   const editComment = useReviewStore((state) => state.editComment);
   const discardComment = useReviewStore((state) => state.discardComment);
-  const setCommentResolution = useReviewStore((state) => state.setCommentResolution);
+  const setCommentDiscard = useReviewStore((state) => state.setCommentDiscard);
   const stepComment = useReviewStore((state) => state.stepComment);
   const clearActiveComment = useReviewStore((state) => state.clearActiveComment);
   const scrollServed = useReviewStore((state) => state.scrollServed);
@@ -212,7 +210,7 @@ export function DiffScreen(): ReactElement | null {
   const onAddComment = useSessionBound(addComment, activeSessionId);
   const onEditComment = useSessionBound(editComment, activeSessionId);
   const onDiscardComment = useSessionBound(discardComment, activeSessionId);
-  const onSetCommentResolution = useSessionBound(setCommentResolution, activeSessionId);
+  const onSetCommentDiscard = useSessionBound(setCommentDiscard, activeSessionId);
   const onStepComment = useSessionBound(stepComment, activeSessionId);
   const onClearActiveComment = useSessionBound(clearActiveComment, activeSessionId);
   const onScrollServed = useSessionBound(scrollServed, activeSessionId);
@@ -378,7 +376,7 @@ export function DiffScreen(): ReactElement | null {
           activeCommentId={activeCommentId}
           pendingScroll={pendingScroll}
           collapsedPaths={collapsedPaths}
-          resolutions={resolutions}
+          discards={discards}
           movedBlocks={movedBlocks}
           onSetFileCollapsed={onSetFileCollapsed}
           loadDiffFiles={loadDiffFiles}
@@ -386,7 +384,7 @@ export function DiffScreen(): ReactElement | null {
           onAddComment={onAddComment}
           onEditComment={onEditComment}
           onDiscardComment={onDiscardComment}
-          onSetCommentResolution={onSetCommentResolution}
+          onSetCommentDiscard={onSetCommentDiscard}
           onStepComment={onStepComment}
           onClearActiveComment={onClearActiveComment}
           onScrollServed={onScrollServed}

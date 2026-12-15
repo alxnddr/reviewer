@@ -2,7 +2,11 @@ import type { CommitSha, RepoInfo } from "../../../shared/git";
 import type { Session } from "../../../shared/session";
 import type { DiffState, LogState } from "./load-state";
 import type { ReadFiles } from "./read-progress";
-import { pruneResolutions, type CommentResolutions } from "../../../shared/comment-resolution";
+import {
+  discardRecords,
+  pruneDiscards,
+  type CommentDiscards,
+} from "../../../shared/comment-discard";
 
 // A session slice projected back out: what main persists, and the two small readings of it
 // the export path needs.
@@ -53,7 +57,7 @@ export type PersistedSlice = Omit<
   repo: RepoInfo;
   readFiles: ReadFiles;
   collapsedFiles: ReadonlySet<string>;
-  resolvedComments: CommentResolutions;
+  discards: CommentDiscards;
   diff: DiffState;
 };
 
@@ -85,9 +89,9 @@ export function persistedSession(slice: PersistedSlice): Session {
     // body drops the mark — and without this the dropped mark would sit in the record
     // forever, invisible, ready to come back the moment a body was edited back to what it
     // said before. Persisting only the live keys is what makes that consequence real rather
-    // than merely unobservable. `pruneResolutions` answers its input when every key is still
+    // than merely unobservable. `pruneDiscards` answers its input when every key is still
     // live, so the common write-back allocates nothing.
-    resolvedComments: Object.fromEntries(pruneResolutions(slice.resolvedComments, slice.comments)),
+    resolvedComments: discardRecords(pruneDiscards(slice.discards, slice.comments)),
     // Refreshed from the diff on screen whenever there is one, so the cached denominator
     // tracks the review as it is now; a session persisting before its diff has loaded keeps
     // the count it was restored with rather than publishing a zero the start screen would

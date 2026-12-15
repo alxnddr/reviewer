@@ -4150,7 +4150,7 @@ export const GITHUB_SCENARIOS = {
           history.includes(EARLIER_REVIEW.overview.title) &&
           history.includes(EARLIER_REVIEW.comments[0].body) &&
           history.includes(EARLIER_REVIEW.comments[1].body) &&
-          history.includes("The reader's mark: disagreed."),
+          history.includes("The reader: discarded."),
         history,
       );
       run.check(
@@ -4405,7 +4405,7 @@ export const GITHUB_SCENARIOS = {
       run.observe("linked", { link: flow.link, real: realpathSync(flow.link) });
 
       // The earlier review opened from the Reviews column; a file marked read and the first
-      // finding marked Disagree in the app; the tab closed.
+      // finding discarded in the app; the tab closed.
       await page
         .getByRole("button", { name: new RegExp(EARLIER_REVIEW.overview.title, "u") })
         .first()
@@ -4415,13 +4415,9 @@ export const GITHUB_SCENARIOS = {
       run.observe("enteredDiff", entered);
       const readToggle = page.getByRole("button", { name: /^Mark .+ read$/u }).first();
       await readToggle.click();
-      const marked = page.getByRole("button", { name: "Mark this comment" });
+      const marked = page.getByRole("button", { name: "Discard", exact: true });
       await until(async () => ((await marked.count()) > 0 ? true : null));
       await marked.first().click();
-      await page
-        .getByRole("menuitemradio", { name: /disagree/iu })
-        .first()
-        .click();
       await run.shot("marked");
       // Past the session write-back's debounce, so the marks are on disk before the tab goes.
       await page.waitForTimeout(QUIET_MS);
@@ -4442,11 +4438,11 @@ export const GITHUB_SCENARIOS = {
       run.observe("rowSaid", said);
       const history = readIfThere(flow.history) ?? "";
       run.check(
-        "the history written for the Re-review carries the Disagree mark made in the app",
+        "the history written for the Re-review carries the discard made in the app",
         said?.includes(PROMPT_COPIED) === true &&
-          history.includes("The reader's mark: disagreed.") &&
+          history.includes("The reader: discarded.") &&
           history.includes(EARLIER_REVIEW.comments[0].body),
-        history.split("\n").filter((line) => line.includes("mark")),
+        history.split("\n").filter((line) => line.includes("The reader")),
       );
       run.saveText("prompt.txt", copied ?? "");
       run.saveText("history.md", history);

@@ -13,7 +13,7 @@ import {
   type ReviewStamp,
 } from "../../../shared/review";
 import type { RepoInfo } from "../../../shared/git";
-import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
+import { NO_DISCARDS, withDiscard } from "../../../shared/comment-discard";
 import {
   buildHugeAdditionPatch,
   MULTI_STATUS_PATCH,
@@ -1384,7 +1384,7 @@ describe("the reader's mark on a comment", () => {
     startLine: 3,
     endLine: 3,
     body: "already fixed",
-    resolution: "addressed",
+    discard: { note: null },
   });
 
   it("leaves the marked comments out of the work order", () => {
@@ -1395,7 +1395,7 @@ describe("the reader's mark on a comment", () => {
 
   it("says in its header how many it left out, so the payload is never a silent subset", () => {
     expect(commentsToPrompt(promptReview({ comments: [open, done] }))).toContain(
-      "1 comment from a code review of `app` (`main` … `feature`). Address each one. 1 further comment the reader has already marked addressed, skipped or disagreed with is not included.",
+      "1 comment from a code review of `app` (`main` … `feature`). Address each one. 1 further comment the reader discarded is not included.",
     );
   });
 
@@ -1403,10 +1403,10 @@ describe("the reader's mark on a comment", () => {
     const alsoDone = promptComment({
       file: "src/c.ts",
       body: "also fixed",
-      resolution: "disagree",
+      discard: { note: "wrong" },
     });
     expect(commentsToPrompt(promptReview({ comments: [open, done, alsoDone] }))).toContain(
-      "2 further comments the reader has already marked addressed, skipped or disagreed with are not included.",
+      "2 further comments the reader discarded are not included.",
     );
   });
 
@@ -1416,20 +1416,18 @@ describe("the reader's mark on a comment", () => {
 
   it("carries the marked ones when asked, each block saying whose decision it was", () => {
     const prompt = commentsToPrompt(
-      promptReview({ comments: [open, done], includeResolved: true }),
+      promptReview({ comments: [open, done], includeDiscarded: true }),
     );
     expect(prompt).toContain("2 comments from a code review");
     expect(prompt).not.toContain("further comment");
-    expect(prompt).toContain("### `src/b.ts:3` (the reader already marked this addressed)");
+    expect(prompt).toContain("### `src/b.ts:3` (the reader discarded this)");
   });
 
   it("carries the mark on a single comment copied on purpose from its own card", () => {
     // The card's own copy is a deliberate act on one finding, so a marked one still copies —
     // and says it was marked, because an agent handed a settled claim needs to know it is
     // settled.
-    expect(commentToPrompt(done)).toContain(
-      "### `src/b.ts:3` (the reader already marked this addressed)",
-    );
+    expect(commentToPrompt(done)).toContain("### `src/b.ts:3` (the reader discarded this)");
   });
 
   it("prints the mark in the Markdown bullet, worded so it is not read as a label", () => {
@@ -1447,13 +1445,13 @@ describe("the reader's mark on a comment", () => {
           endLine: 12,
           body: "The loop is quadratic.",
           severity: "blocking",
-          resolution: "skipped",
+          discard: { note: null },
           outdated: false,
         },
       ],
     });
     expect(markdown).toContain(
-      "- `src/a.ts` L10–12, blocking, marked skipped — The loop is quadratic.",
+      "- `src/a.ts` L10–12, blocking, discarded by the reader — The loop is quadratic.",
     );
   });
 
@@ -1467,10 +1465,10 @@ describe("the reader's mark on a comment", () => {
       body: "why",
     };
     const two: Comment = { ...one, id: "00000000-0000-4000-8000-000000000002", body: "other" };
-    const marks = withResolution(NO_RESOLUTIONS, one, "disagree");
-    const projected = markdownCommentsFrom([one, two], [], true, marks);
-    expect(projected[0]?.resolution).toBe("disagree");
-    expect(projected[1]?.resolution).toBeUndefined();
+    const discards = withDiscard(NO_DISCARDS, one, { note: "no" });
+    const projected = markdownCommentsFrom([one, two], [], true, discards);
+    expect(projected[0]?.discard).toEqual({ note: "no" });
+    expect(projected[1]?.discard).toBeUndefined();
   });
 });
 

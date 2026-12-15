@@ -108,7 +108,7 @@ describe("persistedSession", () => {
       collapsedFiles: new Set(["src/keep.ts"]),
       foldsSeeded: true,
       readTotal: 7,
-      resolvedComments: new Map([[commentFingerprint(COMMENT), "addressed" as const]]),
+      discards: new Map([[commentFingerprint(COMMENT), { note: "Bounded upstream." }]]),
       diff: { phase: "idle" },
       ...overrides,
     };
@@ -138,7 +138,7 @@ describe("persistedSession", () => {
       },
       reviewPath: "/reviews/x.reviewer.json",
       readFiles: { "src/keep.ts": "sig-1" },
-      resolvedComments: { [commentFingerprint(COMMENT)]: "addressed" },
+      resolvedComments: { [commentFingerprint(COMMENT)]: { note: "Bounded upstream." } },
       collapsedFiles: ["src/keep.ts"],
       foldsSeeded: true,
       readTotal: 7,

@@ -30,7 +30,7 @@ Written 2026-12-08T09:30:00.000Z.
 
 - Where: `src/upload.ts` lines 38-40
 - Severity: blocking
-- The reader's mark: agreed. The reader agreed with this finding; the mark does not say it was fixed.
+- The reader: kept.
 - Posted: yes, submitted on GitHub: https://github.com/acme/widget/pull/42#discussion_r1001
 - On GitHub: thread 1 below.
 
@@ -43,7 +43,7 @@ This retries forever when the server answers 503. Could the attempts be capped, 
 #### Finding 1.2
 
 - Where: `src/upload.ts` line 12
-- The reader's mark: none.
+- The reader: kept.
 - Posted: not from Reviewer.
 
 Its text for the author:
@@ -55,8 +55,15 @@ The timer set here is never cleared when the upload succeeds.
 #### Finding 1.3
 
 - Where: `src/queue.ts` lines 5-7 of the file before the change
-- The reader's mark: held back. The reader chose not to post this finding.
+- The reader: discarded. The reader chose not to post this finding.
 - Posted: not from Reviewer.
+
+The reader's note:
+
+```text
+Out of scope for this change.
+## Not a heading
+```
 
 The finding, as written for the reader:
 
@@ -77,7 +84,7 @@ Removing the drain here is fine: nothing else enqueued after shutdown.
 #### Finding 2.1
 
 - Where: `test/upload.test.ts` line 20
-- The reader's mark: disagreed. The reader disagreed with this finding.
+- The reader: discarded. The reader chose not to post this finding.
 - Posted: not from Reviewer.
 
 Its text for the author:

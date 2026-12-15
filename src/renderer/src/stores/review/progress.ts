@@ -3,9 +3,8 @@ import { clamp } from "../../../../shared/clamp";
 import type { PatchFile } from "../../../../shared/diff/patch";
 import { findLayer, soloFiles } from "../../../../shared/layers";
 import type { SessionId } from "../../../../shared/session";
-import type { CommentResolution } from "../../../../shared/review-progress";
 import { isFileRead, markFilesRead, nextUnreadFile, withCollapsed } from "../../lib/read-progress";
-import { withResolution } from "../../../../shared/comment-resolution";
+import { withDiscard, type CommentDiscard } from "../../../../shared/comment-discard";
 import {
   fileFocus,
   moveSlice,
@@ -72,17 +71,12 @@ export type ProgressSlice = {
    * disclosure. Independent of the read mark: marking read folds, but folding is not
    * marking, and a finished file the reader opens again stays open. */
   setFileCollapsed: (path: string, collapsed: boolean, sessionId?: SessionId) => void;
-  /** Record what the reader decided about one finding, or clear the mark with null. The
-   * three words are `CommentResolution`'s and are the ones the fix prompt asks an agent to
-   * report back, so setting one is transcription rather than translation.
-   *
-   * Keyed by the comment's fingerprint, not its id: the id is minted fresh at every import,
-   * and a mark that did not survive reopening the review would not be worth persisting. An
-   * id naming no comment in this session is a no-op — the same silence every other action
-   * here answers a stale target with. */
-  setCommentResolution: (
+  /** Discard one finding, change its note, or restore it with null. Keyed by the comment's
+   * fingerprint, not its id, so a discard survives reopening the review. An id naming no
+   * comment in this session is a no-op. */
+  setCommentDiscard: (
     commentId: string,
-    resolution: CommentResolution | null,
+    discard: CommentDiscard | null,
     sessionId?: SessionId,
   ) => void;
 };
@@ -305,22 +299,19 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
     });
   },
 
-  setCommentResolution: (commentId, resolution, sessionId) => {
+  setCommentDiscard: (commentId, discard, sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
       const comment = slice.comments.find((candidate) => candidate.id === commentId);
       if (comment === undefined) {
         return;
       }
-      // `withResolution` answers the same map when the word is already the one on the
-      // comment, so re-picking it costs no render and — the write-back riding on the
-      // change — no disk write. Deliberately not guarded on the diff being loaded, unlike
-      // the file marks above: a mark is about the finding, not about a file on screen, so
-      // one made from the rail before the diff finishes is a mark the reader meant.
-      const resolvedComments = withResolution(slice.resolvedComments, comment, resolution);
-      if (resolvedComments === slice.resolvedComments) {
+      // Not guarded on the diff being loaded, unlike the file marks above: a discard is about
+      // the finding, not about a file on screen.
+      const discards = withDiscard(slice.discards, comment, discard);
+      if (discards === slice.discards) {
         return;
       }
-      setSlice(set, get, id, { resolvedComments });
+      setSlice(set, get, id, { discards });
       get().scheduleSessionWriteBack(id);
     });
   },

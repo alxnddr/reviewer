@@ -16,7 +16,7 @@ import {
   withCollapsed,
 } from "../lib/read-progress";
 import { initialFolds } from "../lib/initial-folds";
-import { NO_RESOLUTIONS, withResolution } from "../../../shared/comment-resolution";
+import { NO_DISCARDS, withDiscard } from "../../../shared/comment-discard";
 import { useCliStore } from "../stores/cli";
 import { HISTORY_NOT_WRITTEN } from "../lib/prompt-history";
 import { promptFor } from "../lib/pull-request-prompt";
@@ -1224,7 +1224,7 @@ function seedPostingScene(name: string): boolean {
     diff: { phase: "loaded", loadId: 1, files },
     selectedFilePath: files[0]?.path ?? null,
     comments: scene.comments,
-    resolvedComments: scene.resolutions,
+    discards: scene.discards,
     reviewDiff: { kind: "refs", base: "main", head: "feature/retry" },
     reviewOrigin: {
       repo: { path: "/preview/widget-42", name: "widget-42" },
@@ -2303,19 +2303,19 @@ export function applyPreviewState(): void {
       // copy menu that only exists once something is marked.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:comments-resolved");
       const comments = fixtureComments();
-      let resolvedComments = NO_RESOLUTIONS;
+      let discards = NO_DISCARDS;
       const [first, , drifted] = comments;
       if (first !== undefined) {
-        resolvedComments = withResolution(resolvedComments, first, "addressed");
+        discards = withDiscard(discards, first, { note: null });
       }
       if (drifted !== undefined) {
-        resolvedComments = withResolution(resolvedComments, drifted, "disagree");
+        discards = withDiscard(discards, drifted, { note: "Retries are bounded upstream." });
       }
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
         selectedFilePath: files[0]?.path ?? null,
         comments,
-        resolvedComments,
+        discards,
       });
       break;
     }
@@ -2366,17 +2366,14 @@ export function applyPreviewState(): void {
             : all;
       const base = fixtureOverview();
       const blocking = all[1];
-      let resolvedComments = NO_RESOLUTIONS;
+      let discards = NO_DISCARDS;
       if (state === "summary-marked") {
-        const [first, , third, , fifth] = all;
+        const [first, , third] = all;
         if (first !== undefined) {
-          resolvedComments = withResolution(resolvedComments, first, "addressed");
+          discards = withDiscard(discards, first, { note: null });
         }
         if (third !== undefined) {
-          resolvedComments = withResolution(resolvedComments, third, "disagree");
-        }
-        if (fifth !== undefined) {
-          resolvedComments = withResolution(resolvedComments, fifth, "skipped");
+          discards = withDiscard(discards, third, { note: "Not worth the churn here." });
         }
       }
       seedSession({
@@ -2386,7 +2383,7 @@ export function applyPreviewState(): void {
         layers: fixtureLayers(),
         overview: { title: base.title, body: base.body, ...summaryHead(state) },
         surface: "summary",
-        resolvedComments,
+        discards,
         openFindings:
           state === "summary-open" && blocking !== undefined
             ? new Set([blocking.id])

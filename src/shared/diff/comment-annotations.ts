@@ -6,8 +6,12 @@ import type {
 } from "@pierre/diffs";
 import type { Comment, CommentProse, ReviewAnchor, ReviewSide } from "../review";
 import { fnv1a } from "../fingerprint";
-import { NO_RESOLUTIONS, resolutionOf, type CommentResolutions } from "../comment-resolution";
-import type { CommentResolution } from "../review-progress";
+import {
+  discardOf,
+  NO_DISCARDS,
+  type CommentDiscard,
+  type CommentDiscards,
+} from "../comment-discard";
 import { filesByAnchorPath, type PatchFile } from "./patch";
 import { resolveAnchor } from "./anchor";
 import { hunkSpan } from "./walk";
@@ -45,11 +49,10 @@ export type CommentSlot =
       editing: CommentProse | null;
       active: boolean;
       twoColumn: boolean;
-      /** What the reader decided about this finding, or null for one they have not
-       * answered. Resolved here rather than read by the card, because the card is inside a
+      /** The reader's discard of this finding, or null for one they kept. Resolved here rather than read by the card, because the card is inside a
        * portal CodeView only re-renders on a `version` change — a mark looked up downstream
        * would be invisible until something else happened to bump it. */
-      resolution: CommentResolution | null;
+      discard: CommentDiscard | null;
     }
   | { kind: "draft"; anchor: ReviewAnchor; twoColumn: boolean };
 
@@ -128,7 +131,7 @@ function slotKey(annotation: DiffLineAnnotation<DiffSlot>): string {
     case "comment":
       // The two editable prose fields go in as one JSON pair rather than `|`-joined, so a
       // `|` typed into either cannot shift the boundary between them and read as no change.
-      return `c|${annotation.side}|${annotation.lineNumber}|${slot.comment.id}|${slot.outdated ? 1 : 0}|${slot.editing ?? ""}|${slot.active ? 1 : 0}|${slot.twoColumn ? 1 : 0}|${slot.resolution ?? ""}|${JSON.stringify([slot.comment.body, slot.comment.postable ?? null])}`;
+      return `c|${annotation.side}|${annotation.lineNumber}|${slot.comment.id}|${slot.outdated ? 1 : 0}|${slot.editing ?? ""}|${slot.active ? 1 : 0}|${slot.twoColumn ? 1 : 0}|${JSON.stringify([slot.comment.body, slot.comment.postable ?? null, slot.discard])}`;
     case "draft":
       return `d|${annotation.side}|${annotation.lineNumber}|${slot.anchor.startLine}-${slot.anchor.endLine}|${slot.twoColumn ? 1 : 0}`;
     case "moved":
@@ -182,10 +185,9 @@ export function buildDiffItems(
    * (the reader's disclosures, plus the fold that rides on marking a file read), applied
    * here because the fold is a property of the rendered item. */
   collapsedPaths: ReadonlySet<string> = new Set(),
-  /** The reader's marks, keyed by fingerprint. Resolved into each slot for the reason on
-   * `CommentSlot.resolution`, and folded into the version so marking a comment repaints its
-   * card. Defaults to none, which is what every caller that predates marks wants. */
-  resolutions: CommentResolutions = NO_RESOLUTIONS,
+  /** The reader's discards, keyed by fingerprint. Resolved into each slot for the reason on
+   * `CommentSlot.discard`, and folded into the version so discarding repaints its card. */
+  discards: CommentDiscards = NO_DISCARDS,
   /** The moved blocks of this review, detected over the *whole* diff and memoised per load
    * (`lib/diff/moved-blocks.ts`) — never per render, since the pass is ~7 ms on a real diff.
    * Filtered to the blocks both of whose ends are among `files` and turned into the notes
@@ -216,7 +218,7 @@ export function buildDiffItems(
           editing: ui.editing?.commentId === comment.id ? ui.editing.field : null,
           active: activeCommentId === comment.id,
           twoColumn,
-          resolution: resolutionOf(resolutions, comment),
+          discard: discardOf(discards, comment),
         },
       });
     }

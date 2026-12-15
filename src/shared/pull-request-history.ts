@@ -10,7 +10,7 @@ import {
   type PullRequest,
 } from "./pull-request";
 import type { ReviewArtifact, ReviewComment, ReviewOverview, ReviewVerdict } from "./review";
-import type { CommentResolution } from "./review-progress";
+import type { DiscardRecord } from "./review-progress";
 import { withoutUnshowable } from "./unshowable";
 
 // The history of a pull request, as a markdown file an agent reads before it reviews the pull
@@ -35,12 +35,9 @@ import { withoutUnshowable } from "./unshowable";
 // dialog goes through, so a terminal escape or a bidi override in a reply reaches the agent as
 // nothing.
 //
-// **The marks in the pull request's meaning.** On someone else's pull request the reader's marks do
-// not mean what they mean on the reader's own branch: `skipped` is the Post to GitHub sheet's Hold
-// back, so "not posted", and `addressed` is the reader agreeing — the author is the one who
-// addresses it (`renderer/src/lib/github-posting.ts`, `HoldingMark`). Printed in the fix prompt's
-// words they would tell an agent a finding was fixed when the reader only agreed with it.
-// `markWords` is the one place they are worded.
+// **A discard in the pull request's meaning.** On someone else's pull request a discarded finding
+// is one the reader will not post (`renderer/src/lib/github-posting.ts` holds it back), so it is
+// worded as not posted, never as fixed or wrong. `discardWords` is the one place it is worded.
 //
 // **Full commit ids.** This is a file for an agent that can run git, so a commit is its whole id,
 // never the short form the screen shows.
@@ -112,7 +109,7 @@ export type PostingRecordRead =
 
 /** One earlier review made here. `comments` and `overview` are the text the file quotes: the
  * artifact's, or — when the review is open in a tab — what the reader left there (`textFrom`), since
- * the reader's edits live only on the open review. `marks` are the reader's, by
+ * the reader's edits live only on the open review. `discards` are the reader's, by
  * `commentFingerprint` of those comments. `writtenAt` is the artifact file's time. */
 export type EarlierReview = {
   path: string;
@@ -121,7 +118,7 @@ export type EarlierReview = {
   textFrom: "artifact" | "openReview";
   comments: readonly ReviewComment[];
   overview: ReviewOverview | null;
-  marks: Readonly<Record<string, CommentResolution>>;
+  discards: Readonly<Record<string, DiscardRecord>>;
   posting: PostingRecordRead;
 };
 
@@ -333,10 +330,8 @@ function findingBlocks(
   if (comment.severity !== undefined) {
     facts.push(`- Severity: ${comment.severity}`);
   }
-  facts.push(
-    `- The reader's mark: ${markWords(review.marks[fingerprint] ?? null)}`,
-    `- Posted: ${postedWords(posting, entry)}`,
-  );
+  const discard = review.discards[fingerprint];
+  facts.push(`- The reader: ${discardWords(discard)}`, `- Posted: ${postedWords(posting, entry)}`);
   const thread = entry?.url === undefined ? undefined : links.threadOfUrl.get(entry.url);
   if (thread !== undefined) {
     facts.push(`- On GitHub: thread ${thread} below.`);
@@ -350,6 +345,7 @@ function findingBlocks(
   return [
     `#### Finding ${label}`,
     facts.join("\n"),
+    ...readerNote(discard),
     forAuthor === null ? "The finding, as written for the reader:" : "Its text for the author:",
     fenced(forAuthor ?? comment.body),
   ];
@@ -365,20 +361,14 @@ export function whereWords(comment: ReviewComment): string {
   return `${codeSpan(oneLine(comment.file))} ${lines}${side}`;
 }
 
-/** The reader's mark, in its meaning on a pull request (the header says why, and
- * `renderer/src/lib/github-posting.ts` is where that meaning is held). */
-function markWords(mark: CommentResolution | null): string {
-  if (mark === null) {
-    return "none.";
-  }
-  switch (mark) {
-    case "addressed":
-      return "agreed. The reader agreed with this finding; the mark does not say it was fixed.";
-    case "skipped":
-      return "held back. The reader chose not to post this finding.";
-    case "disagree":
-      return "disagreed. The reader disagreed with this finding.";
-  }
+/** The reader's discard, in its meaning on a pull request (the header says why). */
+function discardWords(discard: DiscardRecord | undefined): string {
+  return discard === undefined ? "kept." : "discarded. The reader chose not to post this finding.";
+}
+
+/** The note the reader left on a discarded finding, quoted as theirs. */
+export function readerNote(discard: DiscardRecord | undefined): string[] {
+  return discard?.note === undefined ? [] : ["The reader's note:", fenced(discard.note)];
 }
 
 function postedWords(

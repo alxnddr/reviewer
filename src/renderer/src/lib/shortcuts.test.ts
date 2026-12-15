@@ -95,17 +95,9 @@ describe("SHORTCUT_SHEET", () => {
 // The Summary's rows take the comment keys, and the sheet says so under a heading of its own —
 // the same four keys the window handler gives a meaning there, and no key for Open in diff.
 describe("the Summary's keys", () => {
-  it("lists the walk and the triage keys under the page they answer on", () => {
+  it("lists N, P, ⏎ and Esc under the page they answer on", () => {
     const summary = SHORTCUT_SHEET.find((group) => group.id === "summary");
-    expect(summary?.shortcuts.map((entry) => entry.keys)).toEqual([
-      ["N"],
-      ["P"],
-      ["⏎"],
-      ["Esc"],
-      ["D", "⌫"],
-      ["S"],
-      ["A"],
-    ]);
+    expect(summary?.shortcuts.map((entry) => entry.keys)).toEqual([["N"], ["P"], ["⏎"], ["Esc"]]);
   });
 });
 

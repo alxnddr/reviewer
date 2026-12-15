@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { countLabel } from "../../../shared/plural";
-import { tallyResolutions, NO_RESOLUTIONS } from "../../../shared/comment-resolution";
+import { tallyDiscards, NO_DISCARDS } from "../../../shared/comment-discard";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
 // The two controls that hand a review's comments to an agent: one comment, from the card it
@@ -99,10 +99,8 @@ export function CopyAllCommentsPromptButton(): ReactElement {
   // fresh `{ open, total }` would need `useShallow` to avoid re-rendering on every store
   // write, which is a shallow compare to save an addition.
   const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
-  const resolutions = useReviewStore(
-    (state) => selectActiveSlice(state)?.resolvedComments ?? NO_RESOLUTIONS,
-  );
-  const { open, total } = tallyResolutions(comments, resolutions);
+  const discards = useReviewStore((state) => selectActiveSlice(state)?.discards ?? NO_DISCARDS);
+  const { open, total } = tallyDiscards(comments, discards);
 
   const label = copied ? "All comments copied as a prompt" : "Copy all comments as a prompt";
   /** The one button shape, given a click for the plain control and none for the menu
@@ -138,13 +136,13 @@ export function CopyAllCommentsPromptButton(): ReactElement {
       </TooltipHint>
       <DropdownMenuContent align="end" className="w-auto min-w-48">
         <DropdownMenuItem className="min-h-7" onClick={() => void copyAllCommentsPrompt()}>
-          {`Copy ${countLabel(open, "open comment")}`}
+          {`Copy ${countLabel(open, "kept comment")}`}
         </DropdownMenuItem>
         <DropdownMenuItem
           className="min-h-7"
-          onClick={() => void copyAllCommentsPrompt({ includeResolved: true })}
+          onClick={() => void copyAllCommentsPrompt({ includeDiscarded: true })}
         >
-          {`Copy all ${total}, marked included`}
+          {`Copy all ${total}, discarded included`}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

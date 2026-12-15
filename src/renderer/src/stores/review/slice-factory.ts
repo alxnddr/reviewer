@@ -1,7 +1,7 @@
 import type { RepoInfo } from "../../../../shared/git";
 import type { Session, SessionId } from "../../../../shared/session";
 import { NO_COLLAPSED_FILES, NO_READ_FILES } from "../../lib/read-progress";
-import { NO_RESOLUTIONS } from "../../../../shared/comment-resolution";
+import { discardsOf, NO_DISCARDS } from "../../../../shared/comment-discard";
 import { NO_POSTING } from "../../lib/github-posting";
 import { NO_HISTORY } from "../../lib/history";
 import { NO_DOC_TOPS } from "../../lib/scroll";
@@ -73,7 +73,7 @@ export function createSessionSlice(
     // which files open as a header band (`lib/initial-folds.ts`).
     foldsSeeded: false,
     readTotal: 0,
-    resolvedComments: NO_RESOLUTIONS,
+    discards: NO_DISCARDS,
     reviewPath: null,
     needsDerive: true,
     requestTicket: 0,
@@ -146,7 +146,7 @@ export function reseatedSlice(live: SessionSlice, session: Session): SessionSlic
     collapsedFiles: live.collapsedFiles,
     foldsSeeded: live.foldsSeeded,
     readTotal: live.readTotal,
-    resolvedComments: live.resolvedComments,
+    discards: live.discards,
   };
 }
 
@@ -155,15 +155,12 @@ export function reseatedSlice(live: SessionSlice, session: Session): SessionSlic
  * place that builds a slice so neither can drift from the other. */
 function restoredProgress(
   session: Session,
-): Pick<
-  SessionSlice,
-  "readFiles" | "collapsedFiles" | "foldsSeeded" | "readTotal" | "resolvedComments"
-> {
+): Pick<SessionSlice, "readFiles" | "collapsedFiles" | "foldsSeeded" | "readTotal" | "discards"> {
   return {
     readFiles: new Map(Object.entries(session.readFiles)),
     collapsedFiles: new Set(session.collapsedFiles),
     foldsSeeded: session.foldsSeeded,
     readTotal: session.readTotal,
-    resolvedComments: new Map(Object.entries(session.resolvedComments)),
+    discards: discardsOf(session.resolvedComments),
   };
 }

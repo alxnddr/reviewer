@@ -62,7 +62,7 @@ function earlier(overrides: Partial<EarlierReview> = {}): EarlierReview {
     textFrom: "artifact",
     comments: made.comments,
     overview: null,
-    marks: {},
+    discards: {},
     posting: { kind: "none" },
     ...overrides,
   };
@@ -317,8 +317,8 @@ describe("composeHistory", () => {
       earlier: { kind: "read", reviews: [earlier({ posting: { kind: "unreadable" } })] },
     });
     expect([after(stale, "#### Finding 1.1"), after(unreadable, "#### Finding 1.1")]).toEqual([
-      "- Where: `src/a.ts` line 3\n- The reader's mark: none.\n- Posted: not from Reviewer.",
-      "- Where: `src/a.ts` line 3\n- The reader's mark: none.\n- Posted: not known.",
+      "- Where: `src/a.ts` line 3\n- The reader: kept.\n- Posted: not from Reviewer.",
+      "- Where: `src/a.ts` line 3\n- The reader: kept.\n- Posted: not known.",
     ]);
     expect(unreadable).toContain("- What was posted: Reviewer's record of it could not be read.");
   });

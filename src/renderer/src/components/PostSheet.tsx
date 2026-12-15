@@ -7,7 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { ExternalLink, Send } from "lucide-react";
-import { NO_RESOLUTIONS } from "../../../shared/comment-resolution";
+import { NO_DISCARDS } from "../../../shared/comment-discard";
 import {
   connectedLogin,
   type GitHubPostFailure,
@@ -75,9 +75,9 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 // the posting state (`lib/github-posting.ts`'s `postSheet`), so a comment posted from its row or
 // its card moves to On GitHub and drops out of the count in the same render.
 //
-// **One selection, and it is the comment's mark** (`lib/github-posting.ts`'s header has the
-// argument). Hold back writes `skipped` through `setCommentResolution`, the store action the
-// card's mark menu writes through; Include clears the mark. No checkbox, nothing kept here.
+// **One selection, and it is the comment's discard** (`lib/github-posting.ts`'s header has the
+// argument). Hold back writes a discard through `setCommentDiscard`, the store action the card's
+// Discard writes through; Include restores it. No checkbox, nothing kept here.
 //
 // **Never a submit.** Every post is a pending draft, and the only way to the review on GitHub is
 // Finish on GitHub, a link (ghost, with the external-link glyph) to the pull request's Files tab,
@@ -136,9 +136,7 @@ export function usePostingView(): PostingView | null {
   const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
   const posting = useReviewStore((state) => selectActiveSlice(state)?.posting ?? null);
   const check = useReviewStore((state) => selectActiveSlice(state)?.githubCheck ?? null);
-  const marks = useReviewStore(
-    (state) => selectActiveSlice(state)?.resolvedComments ?? NO_RESOLUTIONS,
-  );
+  const discards = useReviewStore((state) => selectActiveSlice(state)?.discards ?? NO_DISCARDS);
   const status = useGitHubStore((state) => state.status);
   const activity = usePullRequestFactsStore((state) =>
     pr === null ? null : (state.facts[factsKey(pr)]?.activity ?? null),
@@ -161,8 +159,8 @@ export function usePostingView(): PostingView | null {
     () =>
       posting === null
         ? null
-        : postSheet({ comments, posting, check, resolutions: marks, conversations, canPostHere }),
-    [comments, posting, check, marks, conversations, canPostHere],
+        : postSheet({ comments, posting, check, discards, conversations, canPostHere }),
+    [comments, posting, check, discards, conversations, canPostHere],
   );
 
   if (sessionId === null || pr === null || posting === null || sheet === null) {
@@ -467,7 +465,7 @@ function SheetRow({ row, view, onClose }: SheetRowProps): ReactElement {
   );
 }
 
-/** The row's state beside its actions: the mark that holds it back, where it is on GitHub, or
+/** The row's state beside its actions: the discard that holds it back, where it is on GitHub, or
  * why it cannot go. Nothing for a ready one. */
 function RowState({ row, view }: { row: PostSheetRow; view: PostingView }): ReactElement | null {
   switch (row.group) {
@@ -476,8 +474,8 @@ function RowState({ row, view }: { row: PostSheetRow; view: PostingView }): Reac
     case "heldBack":
       return (
         <span className="mr-1 flex items-center gap-1 text-xs text-text-muted">
-          <CommentMarkGlyph resolution={row.mark} />
-          Marked {row.mark}
+          <CommentMarkGlyph />
+          Discarded
         </span>
       );
     case "onGitHub": {
@@ -542,10 +540,10 @@ function RowActions({ row, view }: { row: PostSheetRow; view: PostingView }): Re
 type RowActionProps = { action: PostSheetAction; commentId: string; view: PostingView };
 
 /** One of a row's buttons. Post and Remove draft stand down while a post or a removal is on its
- * way; a mark can be set at any time, as on the card. A switch with no `default`, so a new
+ * way; a discard can be set at any time, as on the card. A switch with no `default`, so a new
  * action is a compile error here until it is drawn. */
 function RowAction({ action, commentId, view }: RowActionProps): ReactElement {
-  const setCommentResolution = useReviewStore((state) => state.setCommentResolution);
+  const setCommentDiscard = useReviewStore((state) => state.setCommentDiscard);
   const postComments = useReviewStore((state) => state.postComments);
   const removePendingComment = useReviewStore((state) => state.removePendingComment);
   const { sessionId, reader } = view;
@@ -553,15 +551,11 @@ function RowAction({ action, commentId, view }: RowActionProps): ReactElement {
   switch (action) {
     case "holdBack":
       return (
-        <TooltipHint
-          content="Mark it skipped, so it is not posted with the rest"
-          side="top"
-          align="end"
-        >
+        <TooltipHint content="Discard it, so it is not posted" side="top" align="end">
           <Button
             variant="ghost"
             size="xs"
-            onClick={() => setCommentResolution(commentId, "skipped", sessionId)}
+            onClick={() => setCommentDiscard(commentId, { note: null }, sessionId)}
           >
             Hold back
           </Button>
@@ -569,11 +563,11 @@ function RowAction({ action, commentId, view }: RowActionProps): ReactElement {
       );
     case "include":
       return (
-        <TooltipHint content="Clear the mark, so it is posted with the rest" side="top" align="end">
+        <TooltipHint content="Restore it, so it is posted with the rest" side="top" align="end">
           <Button
             variant="ghost"
             size="xs"
-            onClick={() => setCommentResolution(commentId, null, sessionId)}
+            onClick={() => setCommentDiscard(commentId, null, sessionId)}
           >
             Include
           </Button>

@@ -7,7 +7,7 @@ import type {
   DiffSlot,
 } from "../../../../shared/diff/comment-annotations";
 import type { ReferenceSpan } from "../../../../shared/markdown";
-import type { CommentResolution } from "../../../../shared/review-progress";
+import type { CommentDiscard } from "../../../../shared/comment-discard";
 import { CommentEditor } from "@/components/CommentEditor";
 import { CommentThread } from "@/components/CommentThread";
 import { MovedBlockNote } from "@/components/diff/MovedBlockNote";
@@ -33,7 +33,7 @@ export type CommentSlotHandlers = {
   onAddComment: (anchor: ReviewAnchor, body: string) => void;
   onEditComment: (commentId: string, field: CommentProse, text: string) => void;
   onDiscardComment: (commentId: string) => void;
-  onSetCommentResolution: (commentId: string, resolution: CommentResolution | null) => void;
+  onSetCommentDiscard: (commentId: string, discard: CommentDiscard | null) => void;
   /** Go to a moved block's other end — the one handler here that is not curation. It is in
    * this hook because Pierre takes exactly one `renderAnnotation` for the whole view, so
    * every slot kind is drawn by this one callback; splitting the moved note into a hook of
@@ -49,7 +49,7 @@ export function useCommentSlots({
   onAddComment,
   onEditComment,
   onDiscardComment,
-  onSetCommentResolution,
+  onSetCommentDiscard,
   onFollowMove,
 }: CommentSlotHandlers): CommentSlots {
   const [editing, setEditing] = useState<CommentEditTarget | null>(null);
@@ -118,7 +118,7 @@ export function useCommentSlots({
             comment={slot.comment}
             outdated={slot.outdated}
             active={slot.active}
-            resolution={slot.resolution}
+            discard={slot.discard}
             editingPostable={slot.editing === "postable"}
             onEdit={(field) => openEdit(slot.comment.id, field)}
             onSavePostable={(postable) => {
@@ -127,12 +127,14 @@ export function useCommentSlots({
             }}
             onCancelEdit={() => setEditing(null)}
             onDiscard={() => onDiscardComment(slot.comment.id)}
-            onSetResolution={(resolution) => onSetCommentResolution(slot.comment.id, resolution)}
+            onToggleDiscard={() =>
+              onSetCommentDiscard(slot.comment.id, slot.discard === null ? { note: null } : null)
+            }
           />
         </CommentAnnotationFrame>
       );
     },
-    [openEdit, onAddComment, onEditComment, onDiscardComment, onSetCommentResolution, onFollowMove],
+    [openEdit, onAddComment, onEditComment, onDiscardComment, onSetCommentDiscard, onFollowMove],
   );
 
   return { editing, draft, openDraft, renderAnnotation };

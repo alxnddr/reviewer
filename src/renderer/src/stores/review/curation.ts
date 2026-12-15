@@ -3,7 +3,7 @@ import { Comment, type CommentProse, type ReviewAnchor } from "../../../../share
 import type { SessionId } from "../../../../shared/session";
 import { commentsToPrompt, promptCommentsFrom } from "../../lib/review-export";
 import { commentToPrompt, type PromptComment } from "../../../../shared/comment-prompt";
-import { isResolved } from "../../../../shared/comment-resolution";
+import { isDiscarded } from "../../../../shared/comment-discard";
 import { hasPostable } from "../../../../shared/postable-comment";
 import { commentFocus, setSlice, withSlice, type SessionSlice } from "./slice";
 import type { ReviewState } from "./state";
@@ -65,7 +65,7 @@ export type CurationSlice = {
     /** True to carry the comments the reader has already marked as well. The default payload
      * is the work order — what is still open — and says in its header how many it left out;
      * this is the way to the whole review, for handing an agent what was already decided. */
-    options?: { includeResolved?: boolean },
+    options?: { includeDiscarded?: boolean },
     sessionId?: SessionId,
   ) => Promise<boolean>;
 };
@@ -87,7 +87,7 @@ function promptCommentsOf(slice: SessionSlice, comments: readonly Comment[]): Pr
     // The reader's marks ride along for the same reason `frozen` is read off the render pin:
     // the payload has to agree with what is on screen. A card the rail shows as answered
     // must not turn up in a work order as if it were open.
-    slice.resolvedComments,
+    slice.discards,
   );
 }
 
@@ -244,8 +244,8 @@ export const createCurationSlice: StateCreator<ReviewState, [], [], CurationSlic
         // heading over nothing is worse than no payload: it reads as a review with no
         // findings. Nothing copied, so no check — the same signal a refused clipboard gives.
         if (
-          options?.includeResolved !== true &&
-          slice.comments.every((comment) => isResolved(slice.resolvedComments, comment))
+          options?.includeDiscarded !== true &&
+          slice.comments.every((comment) => isDiscarded(slice.discards, comment))
         ) {
           return false;
         }
@@ -262,7 +262,7 @@ export const createCurationSlice: StateCreator<ReviewState, [], [], CurationSlic
           layers: slice.layers,
           // The session's own comments, never the soloed subset: "all" is the review.
           comments: promptCommentsOf(slice, slice.comments),
-          includeResolved: options?.includeResolved ?? false,
+          includeDiscarded: options?.includeDiscarded ?? false,
         });
         if (!(await writeClipboard(text))) {
           return false;

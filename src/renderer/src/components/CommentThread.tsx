@@ -1,14 +1,14 @@
 import { type ReactElement } from "react";
 import { History, Pencil, Trash2 } from "lucide-react";
 import type { Comment, CommentProse } from "../../../shared/review";
-import type { CommentResolution } from "../../../shared/review-progress";
+import type { CommentDiscard } from "../../../shared/comment-discard";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { CommentBody } from "@/components/CommentBody";
 import { CommentEvidence } from "@/components/CommentEvidence";
 import { CommentPostable } from "@/components/CommentPostable";
 import { CommentMeta } from "@/components/CommentMeta";
-import { CommentMark, CommentMarkMenu } from "@/components/CommentMark";
+import { CommentMark, DiscardToggle } from "@/components/CommentMark";
 import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
 import { OpenCommentOnGitHubButton } from "@/components/OpenOnGitHub";
 import { commentLocation } from "@/lib/comment-location";
@@ -22,11 +22,10 @@ type CommentThreadProps = {
   /** The comment the reader just jumped to (via `n`/`p` or the sidebar list): it
    * gets a ring so the scrolled-to card is unmistakable among its neighbours. */
   active: boolean;
-  /** What the reader decided about this finding, or null for one they have not answered.
-   * Handed in from the slot rather than read here: the card lives in a CodeView portal that
-   * only re-renders on an item `version` change, and the mark is folded into that version
-   * (`buildDiffItems`). */
-  resolution: CommentResolution | null;
+  /** The reader's discard of this finding, or null for one they kept. Handed in from the slot
+   * rather than read here: the card lives in a CodeView portal that only re-renders on an item
+   * `version` change, and the discard is folded into that version (`buildDiffItems`). */
+  discard: CommentDiscard | null;
   /** The postable's editor is open, inside this card. (The body's editor replaces the card
    * outright, so a card that is drawn at all is never editing its body.) */
   editingPostable: boolean;
@@ -38,7 +37,8 @@ type CommentThreadProps = {
   onSavePostable: (postable: string) => void;
   onCancelEdit: () => void;
   onDiscard: () => void;
-  onSetResolution: (resolution: CommentResolution | null) => void;
+  /** Discard a kept finding (no note), or restore a discarded one. */
+  onToggleDiscard: () => void;
 };
 
 /** One curated comment, rendered beneath its anchored line (or the file header
@@ -81,13 +81,13 @@ export function CommentThread({
   comment,
   outdated,
   active,
-  resolution,
+  discard,
   editingPostable,
   onEdit,
   onSavePostable,
   onCancelEdit,
   onDiscard,
-  onSetResolution,
+  onToggleDiscard,
 }: CommentThreadProps): ReactElement {
   const location = commentLocation(comment);
 
@@ -106,8 +106,7 @@ export function CommentThread({
           // on the same hover. Focus inside the card counts as hover too: the postable's
           // editor opens in here, and text being written must not fade to 55% the moment the
           // pointer drifts off the card.
-          resolution !== null &&
-            "opacity-55 group-hover/comment:opacity-100 focus-within:opacity-100",
+          discard !== null && "opacity-55 group-hover/comment:opacity-100 focus-within:opacity-100",
           // The jumped-to card wears the kit's own focus shape — a 1px accent edge
           // inside a soft accent halo, exactly what every control in the system does
           // on `focus-visible`.
@@ -136,7 +135,7 @@ export function CommentThread({
             greyscale where those are coloured, which is the whole visual grammar: hue is
             what the review said, ink is what the reader did — and it is what keeps the mark
             apart from the warning-toned drift row above it. */}
-          <CommentMark resolution={resolution} className="mb-1.5" />
+          <CommentMark discard={discard} className="mb-1.5" />
           {/* Above the body, on its own line, and only when the author set something: the
             pills are how the reader decides whether to read this card at all, so they come
             before the sentence rather than trailing it. Sharing the outdated row was the
@@ -186,7 +185,7 @@ export function CommentThread({
           comment={comment}
           className="text-text-muted hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10"
         />
-        <CommentMarkMenu resolution={resolution} onSetResolution={onSetResolution} />
+        <DiscardToggle discarded={discard !== null} onToggle={onToggleDiscard} />
         <CopyCommentPromptButton commentId={comment.id} />
         <TooltipHint content="Edit finding" side="top" align="center">
           <Button
@@ -199,11 +198,11 @@ export function CommentThread({
             <Pencil />
           </Button>
         </TooltipHint>
-        <TooltipHint content="Discard comment" side="top" align="end">
+        <TooltipHint content="Delete comment" side="top" align="end">
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="Discard comment"
+            aria-label="Delete comment"
             className="text-text-muted hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/15"
             onClick={onDiscard}
           >

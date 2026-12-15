@@ -15,10 +15,11 @@ import { postingTable } from "./app-drive-github.mjs";
 //            wrote, on its argv as `rvw open` hands it over: it opens on the Summary; the title,
 //            the verdict, the because, the about, the four group headings and the counts are on
 //            the page as written; no left-out line names a key; the blocking row opens and shows
-//            its own line of code; a mark made on the row is on the diff's card; the row's Open in
-//            diff lands on that card, focused and on screen; Back returns to the Summary at the
-//            pixel it was left at with the row still open; ⏎ on a mark-menu item sets the mark and
-//            leaves the row open, and ⏎ on a file-tree row (a button in the tree's shadow root)
+//            its own line of code; a discard made on the row is on the diff's card; the row's Open
+//            in diff lands on that card, focused and on screen; Back returns to the Summary at the
+//            pixel it was left at with the row still open; ⏎ on Add note… opens the note's editor
+//            and the note saved there shows on the open discarded row; Discard, Add note… with
+//            Save, and Restore triage the rest; and ⏎ on a file-tree row (a button in the tree's shadow root)
 //            opens the file and leaves the Summary's focused row alone; `n` and `p` move the
 //            focused row and ⏎ opens and shuts it; `o` from a focused row is looked at and
 //            recorded, not judged (`oHypothesis`); `o` and `⇧O` go where they should, the diff
@@ -399,19 +400,23 @@ export const SUMMARY_SCENARIOS = {
         (await row.header.getAttribute("aria-expanded")) ?? null,
       );
 
-      // A mark made at the foot of the open row folds it into Done; opened again from there.
-      await row.item.getByRole("button", { name: /^Addressed/u }).click();
+      // Discard at the foot of the open row folds it into Discarded; opened again from there.
+      await row.item.getByRole("button", { name: "Discard", exact: true }).click();
       const marked = await until(async () =>
-        (await row.header.innerText()).includes("Addressed") ? true : null,
+        (await row.header.innerText()).includes("Discarded") ? true : null,
       );
       run.check(
-        "the row reads Addressed once marked",
+        "the row reads Discarded once discarded",
         marked === true,
         await row.header.innerText(),
       );
       const markedGroup = await groupOf(page, BLOCKING.claim);
-      run.check("the marked row sinks under Done", markedGroup === "Done", markedGroup);
-      // The mark opened the next unmarked row; shut it, so the walk below starts from a plain list.
+      run.check(
+        "the discarded row sinks under Discarded",
+        markedGroup === "Discarded",
+        markedGroup,
+      );
+      // The discard opened the next kept row; shut it, so the walk below starts from a plain list.
       const nextRow = findingRow(page, FINDINGS[1].body.trim());
       if ((await nextRow.header.getAttribute("aria-expanded")) === "true") {
         await nextRow.header.click();
@@ -448,8 +453,8 @@ export const SUMMARY_SCENARIOS = {
         landed ?? (await diffCard(page, BLOCKING.claim)),
       );
       run.check(
-        "the mark made on the row is on the diff's card",
-        landed?.text.includes("Addressed") === true,
+        "the discard made on the row is on the diff's card",
+        landed?.text.includes("Discarded") === true,
         landed?.text ?? null,
       );
       await run.shot("open-in-diff");
@@ -468,21 +473,38 @@ export const SUMMARY_SCENARIOS = {
       );
       await run.shot("back");
 
-      // ⏎ belongs to whatever answered it. On a triage button it presses the button once: the
-      // mark changes, and a row already in Done stays where it is, open.
-      await row.item.getByRole("button", { name: /^Skip/u }).focus();
+      // ⏎ belongs to whatever answered it. On Add note… it opens the note's editor, focused; the
+      // note saved with ⌘⏎ shows on the open discarded finding, which stays where it is, open.
+      const NOTE = "A 404 retry is cheap here; not worth the churn.";
+      await row.item.getByRole("button", { name: "Add note…", exact: true }).focus();
       await page.keyboard.press("Enter");
-      const markedByKey = await until(async () =>
-        /skipped/iu.test(await row.header.innerText()) ? true : null,
+      const editorFocused = await until(async () =>
+        (await page.evaluate(
+          () => document.activeElement?.getAttribute("aria-label") === "Note for the agent",
+        ))
+          ? true
+          : null,
       );
-      const openAfterMenu = await row.header.getAttribute("aria-expanded");
-      run.observe("enterOnTriageButton", { markedByKey, openAfterMenu });
+      await page.keyboard.type(NOTE);
+      await page.keyboard.press("Meta+Enter");
+      const noteShown = await until(async () =>
+        (await row.item.innerText()).includes(NOTE) &&
+        (await page.getByRole("textbox", { name: "Note for the agent" }).count()) === 0
+          ? true
+          : null,
+      );
+      const openAfterNote = await row.header.getAttribute("aria-expanded");
+      const noteGroup = await groupOf(page, BLOCKING.claim);
+      run.observe("noteOnDiscarded", { editorFocused, noteShown, openAfterNote, noteGroup });
       run.check(
-        "⏎ on a triage button changes the mark once, and the Done row stays open",
-        markedByKey === true && openAfterMenu === "true",
-        { header: await row.header.innerText(), openAfterMenu },
+        "a note saved through Add note… shows on the open discarded finding, which stays open in Discarded",
+        editorFocused === true &&
+          noteShown === true &&
+          openAfterNote === "true" &&
+          noteGroup === "Discarded",
+        { editorFocused, noteShown, openAfterNote, noteGroup },
       );
-      await run.shot("enter-on-menu-item");
+      await run.shot("note-on-discarded");
 
       // ⏎ on a row of the rail's file tree, a button inside the tree's shadow root, with the
       // Summary's row focused: the file opens in the diff, and the row is left as it was.
@@ -528,7 +550,7 @@ export const SUMMARY_SCENARIOS = {
       });
       // The file just picked in the tree took the focus off the row, so the walk starts from none.
       const keyed = { start: await focusedRow(page), walk: [] };
-      // The marked blocking row is in Done, which the walk reaches last.
+      // The discarded blocking row is in Discarded, which the walk reaches last.
       for (const key of ["n", "n", "n", "n", "p", "p", "p"]) {
         await page.keyboard.press(key);
         keyed.walk.push(await focusedRow(page));
@@ -548,7 +570,7 @@ export const SUMMARY_SCENARIOS = {
       }, 3000);
       run.observe("summaryKeys", keyed);
       run.check(
-        "n and p move the Summary's focused row down and up its order, Done last",
+        "n and p move the Summary's focused row down and up its order, Discarded last",
         keyed.start === null &&
           JSON.stringify(keyed.walk) ===
             JSON.stringify([
@@ -570,25 +592,25 @@ export const SUMMARY_SCENARIOS = {
         keyed,
       );
 
-      // Triage. The minor row opened and Disagree at its foot sends it to Done, the next unmarked
-      // row taking focus and openness; the focused, open important row marked with s does the
-      // same; s again on it in Done brings it back; ⌫ and d do the same as s.
+      // Triage. The minor row opened and Discard at its foot sends it to Discarded, the next kept
+      // row taking focus and openness; the focused, open important row discarded with a note
+      // through Add note… and Save does the same; Restore brings each back to its group.
       const minor = findingRow(page, MINOR);
       const unranked = findingRow(page, UNRANKED);
       const triage = {};
       await minor.header.click();
-      await minor.item.getByRole("button", { name: /^Disagree/u }).click();
-      triage.afterDisagree = await until(async () => {
+      await minor.item.getByRole("button", { name: "Discard", exact: true }).click();
+      triage.afterDiscard = await until(async () => {
         const seen = {
           group: await groupOf(page, MINOR),
           focused: await focusedRow(page),
           nextOpen: await unranked.header.getAttribute("aria-expanded"),
         };
-        return seen.group === "Done" ? seen : null;
+        return seen.group === "Discarded" ? seen : null;
       });
       run.check(
-        "Disagree at an open row's foot sends it to Done and opens the next unmarked row",
-        triage.afterDisagree?.focused === UNRANKED && triage.afterDisagree.nextOpen === "true",
+        "Discard at an open row's foot sends it to Discarded and opens the next kept row",
+        triage.afterDiscard?.focused === UNRANKED && triage.afterDiscard.nextOpen === "true",
         triage,
       );
       await unranked.header.click();
@@ -597,23 +619,27 @@ export const SUMMARY_SCENARIOS = {
       triage.importantOpen = await until(async () =>
         (await important.header.getAttribute("aria-expanded")) === "true" ? true : null,
       );
-      await page.keyboard.press("s");
-      triage.afterS = await until(async () => {
+      await important.item.getByRole("button", { name: "Add note…", exact: true }).click();
+      await page
+        .getByRole("textbox", { name: "Note for the agent" })
+        .fill("The pause is upstream.");
+      await important.item.getByRole("button", { name: "Save", exact: true }).click();
+      triage.afterNote = await until(async () => {
         const seen = {
           group: await groupOf(page, IMPORTANT),
           focused: await focusedRow(page),
           importantOpen: await important.header.getAttribute("aria-expanded"),
           nextOpen: await unranked.header.getAttribute("aria-expanded"),
         };
-        return seen.group === "Done" ? seen : null;
+        return seen.group === "Discarded" ? seen : null;
       }, 3000);
       triage.counts = (await summaryHead(page))?.counts;
       run.check(
-        "s on the focused open row sinks it to Done, the next unmarked row taking focus and openness",
+        "Save on a kept row's note discards it, the next kept row taking focus and openness",
         triage.importantOpen === true &&
-          triage.afterS?.focused === UNRANKED &&
-          triage.afterS.importantOpen === "false" &&
-          triage.afterS.nextOpen === "true",
+          triage.afterNote?.focused === UNRANKED &&
+          triage.afterNote.importantOpen === "false" &&
+          triage.afterNote.nextOpen === "true",
         triage,
       );
       run.check(
@@ -621,37 +647,28 @@ export const SUMMARY_SCENARIOS = {
         JSON.stringify(triage.counts) === JSON.stringify(COUNTS),
         triage.counts,
       );
-      await run.shot("triage-done");
+      await run.shot("triage-discarded");
+      // Restore on each, opened from Discarded, brings it back to its group.
       const triagePage = page;
-      for (const [key, wanted] of [
-        ["s", "Important"],
-        ["Backspace", "Done"],
-        ["d", "Important"],
+      for (const [target, claim, wanted] of [
+        [important, IMPORTANT, "Important"],
+        [minor, MINOR, "Minor"],
       ]) {
-        await important.header.focus();
-        await triagePage.keyboard.press(key);
-        const reached = await until(async () =>
-          (await groupOf(triagePage, IMPORTANT)) === wanted ? wanted : null,
+        if ((await target.header.getAttribute("aria-expanded")) !== "true") {
+          await target.header.click();
+        }
+        await target.item.getByRole("button", { name: "Restore", exact: true }).click();
+        triage[`restored-${wanted}`] = await until(async () =>
+          (await groupOf(triagePage, claim)) === wanted ? wanted : null,
         );
-        triage[`after-${key}`] = reached ?? (await groupOf(triagePage, IMPORTANT));
+        if ((await target.header.getAttribute("aria-expanded")) === "true") {
+          await target.header.click();
+        }
       }
-      run.check(
-        "s again on a Done row clears it back to its group, and ⌫ then d mark and clear it the same way",
-        triage["after-s"] === "Important" &&
-          triage["after-Backspace"] === "Done" &&
-          triage["after-d"] === "Important",
-        triage,
-      );
-      // The minor row's pressed Disagree clears it, and every mark but the blocking one is gone.
-      await minor.header.click();
-      await minor.item.getByRole("button", { name: /^Disagree/u }).click();
-      triage.minorBack = await until(async () =>
-        (await groupOf(page, MINOR)) === "Minor" ? "Minor" : null,
-      );
       run.observe("triage", triage);
       run.check(
-        "the pressed Disagree, clicked again, returns the row to its group",
-        triage.minorBack === "Minor",
+        "Restore on a discarded row returns it to its group",
+        triage["restored-Important"] === "Important" && triage["restored-Minor"] === "Minor",
         triage,
       );
 
