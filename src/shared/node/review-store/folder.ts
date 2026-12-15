@@ -13,9 +13,9 @@ import {
   type ReviewSourceFailure,
 } from "./limits";
 
-export type FolderRead = { ok: true; files: ReviewFiles; modifiedMs: number } | ReviewSourceFailure;
+type FolderRead = { ok: true; files: ReviewFiles; modifiedMs: number } | ReviewSourceFailure;
 
-export type FileIdentity = { dev: bigint; ino: bigint };
+type FileIdentity = { dev: bigint; ino: bigint };
 
 type Found = { path: string; absolute: string; size: number; identity: FileIdentity };
 
@@ -37,7 +37,7 @@ function sameIdentity(a: FileIdentity, b: FileIdentity): boolean {
 
 type FolderWalk = { ok: true; found: Found[]; stamp: FolderStamp } | ReviewSourceFailure;
 
-export type FolderStamp = { modifiedMs: number; entries: number; bytes: number };
+type FolderStamp = { modifiedMs: number; entries: number; bytes: number };
 
 export async function readFolder(root: string): Promise<FolderRead> {
   const walk = await walkFolder(root);
@@ -182,14 +182,14 @@ function withName(failed: CappedFailure, path: string): ReviewSourceFailure {
   }
 }
 
-export type CappedFailure =
+type CappedFailure =
   | { kind: "grew" }
   | { kind: "swapped" }
   | { kind: "link" }
   | { kind: "special" }
   | { kind: "error"; error: unknown };
 
-export type CappedOpen = { kind: "top" } | { kind: "inside"; identity: FileIdentity };
+type CappedOpen = { kind: "top" } | { kind: "inside"; identity: FileIdentity };
 
 export async function readCapped(
   absolute: string,

@@ -59,7 +59,7 @@ export function filesOfArtifact(artifact: ReviewArtifact): ReviewFiles {
   return files;
 }
 
-export type AddedFindings =
+type AddedFindings =
   | { ok: true; files: ReviewFiles; stems: string[] }
   | { ok: false; after: string };
 

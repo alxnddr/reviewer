@@ -5,9 +5,9 @@ const NEWLINE = "\n";
 const CARRIAGE_RETURN = "\r";
 const BYTE_ORDER_MARK = "\uFEFF";
 
-export type TextKind = "markdown" | "json" | "patch";
+type TextKind = "markdown" | "json" | "patch";
 
-export type DecodedText = { ok: true; text: string } | { ok: false; problem: ReviewFileProblem };
+type DecodedText = { ok: true; text: string } | { ok: false; problem: ReviewFileProblem };
 
 // ignoreBOM keeps a byte order mark in the text so it can be refused.
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -60,11 +60,9 @@ export function encodeText(text: string): Uint8Array {
   return Uint8Array.from(bytes);
 }
 
-export type SplitFile = { yaml: string; text: string; textLine: number };
+type SplitFile = { yaml: string; text: string; textLine: number };
 
-export type SplitResult =
-  | { ok: true; split: SplitFile }
-  | { ok: false; problem: ReviewFileProblem };
+type SplitResult = { ok: true; split: SplitFile } | { ok: false; problem: ReviewFileProblem };
 
 export function splitFrontMatter(file: string, source: string): SplitResult {
   if (source !== FENCE && !source.startsWith(`${FENCE}${NEWLINE}`)) {

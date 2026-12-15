@@ -32,7 +32,7 @@ import type { ReadMode, ReviewFileProblem, TextField } from "./problems";
 import { isDraft, readReviewJson, type ReviewJson, type SealedReviewJson } from "./review-json";
 import { decodeText, splitFrontMatter, withoutFinalNewline } from "./text";
 
-export type WholeFileRange = { file: string; note?: string };
+type WholeFileRange = { file: string; note?: string };
 export type FolderLayerRange = ReviewLayerRange | WholeFileRange;
 
 export type FolderLayer = Omit<ReviewLayerInput, "ranges" | "children"> & {
@@ -44,7 +44,7 @@ export type TextLocation = { file: string; line: number };
 
 export type FileLocations = ReadonlyMap<string, TextLocation>;
 
-export type ReviewFilesRead =
+type ReviewFilesRead =
   | {
       ok: true;
       reviewJson: ReviewJson;
@@ -139,7 +139,7 @@ export function readReviewFiles(files: ReviewFiles, mode: ReadMode): ReviewFiles
   };
 }
 
-export type DraftEntries = {
+type DraftEntries = {
   reviewJson: ReviewJson;
   layers: FolderLayer[];
   comments: ReviewComment[];
@@ -165,7 +165,7 @@ export function readDraftEntries(files: ReviewFiles): DraftEntries | null {
   return { reviewJson, layers, comments, locations: reading.locations };
 }
 
-export type ReviewFromFiles =
+type ReviewFromFiles =
   | {
       ok: true;
       artifact: ReviewArtifact;
@@ -222,10 +222,7 @@ export function reviewFromFiles(files: ReviewFiles, mode: ReadMode): ReviewFromF
   };
 }
 
-export function locationOf(
-  locations: FileLocations,
-  path: readonly PropertyKey[],
-): TextLocation | null {
+function locationOf(locations: FileLocations, path: readonly PropertyKey[]): TextLocation | null {
   for (let length = path.length; length >= 0; length -= 1) {
     const found = locations.get(z.core.toDotPath(path.slice(0, length)));
     if (found !== undefined) {

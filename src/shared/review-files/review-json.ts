@@ -37,7 +37,7 @@ export function isDraft(json: ReviewJson): json is DraftReviewJson {
   return "pinned" in json;
 }
 
-export type ReviewJsonRead =
+type ReviewJsonRead =
   | { ok: true; reviewJson: ReviewJson; dropped: string[] }
   | { ok: false; problems: ReviewFileProblem[] };
 

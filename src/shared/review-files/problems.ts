@@ -6,7 +6,7 @@ export type FileLocation = LineColumn & { file: string };
 
 export type TextField = "body" | "evidence" | "postable" | "overview body" | "patch";
 
-export type ReviewFileProblemKind =
+type ReviewFileProblemKind =
   | { kind: "unknownFile" }
   | { kind: "unknownKey"; key: string }
   | { kind: "orphanSibling"; finding: string }

@@ -14,9 +14,9 @@ import type { LineColumn, ReviewFileProblem } from "./problems";
 
 const FRONT_MATTER_FIRST_LINE = 2;
 
-export type FrontMatterValue = FrontMatterText | FrontMatterList;
+type FrontMatterValue = FrontMatterText | FrontMatterList;
 export type FrontMatterText = { kind: "text"; value: string; lines: readonly LineColumn[] };
-export type FrontMatterList = { kind: "list"; items: readonly FrontMatterItem[] };
+type FrontMatterList = { kind: "list"; items: readonly FrontMatterItem[] };
 
 export type FrontMatterItem = { value: string; at: LineColumn };
 
@@ -24,7 +24,7 @@ export type FrontMatterEntry = { key: string; at: LineColumn; value: FrontMatter
 
 export type FrontMatter = ReadonlyMap<string, FrontMatterEntry>;
 
-export type UnknownKey = { key: string; at: LineColumn };
+type UnknownKey = { key: string; at: LineColumn };
 
 export type FrontMatterRead =
   | { ok: true; entries: FrontMatter; unknownKeys: readonly UnknownKey[] }
@@ -225,7 +225,7 @@ function textLines(
 
 const PROBE_KEYS: ReadonlySet<string> = new Set(["k"]);
 
-export function yamlScalar(value: string): string {
+function yamlScalar(value: string): string {
   if (readsBackPlain(value)) {
     return value;
   }
@@ -253,7 +253,7 @@ export function yamlLines(entries: readonly YamlEntry[]): string {
     .join("");
 }
 
-export type YamlEntry = readonly [key: string, value: string | undefined];
+type YamlEntry = readonly [key: string, value: string | undefined];
 type DefinedYamlEntry = readonly [key: string, value: string];
 
 const ITEM_INDENT = "  ";

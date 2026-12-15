@@ -15,7 +15,7 @@ const FINDING_FILE = /^(?<stem>[0-9]{3,}-[a-z0-9-]+)(?:\.(?<part>evidence|postab
 
 export type FindingPart = "body" | "evidence" | "postable";
 
-export type ReviewPath =
+type ReviewPath =
   | { kind: "reviewJson" }
   | { kind: "reviewMd" }
   | { kind: "patch" }
@@ -102,14 +102,11 @@ function prefixDigits(name: string): string {
   return namePrefix(name).replace(/^0+(?=[0-9])/u, "");
 }
 
-export function prefixIs(name: string, id: string): boolean {
+function prefixIs(name: string, id: string): boolean {
   return /^[0-9]+$/u.test(id) && prefixDigits(name) === prefixDigits(id);
 }
 
-export type IdLookup<T> =
-  | { kind: "one"; entry: T }
-  | { kind: "none" }
-  | { kind: "many"; names: string[] };
+type IdLookup<T> = { kind: "one"; entry: T } | { kind: "none" } | { kind: "many"; names: string[] };
 
 export function lookupId<T>(
   entries: readonly T[],
@@ -161,16 +158,8 @@ function slugOf(text: string): string {
     .replace(/-+$/u, "");
 }
 
-function positionPrefix(position: number): number {
-  return position * PREFIX_STEP;
-}
-
 function prefixText(prefix: number): string {
   return String(prefix).padStart(PREFIX_WIDTH, "0");
-}
-
-export function numberedPrefix(position: number): string {
-  return prefixText(positionPrefix(position));
 }
 
 export function findingNameText(body: string): string {
@@ -209,14 +198,14 @@ function namesFrom(
 }
 
 export function numberedNames(texts: readonly string[], fallback: string): string[] {
-  return namesFrom(positionPrefix(1), texts, fallback, new Set());
+  return namesFrom(PREFIX_STEP, texts, fallback, new Set());
 }
 
 export function slugOfName(name: string): string {
   return name.replace(/^[0-9]+-/u, "");
 }
 
-export function prefixNumber(name: string): number | null {
+function prefixNumber(name: string): number | null {
   const digits = namePrefix(name);
   if (digits === "") {
     return null;
@@ -225,7 +214,7 @@ export function prefixNumber(name: string): number | null {
   return Number.isSafeInteger(value) ? value : null;
 }
 
-export type Slot = { ok: true; prefix: number } | { ok: false; after: string; next: string };
+type Slot = { ok: true; prefix: number } | { ok: false; after: string; next: string };
 
 export function slotAfter(names: readonly string[], after: string | null): Slot {
   const sorted = names.toSorted(byNumberedName);
@@ -236,7 +225,7 @@ export function slotAfter(names: readonly string[], after: string | null): Slot 
   if (next === undefined) {
     return from === null
       ? { ok: false, after: anchor ?? "", next: "" }
-      : { ok: true, prefix: positionPrefix(Math.floor(from / PREFIX_STEP) + 1) };
+      : { ok: true, prefix: (Math.floor(from / PREFIX_STEP) + 1) * PREFIX_STEP };
   }
   const to = prefixNumber(next);
   if (from === null || to === null || to - from < 2) {
@@ -245,7 +234,7 @@ export function slotAfter(names: readonly string[], after: string | null): Slot 
   return { ok: true, prefix: from + Math.floor((to - from) / 2) };
 }
 
-export type Appended = { ok: true; names: string[] } | { ok: false; after: string };
+type Appended = { ok: true; names: string[] } | { ok: false; after: string };
 
 export function appendedNames(
   names: readonly string[],

@@ -12,7 +12,7 @@ import { REVIEW_MAX_BYTES, shownName, type ReviewSourceFailure } from "./limits"
 import { digestOf } from "./write";
 import { readZip } from "./zip";
 
-export type ReviewSource = {
+type ReviewSource = {
   ok: true;
   kind: ReviewKind;
   files: ReviewFiles;
@@ -20,7 +20,7 @@ export type ReviewSource = {
   modifiedMs: number;
 };
 
-export type ReviewSourceRead = ReviewSource | ReviewSourceFailure;
+type ReviewSourceRead = ReviewSource | ReviewSourceFailure;
 
 export async function readReviewSource(path: string): Promise<ReviewSourceRead> {
   const kind = reviewKindOf(path);
@@ -71,7 +71,7 @@ export async function readReviewSource(path: string): Promise<ReviewSourceRead> 
 
 export type DigestStatus = "matches" | "differs" | "absent";
 
-export type LoadedReview = {
+type LoadedReview = {
   ok: true;
   kind: ReviewKind;
   artifact: ReviewArtifact;

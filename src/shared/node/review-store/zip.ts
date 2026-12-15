@@ -63,7 +63,7 @@ type Located = Entry & { dataStart: number };
 
 type Placed = { entry: Located; path: string };
 
-export type ZipRead = { ok: true; files: ReviewFiles } | ReviewSourceFailure;
+type ZipRead = { ok: true; files: ReviewFiles } | ReviewSourceFailure;
 
 const nameDecoder = new TextDecoder("utf-8", { fatal: true });
 const lossyDecoder = new TextDecoder("utf-8");
@@ -507,7 +507,7 @@ const FIXED_MTIME = new Date(1980, 0, 1);
 
 const LEVEL = 6;
 
-export type ZipWrite =
+type ZipWrite =
   | { ok: true; bytes: Uint8Array }
   | { ok: false; code: "badEntryName"; name: string; reason: BadNameReason }
   | CapRefusal;

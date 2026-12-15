@@ -14,11 +14,11 @@ export function shownName(name: string): string {
   return clean.length > MAX_SHOWN_NAME ? `${clean.slice(0, MAX_SHOWN_NAME)}…` : clean;
 }
 
-export type SizeMeasure = "onDisk" | "declared";
+type SizeMeasure = "onDisk" | "declared";
 
 export type BadNameReason = "absolute" | "parent" | "backslash" | "nul" | "malformed" | "notUtf8";
 
-export type ZipShapeReason = "noEndRecord" | "truncated" | "zip64" | "multiDisk" | "strayBytes";
+type ZipShapeReason = "noEndRecord" | "truncated" | "zip64" | "multiDisk" | "strayBytes";
 
 export type CorruptReason = "headerMismatch" | "overlap" | "inflate" | "size" | "crc";
 
@@ -104,13 +104,9 @@ export function writeRefusal(
   if (deep !== undefined) {
     return { ok: false, code: "tooDeep", name: shownName(deep) };
   }
-  const seen = new Set<string>();
-  for (const path of [...folders, ...files.keys()]) {
-    const key = sameFileKey(path);
-    if (seen.has(key)) {
-      return { ok: false, code: "duplicateEntry", name: shownName(path) };
-    }
-    seen.add(key);
+  const twin = foldedTwin([...folders, ...files.keys()]);
+  if (twin !== null) {
+    return { ok: false, code: "duplicateEntry", name: shownName(twin) };
   }
   let bytes = 0;
   for (const content of files.values()) {

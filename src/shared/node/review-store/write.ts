@@ -23,7 +23,7 @@ export function digestOf(files: ReviewFiles): string {
   return `sha256:${createHash("sha256").update(digestInput(files)).digest("hex")}`;
 }
 
-export type Sealing =
+type Sealing =
   | { ok: true; files: ReviewFiles; digest: string }
   | { ok: false; problems: readonly ReviewFileProblem[] };
 

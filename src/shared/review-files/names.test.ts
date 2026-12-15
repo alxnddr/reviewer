@@ -7,10 +7,7 @@ import {
   namePrefix,
   numberedName,
   numberedNames,
-  numberedPrefix,
   lookupId,
-  prefixIs,
-  prefixNumber,
   slotAfter,
   slugOfName,
 } from "./names";
@@ -107,21 +104,21 @@ describe("numberedName and slotAfter: one more entry among those there", () => {
     });
   });
 
-  it("reads a prefix as a number, or null past what it can count", () => {
-    expect(prefixNumber("030-x")).toBe(30);
-    expect(prefixNumber(`${"9".repeat(400)}-x`)).toBeNull();
+  it("reads a name's slug without its prefix", () => {
     expect(slugOfName("030-rerun-x")).toBe("rerun-x");
   });
 });
 
 describe("appendedNames: what rvw add finding and rvw carry --into name", () => {
-  it("names a folder written whole exactly as numberedNames does, prefix by numberedPrefix", () => {
+  it("names a folder written whole exactly as numberedNames does", () => {
     const texts = ["A", "A", "—"];
     const appended = appendedNames([], texts, "finding");
     expect(appended).toEqual({ ok: true, names: numberedNames(texts, "finding") });
-    expect(numberedNames(texts, "finding").map((name) => namePrefix(name))).toEqual(
-      texts.map((_, index) => numberedPrefix(index + 1)),
-    );
+    expect(numberedNames(texts, "finding").map((name) => namePrefix(name))).toEqual([
+      "010",
+      "020",
+      "030",
+    ]);
   });
 
   it("goes on from the next ten after the last, past a halfway id, numbering on the folder's slugs", () => {
@@ -150,15 +147,6 @@ describe("appendedNames: what rvw add finding and rvw carry --into name", () => 
 });
 
 describe("ids", () => {
-  it("reads a bare id against a name's prefix as a number, a halfway id like any other", () => {
-    expect(prefixIs("015-x", "15")).toBe(true);
-    expect(prefixIs("015-x", "015")).toBe(true);
-    expect(prefixIs("010-x", "10")).toBe(true);
-    expect(prefixIs("010-x", "100")).toBe(false);
-    expect(prefixIs("010-x", "010-x")).toBe(false);
-    expect(prefixIs(`${"9".repeat(400)}-x`, "9".repeat(400))).toBe(true);
-  });
-
   it("looks an id up as a prefix in any spelling or as a whole name, and names a shared prefix's entries", () => {
     const names = ["010-a", "015-b", "015-c", "020-d"];
     const lookup = (id: string) => lookupId(names, String, id);
@@ -169,6 +157,8 @@ describe("ids", () => {
     expect(lookup("015-c")).toEqual({ kind: "one", entry: "015-c" });
     expect(lookup("030")).toEqual({ kind: "none" });
     expect(lookup("010-")).toEqual({ kind: "none" });
+    const huge = `${"9".repeat(400)}-x`;
+    expect(lookupId([huge], String, "9".repeat(400))).toEqual({ kind: "one", entry: huge });
   });
 
   it("takes a folder's finding stems from its body files alone", () => {
