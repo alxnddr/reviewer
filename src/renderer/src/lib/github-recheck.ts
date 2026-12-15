@@ -8,7 +8,7 @@ export async function rereadGitHubSignIn(pr: PullRequest | null): Promise<void> 
     return;
   }
   void usePullRequestFactsStore.getState().refreshFailed();
-  void useReviewStore.getState().recheckWithToken(null);
+  void useReviewStore.getState().recheckPullRequests();
   const { status } = useGitHubStore.getState();
   if (status !== null) {
     useReviewStore.getState().dropCredentialFailures(status);

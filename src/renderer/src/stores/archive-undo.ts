@@ -1,8 +1,8 @@
 import { create } from "zustand";
 
-export const UNDO_MS = 6000;
+const UNDO_MS = 6000;
 
-export type UndoOffer = { id: number; title: string; undo: () => void };
+type UndoOffer = { id: number; title: string; undo: () => void };
 
 type ArchiveUndoState = {
   offer: UndoOffer | null;
@@ -18,6 +18,7 @@ export const useArchiveUndoStore = create<ArchiveUndoState>((set, get) => ({
     offers += 1;
     const id = offers;
     set({ offer: { id, title, undo } });
+    // The store owns the timer so a surface closed mid-offer can't keep it.
     setTimeout(() => get().dismiss(id), UNDO_MS);
   },
   dismiss: (id) => {

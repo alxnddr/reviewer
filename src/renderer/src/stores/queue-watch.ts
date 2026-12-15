@@ -2,6 +2,8 @@ import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
 import type { AutoReviewLimits } from "../../../shared/auto-review";
 import type { AutoReviewStatus, QueueWatchStatus } from "../../../shared/queue-watch-ipc";
+import { orFallback } from "./ipc-guard";
+import { oneAtATime } from "./one-at-a-time";
 
 type QueueWatchState = {
   status: QueueWatchStatus | null;
@@ -17,28 +19,9 @@ type QueueWatchState = {
   revealDone: () => void;
 };
 
-export type QueueWatchStore = UseBoundStore<StoreApi<QueueWatchState>>;
+type QueueWatchStore = UseBoundStore<StoreApi<QueueWatchState>>;
 
 const NO_MARKS: ReadonlySet<string> = new Set();
-
-function oneAtATime(ask: () => Promise<void>): () => Promise<void> {
-  let out: Promise<void> | null = null;
-  let again: Promise<void> | null = null;
-  const run = (): Promise<void> => {
-    if (out === null) {
-      out = ask().finally(() => {
-        out = null;
-      });
-      return out;
-    }
-    again ??= out.then(() => {
-      again = null;
-      return run();
-    });
-    return again;
-  };
-  return run;
-}
 
 export function createQueueWatchStore(): QueueWatchStore {
   let latest = 0;
@@ -46,13 +29,9 @@ export function createQueueWatchStore(): QueueWatchStore {
   return create<QueueWatchState>((set, get) => {
     const ask = async (call: () => Promise<QueueWatchStatus>, failed: string): Promise<void> => {
       const asked = ++latest;
-      try {
-        const status = await call();
-        if (asked === latest) {
-          set({ status });
-        }
-      } catch (error) {
-        console.error(failed, error);
+      const status = await orFallback(failed, call, null);
+      if (status !== null && asked === latest) {
+        set({ status });
       }
     };
 
@@ -61,11 +40,15 @@ export function createQueueWatchStore(): QueueWatchStore {
       if (bridge) {
         await Promise.all([
           ask(() => bridge.getQueueWatchStatus(), "Asking main for the background check failed:"),
-          bridge.getAutoReviewStatus().then(
-            (auto) => set({ auto }),
-            (error: unknown) =>
-              console.error("Asking main for Review automatically failed:", error),
-          ),
+          orFallback(
+            "Asking main for Review automatically failed:",
+            () => bridge.getAutoReviewStatus(),
+            null,
+          ).then((auto) => {
+            if (auto !== null) {
+              set({ auto });
+            }
+          }),
         ]);
       }
     });
@@ -94,22 +77,21 @@ export function createQueueWatchStore(): QueueWatchStore {
         if (!bridge) {
           return false;
         }
-        try {
-          const answer = await bridge.confirmAutoReview({ limits });
-          if (!answer.ok) {
-            return false;
-          }
-          const auto = get().auto;
-          if (auto === null) {
-            void load();
-          } else {
-            set({ auto: { ...auto, consent: answer.consent } });
-          }
-          return true;
-        } catch (error) {
-          console.error("Asking main to confirm Review automatically failed:", error);
+        const answer = await orFallback(
+          "Asking main to confirm Review automatically failed:",
+          () => bridge.confirmAutoReview({ limits }),
+          null,
+        );
+        if (answer === null || !answer.ok) {
           return false;
         }
+        const auto = get().auto;
+        if (auto === null) {
+          void load();
+        } else {
+          set({ auto: { ...auto, consent: answer.consent } });
+        }
+        return true;
       },
       unmark: (pr) => {
         const key = pullRequestKey(pr);

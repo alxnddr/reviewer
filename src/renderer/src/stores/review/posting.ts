@@ -1,9 +1,6 @@
 import type { StateCreator } from "zustand";
-import type {
-  GitHubPostFailure,
-  GitHubPostResponse,
-  GitHubStatus,
-} from "../../../../shared/github-posting";
+import type { GitHubPostFailure, GitHubStatus } from "../../../../shared/github-posting";
+import type { Comment } from "../../../../shared/review";
 import type { SessionId } from "../../../../shared/session";
 import { hasPostable } from "../../../../shared/postable-comment";
 import type { GitHubReader } from "../../lib/github-connection";
@@ -19,6 +16,7 @@ import {
 import { checkGitHubDiff } from "./effects";
 import { setSlice, withSlice, type Getter, type Setter } from "./slice";
 import type { ReviewState } from "./state";
+import { orFallback } from "../ipc-guard";
 
 export type PostingSlice = {
   postComments: (
@@ -42,7 +40,7 @@ export type PostingSlice = {
   ) => Promise<void>;
   refreshPosted: (sessionId: SessionId) => Promise<GitHubPostFailure | null>;
   recheckGitHub: (sessionId: SessionId) => Promise<GitHubPostFailure | null>;
-  recheckWithToken: (owner: string | null) => Promise<void>;
+  recheckPullRequests: () => Promise<void>;
   dropCredentialFailures: (status: GitHubStatus) => void;
 };
 
@@ -58,64 +56,66 @@ function setPosting(
   }
 }
 
+type PostTarget = { sessionId: SessionId; comments: Comment[]; ids: string[] };
+
+function postTarget(
+  get: Getter,
+  sessionId: SessionId | undefined,
+  commentIds: readonly string[],
+): PostTarget | undefined {
+  const target = withSlice(get, sessionId, (slice, id) => ({ slice, id }));
+  if (target === undefined || target.slice.posting.busy) {
+    return undefined;
+  }
+  // Flush first: IPC is ordered, so main applies the reader's last edit before it reads the post.
+  get().flushSessionWriteBack(target.id);
+  const slice = get().sessions[target.id];
+  if (slice === undefined) {
+    return undefined;
+  }
+  const comments = commentIds.flatMap((commentId) => {
+    const comment = slice.comments.find((candidate) => candidate.id === commentId);
+    return comment !== undefined && hasPostable(comment) ? [comment] : [];
+  });
+  return { sessionId: target.id, comments, ids: comments.map((comment) => comment.id) };
+}
+
+const UNEXPECTED = { ok: false, failure: { code: "unexpected" } } as const;
+
 export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice> = (set, get) => ({
   postComments: async (commentIds, askedAs, options = {}) => {
     const bridge = window.reviewer;
-    const target = withSlice(get, options.sessionId, (slice, id) => ({ slice, id }));
-    if (!bridge || target === undefined || target.slice.posting.busy) {
+    const target = bridge ? postTarget(get, options.sessionId, commentIds) : undefined;
+    if (!bridge || target === undefined || target.comments.length === 0) {
       return;
     }
-    const { id: sessionId } = target;
-    get().flushSessionWriteBack(sessionId);
-    const slice = get().sessions[sessionId];
-    if (slice === undefined) {
-      return;
-    }
-    const comments = commentIds.flatMap((commentId) => {
-      const comment = slice.comments.find((candidate) => candidate.id === commentId);
-      return comment !== undefined && hasPostable(comment) ? [comment] : [];
-    });
-    if (comments.length === 0) {
-      return;
-    }
-    const ids = comments.map((comment) => comment.id);
+    const { sessionId, comments, ids } = target;
     setPosting(set, get, sessionId, (current) => ({
       ...current,
       busy: true,
       stopped: null,
       askedAs,
     }));
-    let response: GitHubPostResponse;
-    try {
-      response = await bridge.postGitHubComments({
-        sessionId,
-        comments: postRequestComments(comments),
-        ...(options.acceptHead === undefined ? {} : { acceptHead: options.acceptHead }),
-      });
-    } catch (error) {
-      console.error("Posting to GitHub failed:", error);
-      response = { ok: false, failure: { code: "unexpected" } };
-    }
+    const response = await orFallback(
+      "Posting to GitHub failed:",
+      () =>
+        bridge.postGitHubComments({
+          sessionId,
+          comments: postRequestComments(comments),
+          ...(options.acceptHead === undefined ? {} : { acceptHead: options.acceptHead }),
+        }),
+      UNEXPECTED,
+    );
     setPosting(set, get, sessionId, (current) => afterPost(current, ids, response));
   },
 
   submitReview: async (commentIds, choice, askedAs, options = {}) => {
     const bridge = window.reviewer;
-    const target = withSlice(get, options.sessionId, (slice, id) => ({ slice, id }));
-    if (!bridge || target === undefined || target.slice.posting.busy) {
+    const target = bridge ? postTarget(get, options.sessionId, commentIds) : undefined;
+    if (!bridge || target === undefined) {
       return;
     }
-    const { id: sessionId } = target;
-    get().flushSessionWriteBack(sessionId);
-    const slice = get().sessions[sessionId];
-    if (slice === undefined) {
-      return;
-    }
-    const comments = commentIds.flatMap((commentId) => {
-      const comment = slice.comments.find((candidate) => candidate.id === commentId);
-      return comment !== undefined && hasPostable(comment) ? [comment] : [];
-    });
-    const ids = comments.map((comment) => comment.id);
+    const { sessionId, comments, ids } = target;
     setPosting(set, get, sessionId, (current) => ({
       ...current,
       busy: true,
@@ -179,13 +179,11 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
     }
     const { id } = target;
     setPosting(set, get, id, (current) => ({ ...current, busy: true, stopped: null, askedAs }));
-    let response: Awaited<ReturnType<typeof bridge.deleteGitHubPendingComment>>;
-    try {
-      response = await bridge.deleteGitHubPendingComment({ sessionId: id, commentId });
-    } catch (error) {
-      console.error("Removing a pending comment failed:", error);
-      response = { ok: false, failure: { code: "unexpected" } };
-    }
+    const response = await orFallback(
+      "Removing a pending comment failed:",
+      () => bridge.deleteGitHubPendingComment({ sessionId: id, commentId }),
+      UNEXPECTED,
+    );
     setPosting(set, get, id, (current) => {
       const outcomes = { ...current.outcomes };
       delete outcomes[commentId];
@@ -202,15 +200,10 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
     }
   },
 
-  recheckWithToken: async (owner) => {
-    const covered = Object.values(get().sessions).filter((slice) => {
-      const pr = slice.reviewOrigin?.pr ?? null;
-      return (
-        !slice.needsDerive &&
-        pr !== null &&
-        (owner === null || pr.owner.toLowerCase() === owner.toLowerCase())
-      );
-    });
+  recheckPullRequests: async () => {
+    const covered = Object.values(get().sessions).filter(
+      (slice) => !slice.needsDerive && slice.reviewOrigin?.pr != null,
+    );
     await Promise.all(
       covered.flatMap((slice) => [
         checkGitHubDiff(set, get, slice.id),
@@ -238,13 +231,11 @@ export const createPostingSlice: StateCreator<ReviewState, [], [], PostingSlice>
       return null;
     }
     const origin = slice.reviewOrigin;
-    let response: Awaited<ReturnType<typeof bridge.getGitHubPosted>>;
-    try {
-      response = await bridge.getGitHubPosted({ sessionId });
-    } catch (error) {
-      console.error("Reading what was posted to GitHub failed:", error);
-      response = { ok: false, failure: { code: "unexpected" } };
-    }
+    const response = await orFallback(
+      "Reading what was posted to GitHub failed:",
+      () => bridge.getGitHubPosted({ sessionId }),
+      UNEXPECTED,
+    );
     const current = get().sessions[sessionId];
     if (current === undefined || current.reviewOrigin !== origin) {
       return null;

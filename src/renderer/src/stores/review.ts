@@ -30,8 +30,6 @@ export const useReviewStore = createReviewStore();
 
 export type ReviewStore = ReturnType<typeof createReviewStore>;
 
-export type { BootPhase } from "./review/boot";
-export type { PromptCopy } from "./review/curation";
 export { selectCanTravel, type PlaceReader } from "./review/history";
 export {
   selectActiveSlice,

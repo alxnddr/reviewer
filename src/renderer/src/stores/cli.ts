@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { CliInstallProblem, CliStatus } from "../../../shared/cli";
+import { orFallback } from "./ipc-guard";
 
 type CliState = {
   cli: CliStatus | null;
@@ -37,12 +38,11 @@ export const useCliStore = create<CliState>((set, get) => ({
       return;
     }
     set({ installing: true, problem: null });
-    try {
-      const result = await bridge.installCli();
-      set({ cli: result.status, installing: false, problem: result.problem });
-    } catch (error) {
-      console.error("rvw could not be installed:", error);
-      set({ installing: false, problem: "writeFailed" });
-    }
+    const result = await orFallback("rvw could not be installed:", () => bridge.installCli(), null);
+    set(
+      result === null
+        ? { installing: false, problem: "writeFailed" }
+        : { cli: result.status, installing: false, problem: result.problem },
+    );
   },
 }));

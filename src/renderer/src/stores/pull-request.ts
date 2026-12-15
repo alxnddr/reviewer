@@ -1,10 +1,6 @@
 import { create } from "zustand";
 import { assertNever } from "../../../shared/assert";
-import type {
-  GitHubFailure,
-  GitHubPullRequestInfo,
-  GitHubResult,
-} from "../../../shared/github-ipc";
+import type { GitHubFailure, GitHubPullRequestInfo } from "../../../shared/github-ipc";
 import {
   pullRequestKey,
   type PullRequest,
@@ -21,13 +17,14 @@ import {
   type PullRequestWorktree,
 } from "../../../shared/pull-request-ipc";
 import { promptHistory, type PromptHistory } from "../../../shared/prompt-history";
+import { orFallback } from "./ipc-guard";
 
-export type CheckoutState =
+type CheckoutState =
   | { kind: "none" }
   | { kind: "found"; checkout: PullRequestCheckout; suggested: BaseSuggestion | null }
   | { kind: "notFound" };
 
-export type PullRequestBusy = "locating" | "picking" | "cloning" | "preparing" | null;
+type PullRequestBusy = "locating" | "picking" | "cloning" | "preparing" | null;
 
 export type DialogPrompt = (
   pr: PullRequest,
@@ -35,13 +32,13 @@ export type DialogPrompt = (
   historyValue: string,
 ) => string;
 
-export type PreparedState = {
+type PreparedState = {
   result: PreparedPullRequest;
   prompt: string;
   historyNotice: string | null;
 };
 
-export type PullRequestInfoState =
+type PullRequestInfoState =
   | { phase: "idle" }
   | { phase: "loading" }
   | { phase: "loaded"; info: GitHubPullRequestInfo }
@@ -52,7 +49,7 @@ export type RefetchFailure =
   | { code: "noCheckout" }
   | { code: "unexpected" };
 
-export type RefetchAnswer =
+type RefetchAnswer =
   | { kind: "fetched"; prepared: PreparedPullRequest }
   | { kind: "failed"; failure: RefetchFailure }
   | { kind: "waits" };
@@ -74,13 +71,10 @@ const UNEXPECTED: PullRequestFailure = { code: "git", failure: { code: "unexpect
 
 type Refused = { ok: false; failure: PullRequestFailure };
 
-export async function answered<Answer>(ask: () => Promise<Answer>): Promise<Answer | Refused> {
-  try {
-    return await ask();
-  } catch (error) {
-    console.error("A Review Pull Request step failed unexpectedly:", error);
-    return { ok: false, failure: UNEXPECTED };
-  }
+const REFUSED: Refused = { ok: false, failure: UNEXPECTED };
+
+export function answered<Answer>(ask: () => Promise<Answer>): Promise<Answer | Refused> {
+  return orFallback("A Review Pull Request step failed unexpectedly:", ask, REFUSED);
 }
 
 export async function promptHistoryFor(pr: PullRequest): Promise<PromptHistory> {
@@ -88,12 +82,13 @@ export async function promptHistoryFor(pr: PullRequest): Promise<PromptHistory> 
   if (!bridge) {
     return promptHistory({ ok: false, failure: { code: "unexpected" } });
   }
-  try {
-    return promptHistory(await bridge.writePullRequestHistory({ pullRequest: pr }));
-  } catch (error) {
-    console.error("Writing the pull request's history failed unexpectedly:", error);
-    return promptHistory({ ok: false, failure: { code: "unexpected" } });
-  }
+  return promptHistory(
+    await orFallback(
+      "Writing the pull request's history failed unexpectedly:",
+      () => bridge.writePullRequestHistory({ pullRequest: pr }),
+      { ok: false, failure: { code: "unexpected" } } as const,
+    ),
+  );
 }
 
 function newOperation(): PullRequestOperation {
@@ -134,10 +129,6 @@ type PullRequestState = {
   removeWorktree: (path: string) => Promise<void>;
 };
 
-export function initialBase(suggested: BaseSuggestion | null): string {
-  return suggested?.name ?? "";
-}
-
 export function suggestedBase(
   local: BaseSuggestion | null,
   info: PullRequestInfoState,
@@ -145,17 +136,6 @@ export function suggestedBase(
   return info.phase === "loaded" && info.info.base !== null
     ? { name: info.info.base, from: "api" }
     : local;
-}
-
-async function guarded<Answer extends GitHubResult<unknown>>(
-  ask: () => Promise<Answer>,
-): Promise<Answer | { ok: false; failure: { code: "unexpected" } }> {
-  try {
-    return await ask();
-  } catch (error) {
-    console.error("A GitHub request failed unexpectedly:", error);
-    return { ok: false, failure: { code: "unexpected" } };
-  }
 }
 
 export function validBase(base: string): PullRequestBase | null {
@@ -193,7 +173,7 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
           failure: null,
           prepared: null,
           checkout: { kind: "found", checkout: outcome.checkout, suggested: outcome.base },
-          base: initialBase(suggestedBase(outcome.base, get().info)),
+          base: suggestedBase(outcome.base, get().info)?.name ?? "",
           baseEdited: false,
         });
         return;
@@ -213,7 +193,11 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
     if (!bridge) {
       return;
     }
-    const response = await guarded(() => bridge.getGitHubPullRequest({ pullRequest: pr }));
+    const response = await orFallback(
+      "A GitHub request failed unexpectedly:",
+      () => bridge.getGitHubPullRequest({ pullRequest: pr }),
+      { ok: false, failure: { code: "unexpected" } } as const,
+    );
     if (get().target !== pr) {
       return;
     }
@@ -224,7 +208,7 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
     set({
       info,
       ...(checkout.kind === "found" && !baseEdited
-        ? { base: initialBase(suggestedBase(checkout.suggested, info)) }
+        ? { base: suggestedBase(checkout.suggested, info)?.name ?? "" }
         : {}),
     });
   };
@@ -245,6 +229,7 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
       set({ open: true, removeFailure: null, confirmingRemoval: null });
       void get().refreshWorktrees();
     },
+    // Closing keeps the pull request and any running operation; it is not cancelling.
     close: () => set({ open: false, confirmingRemoval: null }),
     toggle: () => {
       if (get().open) {

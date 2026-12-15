@@ -9,6 +9,7 @@ import type {
 } from "../../../shared/github-ipc";
 import type { ReviewerBridge } from "../../../shared/ipc";
 import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
+import { orFallback } from "./ipc-guard";
 
 export type Loadable<Value, Failure = GitHubFailure> =
   | { phase: "idle" }
@@ -52,7 +53,7 @@ type PullRequestFactsState = {
   refreshFailed: () => Promise<void>;
 };
 
-export type PullRequestFactsStore = UseBoundStore<StoreApi<PullRequestFactsState>>;
+type PullRequestFactsStore = UseBoundStore<StoreApi<PullRequestFactsState>>;
 
 type Answer<Value, Failure> = { ok: true; value: Value } | { ok: false; failure: Failure };
 
@@ -83,13 +84,11 @@ export function createPullRequestFactsStore(now: () => number = Date.now): PullR
       if (before?.phase !== "loaded") {
         part.write({ phase: "loading" });
       }
-      let response: Answer<Value, Failure>;
-      try {
-        response = await part.call(bridge);
-      } catch (error) {
-        console.error(`Asking GitHub ${part.what} failed:`, error);
-        response = { ok: false, failure: part.unexpected };
-      }
+      const response: Answer<Value, Failure> = await orFallback(
+        `Asking GitHub ${part.what} failed:`,
+        () => part.call(bridge),
+        { ok: false, failure: part.unexpected },
+      );
       asking.delete(part.key);
       const again = againIfFailed.delete(part.key);
       if (response.ok) {

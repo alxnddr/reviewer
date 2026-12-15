@@ -9,7 +9,6 @@ import { SHA_A, stubBridge } from "./__fixtures__/bridge";
 import { pullRequestInfo } from "./__fixtures__/github";
 import {
   type DialogPrompt,
-  initialBase,
   promptHistoryFor,
   refetchKey,
   suggestedBase,
@@ -64,9 +63,7 @@ describe("readPullRequestInput", () => {
 });
 
 describe("the base field", () => {
-  it("starts from the suggestion, and accepts only a name git would", () => {
-    expect(initialBase({ name: "develop", from: "localDefault" })).toBe("develop");
-    expect(initialBase(null)).toBe("");
+  it("accepts only a name git would", () => {
     expect(validBase(" main ")).toBe("main");
     expect(validBase("")).toBeNull();
     expect(validBase("-x")).toBeNull();

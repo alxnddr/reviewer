@@ -249,19 +249,12 @@ describe("refreshPosted", () => {
   });
 });
 
-describe("recheckWithToken", () => {
-  it("asks again, with the new token, about every open review of a pull request it covers", async () => {
+describe("recheckPullRequests", () => {
+  it("asks again about every open review of a pull request", async () => {
     const bridge = stubBridge();
-    await store.getState().recheckWithToken("ACME");
+    await store.getState().recheckPullRequests();
     expect(bridge.checkGitHubDiff).toHaveBeenCalledTimes(1);
     expect(bridge.getGitHubPosted).toHaveBeenCalledWith({ sessionId: SESSION });
-  });
-
-  it("leaves reviews of other owners alone", async () => {
-    const bridge = stubBridge();
-    await store.getState().recheckWithToken("someone-else");
-    expect(bridge.checkGitHubDiff).not.toHaveBeenCalled();
-    expect(bridge.getGitHubPosted).not.toHaveBeenCalled();
   });
 });
 

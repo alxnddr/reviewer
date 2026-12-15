@@ -21,6 +21,7 @@ import {
   listsFindings,
   lineFocus,
   moveSlice,
+  withWrite,
   navigate,
   rowFocus,
   setSlice,
@@ -86,13 +87,9 @@ function commentJump(
   };
 }
 
-function goToComment(
-  set: Setter,
-  get: Getter,
-  sessionId: SessionId | undefined,
-  commentId: string,
-  kind: NavigationKind,
-): void {
+type CommentGo = { sessionId: SessionId | undefined; commentId: string; kind: NavigationKind };
+
+function goToComment(set: Setter, get: Getter, { sessionId, commentId, kind }: CommentGo): void {
   withSlice(get, sessionId, (slice, id) => {
     const jump = commentJump(slice, commentId);
     if (jump === null) {
@@ -102,8 +99,7 @@ function goToComment(
       set,
       get,
       id,
-      navigate(slice, get().herePlace(slice), toDiff(jump.layerId), kind),
-      jump.focus,
+      withWrite(navigate(slice, get().herePlace(slice), toDiff(jump.layerId), kind), jump.focus),
     );
     get().scheduleSessionWriteBack(id);
   });
@@ -171,15 +167,20 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
   },
 
   focusComment: (commentId, sessionId) => {
-    goToComment(set, get, sessionId, commentId, "jump");
+    goToComment(set, get, { sessionId, commentId, kind: "jump" });
   },
 
   openLayerFile: (layerId, path, sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
-      moveSlice(set, get, id, navigate(slice, get().herePlace(slice), toDiff(layerId), "jump"), {
-        selectedFilePath: path,
-        ...fileFocus(path),
-      });
+      moveSlice(
+        set,
+        get,
+        id,
+        withWrite(navigate(slice, get().herePlace(slice), toDiff(layerId), "jump"), {
+          selectedFilePath: path,
+          ...fileFocus(path),
+        }),
+      );
       get().scheduleSessionWriteBack(id);
     });
   },
@@ -188,7 +189,12 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
     withSlice(get, sessionId, (slice, id) => {
       const jump = commentJump(slice, commentId, layerId);
       const to = toDiff(jump === null ? layerId : jump.layerId);
-      moveSlice(set, get, id, navigate(slice, get().herePlace(slice), to, "jump"), jump?.focus);
+      moveSlice(
+        set,
+        get,
+        id,
+        withWrite(navigate(slice, get().herePlace(slice), to, "jump"), jump?.focus),
+      );
       if (jump !== null) {
         get().scheduleSessionWriteBack(id);
       }
@@ -283,15 +289,12 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
       }
       const current =
         slice.activeCommentId === null ? -1 : indexOfComment(entries, slice.activeCommentId);
+      const start = direction === 1 ? 0 : entries.length - 1;
       const nextIndex =
-        current === -1
-          ? direction === 1
-            ? 0
-            : entries.length - 1
-          : (current + direction + entries.length) % entries.length;
+        current === -1 ? start : (current + direction + entries.length) % entries.length;
       const next = entries[nextIndex];
       if (next !== undefined) {
-        goToComment(set, get, id, next.comment.id, "walk");
+        goToComment(set, get, { sessionId: id, commentId: next.comment.id, kind: "walk" });
       }
     });
   },
@@ -322,11 +325,16 @@ export const createWalkthroughSlice: StateCreator<ReviewState, [], [], Walkthrou
       }
       const collapsedFiles = withCollapsed(slice.collapsedFiles, [path], false);
       const to = toDiff(slice.activeLayerId);
-      moveSlice(set, get, id, navigate(slice, get().herePlace(slice), to, "jump"), {
-        ...lineFocus({ path, line: resolution.line, side: span.side }),
-        selectedFilePath: path,
-        ...(collapsedFiles === slice.collapsedFiles ? {} : { collapsedFiles }),
-      });
+      moveSlice(
+        set,
+        get,
+        id,
+        withWrite(navigate(slice, get().herePlace(slice), to, "jump"), {
+          ...lineFocus({ path, line: resolution.line, side: span.side }),
+          selectedFilePath: path,
+          ...(collapsedFiles === slice.collapsedFiles ? {} : { collapsedFiles }),
+        }),
+      );
       get().scheduleSessionWriteBack(id);
     });
   },

@@ -18,10 +18,10 @@ export const POSTING_PR: PullRequest = {
 
 export const POSTING_HEAD: CommitSha = "2".repeat(40);
 
-export const POSTING_PATHS = ["src/retry.ts", "src/widget.ts", "src/legacy.ts", "README.md"];
-export const POSTING_LINES = 40;
+const POSTING_PATHS = ["src/retry.ts", "src/widget.ts", "src/legacy.ts", "README.md"];
+const POSTING_LINES = 40;
 
-export type PostingScene = {
+type PostingScene = {
   comments: Comment[];
   posting: PostingState;
   discards: CommentDiscards;

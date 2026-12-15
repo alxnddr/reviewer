@@ -7,9 +7,9 @@ import type {
 } from "../../../../shared/review-ipc";
 import type { SessionId } from "../../../../shared/session";
 import { failureInvitesLocate } from "../../lib/review-open-failure-message";
-import { runDiffLoad } from "./effects";
+import { branchesState, checkedOutHead, logState, runDiffLoad } from "./effects";
 import { createSessionSlice } from "./slice-factory";
-import { setSlice, type Getter, type Setter } from "./slice";
+import { setSlice } from "./slice";
 import type { ReviewState } from "./state";
 import { claimStartTabSlot, reconcileTabs } from "./tab-strip";
 
@@ -27,40 +27,37 @@ export type OpenSlice = {
   clearReviewOpenFailure: () => void;
 };
 
-async function applyReviewOpen(
-  set: Setter,
-  get: Getter,
-  response: ReviewOpenResponse,
-  nextRevealNonce: () => number,
-  locate: ReviewLocateRepoRequest | null,
-): Promise<void> {
-  if (!response.ok) {
-    set({
-      reviewOpenFailure: response.failure,
-      reviewOpenLocate: locate !== null && failureInvitesLocate(response.failure) ? locate : null,
-    });
-    return;
-  }
-  if (response.value.kind === "canceled") {
-    return;
-  }
-  set({ reviewOpenFailure: null, reviewOpenLocate: null });
-  const { sessionId, created } = response.value;
-  const from = get().activeStartTabId;
-  await get().syncSessions();
-  get().activateSession(sessionId);
-  if (created) {
-    return;
-  }
-  set({ revealedSession: { id: sessionId, nonce: nextRevealNonce() } });
-  if (from !== null) {
-    get().closeStartTab(from);
-  }
-}
-
 export const createOpenSlice: StateCreator<ReviewState, [], [], OpenSlice> = (set, get) => {
   let revealSequence = 0;
   const nextRevealNonce = (): number => (revealSequence += 1);
+
+  const applyReviewOpen = async (
+    response: ReviewOpenResponse,
+    locate: ReviewLocateRepoRequest | null,
+  ): Promise<void> => {
+    if (!response.ok) {
+      set({
+        reviewOpenFailure: response.failure,
+        reviewOpenLocate: locate !== null && failureInvitesLocate(response.failure) ? locate : null,
+      });
+      return;
+    }
+    if (response.value.kind === "canceled") {
+      return;
+    }
+    set({ reviewOpenFailure: null, reviewOpenLocate: null });
+    const { sessionId, created } = response.value;
+    const from = get().activeStartTabId;
+    await get().syncSessions();
+    get().activateSession(sessionId);
+    if (created) {
+      return;
+    }
+    set({ revealedSession: { id: sessionId, nonce: nextRevealNonce() } });
+    if (from !== null) {
+      get().closeStartTab(from);
+    }
+  };
 
   return {
     openFailure: null,
@@ -83,6 +80,7 @@ export const createOpenSlice: StateCreator<ReviewState, [], [], OpenSlice> = (se
       }
       const repo = opened.value.repo;
       const from = get().activeStartTabId;
+      // Only a plain session matches; a review of the same repo is its own tab.
       const existing = Object.values(get().sessions).find(
         (slice) => slice.reviewOrigin === null && slice.repo.path === repo.path,
       );
@@ -128,14 +126,10 @@ export const createOpenSlice: StateCreator<ReviewState, [], [], OpenSlice> = (se
         return;
       }
       setSlice(set, get, session.id, {
-        log: log.ok
-          ? { phase: "loaded", entries: log.value.entries }
-          : { phase: "failed", failure: log.failure },
-        branches: branches.ok
-          ? { phase: "loaded", list: branches.value }
-          : { phase: "failed", failure: branches.failure },
+        log: logState(log),
+        branches: branchesState(branches),
         brush: log.ok && log.value.entries.length > 0 ? { anchor: 0, focus: 0 } : null,
-        head: branches.ok ? (branches.value.currentBranch ?? branches.value.defaultBranch) : null,
+        head: checkedOutHead(branches),
       });
       await runDiffLoad(set, get, session.id);
     },
@@ -145,7 +139,7 @@ export const createOpenSlice: StateCreator<ReviewState, [], [], OpenSlice> = (se
       if (!bridge) {
         return;
       }
-      await applyReviewOpen(set, get, await bridge.openReview(), nextRevealNonce, null);
+      await applyReviewOpen(await bridge.openReview(), null);
     },
 
     openReviewByPath: async (path) => {
@@ -153,10 +147,7 @@ export const createOpenSlice: StateCreator<ReviewState, [], [], OpenSlice> = (se
       if (!bridge) {
         return;
       }
-      await applyReviewOpen(set, get, await bridge.openReviewByPath({ path }), nextRevealNonce, {
-        kind: "artifact",
-        path,
-      });
+      await applyReviewOpen(await bridge.openReviewByPath({ path }), { kind: "artifact", path });
     },
 
     openDroppedFile: async (file) => {
@@ -182,7 +173,7 @@ export const createOpenSlice: StateCreator<ReviewState, [], [], OpenSlice> = (se
       }
       const response = await bridge.locateReviewRepo(target);
       if (target.kind === "artifact" || !response.ok) {
-        await applyReviewOpen(set, get, response, nextRevealNonce, target);
+        await applyReviewOpen(response, target);
         return;
       }
       if (response.value.kind === "canceled") {

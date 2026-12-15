@@ -50,6 +50,7 @@ export const useRecentReviewsStore = create<RecentReviewsState>((set, get) => ({
       return;
     }
     set({ phase: "loading" });
+    // Never cached across openings: rvw emit writes reviews while the window runs.
     const response = await bridge.listRecentReviews();
     set((state) => ({
       phase: "loaded",

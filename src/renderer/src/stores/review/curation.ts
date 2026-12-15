@@ -8,7 +8,7 @@ import { hasPostable } from "../../../../shared/postable-comment";
 import { commentFocus, setSlice, withSlice, type SessionSlice } from "./slice";
 import type { ReviewState } from "./state";
 
-export type PromptCopy =
+type PromptCopy =
   | { scope: "comment"; commentId: string; nonce: number }
   | { scope: "all"; nonce: number };
 
@@ -41,6 +41,7 @@ function promptCommentsOf(slice: SessionSlice, comments: readonly Comment[]): Pr
 }
 
 function withProse(comment: Comment, field: CommentProse, text: string): Comment | null {
+  // A switch, not `{ [field]: text }`: a computed key over a union widens to any field.
   switch (field) {
     case "body":
       return text === "" ? null : { ...comment, body: text };
@@ -83,6 +84,7 @@ export const createCurationSlice: StateCreator<ReviewState, [], [], CurationSlic
         if (trimmed === "") {
           return;
         }
+        // A malformed anchor must never become state a write-back cannot persist.
         const parsed = Comment.safeParse({
           ...anchor,
           body: trimmed,

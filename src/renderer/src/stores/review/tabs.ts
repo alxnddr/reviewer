@@ -102,6 +102,7 @@ export const createTabsSlice: StateCreator<ReviewState, [], [], TabsSlice> = (se
         return;
       }
       withSlice(get, sessionId, (_slice, id) => {
+        // Flush, not drop: progress outlives the tab and main must apply it before the delete.
         get().flushSessionWriteBack(id);
         const tabs = get().tabs;
         const index = tabs.findIndex((stop) => stop.kind === "session" && stop.id === id);

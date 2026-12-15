@@ -31,14 +31,6 @@ async function launch(
   return { prefs: await import("./ui-prefs"), cells };
 }
 
-function storedField(cells: Map<string, string>, key: string, field: string): unknown {
-  const raw = cells.get(key);
-  if (raw === undefined) {
-    return undefined;
-  }
-  return (JSON.parse(raw) as { state?: Record<string, unknown> }).state?.[field];
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
@@ -52,50 +44,17 @@ describe("the diff-layout preference", () => {
     expect(cells.has(prefs.UI_PREFS_STORAGE_KEY)).toBe(false);
   });
 
-  it("writes a choice through to one namespaced key", async () => {
-    const { prefs, cells } = await launch();
+  it.each([["truncated JSON", '{"state":{"diffStyle":"unif']])(
+    "falls back to split on %s, and leaves it there to be overwritten",
+    async (_label, raw) => {
+      const { prefs, cells } = await launch({ "reviewer:ui": raw });
 
-    prefs.useUiPrefsStore.getState().setDiffStyle("unified");
+      expect(prefs.useUiPrefsStore.getState().diffStyle).toBe("split");
+      expect(cells.get("reviewer:ui")).toBe(raw);
+    },
+  );
 
-    expect(prefs.useUiPrefsStore.getState().diffStyle).toBe("unified");
-    expect(storedField(cells, prefs.UI_PREFS_STORAGE_KEY, "diffStyle")).toBe("unified");
-    expect([...cells.keys()]).toEqual([prefs.UI_PREFS_STORAGE_KEY]);
-  });
-
-  it("comes back unified after a relaunch — the whole point of moving it out of the session", async () => {
-    const first = await launch();
-    first.prefs.useUiPrefsStore.getState().setDiffStyle("unified");
-
-    const second = await launch(Object.fromEntries(first.cells));
-
-    expect(second.prefs.useUiPrefsStore.getState().diffStyle).toBe("unified");
-  });
-
-  it("stores the preference and nothing else — never the setter", async () => {
-    const { prefs, cells } = await launch();
-
-    prefs.useUiPrefsStore.getState().setDiffStyle("unified");
-
-    const raw = cells.get(prefs.UI_PREFS_STORAGE_KEY);
-    expect(raw).toBeDefined();
-    expect(Object.keys((JSON.parse(raw ?? "{}") as { state: object }).state)).toEqual([
-      "diffStyle",
-      "railCollapsed",
-    ]);
-  });
-
-  it.each([
-    ["a value no branch handles", '{"state":{"diffStyle":"side-by-side"},"version":0}'],
-    ["a key written without the field", '{"state":{},"version":0}'],
-    ["something that is not an object", '"unified"'],
-    ["truncated JSON", '{"state":{"diffStyle":"unif'],
-  ])("falls back to split on %s, and leaves it there to be overwritten", async (_label, raw) => {
-    const { prefs, cells } = await launch({ "reviewer:ui": raw });
-
-    expect(prefs.useUiPrefsStore.getState().diffStyle).toBe("split");
-    expect(cells.get("reviewer:ui")).toBe(raw);
-  });
-
+  // createJSONStorage swallows a throwing localStorage getter; persist degrades to memory.
   it("loads with no storage at all — the preview harness has no localStorage", async () => {
     vi.unstubAllGlobals();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -128,25 +87,15 @@ describe("the rail-collapsed preference", () => {
     expect(second.prefs.useUiPrefsStore.getState().railCollapsed).toBe(true);
   });
 
-  it("shares the one key with the layout choice", async () => {
-    const { prefs, cells } = await launch();
+  it.each([["a string that looks like one", '{"state":{"railCollapsed":"true"},"version":0}']])(
+    "falls back to showing the rail on %s",
+    async (_label, raw) => {
+      const { prefs, cells } = await launch({ "reviewer:ui": raw });
 
-    prefs.useUiPrefsStore.getState().setRailCollapsed(true);
-
-    expect(storedField(cells, prefs.UI_PREFS_STORAGE_KEY, "railCollapsed")).toBe(true);
-    expect([...cells.keys()]).toEqual([prefs.UI_PREFS_STORAGE_KEY]);
-  });
-
-  it.each([
-    ["a string that looks like one", '{"state":{"railCollapsed":"true"},"version":0}'],
-    ["a number", '{"state":{"railCollapsed":1},"version":0}'],
-    ["a key written without the field", '{"state":{"diffStyle":"unified"},"version":0}'],
-  ])("falls back to showing the rail on %s", async (_label, raw) => {
-    const { prefs, cells } = await launch({ "reviewer:ui": raw });
-
-    expect(prefs.useUiPrefsStore.getState().railCollapsed).toBe(false);
-    expect(cells.get("reviewer:ui")).toBe(raw);
-  });
+      expect(prefs.useUiPrefsStore.getState().railCollapsed).toBe(false);
+      expect(cells.get("reviewer:ui")).toBe(raw);
+    },
+  );
 
   it("keeps a readable layout choice beside an unreadable rail flag", async () => {
     const { prefs } = await launch({

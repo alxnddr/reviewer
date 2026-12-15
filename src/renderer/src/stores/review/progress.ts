@@ -8,6 +8,7 @@ import { withDiscard, type CommentDiscard } from "../../../../shared/comment-dis
 import {
   fileFocus,
   moveSlice,
+  withWrite,
   navigate,
   setSlice,
   sliceSolo,
@@ -18,7 +19,6 @@ import {
   type NavigationKind,
   type SessionSlice,
   type Setter,
-  type SliceWrite,
 } from "./slice";
 import type { ReviewState } from "./state";
 
@@ -39,14 +39,10 @@ export type ProgressSlice = {
   ) => void;
 };
 
-function applyRead(
-  set: Setter,
-  get: Getter,
-  sessionId: SessionId,
-  files: readonly PatchFile[],
-  read: boolean,
-  also?: { move: Move; focus: SliceWrite },
-): void {
+type ReadChange = { files: readonly PatchFile[]; read: boolean; move?: Move };
+
+function applyRead(set: Setter, get: Getter, sessionId: SessionId, change: ReadChange): void {
+  const { files, read } = change;
   const slice = get().sessions[sessionId];
   if (slice === undefined) {
     return;
@@ -57,11 +53,11 @@ function applyRead(
     files.map((file) => file.path),
     read,
   );
-  const write = { readFiles, collapsedFiles, ...also?.focus };
+  const write = { readFiles, collapsedFiles };
   const wrote =
-    also === undefined
+    change.move === undefined
       ? setSlice(set, get, sessionId, write)
-      : moveSlice(set, get, sessionId, also.move, write);
+      : moveSlice(set, get, sessionId, withWrite(change.move, write));
   if (wrote) {
     get().scheduleSessionWriteBack(sessionId);
   }
@@ -77,10 +73,15 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
 ) => ({
   selectFile: (path, sessionId) => {
     withSlice(get, sessionId, (slice, id) => {
-      moveSlice(set, get, id, fileMove(get, slice, "jump"), {
-        selectedFilePath: path,
-        ...fileFocus(path),
-      });
+      moveSlice(
+        set,
+        get,
+        id,
+        withWrite(fileMove(get, slice, "jump"), {
+          selectedFilePath: path,
+          ...fileFocus(path),
+        }),
+      );
       get().scheduleSessionWriteBack(id);
     });
   },
@@ -95,18 +96,20 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
         return;
       }
       const currentIndex = files.findIndex((file) => file.path === slice.selectedFilePath);
+      const start = direction === 1 ? 0 : files.length - 1;
       const nextIndex =
-        currentIndex === -1
-          ? direction === 1
-            ? 0
-            : files.length - 1
-          : clamp(currentIndex + direction, 0, files.length - 1);
+        currentIndex === -1 ? start : clamp(currentIndex + direction, 0, files.length - 1);
       const next = files[nextIndex];
       if (next && next.path !== slice.selectedFilePath) {
-        moveSlice(set, get, id, fileMove(get, slice, "walk"), {
-          selectedFilePath: next.path,
-          ...fileFocus(next.path),
-        });
+        moveSlice(
+          set,
+          get,
+          id,
+          withWrite(fileMove(get, slice, "walk"), {
+            selectedFilePath: next.path,
+            ...fileFocus(next.path),
+          }),
+        );
         get().scheduleSessionWriteBack(id);
       }
     });
@@ -131,7 +134,7 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
       if (file === undefined) {
         return;
       }
-      applyRead(set, get, id, [file], read);
+      applyRead(set, get, id, { files: [file], read });
     });
   },
 
@@ -145,7 +148,7 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
       if (file === undefined) {
         return;
       }
-      applyRead(set, get, id, [file], !isFileRead(slice.readFiles, file));
+      applyRead(set, get, id, { files: [file], read: !isFileRead(slice.readFiles, file) });
     });
   },
 
@@ -159,19 +162,18 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
         return;
       }
       const next = nextUnreadFile(sliceSolo(slice).files, slice.readFiles, file.path);
-      applyRead(
-        set,
-        get,
-        id,
-        [file],
-        true,
-        next === null
-          ? undefined
+      applyRead(set, get, id, {
+        files: [file],
+        read: true,
+        ...(next === null
+          ? {}
           : {
-              move: fileMove(get, slice, "walk"),
-              focus: { selectedFilePath: next, ...fileFocus(next) },
-            },
-      );
+              move: withWrite(fileMove(get, slice, "walk"), {
+                selectedFilePath: next,
+                ...fileFocus(next),
+              }),
+            }),
+      });
     });
   },
 
@@ -185,7 +187,7 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
       if (layer === null) {
         return;
       }
-      applyRead(set, get, id, soloFiles(slice.diff.files, layer, layers), read);
+      applyRead(set, get, id, { files: soloFiles(slice.diff.files, layer, layers), read });
     });
   },
 
@@ -195,13 +197,10 @@ export const createProgressSlice: StateCreator<ReviewState, [], [], ProgressSlic
         return;
       }
       const wanted = new Set(paths);
-      applyRead(
-        set,
-        get,
-        id,
-        slice.diff.files.filter((file) => wanted.has(file.path)),
-        false,
-      );
+      applyRead(set, get, id, {
+        files: slice.diff.files.filter((file) => wanted.has(file.path)),
+        read: false,
+      });
     });
   },
 

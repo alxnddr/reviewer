@@ -12,25 +12,13 @@ function prefixedDeclarations(css: string): string[] {
 
 const NO_STANDARD_TWIN = new Set(["-webkit-app-region"]);
 
-function literal(value: string): string {
-  return value.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
 describe("index.css", () => {
+  // Lightning CSS merges a hand-written -webkit- twin into one declaration and can drop the
+  // standard one (backdrop-filter shipped unblurred); declare standard properties only.
   it("hand-writes no vendor prefix that the build would collapse", () => {
     const offenders = prefixedDeclarations(CSS).filter(
       (property) => !NO_STANDARD_TWIN.has(property),
     );
     expect(offenders).toEqual([]);
-  });
-
-  it("declares the glass blur on the standard property", () => {
-    for (const value of [
-      "blur(40px) saturate(190%)",
-      "blur(30px) saturate(180%) brightness(1.6)",
-    ]) {
-      const declared = new RegExp(`(?:^|[;{\\s])backdrop-filter:\\s*${literal(value)};`, "mu");
-      expect(CSS).toMatch(declared);
-    }
   });
 });

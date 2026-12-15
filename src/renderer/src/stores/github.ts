@@ -1,5 +1,6 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { connectedLogin, type GitHubStatus } from "../../../shared/github-posting";
+import { orFallback } from "./ipc-guard";
 
 type GitHubState = {
   status: GitHubStatus | null;
@@ -11,7 +12,7 @@ function signedInAnew(before: GitHubStatus | null, after: GitHubStatus): boolean
   return login !== null && connectedLogin(before)?.toLowerCase() !== login.toLowerCase();
 }
 
-export type GitHubStore = UseBoundStore<StoreApi<GitHubState>>;
+type GitHubStore = UseBoundStore<StoreApi<GitHubState>>;
 
 export function createGitHubStore(): GitHubStore {
   let latest = 0;
@@ -23,14 +24,12 @@ export function createGitHubStore(): GitHubStore {
         return false;
       }
       const asked = ++latest;
-      let status: GitHubStatus;
-      try {
-        status = await bridge.getGitHubStatus();
-      } catch (error) {
-        console.error("Reading how Reviewer reaches GitHub failed:", error);
-        return false;
-      }
-      if (asked !== latest) {
+      const status = await orFallback(
+        "Reading how Reviewer reaches GitHub failed:",
+        () => bridge.getGitHubStatus(),
+        null,
+      );
+      if (status === null || asked !== latest) {
         return false;
       }
       const anew = signedInAnew(get().status, status);

@@ -7,7 +7,7 @@ type EditorState = {
   clearFailure: () => void;
 };
 
-export type EditorStore = UseBoundStore<StoreApi<EditorState>>;
+type EditorStore = UseBoundStore<StoreApi<EditorState>>;
 
 export function createEditorStore(): EditorStore {
   return create<EditorState>((set) => ({

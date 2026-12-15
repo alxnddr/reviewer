@@ -6,8 +6,9 @@ import { reseatedSlice, restoredSlice } from "./slice-factory";
 import type { Getter, SessionSlice, Setter } from "./slice";
 import type { ReviewState } from "./state";
 import { claimStartTabSlot, reconcileTabs } from "./tab-strip";
+import { orFallback } from "../ipc-guard";
 
-export type BootPhase = "pending" | "hydrating" | "ready";
+type BootPhase = "pending" | "hydrating" | "ready";
 
 export type BootSlice = {
   boot: BootPhase;
@@ -22,11 +23,8 @@ async function restoreSessions(set: Setter, get: Getter): Promise<SessionId | nu
     set({ boot: "ready" });
     return null;
   }
-  let snapshot: SessionSnapshot;
-  try {
-    snapshot = await bridge.listSessions();
-  } catch (error) {
-    console.error("Session hydration failed:", error);
+  const snapshot = await orFallback("Session hydration failed:", () => bridge.listSessions(), null);
+  if (snapshot === null) {
     set({ boot: "ready", openFailure: { code: "unexpected" } });
     return null;
   }
@@ -34,6 +32,7 @@ async function restoreSessions(set: Setter, get: Getter): Promise<SessionId | nu
   for (const session of snapshot.sessions) {
     sessions[session.id] = restoredSlice(session);
   }
+  // Main's salvage can drop the active session; fall back to the first.
   const restoredActive = snapshot.activeSessionId ?? snapshot.sessions[0]?.id ?? null;
   set({
     boot: "ready",
@@ -48,6 +47,17 @@ async function restoreSessions(set: Setter, get: Getter): Promise<SessionId | nu
   return restoredActive;
 }
 
+function nextActiveId(
+  snapshot: SessionSnapshot,
+  current: SessionId | null,
+  sessions: Record<SessionId, SessionSlice>,
+): SessionId | null {
+  if (snapshot.activeSessionId !== null && sessions[snapshot.activeSessionId] !== undefined) {
+    return snapshot.activeSessionId;
+  }
+  return current !== null && sessions[current] !== undefined ? current : null;
+}
+
 export const createBootSlice: StateCreator<ReviewState, [], [], BootSlice> = (set, get) => {
   let hydration: Promise<SessionId | null> | null = null;
 
@@ -55,6 +65,7 @@ export const createBootSlice: StateCreator<ReviewState, [], [], BootSlice> = (se
     boot: "pending",
 
     hydrate: async () => {
+      // pending gates StrictMode's double effect; hydrating keeps the start screen from flashing.
       if (get().boot !== "pending") {
         return;
       }
@@ -77,14 +88,16 @@ export const createBootSlice: StateCreator<ReviewState, [], [], BootSlice> = (se
       if (!bridge) {
         return;
       }
+      // A push mid-restore waits: the restore replaces sessions wholesale and would drop it.
       if (hydration !== null) {
         await hydration.catch(() => {});
       }
-      let snapshot: SessionSnapshot;
-      try {
-        snapshot = await bridge.listSessions();
-      } catch (error) {
-        console.error("Session re-list failed:", error);
+      const snapshot = await orFallback(
+        "Session re-list failed:",
+        () => bridge.listSessions(),
+        null,
+      );
+      if (snapshot === null) {
         return;
       }
       const existing = get().sessions;
@@ -94,25 +107,17 @@ export const createBootSlice: StateCreator<ReviewState, [], [], BootSlice> = (se
         sessions[session.id] =
           live === undefined ? restoredSlice(session) : reseatedSlice(live, session);
       }
-      const current = get().activeSessionId;
-      const nextActive =
-        snapshot.activeSessionId !== null && sessions[snapshot.activeSessionId] !== undefined
-          ? snapshot.activeSessionId
-          : current !== null && sessions[current] !== undefined
-            ? current
-            : null;
+      const nextActive = nextActiveId(snapshot, get().activeSessionId, sessions);
       const from = get().activeStartTabId;
-      const arrived = nextActive !== null && existing[nextActive] === undefined;
       const reconciled = reconcileTabs(get().tabs, Object.keys(sessions));
+      // Only a newly arrived active session takes the focused start tab's slot.
+      const claimsSlot = from !== null && nextActive !== null && existing[nextActive] === undefined;
       set({
         boot: "ready",
         sessions,
-        tabs:
-          from !== null && arrived && nextActive !== null
-            ? claimStartTabSlot(reconciled, from, nextActive)
-            : reconciled,
+        tabs: claimsSlot ? claimStartTabSlot(reconciled, from, nextActive) : reconciled,
         activeSessionId: nextActive,
-        ...(from !== null && arrived ? { activeStartTabId: null } : {}),
+        ...(claimsSlot ? { activeStartTabId: null } : {}),
       });
       if (nextActive !== null && sessions[nextActive]?.needsDerive === true) {
         await deriveSession(set, get, nextActive);

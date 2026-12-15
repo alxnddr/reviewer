@@ -40,6 +40,7 @@ export const createHistorySlice: StateCreator<ReviewState, [], [], HistorySlice>
     registerPlaceReader: (sessionId, reader) => {
       readers.set(sessionId, reader);
       return () => {
+        // Removes only this reader: the replacing surface may register before the old cleanup runs.
         if (readers.get(sessionId) === reader) {
           readers.delete(sessionId);
         }
@@ -54,7 +55,7 @@ export const createHistorySlice: StateCreator<ReviewState, [], [], HistorySlice>
   };
 };
 
-export function selectHistory(state: ReviewState): History {
+function selectHistory(state: ReviewState): History {
   if (state.activeStartTabId !== null) {
     return NO_HISTORY;
   }

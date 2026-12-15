@@ -3,50 +3,21 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-/* The adopted palettes — imported LAST so their :root/.dark/@theme win the cascade.
- * Hand-maintained, not generated; see design/README.md. */
+/* Imported last so the adopted palettes win the cascade. */
 @import "../../../design/globals.css";
 
 @custom-variant dark (&:is(.dark *));
 
-/* A short window: the app allows one 500px tall (`MIN_WINDOW_SIZE`), and a page laid out for
- * 800 shows its title and little else there. The Summary tightens under this (its header in
- * `components/SummaryScreen.tsx` says what gives way); 640 is past the height at which its title,
- * verdict and first findings stop fitting, and short of the 700-odd of a laptop's default. */
+/* 640px: below this the Summary's title, verdict and first finding stop fitting. */
 @custom-variant short (@media (max-height: 640px));
 
-/* The diff-signal content colours (--diff-*) are per-theme, keyed by html[data-theme] — each theme's
- * shell bands match the Pierre/Shiki surface beside them.
- * Only the theme-independent Pierre surface typography lives here. */
 :root {
-  /* Pierre surface typography: the shadow roots read these public vars from the
-   * host — without them the diff falls back to SF Mono and the tree/headers to
-   * system-ui. Only CODE is mono; the tree, file headers, and stats are
-   * navigational chrome and read in the shell sans.
-   * The size, line height, tab size and ligatures (`--diffs-font-size`, `--diffs-line-height`,
-   * `--diffs-tab-size`, `--diffs-font-features`) are NOT declared here: they are the reader's
-   * settings, written as inline properties on <html> by lib/apply-settings.ts, and the font
-   * family follows them through the `--code-font` hook in design/globals.css. */
+  /* Pierre's shadow roots read these from the host; without them the diff falls back to SF Mono. */
   --diffs-font-family: var(--font-mono);
   --diffs-header-font-family: var(--font-sans);
-  /* The ONE selection fill, used by every selected/active element (tabs, file tree,
-   * commit/layer rows, mode toggles). It is a NEUTRAL highlight —
-   * the theme's own border tone at 80% (i.e. `bg-border/80`), no accent: spending
-   * accent here reads as arbitrarily "blue" on every theme, and the theme identity
-   * already lives in the surfaces. --border is per-theme, so the selection
-   * still tracks the theme; hover (`bg-border/40`) sits one step below it. */
   --selected: color-mix(in oklab, var(--border) 80%, transparent);
-  /* A search field's fill: a wash of the theme's ink rather than --muted, because --muted is
-   * the sidebar's own tone and a field filled with it vanishes in the rail. */
   --field: color-mix(in oklab, var(--foreground) 4%, transparent);
-  /* Trees re-declares its vars inside the shadow root; the public knobs are the
-   * -override vars, which otherwise fall back to Pierre's OWN fixed palette
-   * (bg light-dark(#f8f8f8,#141415), a fixed accent, …) and would NOT follow the
-   * theme. Map every appearance knob to our themed tokens so the tree re-colours
-   * with the rest of the shell — custom properties inherit through the shadow
-   * boundary, so var(--…) resolves against the live html[data-theme]. Status
-   * badges drop from 600 to 500 — single glyphs need some weight to read, but 600
-   * shouts in a 400-weight column. */
+  /* @pierre/trees reads only the -override vars across its shadow root; unset, it keeps its fixed palette. */
   --trees-font-family-override: var(--font-sans);
   --trees-font-weight-semibold-override: 500;
   --trees-bg-override: var(--sidebar);
@@ -57,105 +28,33 @@
   --trees-accent-override: var(--primary);
   --trees-focus-ring-color-override: var(--ring);
   --trees-input-bg-override: var(--muted);
-  /* Pierre insets its whole list by 16px, which put the tree out of line with the filter
-   * box above it (px-2) and every rail row beside it. 8px is that same inset: Pierre
-   * splits it into container padding plus each item's 2px margin, and discounts the
-   * reserved scrollbar gutter on the end side, so both edges of a row land at 8px. */
+  /* 8px matches the filter box and rail rows (Pierre's default inset is 16px). */
   --trees-padding-inline-override: 8px;
-  /* Git status glyphs follow the theme's diff-signal + status hues, not Pierre's
-   * fixed set, so an added/deleted file reads in the same green/red as the diff. */
   --trees-status-added-override: var(--diff-add-fg);
   --trees-status-untracked-override: var(--diff-add-fg);
   --trees-status-deleted-override: var(--diff-del-fg);
   --trees-status-modified-override: var(--warning);
   --trees-status-renamed-override: var(--primary);
   --trees-status-ignored-override: var(--text-faint);
-  /* The selected file row wears the shell's themed selection fill (below) so the
-   * tree carries the active theme's accent, matching the shell rows beside it;
-   * the focused-selection border takes the raw accent. */
   --trees-selected-bg-override: var(--selected);
   --trees-selected-fg-override: var(--foreground);
   --trees-selected-focused-border-color-override: var(--primary);
 
-  /* ── The comment stack ───────────────────────────────────────────────────────
-   * Three tones, so a review comment reads as an interruption in the code rather
-   * than another row of it: the diff surface, a BAND that steps off it and runs the
-   * full width of the annotation row, and the CARD that rises off the band.
-   *
-   * Derived here rather than mapped onto one of the ramp's own raised tones
-   * (--surface, --muted, --popover), because those are mixed for opaque chrome rather
-   * than for stepping off the diff surface: --surface IS the diff surface on four of
-   * the six themes and --popover is on both light ones, so neither is a step at all
-   * there, and github-light's --muted and --popover came in darker than its page (see
-   * the correction below) — which is exactly what left a comment reading as a grey
-   * panel on a grey field. A mix against the theme's own ink and diff surface is a real
-   * step on every theme by construction, and tracks whatever the theme paints. */
+  /* Mixed from ink and diff surface so the band is a real step on every theme. */
   --comment-band: color-mix(in oklab, var(--foreground) 5%, var(--diff-surface));
-  /* Light: the card is paper — the same white as the code behind it, so the body sits
-   * at full contrast — and the band is what sets it apart. */
   --comment-surface: var(--diff-surface);
 }
 
 .dark {
-  /* Dark: nothing is lighter than the diff surface, so the card cannot be the paper
-   * beneath it. It rises instead, one step past the band. */
   --comment-surface: color-mix(in oklab, var(--foreground) 11%, var(--diff-surface));
 }
 
-/* ── github-light: elevation-ramp correction ───────────────────────────────────
- * The adopted theme has this one backwards. Its --background / --surface /
- * --diff-surface are #ffffff, but --popover is #ebecec — so the theme's one *raised*
- * surface is its DARKEST, and every menu, select, dropdown, tooltip and floating
- * panel paints muddier than the page under it. Every other light theme here has
- * popover as the lightest tone (pierre-light: page 0.985, surface 0.97, popover 1.0).
- * Real GitHub Light agrees: overlays are #ffffff over a #f6f8fa subtle canvas.
- *
- * Only --popover moves. The theme's other tones below the page (--muted / --secondary /
- * --accent, all #f2f2f2) are left alone: they fill resting chrome that sits *in* the
- * page rather than floating over it, where a tone under the page is the right one.
- *
- * Corrected here rather than in design/globals.css because that file holds the six
- * palettes as they were adopted, one mechanical ramp per theme, and this is the
- * app's disagreement with one of them rather than a transcription error — keeping
- * it out of there keeps the adopted set readable as one piece, next to its sibling
- * design/tokens.json and design/contrast-report.json. Same selector, later source
- * order, so this wins. */
+/* github-light's adopted --popover is darker than its page; raised surfaces must be lightest. */
 html[data-theme="github-light"] {
   --popover: #ffffff;
 }
 
-/* ── Dark themes: the secondary ink, lifted ────────────────────────────────────
- * The adopted dark ramps put --text-muted at ~5.8:1 and --text-faint at ~3.5:1
- * against the page. Those pass on paper (the report grades faint as "faint/large
- * text") but they were graded against the token, not against where the token is
- * actually spent: the rail's section labels and every quiet row under them, and
- * the doc's fact rows — "8 files across the sections below", the line counts, the
- * read tallies. All of that is 12–14px, all of it is read rather than glanced at,
- * and faint at 3.5:1 does not even clear AA for text that size. On a dark surface
- * it read as switched off.
- *
- * So both tokens move up one step, per theme, holding each theme's own hue and
- * chroma and moving only lightness: muted to ~7:1 and faint to ~4.8:1 against the
- * page (a hair under against the sidebar, which sits one tone up). Two rules keep
- * it from flattening the ramp — each token stays a fixed distance below its own
- * theme's --foreground (0.12 and 0.20 in oklch L), which is what caps nord, whose
- * ink is the dimmest of the four and whose muted was already the brightest.
- *
- * --muted-foreground moves with --text-muted because every theme defines them as
- * the same colour: they are one ink with two names (ours and shadcn's), and a lift
- * applied to one of them would split the menus and placeholders off from the rail.
- *
- * Here rather than in design/globals.css for the reason given above: those ramps
- * are the adopted set and this lift is the app's own, so it belongs with the app's
- * other corrections. Same selectors, later source order, so these win — and each
- * dark data-theme is listed explicitly, because those beat a bare `.dark` on
- * specificity. */
-.dark {
-  --muted-foreground: oklch(0.7041 0 0);
-  --text-muted: oklch(0.7041 0 0);
-  --text-faint: oklch(0.6049 0 0);
-}
-
+/* Dark ramps' muted and faint inks fail AA at 12–14px; lifted per data-theme, which beats .dark. */
 html[data-theme="pierre-dark"] {
   --muted-foreground: oklch(0.7041 0 0);
   --text-muted: oklch(0.7041 0 0);
@@ -191,17 +90,10 @@ html[data-theme="nord"] {
   --color-comment-band: var(--comment-band);
   --color-comment-surface: var(--comment-surface);
 
-  /* One hair above the 14px reading prose so a section title (the LayerIntro
-   * chapter heading) reads as a heading without the 18px `text-lg` jump, which
-   * overpowered the band. The generated scale has no 14–18 middle step, so it is
-   * defined here rather than reached for with an arbitrary value. */
   --text-title: 15px;
   --text-title--line-height: 21px;
-  /* Machine text (refs, paths, a command line, a prompt template) beside 13.5px prose: Geist Mono
-   * reads a size larger than Geist, so it sits a step under the meta size. */
   --text-code: 12px;
   --text-code--line-height: 18px;
-  /* Keys, counters and the like, under the 12px labels. */
   --text-2xs: 11px;
   --text-2xs--line-height: 14px;
 }
@@ -214,40 +106,16 @@ html[data-theme="nord"] {
     color-scheme: dark;
   }
   body {
-    /* antialiased: macOS subpixel smoothing renders every weight a half-step
-     * heavier than intended; grayscale smoothing is what the dense-tool
-     * register is calibrated against. Inherits into
-     * the Pierre shadow roots. */
     @apply bg-background font-sans text-base text-foreground antialiased;
-    /* Desktop chrome is not selectable text; content surfaces opt back in.
-     * Unprefixed only — the build's Lightning CSS pass emits `-webkit-user-select` for
-     * Safari on its own, and a hand-written twin here is the same landmine that silently
-     * deleted the glass blur from every packaged build (see [data-glass] below). */
+    /* Unprefixed only: Lightning CSS collapses a hand-written -webkit- twin (index.css.test.ts). */
     user-select: none;
   }
 }
 
-/* ── Title-bar tab strip ───────────────────────────────────────────────────────
- * The compression model: every tab is as wide as its name up to a cap, and they
- * shrink *together* toward a narrow floor, so a crowded strip degrades by
- * narrowing rather than by spilling into a scroll as soon as it runs out of
- * room. Only past the floor does the strip scroll at all.
- *
- * What lives here is what utilities can't express: a separator that depends on
- * the *sibling's* state, a fade that depends on whether the name is clipped,
- * and the narrow tab that drops its close button. That last one was a container
- * query on the tab's own width until tabs became content-sized: a query container
- * is size-contained, so its width ignores its content and a content-sized tab
- * collapsed to its floor. `TabBar.tsx` measures it instead (`data-narrow`). */
-
-/* Hairline between resting tabs. Only the active/hovered tab carries a fill, so
- * without this a compressed strip reads as one undifferentiated bar. Dropped on
- * both sides of a filled tab, where the fill already does the separating. */
 [data-tab]:not(:first-child)::before {
   content: "";
   position: absolute;
   top: 50%;
-  /* The middle of TabBar's gap-1. */
   left: -2.5px;
   height: 12px;
   width: 1px;
@@ -260,33 +128,20 @@ html[data-theme="nord"] {
   display: none;
 }
 
-/* A clipped name fades out rather than ending in an ellipsis or a hard cut: the
- * ellipsis spends a character's width at exactly the size where characters are
- * scarcest, and repeated down a crowded strip it reads as noise. */
 [data-tab-title][data-clipped="true"] {
   mask-image: linear-gradient(to right, #000 calc(100% - 0.75rem), transparent);
 }
 
-/* ── Diagrams wider than the reading column ─────────────────────────────────────
- * The overview body lets a diagram take the whole pane (its size container, `@container`
- * on the scroll box) less the column's px-6 either side, centred on the page; `inlineBox` in
- * lib/diagram-view.ts reads this as `--diagram-room` and falls back to the column. Inside a
- * list item, a callout, a quote or a table cell it is the column again: those are boxes, and a
- * diagram spilling out of the box it sits in reads as a rendering fault. */
 [data-diagram-room] {
   --diagram-room: calc(100cqw - 3rem);
 }
+/* Inside a box (list item, callout, quote, cell) a diagram stays in the column. */
 [data-diagram-room] :is(li, aside, blockquote, td, th) {
   --diagram-room: 100%;
 }
 
-/* A tab too narrow to spare its close button (`NARROW_TAB_PX` in TabBar.tsx) takes back the
- * right padding that held its room, and shows the button only under the pointer or keyboard
- * focus, drawn over its name's last characters, which fade out of its way. Not hidden outright:
- * a crowded strip puts every inactive tab here, and a tab with no close button under the pointer
- * reads as one that cannot be closed. Over the name rather than restoring the padding, because
- * padding is part of a shrinking tab's basis, and a tab that grew under the pointer would shove
- * its neighbours. The active tab is never narrow (TabBar.tsx). */
+/* TabBar measures narrowness: a container query would size-contain a content-sized tab.
+   The close button covers the name, not padding: a tab that grew on hover would shove its neighbours. */
 [data-tab][data-narrow="true"] {
   padding-right: 0.625rem;
 }
@@ -302,62 +157,10 @@ html[data-theme="nord"] {
 }
 
 @layer components {
-  /* ── Frosted glass ─────────────────────────────────────────────────────────────
-   * Worn by six surfaces, in two families. The persistent floating controls — the overview's
-   * action island, the comment stepper — sit over the reader's content for as long as they are
-   * working, and an opaque slab there is a permanent hole in the page. The "rvw is not
-   * installed" notice wears the same pill above the content rather than over it (it would cover
-   * the first line of every surface), so the app's standing pills still read as one family. The
-   * held-up panels — the first-run card, and through `ui/dialog.tsx`'s
-   * glass variant the shortcut sheet and the recents picker — are over that content only for a
-   * moment, but the work staying visible behind them is the whole reason they are held up
-   * rather than swapped in for the page.
-   *
-   * So the rule is: glass wherever what is behind the surface still has to be there. Anything
-   * that appears and is gone and asks the reader to stop looking past it is an opaque slab
-   * instead — the find bar, every menu and listbox (`ui/surface.ts`), the default dialog.
-   *
-   * THE THING THAT MATTERS MOST: blur and tint trade against each other, and they are not
-   * interchangeable. Tint is what makes a panel opaque — push it and the backdrop stops being
-   * there at all, and every other detail on the surface becomes decoration on a solid pill.
-   * Blur is what makes the backdrop *illegible* while leaving it present: colour and mass
-   * survive, words do not. So when the labels are fighting what is behind them — which they
-   * were, over a diff — the answer is more blur and not more tint. The tint stays around a
-   * third, doing no more than keeping the surface in the current theme's colour; the blur
-   * carries the legibility.
-   *
-   * Five layers, coarse to fine:
-   *   frost    the backdrop blur, plus a saturate to put back the chroma a blur washes out.
-   *            That one property is most of the difference between glass and grey gauze.
-   *   tint     a thin fill of the theme's own popover tone, so the surface belongs to the
-   *            current theme rather than being white on all eight.
-   *   sheen    a diagonal wash off the top-left corner: a light source off frame.
-   *   sweep    a hairline of light along the top edge, brightest at the middle and gone at
-   *            both ends. The single most recognisable detail on a glass panel, and the one
-   *            a uniform border can't produce — a real edge catches light where it faces the
-   *            source and loses it as it curves away.
-   *   bevel    the lens edge: a broad gather top-left, a narrow crescent bottom-right.
-   *
-   * The dark arm is not the light one with different numbers — the physics invert. On light
-   * the panel is lit from in front and every edge detail is white. On dark the backdrop it
-   * samples is near-black, so it needs a brightness lift just to avoid reading as a hole, and
-   * the white details drop to a fraction of their light-mode strength or they look like
-   * plastic piping. */
+  /* In @layer components so utilities win: an unlayered `position: relative` beat callers' `absolute`. */
   [data-glass] {
-    /* `relative` so the edge pseudo-elements have something to anchor to, and `isolate` so
-     * the `z-index: -1` sheen layer stays inside this element's stacking context instead of
-     * sinking behind the pane.
-     *
-     * The whole block lives in `@layer components` for one specific reason: an unlayered rule
-     * outranks every Tailwind utility, so `position: relative` here silently beat `absolute`
-     * on any caller that positioned the glass element itself — the comment stepper lost its
-     * `absolute bottom-3 left-1/2` and stretched across the entire diff. In the components
-     * layer, utilities win, which is the relationship a component base style should have with
-     * them anyway. */
     position: relative;
     isolation: isolate;
-    /* Tint and sheen in one declaration: the gradient is `background-image`, the tint
-     * `background-color` under it, so the two compose instead of one replacing the other. */
     background-color: color-mix(in oklch, var(--popover) 32%, transparent);
     background-image: linear-gradient(
       135deg,
@@ -365,17 +168,7 @@ html[data-theme="nord"] {
       oklch(1 0 0 / 0.08) 32%,
       transparent 64%
     );
-    /* Light mode is where every glass tutorial quietly assumes a photograph. They all specify
-     * a white border, which works beautifully over a colourful backdrop and is *invisible*
-     * over a white document — the panel loses its silhouette entirely and floats as a vague
-     * pale smear. So the outline here is a faint neutral off the theme's ink, which is what
-     * actually holds the shape on paper; the white edge treatments stay, but they do the
-     * lighting rather than the drawing. Dark inverts this and takes the white border, where
-     * the assumption holds. */
     border: 1px solid color-mix(in oklch, var(--foreground) 14%, transparent);
-    /* Outer shadow wide and shallow — its job is to lift the panel off the text, and the
-     * moment it reads as "dropped from a height" it becomes the highest-contrast thing on a
-     * page someone is trying to read. The two inset lines are the top and bottom faces. */
     box-shadow:
       0 8px 32px -8px oklch(0 0 0 / 0.16),
       0 2px 8px -4px oklch(0 0 0 / 0.1),
@@ -399,10 +192,6 @@ html[data-theme="nord"] {
       inset 0 -1px 0 0 oklch(0 0 0 / 0.25);
   }
 
-  /* The top-edge light sweep. One pixel tall, inset from both ends, brightest in the middle:
-   * a specular streak where the curve of the edge faces the light, dying out as the edge
-   * turns away toward the corners. A `border-top` cannot do this — a border is one flat
-   * colour the whole way across, and it is precisely the *falloff* that reads as curvature. */
   [data-glass]::before {
     content: "";
     position: absolute;
@@ -419,21 +208,6 @@ html[data-theme="nord"] {
     background: linear-gradient(90deg, transparent, oklch(1 0 0 / 0.3), transparent);
   }
 
-  /* The lens edge — the detail that separates "translucent panel" from "piece of glass".
-   *
-   * Real glass with a rounded edge has no uniform bright outline. It has a bevel: the curve
-   * gathers light into a broad soft band on the side facing the source and throws a narrow
-   * bright crescent out the opposite side where the curve turns away. Two bands, opposite
-   * edges, different widths, both feathered.
-   *
-   * Both come from one trick — a large negative spread on an offset inset shadow. A -11px
-   * spread shrinks the shadow until it has vanished; offsetting it 10px pushes it back out
-   * past one edge only, so all that survives is a crescent along that edge. The 1px blur on
-   * the layer feathers both, so they read as light falling off a curve rather than as strokes.
-   *
-   * Above the content rather than behind it, because the edge of a piece of glass is in front
-   * of what is inside it — harmless, since it is a hairline at the perimeter and the labels
-   * sit well inside the padding. */
   [data-glass]::after {
     content: "";
     position: absolute;
@@ -452,51 +226,17 @@ html[data-theme="nord"] {
       inset -10px -8px 0 -11px oklch(1 0 0 / 0.4);
   }
 
+  /* No url() in backdrop-filter: Chromium accepts it, then drops the whole chain.
+     No -webkit- twin: Lightning CSS collapses the pair to the prefix Chromium lacks. */
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    /* A blur heavy enough to erase every trace of the backdrop takes the effect with it: what
-     * is left is a white pill that happens to be computed expensively. But the floor is set
-     * by legibility, not by taste — these panels park over the diff, and at 22px the code
-     * behind them was still resolving into individual glyphs that fought the labels sitting
-     * on top. The band that works is wide enough that the backdrop survives as soft colour
-     * and shape while nothing behind it is readable as text.
-     *
-     * NO `url()` HERE, however tempting. An SVG filter reference in `backdrop-filter` is the
-     * one way to give the panel real refraction, and Chromium — so, Electron — parses it,
-     * reports `CSS.supports(…) === true`, echoes it back from `getComputedStyle`, and then
-     * paints nothing: not just the refraction, the *entire chain* is dropped, blur included.
-     * This surface spent its whole life with a backdrop-filter that did nothing, which is
-     * why it read as a pale sheet of nothing over legible text. `filter: url()` on ordinary
-     * content is fine and unrelated; it is specifically the backdrop form that is inert.
-     *
-     * NO HAND-WRITTEN `-webkit-` TWIN EITHER, which is a sharper trap because it only fires
-     * in a packaged build. Tailwind runs the production stylesheet through Lightning CSS,
-     * which reads `backdrop-filter` and `-webkit-backdrop-filter` as one property declared
-     * twice, keeps the last, and prints it back with only the prefix it was handed — so the
-     * pair below collapsed to a lone `-webkit-backdrop-filter`. Chromium does not implement
-     * that prefix at all (`CSS.supports("-webkit-backdrop-filter", "blur(1px)")` is false),
-     * so every shipped build painted glass with no blur and no saturate: a 32% tint over
-     * legible text. `bun dev` never showed it, because Lightning CSS only runs on build.
-     * The `@supports` guard could not catch it either — its `or` arm is satisfied by the
-     * unprefixed property this very rule had just lost, so the opaque fallback below stayed
-     * off. Declare the standard property alone; Lightning CSS emits the prefix for Safari.
-     *
-     * Light takes a heavier blur than dark, which looks backwards until you notice what each
-     * is blurring: dark-mode prose is light text on near-black, so it dissolves into a glow
-     * almost immediately, while light-mode prose is near-black on white — the highest
-     * contrast the app ever paints — and survives a blur that would erase anything else. */
     [data-glass] {
       backdrop-filter: blur(40px) saturate(190%);
     }
     .dark [data-glass] {
-      /* The brightness lift is what keeps dark-theme glass from reading as a hole: the
-       * backdrop it samples is already near-black, so without it the panel comes out darker
-       * than the page it floats over, which is the opposite of how a lit surface behaves. */
       backdrop-filter: blur(30px) saturate(180%) brightness(1.6);
     }
   }
 
-  /* No backdrop-filter: the tint is now the entire surface rather than a tint over a blur, so
-   * it has to be opaque enough to carry the labels on its own. */
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     [data-glass] {
       background-color: color-mix(in oklch, var(--popover) 92%, transparent);
@@ -506,15 +246,9 @@ html[data-theme="nord"] {
     }
   }
 
-  /* Transparency is a system-level accessibility setting, not a taste one: a reader who has
-   * asked for less of it has asked for this to be a solid object. The blur goes with it — it
-   * is the expensive half, and meaningless without the translucency it was blurring for. */
   @media (prefers-reduced-transparency: reduce) {
     [data-glass],
     .dark [data-glass] {
-      /* Unprefixed only, for the reason spelled out above: the pair collapses to the webkit
-       * form in a packaged build, and this override would then have failed to switch off the
-       * blur it is here to switch off. */
       backdrop-filter: none;
       background-color: var(--popover);
       background-image: none;
@@ -527,22 +261,13 @@ html[data-theme="nord"] {
   }
 }
 
-/* ── The tree's focus ring, on keyboard input only ─────────────────────────────
- * Pierre rings whichever row holds DOM focus, which after a click is the row the reader
- * just clicked — a hard accent outline drawn around a row that is already wearing the
- * selection fill, saying the same thing twice. The rule lives in its shadow root and
- * keys off a data attribute rather than `:focus-visible`, so it cannot be narrowed from
- * out here; its colour, though, is a custom property, and those inherit through the
- * boundary. So the ring goes transparent while the pointer is the input device and comes
- * back on the first key press, which is `:focus-visible`'s bargain by another route —
- * the ring is there whenever it is the only thing marking where the keys will land.
- * `initInputModality` maintains the attribute. */
+/* Pierre rings DOM focus after a click; hide the ring while the pointer is the input device. */
 html[data-input-modality="pointer"] {
   --trees-focus-ring-color-override: transparent;
   --trees-selected-focused-border-color-override: transparent;
 }
 
-/* Electron-only window-drag surfaces (titleBarStyle "hiddenInset" removes the system one). */
+/* Electron window-drag regions (hiddenInset removes the system title bar). */
 .app-region-drag {
   -webkit-app-region: drag;
 }
@@ -550,15 +275,7 @@ html[data-input-modality="pointer"] {
   -webkit-app-region: no-drag;
 }
 
-/* ── File-type icon colours ────────────────────────────────────────────────────
- * The sidebar tree colours its file glyphs from `@pierre/trees`' own palette, but it
- * does so inside its shadow root (`:host { --trees-icon-*: … }`), where document CSS
- * cannot reach and its variables cannot escape. `FileTypeIcon` draws the *same* sprite
- * symbols out here, so the palette and the token→hue mapping are mirrored from
- * `@pierre/trees/dist/style.css` — same values, grouped by hue — and a file wears one
- * colour wherever the app names it. Icons paint with `currentColor`; a token with no rule
- * (the library has none for `font`/`nextjs`/`stylelint`) simply inherits the row's text
- * colour, exactly as it does in the tree. */
+/* Mirrored from @pierre/trees' shadow-root palette so a file wears one colour everywhere. */
 [data-file-icon] {
   color: light-dark(#84848a, #adadb1);
 }
@@ -635,7 +352,7 @@ html[data-input-modality="pointer"] {
   color: light-dark(#594c5b, #79697b);
 }
 
-/* Theme flips are instant by design: lib/apply-settings.ts adds this class around the .dark swap. */
+/* Theme flips are instant: apply-settings.ts adds this class around the swap. */
 .no-transitions,
 .no-transitions * {
   transition: none !important;

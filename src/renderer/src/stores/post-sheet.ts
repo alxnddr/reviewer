@@ -2,11 +2,12 @@ import { create } from "zustand";
 import type { ReviewSubmission } from "../../../shared/github-posting";
 import type { SessionId } from "../../../shared/session";
 
-export type SheetPanel = "comments" | "submit";
+type SheetPanel = "comments" | "submit";
 
-export type SubmitDraft = { sessionId: SessionId; submitAs: ReviewSubmission; summary: string };
+type SubmitDraft = { sessionId: SessionId; submitAs: ReviewSubmission; summary: string };
 
 type PostSheetState = {
+  // Names its session, not the active tab: ⌘1…9 fire under the modal.
   openFor: SessionId | null;
   panel: SheetPanel;
   draft: SubmitDraft | null;

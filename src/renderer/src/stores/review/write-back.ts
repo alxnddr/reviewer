@@ -37,6 +37,7 @@ export const createWriteBackSlice: StateCreator<ReviewState, [], [], WriteBackSl
   _set,
   get,
 ) => {
+  // Keyed per session so one tab's activity cannot coalesce away another's write.
   const sessionWriteBacks = createKeyedDebouncer<SessionId>({
     delayMs: WRITE_BACK_DEBOUNCE_MS,
     onFire: (sessionId) => {

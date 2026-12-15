@@ -8,8 +8,9 @@ import {
 } from "../../../shared/local-branches-ipc";
 import type { PressCommand } from "./agent-command";
 import type { Loadable } from "./pull-request-facts";
+import { orFallback } from "./ipc-guard";
 
-export const BRANCHES_FRESH_MS = 60_000;
+const BRANCHES_FRESH_MS = 60_000;
 
 type Unexpected = { code: "unexpected" };
 
@@ -36,9 +37,9 @@ type LocalBranchesState = {
   setArchived: (branch: LocalBranch, archived: boolean) => Promise<void>;
 };
 
-export type LocalBranchesStore = UseBoundStore<StoreApi<LocalBranchesState>>;
+type LocalBranchesStore = UseBoundStore<StoreApi<LocalBranchesState>>;
 
-export function createLocalBranchesStore(now: () => number = Date.now): LocalBranchesStore {
+function createLocalBranchesStore(now: () => number = Date.now): LocalBranchesStore {
   return create<LocalBranchesState>((set, get) => {
     let asking: number | null = null;
     let tickets = 0;
@@ -54,13 +55,11 @@ export function createLocalBranchesStore(now: () => number = Date.now): LocalBra
       if (before.phase !== "loaded") {
         set({ scan: { phase: "loading" } });
       }
-      let answer: LocalBranchesResponse | null;
-      try {
-        answer = await bridge.listLocalBranches({ force });
-      } catch (error) {
-        console.error("Asking main for the reader's branches failed:", error);
-        answer = null;
-      }
+      const answer = await orFallback(
+        "Asking main for the reader's branches failed:",
+        () => bridge.listLocalBranches({ force }),
+        null,
+      );
       if (asking !== ticket) {
         return;
       }
@@ -73,13 +72,13 @@ export function createLocalBranchesStore(now: () => number = Date.now): LocalBra
     };
 
     const readFolders = async (): Promise<void> => {
-      try {
-        const folders = await window.reviewer?.listProjectFolders();
-        if (folders !== undefined) {
-          set({ folders });
-        }
-      } catch (error) {
-        console.error("Asking main for the projects folders failed:", error);
+      const folders = await orFallback(
+        "Asking main for the projects folders failed:",
+        () => Promise.resolve(window.reviewer?.listProjectFolders()),
+        undefined,
+      );
+      if (folders !== undefined) {
+        set({ folders });
       }
     };
 
@@ -98,14 +97,14 @@ export function createLocalBranchesStore(now: () => number = Date.now): LocalBra
         if (!bridge) {
           return;
         }
-        try {
-          const answer = await bridge.chooseProjectFolders();
-          if (answer.ok) {
-            set({ folders: answer.folders });
-            await ask(true);
-          }
-        } catch (error) {
-          console.error("Choosing projects folders failed:", error);
+        const answer = await orFallback(
+          "Choosing projects folders failed:",
+          () => bridge.chooseProjectFolders(),
+          null,
+        );
+        if (answer?.ok === true) {
+          set({ folders: answer.folders });
+          await ask(true);
         }
       },
       removeFolder: async (path) => {
@@ -113,11 +112,14 @@ export function createLocalBranchesStore(now: () => number = Date.now): LocalBra
         if (!bridge) {
           return;
         }
-        try {
-          set({ folders: await bridge.removeProjectFolder({ path }) });
+        const folders = await orFallback(
+          "Removing a projects folder failed:",
+          () => bridge.removeProjectFolder({ path }),
+          null,
+        );
+        if (folders !== null) {
+          set({ folders });
           await ask(true);
-        } catch (error) {
-          console.error("Removing a projects folder failed:", error);
         }
       },
       setOutcome: (key, outcome) =>

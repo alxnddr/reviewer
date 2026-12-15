@@ -8,6 +8,7 @@ import {
 } from "../../../shared/settings";
 import { applySettings, systemPrefersDark } from "../lib/apply-settings";
 import { SETTING_GROUPS, type SettingGroupId } from "../lib/settings-catalog";
+import { orFallback } from "./ipc-guard";
 
 type SettingsState = {
   settings: Settings | null;
@@ -23,7 +24,7 @@ type SettingsState = {
   setDialogSection: (section: SettingGroupId) => void;
 };
 
-export type SettingsStore = UseBoundStore<StoreApi<SettingsState>>;
+type SettingsStore = UseBoundStore<StoreApi<SettingsState>>;
 
 type SettingsStoreEnv = {
   apply: (next: ResolvedSettings, previous: ResolvedSettings | null) => void;
@@ -49,6 +50,7 @@ export function createSettingsStore(env: SettingsStoreEnv): SettingsStore {
         return;
       }
       const stored = await bridge.getSettings();
+      // A choice made before main answered wins over the stored record.
       if (get().settings !== null) {
         return;
       }
@@ -67,11 +69,7 @@ export function createSettingsStore(env: SettingsStoreEnv): SettingsStore {
       if (!bridge) {
         return;
       }
-      try {
-        await bridge.setSettings(next);
-      } catch (error) {
-        console.error("Settings could not be saved:", error);
-      }
+      await orFallback("Settings could not be saved:", () => bridge.setSettings(next), undefined);
     },
 
     openDialog: (section = SETTING_GROUPS[0].id) =>

@@ -17,7 +17,7 @@ function checkedAgo(minutes: number): QueueWatchStatus {
 
 const GH_READY: GitHubStatus = { kind: "connected", login: "sam" };
 
-export type WatchSettingsScene = {
+type WatchSettingsScene = {
   every: QueueWatchEvery;
   status: QueueWatchStatus;
   github: GitHubStatus;
@@ -67,7 +67,7 @@ export const WATCH_SETTINGS_SCENES: Readonly<Record<string, WatchSettingsScene>>
   },
 };
 
-export type WatchQueueScene = { kind: "offer"; command: boolean } | { kind: "marked" };
+type WatchQueueScene = { kind: "offer"; command: boolean } | { kind: "marked" };
 
 export const WATCH_QUEUE_SCENES: Readonly<Record<string, WatchQueueScene>> = {
   "queue-watch-offer": { kind: "offer", command: false },

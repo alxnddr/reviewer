@@ -70,13 +70,16 @@ export type SessionSlice = {
   activeCommentId: string | null;
   pendingScroll: PendingScroll | null;
   readFiles: ReadFiles;
+  // Seeded once (foldsSeeded): a re-seed on a later load would close files the reader reopened.
   collapsedFiles: ReadonlySet<string>;
   foldsSeeded: boolean;
   discards: CommentDiscards;
   reviewPath: string | null;
   readTotal: number;
   needsDerive: boolean;
+  // Guards diff responses only; derivation checks slice existence so user actions never discard it.
   requestTicket: number;
+  // Separate from requestTicket: setHead A→B→A leaves two walks whose endpoints both match.
   logTicket: number;
 };
 
@@ -111,7 +114,7 @@ export function rowFocus(
   return { activeCommentId: commentId, pendingScroll: null };
 }
 
-export function placeFocus(
+function placeFocus(
   place: Extract<Place, { kind: "diff" }>,
 ): Pick<SessionSlice, "activeCommentId" | "pendingScroll"> {
   return {
@@ -149,7 +152,7 @@ export function listsFindings(surface: Surface): boolean {
   }
 }
 
-export type LocationKey = "surface" | "activeLayerId" | "history";
+type LocationKey = "surface" | "activeLayerId" | "history";
 
 export type SliceWrite = Partial<Omit<SessionSlice, LocationKey>>;
 
@@ -275,9 +278,12 @@ export function moveSlice(
   get: Getter,
   sessionId: SessionId,
   { fields }: Move,
-  also?: SliceWrite,
 ): boolean {
-  return writeSlice(set, get, sessionId, { ...also, ...fields });
+  return writeSlice(set, get, sessionId, fields);
+}
+
+export function withWrite(step: Move, also: SliceWrite | undefined): Move {
+  return move({ ...also, ...step.fields });
 }
 
 function writeSlice(
@@ -292,6 +298,7 @@ function writeSlice(
     return false;
   }
   const keys = Object.keys(partial) as (keyof SessionSlice)[];
+  // A new sessions record re-renders every subscriber (60 Hz on a brush drag).
   if (keys.every((key) => Object.is(slice[key], partial[key]))) {
     return false;
   }

@@ -10,12 +10,15 @@ import type { QueuePress } from "../../../shared/review-queue";
 import type { PressCommand } from "./agent-command";
 import type { Loadable } from "./pull-request-facts";
 import type { RefetchFailure } from "./pull-request";
+import { orFallback } from "./ipc-guard";
 
 export const QUEUE_FRESH_MS = 60_000;
 
+type QueueLoad = Loadable<GitHubQueue, GitHubQueueFailure>;
+
 export type QueueEntry = {
   login: string;
-  queue: Loadable<GitHubQueue, GitHubQueueFailure>;
+  queue: QueueLoad;
   outcomes: Readonly<Record<string, RowOutcome>>;
 };
 
@@ -40,16 +43,13 @@ type ReviewQueueState = {
   setArchived: (login: string, item: GitHubQueueItem, archived: boolean) => Promise<void>;
 };
 
-export type ReviewQueueStore = UseBoundStore<StoreApi<ReviewQueueState>>;
+type ReviewQueueStore = UseBoundStore<StoreApi<ReviewQueueState>>;
 
 function entryOf(entry: QueueEntry | null, login: string): QueueEntry | null {
   return entry !== null && entry.login.toLowerCase() === login.toLowerCase() ? entry : null;
 }
 
-export function queueFor(
-  entry: QueueEntry | null,
-  login: string,
-): Loadable<GitHubQueue, GitHubQueueFailure> | null {
+export function queueFor(entry: QueueEntry | null, login: string): QueueLoad | null {
   return entryOf(entry, login)?.queue ?? null;
 }
 
@@ -60,6 +60,17 @@ export function outcomesFor(
   login: string,
 ): Readonly<Record<string, RowOutcome>> {
   return entryOf(entry, login)?.outcomes ?? NO_OUTCOMES;
+}
+
+function settledQueue(
+  response: GitHubQueueResponse,
+  before: QueueLoad | null,
+  fetchedAt: number,
+): QueueLoad | null {
+  if (response.ok) {
+    return { phase: "loaded", value: response.value, fetchedAt };
+  }
+  return before?.phase === "loaded" ? null : { phase: "failed", failure: response.failure };
 }
 
 export function createReviewQueueStore(now: () => number = Date.now): ReviewQueueStore {
@@ -80,28 +91,18 @@ export function createReviewQueueStore(now: () => number = Date.now): ReviewQueu
       if (before?.phase !== "loaded") {
         set({ entry: { login, queue: { phase: "loading" }, outcomes: kept?.outcomes ?? {} } });
       }
-      let response: GitHubQueueResponse;
-      try {
-        response = await bridge.getGitHubReviewQueue(fresh ? { fresh } : {});
-      } catch (error) {
-        console.error("Asking GitHub for the review queue failed:", error);
-        response = { ok: false, failure: { code: "unexpected" } };
-      }
+      const response = await orFallback(
+        "Asking GitHub for the review queue failed:",
+        () => bridge.getGitHubReviewQueue(fresh ? { fresh } : {}),
+        { ok: false, failure: { code: "unexpected" } } as const,
+      );
       if (asking?.ticket !== ticket) {
         return;
       }
       asking = null;
-      const outcomes = outcomesFor(get().entry, login);
-      if (response.ok) {
-        set({
-          entry: {
-            login,
-            queue: { phase: "loaded", value: response.value, fetchedAt: now() },
-            outcomes,
-          },
-        });
-      } else if (before?.phase !== "loaded") {
-        set({ entry: { login, queue: { phase: "failed", failure: response.failure }, outcomes } });
+      const queue = settledQueue(response, before, now());
+      if (queue !== null) {
+        set({ entry: { login, queue, outcomes: outcomesFor(get().entry, login) } });
       }
     };
 

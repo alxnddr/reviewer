@@ -9,6 +9,8 @@ import {
   type ProposeRefusal,
 } from "../../../shared/agent-command-ipc";
 import { pullRequestKey, type PullRequest } from "../../../shared/pull-request";
+import { orFallback } from "./ipc-guard";
+import { oneAtATime } from "./one-at-a-time";
 
 export type RunRefusal = CommandRunRefusal | "unexpected";
 
@@ -19,7 +21,7 @@ export type PressCommand =
 
 export type RunAnswer = { ok: true; run: CommandRun } | { ok: false; code: RunRefusal };
 
-export type ProposeAnswer = { ok: true } | { ok: false; refusal: ProposeRefusal | Unexpected };
+type ProposeAnswer = { ok: true } | { ok: false; refusal: ProposeRefusal | Unexpected };
 
 type Unexpected = { code: "unexpected" };
 
@@ -41,7 +43,7 @@ type AgentCommandState = {
   loadRuns: () => Promise<void>;
 };
 
-export type AgentCommandStore = UseBoundStore<StoreApi<AgentCommandState>>;
+type AgentCommandStore = UseBoundStore<StoreApi<AgentCommandState>>;
 
 const NO_RUNS: Readonly<Record<string, CommandRun>> = {};
 
@@ -71,8 +73,6 @@ export function createAgentCommandStore(): AgentCommandStore {
   let latestStatus = 0;
   let latestRuns = 0;
   let loading = false;
-  let runsOut: Promise<void> | null = null;
-  let runsAgain: Promise<void> | null = null;
 
   return create<AgentCommandState>((set, get) => {
     const askStatus = async <Answer>(
@@ -80,18 +80,14 @@ export function createAgentCommandStore(): AgentCommandStore {
       statusOf: (answer: Answer) => AgentCommandStatus | null,
       failed: string,
     ): Promise<Answer | null> => {
+      // Only the latest status ask's answer is kept: a stale check must not overwrite a newer save.
       const asked = ++latestStatus;
-      try {
-        const answer = await call();
-        const status = statusOf(answer);
-        if (asked === latestStatus && status !== null) {
-          set({ status });
-        }
-        return answer;
-      } catch (error) {
-        console.error(failed, error);
-        return null;
+      const answer = await orFallback(failed, call, null);
+      const status = answer === null ? null : statusOf(answer);
+      if (asked === latestStatus && status !== null) {
+        set({ status });
       }
+      return answer;
     };
 
     const askRuns = async (): Promise<void> => {
@@ -100,13 +96,13 @@ export function createAgentCommandStore(): AgentCommandStore {
         return;
       }
       const asked = ++latestRuns;
-      try {
-        const runs = await bridge.listAgentCommandRuns();
-        if (asked === latestRuns) {
-          set({ runs: keyed(runs) });
-        }
-      } catch (error) {
-        console.error("Asking main for the command's runs failed:", error);
+      const runs = await orFallback(
+        "Asking main for the command's runs failed:",
+        () => bridge.listAgentCommandRuns(),
+        null,
+      );
+      if (runs !== null && asked === latestRuns) {
+        set({ runs: keyed(runs) });
       }
     };
 
@@ -200,15 +196,14 @@ export function createAgentCommandStore(): AgentCommandStore {
         if (!bridge) {
           return { ok: false, code: "unexpected" };
         }
-        let answer: RunAnswer;
-        try {
-          answer = await bridge.runAgentCommand(request);
-        } catch (error) {
-          console.error("Running the reader's command failed unexpectedly:", error);
-          return { ok: false, code: "unexpected" };
-        }
+        const answer: RunAnswer = await orFallback(
+          "Running the reader's command failed unexpectedly:",
+          () => bridge.runAgentCommand(request),
+          { ok: false, code: "unexpected" } as const,
+        );
         if (answer.ok) {
           const { run } = answer;
+          // Outdates any runs ask in flight.
           latestRuns += 1;
           set({ runs: { ...get().runs, [commandTargetKey(run.target)]: run } });
         }
@@ -220,27 +215,15 @@ export function createAgentCommandStore(): AgentCommandStore {
         if (!bridge) {
           return;
         }
-        try {
-          await bridge.stopAgentCommand({ target });
-        } catch (error) {
-          console.error("Stopping the reader's command failed:", error);
-        }
+        await orFallback(
+          "Stopping the reader's command failed:",
+          () => bridge.stopAgentCommand({ target }),
+          undefined,
+        );
         await get().loadRuns();
       },
 
-      loadRuns: () => {
-        if (runsOut === null) {
-          runsOut = askRuns().finally(() => {
-            runsOut = null;
-          });
-          return runsOut;
-        }
-        runsAgain ??= runsOut.then(() => {
-          runsAgain = null;
-          return get().loadRuns();
-        });
-        return runsAgain;
-      },
+      loadRuns: oneAtATime(askRuns),
     };
   });
 }

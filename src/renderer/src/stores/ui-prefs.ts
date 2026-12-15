@@ -7,10 +7,6 @@ function isDiffStyle(value: unknown): value is DiffStyle {
   return value === "split" || value === "unified";
 }
 
-function isBoolean(value: unknown): value is boolean {
-  return typeof value === "boolean";
-}
-
 export const UI_PREFS_STORAGE_KEY = "reviewer:ui";
 
 type UiPrefs = {
@@ -21,6 +17,7 @@ type UiPrefs = {
   toggleRail: () => void;
 };
 
+// Curried create<T>()(…): with middleware the single call cannot infer the mutators.
 export const useUiPrefsStore = create<UiPrefs>()(
   persist(
     (set) => ({
@@ -40,12 +37,15 @@ export const useUiPrefsStore = create<UiPrefs>()(
       name: UI_PREFS_STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({ diffStyle: state.diffStyle, railCollapsed: state.railCollapsed }),
+      // Salvaged per key: one unreadable value must not cost the other its stored choice.
       merge: (persisted, current) => {
         const stored = (persisted ?? {}) as { diffStyle?: unknown; railCollapsed?: unknown };
         return {
           ...current,
           ...(isDiffStyle(stored.diffStyle) ? { diffStyle: stored.diffStyle } : {}),
-          ...(isBoolean(stored.railCollapsed) ? { railCollapsed: stored.railCollapsed } : {}),
+          ...(typeof stored.railCollapsed === "boolean"
+            ? { railCollapsed: stored.railCollapsed }
+            : {}),
         };
       },
     },
