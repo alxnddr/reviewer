@@ -144,6 +144,67 @@ function mediaOf(accept: string | null): GitHubMedia | null {
   return null;
 }
 
+function headerRefusal(headers: Headers): GhRefusal | null {
+  if (headers.has("authorization")) {
+    return "authorization";
+  }
+  for (const name of headers.keys()) {
+    if (!KNOWN_HEADERS.has(name)) {
+      return "header";
+    }
+  }
+  return null;
+}
+
+function getCall(url: URL, init: RequestInit, headers: Headers, version: GhVersion): GhCallResult {
+  const path = ApiPath.safeParse(`${url.pathname}${url.search}`);
+  if (!path.success) {
+    return { ok: false, refused: "url" };
+  }
+  if (init.body !== undefined && init.body !== null) {
+    return { ok: false, refused: "body" };
+  }
+  const accept = mediaOf(headers.get("accept"));
+  if (accept === null) {
+    return { ok: false, refused: "media" };
+  }
+  const etag = HeaderValue.safeParse(headers.get("if-none-match"));
+  return {
+    ok: true,
+    call: mint({
+      kind: "get",
+      path: path.data,
+      accept,
+      etag: etag.success ? etag.data : null,
+      // gh >= 2.97.0 refuses an escape byte in a diff on a pipe without --allow-escape-sequences; older ones refuse the flag.
+      allowEscapes: accept === "diff" && versionAtLeast(version, GH_ESCAPES_VERSION),
+    }),
+  };
+}
+
+function graphqlCall(url: URL, init: RequestInit): GhCallResult {
+  if (url.pathname !== "/graphql" || url.search !== "") {
+    return { ok: false, refused: "url" };
+  }
+  if (typeof init.body !== "string") {
+    return { ok: false, refused: "body" };
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(init.body);
+  } catch {
+    return { ok: false, refused: "body" };
+  }
+  const body = GraphqlBody.safeParse(raw);
+  if (!body.success || !isGraphqlDocument(body.data.query)) {
+    return { ok: false, refused: "document" };
+  }
+  return {
+    ok: true,
+    call: mint({ kind: "graphql", document: body.data.query, variables: body.data.variables }),
+  };
+}
+
 export function ghCallFor(url: string, init: RequestInit, version: GhVersion): GhCallResult {
   let parsed: URL;
   try {
@@ -155,62 +216,15 @@ export function ghCallFor(url: string, init: RequestInit, version: GhVersion): G
     return { ok: false, refused: "url" };
   }
   const headers = new Headers(init.headers);
-  if (headers.has("authorization")) {
-    return { ok: false, refused: "authorization" };
-  }
-  for (const name of headers.keys()) {
-    if (!KNOWN_HEADERS.has(name)) {
-      return { ok: false, refused: "header" };
-    }
+  const refused = headerRefusal(headers);
+  if (refused !== null) {
+    return { ok: false, refused };
   }
   switch (init.method) {
-    case "GET": {
-      const path = ApiPath.safeParse(`${parsed.pathname}${parsed.search}`);
-      if (!path.success) {
-        return { ok: false, refused: "url" };
-      }
-      if (init.body !== undefined && init.body !== null) {
-        return { ok: false, refused: "body" };
-      }
-      const accept = mediaOf(headers.get("accept"));
-      if (accept === null) {
-        return { ok: false, refused: "media" };
-      }
-      const etag = HeaderValue.safeParse(headers.get("if-none-match"));
-      return {
-        ok: true,
-        call: mint({
-          kind: "get",
-          path: path.data,
-          accept,
-          etag: etag.success ? etag.data : null,
-          // gh >= 2.97.0 refuses an escape byte in a diff on a pipe without --allow-escape-sequences; older ones refuse the flag.
-          allowEscapes: accept === "diff" && versionAtLeast(version, GH_ESCAPES_VERSION),
-        }),
-      };
-    }
-    case "POST": {
-      if (parsed.pathname !== "/graphql" || parsed.search !== "") {
-        return { ok: false, refused: "url" };
-      }
-      if (typeof init.body !== "string") {
-        return { ok: false, refused: "body" };
-      }
-      let raw: unknown;
-      try {
-        raw = JSON.parse(init.body);
-      } catch {
-        return { ok: false, refused: "body" };
-      }
-      const body = GraphqlBody.safeParse(raw);
-      if (!body.success || !isGraphqlDocument(body.data.query)) {
-        return { ok: false, refused: "document" };
-      }
-      return {
-        ok: true,
-        call: mint({ kind: "graphql", document: body.data.query, variables: body.data.variables }),
-      };
-    }
+    case "GET":
+      return getCall(parsed, init, headers, version);
+    case "POST":
+      return graphqlCall(parsed, init);
     default:
       return { ok: false, refused: "method" };
   }

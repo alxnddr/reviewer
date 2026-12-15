@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExposingSwitch } from "../../shared/github-posting";
 import { connectionChanged, createGitHubConnection, TELL_COALESCE_MS } from "./connection";
-import type { Gh, GhState } from "./gh/gh";
+import type { GhState } from "./gh/auth-status";
+import type { Gh } from "./gh/gh";
 
 const READY: GhState = {
   kind: "ready",

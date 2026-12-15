@@ -1,6 +1,7 @@
 import type { ExposingSwitch, GitHubStatus } from "../../shared/github-posting";
 import type { GitHubAuth } from "./client";
-import type { Gh, GhState } from "./gh/gh";
+import type { GhState } from "./gh/auth-status";
+import type { Gh } from "./gh/gh";
 import { QueueLogin, type QueueAsk } from "./queue";
 
 export type GitHubConnection = {

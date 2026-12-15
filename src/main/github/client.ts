@@ -182,9 +182,9 @@ function mediaMatches(response: Response, media: GitHubMedia): boolean {
   }
 }
 
-type BodyRead =
-  | { ok: true; text: string }
-  | { ok: false; reason: "tooLarge" | "aborted" | "failed" };
+type BodyFailure = "tooLarge" | "aborted" | "failed";
+
+type BodyRead = { ok: true; text: string } | { ok: false; reason: BodyFailure };
 
 async function readCapped(
   response: Response,
@@ -233,10 +233,12 @@ async function discard(response: Response): Promise<void> {
 
 type EtagEntry = { etag: string; body: string };
 
-function createEtagCache(): {
+type EtagCache = {
   get: (key: string) => EtagEntry | undefined;
   set: (key: string, entry: EtagEntry) => void;
-} {
+};
+
+function createEtagCache(): EtagCache {
   const entries = new Map<string, EtagEntry>();
   return {
     get: (key) => {
@@ -265,152 +267,178 @@ function createEtagCache(): {
   };
 }
 
-export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
-  const { userAgent, transport } = options;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const now = options.now ?? Date.now;
-  const shutUntil = new Map<string, number>();
-  const rateLimitKey = (call: GitHubCall): string => `${authScope(call.auth)}:${call.resource}`;
-  const etags = createEtagCache();
-  const etagKey = (call: GitHubCall, url: URL): string =>
-    `${authScope(call.auth)}|${call.media}|${url.href}`;
+type ClientState = {
+  transport: GitHubTransport;
+  userAgent: string;
+  timeoutMs: number;
+  now: () => number;
+  shutUntil: Map<string, number>;
+  etags: EtagCache;
+};
 
-  const requestInit = (
-    call: Request,
-    signal: AbortSignal,
-    cached: EtagEntry | undefined,
-  ): RequestInit => {
-    const headers: Record<string, string> = {
-      Accept: GITHUB_ACCEPT[call.media],
-      "User-Agent": userAgent,
-      "X-GitHub-Api-Version": GITHUB_API_VERSION,
-    };
-    const post = call.graphql !== undefined;
-    if (post) {
-      headers["Content-Type"] = "application/json";
-    }
-    if (cached !== undefined) {
-      headers["If-None-Match"] = cached.etag;
-    }
-    return {
-      method: post ? "POST" : "GET",
-      headers,
-      ...(call.graphql === undefined
-        ? {}
-        : {
-            body: JSON.stringify({
-              query: call.graphql.document,
-              variables: call.graphql.variables,
-            }),
-          }),
-      signal,
-    };
+function rateLimitKey(call: GitHubCall): string {
+  return `${authScope(call.auth)}:${call.resource}`;
+}
+
+function etagKey(call: GitHubCall, url: URL): string {
+  return `${authScope(call.auth)}|${call.media}|${url.href}`;
+}
+
+function requestInit(
+  state: ClientState,
+  call: Request,
+  signal: AbortSignal,
+  cached: EtagEntry | undefined,
+): RequestInit {
+  const headers: Record<string, string> = {
+    Accept: GITHUB_ACCEPT[call.media],
+    "User-Agent": state.userAgent,
+    "X-GitHub-Api-Version": GITHUB_API_VERSION,
   };
+  if (call.graphql !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (cached !== undefined) {
+    headers["If-None-Match"] = cached.etag;
+  }
+  if (call.graphql === undefined) {
+    return { method: "GET", headers, signal };
+  }
+  const { document, variables } = call.graphql;
+  return { method: "POST", headers, body: JSON.stringify({ query: document, variables }), signal };
+}
 
-  const exchange = async (
-    call: Request,
-    start: URL,
-    signal: AbortSignal,
-  ): Promise<GitHubResult<string>> => {
-    let url = start;
-    for (let hop = 0; ; hop += 1) {
-      const post = call.graphql !== undefined;
-      const key = etagKey(call, url);
-      const cached = post ? undefined : etags.get(key);
-      let response: Response;
-      try {
-        response = await transport(url.href, requestInit(call, signal, cached));
-      } catch {
-        return fail(signal.aborted ? { code: "timeout" } : { code: "network" });
-      }
-      if (isRedirect(response.status)) {
-        await discard(response);
-        const next = post ? null : redirectTarget(response, url);
-        if (next === null || hop >= MAX_REDIRECTS) {
-          return fail({ code: "badResponse", status: response.status });
-        }
-        url = next;
-        continue;
-      }
-      if (response.status === 304 && cached !== undefined) {
-        await discard(response);
-        return { ok: true, value: cached.body };
-      }
-      if (response.status < 200 || response.status > 299) {
-        await discard(response);
-        const failure = failureForStatus(response, now());
-        if (failure.code === "rateLimited") {
-          shutUntil.set(rateLimitKey(call), failure.resetAt);
-        }
-        return fail(failure);
-      }
-      // A 2xx JSON error document would parse as an empty diff and put every comment outside it.
-      if (!mediaMatches(response, call.media)) {
-        await discard(response);
-        return fail({ code: "badResponse", status: null });
-      }
-      const body = await readCapped(response, call.maxBytes, signal);
-      if (body.ok) {
-        const etag = response.headers.get("etag");
-        if (!post && etag !== null) {
-          etags.set(key, { etag, body: body.text });
-        }
-        return { ok: true, value: body.text };
-      }
-      switch (body.reason) {
-        case "tooLarge":
-          return fail({ code: "tooLarge" });
-        case "aborted":
-          return fail({ code: "timeout" });
-        case "failed":
-          return fail({ code: "network" });
-      }
-    }
-  };
+function bodyFailure(reason: BodyFailure): GitHubFailure {
+  switch (reason) {
+    case "tooLarge":
+      return { code: "tooLarge" };
+    case "aborted":
+      return { code: "timeout" };
+    case "failed":
+      return { code: "network" };
+  }
+}
 
-  const run = async (call: Request): Promise<GitHubResult<string>> => {
-    const opensAt = shutUntil.get(rateLimitKey(call));
-    if (opensAt !== undefined) {
-      if (now() < opensAt) {
-        return fail({ code: "rateLimited", resetAt: opensAt });
-      }
-      shutUntil.delete(rateLimitKey(call));
+type Exchange = { call: Request; key: string; cached: EtagEntry | undefined; signal: AbortSignal };
+
+async function answerOf(
+  state: ClientState,
+  exchange: Exchange,
+  response: Response,
+): Promise<GitHubResult<string>> {
+  const { call, cached } = exchange;
+  if (response.status === 304 && cached !== undefined) {
+    await discard(response);
+    return { ok: true, value: cached.body };
+  }
+  if (response.status < 200 || response.status > 299) {
+    await discard(response);
+    const failure = failureForStatus(response, state.now());
+    if (failure.code === "rateLimited") {
+      state.shutUntil.set(rateLimitKey(call), failure.resetAt);
     }
-    const url = apiUrl(call.path, call.query);
-    if (url === null) {
-      return fail({ code: "badResponse", status: null });
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    return fail(failure);
+  }
+  // A 2xx JSON error document would parse as an empty diff and put every comment outside it.
+  if (!mediaMatches(response, call.media)) {
+    await discard(response);
+    return fail({ code: "badResponse", status: null });
+  }
+  const body = await readCapped(response, call.maxBytes, exchange.signal);
+  if (!body.ok) {
+    return fail(bodyFailure(body.reason));
+  }
+  const etag = response.headers.get("etag");
+  if (call.graphql === undefined && etag !== null) {
+    state.etags.set(exchange.key, { etag, body: body.text });
+  }
+  return { ok: true, value: body.text };
+}
+
+async function exchangeAt(
+  state: ClientState,
+  call: Request,
+  start: URL,
+  signal: AbortSignal,
+): Promise<GitHubResult<string>> {
+  const post = call.graphql !== undefined;
+  let url = start;
+  for (let hop = 0; ; hop += 1) {
+    const key = etagKey(call, url);
+    const cached = post ? undefined : state.etags.get(key);
+    let response: Response;
     try {
-      return await exchange(call, url, controller.signal);
-    } finally {
-      clearTimeout(timer);
-      controller.abort();
+      response = await state.transport(url.href, requestInit(state, call, signal, cached));
+    } catch {
+      return fail(signal.aborted ? { code: "timeout" } : { code: "network" });
     }
-  };
+    if (!isRedirect(response.status)) {
+      return answerOf(state, { call, key, cached, signal }, response);
+    }
+    await discard(response);
+    const next = post ? null : redirectTarget(response, url);
+    if (next === null || hop >= MAX_REDIRECTS) {
+      return fail({ code: "badResponse", status: response.status });
+    }
+    url = next;
+  }
+}
 
-  const getOnly = (call: GitHubCall): Request => ({
+async function run(state: ClientState, call: Request): Promise<GitHubResult<string>> {
+  const opensAt = state.shutUntil.get(rateLimitKey(call));
+  if (opensAt !== undefined) {
+    if (state.now() < opensAt) {
+      return fail({ code: "rateLimited", resetAt: opensAt });
+    }
+    state.shutUntil.delete(rateLimitKey(call));
+  }
+  const url = apiUrl(call.path, call.query);
+  if (url === null) {
+    return fail({ code: "badResponse", status: null });
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), state.timeoutMs);
+  try {
+    return await exchangeAt(state, call, url, controller.signal);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+function getOnly(call: GitHubCall): Request {
+  return {
     path: call.path,
     ...(call.query === undefined ? {} : { query: call.query }),
     media: call.media,
     auth: call.auth,
     resource: call.resource,
     maxBytes: call.maxBytes,
-  });
+  };
+}
 
-  const graphqlPath = (path: string): boolean =>
-    path.toLowerCase().replace(/\/+$/u, "") === GRAPHQL_PATH;
+function isGraphqlPath(path: string): boolean {
+  return path.toLowerCase().replace(/\/+$/u, "") === GRAPHQL_PATH;
+}
 
+export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
+  const state: ClientState = {
+    transport: options.transport,
+    userAgent: options.userAgent,
+    timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    now: options.now ?? Date.now,
+    shutUntil: new Map(),
+    etags: createEtagCache(),
+  };
   return {
     send: (call) =>
-      graphqlPath(call.path)
+      isGraphqlPath(call.path)
         ? Promise.resolve(fail({ code: "badResponse", status: null }))
-        : run(getOnly(call)),
+        : run(state, getOnly(call)),
     graphql: (auth, document, variables) =>
       // The type holds against every string except one typed any.
       isGraphqlDocument(document)
-        ? run({
+        ? run(state, {
             path: GRAPHQL_PATH,
             media: "json",
             auth,
