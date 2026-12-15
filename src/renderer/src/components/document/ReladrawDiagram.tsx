@@ -100,6 +100,7 @@ export function ReladrawDiagram({ source, fence }: ReladrawDiagramProps): ReactE
       </div>
     );
   }
+  // Drawn as an <img data:> URL, never inserted: an SVG image runs no script and follows no link.
   if (image === null) {
     return fence;
   }

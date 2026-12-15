@@ -45,6 +45,7 @@ const GutterAddButton = memo(function GutterAddButton({
   onOpenDraft,
 }: GutterAddButtonProps): ReactElement {
   const [ranged, setRanged] = useState(false);
+  // Read on each way in: Pierre fires per line of a drag and moves this slot between rows.
   const syncRanged = useCallback((): void => {
     setRanged(selectionRange(handleRef.current?.getSelectedLines() ?? null, item.id) !== null);
   }, [handleRef, item.id]);
@@ -64,6 +65,7 @@ const GutterAddButton = memo(function GutterAddButton({
         onPointerMove={syncRanged}
         onPointerDown={syncRanged}
         onFocus={syncRanged}
+        // Restores what Pierre's [data-utility-button] carried, or the button paints under the line numbers.
         style={{ position: "relative", zIndex: 4, marginRight: "calc(-1lh + 1ch)" }}
         onClick={() => {
           const handle = handleRef.current;

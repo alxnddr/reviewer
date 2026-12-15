@@ -78,6 +78,7 @@ export function CommentNavIndicator({
           size="icon-sm"
           className={cn("rounded-full", GLASS_MUTED)}
           aria-label="Stop navigating comments"
+          // Wrapped: a click event passed straight through would land in the session-bound id slot.
           onClick={() => onClose()}
         >
           <X />

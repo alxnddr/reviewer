@@ -50,6 +50,7 @@ export function AppShell({ banner, notice, sidebar, children }: AppShellProps): 
     if (railCollapsed) {
       rail.collapse();
     } else if (rail.isCollapsed()) {
+      // resize() to the stored width, not expand(): expand forgets its size across a relaunch. A stored 0 is a rail dragged shut.
       const stored = defaultLayout?.["sidebar"];
       rail.resize(stored !== undefined && stored > 0 ? `${stored}%` : RAIL_DEFAULT_SIZE);
     }
@@ -88,6 +89,7 @@ export function AppShell({ banner, notice, sidebar, children }: AppShellProps): 
           groupResizeBehavior="preserve-pixel-size"
           className="max-md:hidden"
           onResize={(size, _id, previous) => {
+            // previous is undefined on the first measure, where an unlaid-out 0 would read as closed.
             if (previous !== undefined) {
               setRailCollapsed(size.asPercentage === 0);
             }

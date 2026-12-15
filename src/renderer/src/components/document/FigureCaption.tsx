@@ -23,6 +23,7 @@ type PlaceProps = {
 
 const OPEN_IN_DIFF = "Open in the diff";
 
+// Tailwind reads class names whole, so each container threshold is spelt out.
 const PLACES_BESIDE_TITLE = {
   one: "ml-auto max-w-[60%] shrink-0 @max-[13.5rem]:ml-0 @max-[13.5rem]:max-w-none @max-[13.5rem]:basis-full",
   pair: "ml-auto max-w-[60%] shrink-0 @max-[30rem]:ml-0 @max-[30rem]:max-w-none @max-[30rem]:basis-full",

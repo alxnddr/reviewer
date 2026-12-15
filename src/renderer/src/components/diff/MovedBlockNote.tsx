@@ -37,6 +37,7 @@ export function MovedBlockNote({ slot, onFollow }: MovedBlockNoteProps): ReactEl
               endLine: other.endLine,
             })
           }
+          // Button's base is shrink-0: shrink, basis and overflow keep the chip inside a split lane.
           className="mx-0.5 h-auto min-w-0 shrink grow basis-[9rem] max-w-max justify-start gap-0 overflow-hidden rounded-[5px] bg-field px-1.5 text-xs leading-5 text-foreground hover:bg-border"
         >
           <FileTypeIcon path={other.file} className="mr-1 size-3" />

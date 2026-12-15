@@ -39,6 +39,7 @@ type CommentSlotHandlers = {
 function FocusedCommentThread(
   props: Omit<ComponentProps<typeof CommentThread>, "active">,
 ): ReactElement {
+  // Reads its own ring from the store so a focus move changes no diff item.
   const active = useReviewStore(
     (state) => selectActiveSlice(state)?.activeCommentId === props.comment.id,
   );

@@ -14,6 +14,7 @@ export type DocumentFigures = {
   findings: FindingLinks | undefined;
 };
 
+// A context because react-markdown hands tag components only what the mark carries.
 export const DocumentFiguresContext = createContext<DocumentFigures>({
   files: { phase: "unavailable" },
   diffPaths: null,
@@ -23,4 +24,5 @@ export const DocumentFiguresContext = createContext<DocumentFigures>({
   findings: undefined,
 });
 
+// True inside a followable element: a nested link draws as words (a button in a button navigates twice).
 export const InLink = createContext(false);
