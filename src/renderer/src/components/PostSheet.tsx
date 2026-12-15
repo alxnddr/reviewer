@@ -83,7 +83,7 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
 const EMPTY_COMMENTS: Comment[] = [];
 
-export type PostingView = {
+type PostingView = {
   sessionId: SessionId;
   pr: PullRequest;
   posting: PostingState;

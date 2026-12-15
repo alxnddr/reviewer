@@ -451,9 +451,7 @@ function PrepareSection(): ReactElement | null {
             />
           )}
           {prepared.historyNotice !== null && (
-            <p id="pull-request-history-notice" className="text-xs text-text-muted">
-              {prepared.historyNotice}
-            </p>
+            <p className="text-xs text-text-muted">{prepared.historyNotice}</p>
           )}
           <button
             type="button"

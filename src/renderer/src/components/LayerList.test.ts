@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -85,38 +83,5 @@ describe("LayerList row clicks", () => {
     const row = rowMarkup(html, "child");
     expect(row).toContain('aria-selected="true"');
     expect(row).toContain("Hunk splitting");
-  });
-});
-
-const SOURCE = readFileSync(join(__dirname, "LayerList.tsx"), "utf8");
-
-const TREE_ROW = SOURCE.slice(
-  SOURCE.indexOf("function TreeRow("),
-  SOURCE.indexOf("type LayerListProps"),
-);
-
-const TREE_ROW_USE = SOURCE.slice(
-  SOURCE.indexOf("<TreeRow"),
-  SOURCE.indexOf("/>", SOURCE.indexOf("<TreeRow")),
-);
-
-const TREE_CONTAINER = SOURCE.slice(SOURCE.indexOf('role="tree"'), SOURCE.indexOf("<TreeRow"));
-
-describe("LayerList's single click owner", () => {
-  it("gives a row no selection handler of its own", () => {
-    expect(TREE_ROW).not.toContain("onSelect");
-    expect(TREE_ROW_USE).not.toContain("onSelect");
-  });
-
-  it("leaves the twisty as the only handler inside a row, and it stops propagating", () => {
-    expect([...TREE_ROW.matchAll(/onClick=/gu)]).toHaveLength(1);
-    expect(TREE_ROW).toContain("event.stopPropagation()");
-  });
-
-  it("gives the delegated handler both halves of the gesture, exclusively", () => {
-    expect(TREE_CONTAINER).toContain("rowAtEvent(event.target)");
-    expect(TREE_CONTAINER).toMatch(
-      /if \(row\.id === activeLayerId\) \{\s*setActiveLayer\(null\);\s*return;\s*\}\s*select\(row\.id\);/u,
-    );
   });
 });

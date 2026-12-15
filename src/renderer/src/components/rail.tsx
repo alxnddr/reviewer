@@ -4,7 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 import { TooltipHint } from "@/components/ui/tooltip";
 
-export const RAIL_FOCUS =
+const RAIL_FOCUS =
   "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none";
 
 export const RAIL_LIST = "group outline-none";
@@ -14,7 +14,6 @@ export const RAIL_ACTIVE_ITEM =
 
 export const RAIL_GLYPH = "size-3.5 shrink-0";
 
-export const RAIL_ROW_PX = 28;
 export const RAIL_ROW_TALL_PX = 44;
 
 const RAIL_INSET_PX = 4;
