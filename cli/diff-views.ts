@@ -15,7 +15,8 @@ import {
   type HunkLines,
   type NonCoverableReason,
 } from "../src/tools/review-coverage";
-import { describeReason } from "./coverage-report";
+import { describeReason, spanText } from "./coverage-report";
+import { widest } from "./shown-text";
 
 type PatchSection = { readonly file: PatchFile; readonly text: string };
 
@@ -85,14 +86,12 @@ export function statLines(stats: readonly FileStat[]): string[] {
   const added = stats.map((stat) => `+${stat.added}`);
   const removed = stats.map((stat) => `-${stat.removed}`);
   const hunks = stats.map((stat) => hunkCount(stat.hunks));
-  const width = (column: readonly string[]): number =>
-    Math.max(0, ...column.map((cell) => cell.length));
   const lines = stats.map((stat, at) =>
     [
       STATUS_LETTER[stat.status],
-      (added[at] ?? "").padStart(width(added)),
-      (removed[at] ?? "").padStart(width(removed)),
-      (hunks[at] ?? "").padEnd(width(hunks)),
+      (added[at] ?? "").padStart(widest(added)),
+      (removed[at] ?? "").padStart(widest(removed)),
+      (hunks[at] ?? "").padEnd(widest(hunks)),
       `${stat.file}${statNote(stat)}`,
     ].join("  "),
   );
@@ -211,12 +210,6 @@ function hunkHeader(hunk: HunkLines, context: string | undefined): string {
   ].filter((side) => side !== null);
   const tail = context === undefined || context === "" ? "" : ` ${context}`;
   return `@@ ${sides.join(" ")} @@${tail}`;
-}
-
-function spanText(span: { readonly startLine: number; readonly endLine: number }): string {
-  return span.startLine === span.endLine
-    ? `${span.startLine}`
-    : `${span.startLine}-${span.endLine}`;
 }
 
 function numberedLine(line: HunkLine, width: number): string {

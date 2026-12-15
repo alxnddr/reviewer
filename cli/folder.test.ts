@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 import { draftLine } from "./commands/emit";
 import { loadReview } from "../src/shared/node/review-store/read";
 import type { ReviewKind } from "../src/shared/review-kind";
-import { DRAFT_EXCLUDE } from "./draft";
+import { DRAFT_EXCLUDE } from "./draft-write";
 import {
   FIXTURE_ENV,
   fixtureGit,

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { encodeText } from "../src/shared/review-files/text";
-import { writeNewDraftFiles } from "./draft";
+import { writeNewDraftFiles } from "./draft-write";
 
 function folder(): string {
   return mkdtempSync(join(tmpdir(), "rvw-draft-files-"));

@@ -9,7 +9,7 @@ import type { DraftReviewJson } from "../src/shared/review-files/review-json";
 import { EXIT_PROBLEMS, type LocalContext } from "./context";
 import { openDraft } from "./draft";
 import type { CliError } from "./errors";
-import { locatedFileProblem, locatedLine } from "./located";
+import { locatedFileProblem, writeProblems, type LocatedProblem } from "./located";
 import { defaultReviewPath, readCliReview, type CliReview } from "./review-source";
 
 export type IdentifiedFinding = {
@@ -41,7 +41,7 @@ export type ReadableReview = {
 
 type ReadableReviewRead =
   | { readonly kind: "read"; readonly review: ReadableReview }
-  | { readonly kind: "refused"; readonly path: string; readonly lines: readonly string[] }
+  | { readonly kind: "refused"; readonly path: string; readonly located: readonly LocatedProblem[] }
   | { readonly kind: "cannotRun"; readonly error: CliError };
 
 export async function readReviewForReading(
@@ -79,46 +79,37 @@ export async function readReviewForReading(
       : {
           kind: "refused",
           path,
-          lines: read.problems.map((problem) => locatedLine(locatedFileProblem(problem))),
+          located: read.problems.map(locatedFileProblem),
         };
   }
   return readable(path, read.review);
 }
 
 function readable(path: string, review: CliReview): ReadableReviewRead {
-  switch (review.form) {
-    case "draft":
-    case "sealed": {
-      const comments = review.form === "draft" ? review.comments : review.artifact.comments;
-      const findings = identified(comments, review.locations);
-      const layers = folderLayers(
-        review.form === "draft" ? review.layers : review.artifact.layers,
-        review.locations,
-        "layers",
-      );
-      if (findings === null || layers === null) {
-        return {
-          kind: "cannotRun",
-          error: { code: "internal", message: `${path}: an entry read from no file — a bug` },
-        };
-      }
-      return {
-        kind: "read",
-        review: {
-          path,
-          findings,
-          unreadFindings: [],
-          layers,
-          origin:
-            review.form === "draft"
-              ? { form: "draft", root: review.root, reviewJson: review.reviewJson }
-              : { form: "written", artifact: review.artifact },
-          leftOut: review.form === "draft" ? null : review.leftOut,
-          problems: review.form === "draft" && review.overviewPending ? 1 : 0,
-        },
-      };
-    }
+  const draft = review.form === "draft";
+  const entries = draft ? review : review.artifact;
+  const findings = identified(entries.comments, review.locations);
+  const layers = folderLayers(entries.layers, review.locations, "layers");
+  if (findings === null || layers === null) {
+    return {
+      kind: "cannotRun",
+      error: { code: "internal", message: `${path}: an entry read from no file — a bug` },
+    };
   }
+  return {
+    kind: "read",
+    review: {
+      path,
+      findings,
+      unreadFindings: [],
+      layers,
+      origin: draft
+        ? { form: "draft", root: review.root, reviewJson: review.reviewJson }
+        : { form: "written", artifact: review.artifact },
+      leftOut: draft ? null : review.leftOut,
+      problems: draft && review.overviewPending ? 1 : 0,
+    },
+  };
 }
 
 async function draftInProgress(
@@ -195,11 +186,8 @@ function folderLayers(
 export function writeUnreadable(
   context: LocalContext,
   path: string,
-  lines: readonly string[],
+  located: readonly LocatedProblem[],
 ): void {
   context.process.exitCode = EXIT_PROBLEMS;
-  context.process.stderr.write(`${path}: ${lines.length} problem(s) — it does not read\n`);
-  for (const line of lines) {
-    context.process.stderr.write(`${line}\n`);
-  }
+  writeProblems(context, `${path}: ${located.length} problem(s) — it does not read`, located);
 }

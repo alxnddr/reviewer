@@ -14,6 +14,8 @@ import type {
   ValidationProblem,
   ValidationWarning,
 } from "../src/tools/review-problems";
+import { EXIT_PROBLEMS, type LocalContext } from "./context";
+import { writeJson, type JsonLayout } from "./errors";
 import { shownField } from "./shown-text";
 
 export type LocatedProblem = {
@@ -37,6 +39,46 @@ export type FolderMap = {
   readonly layers: readonly ProseLayer[];
   readonly overviewBody: string | null;
 };
+
+type MapSource = {
+  readonly comments: readonly ProseComment[];
+  readonly layers: readonly ProseLayer[];
+  readonly overview?: { readonly body: string } | null | undefined;
+};
+
+export function folderMapOf(locations: FileLocations, source: MapSource): FolderMap {
+  return {
+    locations,
+    comments: source.comments,
+    layers: source.layers,
+    overviewBody: source.overview?.body ?? null,
+  };
+}
+
+export function writeProblems(
+  context: LocalContext,
+  header: string,
+  located: readonly LocatedProblem[],
+): void {
+  context.process.stderr.write(`${header}\n`);
+  for (const problem of located) {
+    context.process.stderr.write(`${locatedLine(problem)}\n`);
+  }
+}
+
+export function writeRefusal(
+  context: LocalContext,
+  layout: JsonLayout | null,
+  header: string,
+  located: readonly LocatedProblem[],
+): void {
+  context.process.exitCode = EXIT_PROBLEMS;
+  if (layout === null) {
+    writeProblems(context, header, located);
+  } else {
+    writeJson(context, { ok: false, located }, layout);
+  }
+}
 
 const AT_REVIEW_JSON: FileLocation = { file: REVIEW_JSON, line: 1, column: 1 };
 
@@ -100,17 +142,19 @@ function problemLocation(problem: ValidationProblem, map: FolderMap, repeat: num
       return fieldStart(map.locations, "overview.because");
     case "unresolvedLink":
     case "referenceNotAtHead":
-      return reference(map, problem.site, problem.url, repeat, "link");
+      return reference(map, repeat, { site: problem.site, target: problem.url, form: "link" });
     case "malformedReference":
-      return reference(
-        map,
-        problem.site,
-        problem.url,
-        repeat,
-        problem.why === "definition" ? "definition" : "link",
-      );
+      return reference(map, repeat, {
+        site: problem.site,
+        target: problem.url,
+        form: problem.why === "definition" ? "definition" : "link",
+      });
     case "referenceOutdated":
-      return reference(map, problem.site, placeSpelling(problem.anchor), repeat, "link");
+      return reference(map, repeat, {
+        site: problem.site,
+        target: placeSpelling(problem.anchor),
+        form: "link",
+      });
     case "documentSyntax":
     case "documentTag":
     case "tagLocationOutdated":
@@ -196,12 +240,16 @@ function endsTarget(text: string, end: number): boolean {
   return next === undefined || next === "\n" || next === " " || next === "\t";
 }
 
+type ReferenceAt = {
+  readonly site: ProseSite;
+  readonly target: string;
+  readonly form: ReferenceForm;
+};
+
 function reference(
   map: FolderMap,
-  site: ProseSite,
-  target: string,
   repeat: number,
-  form: ReferenceForm,
+  { site, target, form }: ReferenceAt,
 ): FileLocation {
   const texts = siteTexts(map, site);
   const spelt = FORM_NEEDLE[form];

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewFiles } from "../src/shared/review-files/names";
-import { existingOverview, sourceError } from "./review-source";
+import { existingOverview } from "./overview-text";
+import { sourceError } from "./source-error";
 
 describe("sourceError", () => {
   it("says a duplicate is in the zip for a zip, and two spellings in the folder for a folder", () => {

@@ -15,3 +15,7 @@ export function shownBlock(text: string): string {
     .map((line) => (line.length > MAX_BLOCK_LINE ? `${line.slice(0, MAX_BLOCK_LINE)}…` : line))
     .join("\n");
 }
+
+export function widest(cells: readonly string[]): number {
+  return Math.max(0, ...cells.map((cell) => cell.length));
+}

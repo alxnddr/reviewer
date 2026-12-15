@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { buildCommand } from "@stricli/core";
 import { reviewKindOf } from "../../src/shared/review-kind";
 import { errorMessage } from "../../src/shared/errors";
-import { git } from "../git";
+import { toplevel } from "../git";
 import { launchReviewer } from "../launch";
 import { EXIT_READY, type LocalContext } from "../context";
 import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
@@ -100,18 +100,15 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
 
     let repo: string | null = null;
     if (flags.repo !== undefined) {
-      const toplevel = git(this.env, resolve(this.cwd, flags.repo), {
-        subcommand: "rev-parse",
-        args: ["--show-toplevel"],
-      });
-      if (!toplevel.ok) {
+      const top = toplevel(this.env, resolve(this.cwd, flags.repo));
+      if (!top.ok) {
         writeCannotRun(this, layout, {
           code: "gitFailed",
-          message: `--repo ${flags.repo} is not a git work tree: ${toplevel.message}`,
+          message: `--repo ${flags.repo} is not a git work tree: ${top.message}`,
         });
         return;
       }
-      repo = toplevel.stdout.trim();
+      repo = top.path;
     }
 
     const launched = launchReviewer(this.platform, path, repo);

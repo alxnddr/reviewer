@@ -267,6 +267,34 @@ function spawnsIn(text: string, file = "sample.ts"): SpawnScan {
   return { commands, problems };
 }
 
+function spawnReachedOtherwise(node: ts.Node, importSpecifiers: ReadonlySet<ts.Node>): string[] {
+  const problems: string[] = [];
+  if (isStringish(node) && CHILD_PROCESS.has(node.text) && !importSpecifiers.has(node)) {
+    problems.push("child_process reached another way");
+  }
+  if (
+    ts.isPropertyAccessExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === "Bun" &&
+    BUN_SPAWNS.has(node.name.text)
+  ) {
+    problems.push(`Bun.${node.name.text}`);
+  }
+  return problems;
+}
+
+function isNameOnly(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  return (
+    ts.isImportSpecifier(parent) ||
+    ((ts.isPropertyAccessExpression(parent) ||
+      ts.isPropertyAssignment(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isPropertyDeclaration(parent)) &&
+      parent.name === node)
+  );
+}
+
 function scanSpawns(text: string, file: string): SpawnScan {
   const source = parse(text, file);
   const commands: string[] = [];
@@ -310,31 +338,11 @@ function scanSpawns(text: string, file: string): SpawnScan {
   }
 
   walk(source, (node) => {
-    if (isStringish(node) && CHILD_PROCESS.has(node.text) && !importSpecifiers.has(node)) {
-      problems.push("child_process reached another way");
-    }
-    if (
-      ts.isPropertyAccessExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "Bun" &&
-      BUN_SPAWNS.has(node.name.text)
-    ) {
-      problems.push(`Bun.${node.name.text}`);
-    }
-    if (!ts.isIdentifier(node) || !spawnNames.has(node.text)) {
+    problems.push(...spawnReachedOtherwise(node, importSpecifiers));
+    if (!ts.isIdentifier(node) || !spawnNames.has(node.text) || isNameOnly(node)) {
       return;
     }
     const parent = node.parent;
-    const isNameOnly =
-      ts.isImportSpecifier(parent) ||
-      ((ts.isPropertyAccessExpression(parent) ||
-        ts.isPropertyAssignment(parent) ||
-        ts.isMethodDeclaration(parent) ||
-        ts.isPropertyDeclaration(parent)) &&
-        parent.name === node);
-    if (isNameOnly) {
-      return;
-    }
     if (ts.isCallExpression(parent) && parent.expression === node) {
       const scan = callProblems(source, parent);
       commands.push(...scan.commands);
@@ -473,9 +481,13 @@ function isPropertyName(node: ts.Identifier): boolean {
   );
 }
 
-function networkSurfaceIn(text: string, file: string): string[] {
-  const source = parse(text, file);
-  const problems = new Set<string>();
+type SurfaceSite = {
+  readonly source: ts.SourceFile;
+  readonly file: string;
+  readonly declared: ReadonlySet<string>;
+};
+
+function declaredNames(source: ts.SourceFile): Set<string> {
   const declared = new Set<string>();
   walk(source, (node) => {
     if (
@@ -491,141 +503,206 @@ function networkSurfaceIn(text: string, file: string): string[] {
       declared.add(node.name.text);
     }
   });
+  return declared;
+}
+
+function identifierProblems(node: ts.Node, { declared }: SurfaceSite): string[] {
+  if (!ts.isIdentifier(node)) {
+    return [];
+  }
+  const problems: string[] = [];
+  if (NETWORK_GLOBALS.has(node.text)) {
+    problems.push(`network global: ${node.text}`);
+  }
+  const read = !isPropertyName(node) && !ts.isModuleDeclaration(node.parent);
+  if (
+    read &&
+    (RUNTIME_GLOBALS.has(node.text) ||
+      (BROWSER_GLOBAL_OBJECTS.has(node.text) && !declared.has(node.text)))
+  ) {
+    problems.push(`global: ${node.text}`);
+  }
+  if (read && LOADER_NAMES.has(node.text)) {
+    problems.push(`runs or loads by a value: ${node.text}`);
+  }
+  return problems;
+}
+
+function loaderProblems(node: ts.Node, { source }: SurfaceSite): string[] {
+  const problems: string[] = [];
+  if (
+    (ts.isPropertyAccessExpression(node) && LOADER_PROPERTIES.has(node.name.text)) ||
+    (ts.isElementAccessExpression(node) &&
+      ts.isStringLiteralLike(node.argumentExpression) &&
+      (LOADER_PROPERTIES.has(node.argumentExpression.text) ||
+        NETWORK_GLOBALS.has(node.argumentExpression.text)))
+  ) {
+    problems.push(`runs or loads by a value: .${node.getText(source).split(/[.[]/u).at(-1) ?? ""}`);
+  }
+  return problems;
+}
+
+function computedLoadProblems(node: ts.Node): string[] {
+  const problems: string[] = [];
+  if (
+    ts.isCallExpression(node) &&
+    (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === "require") ||
+      (ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "require")) &&
+    (node.arguments[0] === undefined || !isStringish(node.arguments[0]))
+  ) {
+    problems.push("a module loaded by a computed name");
+  }
+  return problems;
+}
+
+function reflectionProblems(node: ts.Node, { source }: SurfaceSite): string[] {
+  const problems: string[] = [];
+  if (
+    (ts.isIdentifier(node) && !isPropertyName(node) && INTRINSIC_NAMES.has(node.text)) ||
+    (ts.isPropertyAccessExpression(node) && INTRINSIC_PROPERTIES.has(node.name.text)) ||
+    (ts.isElementAccessExpression(node) &&
+      ts.isStringLiteralLike(node.argumentExpression) &&
+      INTRINSIC_PROPERTIES.has(node.argumentExpression.text))
+  ) {
+    problems.push("reflects on or rewrites a built-in");
+  }
+  if (
+    ts.isElementAccessExpression(node) &&
+    ts.isIdentifier(unwrapped(node.expression)) &&
+    COMPUTED_GLOBALS.has(unwrapped(node.expression).getText(source)) &&
+    !ts.isStringLiteralLike(node.argumentExpression) &&
+    !ts.isNumericLiteral(node.argumentExpression)
+  ) {
+    problems.push(`a member of ${unwrapped(node.expression).getText(source)} by a computed name`);
+  }
+  return problems;
+}
+
+function gitProgramProblems(node: ts.Node, { source, file }: SurfaceSite): string[] {
+  const problems: string[] = [];
+  const piece =
+    isStringish(node) ||
+    ts.isTemplateHead(node) ||
+    ts.isTemplateMiddle(node) ||
+    ts.isTemplateTail(node)
+      ? node.text
+      : null;
+  if (piece !== null && GIT_PROGRAM_TEXT.test(piece)) {
+    problems.push(`git runs a program or hands over a credential: ${piece.trim().slice(0, 40)}`);
+  }
+  if (piece !== null && GIT_PROGRAM_OPTIONS.has(piece.trim()) && file !== GIT_CONFIG_FILE) {
+    problems.push(`a git option that runs a program: ${piece.trim()}`);
+  }
+  if (
+    (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) &&
+    GIT_COMMAND_TYPES.test(node.type.getText(source))
+  ) {
+    problems.push("a git command cast into being");
+  }
+  return problems;
+}
+
+const SURFACE_CHECKS: readonly ((node: ts.Node, site: SurfaceSite) => string[])[] = [
+  identifierProblems,
+  loaderProblems,
+  computedLoadProblems,
+  reflectionProblems,
+  gitProgramProblems,
+];
+
+function moduleProblem(reference: ModuleReference): string | null {
+  if (reference.typeOnly) {
+    return null;
+  }
+  if (isBuiltin(reference.specifier)) {
+    const name = reference.specifier.replace(/^node:/u, "");
+    return CLI_BUILTINS.has(name) ? null : `builtin ${name}`;
+  }
+  if (/^[./]/u.test(reference.specifier)) {
+    return null;
+  }
+  const parts = reference.specifier.split("/");
+  const name = (reference.specifier.startsWith("@") ? parts.slice(0, 2) : parts.slice(0, 1)).join(
+    "/",
+  );
+  return CLI_PACKAGES.has(name) ? null : `package ${name}`;
+}
+
+function networkSurfaceIn(text: string, file: string): string[] {
+  const source = parse(text, file);
+  const problems = new Set<string>();
+  const site = { source, file, declared: declaredNames(source) };
   walk(source, (node) => {
-    if (ts.isIdentifier(node)) {
-      if (NETWORK_GLOBALS.has(node.text)) {
-        problems.add(`network global: ${node.text}`);
-      }
-      const read = !isPropertyName(node) && !ts.isModuleDeclaration(node.parent);
-      if (
-        read &&
-        (RUNTIME_GLOBALS.has(node.text) ||
-          (BROWSER_GLOBAL_OBJECTS.has(node.text) && !declared.has(node.text)))
-      ) {
-        problems.add(`global: ${node.text}`);
-      }
-      if (read && LOADER_NAMES.has(node.text)) {
-        problems.add(`runs or loads by a value: ${node.text}`);
-      }
-    }
-    if (
-      (ts.isPropertyAccessExpression(node) && LOADER_PROPERTIES.has(node.name.text)) ||
-      (ts.isElementAccessExpression(node) &&
-        ts.isStringLiteralLike(node.argumentExpression) &&
-        (LOADER_PROPERTIES.has(node.argumentExpression.text) ||
-          NETWORK_GLOBALS.has(node.argumentExpression.text)))
-    ) {
-      problems.add(
-        `runs or loads by a value: .${node.getText(source).split(/[.[]/u).at(-1) ?? ""}`,
-      );
-    }
-    if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === "require") ||
-        (ts.isPropertyAccessExpression(node.expression) &&
-          node.expression.name.text === "require")) &&
-      (node.arguments[0] === undefined || !isStringish(node.arguments[0]))
-    ) {
-      problems.add("a module loaded by a computed name");
-    }
-    if (
-      (ts.isIdentifier(node) && !isPropertyName(node) && INTRINSIC_NAMES.has(node.text)) ||
-      (ts.isPropertyAccessExpression(node) && INTRINSIC_PROPERTIES.has(node.name.text)) ||
-      (ts.isElementAccessExpression(node) &&
-        ts.isStringLiteralLike(node.argumentExpression) &&
-        INTRINSIC_PROPERTIES.has(node.argumentExpression.text))
-    ) {
-      problems.add("reflects on or rewrites a built-in");
-    }
-    if (
-      ts.isElementAccessExpression(node) &&
-      ts.isIdentifier(unwrapped(node.expression)) &&
-      COMPUTED_GLOBALS.has(unwrapped(node.expression).getText(source)) &&
-      !ts.isStringLiteralLike(node.argumentExpression) &&
-      !ts.isNumericLiteral(node.argumentExpression)
-    ) {
-      problems.add(`a member of ${unwrapped(node.expression).getText(source)} by a computed name`);
-    }
-    const piece =
-      isStringish(node) ||
-      ts.isTemplateHead(node) ||
-      ts.isTemplateMiddle(node) ||
-      ts.isTemplateTail(node)
-        ? node.text
-        : null;
-    if (piece !== null && GIT_PROGRAM_TEXT.test(piece)) {
-      problems.add(`git runs a program or hands over a credential: ${piece.trim().slice(0, 40)}`);
-    }
-    if (piece !== null && GIT_PROGRAM_OPTIONS.has(piece.trim()) && file !== GIT_CONFIG_FILE) {
-      problems.add(`a git option that runs a program: ${piece.trim()}`);
-    }
-    if (
-      (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) &&
-      GIT_COMMAND_TYPES.test(node.type.getText(source))
-    ) {
-      problems.add("a git command cast into being");
+    for (const problem of SURFACE_CHECKS.flatMap((check) => check(node, site))) {
+      problems.add(problem);
     }
   });
   for (const reference of moduleReferencesIn(source)) {
-    if (reference.typeOnly) {
-      continue;
-    }
-    if (isBuiltin(reference.specifier)) {
-      const name = reference.specifier.replace(/^node:/u, "");
-      if (!CLI_BUILTINS.has(name)) {
-        problems.add(`builtin ${name}`);
-      }
-    } else if (!/^[./]/u.test(reference.specifier)) {
-      const parts = reference.specifier.split("/");
-      const name = (
-        reference.specifier.startsWith("@") ? parts.slice(0, 2) : parts.slice(0, 1)
-      ).join("/");
-      if (!CLI_PACKAGES.has(name)) {
-        problems.add(`package ${name}`);
-      }
+    const problem = moduleProblem(reference);
+    if (problem !== null) {
+      problems.add(problem);
     }
   }
   return [...problems].toSorted();
 }
 
-function moduleReferencesIn(
-  source: ts.SourceFile,
-): { readonly specifier: string; readonly typeOnly: boolean }[] {
-  const found: { specifier: string; typeOnly: boolean }[] = [];
+type ModuleReference = { readonly specifier: string; readonly typeOnly: boolean };
+
+function importTypeOnly(clause: ts.ImportClause | undefined): boolean {
+  const bindings = clause?.namedBindings;
+  return (
+    clause !== undefined &&
+    (clause.isTypeOnly ||
+      (clause.name === undefined &&
+        bindings !== undefined &&
+        ts.isNamedImports(bindings) &&
+        bindings.elements.length > 0 &&
+        bindings.elements.every((element) => element.isTypeOnly)))
+  );
+}
+
+function loadedModule(node: ts.Node): ModuleReference | null {
+  if (
+    ts.isCallExpression(node) &&
+    (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
+    node.arguments[0] !== undefined &&
+    isStringish(node.arguments[0])
+  ) {
+    return { specifier: node.arguments[0].text, typeOnly: false };
+  }
+  return null;
+}
+
+function moduleReferenceOf(node: ts.Node): ModuleReference | null {
+  if (ts.isImportDeclaration(node) && isStringish(node.moduleSpecifier)) {
+    return { specifier: node.moduleSpecifier.text, typeOnly: importTypeOnly(node.importClause) };
+  }
+  if (
+    ts.isExportDeclaration(node) &&
+    node.moduleSpecifier !== undefined &&
+    isStringish(node.moduleSpecifier)
+  ) {
+    return { specifier: node.moduleSpecifier.text, typeOnly: node.isTypeOnly };
+  }
+  if (
+    ts.isImportEqualsDeclaration(node) &&
+    ts.isExternalModuleReference(node.moduleReference) &&
+    isStringish(node.moduleReference.expression)
+  ) {
+    return { specifier: node.moduleReference.expression.text, typeOnly: node.isTypeOnly };
+  }
+  return loadedModule(node);
+}
+
+function moduleReferencesIn(source: ts.SourceFile): ModuleReference[] {
+  const found: ModuleReference[] = [];
   walk(source, (node) => {
-    if (ts.isImportDeclaration(node) && isStringish(node.moduleSpecifier)) {
-      const clause = node.importClause;
-      const bindings = clause?.namedBindings;
-      const typeOnly =
-        clause !== undefined &&
-        (clause.isTypeOnly ||
-          (clause.name === undefined &&
-            bindings !== undefined &&
-            ts.isNamedImports(bindings) &&
-            bindings.elements.length > 0 &&
-            bindings.elements.every((element) => element.isTypeOnly)));
-      found.push({ specifier: node.moduleSpecifier.text, typeOnly });
-    } else if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier !== undefined &&
-      isStringish(node.moduleSpecifier)
-    ) {
-      found.push({ specifier: node.moduleSpecifier.text, typeOnly: node.isTypeOnly });
-    } else if (
-      ts.isImportEqualsDeclaration(node) &&
-      ts.isExternalModuleReference(node.moduleReference) &&
-      isStringish(node.moduleReference.expression)
-    ) {
-      found.push({ specifier: node.moduleReference.expression.text, typeOnly: node.isTypeOnly });
-    } else if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
-      node.arguments[0] !== undefined &&
-      isStringish(node.arguments[0])
-    ) {
-      found.push({ specifier: node.arguments[0].text, typeOnly: false });
+    const reference = moduleReferenceOf(node);
+    if (reference !== null) {
+      found.push(reference);
     }
   });
   return found;
@@ -724,6 +801,46 @@ function bundleProgram(path: string): { source: ts.SourceFile; checker: ts.TypeC
   return { source, checker: program.getTypeChecker() };
 }
 
+function bundleLoad(node: ts.Node, requires: ReadonlySet<string>): string | null {
+  if (ts.isImportDeclaration(node) && isStringish(node.moduleSpecifier)) {
+    return node.moduleSpecifier.text;
+  }
+  if (!ts.isCallExpression(node)) {
+    return null;
+  }
+  const callee = node.expression;
+  const loads =
+    callee.kind === ts.SyntaxKind.ImportKeyword ||
+    (ts.isIdentifier(callee) && requires.has(callee.text));
+  if (!loads) {
+    return null;
+  }
+  const [first] = node.arguments;
+  return first !== undefined && isStringish(first) ? first.text : "(computed)";
+}
+
+function readKind(node: ts.Identifier): string {
+  const parent = node.parent;
+  if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+    return parent.name.text;
+  }
+  return ts.isTypeOfExpression(parent) ? "(typeof)" : "(value)";
+}
+
+function bundleGlobalRead(
+  node: ts.Node,
+  checker: ts.TypeChecker,
+  source: ts.SourceFile,
+): string | null {
+  if (!ts.isIdentifier(node) || !BUNDLE_WATCHED.has(node.text) || isPropertyName(node)) {
+    return null;
+  }
+  const local = checker
+    .getSymbolAtLocation(node)
+    ?.declarations?.some((declaration) => declaration.getSourceFile() === source);
+  return local === true ? null : `${node.text}.${readKind(node)}`;
+}
+
 function bundleSurface(path: string): { globals: Map<string, number>; modules: Set<string> } {
   const { source, checker } = bundleProgram(path);
   const globals = new Map<string, number>();
@@ -742,37 +859,14 @@ function bundleSurface(path: string): { globals: Map<string, number>; modules: S
     }
   });
   walk(source, (node) => {
-    if (ts.isImportDeclaration(node) && isStringish(node.moduleSpecifier)) {
-      modules.add(node.moduleSpecifier.text);
+    const loaded = bundleLoad(node, requires);
+    if (loaded !== null) {
+      modules.add(loaded);
     }
-    if (ts.isCallExpression(node)) {
-      const callee = node.expression;
-      const loads =
-        callee.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(callee) && requires.has(callee.text));
-      if (loads) {
-        const [first] = node.arguments;
-        modules.add(first !== undefined && isStringish(first) ? first.text : "(computed)");
-      }
+    const key = bundleGlobalRead(node, checker, source);
+    if (key !== null) {
+      globals.set(key, (globals.get(key) ?? 0) + 1);
     }
-    if (!ts.isIdentifier(node) || !BUNDLE_WATCHED.has(node.text) || isPropertyName(node)) {
-      return;
-    }
-    const local = checker
-      .getSymbolAtLocation(node)
-      ?.declarations?.some((declaration) => declaration.getSourceFile() === source);
-    if (local === true) {
-      return;
-    }
-    const parent = node.parent;
-    const how =
-      ts.isPropertyAccessExpression(parent) && parent.expression === node
-        ? parent.name.text
-        : ts.isTypeOfExpression(parent)
-          ? "(typeof)"
-          : "(value)";
-    const key = `${node.text}.${how}`;
-    globals.set(key, (globals.get(key) ?? 0) + 1);
   });
   return { globals, modules };
 }

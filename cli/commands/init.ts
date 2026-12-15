@@ -1,28 +1,23 @@
-import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildCommand } from "@stricli/core";
-import { errorMessage } from "../../src/shared/errors";
-import { rangeItemSpelling, readRangeItem } from "../../src/shared/markdown";
-import { pullRequestUrl, type PullRequest } from "../../src/shared/pull-request";
-import { rangesYaml, yamlLines } from "../../src/shared/review-files/front-matter";
-import { REVIEW_JSON, REVIEW_MD } from "../../src/shared/review-files/names";
 import {
-  isDraft,
-  readReviewJson,
-  REVIEW_FORMAT,
-  type DraftReviewJson,
-} from "../../src/shared/review-files/review-json";
+  pullRequestUrl,
+  type PullRequest,
+  type PullRequestArg,
+} from "../../src/shared/pull-request";
+import { REVIEW_JSON, REVIEW_MD, type ReviewFiles } from "../../src/shared/review-files/names";
+import { REVIEW_FORMAT, type DraftReviewJson } from "../../src/shared/review-files/review-json";
 import { encodeText, markdownFile } from "../../src/shared/review-files/text";
-import { changedLineUniverse, type FileUniverse } from "../../src/tools/review-coverage";
+import { changedLineUniverse } from "../../src/tools/review-coverage";
 import { EXIT_READY, type LocalContext } from "../context";
+import { pinnedLine, repinDraft, type RepinRefs } from "../draft-pins";
+import { existingDraft } from "../draft-stamp";
 import {
-  checkPinsNow,
   draftReviewJsonText,
   excludeDrafts,
-  existingDraft,
   replaceDraftFolder,
   writeDraftFolder,
-} from "../draft";
+} from "../draft-write";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -31,12 +26,12 @@ import {
   type CliError,
   type JsonFlags,
 } from "../errors";
-import { capturePatch, git } from "../git";
+import { capturePatch, toplevel } from "../git";
 import { readPullRequestArg, resolvePullRequest } from "../pull-request";
 import { resolveRange } from "../range";
 import { DRAFT_DIR } from "../review-source";
 import { shownField } from "../shown-text";
-import { UNSORTED_LABEL, UNSORTED_LAYER } from "../scaffold";
+import { UNSORTED_LAYER, unsortedItems, unsortedLayer } from "../scaffold";
 
 type InitFlags = JsonFlags & {
   readonly repo?: string;
@@ -149,126 +144,126 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
   },
   async func(this: LocalContext, flags: InitFlags): Promise<void> {
     const layout = jsonLayout(flags);
-    const repin = flags.repin === true;
-    if (repin && (flags.pr !== undefined || flags.layers !== undefined)) {
-      writeCannotRun(this, layout, {
-        code: "flagConflict",
-        message:
-          "--repin keeps the draft's files and moves its pins (and with --base or --head, its refs) — --pr and --layers are for a new draft: remove .rvw/review and run rvw init again",
-      });
+    const started = await initDraft(this, flags);
+    if (!started.ok) {
+      writeCannotRun(this, layout, started.error);
       return;
     }
-    const prArg = flags.pr === undefined ? null : readPullRequestArg(flags.pr);
-    if (prArg !== null && !prArg.ok) {
-      writeCannotRun(this, layout, prArg.error);
-      return;
-    }
+    report(this, layout, started.report);
+  },
+});
 
-    const toplevel = git(this.env, resolve(this.cwd, flags.repo ?? "."), {
-      subcommand: "rev-parse",
-      args: ["--show-toplevel"],
-    });
-    if (!toplevel.ok) {
-      writeCannotRun(this, layout, { code: "gitFailed", message: toplevel.message });
-      return;
-    }
-    const repoPath = toplevel.stdout.trim();
-    const root = join(repoPath, DRAFT_DIR);
+type Initialized = { ok: true; report: InitReport } | { ok: false; error: CliError };
 
-    if (repin) {
-      const repinned = repinDraft(this.env, root, { base: flags.base, head: flags.head });
-      if (!repinned.ok) {
-        writeCannotRun(this, layout, repinned.error);
-        return;
-      }
-      const { draft } = repinned;
-      report(this, layout, {
-        ok: true,
-        draft: root,
-        repo: draft.repo,
-        base: draft.base,
-        baseFrom: null,
-        head: draft.head,
-        pinned: draft.pinned,
-        pr: draft.pr ?? null,
-        repinned: true,
-        unsorted: null,
-        excluded: false,
-        replaced: null,
-      });
-      return;
-    }
+const REPIN_CONFLICT: CliError = {
+  code: "flagConflict",
+  message:
+    "--repin keeps the draft's files and moves its pins (and with --base or --head, its refs) — --pr and --layers are for a new draft: remove .rvw/review and run rvw init again",
+};
 
-    const existing = await existingDraft(root);
-    if (existing.kind === "unemitted") {
-      writeCannotRun(this, layout, {
+async function initDraft(context: LocalContext, flags: InitFlags): Promise<Initialized> {
+  const repin = flags.repin === true;
+  if (repin && (flags.pr !== undefined || flags.layers !== undefined)) {
+    return { ok: false, error: REPIN_CONFLICT };
+  }
+  const prArg = flags.pr === undefined ? null : readPullRequestArg(flags.pr);
+  if (prArg !== null && !prArg.ok) {
+    return prArg;
+  }
+  const top = toplevel(context.env, resolve(context.cwd, flags.repo ?? "."));
+  if (!top.ok) {
+    return { ok: false, error: { code: "gitFailed", message: top.message } };
+  }
+  const root = join(top.path, DRAFT_DIR);
+  if (repin) {
+    return repinned(context.env, root, { base: flags.base, head: flags.head });
+  }
+  return await startDraft(context, flags, { repoPath: top.path, root, prArg: prArg?.arg ?? null });
+}
+
+function repinned(env: NodeJS.ProcessEnv, root: string, refs: RepinRefs): Initialized {
+  const moved = repinDraft(env, root, refs);
+  if (!moved.ok) {
+    return moved;
+  }
+  const { draft } = moved;
+  return {
+    ok: true,
+    report: {
+      ok: true,
+      draft: root,
+      repo: draft.repo,
+      base: draft.base,
+      baseFrom: null,
+      head: draft.head,
+      pinned: draft.pinned,
+      pr: draft.pr ?? null,
+      repinned: true,
+      unsorted: null,
+      excluded: false,
+      replaced: null,
+    },
+  };
+}
+
+type DraftSite = {
+  readonly repoPath: string;
+  readonly root: string;
+  readonly prArg: PullRequestArg | null;
+};
+
+async function startDraft(
+  context: LocalContext,
+  flags: InitFlags,
+  { repoPath, root, prArg }: DraftSite,
+): Promise<Initialized> {
+  const existing = await existingDraft(root);
+  if (existing.kind === "unemitted") {
+    return {
+      ok: false,
+      error: {
         code: "draftExists",
         message: `a draft is already at ${root} — rvw check it, rvw init --repin to pin it to where its refs are now, or remove it to start again`,
-      });
-      return;
-    }
-
-    const resolved = resolveRange(this.env, { ...flags, repo: repoPath }, this.cwd);
-    if (!resolved.ok) {
-      writeCannotRun(this, layout, resolved.error);
-      return;
-    }
-    const range = resolved.range;
-    const prResolved = prArg === null ? null : resolvePullRequest(this.env, repoPath, prArg.arg);
-    if (prResolved !== null && !prResolved.ok) {
-      writeCannotRun(this, layout, prResolved.error);
-      return;
-    }
-    const pr = prResolved === null ? null : prResolved.pr;
-
-    const draft: DraftReviewJson = {
-      format: REVIEW_FORMAT,
-      repo: range.repoPath,
-      base: range.base,
-      head: range.head,
-      ...(pr === null ? {} : { pr }),
-      pinned: { base: range.baseSha, head: range.headSha },
+      },
     };
-    const files = new Map<string, Uint8Array>([
-      [REVIEW_JSON, encodeText(draftReviewJsonText(draft))],
-      [REVIEW_MD, encodeText(OVERVIEW_STUB)],
-    ]);
-
-    let unsorted: number | null = null;
-    if (flags.layers === "files") {
-      const capture = capturePatch(this.env, range.repoPath, range.baseSha, range.headSha);
-      if (!capture.ok) {
-        writeCannotRun(this, layout, { code: "gitFailed", message: capture.message });
-        return;
-      }
-      const items = unsortedItems(changedLineUniverse(capture.patch));
-      unsorted = items.files;
-      if (items.ranges.length > 0) {
-        files.set(UNSORTED_LAYER, encodeText(unsortedLayer(items.ranges)));
-      }
-    }
-
-    const written =
-      existing.kind === "emitted" ? replaceDraftFolder(root, files) : writeDraftFolder(root, files);
-    if (!written.ok) {
-      writeCannotRun(
-        this,
-        layout,
-        "error" in written
-          ? written.error
-          : {
-              code: "draftExists",
-              message: `a draft appeared at ${root} while this one was written`,
-            },
-      );
-      return;
-    }
-    const excluded = excludeDrafts(this.env, repoPath);
-    if (!excluded.ok) {
-      writeCannotRun(this, layout, excluded.error);
-      return;
-    }
-    report(this, layout, {
+  }
+  const resolved = resolveRange(context.env, { ...flags, repo: repoPath }, context.cwd);
+  if (!resolved.ok) {
+    return resolved;
+  }
+  const { range } = resolved;
+  const prResolved = prArg === null ? null : resolvePullRequest(context.env, repoPath, prArg);
+  if (prResolved !== null && !prResolved.ok) {
+    return prResolved;
+  }
+  const pr = prResolved === null ? null : prResolved.pr;
+  const draft: DraftReviewJson = {
+    format: REVIEW_FORMAT,
+    repo: range.repoPath,
+    base: range.base,
+    head: range.head,
+    ...(pr === null ? {} : { pr }),
+    pinned: { base: range.baseSha, head: range.headSha },
+  };
+  const files = new Map<string, Uint8Array>([
+    [REVIEW_JSON, encodeText(draftReviewJsonText(draft))],
+    [REVIEW_MD, encodeText(OVERVIEW_STUB)],
+  ]);
+  const unsorted = flags.layers === "files" ? unsortedScaffold(context.env, range, files) : null;
+  if (unsorted !== null && typeof unsorted !== "number") {
+    return unsorted;
+  }
+  const written = writeNewDraft(root, files, existing.kind === "emitted");
+  if (written !== null) {
+    return { ok: false, error: written };
+  }
+  const excluded = excludeDrafts(context.env, repoPath);
+  if (!excluded.ok) {
+    return excluded;
+  }
+  return {
+    ok: true,
+    report: {
       ok: true,
       draft: root,
       repo: draft.repo,
@@ -281,9 +276,41 @@ export const initCommand = buildCommand<InitFlags, [], LocalContext>({
       unsorted,
       excluded: excluded.added,
       replaced: existing.kind === "emitted" ? existing.out : null,
-    });
-  },
-});
+    },
+  };
+}
+
+type Range = {
+  readonly repoPath: string;
+  readonly baseSha: string;
+  readonly headSha: string;
+};
+
+function unsortedScaffold(
+  env: NodeJS.ProcessEnv,
+  range: Range,
+  files: Map<string, Uint8Array>,
+): number | { ok: false; error: CliError } {
+  const capture = capturePatch(env, range.repoPath, range.baseSha, range.headSha);
+  if (!capture.ok) {
+    return { ok: false, error: { code: "gitFailed", message: capture.message } };
+  }
+  const items = unsortedItems(changedLineUniverse(capture.patch));
+  if (items.ranges.length > 0) {
+    files.set(UNSORTED_LAYER, encodeText(unsortedLayer(items.ranges)));
+  }
+  return items.files;
+}
+
+function writeNewDraft(root: string, files: ReviewFiles, replace: boolean): CliError | null {
+  const written = replace ? replaceDraftFolder(root, files) : writeDraftFolder(root, files);
+  if (written.ok) {
+    return null;
+  }
+  return "error" in written
+    ? written.error
+    : { code: "draftExists", message: `a draft appeared at ${root} while this one was written` };
+}
 
 function report(
   context: LocalContext,
@@ -304,7 +331,7 @@ function report(
   if (out.baseFrom !== null) {
     write(`base: the fork point with ${out.baseFrom} — pass --base to review against another ref`);
   }
-  write(`pinned: base ${out.pinned.base.slice(0, 12)}, head ${out.pinned.head.slice(0, 12)}`);
+  write(pinnedLine(out.pinned));
   if (out.pr !== null) {
     write(`pull request: ${pullRequestUrl(out.pr)}`);
   }
@@ -327,79 +354,4 @@ function report(
     );
   }
   context.process.exitCode = EXIT_READY;
-}
-
-function unsortedItems(universe: readonly FileUniverse[]): { files: number; ranges: string[] } {
-  const ranges: string[] = [];
-  let files = 0;
-  for (const entry of universe) {
-    if (!entry.coverable) {
-      continue;
-    }
-    files += 1;
-    const whole = readRangeItem(entry.file);
-    if (whole !== null && whole.file === entry.file && whole.span === null && whole.note === null) {
-      ranges.push(entry.file);
-      continue;
-    }
-    for (const span of entry.spans) {
-      ranges.push(rangeItemSpelling({ file: entry.file, ...span }));
-    }
-  }
-  return { files, ranges };
-}
-
-function unsortedLayer(ranges: readonly string[]): string {
-  return markdownFile(yamlLines([["label", UNSORTED_LABEL]]) + rangesYaml(ranges), undefined);
-}
-
-type RepinRefs = { readonly base: string | undefined; readonly head: string | undefined };
-
-function repinDraft(
-  env: NodeJS.ProcessEnv,
-  root: string,
-  refs: RepinRefs,
-): { ok: true; draft: DraftReviewJson } | { ok: false; error: CliError } {
-  const path = join(root, REVIEW_JSON);
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (error) {
-    return {
-      ok: false,
-      error: {
-        code: "noDraft",
-        message: `no draft to re-pin at ${root}: ${errorMessage(error)} — run rvw init`,
-      },
-    };
-  }
-  const read = readReviewJson(text, "strict");
-  if (!read.ok || !isDraft(read.reviewJson)) {
-    return {
-      ok: false,
-      error: {
-        code: "noDraft",
-        message: `${path} is not a draft's review.json (rvw writes it; run rvw check to see why), so there is nothing to re-pin`,
-      },
-    };
-  }
-  const moved: DraftReviewJson = {
-    ...read.reviewJson,
-    base: refs.base ?? read.reviewJson.base,
-    head: refs.head ?? read.reviewJson.head,
-  };
-  const now = checkPinsNow(env, moved);
-  if (!now.ok) {
-    return now;
-  }
-  const draft: DraftReviewJson = { ...moved, pinned: now.pinned };
-  try {
-    writeFileSync(path, draftReviewJsonText(draft));
-  } catch (error) {
-    return {
-      ok: false,
-      error: { code: "writeFailed", message: `cannot write ${path}: ${errorMessage(error)}` },
-    };
-  }
-  return { ok: true, draft };
 }

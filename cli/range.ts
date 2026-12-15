@@ -1,5 +1,5 @@
 import { BranchName, CommitSha } from "../src/shared/git";
-import { git } from "./git";
+import { git, toplevel } from "./git";
 import type { CliError } from "./errors";
 
 type RangeFlags = {
@@ -41,14 +41,11 @@ function badRef(flag: string, input: string, detail: string): CliError {
 }
 
 export function resolveRange(env: NodeJS.ProcessEnv, flags: RangeFlags, cwd: string): RangeResult {
-  const toplevel = git(env, flags.repo ?? cwd, {
-    subcommand: "rev-parse",
-    args: ["--show-toplevel"],
-  });
-  if (!toplevel.ok) {
-    return { ok: false, error: { code: "gitFailed", message: toplevel.message } };
+  const top = toplevel(env, flags.repo ?? cwd);
+  if (!top.ok) {
+    return { ok: false, error: { code: "gitFailed", message: top.message } };
   }
-  const repoPath = toplevel.stdout.trim();
+  const repoPath = top.path;
 
   const head =
     flags.head === undefined

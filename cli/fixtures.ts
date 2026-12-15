@@ -15,7 +15,7 @@ import { encodeText } from "../src/shared/review-files/text";
 import { filesOfArtifact } from "../src/shared/review-files/write";
 import { app } from "./app";
 import { normalizeExitCode, type LocalContext } from "./context";
-import { draftReviewJsonText } from "./draft";
+import { draftReviewJsonText } from "./draft-write";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -165,12 +165,13 @@ export function rvw(
   return { status: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
 }
 
+type PausedStdin = { readonly stdin: string; readonly pauseMs: number };
+
 export async function rvwWithPausedStdin(
   cli: InstalledCli,
   repo: ForeignRepo,
   args: readonly string[],
-  stdin: string,
-  pauseMs: number,
+  { stdin, pauseMs }: PausedStdin,
 ): Promise<RvwResult> {
   const child = spawn("node", [cli.bundle, ...args], { cwd: repo.path });
   const stdout: string[] = [];

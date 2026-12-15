@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StricliProcess } from "@stricli/core";
 import { afterAll, describe, expect, it } from "vitest";
-import { outPathFor } from "./commands/emit";
+import { outPathFor } from "./emit-output";
 import {
   buildContext,
   EXIT_CANNOT_RUN,
@@ -161,9 +161,9 @@ describe("where an --out-less artifact lands", () => {
 
   it("hangs the default under the context's home, never the developer's", () => {
     const context = testContext({} as StricliProcess, { env: {}, home: "/home/agent" });
-    expect(outPathFor(context, undefined, range, 1700000000000, "folder")).toBe(
-      "/home/agent/.rvw/reviews/repo-main-feature-1700000000000.reviewer",
-    );
+    expect(
+      outPathFor(context, { out: undefined, range, stamp: 1700000000000, kind: "folder" }),
+    ).toBe("/home/agent/.rvw/reviews/repo-main-feature-1700000000000.reviewer");
   });
 
   it("honors $RVW_HOME from the context's environment", () => {
@@ -171,19 +171,19 @@ describe("where an --out-less artifact lands", () => {
       env: { RVW_HOME: "/elsewhere/rvw" },
       home: "/home/agent",
     });
-    expect(outPathFor(context, undefined, range, 1, "zip")).toBe(
+    expect(outPathFor(context, { out: undefined, range, stamp: 1, kind: "zip" })).toBe(
       "/elsewhere/rvw/reviews/repo-main-feature-1.reviewer.zip",
     );
   });
 
   it("resolves a given --out against the context's cwd, because the launcher needs it absolute", () => {
     const context = testContext({} as StricliProcess, { cwd: "/work/repo", home: "/home/agent" });
-    expect(outPathFor(context, "change.reviewer", range, 1, "folder")).toBe(
+    expect(outPathFor(context, { out: "change.reviewer", range, stamp: 1, kind: "folder" })).toBe(
       "/work/repo/change.reviewer",
     );
-    expect(outPathFor(context, "/tmp/change.reviewer.zip", range, 1, "zip")).toBe(
-      "/tmp/change.reviewer.zip",
-    );
+    expect(
+      outPathFor(context, { out: "/tmp/change.reviewer.zip", range, stamp: 1, kind: "zip" }),
+    ).toBe("/tmp/change.reviewer.zip");
   });
 });
 

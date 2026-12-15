@@ -137,11 +137,15 @@ function describeSpans(spans: readonly AnchorSpan[]): string {
     if (onSide.length === 0) {
       return [];
     }
-    const ranges = onSide.map((span) =>
-      span.startLine === span.endLine ? `${span.startLine}` : `${span.startLine}-${span.endLine}`,
-    );
+    const ranges = onSide.map((span) => spanText(span));
     return [`${side} ${ranges.join(", ")}`];
   });
   const hidden = spans.length - shown.length;
   return hidden > 0 ? `${sides.join("; ")} (+${hidden} more)` : sides.join("; ");
+}
+
+export function spanText(span: { readonly startLine: number; readonly endLine: number }): string {
+  return span.startLine === span.endLine
+    ? `${span.startLine}`
+    : `${span.startLine}-${span.endLine}`;
 }

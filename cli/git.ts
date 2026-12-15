@@ -128,3 +128,16 @@ export function reviewedDiff(
   const capture = capturePatch(env, repo, artifact.base, artifact.reviewedHead ?? artifact.head);
   return capture.ok ? { ok: true, patch: capture.patch, frozen: false } : capture;
 }
+
+type Toplevel = { ok: true; path: string } | { ok: false; message: string };
+
+export function toplevel(env: NodeJS.ProcessEnv, dir: string): Toplevel {
+  const found = git(env, dir, { subcommand: "rev-parse", args: ["--show-toplevel"] });
+  return found.ok ? { ok: true, path: found.stdout.trim() } : found;
+}
+
+const SHORT_SHA_DIGITS = 12;
+
+export function shortSha(sha: string): string {
+  return sha.slice(0, SHORT_SHA_DIGITS);
+}

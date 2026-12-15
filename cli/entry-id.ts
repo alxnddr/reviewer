@@ -3,14 +3,28 @@ import type { CliError } from "./errors";
 
 const LISTED_NAMES = 10;
 
-export function entryById<T>(
-  entries: readonly T[],
-  nameOf: (entry: T) => string,
+type EntryLookup<T> = {
+  readonly nameOf: (entry: T) => string;
+  readonly what: "finding" | "layer";
+  readonly where: string;
+  readonly unread?: readonly string[];
+};
+
+type EntryFound<T> = { ok: true; entry: T } | { ok: false; error: CliError };
+
+export function draftEntryById(
+  names: readonly string[],
   id: string,
   what: "finding" | "layer",
-  where: string,
-  unread: readonly string[] = [],
-): { ok: true; entry: T } | { ok: false; error: CliError } {
+): EntryFound<string> {
+  return entryById(names, id, { nameOf: String, what, where: "the draft" });
+}
+
+export function entryById<T>(
+  entries: readonly T[],
+  id: string,
+  { nameOf, what, where, unread = [] }: EntryLookup<T>,
+): EntryFound<T> {
   const found = lookupId(entries, nameOf, id);
   switch (found.kind) {
     case "one":

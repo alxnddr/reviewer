@@ -1,8 +1,9 @@
 import { buildCommand } from "@stricli/core";
 import { assertNever } from "../../src/shared/assert";
 import { changedLineUniverse, changedLineUniverseWithLines } from "../../src/tools/review-coverage";
-import { draftInCheckout, pinnedPatch, type DraftInCheckout } from "../draft";
-import { capturePatch } from "../git";
+import { draftInCheckout, type DraftInCheckout } from "../draft";
+import { pinnedPatch } from "../draft-pins";
+import { capturePatch, shortSha } from "../git";
 import { resolveRange } from "../range";
 import { EXIT_READY, type LocalContext } from "../context";
 import {
@@ -214,8 +215,6 @@ type CapturedRange =
     }
   | { readonly ok: false; readonly error: CliError };
 
-const PIN_DIGITS = 12;
-
 function captureRange(context: LocalContext, flags: DiffFlags): CapturedRange {
   const named = flags.base !== undefined || flags.head !== undefined;
   const draft: DraftInCheckout = named
@@ -231,7 +230,7 @@ function captureRange(context: LocalContext, flags: DiffFlags): CapturedRange {
       }
       const { base, head } = draft.reviewJson;
       const at = (ref: string, sha: string): string =>
-        ref === sha ? sha.slice(0, PIN_DIGITS) : `${ref}@${sha.slice(0, PIN_DIGITS)}`;
+        ref === sha ? shortSha(sha) : `${ref}@${shortSha(sha)}`;
       return {
         ok: true,
         patch: pinned.patch,
@@ -276,19 +275,7 @@ function diffOutput(flags: DiffFlags): DiffOutputChoice {
   const layout = jsonLayout(flags);
   const lines = flags.lines === true;
   if (flags.numbered === true) {
-    const others = [
-      flags.json === true ? "--json" : null,
-      flags.pretty === true ? "--pretty" : null,
-      lines ? "--lines" : null,
-      flags.stat === true ? "--stat" : null,
-    ].filter((flag) => flag !== null);
-    if (others.length > 0) {
-      return conflict(`--numbered is the patch as text; it does not take ${others.join(", ")}`);
-    }
-    if (flags.at !== undefined && flags.file !== undefined) {
-      return conflict("--at names its file; it does not take --file");
-    }
-    return { ok: true, output: { kind: "numbered", at: flags.at ?? null } };
+    return numberedOutput(flags);
   }
   if (flags.at !== undefined) {
     return conflict("--at cuts the numbered form — pass --numbered with it");
@@ -303,6 +290,22 @@ function diffOutput(flags: DiffFlags): DiffOutputChoice {
     return { ok: true, output: { kind: "universe", layout: layout ?? "compact", lines } };
   }
   return { ok: true, output: { kind: "patch" } };
+}
+
+function numberedOutput(flags: DiffFlags): DiffOutputChoice {
+  const others = [
+    flags.json === true ? "--json" : null,
+    flags.pretty === true ? "--pretty" : null,
+    flags.lines === true ? "--lines" : null,
+    flags.stat === true ? "--stat" : null,
+  ].filter((flag) => flag !== null);
+  if (others.length > 0) {
+    return conflict(`--numbered is the patch as text; it does not take ${others.join(", ")}`);
+  }
+  if (flags.at !== undefined && flags.file !== undefined) {
+    return conflict("--at names its file; it does not take --file");
+  }
+  return { ok: true, output: { kind: "numbered", at: flags.at ?? null } };
 }
 
 function conflict(message: string): DiffOutputChoice {

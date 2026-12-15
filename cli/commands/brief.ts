@@ -5,7 +5,7 @@ import { commentToPrompt, promptCommentOf } from "../../src/shared/comment-promp
 import { ANALYSIS_CACHE_KEY, filesByAnchorPath, parsePatch } from "../../src/shared/diff/patch";
 import { placeSpelling } from "../../src/shared/markdown";
 import { EXIT_READY, type LocalContext } from "../context";
-import { pinnedPatch } from "../draft";
+import { pinnedPatch } from "../draft-pins";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -80,18 +80,16 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
       return;
     }
     if (read.kind === "refused") {
-      writeUnreadable(this, read.path, read.lines);
+      writeUnreadable(this, read.path, read.located);
       return;
     }
     const { review } = read;
-    const found = entryById(
-      review.findings,
-      (each) => each.name,
-      id,
-      "finding",
-      review.path,
-      review.unreadFindings,
-    );
+    const found = entryById(review.findings, id, {
+      nameOf: (each) => each.name,
+      what: "finding",
+      where: review.path,
+      unread: review.unreadFindings,
+    });
     if (!found.ok) {
       writeCannotRun(this, layout, found.error);
       return;

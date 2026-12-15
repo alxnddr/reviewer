@@ -1,7 +1,7 @@
 import { buildCommand } from "@stricli/core";
 import type { ReviewLeftOut } from "../../src/shared/review-left-out";
 import { writeLeftOut } from "../warnings";
-import { shownField } from "../shown-text";
+import { shownField, widest } from "../shown-text";
 import { findingClaim, placeSpelling } from "../../src/shared/markdown";
 import { countLabel } from "../../src/shared/plural";
 import { EXIT_READY, type LocalContext } from "../context";
@@ -80,7 +80,7 @@ export const showCommand = buildCommand<ShowFlags, [string | undefined], LocalCo
       return;
     }
     if (read.kind === "refused") {
-      writeUnreadable(this, read.path, read.lines);
+      writeUnreadable(this, read.path, read.located);
       return;
     }
     const { review } = read;
@@ -159,8 +159,4 @@ function showText(report: ShowReport): string {
     lines.push("", `${countLabel(report.problems, "problem")} — rvw check lists them`);
   }
   return `${lines.join("\n")}\n`;
-}
-
-function widest(cells: readonly string[]): number {
-  return Math.max(0, ...cells.map((cell) => cell.length));
 }

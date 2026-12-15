@@ -10,8 +10,9 @@ import { filesOfArtifact } from "../../src/shared/review-files/write";
 import { reviewKindOf, reviewSuffix } from "../../src/shared/review-kind";
 import { readReviewSource } from "../../src/shared/node/review-store/read";
 import { writeReviewFolder } from "../../src/shared/node/review-store/write";
-import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
-import { draftReviewJsonText, excludeDrafts, resolveCommit, writeDraftFolder } from "../draft";
+import { EXIT_READY, type LocalContext } from "../context";
+import { pinnedLine, resolveCommit } from "../draft-pins";
+import { draftReviewJsonText, excludeDrafts, writeDraftFolder } from "../draft-write";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -21,11 +22,13 @@ import {
   type JsonFlags,
   type JsonLayout,
 } from "../errors";
-import { git } from "../git";
-import { locatedFileProblem, locatedLine, type LocatedProblem } from "../located";
-import { DRAFT_DIR, outInsideReview, sourceError } from "../review-source";
+import { toplevel } from "../git";
+import { locatedFileProblem, writeRefusal } from "../located";
+import { outInsideReview } from "../out-path";
+import { DRAFT_DIR } from "../review-source";
+import { writtenOrError } from "../review-write";
+import { sourceError } from "../source-error";
 import { writeLeftOut } from "../warnings";
-import { writtenOrError } from "./emit";
 
 type UnpackFlags = JsonFlags & { readonly out?: string; readonly draft?: boolean };
 
@@ -140,21 +143,20 @@ function writeDraft(
 ): void {
   const read = reviewFromFiles(files, "tolerant");
   if (!read.ok) {
-    writeRefused(context, layout, out ?? DRAFT_DIR, read.problems.map(locatedFileProblem));
+    const located = read.problems.map(locatedFileProblem);
+    const header = `${out ?? DRAFT_DIR}: ${located.length} problem(s) the folder form cannot hold — nothing written`;
+    writeRefusal(context, layout, header, located);
     return;
   }
-  const toplevel = git(context.env, context.cwd, {
-    subcommand: "rev-parse",
-    args: ["--show-toplevel"],
-  });
-  if (!toplevel.ok) {
+  const top = toplevel(context.env, context.cwd);
+  if (!top.ok) {
     writeCannotRun(context, layout, {
       code: "gitFailed",
-      message: `a draft is pinned in a checkout, and ${context.cwd} is in none: ${toplevel.message}`,
+      message: `a draft is pinned in a checkout, and ${context.cwd} is in none: ${top.message}`,
     });
     return;
   }
-  const repo = toplevel.stdout.trim();
+  const repo = top.path;
   const draft = draftOf(context.env, repo, read.artifact);
   if (!draft.ok) {
     writeCannotRun(context, layout, draft.error);
@@ -228,25 +230,6 @@ function draftOf(
   };
 }
 
-function writeRefused(
-  context: LocalContext,
-  layout: JsonLayout | null,
-  path: string,
-  located: readonly LocatedProblem[],
-): void {
-  context.process.exitCode = EXIT_PROBLEMS;
-  if (layout !== null) {
-    writeJson(context, { ok: false, located }, layout);
-    return;
-  }
-  context.process.stderr.write(
-    `${path}: ${located.length} problem(s) the folder form cannot hold — nothing written\n`,
-  );
-  for (const problem of located) {
-    context.process.stderr.write(`${locatedLine(problem)}\n`);
-  }
-}
-
 function report(context: LocalContext, layout: JsonLayout | null, out: UnpackReport): void {
   context.process.exitCode = EXIT_READY;
   if (layout !== null) {
@@ -255,9 +238,7 @@ function report(context: LocalContext, layout: JsonLayout | null, out: UnpackRep
   }
   context.process.stdout.write(`${out.out}: ${out.draft ? "draft" : "review folder"} written\n`);
   if (out.pinned !== null) {
-    context.process.stdout.write(
-      `pinned: base ${out.pinned.base.slice(0, 12)}, head ${out.pinned.head.slice(0, 12)} — rvw check, then rvw emit\n`,
-    );
+    context.process.stdout.write(`${pinnedLine(out.pinned)} — rvw check, then rvw emit\n`);
   }
   writeLeftOut(context, out.leftOut);
 }

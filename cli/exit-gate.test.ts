@@ -398,8 +398,7 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       cli,
       repo,
       ["add", "finding", "src/util.ts:2", "-s", "minor", "-t", "nit"],
-      body,
-      500,
+      { stdin: body, pauseMs: 500 },
     );
     const findings = join(draft, "findings");
     const written = existsSync(findings)

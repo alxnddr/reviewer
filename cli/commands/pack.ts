@@ -8,8 +8,9 @@ import { readReviewSource } from "../../src/shared/node/review-store/read";
 import { digestOf, writeReviewZip } from "../../src/shared/node/review-store/write";
 import { EXIT_PROBLEMS, EXIT_READY, type LocalContext } from "../context";
 import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
-import { outInsideReview, sourceError } from "../review-source";
-import { writtenOrError } from "./emit";
+import { outInsideReview } from "../out-path";
+import { writtenOrError } from "../review-write";
+import { sourceError } from "../source-error";
 
 type PackFlags = JsonFlags & { readonly out?: string };
 

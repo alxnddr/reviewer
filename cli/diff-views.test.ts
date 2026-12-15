@@ -148,17 +148,17 @@ describe("numberedLinesAt", () => {
 describe("fileStats and statLines", () => {
   it("counts each file's changed lines and hunks, and says which no range can hold", () => {
     const expected: FileStat[] = [
-      stat("added.txt", "added", 2, 0, 1),
-      stat("doomed.txt", "deleted", 0, 2, 1),
-      stat("greet.ts", "modified", 5, 1, 1),
-      { ...stat("img.png", "modified", 0, 0, 0), coverable: false, reason: "binary" },
+      stat("added.txt", "added", [2, 0, 1]),
+      stat("doomed.txt", "deleted", [0, 2, 1]),
+      stat("greet.ts", "modified", [5, 1, 1]),
+      { ...stat("img.png", "modified", [0, 0, 0]), coverable: false, reason: "binary" },
       {
-        ...stat("newname.txt", "renamed", 0, 0, 0),
+        ...stat("newname.txt", "renamed", [0, 0, 0]),
         previousPath: "oldname.txt",
         coverable: false,
         reason: "pureRename",
       },
-      stat("notes.txt", "modified", 2, 1, 1),
+      stat("notes.txt", "modified", [2, 1, 1]),
     ];
     expect(fileStats(MULTI_STATUS_PATCH)).toEqual(expected);
   });
@@ -180,13 +180,9 @@ describe("fileStats and statLines", () => {
   });
 });
 
-function stat(
-  file: string,
-  status: FileStat["status"],
-  added: number,
-  removed: number,
-  hunks: number,
-): FileStat {
+type Counts = readonly [added: number, removed: number, hunks: number];
+
+function stat(file: string, status: FileStat["status"], [added, removed, hunks]: Counts): FileStat {
   return { file, previousPath: null, status, added, removed, hunks, coverable: true };
 }
 

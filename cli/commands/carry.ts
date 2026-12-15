@@ -1,14 +1,10 @@
-import { existsSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { buildCommand } from "@stricli/core";
 import type { ReviewLeftOut } from "../../src/shared/review-left-out";
 import { writeLeftOut } from "../warnings";
-import { shownField } from "../shown-text";
 import { ANALYSIS_CACHE_KEY, parsePatch, type PatchFile } from "../../src/shared/diff/patch";
 import { placeSpelling } from "../../src/shared/markdown";
-import type { AnchorSpan, ReviewArtifact, ReviewComment } from "../../src/shared/review";
-import { findingStems, namePrefix, REVIEW_JSON } from "../../src/shared/review-files/names";
-import { addedFindingFiles } from "../../src/shared/review-files/write";
+import type { ReviewArtifact } from "../../src/shared/review";
+import { findingStems } from "../../src/shared/review-files/names";
 import { committedDiff } from "../../src/shared/node/git-diff";
 import {
   carryAdditions,
@@ -17,13 +13,9 @@ import {
   type GoneReason,
 } from "../../src/tools/review-carry";
 import { EXIT_READY, type LocalContext } from "../context";
-import {
-  checkPins,
-  openDraft,
-  resolveCommit,
-  writeNewDraftFiles,
-  type OpenedDraft,
-} from "../draft";
+import { intoDraft, writeInto, type DraftTarget } from "../carry-into";
+import { carryText, type CarriedFinding, type Into } from "../carry-text";
+import { checkPins, resolveCommit } from "../draft-pins";
 import {
   jsonLayout,
   PRETTY_FLAG,
@@ -31,8 +23,9 @@ import {
   writeJson,
   type CliError,
   type JsonFlags,
+  type JsonLayout,
 } from "../errors";
-import { capturePatch, git, reviewedDiff } from "../git";
+import { capturePatch, git, reviewedDiff, shortSha, toplevel } from "../git";
 import { resolveRef } from "../range";
 import {
   readReviewForReading,
@@ -42,16 +35,6 @@ import {
 } from "../review-findings";
 
 type CarryFlags = JsonFlags & { readonly into?: string; readonly head?: string };
-
-type CarriedFinding = {
-  readonly id: string;
-  readonly comment: ReviewComment;
-  readonly carried: Carried;
-};
-
-type KeptFinding = { readonly was: string; readonly comment: ReviewComment };
-
-type WrittenFinding = { readonly id: string; readonly was: string };
 
 type CarryReport = {
   readonly ok: true;
@@ -71,16 +54,12 @@ type ReportedFinding = {
   readonly why?: GoneReason;
 };
 
-type Into = { readonly draft: string; readonly written: readonly WrittenFinding[] };
-
 type Target = {
   readonly repo: string;
   readonly head: string;
   readonly base: () => string | null;
   readonly draft: DraftTarget | null;
 };
-
-type DraftTarget = { readonly root: string; readonly findingStems: readonly string[] };
 
 export const carryCommand = buildCommand<CarryFlags, [string], LocalContext>({
   docs: {
@@ -150,7 +129,7 @@ export const carryCommand = buildCommand<CarryFlags, [string], LocalContext>({
       return;
     }
     if (read.kind === "refused") {
-      writeUnreadable(this, read.path, read.lines);
+      writeUnreadable(this, read.path, read.located);
       return;
     }
     const earlier = read.review;
@@ -168,11 +147,11 @@ export const carryCommand = buildCommand<CarryFlags, [string], LocalContext>({
     if (resolveCommit(this.env, target.target.repo, reviewedHead) === null) {
       writeCannotRun(this, layout, {
         code: "badRef",
-        message: `${earlier.path} was reviewed at ${reviewedHead.slice(0, 12)}, which ${target.target.repo} does not have — run rvw carry in the review's repository (${artifact.repo}), or fetch that commit here`,
+        message: `${earlier.path} was reviewed at ${shortSha(reviewedHead)}, which ${target.target.repo} does not have — run rvw carry in the review's repository (${artifact.repo}), or fetch that commit here`,
       });
       return;
     }
-    const carried = carryAll(this.env, earlier.findings, artifact, reviewedHead, target.target);
+    const carried = carryAll(this.env, earlier.findings, reviewed, target.target);
     if (!carried.ok) {
       writeCannotRun(this, layout, carried.error);
       return;
@@ -183,34 +162,53 @@ export const carryCommand = buildCommand<CarryFlags, [string], LocalContext>({
       writeCannotRun(this, layout, written.error);
       return;
     }
-    this.process.exitCode = EXIT_READY;
-    const report: CarryReport = {
-      ok: true,
-      review: earlier.path,
+    const into =
+      draft === null || written === null ? null : { draft: draft.root, written: written.written };
+    reportCarry(this, layout, {
+      earlier,
       head: target.target.head,
-      findings: carried.findings.map(({ id, comment, carried: outcome }) => ({
-        id,
-        status: outcome.status,
-        from: placeSpelling(comment),
-        ...(outcome.status === "gone" ? { why: outcome.why } : { to: placeSpelling(outcome.to) }),
-        ...(outcome.status === "unchanged" ? { moved: outcome.moved } : {}),
-      })),
-      ...(draft === null || written === null
-        ? {}
-        : { into: { draft: draft.root, written: written.written } }),
-      ...(earlier.leftOut === null ? {} : { leftOut: earlier.leftOut }),
-    };
-    if (layout === null) {
-      writeLeftOut(this, earlier.leftOut);
-      this.process.stdout.write(carryText(carried.findings, report.into ?? null));
-    } else {
-      writeJson(this, report, layout);
-    }
+      findings: carried.findings,
+      into,
+    });
   },
 });
 
+type ReviewedAt = { readonly artifact: ReviewArtifact; readonly reviewedHead: string };
+
+type CarryDone = {
+  readonly earlier: ReadableReview;
+  readonly head: string;
+  readonly findings: readonly CarriedFinding[];
+  readonly into: Into | null;
+};
+
+function reportCarry(context: LocalContext, layout: JsonLayout | null, done: CarryDone): void {
+  const { earlier, into } = done;
+  context.process.exitCode = EXIT_READY;
+  if (layout === null) {
+    writeLeftOut(context, earlier.leftOut);
+    context.process.stdout.write(carryText(done.findings, into));
+    return;
+  }
+  const report: CarryReport = {
+    ok: true,
+    review: earlier.path,
+    head: done.head,
+    findings: done.findings.map(({ id, comment, carried: outcome }) => ({
+      id,
+      status: outcome.status,
+      from: placeSpelling(comment),
+      ...(outcome.status === "gone" ? { why: outcome.why } : { to: placeSpelling(outcome.to) }),
+      ...(outcome.status === "unchanged" ? { moved: outcome.moved } : {}),
+    })),
+    ...(into === null ? {} : { into }),
+    ...(earlier.leftOut === null ? {} : { leftOut: earlier.leftOut }),
+  };
+  writeJson(context, report, layout);
+}
+
 type Reviewed =
-  | { readonly ok: true; readonly artifact: ReviewArtifact; readonly reviewedHead: string }
+  | ({ readonly ok: true } & ReviewedAt)
   | { readonly ok: false; readonly error: CliError };
 
 function reviewedOf(review: ReadableReview): Reviewed {
@@ -266,14 +264,11 @@ async function targetOf(
       },
     };
   }
-  const toplevel = git(context.env, context.cwd, {
-    subcommand: "rev-parse",
-    args: ["--show-toplevel"],
-  });
-  if (!toplevel.ok) {
-    return { ok: false, error: { code: "gitFailed", message: toplevel.message } };
+  const top = toplevel(context.env, context.cwd);
+  if (!top.ok) {
+    return { ok: false, error: { code: "gitFailed", message: top.message } };
   }
-  const repo = toplevel.stdout.trim();
+  const repo = top.path;
   const head = resolveRef(context.env, repo, "--head", flags.head ?? "HEAD");
   if (!head.ok) {
     return head;
@@ -289,56 +284,6 @@ async function targetOf(
   };
 }
 
-async function intoDraft(
-  cwd: string,
-  into: string,
-): Promise<{ ok: true; draft: OpenedDraft } | { ok: false; error: CliError }> {
-  const name = "name the draft rvw init wrote, .rvw/review in the checkout";
-  let root: string;
-  try {
-    // realpath first: macOS /tmp is a symlink and the folder reader refuses links.
-    root = realpathSync(resolve(cwd, into));
-  } catch {
-    return {
-      ok: false,
-      error: { code: "badArtifactPath", message: `--into ${into}: no such folder — ${name}` },
-    };
-  }
-  if (!existsSync(join(root, REVIEW_JSON))) {
-    return {
-      ok: false,
-      error: {
-        code: "badArtifactPath",
-        message: `--into ${into} is not a draft: it holds no ${REVIEW_JSON} — ${name}`,
-      },
-    };
-  }
-  const opened = await openDraft(root);
-  if (opened.ok) {
-    return opened;
-  }
-  switch (opened.why) {
-    case "unreadable":
-      return opened;
-    case "noReviewJson":
-      return {
-        ok: false,
-        error: {
-          code: "badArtifactPath",
-          message: `--into ${into} is not a draft: its ${REVIEW_JSON} does not read as one — ${name}`,
-        },
-      };
-    case "written":
-      return {
-        ok: false,
-        error: {
-          code: "badArtifactPath",
-          message: `--into ${into} is a written review, not a draft — rvw unpack --draft ${into} makes an editable draft of it`,
-        },
-      };
-  }
-}
-
 type CarriedAll =
   | { readonly ok: true; readonly findings: readonly CarriedFinding[] }
   | { readonly ok: false; readonly error: CliError };
@@ -346,8 +291,7 @@ type CarriedAll =
 function carryAll(
   env: NodeJS.ProcessEnv,
   findings: readonly IdentifiedFinding[],
-  artifact: ReviewArtifact,
-  reviewedHead: string,
+  { artifact, reviewedHead }: ReviewedAt,
   target: Target,
 ): CarriedAll {
   const since = git(env, target.repo, committedDiff([reviewedHead, target.head]));
@@ -409,99 +353,4 @@ function rangeDiffs(env: NodeJS.ProcessEnv, artifact: ReviewArtifact, target: Ta
       current: parsePatch(current.patch, ANALYSIS_CACHE_KEY),
     },
   };
-}
-
-type Written =
-  | { readonly ok: true; readonly written: readonly WrittenFinding[] }
-  | { readonly ok: false; readonly error: CliError };
-
-function writeInto(draft: DraftTarget, carried: readonly CarriedFinding[]): Written {
-  const kept: KeptFinding[] = carried.flatMap(({ id, comment, carried: outcome }) =>
-    outcome.status === "gone" ? [] : [{ was: id, comment: placedAt(comment, outcome.to) }],
-  );
-  const added = addedFindingFiles(
-    kept.map((finding) => finding.comment),
-    draft.findingStems,
-  );
-  if (!added.ok) {
-    return {
-      ok: false,
-      error: {
-        code: "writeFailed",
-        message: `${draft.root} has a finding named ${added.after}, numbered past any next id — renumber it`,
-      },
-    };
-  }
-  const written = writeNewDraftFiles(draft.root, added.files);
-  if (!written.ok) {
-    return written;
-  }
-  return {
-    ok: true,
-    written: kept.map((finding, index) => ({
-      id: namePrefix(added.stems[index] ?? ""),
-      was: finding.was,
-    })),
-  };
-}
-
-function placedAt(comment: ReviewComment, to: AnchorSpan): ReviewComment {
-  return { ...comment, file: to.file, side: to.side, startLine: to.startLine, endLine: to.endLine };
-}
-
-const GONE: { readonly [R in GoneReason]: string } = {
-  fileDeleted: "file deleted",
-  linesRemoved: "lines deleted",
-  noLongerDeleted: "the change no longer deletes these lines",
-  fileNotChanged: "the change no longer touches this file",
-};
-
-function carryText(findings: readonly CarriedFinding[], into: Into | null): string {
-  const rows = findings.map(({ id, comment, carried }) => {
-    const from = placeSpelling(comment);
-    const to = carried.status === "gone" ? from : placeSpelling(carried.to);
-    return {
-      id,
-      status: carried.status,
-      place: shownField(to === from ? from : `${from} → ${to}`),
-      reason: reasonOf(comment, carried),
-    };
-  });
-  const idWidth = Math.max(0, ...rows.map((row) => row.id.length));
-  const placeWidth = Math.max(0, ...rows.map((row) => row.place.length));
-  const lines = rows.map(
-    (row) =>
-      `${row.id.padEnd(idWidth)} ${row.status.padEnd(STATUS_WIDTH)}  ${row.place.padEnd(placeWidth)}  ${row.reason}`,
-  );
-  if (rows.length === 0) {
-    lines.push("no findings to carry");
-  }
-  if (into !== null) {
-    const { draft, written } = into;
-    lines.push(
-      written.length === 0
-        ? `nothing written into ${draft}: every finding is gone`
-        : `wrote into ${draft}: ${written.map((finding) => `${finding.id} (was ${finding.was})`).join(", ")}`,
-    );
-  }
-  return `${lines.join("\n")}\n`;
-}
-
-const STATUS_WIDTH = "unchanged".length;
-
-function reasonOf(comment: ReviewComment, carried: Carried): string {
-  switch (carried.status) {
-    case "unchanged": {
-      const renamed = carried.to.file === comment.file ? "" : ", file renamed";
-      const { moved } = carried;
-      if (moved === 0) {
-        return `lines untouched${renamed}`;
-      }
-      return `lines untouched${renamed}, moved ${moved > 0 ? "down" : "up"} ${Math.abs(moved)}`;
-    }
-    case "changed":
-      return "lines edited since: re-examine";
-    case "gone":
-      return GONE[carried.why];
-  }
 }
